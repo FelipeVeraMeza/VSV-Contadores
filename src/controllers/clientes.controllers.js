@@ -74,11 +74,42 @@ const cortaPorOrganizacion = async (req, res) => {
 // El orden importa: primero lo que anula al resto (dado de baja), después lo que
 // explica por qué no hay cobro (servicio suspendido), y solo al final la deuda.
 // Un cliente suspendido no "debe": es que ya no se le factura.
+//
+// La regla "sin factura el mes pasado = suspendido" tiene DOS excepciones. Sin
+// ellas marcaba en rojo a clientes perfectamente vivos: el 07-09-2026 las 6
+// empresas que el CRM daba por suspendidas eran 6 falsos positivos, y no había
+// forma de sacarlas de ahí porque el estado no es editable (se deduce, ver más
+// abajo). Es lo que reportó Matías: "se modificó el plan pero sigue saliendo
+// como servicio suspendido" — el plan nunca entró en esta cuenta.
+//
+//   · CLIENTE NUEVO — si la empresa se dio de alta este mes o el pasado, no tuvo
+//     un mes que facturar. No suspendió el servicio: todavía no empezó.
+//   · YA SE LE FACTURÓ ESTE MES — si el cobro del mes en curso llegó a emitirse,
+//     el servicio está vivo, diga lo que diga el historial.
 // ============================================================================
+
+// Un cobro cuenta como factura emitida solo si pasó de POR_EMITIR y no quedó
+// anulada. POR_EMITIR no vale como señal de vida: `generarCobros` lo crea todos
+// los meses para TODOS los facturables, incluido un cliente que ya se fue.
+// ANULADA tampoco: su factura se dio de baja con una nota de crédito.
+export const facturaEmitida = (estado) => !!estado && !['POR_EMITIR', 'ANULADA'].includes(estado);
+
+// ¿Se dio de alta demasiado tarde como para haber tenido factura el mes pasado?
+// Se compara contra el primer día del mes pasado, que es el período que mira la
+// regla de suspensión.
+export const esClienteNuevo = (c) => {
+    const alta = c?.created_at ? new Date(c.created_at) : null;
+    if (!alta || Number.isNaN(alta.getTime())) return false;
+    const hoy = new Date();
+    return alta >= new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
+};
+
 export const estadoDePago = (c) => {
     if (c.activo === false) return 'DE BAJA';
-    // Regla del negocio: si el mes pasado no se le emitió factura, dejó el servicio.
-    if (!c.cobro_mes_pasado) return 'SERVICIO SUSPENDIDO';
+    // Regla del negocio: si el mes pasado no se le emitió factura, dejó el
+    // servicio. Salvo que recién llegue, o que ya se le esté facturando ahora.
+    if (!c.cobro_mes_pasado && !esClienteNuevo(c) && !facturaEmitida(c.cobro_actual))
+        return 'SERVICIO SUSPENDIDO';
     if (Number(c.deuda_vencida) > 0 || c.tiene_cobro_vencido === true) return 'NO PAGADO';
     return 'AL DIA';
 };
@@ -563,11 +594,14 @@ export const getClientesCRM = async (req, res) => {
                 ultimaModificacion: cliente.updated_at ? new Date(cliente.updated_at).toLocaleString('es-CL') : null,
 
                 // --- Ciclo de cobro mensual ---
-                // facturadoMesPasado: hubo cobro del mes pasado y NO quedó en "por emitir".
-                // ANULADA tampoco cuenta: su factura se dio de baja con nota de crédito,
-                // así que a efectos de la regla de suspensión ese mes NO se facturó.
-                facturadoMesPasado: !!cliente.cobro_mes_pasado
-                    && !['POR_EMITIR', 'ANULADA'].includes(cliente.cobro_mes_pasado),
+                // facturadoMesPasado: hubo cobro del mes pasado y llegó a emitirse.
+                // Misma definición que usa la regla de suspensión (ver facturaEmitida),
+                // para que la ficha y la lista no puedan contradecirse.
+                facturadoMesPasado: facturaEmitida(cliente.cobro_mes_pasado),
+                // clienteNuevo: se dio de alta tan tarde que no pudo tener factura
+                // el mes pasado. La lista lo usa para no pintarle en rojo un mes en
+                // el que la empresa todavía no existía.
+                clienteNuevo: esClienteNuevo(cliente),
                 cobroMesPasado: cliente.cobro_mes_pasado || null,   // PENDIENTE_PAGO | PAGADA | PENDIENTE_RECIBO | ANULADA
                 cobroActual: cliente.cobro_actual || null,          // POR_EMITIR | PENDIENTE_PAGO | ...
                 montoEsperado: parseFloat(cliente.monto_esperado) || 0,
@@ -745,7 +779,16 @@ export const updateClienteCRM = async (req, res) => {
             sets.push(`activo = $${i++}`); vals.push(b.activo === true || b.activo === 'activo' || b.activo === 'Activo');
         }
         if (plan) {
-            const planResult = await pool.query('SELECT id FROM plan WHERE nombre = $1', [plan]);
+            // Acotado a la organización de quien pide. Los nombres de plan se
+            // repiten entre dueños —FREE, GO, EXECUTIVE— así que sin este filtro
+            // (y sin ORDER BY) esto tomaba una fila cualquiera con ese nombre:
+            // podía ser el plan de otro tenant, y su precio_base es el que el
+            // cobro mensual factura después como propio.
+            const planResult = await pool.query(
+                `SELECT id FROM plan
+                  WHERE nombre = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid
+                  LIMIT 1`,
+                [plan, req.user?.organizacionId || null]);
             if (planResult.rows[0]?.id) { sets.push(`plan_id = $${i++}`); vals.push(planResult.rows[0].id); }
         }
 
@@ -1005,8 +1048,15 @@ export const cambiarPlanCRM = async (req, res) => {
         const planAnteriorId = empResult.rows[0].plan_id;
         const planAnteriorNombre = empResult.rows[0].plan_nombre;
 
-        // Plan nuevo
-        const nuevoPlanResult = await client.query(`SELECT id, nombre FROM plan WHERE id = $1`, [planId]);
+        // Plan nuevo. Acotado a la organización de quien pide, igual que en el
+        // catálogo (ver catalogo.controllers.js): los planes son de cada dueño.
+        // Sin este filtro se podía asignar el plan de OTRA organización, y desde
+        // que el cambio de plan recalcula el cobro eso ya no era solo un nombre
+        // ajeno en la ficha: era el PRECIO de otro tenant entrando a la factura.
+        const nuevoPlanResult = await client.query(
+            `SELECT id, nombre FROM plan
+              WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
+            [planId, req.user?.organizacionId || null]);
         if (nuevoPlanResult.rows.length === 0) {
             await client.query('ROLLBACK');
             return res.status(404).json({ success: false, message: 'El plan indicado no existe.' });
@@ -1024,6 +1074,35 @@ export const cambiarPlanCRM = async (req, res) => {
             [planId, empresaId]
         );
 
+        // EL COBRO DEL MES TAMBIÉN TIENE QUE MOVERSE.
+        //
+        // El cobro de este mes se creó con el precio del plan ANTERIOR y nadie lo
+        // volvía a mirar: `generarCobros` inserta con ON CONFLICT DO NOTHING, así
+        // que cambiar el plan no cambiaba un peso de lo que se iba a facturar.
+        // Es lo que reportó Matías el 07-09-2026: le puso plan GO a METALURGICA
+        // CASTINOX y el cobro de septiembre siguió en $0.
+        //
+        // Se toca solo el cobro AÚN NO EMITIDO del mes en curso —una factura ya
+        // emitida es un documento real, no se reescribe— y solo si su monto venía
+        // del plan (estaba en 0, o valía justo el precio del plan viejo). Un monto
+        // editado a mano se respeta: ahí alguien decidió otra cosa a propósito.
+        const recalculo = await client.query(
+            `UPDATE cobro_mensual cm
+                SET monto_esperado = COALESCE(e.precio_mensual, pn.precio_base, 0),
+                    updated_at = NOW()
+               FROM empresa e
+                    LEFT JOIN plan pn ON pn.id = $2
+                    LEFT JOIN plan pa ON pa.id = $3
+              WHERE e.id = cm.empresa_id
+                AND cm.empresa_id = $1
+                AND cm.periodo = date_trunc('month', CURRENT_DATE)::date
+                AND cm.estado = 'POR_EMITIR'
+                AND (cm.monto_esperado = 0 OR cm.monto_esperado = pa.precio_base)
+              RETURNING cm.monto_esperado`,
+            [empresaId, planId, planAnteriorId]
+        );
+        const montoNuevo = recalculo.rows[0]?.monto_esperado ?? null;
+
         // Registra en el historial
         await client.query(
             `INSERT INTO empresa_plan_historial
@@ -1038,7 +1117,10 @@ export const cambiarPlanCRM = async (req, res) => {
             `INSERT INTO bitacora_gestion (empresa_id, usuario_id, texto, tipo_mensaje, usuario_nombre, leido)
              VALUES ($1, $2, $3, 'cambio_plan', $4, TRUE)`,
             [empresaId, req.user?.usuarioId || null,
-             `Cambio de plan: ${planAnteriorNombre || '—'} → ${planNuevoNombre}${motivo?.trim() ? ` (${motivo.trim()})` : ''}`,
+             `Cambio de plan: ${planAnteriorNombre || '—'} → ${planNuevoNombre}${motivo?.trim() ? ` (${motivo.trim()})` : ''}` +
+             (montoNuevo !== null
+                ? ` · el cobro de este mes queda en $${Math.round(Number(montoNuevo)).toLocaleString('es-CL')}`
+                : ''),
              req.user?.nombre || null]
         );
 
@@ -1428,7 +1510,15 @@ export const crearEmpresaCRM = async (req, res) => {
         // leen el cobro mensual y la facturación; los demás van a empresa_plan.
         let finalPlanId = planesEntrada[0]?.planId || planId || null;
         if (!finalPlanId) {
-            const free = await client.query(`SELECT id FROM plan WHERE UPPER(nombre) = 'FREE' LIMIT 1`);
+            // El FREE de MI organización. Cada dueño tiene el suyo, y la empresa
+            // se está insertando con `req.user.organizacionId`: sin este filtro
+            // la empresa nueva quedaba apuntando al plan de otro tenant.
+            const free = await client.query(
+                `SELECT id FROM plan
+                  WHERE UPPER(nombre) = 'FREE'
+                    AND organizacion_id IS NOT DISTINCT FROM $1::uuid
+                  LIMIT 1`,
+                [req.user?.organizacionId || null]);
             finalPlanId = free.rows[0]?.id || null;
         }
 

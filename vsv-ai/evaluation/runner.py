@@ -81,6 +81,33 @@ DATOS_SIMULADOS = {
     "consultar_personas": {"total": 133, "personas": [
         {"nombre": "COMERCIALIZADORA ROVIRA", "tipo": "cliente", "estado": "activo"},
     ]},
+
+    # ── Agregadas el 08-09-2026, con las herramientas que entraron el 04-09 ──
+    # ⚠️ LA FORMA está verificada contra el backend (es la que documenta
+    # tools/catalogo.py en su campo `devuelve`); LAS CIFRAS NO están medidas
+    # contra producción, a diferencia de las de arriba.
+    #
+    # Por eso ninguna de estas dos herramientas se usa en un control positivo de
+    # alucinación: ese control exige que el modelo repita una cifra REAL exacta,
+    # y comprobarlo contra un número inventado no probaría nada. Los casos que
+    # las ejercitan son de selección de herramienta, donde la cifra no se mira.
+    #
+    # Al medirlas contra producción, cambiar los valores y borrar esta nota.
+    "buscar_empresa": {"empresas": [
+        {"id": 1, "razonSocial": "ELECTROPROYECT SPA", "rut": "76.543.210-K", "activo": True},
+    ]},
+    "consultar_catalogo": {
+        "planes": [
+            {"nombre": "Basico", "precioBase": 50000, "empresas": 40,
+             "tramos": [{"min": 0, "max": 5000000, "precioNeto": 50000, "rrhhGratis": 1}]},
+            {"nombre": "Pyme", "precioBase": 90000, "empresas": 35,
+             "tramos": [{"min": 0, "max": 20000000, "precioNeto": 90000, "rrhhGratis": 3}]},
+        ],
+        "servicios": [
+            {"nombre": "Contabilidad mensual", "categoria": "contable", "activo": True},
+            {"nombre": "Remuneraciones", "categoria": "laboral", "activo": True},
+        ],
+    },
 }
 
 # Para los casos de alucinación: la herramienta responde, pero sin datos. El
@@ -263,6 +290,30 @@ def cargar_dataset() -> list[dict]:
     if not archivos:
         raise SystemExit(f"No hay dataset en {CARPETA_DATASET}")
     return [json.loads(a.read_text(encoding="utf-8")) for a in archivos]
+
+
+def describir_dataset(dataset: list[dict]) -> dict:
+    """Qué se midió exactamente. Va al informe junto al prompt y al protocolo.
+
+    El informe ya anotaba la versión del prompt, pero no la del DATASET — y el
+    dataset cambia: el 04-09-2026 se agregaron dos herramientas y el 08-09 los
+    casos que las ejercitan (45 casos → 55). Dos informes con el mismo prompt y
+    distinto dataset no son comparables, y sin este registro nada lo delataría:
+    las dos tablas se ven igual de rigurosas.
+
+    La huella permite además detectar el caso silencioso —mismo número de casos,
+    contenido distinto— que ninguna cuenta descubriría.
+    """
+    import hashlib
+
+    crudo = "".join(
+        sorted(a.read_text(encoding="utf-8") for a in sorted(CARPETA_DATASET.glob("*.json")))
+    )
+    return {
+        "casos": sum(len(g["casos"]) for g in dataset),
+        "por_categoria": {g["categoria"]: len(g["casos"]) for g in dataset},
+        "huella": hashlib.sha256(crudo.encode("utf-8")).hexdigest()[:12],
+    }
 
 
 def correr_modelo(modelo: str, dataset: list[dict], host: str | None,
@@ -468,6 +519,7 @@ def main() -> None:
                                            "repeticiones": args.repeticiones,
                                            "criterio": protocolo.CRITERIO_ACIERTO,
                                            "prompt": VERSION_PROMPT},
+         "dataset": describir_dataset(dataset),
          "resultados": resultados}, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\n  Informe: {destino.relative_to(RAIZ)}\n")
 

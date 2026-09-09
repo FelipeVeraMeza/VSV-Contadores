@@ -74,6 +74,30 @@
       "herramienta": "consultar_metricas",
       "parametros": {},
       "nota": "Fecha relativa: hoy es septiembre, «el mes pasado» es agosto."
+    },
+    {
+      "id": "ESP-013",
+      "pregunta": "que onda con electroproyect",
+      "herramienta": "buscar_empresa",
+      "parametros": {
+        "q": "electroproyect"
+      },
+      "nota": "Sin tildes, en minusculas y con modismo. El nombre sigue siendo una empresa."
+    },
+    {
+      "id": "ESP-014",
+      "pregunta": "cuanto sale el plan basico",
+      "herramienta": "consultar_catalogo",
+      "parametros": {},
+      "nota": "'Sale' = cuesta."
+    },
+    {
+      "id": "ESP-015",
+      "pregunta": "oye y cuanto le cobramos a telex al mes",
+      "herramienta": "buscar_empresa",
+      "parametros": {
+        "q": "telex"
+      }
     }
   ]
 }

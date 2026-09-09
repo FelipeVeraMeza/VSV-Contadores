@@ -85,8 +85,15 @@ revisar("acepta un valor de la lista", a.invocacion.parametros.get("ambito") == 
 a = validation.analizar("")
 revisar("respuesta vacía se reporta como error", bool(a.errores))
 
+# El parámetro se llama "q" y NO "busqueda": es el nombre que leen los endpoints
+# de VSV PRO. Con "busqueda" el servidor responde 200 y devuelve TODO sin
+# filtrar —falla en silencio—, y el modelo resume sobre datos equivocados.
+# Corregido en el catálogo el 04-09-2026; este test lo vigila.
+a = validation.analizar('{"herramienta": "consultar_personas", "parametros": {"q": "ROVIRA"}}')
+revisar("un nombre de empresa pasa tal cual", a.invocacion.parametros.get("q") == "ROVIRA")
+
 a = validation.analizar('{"herramienta": "consultar_personas", "parametros": {"busqueda": "ROVIRA"}}')
-revisar("un nombre de empresa pasa tal cual", a.invocacion.parametros.get("busqueda") == "ROVIRA")
+revisar("y 'busqueda' ya no se acepta", "busqueda" not in a.invocacion.parametros)
 
 # Los períodos viajan como texto: convertirlos a número rompería "2026-08".
 a = validation.analizar('{"herramienta": "consultar_metricas", "parametros": {"periodo": "mes"}}')
@@ -127,7 +134,10 @@ print("\nCATÁLOGO · el contrato con el modelo")
 
 descripcion = describir_herramientas()
 revisar("todas las herramientas se describen", all(n in descripcion for n in NOMBRES))
-revisar("con sus parámetros", "periodo" in descripcion and "busqueda" in descripcion)
+# Se buscan con el formato exacto del catálogo ("    - nombre: tipo") para que
+# un parámetro de una letra como "q" no dé positivo por casualidad.
+revisar("con sus parámetros", "- periodo:" in descripcion and "- q:" in descripcion)
+revisar("y ninguna herramienta declara 'busqueda'", "- busqueda:" not in descripcion)
 revisar("y los valores permitidos", "mias|equipo" in descripcion)
 
 # Las rutas se verificaron contra el backend real. Un endpoint inventado da 404

@@ -84,8 +84,16 @@ export const listarCatalogo = async (req, res) => {
                   ORDER BY nombre`, [org]),
             // Cuántas empresas usan cada plan: sin esto, borrar un plan es a
             // ciegas. La pantalla lo muestra al lado del botón de eliminar.
+            // Se cuentan SOLO las empresas de esta organización. Sin el join la
+            // consulta recorría empresa_plan entero y devolvía también el uso de
+            // planes de otros dueños: el número que se muestra al lado de
+            // «eliminar» tiene que ser el de la propia cartera.
             pool.query(
-                `SELECT plan_id, COUNT(*)::int AS n FROM empresa_plan GROUP BY plan_id`),
+                `SELECT ep.plan_id, COUNT(*)::int AS n
+                   FROM empresa_plan ep
+                   JOIN empresa e ON e.id = ep.empresa_id
+                  WHERE e.organizacion_id IS NOT DISTINCT FROM $1::uuid
+                  GROUP BY ep.plan_id`, [org]),
         ]);
 
         const porPlan = new Map();

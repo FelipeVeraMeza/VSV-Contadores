@@ -23,8 +23,10 @@ import json
 import os
 import re
 import time
+import threading
 import urllib.error
 import urllib.request
+from collections import deque
 from dataclasses import dataclass
 
 TIEMPO_LIMITE_S = 180  # Un modelo cargando en frío puede tardar bastante.
@@ -107,6 +109,114 @@ GROQ_REINTENTOS = 4
 ESPERA_MAXIMA_S = 30.0
 
 
+# ---------------------------------------------------------------------------
+# REGULADOR DE CUOTA · esperar ANTES de chocar, no reintentar después
+# ---------------------------------------------------------------------------
+# La capa gratuita de Groq limita TOKENS POR MINUTO (8.000), y ese es el límite
+# que muerde: el de 14.400 consultas al día sobra. Con el prompt v2 (~2.400
+# tokens de entrada) y dos llamadas por pregunta, la cuota de un minuto entero
+# alcanza para menos de dos preguntas.
+#
+# POR QUÉ NO BASTA CON REINTENTAR
+# El reintento de más abajo es reactivo: manda, recibe 429, espera lo que Groq
+# indique y vuelve a mandar. Funciona para un pico ocasional de dos personas
+# preguntando a la vez. NO funciona para una carga sostenida —el benchmark—:
+# cada intento vuelve a pedir el mismo gasto contra una cuota que sigue llena,
+# los cuatro reintentos se agotan y el caso se registra como fallo del MODELO.
+#
+# Fue exactamente lo que pasó el 02-09-2026: el informe le puso 2,2% de acierto
+# a qwen/qwen3.8-27b. El modelo estaba bien —responde el JSON correcto en 594 ms
+# cuando tiene cuota—; lo que falló fue el instrumento. Un benchmark que castiga
+# al modelo por un límite del proveedor mide la cuota, no el modelo.
+#
+# CÓMO FUNCIONA
+# Se lleva el gasto real de los últimos 60 segundos. Antes de mandar se RESERVA
+# lo que la petición va a costar; si no cabe, se espera a que la ventana corra
+# lo suficiente. Al volver la respuesta, la reserva se corrige con el gasto
+# real —que suele ser bastante menor, porque se reserva el máximo de salida y
+# el modelo casi siempre contesta con menos—.
+LIMITE_TOKENS_POR_MINUTO = int(os.environ.get("GROQ_TOKENS_POR_MINUTO", "8000"))
+VENTANA_S = 60.0
+
+# No se apura el límite hasta el borde: el contador de Groq y el de acá no
+# arrancan en el mismo instante, y sin margen se pierde la carrera por poco.
+MARGEN = 0.90
+
+# Cuánto se admite esperar por una sola petición. Más que esto y algo está mal
+# —otro proceso comiéndose la cuota—; conviene fallar diciéndolo.
+ESPERA_MAXIMA_CUOTA_S = 90.0
+
+# El prompt es español con tildes: medido contra el uso real que informa Groq
+# dan ~3,5 caracteres por token. Se redondea a la baja para no subestimar.
+CARACTERES_POR_TOKEN = 3.5
+
+_gasto: "deque[list]" = deque()   # [momento, tokens] · mutable para corregirlo
+_candado = threading.Lock()
+
+
+def _purgar(ahora: float) -> None:
+    while _gasto and ahora - _gasto[0][0] >= VENTANA_S:
+        _gasto.popleft()
+
+
+def _estimar_tokens(sistema: str, mensajes: list[dict], max_tokens: int) -> int:
+    """Lo que la petición va a costar. Groq cuenta el prompt MÁS el máximo de
+    salida pedido —su propio mensaje de error dice «Used 7209, Requested 1508»—,
+    así que se reserva igual."""
+    caracteres = len(sistema) + sum(len(str(m.get("content", ""))) for m in mensajes)
+    return int(caracteres / CARACTERES_POR_TOKEN) + max_tokens
+
+
+def _reservar_cuota(tokens: int) -> list:
+    """Espera hasta que quepan `tokens` en la ventana y anota la reserva."""
+    if LIMITE_TOKENS_POR_MINUTO <= 0:
+        return [time.monotonic(), 0]        # regulador desactivado
+
+    limite = LIMITE_TOKENS_POR_MINUTO * MARGEN
+    espera_total = 0.0
+
+    while True:
+        with _candado:
+            ahora = time.monotonic()
+            _purgar(ahora)
+            usado = sum(g[1] for g in _gasto)
+
+            # Una sola petición más grande que el límite no cabe nunca. Se deja
+            # pasar con la ventana vacía: que la rechace Groq diciendo por qué,
+            # en vez de esperar para siempre acá.
+            if usado + tokens <= limite or not _gasto:
+                reserva = [ahora, tokens]
+                _gasto.append(reserva)
+                return reserva
+
+            # Cuánto falta para que el gasto más viejo salga de la ventana.
+            espera = max(0.05, VENTANA_S - (ahora - _gasto[0][0]) + 0.05)
+
+        if espera_total + espera > ESPERA_MAXIMA_CUOTA_S:
+            raise RuntimeError(
+                f"Groq: la cuota de {LIMITE_TOKENS_POR_MINUTO} tokens/minuto sigue "
+                f"llena tras esperar {int(espera_total)}s. ¿Hay otro proceso usando "
+                f"la misma clave?"
+            )
+        time.sleep(espera)
+        espera_total += espera
+
+
+def _corregir_reserva(reserva: list, tokens_reales: int) -> None:
+    """La reserva era el peor caso; el gasto real casi siempre es menor. Sin
+    esta corrección se desperdiciaría la mayor parte de la cuota."""
+    if tokens_reales > 0:
+        with _candado:
+            reserva[1] = tokens_reales
+
+
+def cuota_disponible() -> int:
+    """Tokens libres en la ventana. Sirve para informar, no para decidir."""
+    with _candado:
+        _purgar(time.monotonic())
+        return max(0, int(LIMITE_TOKENS_POR_MINUTO * MARGEN) - sum(g[1] for g in _gasto))
+
+
 def _espera_sugerida(cuerpo: str, cabeceras) -> float:
     """Cuánto esperar tras un 429.
 
@@ -131,6 +241,11 @@ def _generar_groq(*, sistema: str, mensajes: list[dict], modelo: str,
     clave = os.environ.get("GROQ_API_KEY")
     if not clave:
         raise RuntimeError("Falta GROQ_API_KEY.")
+
+    # Se pide cuota ANTES de arrancar el cronómetro. Si se midiera desde antes,
+    # la espera del regulador se contaría como latencia del modelo y el P95
+    # —una de las métricas objetivo— mediría la cuota de Groq en vez del modelo.
+    reserva = _reservar_cuota(_estimar_tokens(sistema, mensajes, max_tokens))
 
     inicio = time.monotonic()
     datos = json.dumps({
@@ -183,6 +298,13 @@ def _generar_groq(*, sistema: str, mensajes: list[dict], modelo: str,
 
     eleccion = (respuesta.get("choices") or [{}])[0]
     uso = respuesta.get("usage") or {}
+
+    # La reserva era el peor caso (máximo de salida). El gasto real suele ser
+    # mucho menor —18 tokens de salida contra 512 reservados en una llamada de
+    # herramienta— y devolver esa diferencia a la ventana casi triplica cuántas
+    # preguntas caben en un minuto.
+    _corregir_reserva(reserva, uso.get("total_tokens") or 0)
+
     return Respuesta(
         texto=(eleccion.get("message") or {}).get("content", ""),
         ms=int((time.monotonic() - inicio) * 1000),

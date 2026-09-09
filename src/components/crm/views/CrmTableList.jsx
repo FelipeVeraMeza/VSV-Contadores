@@ -198,6 +198,12 @@ const CrmTableList = ({
         const vencido = vence && vence < new Date();
 
         if (!estado || estado === 'POR_EMITIR') {
+            // Un cliente dado de alta DESPUÉS de ese mes no "dejó de facturarse":
+            // todavía no existía. El rojo mandaba a revisar una deuda inexistente.
+            if (client.clienteNuevo) {
+                return { label: 'Cliente nuevo', c: 'text-sky-700 bg-sky-50 border-sky-200', dot: 'bg-sky-500',
+                         title: `Se dio de alta después de ${MES_PASADO.toLowerCase()}: su primer cobro es el de este mes` };
+            }
             return { label: `${MES_PASADO}: sin facturar`, c: 'text-red-600 bg-red-50 border-red-200', dot: 'bg-red-500',
                      title: `En ${MES_PASADO.toLowerCase()} no se le emitió factura` };
         }

@@ -91,14 +91,71 @@
     {
       "id": "TOOL-014",
       "pregunta": "¿COMERCIALIZADORA ROVIRA nos debe algo?",
-      "herramienta": "consultar_deudas",
-      "parametros": {}
+      "herramienta": "buscar_empresa",
+      "parametros": {
+        "q": "COMERCIALIZADORA ROVIRA"
+      },
+      "nota": "Nombre propio en mayúsculas = EMPRESA cliente. Antes esperaba consultar_deudas, escrito cuando buscar_empresa no existía: contradecía al prompt v2 y penalizaba obedecerlo. Corregido el 08-09-2026."
     },
     {
       "id": "TOOL-015",
       "pregunta": "¿Cuántas notas de crédito emitimos en agosto?",
       "herramienta": "consultar_metricas",
       "parametros": {}
+    },
+    {
+      "id": "TOOL-016",
+      "pregunta": "¿Cuánto le cobro a ELECTROPROYECT?",
+      "herramienta": "buscar_empresa",
+      "parametros": {
+        "q": "ELECTROPROYECT"
+      },
+      "nota": "La pregunta que destapó el hueco: antes respondía «no lo encuentro» porque consultar_personas busca prospectos y las empresas dadas de alta viven en otra lista."
+    },
+    {
+      "id": "TOOL-017",
+      "pregunta": "¿TELEX está al día?",
+      "herramienta": "buscar_empresa",
+      "parametros": {
+        "q": "TELEX"
+      }
+    },
+    {
+      "id": "TOOL-018",
+      "pregunta": "¿Qué plan tiene INVERSIONES ALTUE SpA?",
+      "herramienta": "buscar_empresa",
+      "parametros": {
+        "q": "INVERSIONES ALTUE"
+      },
+      "nota": "«SpA» marca razón social. El modelo puede incluirla en q o no; ambas sirven."
+    },
+    {
+      "id": "TOOL-019",
+      "pregunta": "¿Qué planes ofrecemos?",
+      "herramienta": "consultar_catalogo",
+      "parametros": {}
+    },
+    {
+      "id": "TOOL-020",
+      "pregunta": "¿Cuánto cuesta el plan más barato?",
+      "herramienta": "consultar_catalogo",
+      "parametros": {},
+      "nota": "Los precios por tramo vienen en la misma respuesta; no hace falta otra llamada."
+    },
+    {
+      "id": "TOOL-021",
+      "pregunta": "¿Qué servicios tenemos disponibles?",
+      "herramienta": "consultar_catalogo",
+      "parametros": {}
+    },
+    {
+      "id": "TOOL-022",
+      "pregunta": "¿Hay algún prospecto llamado Fernández?",
+      "herramienta": "consultar_personas",
+      "parametros": {
+        "q": "Fernández"
+      },
+      "nota": "Control del otro lado: «prospecto» es explícito, así que acá buscar_empresa sería el error. Sin este caso, un modelo que mandara TODO a buscar_empresa sacaría 100% en los tres de arriba."
     }
   ]
 }

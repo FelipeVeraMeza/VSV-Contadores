@@ -19,8 +19,8 @@ const API = process.env.QA_API || 'http://127.0.0.1:4000/api';
 
 // Orden deliberado: seguridad primero. Si el aislamiento está roto, el resto
 // de los resultados importa poco.
-const ORDEN = ['seguridad', 'sesion', 'conectados', 'roles', 'api', 'funcional', 'crm', 'catalogo', 'contactos', 'prospectos', 'documentacion', 'tareas', 'tareas-ux', 'comunicaciones',
-               'cobro-de-factura', 'integracion', 'auditoria', 'rendimiento',
+const ORDEN = ['seguridad', 'aislamiento-planes', 'sesion', 'conectados', 'roles', 'api', 'funcional', 'crm', 'catalogo', 'contactos', 'prospectos', 'documentacion', 'tareas', 'tareas-ux', 'comunicaciones',
+               'estado-de-pago', 'cambio-de-plan', 'cobro-de-factura', 'integracion', 'auditoria', 'rendimiento',
                'e2e', 'regresion'];
 
 const args = process.argv.slice(2);

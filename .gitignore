@@ -5,9 +5,13 @@ perfil_temporal_robot
 .env
 whatsapp_auth
 
-# Respaldos del .env: contienen secretos, nunca deben commitearse
+# Respaldos del .env: contienen secretos, nunca deben commitearse.
+# Las tres reglas cubren los patrones que se han usado hasta ahora. El 08-09-2026
+# aparecio `.env.respaldo-antes-de-vsv-ai`, que no calzaba con ninguna y quedaba
+# a un `git add -A` de entrar al historial con 16 credenciales dentro.
 .env.backup-*
 .env.*.backup
+.env.respaldo-*
 
 # Respaldos de la base: contienen datos reales de clientes (RUT, razón social,
 # montos). Se generan al borrar o migrar en masa y NUNCA deben commitearse.
