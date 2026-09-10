@@ -1064,20 +1064,36 @@ export const sincronizarAnulaciones = async (organizacionId = null) => {
                     WHEN cm.estado = 'PAGADA' THEN 'PAGADA'
                     ELSE 'PENDIENTE_PAGO'
                 END,
-                -- Una anulada no puede arrastrar la fecha de pago que traía de antes:
-                -- si la factura se dio de baja, ese pago no corresponde a nada.
-                fecha_pago = CASE
-                    WHEN c.anulado >= COALESCE(cm.monto_facturado, 0) - 1 THEN NULL
-                    ELSE cm.fecha_pago
-                END,
+                -- LA FECHA DE PAGO NO SE BORRA NUNCA.
+                --
+                -- Antes se ponía en NULL al anular del todo, con el argumento de
+                -- que «si la factura se dio de baja, ese pago no corresponde a
+                -- nada». Suena razonable y es peligroso: hay facturas PAGADAS
+                -- con nota de crédito posterior —el 09-09-2026, PROHOME SPA,
+                -- pagada el 06-08 y con nota del 31-08— y ahí la fecha de pago
+                -- es la constancia de que el cliente PAGÓ DE VERDAD.
+                --
+                -- Borrarla destruye el único registro de ese pago sin dejar
+                -- rastro, y la tabla de cobros no guarda historial: no se puede
+                -- recuperar. Si hubo devolución, eso se registra aparte; el
+                -- hecho de que pagó no se borra retroactivamente.
+                --
+                -- El estado sí pasa a ANULADA, que es lo que se pedía: la
+                -- factura deja de ser cobrable. Pero conserva su historia.
+                fecha_pago = cm.fecha_pago,
                 updated_at = NOW()
            FROM creditos c
           WHERE cm.empresa_id = c.empresa_id
             AND cm.folio = c.folio_ref::text
             AND ($1::uuid IS NULL OR cm.organizacion_id = $1)
+            -- Solo las filas que de verdad cambian, para que correr esto muchas
+            -- veces no toque updated_at de media base.
+            -- Ya no se mira fecha_pago: desde que dejó de borrarse, una fila
+            -- ANULADA con fecha de pago es lo correcto y no algo que arreglar
+            -- (si se mirara, el barrido la reescribiría en cada pasada).
             AND (cm.monto_anulado IS DISTINCT FROM c.anulado
                  OR (c.anulado >= COALESCE(cm.monto_facturado, 0) - 1
-                     AND (cm.estado <> 'ANULADA' OR cm.fecha_pago IS NOT NULL)))`,
+                     AND cm.estado <> 'ANULADA'))`,
         [organizacionId]
     );
     return rowCount + revertidos;
