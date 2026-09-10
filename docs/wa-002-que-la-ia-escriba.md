@@ -170,3 +170,74 @@ escritura, esa prueba deja de ser teórica.
 
 Los tres primeros son requisito del cuarto. Construir el cuarto antes es
 construir sobre nada.
+
+---
+
+# Lo construido · 10 de septiembre de 2026
+
+El diseño de arriba se implementó. **No hizo falta backend nuevo:** los
+endpoints ya existían. Lo que faltaba era una cosa mucho más pequeña y más
+importante.
+
+## El hallazgo
+
+`nota.es_ia` existía desde el 25 de junio y la ficha del cliente ya la
+mostraba — el indicador «esIa» del listado de notas. Pero `agregarNotaPersona`
+la insertaba **fija en `FALSE`**:
+
+```sql
+INSERT INTO nota (persona_id, texto, usuario_id, usuario_nombre, es_ia)
+VALUES ($1,$2,$3,$4,FALSE)          -- ← sin forma de escribirla
+```
+
+Resultado: **0 notas marcadas** en toda la base. Columna viva, pantalla lista, y
+ninguna manera de llenarla.
+
+Es el tercer caso del mismo patrón, después de `empresa.responsable_id` y
+`tarea.persona_id`. La funcionalidad estaba a medias, y por eso el dato estaba
+vacío.
+
+## Qué quedó hecho
+
+| Pieza | Dónde |
+|---|---|
+| `es_ia` se puede escribir; el autor queda como «VSV AI» | `personas.controllers.js` |
+| Tres herramientas registradas y **verificadas contra el backend real** | `vsv-ai/tools/catalogo.py` |
+| Bandera `escribe` + `solo_lectura()` | `vsv-ai/tools/catalogo.py` |
+| 8 pruebas · las 4 comprobaciones exigidas | `qa/casos/ia-escribe.test.mjs` |
+| 21 pruebas · que la separación no se rompa | `vsv-ai/tests/test_escritura.py` |
+
+## La decisión de diseño que importa
+
+**El valor por omisión es el seguro.** `describir_herramientas()` devuelve solo
+las de lectura; las de escritura hay que pedirlas:
+
+```python
+describir_herramientas()                        # asistente interno · 7 lee
+describir_herramientas(incluir_escritura=True)  # WhatsApp · 7 lee + 2 escribe
+```
+
+Quien monte un asistente nuevo y se olvide del parámetro, sale sin poder
+escribir. Es la regla 4 convertida en código en vez de en una advertencia.
+
+**Ese detalle ya falló una vez, el mismo día:** al agregar el parámetro se
+cambió la firma pero no el cuerpo de la función, que seguía devolviendo todas.
+El parámetro quedó decorativo y las de escritura salían igual en el prompt
+interno. Se vio al comprobarlo, no al escribirlo — de ahí que `test_escritura.py`
+lo verifique de las dos maneras.
+
+## Lo que NO se hizo, a propósito
+
+- **Cambiar etapa comercial, asignar ejecutivo, crear tareas, tocar empresas.**
+  El documento dice que se evalúa cuando lo anterior lleve un tiempo andando.
+- **Conectar las herramientas a WhatsApp.** El catálogo las declara y el
+  backend las soporta, pero el prompt de WhatsApp todavía no las pide. Ese es
+  el paso 4, y sigue bloqueado por **WA-001**.
+
+## Lo que sigue pendiente de decisión
+
+Las cuatro preguntas de arriba (a, b, c, d) **siguen abiertas**. Lo construido
+asume las dos recomendaciones del propio documento — crear en cuarentena con
+`origen='whatsapp'`, y bastar con nombre + teléfono — pero **c** (qué pasa si el
+número ya es de un cliente) y **d** (quién queda como responsable) no están
+resueltas, y hacen falta antes de encender el circuito.

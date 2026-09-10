@@ -38,14 +38,47 @@ export const getAccountingMetrics = async (req, res) => {
         return res.status(400).json({ message: "ID de entidad no válido para el búnker" });
     }
 
+    // LOS TOTALES SALEN DEL LIBRO MAYOR, NO DE LITERALES (10-09-2026).
+    //
+    // Antes esto devolvía siempre lo mismo para cualquier empresa:
+    //     activos $15.500.000 · pasivos $8.200.000 · 48 asientos · «Sincronizado»
+    //
+    // Con `comprobantes` en CERO filas —comprobado ese día— esos números no
+    // podían ser ciertos ni por casualidad. Un panel contable que inventa el
+    // activo y el pasivo es de lo peor que puede tener el sistema: alguien
+    // mira el patrimonio y decide.
+    //
+    // Ahora se suma el debe y el haber reales de los asientos de la empresa.
+    // Si no hay asientos, los totales son 0 y `sinDatos` lo dice: cero es la
+    // verdad cuando no hay contabilidad cargada.
     try {
+        const { rows } = await pool.query(
+            `SELECT
+                COALESCE(SUM(d.debe)  FILTER (WHERE LEFT(d.cuenta_codigo,1) = '1'), 0)::float8 AS activos,
+                COALESCE(SUM(d.haber) FILTER (WHERE LEFT(d.cuenta_codigo,1) = '2'), 0)::float8 AS pasivos,
+                COUNT(DISTINCT c.id) FILTER (
+                    WHERE c.fecha >= date_trunc('month', CURRENT_DATE))::int AS asientos_mes,
+                COUNT(DISTINCT c.id)::int AS asientos_total
+               FROM comprobantes c
+               LEFT JOIN comprobantes_detalle d ON d.comprobante_id = c.id
+              WHERE c.empresa_id = $1::uuid`,
+            [empresaId]);
+
+        const m = rows[0] || {};
+        const activos = Number(m.activos || 0);
+        const pasivos = Number(m.pasivos || 0);
+
         res.json({
-            totalActivos: 15500000,
-            totalPasivos: 8200000,
-            patrimonio: 7300000,
-            asientosMes: 48,
-            variacion: "+12.5%",
-            status: "Sincronizado"
+            totalActivos: activos,
+            totalPasivos: pasivos,
+            patrimonio: activos - pasivos,
+            asientosMes: Number(m.asientos_mes || 0),
+            asientosTotal: Number(m.asientos_total || 0),
+            // Sin asientos no se inventa una variación ni un estado: se dice
+            // que no hay con qué calcularlos.
+            variacion: null,
+            status: Number(m.asientos_total || 0) > 0 ? 'Calculado' : 'Sin asientos',
+            sinDatos: Number(m.asientos_total || 0) === 0,
         });
     } catch (error) {
         console.error("❌ Error en Métricas:", error);
@@ -835,51 +868,103 @@ export const getJournalEntries = async (req, res) => {
     const { empresaId, page = 0, search = "" } = req.query;
     // 🔒 Un cliente sin empresa no ve el libro diario global
     if (clienteSinEmpresa(req, empresaId)) return res.json({ asientos: [], total: 0, page: Number(page) });
+    // EL LIBRO DIARIO SE LEE DE LA BASE (10-09-2026).
+    //
+    // Antes devolvía SIEMPRE los mismos dos asientos inventados:
+    //     as-001  «Apertura de Caja Mensual»    $500.000  Mayorizado
+    //     as-002  «Pago Proveedores Servicios»  $120.000  Pendiente
+    //
+    // Para cualquier empresa y cualquier búsqueda. Un libro diario falso es lo
+    // más grave que puede mostrar un sistema contable: es el registro legal de
+    // los movimientos, y ahí aparecían dos que nunca ocurrieron.
+    //
+    // El `search` y la paginación tampoco funcionaban —se recibían y se
+    // ignoraban—, así que buscar cualquier cosa devolvía los mismos dos.
+    const TAM = 50;
     try {
+        const filtro = String(search || '').trim();
+        const params = [empresaId];
+        let where = 'c.empresa_id = $1::uuid';
+        if (filtro) {
+            params.push(`%${filtro}%`);
+            where += ` AND (c.glosa ILIKE $${params.length}
+                        OR c.numero_comprobante::text ILIKE $${params.length}
+                        OR c.folio::text ILIKE $${params.length})`;
+        }
+
+        const { rows: tot } = await pool.query(
+            `SELECT COUNT(*)::int AS n FROM comprobantes c WHERE ${where}`, params);
+
+        params.push(TAM, Number(page) * TAM);
+        const { rows } = await pool.query(
+            `SELECT c.id, c.fecha, c.glosa, c.numero_comprobante, c.estado,
+                    c.contabilizado_por,
+                    COALESCE(SUM(d.debe), 0)::float8  AS debe,
+                    COALESCE(SUM(d.haber), 0)::float8 AS haber
+               FROM comprobantes c
+               LEFT JOIN comprobantes_detalle d ON d.comprobante_id = c.id
+              WHERE ${where}
+              GROUP BY c.id
+              ORDER BY c.fecha DESC, c.numero_comprobante DESC
+              LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
+
         res.json({
-            asientos: [
-                { 
-                    id: "as-001", 
-                    fecha: "2026-01-20", 
-                    descripcion: "Apertura de Caja Mensual", 
-                    debe: 500000, 
-                    haber: 0, 
-                    estado: "Mayorizado",
-                    usuario: "Admin"
-                },
-                { 
-                    id: "as-002", 
-                    fecha: "2026-01-21", 
-                    descripcion: "Pago Proveedores Servicios", 
-                    debe: 0, 
-                    haber: 120000, 
-                    estado: "Pendiente",
-                    usuario: "Sistema"
-                }
-            ],
-            total: 2,
-            page: Number(page)
+            asientos: rows.map(r => ({
+                id: r.id,
+                fecha: r.fecha,
+                descripcion: r.glosa,
+                numero: r.numero_comprobante,
+                debe: r.debe,
+                haber: r.haber,
+                estado: r.estado,
+                usuario: r.contabilizado_por,
+            })),
+            total: tot[0]?.n || 0,
+            page: Number(page),
         });
     } catch (error) {
+        console.error('❌ Error en libro diario:', error.message);
         res.status(500).json({ message: "Error al consultar el libro diario" });
     }
 };
 
-export const runBankReconciliationIA = async (req, res) => {
-    const { empresaId, cartolaId } = req.body;
-    try {
-        setTimeout(() => {
-            res.json({ 
-                success: true, 
-                message: "IA ha procesado la cartola exitosamente",
-                matchedCount: 15,
-                pendingCount: 2,
-                accuracy: "98%"
-            });
-        }, 1500);
-    } catch (error) {
-        res.status(500).json({ message: "Fallo en el motor de IA contable" });
-    }
+// CONCILIACION BANCARIA · NO ESTA CONSTRUIDA (auditado el 10-09-2026).
+//
+// LO QUE HACIA ANTES, Y POR QUE ERA LO PEOR DE TODO EL MODULO:
+//
+//     setTimeout(() => res.json({
+//         success: true,
+//         message: "IA ha procesado la cartola exitosamente",
+//         matchedCount: 15, pendingCount: 2, accuracy: "98%"
+//     }), 1500);
+//
+// Esperaba 1,5 segundos —para que PARECIERA que trabajaba— y despues informaba
+// 15 movimientos conciliados con 98% de precision. Sin leer la cartola, sin
+// tocar la base, sin mirar un solo movimiento.
+//
+// La diferencia con los otros datos inventados es que este MIENTE SOBRE UNA
+// ACCION, no sobre una cifra. Quien lo usara daria por conciliada una cartola
+// que nadie reviso, y la conciliacion bancaria es justamente el control que
+// detecta pagos que faltan o cobros duplicados.
+//
+// Ademas era imposible que funcionara: `movimientos_bancarios` NO TIENE una
+// columna donde marcar que un movimiento quedo conciliado. Aunque la IA
+// hubiera hecho el trabajo, no habia donde guardarlo.
+//
+// QUE HACE FALTA PARA CONSTRUIRLA
+//   1. una columna `conciliado` (y con que documento) en movimientos_bancarios
+//   2. la regla de emparejamiento: por monto y fecha, por RUT, o manual
+//   3. que un humano confirme antes de dar por conciliado
+//
+// Hay 555 movimientos bancarios cargados (feb a may 2026) esperando esto.
+export const runBankReconciliationIA = async (_req, res) => {
+    return res.status(501).json({
+        success: false,
+        implementado: false,
+        message: 'La conciliación bancaria automática todavía no está construida. ' +
+                 'Lo que había antes informaba movimientos conciliados sin revisar ' +
+                 'la cartola, así que se retiró.',
+    });
 };
 
 // --- Helpers para validación (Adaptados de insertar.js) ---

@@ -36,3 +36,14 @@ camlog.txt
 doclog.txt
 tklog.txt
 comlog.txt
+
+# Bytecode de Python (10-09-2026).
+# Habia 18 archivos .pyc trackeados y ninguna regla que los excluyera. Python
+# los regenera en cada ejecucion, asi que aparecian como modificados sin que
+# nadie tocara nada: ruido en cada `git status` y en cada commit.
+#
+# Son binarios derivados del .py que esta al lado. No aportan nada al repo y
+# pueden quedar desincronizados del fuente, que es peor que no tenerlos.
+__pycache__/
+*.pyc
+*.pyo

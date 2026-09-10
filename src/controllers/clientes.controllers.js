@@ -771,6 +771,34 @@ export const updateClienteCRM = async (req, res) => {
                 sets.push(`rut_rep_hash = $${i++}`); vals.push(generateHash(cleanR));
             }
         }
+        // QUIÉN RESPONDE POR ESTE CLIENTE.
+        //
+        // Se podía elegir AL CREAR la empresa y después no había forma de
+        // cambiarlo: `updateClienteCRM` no tocaba la columna. Resultado medido
+        // el 10-09-2026: 101 de 103 empresas activas sin responsable, porque
+        // las que ya existían no tenían por dónde asignarse.
+        //
+        // Acepta null para dejarlo sin asignar —a veces hay que quitar a alguien
+        // que se fue— y comprueba que el usuario sea de la misma organización:
+        // sin eso se podría poner de responsable a alguien de otro despacho
+        // mandando su id a mano.
+        if (b.responsableId !== undefined) {
+            const rid = txt(b.responsableId);
+            if (rid) {
+                const { rows } = await pool.query(
+                    `SELECT 1 FROM usuario
+                      WHERE id = $1 AND activo
+                        AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
+                    [rid, req.user?.organizacionId || null]);
+                if (!rows.length) {
+                    return res.status(400).json({
+                        success: false,
+                        message: 'Ese responsable no existe o no es de tu organización.',
+                    });
+                }
+            }
+            sets.push(`responsable_id = $${i++}`); vals.push(rid);
+        }
         if (b.contratoRenta !== undefined) {
             sets.push(`contrato_renta = $${i++}`); vals.push(b.contratoRenta === 'SÍ' || b.contratoRenta === true);
         }

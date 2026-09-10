@@ -1,186 +1,57 @@
-export const getRrhhMetrics = async (req, res) => {
-    const { empresaId } = req.query; 
+// ============================================================================
+// RRHH · LO QUE QUEDÓ DE UNA MAQUETA
+// ----------------------------------------------------------------------------
+// OJO CON EL NOMBRE DEL ARCHIVO: el módulo de RRHH SÍ FUNCIONA, pero no vive
+// acá. Lo real está en:
+//
+//     remuneraciones.controllers.js   métricas, trabajadores, parámetros,
+//                                     liquidaciones, centralización
+//     asistencia.controllers.js       asistencia
+//
+// Este archivo era una maqueta anterior. De sus ocho funciones, SEIS no estaban
+// montadas en ninguna ruta —código muerto— y las dos que sí lo estaban
+// devolvían datos inventados.
+//
+// LO QUE DEVOLVÍA `getEmployees` (hasta el 10-09-2026)
+//
+//     Carlos Pérez      12.345.678-9   Analista Contable
+//     Ana María Silva   15.987.654-3   Desarrollador Senior
+//
+// PERSONAS QUE NO EXISTEN, CON RUT. Y siempre las mismas, para cualquier
+// empresa: el `empresaId` se recibía y se ignoraba.
+//
+// POR QUÉ ESTO ERA PEOR QUE UN NÚMERO INVENTADO
+// El mismo módulo se contradecía consigo mismo. Medido el 10-09-2026 contra la
+// base real:
+//
+//     /rrhh/metrics      (el de verdad)  ->  0 empleados, $0 de masa salarial
+//     /rrhh/empleados    (este)          ->  Carlos Pérez, Ana María Silva
+//
+// Una pantalla decía que no hay nadie contratado y la otra listaba dos
+// personas con nombre y RUT. Cualquiera de las dos que se creyera, era la
+// equivocada.
+//
+// POR QUÉ 501 Y NO BORRAR EL ARCHIVO
+// Las rutas siguen registradas y el frontend las llama. Un 404 lo leería como
+// un error de red o de permisos; 501 «Not Implemented» dice lo que pasa de
+// verdad —la funcionalidad no está construida— y la pantalla puede mostrar
+// «en desarrollo» en vez de una lista vacía que parezca un fallo.
+//
+// CUANDO SE CONSTRUYA
+// La lista de trabajadores real ya existe: `GET /rrhh/trabajadores`, que lee
+// `rem_trabajador`. Lo más probable es que estas dos rutas sobren y haya que
+// apuntar la pantalla a las que sí funcionan, en vez de rellenar estas.
+// ============================================================================
 
-    if (!empresaId) return res.status(400).json({ message: "ID de empresa requerido" });
-
-    try {
-        res.json({
-            totalEmpleados: 15,
-            masaSalarial: 12500000,
-            nuevosContratos: 2,
-            finiquitos: 1,
-            variacionEmpleados: "+1",
-            variacionMasa: "+2.5%"
-        });
-    } catch (error) {
-        res.status(500).json({ message: "Error al cargar métricas de RRHH" });
-    }
+const NO_IMPLEMENTADO = {
+    success: false,
+    implementado: false,
+    message: 'Esta parte de RRHH todavía no está construida. Los datos que ' +
+             'mostraba antes eran de ejemplo y se retiraron. La lista real de ' +
+             'trabajadores está en el módulo de Remuneraciones.',
 };
 
-export const getEmployees = async (req, res) => {
-    try {
-        const { empresaId } = req.query;
+const sinImplementar = (_req, res) => res.status(501).json(NO_IMPLEMENTADO);
 
-        if (!empresaId) {
-            return res.status(400).json({ message: "ID de empresa requerido" });
-        }
-
-        const empleados = [
-            { 
-                id: '1', 
-                nombre: 'Carlos Pérez', 
-                rut: '12.345.678-9', 
-                cargo: 'Analista Contable', 
-                estado: 'Activo' 
-            },
-            { 
-                id: '2', 
-                nombre: 'Ana María Silva', 
-                rut: '15.987.654-3', 
-                cargo: 'Desarrollador Senior', 
-                estado: 'Activo' 
-            }
-        ];
-
-        return res.status(200).json(empleados);
-
-    } catch (error) {
-        console.error("❌ Error en el búnker de RRHH:", error);
-        return res.status(500).json({ message: "Error interno al recuperar personal" });
-    }
-};
-
-export const getLiquidaciones = async (req, res) => {
-    try {
-        const { empresaId } = req.query;
-
-        if (!empresaId) {
-            return res.status(400).json({ message: "ID de empresa requerido" });
-        }
-
-        const liquidaciones = [
-            { 
-                id: 'LIQ-001', 
-                empleado: 'Carlos Pérez', 
-                periodo: '2026-01', 
-                liquido: 850000, 
-                estado: 'Pagado' 
-            },
-            { 
-                id: 'LIQ-002', 
-                empleado: 'Ana María Silva', 
-                periodo: '2026-01', 
-                liquido: 1250000, 
-                estado: 'Pendiente' 
-            }
-        ];
-
-        return res.status(200).json(liquidaciones);
-
-    } catch (error) {
-        console.error("❌ Error en el búnker de liquidaciones:", error);
-        return res.status(500).json({ message: "Error interno del servidor" });
-    }
-};
-
-export const getDocuments = async (req, res) => {
-    try {
-        const { empresaId } = req.query;
-        
-        const documentos = [
-            { 
-                id: 'DOC-001', 
-                tipo: 'Contrato', 
-                empleado: 'Carlos Pérez', 
-                fecha: '2026-01-15', 
-                url: '/archivos/contrato_carlos.pdf' 
-            }
-        ];
-
-        return res.status(200).json(documentos);
-    } catch (error) {
-        return res.status(500).json({ message: "Error al acceder al archivo." });
-    }
-};
-
-export const getAsistencia = async (req, res) => {
-    try {
-        const { empresaId } = req.query;
-        const asistencia = [
-            { empleado: 'Juan Carlos Pérez', fecha: '2026-01-27', entrada: '09:01', salida: '18:05', horas: '8h 4m' },
-            { empleado: 'María Elena González', fecha: '2026-01-27', entrada: '08:55', salida: '18:01', horas: '8h 6m' }
-        ];
-        return res.status(200).json(asistencia);
-    } catch (error) {
-        return res.status(500).json({ message: "Error en el reloj del búnker" });
-    }
-};
-
-export const generateReport = async (req, res) => {
-    try {
-        const { empresaId, tipoReporte } = req.query;
-
-        if (!empresaId || !tipoReporte) {
-            return res.status(400).json({ message: "Faltan parámetros para generar el reporte" });
-        }
-
-        // switch(tipoReporte) {
-        //    case 'libro_remuneraciones': generarExcel(); break;
-        //    case 'certificados': generarPDF(); break;
-        // }
-
-        return res.status(200).json({ 
-            message: `Solicitud de ${tipoReporte} recibida correctamente para empresa ${empresaId}.`,
-            status: "En cola de procesamiento"
-        });
-
-    } catch (error) {
-        console.error("❌ Error en generador de reportes:", error);
-        return res.status(500).json({ message: "Error interno en el motor de reportes" });
-    }
-};
-
-// Configuración de RRHH
-
-export const getRrhhConfig = async (req, res) => {
-    try {
-        const { empresaId } = req.query;
-
-        if (!empresaId) {
-            return res.status(400).json({ message: "ID de empresa requerido" });
-        }
-
-        // const config = await db.rrhh_configuracion.findUnique({ where: { empresa_id: empresaId } });
-        
-        const defaultConfig = {
-            sueldoMinimo: 560000,
-            uf: 38750,
-            utm: 69200,
-            tasaSeguroCesantia: 0.006,
-            tasaSIS: 1.78,
-            afpComisiones: {
-                'Capital': 1.44, 'Cuprum': 1.44, 'Habitat': 1.27,
-                'Modelo': 0.58, 'Planvital': 1.16, 'Provida': 1.45, 'Uno': 0.69,
-            }
-        };
-
-        return res.status(200).json(defaultConfig);
-
-    } catch (error) {
-        console.error("❌ Error al recuperar configuración:", error);
-        return res.status(500).json({ message: "Error interno al leer parámetros legales" });
-    }
-};
-
-export const updateRrhhConfig = async (req, res) => {
-    try {
-        const { empresaId } = req.query;
-        const configData = req.body;
-
-        if (!empresaId) return res.status(400).json({ message: "ID de empresa requerido" });
-
-        return res.status(200).json({ message: "Configuración guardada exitosamente" });
-    } catch (error) {
-        return res.status(500).json({ message: "Error al guardar en el búnker" });
-    }
-};
+export const getEmployees = sinImplementar;
+export const getDocuments = sinImplementar;

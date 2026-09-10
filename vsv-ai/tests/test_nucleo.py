@@ -23,7 +23,7 @@ for flujo in (sys.stdout, sys.stderr):
 from core.orchestrator import Orquestador
 from memory.conversation import TURNOS_MAXIMOS, Memoria
 from security import validation
-from tools.catalogo import NOMBRES, POR_NOMBRE, describir_herramientas
+from tools.catalogo import HERRAMIENTAS, NOMBRES, POR_NOMBRE, describir_herramientas
 from tools.cliente import ClienteSimulado
 
 fallos: list[str] = []
@@ -133,7 +133,21 @@ print("\nCATÁLOGO · el contrato con el modelo")
 # ═════════════════════════════════════════════════════════════════════════════
 
 descripcion = describir_herramientas()
-revisar("todas las herramientas se describen", all(n in descripcion for n in NOMBRES))
+# YA NO SE DESCRIBEN TODAS POR OMISIÓN (cambió el 10-09-2026 con WA-002).
+#
+# Las herramientas de escritura —crear_prospecto, agregar_nota— solo se ofrecen
+# pidiéndolas, porque el asistente interno tiene que seguir siendo de solo
+# lectura: ahí cualquiera escribe cualquier cosa en un cuadro de texto.
+#
+# Que el valor por omisión sea el seguro es la garantía: quien monte un
+# asistente nuevo y se olvide del parámetro, sale sin poder escribir.
+# El detalle se prueba en tests/test_escritura.py.
+revisar("todas las de lectura se describen",
+        all(h.nombre in descripcion for h in HERRAMIENTAS if not h.escribe))
+revisar("las de escritura NO salen por omisión",
+        all(h.nombre not in descripcion for h in HERRAMIENTAS if h.escribe))
+revisar("pidiéndolas, se describen todas",
+        all(n in describir_herramientas(incluir_escritura=True) for n in NOMBRES))
 # Se buscan con el formato exacto del catálogo ("    - nombre: tipo") para que
 # un parámetro de una letra como "q" no dé positivo por casualidad.
 revisar("con sus parámetros", "- periodo:" in descripcion and "- q:" in descripcion)

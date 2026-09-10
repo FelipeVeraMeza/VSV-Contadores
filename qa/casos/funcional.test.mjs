@@ -48,9 +48,13 @@ describe('Métricas del CRM · cuadran con la base', () => {
   test('tareas vencidas son de verdad vencidas', async () => {
     const r = await pedir('/crm/metricas');
     if (r.estado !== 200) return;
+    // NOW() y no CURRENT_DATE, que es medianoche de hoy. Una tarea que vencía
+    // hoy a las 12:20, a las 15:46, está vencida; con CURRENT_DATE quedaba
+    // fuera de la cuenta y el panel —que usa NOW()— parecía inflado. El 10-09
+    // eran 3 tareas de diferencia y la prueba falló sin que hubiera bug.
     const { rows: [b] } = await pool.query(
       `SELECT COUNT(*)::int AS n FROM tarea
-        WHERE vence_at < CURRENT_DATE AND estado::text <> 'completada'
+        WHERE vence_at < NOW() AND estado::text <> 'completada'
           AND archivada_at IS NULL`);
     // Puede diferir por el ámbito (mías/equipo); lo que no puede es superarlo.
     assert.ok(r.datos.metricas.tareasVencidas <= b.n,

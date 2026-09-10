@@ -1,88 +1,52 @@
-export const getRentaMetrics = async (req, res) => {
-    try {
-        const { empresaId } = req.query;
+// ============================================================================
+// OPERACIÓN RENTA · SIN IMPLEMENTAR
+// ----------------------------------------------------------------------------
+// ESTE MÓDULO NO ESTÁ CONSTRUIDO. Estas rutas responden 501 a propósito.
+//
+// LO QUE HABÍA ANTES (hasta el 10-09-2026)
+// Cinco endpoints que devolvían 200 con números escritos a mano, IGNORANDO el
+// `empresaId` que se les pasaba. La misma respuesta para cualquier cliente:
+//
+//     cumplimiento     "Al día"
+//     regimen          "Propyme General (14 D3)"
+//     rliFinal         $89.500.000
+//     totalAPagar      $3.250.000
+//     socios           "Socio Principal", RUT 12.345.678-9
+//     alerts           "Balance Cuadrado · No se detectan diferencias"
+//
+// POR QUÉ SE QUITÓ
+// Un módulo vacío no engaña a nadie. Uno que AFIRMA que la empresa está al día,
+// que el balance cuadra y que debe pagar $3.250.000 sí: alguien puede decidir
+// mirando eso. Es el peor tipo de error, porque no se ve —la pantalla funciona,
+// los números son verosímiles, y nadie sospecha de un dato que se ve bien.
+//
+// Con 0 consultas a la base, ninguna de esas afirmaciones podía ser cierta más
+// que por casualidad.
+//
+// POR QUÉ 501 Y NO 404
+// 404 dice «esto no existe» y quien lo lea buscará el error en otra parte.
+// 501 «Not Implemented» dice la verdad: la ruta existe, el módulo está previsto,
+// y todavía no se construyó. El frontend puede distinguir ese caso y mostrar
+// «en desarrollo» en vez de un error.
+//
+// CUANDO SE CONSTRUYA
+// Cada una de estas funciones tiene que salir de la base: los datos están en
+// `comprobantes`, `documentos_emitidos` y `documentos_recibidos`. Mientras eso
+// no exista, es mejor no mostrar nada que mostrar algo inventado.
+// ============================================================================
 
-        const metrics = {
-            regimen: "Propyme General (14 D3)",
-            cumplimiento: "Al día",
-            proximaDeclaracion: "DJ 1948 - 28/03/2026",
-            observacionesCount: 0,
-            kpis: {
-                liquidez: "1.92",
-                endeudamiento: 42.5,
-                rentabilidad: 14.8
-            },
-            aiSuggestion: "La IA sugiere provisionar un 2% adicional para el Impuesto de Primera Categoría basado en el flujo de caja proyectado.",
-            alerts: [
-                { title: 'Vencimiento DJ 1887', desc: 'Plazo final en 15 días. Información de sueldos lista.', color: 'text-yellow-400' },
-                { title: 'Revisión de PPM', desc: 'Tu tasa de PPM (1.5%) es óptima para la utilidad actual.', color: 'text-green-400' },
-                { title: 'Balance Cuadrado', desc: 'No se detectan diferencias entre Libro Mayor y Registro de Compras.', color: 'text-blue-400' }
-            ]
-        };
-
-        return res.status(200).json(metrics);
-    } catch (error) {
-        return res.status(500).json({ message: "Error al calcular métricas de renta." });
-    }
+const NO_IMPLEMENTADO = {
+    success: false,
+    implementado: false,
+    message: 'El módulo de Operación Renta todavía no está construido. ' +
+             'Los datos que mostraba antes eran de ejemplo y se retiraron para ' +
+             'que nadie tomara decisiones con ellos.',
 };
 
-export const getAnalisisRenta = async (req, res) => {
-    try {
-        const analisis = {
-            rli: {
-                resultadoBalance: 85000000,
-                agregados: 12500000,
-                deducciones: 8000000,
-                rliFinal: 89500000
-            },
-            cpt: {
-                activoTotal: 250000000,
-                pasivosExigibles: 120000000,
-                cptFinal: 130000000
-            }
-        };
-        return res.status(200).json(analisis);
-    } catch (error) {
-        return res.status(500).json({ message: "Error en motor de RLI/CPT." });
-    }
-};
+const sinImplementar = (_req, res) => res.status(501).json(NO_IMPLEMENTADO);
 
-export const getCalculoImpuestos = async (req, res) => {
-    try {
-        const calculo = {
-            impuestoDeterminado: 8950000,
-            creditos: 1200000,
-            ppmPagados: 4500000,
-            saldoAFavor: 0,
-            totalAPagar: 3250000
-        };
-        return res.status(200).json(calculo);
-    } catch (error) {
-        return res.status(500).json({ message: "Error en cálculo de impuestos." });
-    }
-};
-
-export const getAnalisisSocios = async (req, res) => {
-    try {
-        const socios = [
-            { nombre: "Socio Principal", rut: "12.345.678-9", retiros: 15000000, credito: 1500000 },
-            { nombre: "Socio Minoritario", rut: "18.987.654-3", retiros: 5000000, credito: 500000 }
-        ];
-        return res.status(200).json(socios);
-    } catch (error) {
-        return res.status(500).json({ message: "Error al recuperar datos de socios." });
-    }
-};
-
-export const getDeclaracionesRenta = async (req, res) => {
-    try {
-        const declaraciones = [
-            { codigo: "1887", nombre: "Sueldos", estado: "Aceptada", vencimiento: "19/03/2026" },
-            { codigo: "1948", nombre: "Retiros y Créditos", estado: "Pendiente", vencimiento: "28/03/2026" },
-            { codigo: "F22", nombre: "Impuesto a la Renta", estado: "Borrador", vencimiento: "30/04/2026" }
-        ];
-        return res.status(200).json(declaraciones);
-    } catch (error) {
-        return res.status(500).json({ message: "Error al listar declaraciones." });
-    }
-};
+export const getRentaMetrics      = sinImplementar;
+export const getAnalisisRenta     = sinImplementar;
+export const getCalculoImpuestos  = sinImplementar;
+export const getAnalisisSocios    = sinImplementar;
+export const getDeclaracionesRenta = sinImplementar;

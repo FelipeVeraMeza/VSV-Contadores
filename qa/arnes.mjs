@@ -23,6 +23,19 @@ const cache = new Map();
  * Devuelve una sesión válida del rol pedido. Se toma una EXISTENTE en vez de
  * crearla: así la prueba se ejerce contra usuarios reales con sus permisos
  * reales, que es donde aparecen los problemas de aislamiento.
+ *
+ * ENTRE VARIOS CANDIDATOS, GANA LA CUENTA GENÉRICA.
+ *
+ * Los tres usuarios de la oficina son «Administrador», así que pedir el rol a
+ * secas devolvía a quien tuviera la sesión más nueva —una persona real—. Todo
+ * lo que el arnés escribiera quedaba firmado con su nombre.
+ *
+ * El 10-09-2026 eso puso 10 comentarios en el tablero a nombre de Víctor y de
+ * Matías que ninguno de los dos escribió. Hubo que reponerlos uno por uno.
+ *
+ * No es cosmético: los comentarios son el registro de quién dijo qué, y una
+ * firma equivocada corrompe justamente eso. Ordenar primero por la cuenta
+ * genérica hace que lo que escribe una herramienta se vea como lo que es.
  */
 export async function sesionDe(rol = 'Administrador') {
   if (cache.has(rol)) return cache.get(rol);
@@ -31,7 +44,8 @@ export async function sesionDe(rol = 'Administrador') {
             u.organizacion_id
        FROM sessions s JOIN usuario u ON u.id = s.usuario_id
       WHERE s.expires_at > NOW() AND u.activo = true AND u.rol::text = $1
-      ORDER BY s.expires_at DESC LIMIT 1`, [rol]);
+      ORDER BY (u.nombre ILIKE '%master%') DESC, s.expires_at DESC
+      LIMIT 1`, [rol]);
   if (!rows.length) return null;
   cache.set(rol, rows[0]);
   return rows[0];

@@ -6,6 +6,7 @@ import { toast } from '@/components/ui/use-toast';
 
 import { useBunkerData } from './crm/crmData';
 import { updateClienteApi, eliminarEmpresaApi, registrarPagoClienteApi } from '@/services/crmService';
+import { getCatalogosApi } from '@/services/personaService';
 import CrmImportModal from './crm/modals/CrmImportModal';
 import CrmImportProspectosModal from './crm/modals/CrmImportProspectosModal';
 import CrmErrorBoundary from './crm/CrmErrorBoundary';
@@ -339,6 +340,54 @@ const CRM = () => {
   //
   // Se confirma con el monto exacto porque es plata: dar por pagado lo que no se
   // pagó hace que se deje de perseguir a quien debe.
+  // Los usuarios del equipo que pueden hacerse cargo de un cliente. Se piden
+  // al catálogo del CRM, que ya los devuelve filtrados por organización.
+  const [ejecutivos, setEjecutivos] = useState([]);
+  useEffect(() => {
+    (async () => {
+      try {
+        const user = JSON.parse(localStorage.getItem('user') || '{}');
+        if (!user.sessionId) return;
+        const r = await getCatalogosApi(user.sessionId);
+        const d = await r.json();
+        if (d.success) setEjecutivos(d.ejecutivos || []);
+      } catch { /* si falla, el selector queda vacío y no se puede asignar */ }
+    })();
+  }, []);
+
+  // ASIGNAR RESPONSABLE A VARIOS CLIENTES DE UNA VEZ.
+  //
+  // Al 10-09-2026 había 101 de 103 empresas activas sin responsable. No era
+  // desidia: el responsable solo se podía elegir AL CREAR la empresa —
+  // `updateClienteCRM` ni siquiera tocaba la columna—, así que las que ya
+  // existían no tenían por dónde asignarse. Ir una por una son 101 fichas.
+  const handleBulkAsignarResponsable = async (clientsArr, usuarioId) => {
+    const user = JSON.parse(localStorage.getItem('user') || '{}');
+    if (!user.sessionId || !clientsArr.length) return;
+
+    const quien = usuarioId
+      ? (ejecutivos.find(u => u.id === usuarioId)?.nombre || 'ese usuario')
+      : 'nadie (queda sin responsable)';
+    if (!window.confirm(
+      `Se asignará ${clientsArr.length} cliente(s) a ${quien}.\n\n¿Continuar?`
+    )) return;
+
+    let ok = 0, fallos = 0;
+    for (const c of clientsArr) {
+      try {
+        const r = await updateClienteApi(user.sessionId, c.id, { responsableId: usuarioId });
+        const d = await r.json();
+        d.success ? ok++ : fallos++;
+      } catch { fallos++; }
+    }
+    toast({
+      title: `${ok} cliente(s) asignados`,
+      description: fallos ? `${fallos} no se pudieron actualizar.` : undefined,
+      variant: fallos ? 'destructive' : undefined,
+    });
+    refresh();
+  };
+
   const handleBulkRegistrarPago = async (clientsArr) => {
     const user = JSON.parse(localStorage.getItem('user') || '{}');
     if (!user.sessionId) return;
@@ -461,6 +510,8 @@ const CRM = () => {
                 creadores={creadores}
                 onBulkDelete={handleBulkDelete}
                 onBulkRegistrarPago={handleBulkRegistrarPago}
+                onBulkAsignarResponsable={handleBulkAsignarResponsable}
+                ejecutivos={ejecutivos}
                 onCrear={() => setShowCrearEmpresa(true)}
                 esAdminMaster={esAdminMaster}
                 getCompletitud={completitudFicha}

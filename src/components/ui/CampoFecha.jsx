@@ -63,7 +63,16 @@ const aISO = (texto) => {
   return iso;
 };
 
-const CampoFecha = ({ label, value, min, max, onChange }) => {
+// `onListo` se llama cuando la fecha quedó ELEGIDA EN EL CALENDARIO, no cuando
+// simplemente cambió. Sirve para que el rango salte solo al segundo campo:
+// nadie elige un «desde» sin querer poner un «hasta» después (10-09-2026).
+//
+// NO se dispara al escribir a mano: ahí la persona ya está en el teclado y
+// moverle el foco de golpe sería peor que dejarla donde está.
+// `abrirRef` es un hueco donde el componente deja su función de abrir el
+// calendario, para que otro campo pueda pedírselo. Es lo que permite que el
+// rango encadene «Desde» → «Hasta» sin que uno sepa del otro.
+const CampoFecha = ({ label, value, min, max, onChange, onListo, abrirRef }) => {
   const [texto, setTexto] = useState(() => aTexto(value));
   const [aviso, setAviso] = useState('');
   const nativo = useRef(null);
@@ -97,6 +106,11 @@ const CampoFecha = ({ label, value, min, max, onChange }) => {
     try { nativo.current?.showPicker?.(); } catch { /* el input transparente ya recibió el clic */ }
   };
 
+  // Se publica hacia afuera para que otro campo pueda abrir este calendario.
+  useEffect(() => {
+    if (abrirRef) abrirRef.current = abrirCalendario;
+  });
+
   return (
     <div className="group relative flex flex-col">
       <span className="text-[8px] font-black uppercase tracking-[0.2em] text-slate-400 group-focus-within:text-blue-600 transition-colors mb-0.5">
@@ -119,7 +133,14 @@ const CampoFecha = ({ label, value, min, max, onChange }) => {
           <CalendarRange className="h-3.5 w-3.5 pointer-events-none" />
           <input
             ref={nativo} type="date" value={value || ''} min={min} max={max}
-            onChange={e => e.target.value && onChange(e.target.value)}
+            onChange={e => {
+              if (!e.target.value) return;
+              onChange(e.target.value);
+              // Se espera un instante: el calendario nativo se cierra solo al
+              // elegir, y mover el foco antes de que cierre lo deja abierto
+              // encima del campo siguiente.
+              if (onListo) setTimeout(() => onListo(e.target.value), 120);
+            }}
             tabIndex={-1} aria-hidden="true"
             className="absolute inset-0 opacity-0 cursor-pointer [color-scheme:light]"
           />

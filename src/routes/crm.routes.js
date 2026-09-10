@@ -9,6 +9,9 @@ import {
     listarNotificaciones, marcarNotificaciones, canalDeAvisos, quienEstaConectado,
 } from '../controllers/crm.controllers.js';
 import {
+    listarVinculos, crearVinculo, eliminarVinculo, sugerenciasAlCompletar,
+} from '../controllers/tareaVinculo.controllers.js';
+import {
     listarPlantillas, crearPlantilla, actualizarPlantilla, eliminarPlantilla, usarPlantilla,
 } from '../controllers/plantillas.controllers.js';
 import { requireSession, requireModulo } from '../middleware/auth.js';
@@ -83,5 +86,12 @@ router.put('/tareas/:id', requireSession, uuidValido('id'), exigirPermisoTarea('
 // Archivar es "editar", no "eliminar": no se pierde nada y se puede deshacer.
 router.patch('/tareas/:id/archivar', requireSession, uuidValido('id'), exigirPermisoTarea('editar'), archivarTarea);
 router.delete('/tareas/:id', requireSession, uuidValido('id'), exigirPermisoTarea('eliminar'), eliminarTarea);
+
+// Vinculos entre tareas. Ver controllers/tareaVinculo.controllers.js: NINGUNO
+// cierra nada solo; `sugerencias` dice que quedaria resuelto y decide la persona.
+router.get('/tareas/:id/vinculos', requireSession, uuidValido('id'), exigirPermisoTarea('ver'), listarVinculos);
+router.get('/tareas/:id/vinculos/sugerencias', requireSession, uuidValido('id'), exigirPermisoTarea('ver'), sugerenciasAlCompletar);
+router.post('/tareas/:id/vinculos', requireSession, uuidValido('id'), exigirPermisoTarea('editar'), crearVinculo);
+router.delete('/vinculos/:vinculoId', requireSession, uuidValido('vinculoId'), eliminarVinculo);
 
 export default router;

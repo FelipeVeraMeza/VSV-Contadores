@@ -18,7 +18,7 @@
 // ============================================================================
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { pedir, pool, cerrar } from '../arnes.mjs';
+import { pedir, pool, cerrar, sesionDe } from '../arnes.mjs';
 
 let reunionId = null;
 let tareaId = null;
@@ -29,16 +29,18 @@ before(async () => {
   // o el servidor responde 404 —correctamente— porque no la creó ni está
   // invitado.
   //
-  // Se replica el criterio del arnés (`ORDER BY s.expires_at DESC LIMIT 1` sobre
-  // Administrador) en vez de tomar «una sesión cualquiera»: la primera versión
-  // de esta prueba usaba un LIMIT 1 sin ORDER BY, creaba la reunión a nombre de
-  // Víctor y después pedía como Administrador master. Trece pruebas en rojo por
-  // un permiso que funcionaba bien.
-  const { rows: u } = await pool.query(
-    `SELECT s.usuario_id, u.organizacion_id
-       FROM sessions s JOIN usuario u ON u.id = s.usuario_id
-      WHERE s.expires_at > NOW() AND u.activo AND u.rol::text = 'Administrador'
-      ORDER BY s.expires_at DESC LIMIT 1`);
+  // SE PIDE LA SESIÓN AL ARNÉS, no se replica su criterio a mano.
+  //
+  // Copiar el ORDER BY funcionaba hasta que el arnés cambió el suyo: el
+  // 10-09-2026 pasó a preferir «Administrador master» sobre la sesión más
+  // nueva —para que lo que escribe una herramienta no quede firmado por una
+  // persona real— y esta prueba siguió creando la reunión para el otro
+  // usuario. Trece pruebas en rojo, otra vez, por un permiso que funcionaba.
+  //
+  // Dos copias del mismo criterio son dos cosas que se separan. Con
+  // `sesionDe()` hay una sola.
+  const s = await sesionDe('Administrador');
+  const u = s ? [{ usuario_id: s.usuario_id, organizacion_id: s.organizacion_id }] : [];
   if (!u.length) return;
   const { usuario_id, organizacion_id } = u[0];
 
@@ -230,16 +232,16 @@ describe('Permisos', () => {
     // sin invitación: tiene que responder 404, no el contenido.
     // El usuario tiene que ser EL MISMO que usa `pedir()`, si no la consulta
     // busca «ajena para cualquiera» y puede devolver una que sí es suya.
+    // Se pregunta al arnés en vez de repetir su criterio de elección acá: dos
+    // copias de la misma regla se separan en cuanto una cambia.
+    const yo = await sesionDe('Administrador');
+    if (!yo) return;
     const { rows } = await pool.query(
-      `WITH yo AS (
-          SELECT s.usuario_id FROM sessions s JOIN usuario u ON u.id = s.usuario_id
-           WHERE s.expires_at > NOW() AND u.activo AND u.rol::text = 'Administrador'
-           ORDER BY s.expires_at DESC LIMIT 1)
-       SELECT r.id FROM reunion r, yo
-        WHERE r.creado_por IS DISTINCT FROM yo.usuario_id
+      `SELECT r.id FROM reunion r
+        WHERE r.creado_por IS DISTINCT FROM $1::uuid
           AND NOT EXISTS (SELECT 1 FROM reunion_participante rp
-                           WHERE rp.reunion_id = r.id AND rp.usuario_id = yo.usuario_id)
-        LIMIT 1`);
+                           WHERE rp.reunion_id = r.id AND rp.usuario_id = $1::uuid)
+        LIMIT 1`, [yo.usuario_id]);
     if (!rows.length) {
       console.log('      ℹ no hay una reunión ajena para comprobarlo');
       return;

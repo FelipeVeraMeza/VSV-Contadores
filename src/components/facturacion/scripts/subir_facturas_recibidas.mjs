@@ -30,14 +30,43 @@ const limpiarRut = (rut) => {
 const MAPEO_DTE = {
     "Factura Electronica": 33,
     "Nota de Credito Electronica": 61,
+    "Nota de Debito Electronica": 56,
     "Factura Exenta Electronica": 34,
     "Guia de Despacho Electronica": 52,
-    "Boleta Electronica": 39
+    "Boleta Electronica": 39,
+    "Boleta Exenta Electronica": 41,
+    "Factura de Compra Electronica": 46,
 };
+
+// EL TEXTO DEL SII NO SE COMPARA TAL CUAL (10-09-2026).
+//
+// El mapeo de arriba busca coincidencia EXACTA. Bastaba que el SII devolviera
+// «Boleta Electrónica» con tilde, dos espacios, o en mayúsculas, para que no
+// encontrara nada — y entonces el `|| 33` de más abajo la guardaba COMO
+// FACTURA. El documento no se perdía: se guardaba disfrazado, con IVA que no
+// le corresponde, y nadie lo notaba porque parecía una factura normal.
+//
+// Se normaliza antes de comparar: sin tildes, sin espacios de más, en
+// minúsculas. Así «Boleta Electrónica», «BOLETA ELECTRONICA» y
+// «Boleta  Electronica» son la misma cosa.
+const normalizar = (t) => (t || '')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')   // saca las tildes
+    .replace(/\s+/g, ' ').trim().toLowerCase();
+
+const MAPEO_NORMALIZADO = Object.fromEntries(
+    Object.entries(MAPEO_DTE).map(([k, v]) => [normalizar(k), v])
+);
+
+/** Devuelve el tipo de DTE, o null si no se reconoce. NUNCA adivina. */
+const tipoDteDe = (textoDelSii) => MAPEO_NORMALIZADO[normalizar(textoDelSii)] ?? null;
 
 async function inyectarCompras() {
     let insertados = 0;
     let duplicados = 0;
+    // Los que el SII nombro de una forma que no esta en MAPEO_DTE. No se
+    // guardan y se listan al final: agregar el tipo que falte es un minuto,
+    // pero solo si alguien se entera de que aparecio.
+    const sinClasificar = [];
     let empresasCreadas = 0;
     let sinDetalle = 0;
 
@@ -115,7 +144,22 @@ async function inyectarCompras() {
             // ========================================================
             // AHORA SÍ, INSERTAMOS LA FACTURA DE COMPRA
             // ========================================================
-            const tipoDte = MAPEO_DTE[doc.documento] || 33;
+            // ANTES ESTO DECÍA `|| 33`, Y ESE ERA EL BUG (10-09-2026).
+            //
+            // Un documento cuyo texto no coincidía con el mapeo se guardaba
+            // COMO FACTURA. No se perdía: se guardaba disfrazado, con IVA
+            // calculado que no le corresponde, y nadie lo veía porque en el
+            // libro de compras parecía una factura más.
+            //
+            // Adivinar el tipo de un documento tributario es peor que no
+            // guardarlo: un error visible se corrige, uno silencioso se
+            // arrastra hasta que no cuadra el F29.
+            const tipoDte = tipoDteDe(doc.documento);
+            if (tipoDte === null) {
+                sinClasificar.push({ folio: doc.folio, texto: doc.documento, rut: doc.rutEmisor });
+                console.log(`⚠️  NO RECONOCIDO: «${doc.documento}» (folio ${doc.folio}). No se guarda: hay que agregarlo a MAPEO_DTE.`);
+                continue;
+            }
             const folio = parseInt(doc.folio);
             const rutProveedor = limpiarRut(doc.rutEmisor);
             const razonSocialProveedor = doc.razonSocial;

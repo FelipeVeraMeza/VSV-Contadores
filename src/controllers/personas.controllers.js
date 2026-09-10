@@ -639,20 +639,39 @@ export const actualizarPersona = async (req, res) => {
 export const agregarNotaPersona = async (req, res) => {
     try {
         const { id } = req.params;
-        const { texto } = req.body;
+        const { texto, esIa } = req.body;
         if (!texto || !texto.trim()) return res.status(400).json({ success: false, message: 'La nota no puede estar vacía.' });
         if (!await cargarPersonaPermitida(req, id)) return res.status(404).json(NO_ENCONTRADO);
+
+        // `es_ia` ESTABA FIJO EN FALSE (corregido el 10-09-2026).
+        //
+        // La columna existe desde el 25-06 y la ficha ya la muestra —el punto
+        // «esIa» del listado de notas— pero no había por dónde escribirla: al
+        // 10-09 había 0 notas marcadas. Es el mismo patrón que `responsable_id`
+        // y `tarea.persona_id`: columna viva, pantalla lista, y sin forma de
+        // llenarla, así que el dato quedaba vacío para siempre.
+        //
+        // Lo necesita WA-002: cuando la IA escriba en una ficha, quien la abra
+        // en tres semanas tiene que poder distinguir qué dijo un cliente por
+        // WhatsApp de qué escribió una persona del equipo. Sin esta marca, todo
+        // se ve igual y la nota de un bot pasa por la de un compañero.
+        //
+        // Por omisión sigue siendo FALSE: quien no lo mande, escribe como
+        // persona, que es lo que hace la pantalla de hoy.
+        const marcaIa = esIa === true;
+        const autor = marcaIa ? 'VSV AI' : (req.user?.nombre || null);
+
         const result = await pool.query(
             `INSERT INTO nota (persona_id, texto, usuario_id, usuario_nombre, es_ia)
-             VALUES ($1,$2,$3,$4,FALSE) RETURNING id, texto, usuario_nombre, created_at`,
-            [id, texto.trim(), req.user?.usuarioId || null, req.user?.nombre || null]
+             VALUES ($1,$2,$3,$4,$5) RETURNING id, texto, usuario_nombre, es_ia, created_at`,
+            [id, texto.trim(), req.user?.usuarioId || null, autor, marcaIa]
         );
         // Registrar una nota cuenta como contacto → actualiza la fecha de último contacto.
         await pool.query(`UPDATE persona SET fecha_ultimo_contacto = NOW() WHERE id = $1`, [id]);
         const n = result.rows[0];
         return res.json({
             success: true,
-            nota: { id: n.id, texto: n.texto, autor: n.usuario_nombre || 'Sistema', esIa: false, fecha: n.created_at ? new Date(n.created_at).toLocaleString('es-CL') : '' }
+            nota: { id: n.id, texto: n.texto, autor: n.usuario_nombre || 'Sistema', esIa: n.es_ia === true, fecha: n.created_at ? new Date(n.created_at).toLocaleString('es-CL') : '' }
         });
     } catch (error) {
         console.error('❌ Error agregando nota:', error.message);
@@ -693,6 +712,42 @@ export const cambiarEstadoPersona = async (req, res) => {
         if (anterior === estado) return res.status(400).json({ success: false, message: 'El cliente ya está en ese estado.' });
 
         await client.query('BEGIN');
+
+        // GUARDA CONTRA EL CAMBIO REPETIDO (10-09-2026).
+        //
+        // EL HALLAZGO: 127 de 135 personas tenían el MISMO cambio de estado
+        // anotado DOS VECES en su historial, separadas por 8 a 21 milisegundos.
+        // Una fila decía «Cambio manual» y la otra el motivo real («dejaron de
+        // contestar»), y el orden variaba entre una y otra —señal de que las dos
+        // peticiones llegaban en paralelo, no una después de la otra—.
+        //
+        // Nadie pulsa dos veces en 15 ms: es la misma petición enviada dos
+        // veces. La comprobación de «ya está en ese estado» de más arriba no lo
+        // frena, porque las dos consultan antes de que cualquiera escriba.
+        //
+        // POR QUÉ IMPORTA: el historial de estados es lo único que permite
+        // auditar y revertir el embudo comercial —`tarea` no tiene nada
+        // parecido—. Un historial con cada cambio duplicado y motivos
+        // contradictorios no sirve para ninguna de las dos cosas.
+        //
+        // El candado es por (persona + estado destino), así que dos personas
+        // trabajando a la vez no se estorban. Se suelta al terminar la
+        // transacción. Es el mismo remedio que ya se aplicó a los comentarios
+        // de tarea, y por la misma razón.
+        await client.query(
+            `SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`,
+            [String(id), String(estado)]
+        );
+
+        // Ya dentro del candado, esto sí es de fiar: si otra petición gemela
+        // entró primero, el estado ya cambió y acá se ve.
+        const { rows: ahora } = await client.query(
+            `SELECT estado FROM persona WHERE id = $1`, [id]);
+        if (ahora[0]?.estado === estado) {
+            await client.query('ROLLBACK');
+            return res.json({ success: true, estado, yaEstaba: true });
+        }
+
         await client.query(`UPDATE persona SET estado = $1, updated_at = NOW() WHERE id = $2`, [estado, id]);
         await client.query(
             `INSERT INTO persona_estado_historial (persona_id, estado_anterior, estado_nuevo, motivo, usuario_id, usuario_nombre)

@@ -22,6 +22,7 @@ import {
     usarPlantillaApi, guardarComoPlantillaApi, buscarEmpresasApi,
 } from '@/services/crmService';
 import { getCatalogosApi as getCatalogosPersonasApi, listarPersonasApi } from '@/services/personaService';
+import VinculosTarea from '@/components/tareas/VinculosTarea';
 
 const getUser = () => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } };
 const getSessionId = () => getUser().sessionId;
@@ -1360,6 +1361,10 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, onAbrir, onMostra
                         {subiendo ? <Loader2 size={13} className="animate-spin" /> : <Paperclip size={13} />} Adjuntar archivo (máx. {kb(limites.porArchivo)})
                     </button>
                 </div>
+
+                {/* Vinculos con otras tareas. No cierran nada solos: ver
+                    components/tareas/VinculosTarea.jsx */}
+                <VinculosTarea sessionId={getSessionId()} tareaId={tareaId} onCambio={cargar} />
 
                 {/* Comentarios */}
                 <div>

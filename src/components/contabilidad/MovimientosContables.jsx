@@ -874,6 +874,21 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
   // la que hoy quedaba fija en 5101-01 para todo el mundo.
   const [cuentaIngreso, setCuentaIngreso] = useState(CUENTAS.VENTAS);
 
+  // LA CUENTA DE GASTO, para las compras del mismo lote (10-09-2026).
+  //
+  // El panel contabiliza ventas Y compras juntas, pero solo preguntaba por la
+  // cuenta de ingreso: el rótulo decía «¿contra qué cuenta van las ventas?»
+  // aunque el lote llevara compras, y esas compras se imputaban SIEMPRE a
+  // 4201-08 GASTOS GENERALES sin que nadie pudiera cambiarlo.
+  //
+  // Lo reportó Víctor en la reunión: estaba en la pestaña de compras y la
+  // pregunta hablaba de ventas. No era solo el texto — la cuenta elegida
+  // tampoco se aplicaba a las compras.
+  const [cuentaGasto, setCuentaGasto] = useState(CUENTAS.GASTOS);
+
+  // Para encadenar los dos campos del rango: «Desde» pide que se abra «Hasta».
+  const abrirHastaRef = React.useRef(null);
+
   // ── LAS CUENTAS QUE SE CAMBIARON A MANO EN LA REVISIÓN ──────────
   //
   // La revisión no es solo para mirar: cada asiento se puede corregir ahí
@@ -891,7 +906,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
   // las correcciones puntuales anteriores dejan de tener sentido: estaban
   // hechas sobre otros asientos. Se limpian en vez de quedar escondidas y
   // aplicarse sin que nadie se acuerde de ellas.
-  React.useEffect(() => { setEdicionRevision({}); }, [cuentaIngreso]);
+  React.useEffect(() => { setEdicionRevision({}); }, [cuentaIngreso, cuentaGasto]);
 
   // Las cuentas de ingreso del plan. En el plan chileno el 5 es resultado por
   // ingreso; si el plan de la empresa todavía no está cargado se ofrece al
@@ -900,6 +915,15 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
     const delPlan = soloImputables(plan).filter(c => String(c.codigo || '').startsWith('5'));
     if (delPlan.length) return delPlan;
     return [{ codigo: CUENTAS.VENTAS, descripcion: CUENTAS_NOMBRE[CUENTAS.VENTAS] }];
+  }, [plan]);
+
+  // Las cuentas de GASTO. En el plan chileno el 4 es resultado por gasto, igual
+  // que el 5 es resultado por ingreso. Mismo criterio que arriba: si el plan de
+  // la empresa no está cargado se ofrece al menos la de siempre.
+  const cuentasGasto = useMemo(() => {
+    const delPlan = soloImputables(plan).filter(c => String(c.codigo || '').startsWith('4'));
+    if (delPlan.length) return delPlan;
+    return [{ codigo: CUENTAS.GASTOS, descripcion: CUENTAS_NOMBRE[CUENTAS.GASTOS] }];
   }, [plan]);
 
   // El asiento que va a quedar. Es `generarLineasAsiento` —el mismo molde que
@@ -911,11 +935,17 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
   // de las líneas se invierte, así que «la segunda línea» sería la equivocada.
   const lineasConCuentas = useCallback((doc, tipoMov) => {
     const lineas = calcLineasDefault(doc, tipoMov);
-    if (tipoMov !== 'ventas' || !cuentaIngreso || cuentaIngreso === CUENTAS.VENTAS) return lineas;
-    return lineas.map(l => l.cuenta === CUENTAS.VENTAS
-      ? { ...l, cuenta: cuentaIngreso, nombre: getNombre(cuentaIngreso) }
+    // Cada clase reemplaza SU cuenta de resultado: la de ingreso en una venta,
+    // la de gasto en una compra. Antes solo se tocaba la de ventas, así que la
+    // compra quedaba clavada en 4201-08 aunque el panel dijera otra cosa.
+    const [porDefecto, elegida] = tipoMov === 'compras'
+      ? [CUENTAS.GASTOS, cuentaGasto]
+      : [CUENTAS.VENTAS, cuentaIngreso];
+    if (!elegida || elegida === porDefecto) return lineas;
+    return lineas.map(l => l.cuenta === porDefecto
+      ? { ...l, cuenta: elegida, nombre: getNombre(elegida) }
       : l);
-  }, [cuentaIngreso, plan]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cuentaIngreso, cuentaGasto, plan]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // EL asiento definitivo de un documento: lo corregido a mano si se tocó, y si
   // no la propuesta. Es la única función que debe usarse para contabilizar —
@@ -1554,8 +1584,18 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
               {alcance === 'rango' && (
                 <div className="flex items-center gap-4 flex-wrap bg-slate-50 border border-[#efe8dd] rounded-xl px-3 py-2.5">
                   <CalendarDays className="h-4 w-4 text-amber-600 shrink-0" />
-                  <CampoFecha label="Desde" value={fechaDesde} onChange={setFechaDesde} />
-                  <CampoFecha label="Hasta" value={fechaHasta} onChange={setFechaHasta} />
+                  {/* Al elegir «Desde» en el calendario, se abre solo el de
+                      «Hasta»: un rango sin fecha final no sirve de nada, y
+                      obligaba a cerrar un calendario y abrir el otro a mano.
+                      Lo pidió Victor en la reunion del 10-09-2026. */}
+                  <CampoFecha
+                    label="Desde" value={fechaDesde} onChange={setFechaDesde}
+                    onListo={() => abrirHastaRef.current?.()}
+                  />
+                  <CampoFecha
+                    label="Hasta" value={fechaHasta} onChange={setFechaHasta}
+                    abrirRef={abrirHastaRef}
+                  />
                 </div>
               )}
 
@@ -1592,26 +1632,86 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                   el deudor, el proveedor y el IVA salen del tipo de documento.
                   La de ingreso sí cambia según el giro de la empresa, y hasta
                   ahora quedaba clavada en 5101-01 para todas. */}
-              <div>
-                <p className="text-sm font-bold text-slate-800 mb-2.5">¿Contra qué cuenta van las ventas?</p>
-                <Select value={cuentaIngreso} onValueChange={setCuentaIngreso}>
-                  <SelectTrigger className="w-full bg-white border border-[#efe8dd] rounded-xl h-11 text-xs text-slate-900">
-                    <SelectValue>
-                      <span className="font-mono">{cuentaIngreso} — {getNombre(cuentaIngreso)}</span>
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent className="max-h-64">
-                    {cuentasIngreso.map(c => (
-                      <SelectItem key={c.codigo} value={c.codigo}>
-                        <span className="font-mono text-xs">{c.codigo} — {c.descripcion}</span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
+              {/* UNA PREGUNTA POR CLASE, Y SOLO SI EL LOTE LA TRAE.
+                  Antes había un solo selector rotulado «¿contra qué cuenta van
+                  las ventas?» que se mostraba SIEMPRE —también con un lote de
+                  puras compras— y cuya elección ni siquiera se aplicaba a las
+                  compras: quedaban clavadas en 4201-08.
+
+                  El nombre va PRIMERO y el código después, en gris: uno busca
+                  «ventas», no «5101-01». Son 289 cuentas y nadie se las sabe
+                  de memoria. */}
+              {docsDelAlcance.ventas.length > 0 && (
+                <div>
+                  <p className="text-sm font-bold text-slate-800 mb-1">
+                    ¿Contra qué cuenta van las ventas?
+                  </p>
+                  <p className="text-[11px] text-slate-500 mb-2">
+                    {formatNum(docsDelAlcance.ventas.length)}{' '}
+                    {docsDelAlcance.ventas.length === 1 ? 'venta' : 'ventas'} en este lote ·
+                    puedes cambiarla
+                  </p>
+                  <Select value={cuentaIngreso} onValueChange={setCuentaIngreso}>
+                    <SelectTrigger className="w-full bg-white border border-[#efe8dd] rounded-xl h-11 text-xs text-slate-900 hover:border-emerald-500/50">
+                      <SelectValue>
+                        <span>
+                          {getNombre(cuentaIngreso)}
+                          <span className="font-mono text-slate-400 ml-2">{cuentaIngreso}</span>
+                        </span>
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent className="max-h-64">
+                      {cuentasIngreso.map(c => (
+                        <SelectItem key={c.codigo} value={c.codigo}>
+                          <span className="text-xs">
+                            {c.descripcion}
+                            <span className="font-mono text-slate-400 ml-2">{c.codigo}</span>
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {docsDelAlcance.compras.length > 0 && (
+                <div>
+                  <p className="text-sm font-bold text-slate-800 mb-1">
+                    ¿Contra qué cuenta van las compras?
+                  </p>
+                  <p className="text-[11px] text-slate-500 mb-2">
+                    {formatNum(docsDelAlcance.compras.length)}{' '}
+                    {docsDelAlcance.compras.length === 1 ? 'compra' : 'compras'} en este lote ·
+                    puedes cambiarla
+                  </p>
+                  <Select value={cuentaGasto} onValueChange={setCuentaGasto}>
+                    <SelectTrigger className="w-full bg-white border border-[#efe8dd] rounded-xl h-11 text-xs text-slate-900 hover:border-red-500/50">
+                      <SelectValue>
+                        <span>
+                          {getNombre(cuentaGasto)}
+                          <span className="font-mono text-slate-400 ml-2">{cuentaGasto}</span>
+                        </span>
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent className="max-h-64">
+                      {cuentasGasto.map(c => (
+                        <SelectItem key={c.codigo} value={c.codigo}>
+                          <span className="text-xs">
+                            {c.descripcion}
+                            <span className="font-mono text-slate-400 ml-2">{c.codigo}</span>
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {(docsDelAlcance.ventas.length > 0 || docsDelAlcance.compras.length > 0) && (
+                <p className="text-[11px] text-slate-500 -mt-1 leading-relaxed">
                   Es el punto de partida. En el paso siguiente puedes cambiársela a cualquiera, una por una.
                 </p>
-              </div>
+              )}
 
               {/* EL RESUMEN, como una frase con el número grande al lado.
                   Antes eran tres recuadros con rótulos en versalitas —VENTAS,

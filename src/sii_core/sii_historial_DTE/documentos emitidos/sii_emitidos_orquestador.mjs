@@ -85,7 +85,21 @@ async function extraerTablaFoliosEmitidos(page) {
                         let mNeto = Math.round(montoTotal / 1.19);
                         let mIva = montoTotal - mNeto;
                         
-                        if (documento.toUpperCase().includes('EXENTA') || documento.toUpperCase().includes('BOLETA')) {
+                        // SOLO LAS EXENTAS VAN SIN IVA (corregido el 10-09-2026).
+                        //
+                        // Antes esta condicion incluia BOLETA, y eso esta mal: una
+                        // boleta electronica (39) SI es un documento afecto. Lo que
+                        // pasa es que el IVA va incluido en el total en vez de
+                        // mostrarse aparte, no que no exista.
+                        //
+                        // Tratarla como exenta subia el neto al total y dejaba el
+                        // IVA en cero, o sea fuera del libro de ventas y fuera del
+                        // F29. Hoy no hace dano porque no entra ninguna boleta; el
+                        // dia que entren, si.
+                        //
+                        // La boleta exenta (41) si va sin IVA, y cae bien aca
+                        // porque su nombre contiene EXENTA.
+                        if (documento.toUpperCase().includes('EXENTA')) {
                             mNeto = montoTotal;
                             mIva = 0;
                         }

@@ -283,6 +283,17 @@ const EnvioCorreos = () => {
     // mano entre 137 clientes es donde se cuela el «le cobré a uno que ya pagó».
     const [impagas, setImpagas] = useState([]);
 
+    // VENCIDA no es lo mismo que IMPAGA. Una factura emitida el 08-09 que vence
+    // el 05-10 está impaga y NO está vencida: cobrarla hoy es cobrar antes de
+    // tiempo. `vence_primera` es la fecha de vencimiento más próxima de esa
+    // empresa, que es la que decide si ya corresponde reclamar.
+    const impagasVencidas = React.useMemo(
+        () => impagas.filter(i => i.vence_primera && new Date(i.vence_primera) < new Date()),
+        [impagas]);
+    const impagasPorVencer = React.useMemo(
+        () => impagas.filter(i => !i.vence_primera || new Date(i.vence_primera) >= new Date()),
+        [impagas]);
+
     const MAX_ADJ = 7 * 1024 * 1024;
     const kb = (n) => n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`;
 
@@ -874,12 +885,31 @@ const EnvioCorreos = () => {
                         El correo de factura impaga va a un puñado, no a la
                         cartera entera, y buscarlos a mano en la lista es donde
                         se cuela mandarle un cobro a alguien que ya pagó. */}
-                    {impagas.length > 0 && (
+                    {/* VENCIDAS Y POR VENCER SON DOS COSAS DISTINTAS (10-09-2026).
+                        Antes había un solo botón: «elegir las 40 con factura
+                        impaga». El panel de cobros, en cambio, decía «35
+                        vencidas». Ninguno mentía —40 impagas, 35 de ellas ya
+                        vencidas— pero el botón no lo aclaraba, y quien lo
+                        apretaba le mandaba un cobro a 5 clientes cuya factura
+                        todavía no vence.
+
+                        Es el caso de la 1484 de COMERCIALIZADORA ROVIRA, que
+                        vence el 05-10: aparecía en el botón de 40 y no en las
+                        35 vencidas, y no se entendía por qué. */}
+                    {impagasVencidas.length > 0 && (
+                        <button
+                            onClick={() => setSeleccion(impagasVencidas.map(i => i.id))}
+                            title={`${impagasVencidas.length} empresas con facturas VENCIDAS`}
+                            className="w-full text-[10px] font-black uppercase tracking-wider text-red-700 bg-red-500/10 border border-red-500/40 rounded-lg py-1.5 hover:bg-red-500/20 transition-colors">
+                            Elegir las {impagasVencidas.length} con factura vencida
+                        </button>
+                    )}
+                    {impagasPorVencer.length > 0 && (
                         <button
                             onClick={() => setSeleccion(impagas.map(i => i.id))}
-                            title={`${impagas.length} empresas con facturas en PENDIENTE_PAGO`}
+                            title={`${impagas.length} en total: ${impagasVencidas.length} vencidas y ${impagasPorVencer.length} que todavía no vencen`}
                             className="w-full text-[10px] font-black uppercase tracking-wider text-amber-700 bg-amber-500/10 border border-amber-500/40 rounded-lg py-1.5 hover:bg-amber-500/20 transition-colors">
-                            Elegir las {impagas.length} con factura impaga
+                            Elegir las {impagas.length} impagas · +{impagasPorVencer.length} por vencer
                         </button>
                     )}
 

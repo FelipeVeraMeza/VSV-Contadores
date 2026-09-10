@@ -3,6 +3,7 @@ import { Building2, ChevronDown, CheckCircle2, Layers, AlertTriangle } from 'luc
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { useBunkerData } from '../crm/crmData';
 import { useEmpresasLista } from '@/hooks/useEmpresasLista';
+import { toast } from '@/components/ui/use-toast';
 
 const LABEL_CONSOLIDADO = 'Todas las empresas';
 
@@ -13,6 +14,10 @@ const GlobalCompanySelector = () => {
     // Datos ricos del CRM (RUT, credenciales SII…): solo existen para la cartera vigente.
     const { clients } = useBunkerData();
     const [isOpen, setIsOpen] = useState(false);
+    // El selector se ilumina un momento al cambiar. El aviso se lee y se va;
+    // esto lleva la vista AL SITIO donde vive la respuesta, que es lo que uno
+    // va a mirar la próxima vez que dude.
+    const [recienCambiada, setRecienCambiada] = useState(false);
     const [search, setSearch] = useState('');
 
     const porId = useMemo(() => new Map((clients || []).map(c => [c.id, c])), [clients]);
@@ -36,16 +41,41 @@ const GlobalCompanySelector = () => {
     const q = search.trim().toLowerCase();
     const filtered = q ? opciones.filter(o => o.nombre.toLowerCase().includes(q)) : opciones;
 
+    // CAMBIAR DE EMPRESA AVISA (10-09-2026).
+    //
+    // Antes no pasaba NADA visible: el botón cambiaba de texto y ya. Víctor lo
+    // dijo en la reunión: «no sé si es la empresa nueva o qué».
+    //
+    // No es un detalle de comodidad. En contabilidad se contabiliza contra la
+    // empresa activa, y en facturación se emite contra ella. Mirar una pantalla
+    // llena de números sin estar seguro de a quién pertenecen es como se
+    // contabiliza en la empresa equivocada.
+    //
+    // El aviso dice el nombre completo —no «empresa cambiada»— porque el
+    // problema es justamente saber CUÁL.
     const elegirEmpresa = (opcion) => {
+        const anterior = selectedCompany
+            ? (selectedCompany.razon_social || selectedCompany.razonSocial)
+            : LABEL_CONSOLIDADO;
         setSelectedCompany(opcion.empresa);
         localStorage.setItem('selectedCompany', JSON.stringify(opcion.empresa));
         // Deja de estar en modo consolidado.
         localStorage.removeItem('companyScope');
         setIsOpen(false);
         setSearch('');
+        setRecienCambiada(true);
+        if (opcion.nombre !== anterior) {
+            toast({
+                title: `Ahora estás en ${opcion.nombre}`,
+                description: `Antes: ${anterior}. Todo lo que hagas se guarda en esta empresa.`,
+            });
+        }
     };
 
     const elegirConsolidado = () => {
+        const anterior = selectedCompany
+            ? (selectedCompany.razon_social || selectedCompany.razonSocial)
+            : null;
         setSelectedCompany(null);
         localStorage.removeItem('selectedCompany');
         // Marca que el consolidado fue una elección deliberada, para que al recargar
@@ -53,7 +83,25 @@ const GlobalCompanySelector = () => {
         localStorage.setItem('companyScope', 'ALL');
         setIsOpen(false);
         setSearch('');
+        setRecienCambiada(true);
+        // El consolidado se avisa igual, y con más razón: es el modo donde uno
+        // ve datos de TODAS las empresas juntas y puede confundirlos con los de
+        // una sola.
+        if (anterior) {
+            toast({
+                title: 'Ahora ves todas las empresas',
+                description: `Antes: ${anterior}. Los datos que aparecen son de la cartera completa.`,
+            });
+        }
     };
+
+    // Se apaga solo. `selectedCompany?.id` en las dependencias: sin eso, elegir
+    // otra empresa mientras el destello sigue encendido no lo reiniciaba.
+    React.useEffect(() => {
+        if (!recienCambiada) return;
+        const t = setTimeout(() => setRecienCambiada(false), 2600);
+        return () => clearTimeout(t);
+    }, [recienCambiada, selectedCompany?.id]);
 
     const etiquetaBoton = selectedCompany
         ? (selectedCompany.razon_social || selectedCompany.razonSocial)
@@ -67,7 +115,9 @@ const GlobalCompanySelector = () => {
                 // al botón de menú, la campana y el resto del encabezado, empujaba
                 // la barra fuera de la pantalla y dejaba TODA la aplicación con
                 // scroll horizontal. Ahora se encoge hasta 140px y crece si hay sitio.
-                className={`flex items-center gap-2 bg-white border border-[#e5ddd0] text-slate-700 text-xs font-black uppercase px-3 sm:px-4 py-2 rounded-xl hover:bg-slate-50 transition-all min-w-0 w-[140px] sm:w-56 lg:w-64 shadow-sm ${!selectedCompany ? 'border-dashed border-[#199b4d]' : ''}`}
+                className={`flex items-center gap-2 bg-white border text-slate-700 text-xs font-black uppercase px-3 sm:px-4 py-2 rounded-xl hover:bg-slate-50 transition-all min-w-0 w-[140px] sm:w-56 lg:w-64 shadow-sm ${
+                    !selectedCompany ? 'border-dashed border-[#199b4d]' : 'border-[#e5ddd0]'} ${
+                    recienCambiada ? 'ring-2 ring-[#199b4d] ring-offset-1 border-[#199b4d]' : ''}`}
             >
                 {selectedCompany
                     ? <Building2 size={14} className="text-[#199b4d]" />

@@ -58,6 +58,16 @@ class Herramienta:
     parametros: dict[str, Parametro]
     endpoint: str
     devuelve: str
+    # ¿ESCRIBE EN LA BASE? Por omisión NO.
+    #
+    # Un GET mal hecho devuelve datos raros y se nota enseguida. Un POST mal
+    # hecho crea prospectos basura, duplica personas o toca fichas de clientes
+    # reales, y no se ve hasta que alguien abre la ficha semanas después.
+    #
+    # Esta bandera es lo que permite al arranque decidir qué herramientas
+    # habilitar: en el asistente interno —donde alguien puede escribir
+    # cualquier cosa— solo se cargan las de lectura. Ver `solo_lectura()`.
+    escribe: bool = False
     # Notas para quien mantenga esto; no van al modelo.
     nota: str = ""
 
@@ -219,13 +229,133 @@ HERRAMIENTAS: list[Herramienta] = [
             "servicios: [{ nombre, categoria, activo }] }"
         ),
     ),
+    # =========================================================================
+    # HERRAMIENTAS DE ESCRITURA · WA-002
+    # -------------------------------------------------------------------------
+    # ⚠️ LAS TRES RUTAS SE VERIFICARON CONTRA EL BACKEND REAL el 10-09-2026,
+    # llamándolas y mirando qué devuelven, no deduciéndolo del nombre.
+    #
+    # LAS CUATRO REGLAS (docs/wa-002-que-la-ia-escriba.md):
+    #   1. La IA AGREGA, NO MODIFICA. Puede crear una persona que no existe y
+    #      agregar notas. NO puede cambiar el nombre, RUT o correo de una ficha
+    #      que ya está, ni borrar nada, ni tocar empresas, cobros o facturas.
+    #      Si detecta que un dato está mal, deja una nota diciéndolo.
+    #   2. TODO LO QUE ESCRIBE QUEDA MARCADO con `es_ia`. Quien abra la ficha en
+    #      tres semanas tiene que poder distinguir qué dijo un cliente por
+    #      WhatsApp de qué escribió una persona del equipo.
+    #   3. ANTES DE CREAR, BUSCAR. El riesgo más probable no es que la IA
+    #      invente datos: es que DUPLIQUE personas. Alguien escribe hoy y vuelve
+    #      a escribir en dos semanas desde otro número.
+    #   4. SOLO DESDE UNA CONVERSACIÓN REAL. Se habilitan únicamente en el
+    #      contexto de WhatsApp. El asistente interno sigue siendo de lectura.
+    # =========================================================================
+    Herramienta(
+        nombre="buscar_persona_por_contacto",
+        descripcion=(
+            "Buscar si una persona YA EXISTE en el sistema por su teléfono, "
+            "correo o nombre. ÚSALA SIEMPRE ANTES de crear un prospecto: si "
+            "quien escribe ya está registrado, no se crea otra ficha, se le "
+            "agrega una nota a la que ya tiene."
+        ),
+        parametros={
+            "buscar": Parametro(
+                tipo="string",
+                descripcion="Teléfono, correo o nombre. Basta una parte.",
+            ),
+        },
+        endpoint="GET /api/personas",
+        devuelve=("{ personas: [{ id, nombre, nombreCompleto, estado, origen, "
+                  "rut, telefonos, correos }], total }"),
+        nota="Solo lee. Es el paso previo obligatorio de crear_prospecto.",
+    ),
+    Herramienta(
+        nombre="crear_prospecto",
+        descripcion=(
+            "Registrar a alguien que escribió por WhatsApp y NO existe todavía "
+            "en el sistema. Antes de usarla es OBLIGATORIO llamar a "
+            "buscar_persona_por_contacto: si la persona ya está, usa "
+            "agregar_nota en su ficha en vez de crear otra. Basta con el "
+            "nombre y el teléfono; no interrogues al cliente por más datos."
+        ),
+        parametros={
+            "nombre": Parametro(
+                tipo="string",
+                descripcion="Cómo se presentó. Es el único dato imprescindible.",
+            ),
+            "telefono": Parametro(
+                tipo="string",
+                descripcion="El número desde el que escribe.",
+            ),
+            "correo": Parametro(
+                tipo="string",
+                descripcion="Solo si lo dio espontáneamente. No lo pidas.",
+            ),
+            "necesidad": Parametro(
+                tipo="string",
+                descripcion="Qué pide, en sus propias palabras.",
+            ),
+        },
+        endpoint="POST /api/personas",
+        devuelve="{ persona: { id, nombre, estado, origen } }",
+        escribe=True,
+        # EN CUARENTENA, NO EN LA CARTERA.
+        #
+        # Se crea con `origen = 'whatsapp'` para poder filtrarlos en una vista y
+        # revisarlos en bloque. Así la captura no se frena esperando a que
+        # alguien mire, y los números equivocados o la publicidad no se mezclan
+        # con los prospectos de verdad. El campo ya funciona: había 2 con ese
+        # origen al 10-09-2026.
+        nota="origen='whatsapp' los deja en cuarentena, filtrables y revisables.",
+    ),
+    Herramienta(
+        nombre="agregar_nota",
+        descripcion=(
+            "Dejar registrado en la ficha de una persona lo que dijo o pidió "
+            "por WhatsApp. La nota queda marcada como escrita por la IA. "
+            "Úsala también cuando detectes que un dato de la ficha está "
+            "equivocado: se anota el hallazgo, NUNCA se corrige el dato."
+        ),
+        parametros={
+            "persona_id": Parametro(
+                tipo="string", formato="uuid",
+                descripcion="La ficha donde se anota, de la búsqueda previa.",
+            ),
+            "texto": Parametro(
+                tipo="string",
+                descripcion="Qué dijo o pidió. Sin interpretar ni adornar.",
+            ),
+        },
+        endpoint="POST /api/personas/:id/notas",
+        devuelve="{ nota: { id, texto, autor, esIa, fecha } }",
+        escribe=True,
+        # Manda `esIa: true`, y entonces el autor queda como «VSV AI».
+        #
+        # Hasta el 10-09-2026 esto era imposible: la columna `nota.es_ia` existía
+        # desde junio y la ficha ya la mostraba, pero el controlador la insertaba
+        # FIJA EN FALSE. Había 0 notas marcadas en toda la base.
+        nota="Requiere esIa:true en el cuerpo; el autor queda como «VSV AI».",
+    ),
 ]
 
 POR_NOMBRE: dict[str, Herramienta] = {h.nombre: h for h in HERRAMIENTAS}
 NOMBRES: list[str] = [h.nombre for h in HERRAMIENTAS]
 
 
-def describir_herramientas() -> str:
+def solo_lectura() -> list[Herramienta]:
+    """Las que NO escriben. Es lo que se carga en el asistente interno, donde
+    cualquiera puede escribir cualquier cosa en el cuadro de texto.
+
+    Las de escritura se habilitan únicamente con una conversación de WhatsApp
+    identificada detrás (regla 4 de WA-002)."""
+    return [h for h in HERRAMIENTAS if not h.escribe]
+
+
+def describir_herramientas(incluir_escritura: bool = False) -> str:
     """Lo que se le pasa al modelo. Se arma desde el catálogo para que no puedan
-    separarse: si se agrega una herramienta acá, el modelo la ve enseguida."""
-    return "\n\n".join(h.describir() for h in HERRAMIENTAS)
+    separarse: si se agrega una herramienta acá, el modelo la ve enseguida.
+
+    POR OMISIÓN NO INCLUYE LAS DE ESCRITURA. Que haya que pedirlas
+    explícitamente es la garantía: si alguien monta un asistente nuevo y se
+    olvida del parámetro, sale de solo lectura, que es el lado seguro."""
+    cuales = HERRAMIENTAS if incluir_escritura else solo_lectura()
+    return "\n\n".join(h.describir() for h in cuales)

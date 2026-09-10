@@ -224,6 +224,23 @@ export const agregarComentarioApi = (sessionId, tareaId, texto) =>
 export const eliminarComentarioApi = (sessionId, comentarioId) =>
   fetchWithAuth(`/crm/comentarios/${comentarioId}`, sessionId, { method: 'DELETE' });
 
+// ---- Vínculos entre tareas ----
+// «esto ya está resuelto allá», «esto me bloquea». NINGUNO cierra nada solo:
+// `sugerencias` dice qué quedaría resuelto y decide la persona. Ver
+// controllers/tareaVinculo.controllers.js.
+export const listarVinculosApi = (sessionId, tareaId) =>
+  fetchWithAuth(`/crm/tareas/${tareaId}/vinculos`, sessionId);
+
+export const crearVinculoApi = (sessionId, tareaId, { destinoId, tipo, nota }) =>
+  fetchWithAuth(`/crm/tareas/${tareaId}/vinculos`, sessionId,
+    { method: 'POST', body: { destinoId, tipo, nota } });
+
+export const eliminarVinculoApi = (sessionId, vinculoId) =>
+  fetchWithAuth(`/crm/vinculos/${vinculoId}`, sessionId, { method: 'DELETE' });
+
+export const sugerenciasVinculoApi = (sessionId, tareaId) =>
+  fetchWithAuth(`/crm/tareas/${tareaId}/vinculos/sugerencias`, sessionId);
+
 // ---- Adjuntos (binario en la base) ----
 export const subirAdjuntoApi = (sessionId, tareaId, data) =>
   fetchWithAuth(`/crm/tareas/${tareaId}/adjuntos`, sessionId, { method: 'POST', body: data });

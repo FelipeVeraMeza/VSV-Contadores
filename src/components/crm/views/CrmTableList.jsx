@@ -1,5 +1,5 @@
 import React from 'react';
-import { Search, Filter, ChevronDown, ChevronUp, Users, AlertTriangle, FileText, CheckCircle2, Building2, User, MessageSquare, SlidersHorizontal, Layers, Trash2, Download, X, CheckSquare, Mail, Copy, Archive, DollarSign } from 'lucide-react';
+import { Search, Filter, ChevronDown, ChevronUp, Users, AlertTriangle, FileText, CheckCircle2, Building2, User, MessageSquare, SlidersHorizontal, Layers, Trash2, Download, X, CheckSquare, Mail, Copy, Archive, DollarSign, UserPlus } from 'lucide-react';
 import { FilterChip } from '../ui/CrmUI';
 import { toast } from '@/components/ui/use-toast';
 
@@ -23,6 +23,9 @@ const CrmTableList = ({
     conteos = {}, // KPI: cantidad de clientes por pestaña
     creadorFilter, setCreadorFilter, creadores = [], // Filtro por creador (master)
     onBulkDelete, onBulkRegistrarPago, onCrear,
+    // Asignar responsable en bloque. `ejecutivos` son los usuarios del equipo
+    // que pueden hacerse cargo de un cliente.
+    onBulkAsignarResponsable, ejecutivos = [],
     esAdminMaster = false, // Solo el Administrador master ve la columna "Creado por"
     getCompletitud = () => 0, // Medidor de completitud de ficha (0-100)
     getFaltantes = () => []   // Qué campos faltan, para poder decirlo
@@ -114,6 +117,19 @@ const CrmTableList = ({
         clearSel();
     };
     const bulkPagar = () => { onBulkRegistrarPago?.(selectedClients); clearSel(); };
+
+    // ASIGNAR RESPONSABLE A VARIOS DE UNA VEZ.
+    //
+    // Al 10-09-2026 había 101 de 103 empresas activas sin responsable. No era
+    // desidia: el responsable solo se podía elegir AL CREAR la empresa, y las
+    // que ya existían no tenían por dónde asignarse. Ir una por una son 101
+    // fichas.
+    const [asignando, setAsignando] = React.useState(false);
+    const bulkResponsable = (usuarioId) => {
+        onBulkAsignarResponsable?.(selectedClients, usuarioId || null);
+        setAsignando(false);
+        clearSel();
+    };
 
 
     // Color del plan según nivel (mejor lectura visual)
@@ -491,6 +507,25 @@ const CrmTableList = ({
                     <button onClick={bulkPagar} className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-emerald-700 hover:text-emerald-800 bg-emerald-100 hover:bg-emerald-200 px-2.5 py-1 rounded-lg transition-colors">
                         <CheckCircle2 size={12} /> Registrar pago
                     </button>
+                    {/* ASIGNAR RESPONSABLE · 101 de 103 empresas no tenían uno
+                        porque solo se podía elegir al crear la empresa. */}
+                    {asignando ? (
+                        <select autoFocus defaultValue=""
+                            onChange={(e) => bulkResponsable(e.target.value)}
+                            onBlur={() => setAsignando(false)}
+                            className="text-[10px] font-bold bg-white border border-[#199b4d]/40 rounded-lg px-2 py-1 outline-none">
+                            <option value="" disabled>Elige a quién…</option>
+                            {(ejecutivos || []).map(u => (
+                                <option key={u.id} value={u.id}>{u.nombre}</option>
+                            ))}
+                            <option value="">— Sin responsable —</option>
+                        </select>
+                    ) : (
+                        <button onClick={() => setAsignando(true)}
+                            className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-lg transition-colors">
+                            <UserPlus size={12} /> Asignar responsable
+                        </button>
+                    )}
                     <button onClick={bulkDelete} className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-white bg-red-500 hover:bg-red-600 px-2.5 py-1 rounded-lg transition-colors">
                         <Trash2 size={12} /> Eliminar
                     </button>
