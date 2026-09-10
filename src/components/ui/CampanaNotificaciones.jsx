@@ -58,15 +58,49 @@ const CampanaNotificaciones = () => {
     // pueden traerlo los dos).
     const vistos = useRef(new Set());
 
+    // Cuántos avisos hay en total y si quedan más abajo, para el «ver más».
+    // Antes la campana traía 30 y ahí se acababa: con 289 sin leer, 259 no se
+    // podían alcanzar de ninguna forma.
+    const [total, setTotal] = useState(0);
+    const [hayMas, setHayMas] = useState(false);
+    const [trayendoMas, setTrayendoMas] = useState(false);
+
     const cargar = useCallback(async () => {
         const s = getSessionId();
         if (!s) return;
         try {
             const r = await listarNotificacionesApi(s);
             const d = await r.json();
-            if (d.success) { setAvisos(d.notificaciones || []); setPendientes(d.pendientes || 0); }
+            if (d.success) {
+                setAvisos(d.notificaciones || []);
+                setPendientes(d.pendientes || 0);
+                setTotal(d.total || 0);
+                setHayMas(!!d.hayMas);
+            }
         } catch { /* si falla, la campana simplemente no se actualiza */ }
     }, []);
+
+    // Trae la siguiente tanda y la suma abajo, sin recargar lo que ya se ve.
+    const verMas = useCallback(async () => {
+        const s = getSessionId();
+        if (!s || trayendoMas) return;
+        setTrayendoMas(true);
+        try {
+            const r = await listarNotificacionesApi(s, { desde: avisos.length, limite: 30 });
+            const d = await r.json();
+            if (d.success) {
+                // Se filtran los repetidos: entre una carga y otra pueden haber
+                // llegado avisos nuevos y el desplazamiento correrse.
+                setAvisos(prev => {
+                    const ya = new Set(prev.map(a => a.id));
+                    return [...prev, ...(d.notificaciones || []).filter(a => !ya.has(a.id))];
+                });
+                setHayMas(!!d.hayMas);
+                setTotal(d.total || 0);
+            }
+        } catch { /* si falla, se queda con lo que ya tenía */ }
+        finally { setTrayendoMas(false); }
+    }, [avisos.length, trayendoMas]);
 
     useEffect(() => {
         cargar();
@@ -180,7 +214,11 @@ const CampanaNotificaciones = () => {
                 <Bell size={20} />
                 {pendientes > 0 && (
                     <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums">
-                        {pendientes > 9 ? '9+' : pendientes}
+                        {/* Antes cortaba en «9+», y con 289 sin leer ese número
+                            no distingue nada: 10 y 289 se veían igual. Hasta 99
+                            va el número real; más arriba, «99+», que ya es una
+                            señal de que hay que ponerse al día, no un dato. */}
+                        {pendientes > 99 ? '99+' : pendientes}
                     </span>
                 )}
             </button>
@@ -220,6 +258,21 @@ const CampanaNotificaciones = () => {
                                 {!a.leida && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0 mt-1.5" />}
                             </button>
                         ))}
+
+                        {/* VER MÁS · lo que faltaba.
+                            La campana traía 30 avisos y ahí terminaba: quien
+                            tenía 289 no podía llegar a los otros 259 de ninguna
+                            forma, y el contador quedaba clavado. */}
+                        {hayMas && (
+                            <button onClick={verMas} disabled={trayendoMas}
+                                className="w-full px-4 py-2 text-[10px] font-bold text-emerald-700 hover:bg-emerald-50 transition-colors border-t border-[#f5f0e8] flex items-center justify-center gap-1.5">
+                                {trayendoMas
+                                    ? 'Cargando…'
+                                    : <>Ver más <span className="text-slate-400 font-medium tabular-nums">
+                                        ({avisos.length} de {total})
+                                      </span></>}
+                            </button>
+                        )}
                     </div>
                 </div>
             )}

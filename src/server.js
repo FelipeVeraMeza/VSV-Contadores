@@ -58,6 +58,8 @@ import { cargarJSONaBD } from './components/contabilidad/scripts/subir_documento
 import { estadoRobot } from './components/facturacion/scripts/factura_masiva.mjs';
 import { iniciarRecordatoriosReunion } from './utils/recordatorioReunion.js';
 import { iniciarLimpiezaSesiones } from './utils/limpiezaSesiones.js';
+import { iniciarCierreAutomatico } from './utils/cierreReuniones.js';
+import { iniciarSincronizacionCobros } from './utils/sincronizacionCobros.js';
 import {
     estadoSincronizacion, comenzarSincronizacion,
     avanzarSincronizacion, terminarSincronizacion,
@@ -432,6 +434,16 @@ app.get('/api/sincronizar-sii/progreso', requireSession, (req, res) => {
 iniciarRecordatoriosReunion();
 // Las sesiones vencidas no las borraba nadie: 599 de 604 filas al 04-09-2026.
 iniciarLimpiezaSesiones();
+// Las reuniones tampoco se cerraban solas: al 09-09-2026 había una de 30
+// minutos que llevaba 124 HORAS «en curso», con dos personas marcadas dentro
+// que se habían ido hacía días. Se cierra sola cuando queda vacía o cuando se
+// pasa de largo de su duración agendada.
+iniciarCierreAutomatico();
+// Las notas de credito solo se aplicaban si alguien apretaba un boton. Al
+// 09-09-2026 habia TRES cobros con nota emitida que seguian sin anular, por
+// $150.000 que el sistema creia cobrables: el de Calderon salia vencido con su
+// nota ya emitida.
+iniciarSincronizacionCobros();
 
 // --- Archivos Estáticos ---
 app.use('/static', express.static(path.join(process.cwd(), 'tmp')));

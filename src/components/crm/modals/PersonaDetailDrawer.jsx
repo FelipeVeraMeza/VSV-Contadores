@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { X, User, Edit, Save, Send, Clock, Building2, Loader2, History, ChevronDown, Trash2, CheckCircle2, UserMinus, Tag, Briefcase, Plus, Search, Pencil, GitMerge, Phone, Mail, Target, ArrowRight, Video } from 'lucide-react';
+import { X, User, Edit, Save, Send, Clock, Building2, Loader2, History, ChevronDown, Trash2, CheckCircle2, UserMinus, Tag, Briefcase, Plus, Search, Pencil, GitMerge, Phone, Mail, Target, ArrowRight, Video, ListChecks } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/use-toast';
 import {
@@ -639,6 +639,50 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                             así que al mes siguiente —cuando uno viene a buscar «qué
                             le dijimos a este cliente»— había que acordarse de que
                             hubo una y de la fecha. Acá es donde se busca. */}
+                        {/* LOS TICKETS DE ESTE PROSPECTO · CRM-003.
+                            El caso Miguel: contrató creación de empresa, existe
+                            un ticket con su nombre, y las dos cosas vivían
+                            separadas. `tarea.persona_id` existía desde siempre y
+                            el formulario de tarea ya dejaba elegir prospecto,
+                            pero acá no se veía el resultado —así que vincular no
+                            servía de nada y nadie lo hacía—. */}
+                        {(data.tareas || []).length > 0 && (
+                            <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
+                                <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2">
+                                    <ListChecks size={14} /> Tickets ({data.tareas.length})
+                                </h3>
+                                <div className="space-y-2">
+                                    {data.tareas.map(t => {
+                                        const cerrada = t.estado === 'completada' || t.estado === 'cancelada';
+                                        return (
+                                            <div key={t.id} className="border-b border-[#efe8dd] pb-2 last:border-0 last:pb-0">
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                                        t.estado === 'completada' ? 'bg-slate-300'
+                                                        : t.estado === 'cancelada' ? 'bg-red-300'
+                                                        : t.prioridad === 'critica' ? 'bg-rose-500'
+                                                        : t.prioridad === 'alta' ? 'bg-orange-400' : 'bg-emerald-500'}`} />
+                                                    <span className={`text-[11px] truncate flex-1 ${
+                                                        cerrada ? 'text-slate-400' : 'text-slate-700'}`}>
+                                                        {t.titulo}
+                                                    </span>
+                                                    {t.subtareas > 0 && (
+                                                        <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">
+                                                            {t.subtareasHechas}/{t.subtareas}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="flex items-center gap-2 mt-0.5 pl-3.5 text-[10px] text-slate-400">
+                                                    {t.proyectoNombre && <span className="truncate">{t.proyectoNombre}</span>}
+                                                    {t.responsableNombre && <span className="truncate">· {t.responsableNombre}</span>}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+
                         {(data.reuniones || []).length > 0 && (
                             <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
                                 <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2">

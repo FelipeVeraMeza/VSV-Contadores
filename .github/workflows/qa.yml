@@ -30,6 +30,23 @@ jobs:
 
       - run: npm ci
 
+      # SEC-010 · VA PRIMERO Y CORTA EL PIPELINE.
+      #
+      # `config.js` quedó apuntando a localhost TRES veces entre el 05 y el
+      # 09-09-2026 sin que nadie lo hiciera a propósito: lo cambia el arnés de
+      # pruebas y no lo revierte. Ninguna llegó a subirse, pero fue por
+      # revisarlo a mano.
+      #
+      # Si se sube, el frontend de Vercel pide los datos a `localhost:4000` —el
+      # computador de quien abra la página— y la aplicación no carga. Compila
+      # perfecto y pasa todas las pruebas: solo falla en producción.
+      #
+      # Esta es la capa que NO se puede esquivar. El hook de pre-commit se salta
+      # con `--no-verify` y además no viaja en el repositorio (hay que
+      # instalarlo con `git config core.hooksPath .githooks`); esto corre igual.
+      - name: SEC-010 · config.js no puede apuntar a desarrollo
+        run: node qa/verificar-config-produccion.mjs
+
       # Sintaxis primero: es lo más rápido y ya atrapó bugs reales que ni el
       # build ni las pruebas veían.
       - name: Sintaxis del backend
@@ -69,4 +86,9 @@ jobs:
 
       - name: Aviso si no hay base configurada
         if: ${{ secrets.DBS_HOST == '' }}
-        run: echo "::warning::Sin secretos de base de datos: la suite de QA no se ejecutó."
+        # Las comillas simples de fuera son de YAML, no del shell: sin ellas,
+        # los dos puntos de «datos:» hacen que YAML lea la línea como un mapa
+        # y el archivo entero deja de parsear («mapping values are not allowed
+        # here»). Con el workflow roto, GitHub no ejecuta NINGÚN paso: el QA
+        # queda apagado sin que nadie lo note, porque tampoco aparece en rojo.
+        run: 'echo "::warning::Sin secretos de base de datos, la suite de QA no se ejecutó."'

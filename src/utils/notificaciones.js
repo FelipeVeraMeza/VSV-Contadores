@@ -136,19 +136,47 @@ export const notificarA = async (personas, datos) => {
     for (const para of unicas) await notificar({ ...datos, para });
 };
 
-/** Mis avisos. `soloPendientes` para el contador de la campana. */
-export const misNotificaciones = async (usuarioId, { soloPendientes = false, limite = 30 } = {}) =>
+/**
+ * Mis avisos.
+ *
+ * EL LÍMITE DE 30 ERA UN TECHO, NO UNA PÁGINA.
+ * Al 09-09-2026 un usuario tenía 289 avisos sin leer y la campana solo podía
+ * mostrar 30: los otros 259 no había forma de alcanzarlos —no había «ver más»
+ * ni paginación—, así que quedaban ahí para siempre inflando el contador.
+ *
+ * Ahora `desplazamiento` deja seguir bajando, y el tope duro sube a 100 por
+ * pedido para que la primera carga siga siendo liviana pero se pueda avanzar.
+ */
+export const misNotificaciones = async (
+    usuarioId,
+    { soloPendientes = false, limite = 30, desplazamiento = 0 } = {}
+) =>
     seguro(async () => {
+        // El límite se acota acá y no en el controlador para que ninguna ruta
+        // pueda pedir «todas» y traerse miles de filas a memoria.
+        const tope = Math.min(Math.max(parseInt(limite, 10) || 30, 1), 100);
+        const salto = Math.max(parseInt(desplazamiento, 10) || 0, 0);
         const { rows } = await pool.query(
             `SELECT id, tipo, titulo, descripcion, entidad, entidad_id, actor_nombre, prioridad, leida_at, created_at
                FROM notificacion
               WHERE usuario_id = $1 ${soloPendientes ? 'AND leida_at IS NULL' : ''}
               ORDER BY created_at DESC
-              LIMIT $2`,
-            [usuarioId, limite]
+              LIMIT $2 OFFSET $3`,
+            [usuarioId, tope, salto]
         );
         return rows;
     }) || [];
+
+/** Cuántos avisos tiene en total, para saber si quedan más abajo. */
+export const contarNotificaciones = async (usuarioId, { soloPendientes = false } = {}) =>
+    seguro(async () => {
+        const { rows } = await pool.query(
+            `SELECT COUNT(*)::int n FROM notificacion
+              WHERE usuario_id = $1 ${soloPendientes ? 'AND leida_at IS NULL' : ''}`,
+            [usuarioId]
+        );
+        return rows[0]?.n || 0;
+    }) || 0;
 
 export const contarPendientes = async (usuarioId) => seguro(async () => {
     const { rows } = await pool.query(

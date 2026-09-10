@@ -265,8 +265,16 @@ export const quitarIntegranteApi = (sessionId, proyectoId, usuarioId) =>
   fetchWithAuth(`/crm/proyectos/${proyectoId}/integrantes/${usuarioId}`, sessionId, { method: 'DELETE' });
 
 // ---- Notificaciones (la campana del encabezado) ----
-export const listarNotificacionesApi = (sessionId) =>
-  fetchWithAuth('/crm/notificaciones', sessionId);
+// `desde` y `limite` para el «ver más»: sin ellos la campana traía 30 avisos y
+// no había forma de alcanzar el resto.
+export const listarNotificacionesApi = (sessionId, { desde, limite, pendientes } = {}) => {
+  const p = new URLSearchParams();
+  if (desde) p.set('desde', desde);
+  if (limite) p.set('limite', limite);
+  if (pendientes) p.set('pendientes', '1');
+  const qs = p.toString();
+  return fetchWithAuth(`/crm/notificaciones${qs ? `?${qs}` : ''}`, sessionId);
+};
 
 // Sin id marca todas como leídas.
 export const marcarNotificacionesApi = (sessionId, id = null) =>

@@ -57,3 +57,30 @@ export const editarNotasApi = (sessionId, id, notas) =>
 // Borra de verdad, no archiva. Solo reuniones ya terminadas o canceladas.
 export const eliminarReunionApi = (sessionId, id) =>
   fetchWithAuth(`/reuniones/${id}`, sessionId, { method: 'DELETE' });
+
+// ── AGENDA DE LA REUNIÓN · las tareas que se revisan ────────────────────────
+// El temario se arma al agendar y se puede completar durante la reunión. El
+// comentario que se escribe acá queda en el historial de la TAREA, no de la
+// reunión: quien abra la tarea en tres semanas ve lo que se acordó sin saber
+// que hubo una reunión.
+export const agendaApi = (sessionId, reunionId) =>
+  fetchWithAuth(`/reuniones/${reunionId}/agenda`, sessionId);
+
+export const agregarATemarioApi = (sessionId, reunionId, tareaId) =>
+  fetchWithAuth(`/reuniones/${reunionId}/agenda`, sessionId, {
+    method: 'POST', body: { tareaId },
+  });
+
+// Se manda solo lo que cambió: marcar «revisada» no debe borrar el comentario
+// que se escribió hace un minuto (el servidor usa COALESCE para eso).
+export const anotarEnTemarioApi = (sessionId, reunionId, tareaId, cambios) =>
+  fetchWithAuth(`/reuniones/${reunionId}/agenda/${tareaId}`, sessionId, {
+    method: 'PATCH', body: cambios,
+  });
+
+export const quitarDelTemarioApi = (sessionId, reunionId, tareaId) =>
+  fetchWithAuth(`/reuniones/${reunionId}/agenda/${tareaId}`, sessionId, { method: 'DELETE' });
+
+// El camino inverso: desde una tarea, en qué reuniones se habló de ella.
+export const reunionesDeTareaApi = (sessionId, tareaId) =>
+  fetchWithAuth(`/reuniones/tarea/${tareaId}/reuniones`, sessionId);

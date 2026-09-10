@@ -1,0 +1,32 @@
+#!/bin/sh
+# ============================================================================
+# SEC-010 · CAPA 1 · que no se pueda COMMITEAR una URL de desarrollo
+# ----------------------------------------------------------------------------
+# Se rechaza el commit si `config.js` apunta a localhost, 127.0.0.1 o a un
+# túnel de desarrollo. Es la primera de tres capas; las otras dos (CI y suite
+# de QA) existen porque un hook se puede saltar con `--no-verify` y porque los
+# hooks NO viajan en el repositorio: cada quien tiene que instalarlos.
+#
+# CÓMO SE INSTALA (una vez por copia del repositorio):
+#     git config core.hooksPath .githooks
+#
+# Por eso el CI es la capa que de verdad no se puede esquivar: da igual quién
+# no instaló el hook.
+#
+# POR QUÉ HOOK NATIVO Y NO HUSKY: husky no está en las dependencias de este
+# proyecto, y agregar un paquete para ejecutar dos líneas de shell no se paga.
+# ============================================================================
+
+# Solo cuando config.js está entre lo que se va a commitear. Si no se tocó, no
+# hay nada que revisar y el hook no debe estorbar.
+if git diff --cached --name-only | grep -qx "config.js"; then
+    node qa/verificar-config-produccion.mjs || {
+        echo ""
+        echo "  El commit se detuvo acá a propósito (SEC-010)."
+        echo "  Si de verdad necesitas commitear esto, usa: git commit --no-verify"
+        echo ""
+        exit 1
+    }
+fi
+
+exit 0

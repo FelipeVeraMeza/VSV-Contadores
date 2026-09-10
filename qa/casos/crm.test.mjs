@@ -102,9 +102,18 @@ describe('Tareas · lo que el equipo tiene encima', () => {
   test('las vencidas están de verdad vencidas', async () => {
     const r = await pedir('/crm/metricas?scope=equipo');
     if (r.estado !== 200) return;
+    // MISMO CRITERIO QUE EL PANEL: `vence_at < NOW()`, con la hora.
+    //
+    // Antes comparaba contra CURRENT_DATE —solo la fecha— y por eso fallaba con
+    // «el panel dice 22 y la base 19»: las tres de diferencia vencían HOY a una
+    // hora ya pasada (06:14 y 09:20). Están vencidas de verdad, y el panel las
+    // contaba bien; el que medía distinto era este test.
+    //
+    // También se excluye 'cancelada': una tarea cancelada no está atrasada, se
+    // decidió no hacerla.
     const { rows: [b] } = await pool.query(
       `SELECT COUNT(*)::int AS n FROM tarea
-        WHERE vence_at < CURRENT_DATE AND estado::text <> 'completada'
+        WHERE vence_at < NOW() AND estado NOT IN ('completada', 'cancelada')
           AND archivada_at IS NULL`);
     assert.equal(r.datos.metricas.tareasVencidas, b.n,
       `el panel dice ${r.datos.metricas.tareasVencidas} y la base ${b.n}`);

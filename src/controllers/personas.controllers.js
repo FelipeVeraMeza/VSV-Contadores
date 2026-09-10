@@ -432,7 +432,7 @@ export const obtenerPersona = async (req, res) => {
         if (pRes.rows.length === 0) return res.status(404).json(NO_ENCONTRADO);
         const p = pRes.rows[0];
 
-        const [tels, mails, emps, notas, hist, etiq, servInt, ejec, reus] = await Promise.all([
+        const [tels, mails, emps, notas, hist, etiq, servInt, ejec, reus, tareas] = await Promise.all([
             pool.query(`SELECT id, telefono, tipo, principal FROM persona_telefono WHERE persona_id = $1`, [id]),
             pool.query(`SELECT id, correo, tipo, principal FROM persona_correo WHERE persona_id = $1`, [id]),
             pool.query(`SELECT pe.empresa_id, pe.cargo, pe.principal, e.razon_social
@@ -452,6 +452,35 @@ export const obtenerPersona = async (req, res) => {
                 `SELECT id, titulo, inicia_at, estado, notas, duracion_min
                    FROM reunion WHERE persona_id = $1
                   ORDER BY COALESCE(inicia_at, created_at) DESC
+                  LIMIT 20`, [id]),
+            // LOS TICKETS DE ESTE PROSPECTO · CRM-003.
+            //
+            // `tarea.persona_id` existía desde siempre y estaba en NULL en las
+            // 589 tareas de la organización. El formulario de tarea SÍ permite
+            // elegir un prospecto —hay buscador y todo—, pero la ficha del
+            // prospecto no mostraba el resultado, así que vincular no servía de
+            // nada y nadie lo hacía.
+            //
+            // Es el caso Miguel: contrató creación de empresa, hay un ticket
+            // con su nombre, y las dos cosas viven separadas. Acá es donde
+            // alguien busca «qué se está haciendo para este cliente».
+            pool.query(
+                `SELECT t.id, t.titulo, t.estado, t.prioridad, t.vence_at,
+                        pr.nombre AS proyecto_nombre,
+                        u.nombre  AS responsable_nombre,
+                        (SELECT COUNT(*)::int FROM tarea h
+                          WHERE h.parent_id = t.id AND h.archivada_at IS NULL
+                            AND h.estado <> 'cancelada') AS subtareas,
+                        (SELECT COUNT(*)::int FROM tarea h
+                          WHERE h.parent_id = t.id AND h.archivada_at IS NULL
+                            AND h.estado = 'completada') AS subtareas_hechas
+                   FROM tarea t
+                   LEFT JOIN proyecto pr ON pr.id = t.proyecto_id
+                   LEFT JOIN usuario  u  ON u.id  = t.responsable_id
+                  WHERE t.persona_id = $1 AND t.archivada_at IS NULL
+                  ORDER BY t.estado = 'completada' ASC,
+                           t.vence_at ASC NULLS LAST,
+                           t.created_at DESC
                   LIMIT 20`, [id]),
         ]);
 
@@ -480,6 +509,15 @@ export const obtenerPersona = async (req, res) => {
                 empresas: emps.rows.map(e => ({ empresaId: e.empresa_id, razonSocial: e.razon_social, cargo: e.cargo, principal: e.principal })),
                 notas: notas.rows.map(n => ({ id: n.id, texto: n.texto, autor: n.usuario_nombre || 'Sistema', esIa: n.es_ia === true, fecha: n.created_at ? new Date(n.created_at).toLocaleString('es-CL') : '' })),
                 historialEstado: hist.rows.map(h => ({ anterior: h.estado_anterior, nuevo: h.estado_nuevo, motivo: h.motivo, autor: h.usuario_nombre || 'Sistema', fecha: h.created_at ? new Date(h.created_at).toLocaleString('es-CL') : '' })),
+                // Los tickets de este prospecto (CRM-003). Van con su avance
+                // para poder ver de un vistazo en qué está cada uno sin abrirlo.
+                tareas: tareas.rows.map(t => ({
+                    id: t.id, titulo: t.titulo, estado: t.estado,
+                    prioridad: t.prioridad, venceAt: t.vence_at,
+                    proyectoNombre: t.proyecto_nombre,
+                    responsableNombre: t.responsable_nombre,
+                    subtareas: t.subtareas, subtareasHechas: t.subtareas_hechas,
+                })),
                 reuniones: reus.rows.map(r => ({
                     id: r.id, titulo: r.titulo, estado: r.estado,
                     iniciaAt: r.inicia_at, duracionMin: r.duracion_min,

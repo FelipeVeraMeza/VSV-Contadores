@@ -23,3 +23,16 @@ src/DatabaseThings/respaldos/
 **/pdf_descargados/
 # Documentos que bajan los robots del SII, por si se guardan fuera de esa carpeta.
 src/components/**/revisar/*.pdf
+
+# Scripts temporales de diagnóstico (SEC-009, 09-09-2026).
+# Seis de estos llegaron a commitearse en bc53c39: son scripts de un solo uso
+# que se escriben para medir algo y se borran, no código del proyecto.
+# Se listan patrones ESTRECHOS a proposito. Una regla amplia como «*log.txt»
+# esconderia facturas_emitidas_nombres_log.txt y facturas_exentas_emitidas_log.txt,
+# que son archivos reales del facturador y estan trackeados.
+*-tmp.mjs
+dbg[0-9]*.mjs
+camlog.txt
+doclog.txt
+tklog.txt
+comlog.txt

@@ -93,6 +93,31 @@ const DOCUMENTOS = [
         resumen: 'Cómo funciona el módulo: estados, subtareas, la regla de avance, permisos y el registro de todo lo que se fue construyendo.',
         modulo: 'Tickets',
     },
+    // Máquina de venta · publicados el 10-09-2026. Van acá y no solo en el
+    // repositorio porque el primero lo tiene que llenar el equipo, no un
+    // programador: pedirle a alguien que abra Git para leer las preguntas que
+    // debe responder es la forma más segura de que no se responda nunca.
+    {
+        id: 'wa-conocimiento',
+        titulo: 'WhatsApp · Qué tiene que saber el bot',
+        archivo: 'wa-001-conocimiento-del-bot.md',
+        resumen: 'Lo primero de la máquina de venta. El bot está construido y su base de conocimiento está vacía: acá están las preguntas que hay que responder, con lo que ya está cargado en el sistema.',
+        modulo: 'Máquina de venta',
+    },
+    {
+        id: 'crm-prospecto-cliente',
+        titulo: 'CRM · De prospecto a cliente',
+        archivo: 'crm-003-prospecto-a-cliente.md',
+        resumen: 'El caso Miguel: contrató y el sistema no lo sabe. Por qué pasa, los tres caminos posibles y qué hay que decidir antes de tocar el modelo.',
+        modulo: 'Máquina de venta',
+    },
+    {
+        id: 'wa-ia-escribe',
+        titulo: 'WhatsApp · Que la IA escriba',
+        archivo: 'wa-002-que-la-ia-escriba.md',
+        resumen: 'Hoy la IA solo lee: sus seis herramientas son GET. Qué haría falta para que cree prospectos, con qué límites y cómo se prueba antes de soltarlo.',
+        modulo: 'Máquina de venta',
+    },
 ];
 
 const PorId = new Map(DOCUMENTOS.map(d => [d.id, d]));

@@ -1,6 +1,6 @@
 import { pool } from '../database/db.js';
 import { registrar } from '../utils/bitacora.js';
-import { notificar, notificarA, misNotificaciones, contarPendientes, marcarLeidas } from '../utils/notificaciones.js';
+import { notificar, notificarA, misNotificaciones, contarPendientes, contarNotificaciones, marcarLeidas } from '../utils/notificaciones.js';
 import { abrirCanal } from '../utils/avisosEnVivo.js';
 
 // ============================================================
@@ -980,14 +980,27 @@ export const quienEstaConectado = async (req, res) => {
 export const listarNotificaciones = async (req, res) => {
     try {
         const uid = req.user?.usuarioId;
-        if (!uid) return res.json({ success: true, notificaciones: [], pendientes: 0 });
-        const [lista, pendientes] = await Promise.all([
-            misNotificaciones(uid, { soloPendientes: req.query.pendientes === '1' }),
+        if (!uid) return res.json({ success: true, notificaciones: [], pendientes: 0, total: 0, hayMas: false });
+
+        // Paginación. Antes traía 30 y punto: quien tenía 289 avisos sin leer
+        // no podía llegar a los otros 259 de ninguna forma, y el contador
+        // quedaba clavado en «9+» para siempre.
+        const soloPendientes = req.query.pendientes === '1';
+        const limite = parseInt(req.query.limite, 10) || 30;
+        const desplazamiento = parseInt(req.query.desde, 10) || 0;
+
+        const [lista, pendientes, total] = await Promise.all([
+            misNotificaciones(uid, { soloPendientes, limite, desplazamiento }),
             contarPendientes(uid),
+            contarNotificaciones(uid, { soloPendientes }),
         ]);
         return res.json({
             success: true,
             pendientes,
+            // Cuántas hay en total con el filtro puesto, y si quedan más abajo.
+            // Sin esto la pantalla no sabe si dibujar «ver más» o no.
+            total,
+            hayMas: desplazamiento + lista.length < total,
             notificaciones: lista.map(n => ({
                 id: n.id, tipo: n.tipo, titulo: n.titulo, descripcion: n.descripcion,
                 entidad: n.entidad, entidadId: n.entidad_id, actor: n.actor_nombre,

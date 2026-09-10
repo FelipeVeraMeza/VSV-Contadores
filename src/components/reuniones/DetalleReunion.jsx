@@ -28,6 +28,7 @@ import {
     agregarParticipanteApi, quitarParticipanteApi,
     editarNotasApi, eliminarReunionApi, cancelarReunionApi, reagendarReunionApi,
 } from '@/services/reunionesService';
+import AgendaReunion from './AgendaReunion';
 
 const getUser = () => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } };
 const getSessionId = () => getUser().sessionId;
@@ -258,7 +259,13 @@ const DetalleReunion = ({ reunion, usuarios, onCerrar, onCambio, onEntrar }) => 
                         </section>
                     )}
 
-                    {/* ── 3 · LO ACORDADO ─────────────────────────────────── */}
+                    {/* ── 3 · EL TEMARIO ──────────────────────────────────── */}
+                    {/* Va ANTES de la nota general: es lo que se mira durante la
+                        reunión, punto por punto. La nota de abajo queda para lo
+                        que no cuelga de ninguna tarea. */}
+                    <AgendaReunion reunionId={r.id} editable={viva} />
+
+                    {/* ── 4 · LO ACORDADO EN GENERAL ──────────────────────── */}
                     <section>
                         <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5 flex items-center gap-1.5">
                             <StickyNote size={11} /> Lo que se acordó
