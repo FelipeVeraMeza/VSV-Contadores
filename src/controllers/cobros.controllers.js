@@ -83,6 +83,10 @@ export const listarCobros = async (req, res) => {
             `SELECT cm.id, cm.empresa_id, cm.periodo, cm.monto_esperado, cm.monto_facturado,
                     cm.monto_anulado,
                     cm.folio, cm.tipo_dte, cm.estado, cm.fecha_emision, cm.fecha_vencimiento, cm.fecha_pago,
+                    -- Datos de facturación (11-09-2026). Van en la lista y no en
+                    -- una consulta aparte: la pantalla los muestra por fila, y
+                    -- pedirlos de a uno serían 100 viajes para pintar el mes.
+                    cm.orden_compra, cm.forma_pago, cm.fecha_facturacion,
                     e.razon_social, p.nombre AS plan,
                     e.rut_encrypted, e.email_corporativo, e.nombre_rep,
                     (e.activo IS FALSE OR e.en_cartera IS FALSE) AS suspendida,
@@ -158,6 +162,11 @@ export const listarCobros = async (req, res) => {
                 fechaEmision: r.fecha_emision,
                 fechaVencimiento: r.fecha_vencimiento,
                 fechaPago: r.fecha_pago,
+                // Datos de facturación. NULL significa «no se registró», y se
+                // muestra como vacío: no se inventa un valor por omisión.
+                ordenCompra: r.orden_compra || '',
+                formaPago: r.forma_pago || null,
+                fechaFacturacion: r.fecha_facturacion,
                 // Derivado: pendiente de pago y ya pasó el vencimiento.
                 // Una anulada nunca vence: no hay nada que cobrar.
                 vencido: r.estado === 'PENDIENTE_PAGO' && !!vence && vence < hoy,
@@ -447,6 +456,161 @@ export const editarMontoCobro = async (req, res) => {
         return res.status(500).json({ success: false, message: 'Error al actualizar el monto.' });
     }
 };
+
+// ============================================================================
+// DATOS DE FACTURACIÓN DE UN COBRO · orden de compra, crédito/débito y fecha
+// ----------------------------------------------------------------------------
+// Tres pedidos del módulo FACTURADOR (11-09-2026). Los tres son datos que el
+// negocio ya usaba y que no tenían dónde guardarse.
+//
+// LO QUE ESTO NO HACE: no los manda al SII. Son campos del formulario del SII y
+// para que salgan impresos en el documento hay que escribirlos en su página,
+// cosa del robot. Acá quedan registrados y visibles, que es lo que permite
+// contestar «¿qué orden de compra tenía esta factura?» sin adivinar.
+//
+// LA REGLA DEL DÍA 9, y por qué vive acá y no en un CHECK de la base:
+//
+//     «Si se factura con fecha del mes anterior, esta no debe poder ponerse si
+//      uno se encuentra en el 9no día del mes»
+//
+// Depende de qué día es HOY. Un CHECK con CURRENT_DATE se reevalúa también al
+// LEER, así que una fila perfectamente válida al guardarla se volvería inválida
+// al mes siguiente y reventaría consultas que no tienen nada que ver con esto.
+// Acá además se puede explicar el motivo a quien lo intenta, que un CHECK no
+// hace.
+// ============================================================================
+const FORMAS_PAGO = ['credito', 'debito'];
+
+// Devuelve el problema, o null si la fecha se puede usar.
+//
+// El tope es el día 9 INCLUSIVE: «no debe poder ponerse si uno se encuentra en
+// el 9no día» — estando en el día 9 ya no se puede. Hasta el 8 sí.
+const revisarFechaFacturacion = (fecha, hoy = new Date()) => {
+    if (!fecha) return null;                       // vaciarla siempre se puede
+    const f = new Date(`${fecha}T00:00:00`);
+    if (Number.isNaN(f.getTime())) return 'La fecha de facturación no es válida.';
+
+    const mesDe = (d) => d.getFullYear() * 12 + d.getMonth();
+    const mesesAtras = mesDe(hoy) - mesDe(f);
+
+    if (mesesAtras < 0) {
+        return 'La fecha de facturación no puede ser de un mes futuro.';
+    }
+    if (mesesAtras >= 2) {
+        return 'La fecha de facturación no puede ser de más de un mes atrás.';
+    }
+    if (mesesAtras === 1 && hoy.getDate() >= 9) {
+        return 'Ya es día 9 o más: no se puede facturar con fecha del mes anterior. '
+             + 'Usa una fecha de este mes.';
+    }
+    return null;
+};
+
+export const editarDatosFacturacion = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { ordenCompra, formaPago, fechaFacturacion } = req.body;
+        const organizacionId = req.user?.organizacionId || null;
+
+        // Cada campo es opcional por separado: `undefined` significa «no lo
+        // toques», y `null`/'' significa «bórralo». Sin esa distinción, guardar
+        // solo la orden de compra borraría la forma de pago que ya estaba.
+        const tocaOC    = ordenCompra !== undefined;
+        const tocaForma = formaPago !== undefined;
+        const tocaFecha = fechaFacturacion !== undefined;
+        if (!tocaOC && !tocaForma && !tocaFecha) {
+            return res.status(400).json({ success: false, message: 'No se envió ningún dato para cambiar.' });
+        }
+
+        const oc = tocaOC ? (String(ordenCompra || '').trim() || null) : undefined;
+        if (oc && oc.length > 40) {
+            return res.status(400).json({ success: false, message: 'La orden de compra no puede pasar de 40 caracteres.' });
+        }
+
+        const forma = tocaForma ? (formaPago || null) : undefined;
+        if (forma && !FORMAS_PAGO.includes(forma)) {
+            return res.status(400).json({ success: false, message: 'La forma de pago debe ser «credito» o «debito».' });
+        }
+
+        const fecha = tocaFecha ? (fechaFacturacion || null) : undefined;
+        const problemaFecha = tocaFecha ? revisarFechaFacturacion(fecha) : null;
+        if (problemaFecha) return res.status(400).json({ success: false, message: problemaFecha });
+
+        // Los ::boolean/::varchar/::date NO son decoración: sin ellos Postgres
+        // no puede deducir el tipo de un parámetro que solo aparece dentro de un
+        // CASE y rechaza la consulta entera con «could not determine data type».
+        // Es el mismo problema que tumbó la creación de tareas el 01-09-2026.
+        const { rows } = await pool.query(
+            `UPDATE cobro_mensual c
+                SET orden_compra      = CASE WHEN $3::boolean THEN $4::varchar ELSE c.orden_compra END,
+                    forma_pago        = CASE WHEN $5::boolean THEN $6::varchar ELSE c.forma_pago END,
+                    fecha_facturacion = CASE WHEN $7::boolean THEN $8::date    ELSE c.fecha_facturacion END,
+                    updated_at = NOW()
+              WHERE c.id = $1 AND ($2::uuid IS NULL OR c.organizacion_id = $2)
+              RETURNING c.id, c.empresa_id, c.periodo,
+                        c.orden_compra, c.forma_pago, c.fecha_facturacion`,
+            [id, organizacionId,
+             tocaOC, oc ?? null, tocaForma, forma ?? null, tocaFecha, fecha ?? null]
+        );
+        if (!rows.length) return res.status(404).json({ success: false, message: 'Cobro no encontrado.' });
+
+        const { rows: [empresa] } = await pool.query(
+            'SELECT razon_social FROM empresa WHERE id = $1', [rows[0].empresa_id]);
+        const cambios = [
+            tocaOC    ? `orden de compra: ${oc || '(sin)'}` : null,
+            tocaForma ? `forma de pago: ${forma || '(sin)'}` : null,
+            tocaFecha ? `fecha de facturación: ${fecha || '(sin)'}` : null,
+        ].filter(Boolean);
+
+        await registrar(req, {
+            modulo: 'cobros', accion: 'editar_datos_facturacion',
+            entidad: 'cobro', entidadId: id,
+            descripcion: `Datos de facturación de ${empresa?.razon_social || 'un cobro'} · ${cambios.join(' · ')}`,
+            detalle: { empresaId: rows[0].empresa_id, periodo: rows[0].periodo, cambios },
+        });
+
+        return res.json({ success: true, message: 'Datos de facturación actualizados.', cobro: rows[0] });
+    } catch (err) {
+        console.error('❌ Error editando datos de facturación:', err.message);
+        return res.status(500).json({ success: false, message: 'Error al actualizar los datos de facturación.' });
+    }
+};
+
+// La forma de pago que viene marcada al emitir. Es de la ORGANIZACIÓN y no de
+// cada persona: lo que se factura es de la oficina, y si cada uno tuviera la
+// suya, dos personas emitiendo el mismo lote producirían facturas distintas.
+export const guardarFormaPagoDefault = async (req, res) => {
+    try {
+        const { formaPago } = req.body;
+        const organizacionId = req.user?.organizacionId || null;
+        if (!organizacionId) {
+            return res.status(400).json({ success: false, message: 'Tu usuario no tiene organización.' });
+        }
+        const valor = formaPago || null;
+        if (valor && !FORMAS_PAGO.includes(valor)) {
+            return res.status(400).json({ success: false, message: 'La forma de pago debe ser «credito» o «debito».' });
+        }
+
+        const { rows } = await pool.query(
+            `UPDATE organizacion SET forma_pago_default = $2 WHERE id = $1
+             RETURNING id, forma_pago_default`, [organizacionId, valor]);
+        if (!rows.length) return res.status(404).json({ success: false, message: 'Organización no encontrada.' });
+
+        await registrar(req, {
+            modulo: 'cobros', accion: 'forma_pago_default',
+            entidad: 'organizacion', entidadId: organizacionId,
+            descripcion: `Forma de pago predeterminada: ${valor || '(ninguna)'}`,
+        });
+        return res.json({ success: true, formaPagoDefault: rows[0].forma_pago_default });
+    } catch (err) {
+        console.error('❌ Error guardando la forma de pago predeterminada:', err.message);
+        return res.status(500).json({ success: false, message: 'Error al guardar la preferencia.' });
+    }
+};
+
+// Exportada para las pruebas: la regla del día 9 se comprueba con fechas fijas,
+// sin depender de qué día se corra la suite.
+export { revisarFechaFacturacion };
 
 // Registra la emisión de la factura: guarda folio + monto y pasa a PENDIENTE_PAGO
 export const emitirCobro = async (req, res) => {

@@ -877,3 +877,89 @@ comprobantes** en la base y **solo 1 empresa de 99** tiene plan de cuentas —la
 propia VOLLAIRE & OLIVOS—. El módulo está construido y probado, pero todavía no
 se usa. Antes de refinar nada más, las empresas necesitan su plan de cuentas:
 sin eso no se puede contabilizar a nadie.
+
+---
+
+## 9. CONTA-01 · 11-09-2026 · dónde están los asientos de Víctor
+
+La tarea decía «los 1.172 asientos de Víctor no están en la base». Al medirlo
+aparecieron **dos correcciones**, y la segunda cambia la tarea por completo.
+
+### 9.1 Primera medición, y por qué estaba mal
+
+Mirando solo la base:
+
+| | |
+|---|---|
+| `comprobantes` | 0 |
+| `comprobantes_detalle` | 0 |
+| `respaldo_comprobantes_sin_empresa_20260820` | **1.172** |
+
+Ese respaldo guarda **solo cabeceras** —`numero_comprobante`, `fecha`, `clase`,
+`tipo_dte`, `folio`, `rut_contraparte`— y tiene `empresa_id_original` en **NULL
+en las 1.172 filas**. De ahí salió la conclusión de que los montos y las cuentas
+se habían perdido.
+
+**Esa conclusión era falsa.** Se había mirado la tabla de respaldo dentro de la
+base y no la carpeta `src/DatabaseThings/respaldos/`, que es donde §3.9 dice
+—correctamente— que está el respaldo completo.
+
+### 9.2 Lo que hay de verdad
+
+`src/DatabaseThings/respaldos/reset_contabilizados_2026-08-25T19-13-04-488Z.json`
+
+| | |
+|---|---|
+| Comprobantes | **1.211** |
+| Líneas de detalle | **3.631**, con `cuenta_codigo`, `debe` y `haber` |
+| Comprobantes que tienen líneas | **1.211 de 1.211** |
+| Con `empresa_id` | **1.182** · sin empresa: 29 |
+| Suma del debe | **$65.503.332** |
+| Suma del haber | **$65.503.332** |
+| ¿Cuadra? | **Sí, exacto** |
+| Quién | Víctor, los 1.211 |
+
+Hay un segundo archivo, `comprobantes_borrados_...json`, con otros 80
+comprobantes y 240 líneas, esos **con `razon_social` incluida**.
+
+**La contabilidad de Víctor está completa, cuadrada y con empresa.** No se
+perdió: se borró a propósito el 25-08-2026, con la decisión del equipo de
+rehacer la contabilización desde cero con el flujo nuevo (§3.9).
+
+### 9.3 Qué cambia en la tarea
+
+CONTA-01 estaba planteada como una recuperación de datos perdidos. No lo es. La
+pregunta real es de negocio:
+
+> ¿Se reinsertan los 1.211 asientos de Víctor, o se rehace la contabilización
+> con el flujo nuevo, que es lo que se decidió el 25-08?
+
+Los dos caminos son legítimos y **no son compatibles**: reinsertar y volver a
+contabilizar los mismos documentos duplicaría los asientos.
+
+**Tres cosas que hay que mirar antes de reinsertar, si se elige ese camino:**
+
+1. **El correlativo.** §3.9 ya avisa: `numero_comprobante` volvió a empezar en
+   1. Reinsertar los viejos choca con los nuevos si ya se contabilizó algo.
+2. **Los 29 sin empresa.** Son los que originaron toda la fuga de aislamiento de
+   §3.8. Reinsertarlos sin asignarles empresa reabre exactamente ese agujero.
+3. **Los documentos ya se resetearon a Pendiente.** Si se reinsertan los
+   asientos sin volver a marcar sus documentos como contabilizados, quedan
+   documentos pendientes que ya tienen asiento.
+
+### 9.4 Lo que no se hizo, y por qué
+
+**No se escribió nada.** Reponer 1.211 comprobantes es reponer contabilidad, y
+la decisión de cuál de los dos caminos tomar es del equipo, no de una deducción.
+
+La tabla `respaldo_comprobantes_sin_empresa_20260820` que está dentro de la base
+**no sirve para reponer**: no tiene montos ni cuentas. El respaldo bueno es el
+JSON de la carpeta, que está en `.gitignore` por contener datos reales de
+clientes.
+
+### 9.5 El otro cuello de botella, que sigue igual
+
+`plan_cuentas` tiene 289 cuentas, pero **una sola de las 186 empresas tiene plan
+de cuentas propio** (CONTA-02). Sin plan de cuentas no hay dónde imputar, así
+que ese es el bloqueo real del módulo — por delante de CONTA-01, que hoy es una
+decisión pendiente y no un trabajo pendiente.

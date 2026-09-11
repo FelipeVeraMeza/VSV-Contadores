@@ -3,7 +3,7 @@ import { requireSession, requireAdmin, requireModulo } from '../middleware/auth.
 import { uuidValido } from '../middleware/uuid.middleware.js';
 import {
   listarCobros, resumenCobros, generarCobros, emitirCobro, cambiarEstadoCobro,
-  recalcularMontos, editarMontoCobro,
+  recalcularMontos, editarMontoCobro, editarDatosFacturacion, guardarFormaPagoDefault,
   previsualizarFacturacion, facturarCobrosMasivo, progresoFacturacion, vincularFolios,
   sincronizarNotasCredito, registrarPagoCliente, conciliarCobranza
 } from '../controllers/cobros.controllers.js';
@@ -20,6 +20,12 @@ router.post('/recalcular', recalcularMontos);      // recalcula montos desde el 
 router.put('/:id/emitir', uuidValido('id'), emitirCobro);            // registra folio + monto emitido
 router.put('/:id/estado', uuidValido('id'), cambiarEstadoCobro);     // PAGADA | PENDIENTE_RECIBO | PENDIENTE_PAGO
 router.put('/:id/monto', uuidValido('id'), editarMontoCobro);        // corrige el monto a mano
+// Orden de compra, crédito/débito y fecha de facturación. Los tres son
+// opcionales y se pueden mandar por separado: lo que no viene, no se toca.
+router.put('/:id/datos-facturacion', uuidValido('id'), editarDatosFacturacion);
+// La forma de pago que viene marcada al emitir. Es de la organización, no de
+// cada persona: lo que se factura es de la oficina.
+router.put('/forma-pago-default', guardarFormaPagoDefault);
 
 // Registrar el pago de un cliente completo, desde el CRM. Con ?soloVencidos=1
 // salda únicamente los meses ya vencidos y deja lo que aún está en plazo.

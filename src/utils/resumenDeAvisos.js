@@ -192,6 +192,33 @@ const filaTarea = ({ tarea, queHicieron, quien, cuantos }) => `
                 </td>
               </tr>`;
 
+// EL ASUNTO · lo único que se ve antes de decidir si se abre.
+//
+// FALTABA. `enviarResumen` la llamaba y la función no existía en ninguna parte
+// del archivo, así que cada intento de mandar un resumen moría con
+// «armarAsunto is not defined». El barrido lo registraba como un aviso —
+// «⚠️ Resumen no enviado: armarAsunto is not defined»— y seguía como si nada,
+// así que NINGÚN resumen salía y la cola no bajaba nunca. Al 11-09-2026 había
+// 10 avisos atascados, el más viejo de 14 horas.
+//
+// Es el mismo criterio del cuerpo: que diga QUÉ pasó, no «tienes novedades».
+// Con una sola tarea se nombra; con varias, el número manda y el proyecto da el
+// contexto, que es lo que deja decidir si se abre ahora o después.
+const armarAsunto = ({ porProyecto, total }) => {
+    const proyectos = [...porProyecto.keys()];
+
+    // Una sola tarea: se nombra. Es el caso más común y el más útil.
+    if (total === 1) {
+        const [primeras] = porProyecto.values();
+        const tarea = primeras ? [...primeras.keys()][0] : null;
+        if (tarea) return `1 cambio · ${String(tarea).slice(0, 60)}`;
+    }
+
+    const cambios = `${total} cambios`;
+    if (proyectos.length === 1) return `${cambios} · ${String(proyectos[0]).slice(0, 50)}`;
+    return `${cambios} en ${proyectos.length} proyectos`;
+};
+
 const armarHtml = ({ porProyecto, total, nombre }) => {
     let cuerpo = '';
     let lineas = 0;

@@ -1,17 +1,131 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Loader2, Search, AlertTriangle, RefreshCw, Zap, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Loader2, Search, AlertTriangle, RefreshCw, Zap, X, ChevronLeft, ChevronRight, FileText } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
 import {
   getCobrosApi, getResumenCobrosApi, generarCobrosApi,
   cambiarEstadoCobroApi, editarMontoCobroApi,
+  editarDatosFacturacionApi,
   previsualizarFacturacionApi, facturarMasivoApi, progresoFacturacionApi, vincularFoliosApi
 } from '@/services/cobrosService';
 
 const clp = (n) => `$${Number(n || 0).toLocaleString('es-CL')}`;
 const mesActual = () => new Date().toISOString().slice(0, 7); // YYYY-MM
+
+// ---------------------------------------------------------------------------
+// DATOS DE FACTURACIÓN · orden de compra, crédito/débito y fecha (11-09-2026)
+// ---------------------------------------------------------------------------
+// Tres pedidos del módulo FACTURADOR. Van en un panel por fila y NO en tres
+// columnas nuevas: la tabla ya tiene seis y en 100 filas lo que se viene a
+// mirar son montos y estados. Son datos que se consultan de a uno, cuando hay
+// una pregunta concreta sobre ESA factura.
+//
+// LA REGLA DEL DÍA 9 se comprueba en el servidor, que es donde no se puede
+// saltar. Acá el `min` del calendario la adelanta para que no se pueda ni
+// elegir: decir «no se puede» antes de escribir es mejor que después.
+const mismoMes = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+
+// Desde qué fecha se puede elegir. Hasta el día 8 vale el mes anterior; del 9
+// en adelante, solo este mes.
+const minFechaFacturacion = (hoy = new Date()) => {
+  if (hoy.getDate() >= 9) return `${mismoMes(hoy)}-01`;
+  const ant = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
+  return `${mismoMes(ant)}-01`;
+};
+
+const PanelDatosFacturacion = ({ cobro, onGuardar, onCerrar }) => {
+  const [oc, setOc] = useState(cobro.ordenCompra || '');
+  const [forma, setForma] = useState(cobro.formaPago || '');
+  const [fecha, setFecha] = useState(cobro.fechaFacturacion ? String(cobro.fechaFacturacion).slice(0, 10) : '');
+  const [guardando, setGuardando] = useState(false);
+
+  const hoy = new Date();
+  const min = minFechaFacturacion(hoy);
+  const max = `${mismoMes(hoy)}-${String(new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0).getDate()).padStart(2, '0')}`;
+
+  const guardar = async () => {
+    setGuardando(true);
+    // Solo lo que CAMBIÓ: el endpoint deja intacto lo que no viaja, así que
+    // mandar los tres siempre haría que tocar uno pisara los otros dos.
+    const datos = {};
+    if ((cobro.ordenCompra || '') !== oc) datos.ordenCompra = oc;
+    if ((cobro.formaPago || '') !== forma) datos.formaPago = forma || null;
+    const fechaOriginal = cobro.fechaFacturacion ? String(cobro.fechaFacturacion).slice(0, 10) : '';
+    if (fechaOriginal !== fecha) datos.fechaFacturacion = fecha || null;
+
+    if (!Object.keys(datos).length) { onCerrar(); return; }
+    await onGuardar(cobro, datos);
+    setGuardando(false);
+  };
+
+  return createPortal(
+    <div className="fixed inset-0 z-[140] bg-black/40 flex items-center justify-center p-4" onClick={onCerrar}>
+      <div className="w-full max-w-md bg-white rounded-xl border border-slate-200 shadow-2xl"
+           onClick={(e) => e.stopPropagation()}>
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+          <div className="min-w-0">
+            <h3 className="text-[13px] font-semibold text-slate-900 truncate">Datos de facturación</h3>
+            <p className="text-[11px] text-slate-500 truncate">{cobro.razonSocial}</p>
+          </div>
+          <button onClick={onCerrar} className="text-slate-400 hover:text-slate-700 shrink-0"><X size={16} /></button>
+        </div>
+
+        <div className="px-5 py-4 space-y-4">
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+              Orden de compra <span className="text-slate-400 font-normal">· opcional</span>
+            </label>
+            <input value={oc} onChange={(e) => setOc(e.target.value)} maxLength={40}
+              placeholder="La que entregó el cliente"
+              className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px] text-slate-900 focus:outline-none focus:border-slate-500" />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 mb-1">Crédito o débito</label>
+            <div className="flex gap-2">
+              {[['credito', 'Crédito'], ['debito', 'Débito']].map(([v, t]) => (
+                <button key={v} type="button"
+                  onClick={() => setForma(forma === v ? '' : v)}
+                  className={`flex-1 text-[12px] px-3 py-1.5 rounded-md border transition-colors ${
+                    forma === v
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-600 border-slate-300 hover:border-slate-400'}`}>
+                  {t}
+                </button>
+              ))}
+            </div>
+            {/* Se puede dejar sin elegir: los 1.083 cobros anteriores están así
+                y no se les inventa un valor. */}
+            <p className="text-[10px] text-slate-400 mt-1">Vuelve a tocar para dejarlo sin elegir.</p>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 mb-1">Fecha de facturación</label>
+            <input type="date" value={fecha} min={min} max={max}
+              onChange={(e) => setFecha(e.target.value)}
+              className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px] text-slate-900 focus:outline-none focus:border-slate-500" />
+            <p className="text-[10px] text-slate-400 mt-1">
+              {hoy.getDate() >= 9
+                ? 'Hoy es día 9 o más: solo se puede fechar en este mes.'
+                : 'Hasta el día 8 se puede fechar en el mes anterior.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2">
+          <button onClick={onCerrar}
+            className="text-[12px] text-slate-500 hover:text-slate-800 px-3 py-1.5">Cancelar</button>
+          <button onClick={guardar} disabled={guardando}
+            className="text-[12px] font-medium bg-slate-900 text-white px-3.5 py-1.5 rounded-md hover:bg-slate-800 disabled:opacity-50">
+            {guardando ? 'Guardando…' : 'Guardar'}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body);
+};
 
 // Desplaza un 'YYYY-MM' N meses. Se construye con día 1 y en UTC: con `new Date`
 // local, un periodo como '2026-03' en zona GMT-3 caía en febrero.
@@ -71,6 +185,7 @@ const CobrosMensuales = () => {
   const [generando, setGenerando] = useState(false);
   const [editando, setEditando] = useState(null);   // id del cobro en edición
   const [montoTmp, setMontoTmp] = useState('');
+  const [datosDe, setDatosDe] = useState(null);     // cobro con el panel de datos abierto
   // Facturación masiva (robot SII)
   const [showConfirm, setShowConfirm] = useState(false);
   const [facturando, setFacturando] = useState(false);
@@ -403,6 +518,32 @@ const CobrosMensuales = () => {
     }
   };
 
+  // Orden de compra, crédito/débito y fecha. Solo viaja lo que cambió: el
+  // endpoint deja intacto lo que no recibe.
+  const guardarDatosFacturacion = async (cobro, datos) => {
+    try {
+      const res = await editarDatosFacturacionApi(user.sessionId, cobro.id, datos);
+      const d = await res.json();
+      if (d?.success) {
+        setCobros(prev => prev.map(c => c.id === cobro.id ? {
+          ...c,
+          ordenCompra: d.cobro?.orden_compra || '',
+          formaPago: d.cobro?.forma_pago || null,
+          fechaFacturacion: d.cobro?.fecha_facturacion || null,
+        } : c));
+        setDatosDe(null);
+        toast({ title: '✅ Datos guardados', description: cobro.razonSocial });
+      } else {
+        // El mensaje del servidor explica POR QUÉ —la regla del día 9, por
+        // ejemplo—, así que se muestra tal cual en vez de un texto genérico.
+        toast({ variant: 'destructive', title: 'No se pudo guardar',
+                description: d?.message || 'Revisa los datos.' });
+      }
+    } catch {
+      toast({ variant: 'destructive', title: 'Error', description: 'No se pudieron guardar los datos.' });
+    }
+  };
+
   const filtrados = useMemo(() => {
     // El RUT se compara sin puntos ni guion: quien busca escribe "12345678" o
     // "12.345.678-9" indistintamente y ambas formas tienen que encontrar la fila.
@@ -730,6 +871,17 @@ const CobrosMensuales = () => {
                       </td>
                       <td className="px-4 py-2 text-right">
                         <span className="text-[11px] text-slate-400 tabular-nums">{c.folio || '—'}</span>
+                        {/* Si hay orden de compra o forma de pago, se ven acá.
+                            Guardadas sin mostrarse serían datos que nadie sabe
+                            que están: habría que abrir 100 paneles para saber
+                            cuáles tienen OC. */}
+                        {(c.ordenCompra || c.formaPago) && (
+                          <p className="text-[10px] text-slate-400 truncate max-w-[140px] ml-auto">
+                            {c.ordenCompra && <span title={`Orden de compra ${c.ordenCompra}`}>OC {c.ordenCompra}</span>}
+                            {c.ordenCompra && c.formaPago && ' · '}
+                            {c.formaPago === 'credito' ? 'Crédito' : c.formaPago === 'debito' ? 'Débito' : ''}
+                          </p>
+                        )}
                       </td>
                       <td className="px-4 py-2">
                         <span className={`inline-flex items-center gap-1.5 text-[11px] ${st.texto}`}>
@@ -744,6 +896,14 @@ const CobrosMensuales = () => {
                             negro que se dibuja sobre la fila siguiente y tapa datos.
                             La etiqueta del botón ya dice lo que hace. */}
                         <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                          {/* Orden de compra, crédito/débito y fecha. Va en un
+                              panel y no en columnas: la tabla ya tiene seis y
+                              estos se miran de a uno, con una pregunta concreta
+                              sobre esa factura. */}
+                          <button onClick={() => setDatosDe(c)}
+                            className="text-[11px] font-medium text-slate-600 bg-slate-50 border border-slate-200 hover:bg-slate-100 hover:border-slate-300 px-2.5 py-1 rounded-md transition-colors inline-flex items-center gap-1">
+                            <FileText size={11} /> Datos
+                          </button>
                           {/* Con fondo y borde propios: en texto plano se leían
                               como parte de la fila y no como algo clicable. */}
                           {c.estado !== 'PAGADA' && c.estado !== 'POR_EMITIR' && c.estado !== 'ANULADA' && (
@@ -1106,6 +1266,18 @@ const CobrosMensuales = () => {
         )}
       </AnimatePresence>
       , document.body)}
+
+      {/* Orden de compra, crédito/débito y fecha de facturación de UNA factura.
+          Con `key` para que al abrir otra fila el panel se reconstruya: sin
+          ella, React reusa el componente y deja los valores de la anterior. */}
+      {datosDe && (
+        <PanelDatosFacturacion
+          key={datosDe.id}
+          cobro={datosDe}
+          onGuardar={guardarDatosFacturacion}
+          onCerrar={() => setDatosDe(null)}
+        />
+      )}
     </motion.div>
   );
 };

@@ -1138,3 +1138,173 @@ correcto. Lo que faltaba era el desempate, no otro criterio.
 **El 55% de las tareas sin fecha de vencimiento no es un problema de código**,
 y no se puede arreglar desde acá: si nadie le pone fecha a una tarea, el sistema
 no tiene con qué ordenarla. Es lo que hace que tantas caigan juntas al final.
+
+---
+
+## 19. Trabajo del 10 y 11-09-2026 · ordenar subtareas y el árbol del proyecto
+
+Dos pedidos de la reunión con Víctor del 10-09, más los bugs que aparecieron al
+construirlos. Todo medido contra la base real, no contra `schema_master.sql`.
+
+### 19.1 Arrastrar subtareas para ordenarlas
+
+**El pedido:** «se debe poder tomar una subtarea y arrastrarla dentro de la
+lista para ordenarla».
+
+**Cómo se ordenaban antes:**
+
+    ORDER BY t.estado = 'completada' ASC, t.created_at ASC
+
+Las abiertas arriba y, dentro, por antigüedad. Para una lista de pendientes está
+bien; para un **procedimiento** no: los 8 pasos de COBRANZA quedaban en el orden
+en que alguien los escribió, y un paso que va segundo aparecía último por
+haberse creado después.
+
+**Tres decisiones que importan:**
+
+| Decisión | Por qué |
+|---|---|
+| **`orden` admite NULL** y las 567 subtareas existentes no se tocaron | Numerarlas todas habría cambiado el orden de todo el tablero de un día para otro sin que nadie lo pidiera. Siguen ordenándose por antigüedad hasta que alguien las arrastre |
+| **Se manda la lista completa** de ids, no «moví la 3 a la 1» | El servidor no tiene por qué reconstruir el estado de la pantalla, y dos personas arrastrando a la vez dejarían órdenes imposibles |
+| **La numeración salta de 10 en 10** | Permite insertar entre dos sin renumerar la lista entera. Mismo criterio que `reunion_tarea.orden` |
+
+Las completadas no se arrastran: van abajo por definición.
+
+El endpoint (`PUT /crm/tareas/:id/orden-subtareas`) valida que **todos** los ids
+sean hijos de esa madre y de la misma organización, y escribe dentro de una
+transacción. Sin eso, mandando el id de una tarea ajena se le podría escribir el
+`orden` a algo de otra ficha.
+
+### 19.2 Dos bugs que no daban ningún error
+
+Los dos son de la clase peor: la pantalla se ve bien, el cursor cambia, la fila
+se arrastra, y al soltar no pasa nada.
+
+**a) El panel se comía el drop.** El contenedor de la ficha escucha `drop` para
+los archivos adjuntos y, como los eventos burbujean, atendía también el de la
+subtarea. Se arregló comprobando que el drop traiga archivos
+(`e.dataTransfer.types.includes('Files')`) antes de tocar nada, y cortando la
+propagación en la fila.
+
+**b) El guardia miraba el estado de React.** En el primer `dragover` el estado
+todavía no se había propagado, así que la función salía por el `return` antes de
+llamar a `preventDefault()`. **Sin ese `preventDefault` el navegador no permite
+soltar**, y el `drop` no llegaba nunca. Se cambió por un `ref`, que se lee en el
+mismo tick.
+
+### 19.3 Una limitación de Puppeteer que conviene tener anotada
+
+**El arrastre HTML5 no se puede verificar con `mouse.down/move/up`.** Se
+comprobó en una página aislada de 20 líneas **sin React**: dispara `dragstart`
+pero **nunca** `dragover`, así que el navegador no permite soltar.
+
+Hay que usar `elementHandle.dragAndDrop()`, la API dedicada, con
+`page.setDragInterception(true)`. Queda escrito porque costó tiempo creer que el
+bug era del componente.
+
+### 19.4 El árbol del proyecto · la otra mitad de PROY-01
+
+**El pedido:** «desde el proyecto, ver todas sus tareas y subtareas».
+
+Asignar una tarea a un proyecto ya se podía. Verlas juntas no: «abrir tareas»
+lleva al panel general con un filtro, que da una **lista plana** donde las
+subtareas salen sueltas al mismo nivel que sus madres. Sirve para buscar; no
+sirve para ver de qué se compone un proyecto.
+
+Se agregó `GET /crm/proyectos/:id/arbol`, que devuelve el árbol ya anidado en
+**una sola consulta** (`WITH RECURSIVE`). El proyecto más grande tiene 19 madres
+y 230 subtareas: pedirlas de a una serían 20 viajes a la base para pintar una
+pantalla.
+
+### 19.5 Las tres preguntas de diseño que bloqueaban PROY-01
+
+La tarea llevaba días detenida esperando una reunión. **Las tres se contestaron
+midiendo la base el 11-09-2026:**
+
+| Pregunta | Respuesta | Dato |
+|---|---|---|
+| ¿Mover una tarea a un proyecto se lleva sus subtareas? | **Sí**, y ya se cumplía solo | 0 subtareas con proyecto distinto al de su madre |
+| ¿Una tarea puede estar en un proyecto **y** colgar de otra madre? | **Sí, y no es ambiguo** | De 332 casos, **332 coinciden con el proyecto de su raíz, 0 discrepan** |
+| ¿Qué pasa con el tope de niveles? | **No es 2, es 3** | 61 nietos vivos, **0 bisnietos** |
+
+**La segunda decidió el diseño.** `proyecto_id` en una subtarea no es una
+segunda pertenencia: es una **copia heredada** de la raíz. Por eso el árbol baja
+desde las raíces en vez de filtrar por `proyecto_id` en todos los niveles — si
+filtrara, cada subtarea aparecería **dos veces**: suelta arriba y colgando de su
+madre. Esa duplicación era justamente la confusión que la pregunta temía.
+
+**Corrección sobre §3 de este documento:** el tope real son **tres** niveles de
+tarea (madre → hija → nieta), no dos. `crearTarea` solo rechaza cuando ya existe
+abuela. Los 61 nietos vivos no son un límite roto: el tercer nivel se usa a
+propósito, con el patrón `MÓDULO > tema > tarea`.
+
+### 19.6 Lo que NO se hizo, a propósito
+
+**El proyecto sigue sin estado propio: es una carpeta.** Un «F29» que agrupe los
+F29 de todos los clientes funciona; un «F29» que además esté completado o
+atrasado por su cuenta sería una tarea, y para eso ya existen las tareas.
+
+Un proyecto y una tarea madre no son lo mismo, y mezclarlos desordena el tablero
+más de lo que lo ordena.
+
+### 19.7 Comprobado
+
+- `qa/casos/orden-de-subtareas.test.mjs` · 11 pruebas. Una verifica que un
+  reordenamiento **rechazado no alcanzó a escribir nada**: media lista
+  reordenada es peor que no haberla tocado, porque el orden que queda no es ni
+  el viejo ni el nuevo.
+- `qa/casos/arbol-del-proyecto.test.mjs` · 11 pruebas, incluida «ninguna tarea
+  aparece dos veces» y «no se puede crear un bisnieto».
+- El arrastre, verificado en el navegador de punta a punta: se arrastró la
+  tercera subtarea al primer lugar, salió el `PUT 200` y quedó 10/20/30 en la
+  base.
+
+**Cerrado el 11-09-2026:** 12 pruebas por HTTP en verde (eran 11, ver §19.9) y
+verificado en el navegador — el modal muestra los tres niveles sangrados
+0/18/36 px, «2 tareas · 4 contando las subtareas», sin errores de consola.
+
+### 19.9 Correr las pruebas encontró dos defectos, no uno
+
+La prueba de archivado falló. **El log del servidor dio la causa real, que no
+era la que parecía.**
+
+**a) La prueba pedía `PUT`; la ruta es `PATCH`.** Express respondía 404 sin
+llegar nunca al controlador. `archivarTareaApi` (el frontend) y `crm.test.mjs`
+ya usaban PATCH: la equivocada era la prueba nueva.
+
+Lo que hizo confuso el diagnóstico es que la prueba **no miraba el estado de esa
+respuesta**. El 404 pasaba callado y el fallo aparecía recién en el assert
+siguiente, donde parecía que el árbol no filtraba las archivadas — un defecto
+inventado, en otro archivo. Ahora se comprueba el archivado antes de mirar el
+árbol: *si falla el paso previo, hay que decirlo en el paso previo.*
+
+**b) `archivarTarea` bajaba un solo nivel.** El `WHERE` era
+`id = $1 OR parent_id = $1`: la madre y sus hijas, **no las nietas**. Pero el
+tope real son tres niveles (§19.5), así que el caso existe.
+
+Y no quedaba escondido. `arbolDelProyecto` empuja a `raices` todo nodo cuyo
+padre no está en el árbol, así que **la nieta sin archivar trepaba al primer
+nivel** y se mostraba como una tarea principal del proyecto.
+
+Se reemplazó por un `WITH RECURSIVE` que recorre la rama completa.
+
+| | |
+|---|---|
+| Casos en producción | **0** al 11-09-2026 — nadie había archivado aún una madre con nietas |
+| Validado con | `node --check`, `PREPARE` contra Postgres, y ejecución real en transacción revertida |
+| Comprobado | archiva **y desarchiva** los 3 niveles; una rama ajena no se toca |
+| Prueba que lo cubre | «ARCHIVAR ALCANZA A LA NIETA, NO SOLO A LA HIJA» |
+
+Se arregló antes de que le pasara a alguien, no después. La lección de método:
+**un fallo de prueba no prueba dónde está el defecto** — el log del servidor sí.
+
+### 19.8 Una trampa del entorno que costó tiempo
+
+El servidor de `localhost:4000` corre como `node src/server.js` **sin nodemon**:
+no recarga solo. Además había **dos instancias** levantadas a la vez (de las
+23:50 y las 00:34), que es exactamente lo que bota el WhatsApp con error 440.
+
+Y algo que engaña al diagnosticar: **un 401 no prueba que una ruta exista.**
+`requireSession` está montado a nivel de aplicación y responde antes que el
+router, así que hasta una ruta inventada devuelve 401. La señal real es
+`Cannot GET` **con sesión válida**.

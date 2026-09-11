@@ -34,6 +34,23 @@ export const cambiarEstadoCobroApi = (sessionId, cobroId, estado) => {
   return fetchWithAuth(`/cobros/${cobroId}/estado`, sessionId, { method: 'PUT', body: { estado } });
 };
 
+// Orden de compra, crédito/débito y fecha de facturación (11-09-2026).
+//
+// Los tres campos son independientes: lo que NO se manda no se toca. Por eso el
+// llamador arma `datos` solo con lo que cambió — mandar los tres siempre haría
+// que editar la orden de compra borrara la forma de pago.
+export const editarDatosFacturacionApi = (sessionId, cobroId, datos) => {
+  return fetchWithAuth(`/cobros/${cobroId}/datos-facturacion`, sessionId,
+    { method: 'PUT', body: datos });
+};
+
+// La forma de pago que viene marcada al emitir. Es de la organización y no de
+// cada persona: lo que se factura es de la oficina.
+export const guardarFormaPagoDefaultApi = (sessionId, formaPago) => {
+  return fetchWithAuth('/cobros/forma-pago-default', sessionId,
+    { method: 'PUT', body: { formaPago } });
+};
+
 // Recalcula los montos aún no emitidos según el precio del plan
 export const recalcularMontosApi = (sessionId, periodo) => {
   return fetchWithAuth('/cobros/recalcular', sessionId, { method: 'POST', body: { periodo } });

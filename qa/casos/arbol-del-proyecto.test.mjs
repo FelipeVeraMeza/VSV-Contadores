@@ -165,15 +165,58 @@ describe('Lo que se rechaza', () => {
 describe('Las archivadas no aparecen', () => {
     test('ARCHIVAR UNA MADRE LA SACA DEL ÁRBOL, CON SUS SUBTAREAS', async () => {
         if (!proyectoId || !madreId) return;
-        await pedir(`/crm/tareas/${madreId}/archivar`, {
-            metodo: 'PUT', cuerpo: { archivar: true } });
+        // El verbo es PATCH, y no da lo mismo: `archivarTareaApi` usa PATCH y la
+        // ruta solo está montada con PATCH, así que un PUT no llega al
+        // controlador —lo rechaza Express— y devuelve 404.
+        //
+        // Esta prueba nació pidiendo PUT. Como no miraba el estado de esta
+        // respuesta, el 404 pasaba callado y el fallo aparecía recién en el
+        // assert de abajo, donde parecía que el árbol no filtraba las
+        // archivadas. Por eso se comprueba el archivado ANTES de mirar el
+        // árbol: si falla el paso previo, hay que decirlo en el paso previo.
+        const a = await pedir(`/crm/tareas/${madreId}/archivar`, {
+            metodo: 'PATCH', cuerpo: { archivar: true } });
+        assert.ok(a.estado < 400, `archivar respondió ${a.estado}`);
+
         const r = await pedir(`/crm/proyectos/${proyectoId}/arbol`);
         assert.equal(r.datos?.tareas?.length, 0,
             'una tarea archivada sigue saliendo en el árbol');
         assert.equal(r.datos?.totalConSubtareas, 0,
             'las subtareas de una madre archivada siguen contando');
+
+        const d = await pedir(`/crm/tareas/${madreId}/archivar`, {
+            metodo: 'PATCH', cuerpo: { archivar: false } });
+        assert.ok(d.estado < 400, `desarchivar respondió ${d.estado}`);
+    });
+
+    test('ARCHIVAR ALCANZA A LA NIETA, NO SOLO A LA HIJA', async () => {
+        // El bug que encontró la prueba de arriba. `archivarTarea` bajaba UN
+        // nivel (`id = $1 OR parent_id = $1`): archivaba la madre y su hija, y
+        // dejaba viva a la nieta. Como el tope real son tres niveles y no dos
+        // (§19.5), el caso existe de verdad.
+        //
+        // Y no quedaba escondida: `arbolDelProyecto` manda a `raices` todo nodo
+        // cuyo padre no está en el árbol, así que la nieta huérfana TREPABA al
+        // primer nivel y se mostraba como si fuera una tarea principal del
+        // proyecto. Se comprueba en la base, que es donde se ve el daño.
+        if (!madreId || !nietaId) return;
         await pedir(`/crm/tareas/${madreId}/archivar`, {
-            metodo: 'PUT', cuerpo: { archivar: false } });
+            metodo: 'PATCH', cuerpo: { archivar: true } });
+        const { rows } = await pool.query(
+            `SELECT archivada_at IS NOT NULL AS archivada FROM tarea WHERE id = $1`,
+            [nietaId]);
+        const eraNieta = rows[0]?.archivada;
+        await pedir(`/crm/tareas/${madreId}/archivar`, {
+            metodo: 'PATCH', cuerpo: { archivar: false } });
+        assert.equal(eraNieta, true,
+            'la nieta quedó viva al archivar a su abuela: aparecería como tarea principal del proyecto');
+
+        // Y vuelve entera: desarchivar tiene que deshacer los tres niveles.
+        const { rows: v } = await pool.query(
+            `SELECT COUNT(*)::int AS vivas FROM tarea
+              WHERE id = ANY($1::uuid[]) AND archivada_at IS NULL`,
+            [[madreId, hijaId, nietaId]]);
+        assert.equal(v[0].vivas, 3, 'desarchivar no devolvió los tres niveles');
     });
 });
 

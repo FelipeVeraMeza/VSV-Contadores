@@ -779,6 +779,18 @@ export const actualizarTarea = async (req, res) => {
 //
 // Las subtareas siguen a su tarea principal: archivar el padre y dejar los
 // hijos sueltos dejaría huérfanos flotando en la lista.
+//
+// BAJA POR TODA LA RAMA, NO POR UN NIVEL. Esto decía `id = $1 OR parent_id = $1`,
+// que alcanza a la madre y a sus hijas pero NO a las nietas. Y el tope real son
+// tres niveles, no dos (§19.5: 61 nietos vivos), así que el caso existe.
+//
+// No era un detalle cosmético: `arbolDelProyecto` empuja a `raices` todo nodo
+// cuyo padre no esté en el árbol. Una nieta que se quedaba sin archivar no
+// desaparecía de la pantalla — TREPABA al primer nivel y se mostraba como si
+// fuera una tarea principal del proyecto.
+//
+// Al 11-09-2026 había 0 casos en la base: nadie había archivado todavía una
+// madre con nietas. Se arregló antes de que ocurriera, no después.
 // ------------------------------------------------------------
 export const archivarTarea = async (req, res) => {
     try {
@@ -787,10 +799,17 @@ export const archivarTarea = async (req, res) => {
         const archivar = req.body?.archivar !== false;   // por defecto, archiva
 
         const { rows } = await pool.query(
-            `UPDATE tarea
+            `WITH RECURSIVE rama AS (
+                SELECT t.id FROM tarea t
+                 WHERE t.id = $1
+                   AND t.organizacion_id IS NOT DISTINCT FROM $4::uuid
+                UNION ALL
+                SELECT h.id FROM tarea h JOIN rama r ON h.parent_id = r.id
+             )
+             UPDATE tarea
                 SET archivada_at  = CASE WHEN $2::boolean THEN NOW() ELSE NULL END,
                     archivada_por = CASE WHEN $2::boolean THEN $3::uuid ELSE NULL END
-              WHERE (id = $1 OR parent_id = $1)
+              WHERE id IN (SELECT id FROM rama)
                 AND organizacion_id IS NOT DISTINCT FROM $4::uuid
               RETURNING id, parent_id`,
             [id, archivar, req.user?.usuarioId || null, org]
