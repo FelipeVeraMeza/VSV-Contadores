@@ -7,6 +7,7 @@ import {
     agregarIntegrante, quitarIntegrante,
     metricasDashboard, guardarMeta, resumenInicio,
     listarNotificaciones, marcarNotificaciones, canalDeAvisos, quienEstaConectado,
+    ordenarSubtareas,
 } from '../controllers/crm.controllers.js';
 import {
     listarVinculos, crearVinculo, eliminarVinculo, sugerenciasAlCompletar,
@@ -83,6 +84,9 @@ router.get('/tareas/:id', requireSession, uuidValido('id'), exigirPermisoTarea('
 router.post('/tareas/:id/comentarios', requireSession, uuidValido('id'), exigirPermisoTarea('editar'), agregarComentario);
 router.post('/tareas/:id/adjuntos', requireSession, uuidValido('id'), exigirPermisoTarea('editar'), subirAdjunto);
 router.put('/tareas/:id', requireSession, uuidValido('id'), exigirPermisoTarea('editar'), actualizarTarea);
+// Reordenar las subtareas arrastrandolas. Recibe la lista completa de ids en el
+// orden nuevo; es 'editar' sobre la madre, no sobre cada hija.
+router.put('/tareas/:id/orden-subtareas', requireSession, uuidValido('id'), exigirPermisoTarea('editar'), ordenarSubtareas);
 // Archivar es "editar", no "eliminar": no se pierde nada y se puede deshacer.
 router.patch('/tareas/:id/archivar', requireSession, uuidValido('id'), exigirPermisoTarea('editar'), archivarTarea);
 router.delete('/tareas/:id', requireSession, uuidValido('id'), exigirPermisoTarea('eliminar'), eliminarTarea);

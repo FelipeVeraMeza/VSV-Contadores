@@ -7,7 +7,7 @@ import { toast } from '@/components/ui/use-toast';
 import { EditableField, SecureField, SelectField } from '../ui/CrmUI';
 import LogoUploader from '@/components/ui/LogoUploader';
 import { PERIODICIDADES, etiquetaPeriodicidad, sumaAlMes } from '@/lib/periodicidades';
-import { createNotaApi, editarNotaApi, eliminarNotaApi, cambiarPlanApi, addServicioApi, removeServicioApi, editarServicioApi, reactivarServicioApi, toggleTicketApi } from '@/services/crmService';
+import { createNotaApi, editarNotaApi, eliminarNotaApi, cambiarPlanApi, addServicioApi, removeServicioApi, editarServicioApi, reactivarServicioApi, toggleTicketApi, getCredencialesClienteApi } from '@/services/crmService';
 
 import UltimasFacturas from './UltimasFacturas';
 import ContactosEmpresa from './ContactosEmpresa';
@@ -54,6 +54,9 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
     const navigate = useNavigate();
     const [isEditing, setIsEditing] = useState(false);
     const [formData, setFormData] = useState(client);
+    // Las claves del SII ya no vienen en la lista: se piden al abrir la ficha.
+    // `null` significa «todavía no llegaron», no «no hay».
+    const [credenciales, setCredenciales] = useState(null);
     const [newNote, setNewNote] = useState('');
     const [isSavingNote, setIsSavingNote] = useState(false);
     const [confirmDelete, setConfirmDelete] = useState(false);
@@ -120,6 +123,24 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
             setConfirmDelete(false);
         }
     };
+
+    // Se piden las claves de ESTA empresa, y solo de ésta. Cada consulta queda
+    // en la bitácora del servidor: quién la vio y cuándo.
+    useEffect(() => {
+        let vigente = true;
+        setCredenciales(null);
+        if (!client?.id) return;
+        (async () => {
+            try {
+                const r = await getCredencialesClienteApi(getSessionId(), client.id);
+                const d = await r.json();
+                // `vigente` evita que la respuesta de una ficha que ya se cerró
+                // pise las claves de la que se abrió después.
+                if (vigente && d?.success) setCredenciales(d.credenciales || {});
+            } catch { /* la ficha sigue funcionando sin las claves */ }
+        })();
+        return () => { vigente = false; };
+    }, [client?.id]);
 
     useEffect(() => {
         setFormData(client);
@@ -436,8 +457,19 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
         toast({ title: 'Copiado', description: `${label} copiado al portapapeles`, duration: 1500 });
     };
 
-    const claveWeb = formData.web_password_encrypted || formData.claveWeb || 'SIN CLAVE';
-    const claveSII = formData.sii_password_encrypted || formData.claveSII || 'SIN CLAVE';
+    // LAS CLAVES SE PIDEN AL ABRIR LA FICHA (11-09-2026).
+    //
+    // Antes venían dentro de la lista del CRM, así que estaban en memoria del
+    // navegador para las 94 empresas desde que se abría el módulo. Ahora se
+    // piden solo de esta empresa, y cada consulta queda en la bitácora.
+    //
+    // `tieneClaveSII` llega en la lista y permite distinguir «todavía no llega»
+    // de «no hay ninguna cargada»: sin eso, los dos casos se verían igual
+    // mientras se espera la respuesta.
+    const claveWeb = credenciales?.claveWeb
+        || (credenciales ? 'SIN CLAVE' : (formData.tieneClaveWeb ? 'Cargando…' : 'SIN CLAVE'));
+    const claveSII = credenciales?.claveSII
+        || (credenciales ? 'SIN CLAVE' : (formData.tieneClaveSII ? 'Cargando…' : 'SIN CLAVE'));
 
     const giro = formData.giro || 'Sin Registro';
     const regimen = formData.regimen || formData.regimen_tributario || 'Sin Registro';

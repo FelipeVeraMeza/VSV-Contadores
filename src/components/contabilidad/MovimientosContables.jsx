@@ -1,10 +1,10 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowUpRight, ArrowDownRight, Eye, Plus, Loader2, FileCheck,
   CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Award,
   DownloadCloud, RefreshCcw, BookCopy, ChevronUp, Send,
-  CheckCircle, AlertCircle, Trash2, Undo2, Save, Bot, Search
+  CheckCircle, AlertCircle, Trash2, Undo2, Save, Bot, Search, X
 } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -291,6 +291,8 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
   const [activeTab, setActiveTab]           = useState(tipoInicial || 'ventas');
   const [isLoading, setIsLoading]           = useState(false);
   const [isSyncing, setIsSyncing]           = useState(false);
+  // Para poder abortar el `fetch` del robot del SII desde el botón.
+  const abortSyncRef = useRef(null);
   const [rawVentas, setRawVentas]           = useState([]);
   const [rawCompras, setRawCompras]         = useState([]);
   const [honorarios]                        = useState([]);
@@ -735,6 +737,23 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
 
   // ── Bot de contabilización (lote) ─────────────────────────────
   const [isContabilizando, setIsContabilizando] = useState(false);
+
+  // PARAR A MITAD DE CAMINO (10-09-2026).
+  //
+  // Lo pidió Víctor: «no se puede parar». Contabilizar 87 documentos toma un
+  // rato, y si te diste cuenta de que elegiste mal la empresa o el período no
+  // había forma de detenerlo: había que esperar y después borrar los asientos
+  // a mano.
+  //
+  // Se junta con el aviso al cambiar de empresa: si no sabías con certeza dónde
+  // estabas Y tampoco podías parar, un error de selección se convertía en datos
+  // mal cargados.
+  //
+  // Es un `ref` y no un `useState` a propósito: el bucle ya está corriendo y
+  // lee `.current` en cada vuelta. Con estado leería el valor congelado del
+  // render en que arrancó y no se enteraría nunca.
+  const cancelarRef = useRef(false);
+  const [cancelando, setCancelando] = useState(false);
   const [autoContabilizar, setAutoContabilizar] = useState(false);
   // Cuántos van y de cuántos. Antes el botón solo decía «CONTABILIZANDO...»:
   // con 100 documentos son varios minutos sin saber si avanza o se colgó.
@@ -783,8 +802,16 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
   };
 
   const contabilizarLote = async (entradas, avance) => {
-    const cuenta = { ok: 0, fail: 0, sinReferencia: 0 };
+    const cuenta = { ok: 0, fail: 0, sinReferencia: 0, cancelado: false };
     for (let i = 0; i < entradas.length; i += EN_PARALELO) {
+      // SE CORTA ENTRE TANDAS, NUNCA DENTRO DE UNA.
+      //
+      // Cada documento se guarda entero o no se guarda —el servidor lo hace en
+      // una transacción—, así que parar acá deja asientos completos y el resto
+      // sin tocar: siguen pendientes y se pueden contabilizar después.
+      //
+      // Abortar a media tanda no ganaría nada: esas peticiones ya salieron.
+      if (cancelarRef.current) { cuenta.cancelado = true; break; }
       const tanda = entradas.slice(i, i + EN_PARALELO);
       const salidas = await Promise.all(tanda.map(e => contabilizarUno(e)));
       salidas.forEach(s => { cuenta[s]++; });
@@ -1148,6 +1175,10 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
 
     cerrarPanel();
     setIsContabilizando(true);
+    // Se limpia al arrancar: si el lote anterior se canceló, la bandera quedó
+    // encendida y este lote se pararía en la primera vuelta sin hacer nada.
+    cancelarRef.current = false;
+    setCancelando(false);
     erroresRef.current = [];
     let hechos = 0;
     setProgreso({ hechos: 0, total });
@@ -1167,9 +1198,17 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
       // contabilizan el mismo mes, «se hicieron 87» sin firma no le sirve a
       // nadie para reclamar ni para revisar después.
       const firma = user?.nombre ? ` Quedan a nombre de ${user.nombre}.` : '';
+      // SI SE CANCELÓ, EL AVISO LO DICE. Un «✅ 32 contabilizados de 87» sin
+      // más deja pensando que fallaron 55, cuando en realidad se pararon a
+      // propósito y siguen pendientes.
+      const seCorto = r1.cancelado || r2.cancelado;
       toast({
-        title: `✅ ${ok} contabilizado${ok !== 1 ? 's' : ''} de ${total}`,
-        description: (notas.length ? `${notas.join(' · ')}.` : 'Pendientes del período listos.') + firma,
+        title: seCorto
+          ? `Detenido · ${ok} contabilizado${ok !== 1 ? 's' : ''} de ${total}`
+          : `✅ ${ok} contabilizado${ok !== 1 ? 's' : ''} de ${total}`,
+        description: seCorto
+          ? `Los ${total - ok} que faltan siguen pendientes: se pueden contabilizar después.` + firma
+          : (notas.length ? `${notas.join(' · ')}.` : 'Pendientes del período listos.') + firma,
       });
       // Los motivos, aparte y con nombre y apellido. Un aviso que dice
       // «3 con error» obliga a revisar 100 documentos a mano para dar con los 3.
@@ -1188,7 +1227,22 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
     } finally {
       setIsContabilizando(false);
       setProgreso(null);
+      cancelarRef.current = false;
+      setCancelando(false);
     }
+  };
+
+  // Pedir que se detenga. No corta nada de golpe: marca la bandera y el bucle
+  // se para en cuanto termine la tanda que ya está en vuelo, que son unos
+  // segundos. Por eso el botón cambia a «Deteniendo…» en vez de desaparecer:
+  // si no, uno lo aprieta tres veces creyendo que no funcionó.
+  const pedirCancelar = () => {
+    cancelarRef.current = true;
+    setCancelando(true);
+    toast({
+      title: 'Deteniendo…',
+      description: 'Se detiene al terminar los documentos que ya están en curso. Lo guardado se conserva.',
+    });
   };
 
   // Extraer del SII ya NO contabiliza solo.
@@ -1239,10 +1293,22 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
 
   const handleSyncSII = async ({ mesDesde, anioDesde, mesHasta, anioHasta }) => {
     setIsSyncing(true);
+    // DEJAR DE ESPERAR AL ROBOT (10-09-2026).
+    //
+    // Acá no hay bucle que cortar: es UNA petición larga —el robot entra al
+    // portal del SII y navega—, así que se aborta el `fetch`.
+    //
+    // OJO CON LO QUE ESTO SIGNIFICA, Y SE DICE EN EL AVISO: el robot sigue
+    // corriendo en el servidor. Lo que se cancela es la espera del navegador.
+    // Prometer que «se detuvo» sería mentir; lo que sí es cierto es que lo que
+    // el robot alcance a traer queda guardado igual y aparece al recargar.
+    const ctrl = new AbortController();
+    abortSyncRef.current = ctrl;
     toast({ title:'🤖 Robot SII Iniciado', description:`Extrayendo ${mesDesde}/${anioDesde} → ${mesHasta}/${anioHasta}...` });
     try {
       const respuesta = await fetch(`${API_BASE_URL}/sincronizar-sii`, {
         method:'POST', headers:{'Content-Type':'application/json', 'x-session-id': user?.sessionId},
+        signal: ctrl.signal,
         // Sin credenciales: el backend las lee de la ficha del cliente. Antes se
         // enviaban el RUT y la clave del SII desde el navegador.
         body: JSON.stringify({ mesDesde, anioDesde, mesHasta, anioHasta, empresaId: targetId }),
@@ -1274,11 +1340,28 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
           title: respuesta.status === 400 ? 'Faltan datos de la empresa' : '❌ Error en el Robot',
         });
       }
-    } catch {
-      toast({ variant:'destructive', title:'Error de Conexión', description:'No se pudo contactar al servidor.' });
+    } catch (e) {
+      // Cancelar no es un error de conexión. Sin distinguirlo, quien aprieta
+      // «dejar de esperar» recibe un aviso rojo de fallo y cree que algo se
+      // rompió.
+      if (e?.name === 'AbortError') {
+        toast({
+          title: 'Dejaste de esperar al robot',
+          description: 'El robot sigue trabajando en el servidor. Lo que alcance a traer aparecerá al recargar.',
+        });
+      } else {
+        toast({ variant:'destructive', title:'Error de Conexión', description:'No se pudo contactar al servidor.' });
+      }
     } finally {
       setIsSyncing(false);
+      abortSyncRef.current = null;
     }
+  };
+
+  // Deja de esperar la respuesta del robot. No lo detiene: eso requiere que el
+  // servidor sepa cancelar el proceso, y hoy no lo sabe. Queda anotado.
+  const dejarDeEsperarSii = () => {
+    abortSyncRef.current?.abort();
   };
 
   const colors = COLOR_MAP[activeTab];
@@ -1361,6 +1444,15 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
             {isSyncing ? <RefreshCcw className="h-4 w-4 mr-2 animate-spin" /> : <DownloadCloud className="h-4 w-4 mr-2" />}
             {isSyncing ? 'EXTRAYENDO...' : 'EXTRAER DE SII'}
           </Button>
+          {/* Dice «dejar de esperar» y no «detener» a propósito: el robot sigue
+              corriendo en el servidor. Poner «detener» sería prometer algo que
+              el sistema hoy no puede cumplir. */}
+          {isSyncing && (
+            <Button onClick={dejarDeEsperarSii}
+              className="bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 font-black uppercase text-[10px] tracking-widest">
+              <X className="h-4 w-4 mr-2" />DEJAR DE ESPERAR
+            </Button>
+          )}
           <Button onClick={() => setIsNuevoModalOpen(true)}
             className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-slate-900 font-black uppercase text-[10px] tracking-widest">
             <Plus className="h-4 w-4 mr-2" />
@@ -1373,6 +1465,18 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
               ? (progreso ? `CONTABILIZANDO ${progreso.hechos}/${progreso.total}` : 'CONTABILIZANDO...')
               : 'CONTABILIZAR'}
           </Button>
+          {/* DETENER · solo mientras corre.
+              El botón cambia a «Deteniendo…» en vez de desaparecer: la parada
+              ocurre al terminar la tanda en vuelo, que son unos segundos, y sin
+              ese estado uno lo aprieta tres veces creyendo que no funcionó. */}
+          {isContabilizando && (
+            <Button onClick={pedirCancelar} disabled={cancelando}
+              className="bg-white border border-red-300 text-red-700 hover:bg-red-50 disabled:opacity-60 font-black uppercase text-[10px] tracking-widest">
+              {cancelando
+                ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />DETENIENDO…</>
+                : <><X className="h-4 w-4 mr-2" />DETENER</>}
+            </Button>
+          )}
           <Button onClick={() => setIsLibroModalOpen(true)} disabled={!hayDatos}
             className={`font-black uppercase text-[10px] tracking-widest transition-all ${
               hayDatos ? 'bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white shadow-lg shadow-emerald-900/30'

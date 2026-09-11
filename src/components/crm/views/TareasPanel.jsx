@@ -19,7 +19,7 @@ import {
     obtenerTareaApi, agregarComentarioApi, eliminarComentarioApi,
     subirAdjuntoApi, descargarAdjuntoApi, eliminarAdjuntoApi,
     listarProyectosApi, crearProyectoApi, eliminarProyectoApi, archivarTareaApi,
-    usarPlantillaApi, guardarComoPlantillaApi, buscarEmpresasApi,
+    usarPlantillaApi, guardarComoPlantillaApi, buscarEmpresasApi, ordenarSubtareasApi,
 } from '@/services/crmService';
 import { getCatalogosApi as getCatalogosPersonasApi, listarPersonasApi } from '@/services/personaService';
 import VinculosTarea from '@/components/tareas/VinculosTarea';
@@ -670,7 +670,7 @@ const ImagenAdjunta = ({ adjunto, onVer }) => {
 // ---------------------------------------------------------------
 // Una subtarea ES una tarea (misma tabla, con parent_id), así que este mismo
 // panel sirve para las dos. `onAbrir` permite entrar a una subtarea y volver.
-const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, onAbrir, onMostrarSubtareas, filtroEstado }) => {
+const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], onAbrir, onMostrarSubtareas, filtroEstado }) => {
     const [data, setData] = useState(null);
     const [subs, setSubs] = useState([]);
     const [coms, setComs] = useState([]);
@@ -715,6 +715,57 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, onAbrir, onMostra
     // Las finalizadas se ocultan cuando el filtro de la lista dice «Activas»:
     // es el mismo criterio de afuera aplicado adentro. En los demás filtros se
     // muestran, que es lo que uno espera al pedir «Todas» o «Finalizadas».
+    // ── ARRASTRAR SUBTAREAS PARA ORDENARLAS ──────────────────────────
+    //
+    // «Se debe poder tomar una subtarea y arrastrarla dentro de la lista para
+    //  poder ordenarla»
+    //
+    // Se usa el arrastre nativo del navegador —`draggable` y los eventos
+    // `dragStart`/`dragOver`/`drop`— en vez de traer una librería. Para una
+    // lista vertical de una sola columna no aporta nada: son tres eventos.
+    //
+    // `subArrastrada` es el id de la que se está moviendo; `encima`, la que tiene
+    // el cursor arriba. Con esos dos se dibuja la línea que indica dónde va a
+    // caer, que es lo único que hace entendible el arrastre.
+    const [subArrastrada, setSubArrastrada] = useState(null);
+    const [encima, setEncima] = useState(null);
+
+    // Se ordena SOLO lo visible y lo no completado: mezclar una subtarea hecha
+    // en medio de las pendientes rompe la regla de «lo hecho, abajo» y el orden
+    // que se guarda no sería el que se ve.
+    const soltar = async (destinoId) => {
+        const origenId = subArrastrada;
+        setSubArrastrada(null);
+        setEncima(null);
+        if (!origenId || origenId === destinoId) return;
+
+        const lista = subsVisibles.filter(x => x.estado !== 'completada').map(x => x.id);
+        const desde = lista.indexOf(origenId);
+        const hasta = lista.indexOf(destinoId);
+        if (desde < 0 || hasta < 0) return;
+
+        lista.splice(hasta, 0, ...lista.splice(desde, 1));
+
+        // Se pinta primero y se manda después: arrastrar y que la fila vuelva a
+        // su sitio medio segundo se siente roto. Si el servidor falla, se
+        // recarga y queda lo que dice la base.
+        setSubs(prev => {
+            const pos = new Map(lista.map((id, i) => [id, i]));
+            return [...prev].sort((a, b) => {
+                const ha = a.estado === 'completada', hb = b.estado === 'completada';
+                if (ha !== hb) return ha ? 1 : -1;
+                return (pos.get(a.id) ?? 999) - (pos.get(b.id) ?? 999);
+            });
+        });
+
+        try {
+            await ordenarSubtareasApi(getSessionId(), tareaId, lista);
+        } catch {
+            toast({ variant: 'destructive', title: 'No se pudo guardar el orden' });
+            cargar();
+        }
+    };
+
     const [verSubsHechas, setVerSubsHechas] = useState(filtroEstado !== 'activas');
     useEffect(() => { setVerSubsHechas(filtroEstado !== 'activas'); }, [filtroEstado, tareaId]);
 
@@ -1202,6 +1253,52 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, onAbrir, onMostra
                     />
                 </div>
 
+                {/* EL PROYECTO · se puede cambiar desde acá (11-09-2026).
+                    Antes solo se elegía AL CREAR la tarea: una vez guardada no
+                    había forma de moverla ni de sacarla. Es el mismo patrón que
+                    tenía `responsable_id` —columna viva, sin forma de
+                    escribirla— y por eso había 115 subtareas sin proyecto.
+
+                    Al cambiarlo, las subtareas se van con ella: una subtarea en
+                    otro proyecto que su madre no significa nada. */}
+                <div>
+                    <span className="text-[9px] text-slate-400 uppercase block mb-1">Proyecto</span>
+                    <select
+                        value={data.proyectoId || ''}
+                        onChange={(e) => {
+                            const v = e.target.value || null;
+                            guardarCampo('proyectoId', v);
+                            const n = data.subtareasTotal || 0;
+                            toast({
+                                title: v
+                                    ? `Movida a ${proyectos.find(p => p.id === v)?.nombre || 'el proyecto'}`
+                                    : 'Sacada del proyecto',
+                                description: n ? `Sus ${n} subtarea${n !== 1 ? 's' : ''} se ${n !== 1 ? 'movieron' : 'movió'} también.` : undefined,
+                            });
+                        }}
+                        className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg px-2 py-1.5 text-xs text-slate-900 cursor-pointer hover:border-slate-400">
+                        <option value="">Sin proyecto</option>
+                        {/* EL PROYECTO ACTUAL SIEMPRE APARECE, aunque no seas
+                            integrante (11-09-2026).
+
+                            `listarProyectos` devuelve solo los proyectos de los
+                            que uno es integrante —es la regla de visibilidad que
+                            pidió esta misma tarea—. Pero si una tarea está en un
+                            proyecto donde no estás, el selector no lo traería y
+                            se vería «Sin proyecto» sobre una tarea que sí lo
+                            tiene: al tocar cualquier otra cosa, la sacaría de su
+                            proyecto sin querer.
+
+                            Se agrega solo el suyo, sin abrir los demás. */}
+                        {data.proyectoId && !proyectos.some(p => p.id === data.proyectoId) && (
+                            <option value={data.proyectoId}>
+                                {data.proyectoNombre || 'Su proyecto actual'}
+                            </option>
+                        )}
+                        {proyectos.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                    </select>
+                </div>
+
                 {/* QUIÉN LA VE · solo aplica si está dentro de un proyecto. */}
                 {data.proyectoId && (
                     <div>
@@ -1256,7 +1353,24 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, onAbrir, onMostra
                             const vencida = s.venceAt && new Date(s.venceAt) < new Date() && s.estado !== 'completada';
                             const hecha = s.estado === 'completada';
                             return (
-                            <div key={s.id} className="flex items-start gap-2 group rounded-lg px-1.5 py-1 hover:bg-slate-50">
+                            <div key={s.id}
+                                // Las completadas NO se arrastran: van abajo por
+                                // definición, y moverlas entre las pendientes
+                                // daría un orden que no se puede mostrar.
+                                draggable={!hecha}
+                                onDragStart={() => setSubArrastrada(s.id)}
+                                onDragEnd={() => { setSubArrastrada(null); setEncima(null); }}
+                                onDragOver={(e) => {
+                                    if (hecha || !subArrastrada) return;
+                                    e.preventDefault();     // sin esto el navegador no deja soltar
+                                    if (encima !== s.id) setEncima(s.id);
+                                }}
+                                onDrop={(e) => { e.preventDefault(); soltar(s.id); }}
+                                className={`flex items-start gap-2 group rounded-lg px-1.5 py-1 hover:bg-slate-50 transition-colors ${
+                                    subArrastrada === s.id ? 'opacity-40' : ''} ${
+                                    encima === s.id && subArrastrada && subArrastrada !== s.id
+                                        ? 'border-t-2 border-emerald-500' : 'border-t-2 border-transparent'} ${
+                                    !hecha ? 'cursor-grab active:cursor-grabbing' : ''}`}>
                                 {/* La prioridad, MISMA barra que en la lista y no una
                                     pastilla al otro extremo de la fila. Con 225
                                     subtareas colgando de una sola tarea, esa columna
@@ -2336,7 +2450,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
                 </div>
 
                 {/* Detalle */}
-                {selId && <DetalleTarea tareaId={selId} onClose={cerrarDetalle} onChanged={refrescar} usuarios={usuarios} onAbrir={setSelId} onMostrarSubtareas={() => setConSubtareas(true)} filtroEstado={filtroEstado} />}
+                {selId && <DetalleTarea tareaId={selId} onClose={cerrarDetalle} onChanged={refrescar} usuarios={usuarios} proyectos={proyectos} onAbrir={setSelId} onMostrarSubtareas={() => setConSubtareas(true)} filtroEstado={filtroEstado} />}
             </div>
 
             {crear && <CrearTareaModal onClose={cerrarCrear}

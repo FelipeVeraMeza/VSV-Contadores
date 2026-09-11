@@ -60,6 +60,7 @@ import { iniciarRecordatoriosReunion } from './utils/recordatorioReunion.js';
 import { iniciarLimpiezaSesiones } from './utils/limpiezaSesiones.js';
 import { iniciarCierreAutomatico } from './utils/cierreReuniones.js';
 import { iniciarSincronizacionCobros } from './utils/sincronizacionCobros.js';
+import { iniciarResumenDeAvisos } from './utils/resumenDeAvisos.js';
 import {
     estadoSincronizacion, comenzarSincronizacion,
     avanzarSincronizacion, terminarSincronizacion,
@@ -444,6 +445,11 @@ iniciarCierreAutomatico();
 // $150.000 que el sistema creia cobrables: el de Calderon salia vencido con su
 // nota ya emitida.
 iniciarSincronizacionCobros();
+// Un correo por cada cambio de tarea llenaba la bandeja: el 10-09-2026 salieron
+// 78 correos en un dia y 47 fueron a UNA sola persona. Ahora los avisos se
+// juntan y sale UN resumen agrupado por proyecto cuando la persona deja de
+// trabajar. La campana no cambia: sigue siendo instantanea.
+iniciarResumenDeAvisos();
 
 // --- Archivos Estáticos ---
 app.use('/static', express.static(path.join(process.cwd(), 'tmp')));

@@ -338,6 +338,9 @@ const mapTarea = (t) => ({
     // Módulo de tareas
     proyectoId: t.proyecto_id,
     proyectoNombre: t.proyecto_nombre || null,
+    // El orden manual de una subtarea. NULL = nunca se arrastró, y entonces se
+    // ordena por estado y antigüedad, como siempre.
+    orden: t.orden ?? null,
     proyectoColor: t.proyecto_color || null,
     parentId: t.parent_id,
     // Solo lo traen las consultas que hacen el JOIN con la madre.
@@ -638,6 +641,16 @@ export const actualizarTarea = async (req, res) => {
                 });
             }
         }
+        // `proyecto_id` NO USA COALESCE, a diferencia del resto (11-09-2026).
+        //
+        // Con COALESCE era imposible SACAR una tarea de su proyecto: mandar
+        // `proyectoId: null` la dejaba donde estaba, en silencio. Se podía mover
+        // de un proyecto a otro, pero no devolverla a «sin proyecto», que es
+        // justo lo que hace falta cuando algo se clasificó mal.
+        //
+        // Se usa el mismo patrón que `persona_id` y `empresa_id`: una bandera
+        // que dice «este campo viene en el cuerpo», para poder distinguir «no lo
+        // mandó» de «lo mandó vacío».
         await pool.query(
             `UPDATE tarea SET
                 titulo = COALESCE($2, titulo),
@@ -647,7 +660,7 @@ export const actualizarTarea = async (req, res) => {
                 estado = COALESCE($7, estado),
                 responsable_id = COALESCE($8, responsable_id),
                 vence_at = COALESCE($9, vence_at),
-                proyecto_id = COALESCE($10, proyecto_id),
+                proyecto_id = CASE WHEN $18::boolean THEN $10::uuid ELSE proyecto_id END,
                 visibilidad = COALESCE($11, visibilidad),
                 persona_id = CASE WHEN $12::boolean THEN $13::uuid ELSE persona_id END,
                 empresa_id = CASE WHEN $14::boolean THEN $15::uuid ELSE empresa_id END,
@@ -665,6 +678,7 @@ export const actualizarTarea = async (req, res) => {
                 tocaPersona, personaId || null,
                 tocaEmpresa, empresaId || null,
                 tocaParent, parentId || null,
+                Object.hasOwn(req.body, 'proyectoId'),
             ]
         );
         if (Array.isArray(colaboradores)) await setColaboradores(id, colaboradores);
@@ -694,6 +708,35 @@ export const actualizarTarea = async (req, res) => {
             subtareasReasignadas = rowCount || 0;
         }
 
+        // ------------------------------------------------------------------
+        // MOVER UNA TAREA DE PROYECTO SE LLEVA SUS SUBTAREAS
+        // ------------------------------------------------------------------
+        // Esto SÍ es automático, al revés que la cascada del responsable, y la
+        // diferencia importa:
+        //
+        //   · el responsable de cada subtarea PUEDE ser distinto a propósito —
+        //     una madre con cada parte en manos distintas es normal— así que
+        //     ahí se pregunta.
+        //   · el proyecto NO: una subtarea de otro proyecto que su madre no
+        //     significa nada. Al filtrar por proyecto aparecería la madre sin
+        //     sus partes, o las partes sin su madre.
+        //
+        // `crearTarea` ya lo hace desde el principio: una subtarea nace en el
+        // proyecto de su madre. Faltaba mantenerlo al MOVERLA.
+        //
+        // Alcance: dos niveles, que es el tope del modelo.
+        let subtareasMovidas = 0;
+        if (Object.hasOwn(req.body, 'proyectoId')) {
+            const { rowCount } = await pool.query(
+                `UPDATE tarea SET proyecto_id = $1::uuid
+                  WHERE organizacion_id IS NOT DISTINCT FROM $3::uuid
+                    AND proyecto_id IS DISTINCT FROM $1::uuid
+                    AND (parent_id = $2
+                         OR parent_id IN (SELECT id FROM tarea WHERE parent_id = $2))`,
+                [proyectoId || null, id, org]);
+            subtareasMovidas = rowCount || 0;
+        }
+
         const actualizada = await tareaCompleta(id);
         // Solo se avisa si el responsable CAMBIÓ. Si no, cada vez que alguien
         // corrige una fecha le llegaría un aviso a la misma persona.
@@ -710,7 +753,7 @@ export const actualizarTarea = async (req, res) => {
             });
         }
 
-        return res.json({ success: true, tarea: actualizada, subtareasReasignadas });
+        return res.json({ success: true, tarea: actualizada, subtareasReasignadas, subtareasMovidas });
     } catch (error) {
         // Igual que al crear: un id válido que ya no existe es un dato malo del
         // pedido, no una falla del servidor. Se dice cuál.
@@ -1605,7 +1648,9 @@ export const obtenerTarea = async (req, res) => {
                                   WHERE tcol.tarea_id = t.id), '[]') AS colaboradores
                  FROM tarea t LEFT JOIN usuario u ON u.id = t.responsable_id
                  WHERE t.parent_id = $1
-                 ORDER BY t.estado = 'completada' ASC, t.created_at ASC`, [id]),
+                 ORDER BY t.estado = 'completada' ASC,
+                          t.orden ASC NULLS LAST,
+                          t.created_at ASC`, [id]),
             pool.query(
                 `SELECT id, usuario_id, usuario_nombre, texto, created_at
                  FROM tarea_comentario WHERE tarea_id = $1 ORDER BY created_at ASC`, [id]),
@@ -2231,5 +2276,78 @@ export const eliminarProyecto = async (req, res) => {
     } catch (error) {
         console.error('❌ Error eliminando proyecto:', error.message);
         return res.status(500).json({ success: false, message: 'No se pudo eliminar el proyecto.' });
+    }
+};
+
+// ============================================================================
+// ORDENAR LAS SUBTAREAS A MANO
+// ----------------------------------------------------------------------------
+// «Se debe poder tomar una subtarea y arrastrarla dentro de la lista de
+//  subtareas para poder ordenarla»
+//
+// Hasta el 11-09-2026 las subtareas se ordenaban por estado y antigüedad. Para
+// una lista de pendientes está bien; para un PROCEDIMIENTO no: los 8 pasos de
+// COBRANZA quedaban en el orden en que alguien los escribió, y un paso que va
+// segundo aparecía último por haberse creado después.
+//
+// LO QUE RECIBE
+// La lista completa de ids en el orden nuevo. No «mové la 3 a la posición 1»:
+// eso obliga al servidor a reconstruir el estado de la pantalla y a acertar,
+// y dos personas arrastrando a la vez dejarían órdenes imposibles.
+//
+// LA NUMERACIÓN SALTA DE 10 EN 10
+// Así se puede insertar una subtarea entre dos sin renumerar la lista entera.
+// Mismo criterio que `reunion_tarea.orden`.
+//
+// TODO EN UNA TRANSACCIÓN: media lista reordenada es peor que no haberla
+// tocado, porque el orden que queda no es ni el viejo ni el nuevo.
+export const ordenarSubtareas = async (req, res) => {
+    const cliente = await pool.connect();
+    try {
+        const { id } = req.params;          // la tarea madre
+        const { orden } = req.body || {};   // ids en el orden nuevo
+        const org = req.user?.organizacionId || null;
+
+        if (!Array.isArray(orden) || !orden.length) {
+            return res.status(400).json({ success: false, message: 'Falta el orden de las subtareas.' });
+        }
+        if (!await tareaEnOrg(id, org)) {
+            return res.status(404).json({ success: false, message: 'Tarea no encontrada.' });
+        }
+
+        // TODAS LAS QUE LLEGAN TIENEN QUE SER HIJAS DE ESTA MADRE.
+        //
+        // Sin esto, mandando el id de una tarea ajena se le podría escribir el
+        // `orden` a algo de otra ficha —o de otro despacho—. El filtro por
+        // organización va en la misma consulta.
+        const { rows: propias } = await cliente.query(
+            `SELECT id FROM tarea
+              WHERE parent_id = $1::uuid
+                AND organizacion_id IS NOT DISTINCT FROM $2::uuid
+                AND id = ANY($3::uuid[])`,
+            [id, org, orden]);
+
+        if (propias.length !== orden.length) {
+            return res.status(400).json({
+                success: false,
+                message: 'Esa lista incluye tareas que no son subtareas de ésta.',
+            });
+        }
+
+        await cliente.query('BEGIN');
+        for (let i = 0; i < orden.length; i++) {
+            await cliente.query(
+                `UPDATE tarea SET orden = $1 WHERE id = $2::uuid`,
+                [(i + 1) * 10, orden[i]]);
+        }
+        await cliente.query('COMMIT');
+
+        return res.json({ success: true, ordenadas: orden.length });
+    } catch (error) {
+        await cliente.query('ROLLBACK').catch(() => {});
+        console.error('❌ Error ordenando las subtareas:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudo guardar el orden.' });
+    } finally {
+        cliente.release();
     }
 };

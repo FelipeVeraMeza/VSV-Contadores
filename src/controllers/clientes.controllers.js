@@ -563,8 +563,24 @@ export const getClientesCRM = async (req, res) => {
                 dtAtrasados: parseInt(cliente.dts_mensuales) || 0,
                 dtPendientesFirma: parseInt(cliente.pendientes_firma) || 0,
 
-                claveWeb: decryptData(cliente.web_password_encrypted),
-                claveSII: decryptData(cliente.sii_password_encrypted),
+                // LAS CLAVES DEL SII YA NO VIAJAN EN LA LISTA (11-09-2026).
+                //
+                // Antes acá se descifraban y se mandaban al navegador. Como esto
+                // es `getClientesCRM` —la lista completa—, CADA CARGA DEL CRM
+                // enviaba las claves del SII de las 94 empresas que las tienen
+                // cargadas, en texto plano, a cualquiera con sesión.
+                //
+                // Una clave del SII es el acceso a la cuenta tributaria del
+                // cliente: es el dato más sensible que guarda el sistema. No
+                // tiene por qué estar en una lista que se pide para mostrar
+                // nombres y montos.
+                //
+                // Ahora se piden DE A UNA al abrir la ficha, por
+                // `GET /clientes/crm/:id/credenciales`, y cada consulta queda en
+                // la bitácora. `tieneClaves` permite que la pantalla muestre
+                // «registrada» o «sin clave» sin recibir el valor.
+                tieneClaveWeb: Boolean(cliente.web_password_encrypted),
+                tieneClaveSII: Boolean(cliente.sii_password_encrypted),
 
                 score: parseInt(cliente.score) || 50,
                 activo: cliente.activo !== false, // estado real del cliente (de baja = false)
@@ -1813,5 +1829,77 @@ export const crear_cliente = async (req, res) => {
             success: false, 
             message: 'Error interno al intentar crear el cliente.' 
         });
+    }
+};
+
+// ============================================================================
+// LAS CLAVES DEL SII, DE A UNA Y CON RASTRO
+// ----------------------------------------------------------------------------
+// POR QUÉ EXISTE ESTE ENDPOINT
+// Hasta el 11-09-2026 las claves del SII viajaban dentro de `getClientesCRM`,
+// que es la lista completa del CRM. Cada vez que alguien abría el módulo, el
+// servidor descifraba y enviaba al navegador las claves de las 94 empresas que
+// las tienen cargadas.
+//
+// Una clave del SII es el acceso a la cuenta tributaria del cliente. Mandarlas
+// todas juntas, en cada carga, para mostrar una pantalla de nombres y montos,
+// era regalar el dato más sensible del sistema sin que nadie lo pidiera.
+//
+// LAS TRES COSAS QUE CAMBIAN
+//   1. se piden de a una, y solo cuando alguien abre esa ficha
+//   2. cada consulta QUEDA EN LA BITÁCORA: quién, cuándo, de qué empresa.
+//      Antes no había forma de saber quién había visto una clave.
+//   3. la lista solo dice `tieneClaveSII: true/false`, sin el valor
+//
+// LO QUE NO HACE, Y HAY QUE DECIDIR
+// No restringe por rol: cualquiera con sesión y acceso a la empresa puede
+// pedirla, igual que antes. Limitar QUIÉN puede ver una clave del SII es una
+// decisión del despacho, no mía —está anotada como pregunta abierta—. Lo que sí
+// cambia es que ahora queda registrado.
+// ============================================================================
+export const getCredencialesCliente = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const org = req.user?.organizacionId || null;
+
+        // El filtro por organización va en la consulta, no en un `if` previo:
+        // así una empresa de otro despacho simplemente no existe para esta
+        // petición.
+        const { rows } = await pool.query(
+            `SELECT e.razon_social,
+                    ec.sii_password_encrypted,
+                    ec.web_password_encrypted,
+                    ec.sii_email_encrypted
+               FROM empresa e
+               LEFT JOIN empresa_credenciales ec ON ec.empresa_id = e.id
+              WHERE e.id = $1::uuid
+                AND e.organizacion_id IS NOT DISTINCT FROM $2::uuid`,
+            [id, org]);
+
+        if (!rows.length) {
+            return res.status(404).json({ success: false, message: 'Esa empresa no existe.' });
+        }
+        const c = rows[0];
+
+        // El rastro se deja ANTES de responder: si la bitácora falla, mejor no
+        // entregar la clave que entregarla sin registro.
+        await registrar(req, {
+            modulo: 'clientes', accion: 'ver_credenciales',
+            entidad: 'empresa', entidadId: id,
+            descripcion: `Consultó las claves del SII de «${c.razon_social}»`,
+        });
+
+        const leer = (v) => { try { return v ? decrypt(v) : null; } catch { return null; } };
+        return res.json({
+            success: true,
+            credenciales: {
+                claveSII: leer(c.sii_password_encrypted),
+                claveWeb: leer(c.web_password_encrypted),
+                correoSII: leer(c.sii_email_encrypted),
+            },
+        });
+    } catch (error) {
+        console.error('❌ Error leyendo las credenciales:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudieron leer las credenciales.' });
     }
 };

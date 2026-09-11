@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
     addNotaCRM, editarNotaCRM, eliminarNotaCRM, getClientesCRM, updateClienteCRM,
+    getCredencialesCliente,
     cambiarPlanCRM, addServicioCRM, removeServicioCRM, reactivarServicioCRM,
     actualizarServicioCRM, representanteExistente, toggleTicketCRM,
     crearEmpresaCRM, eliminarEmpresaCRM
@@ -19,6 +20,10 @@ import { uuidValido } from '../middleware/uuid.middleware.js';
 const router = Router();
 
 router.get('/crm', requireSession, getClientesCRM);
+// Las claves del SII se piden DE A UNA, al abrir la ficha, y cada consulta queda
+// en la bitacora. Antes viajaban las 94 dentro de la lista, en cada carga del
+// CRM. Ver getCredencialesCliente.
+router.get('/crm/:id/credenciales', requireSession, uuidValido('id'), getCredencialesCliente);
 router.post('/crm', requireSession, crearEmpresaCRM);
 router.put('/crm/:empresaId', requireSession, updateClienteCRM);
 router.delete('/crm/:empresaId', requireSession, eliminarEmpresaCRM);

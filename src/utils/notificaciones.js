@@ -38,6 +38,16 @@ const TIPOS_CON_CORREO = new Set([
     'reunion_agendada',
 ]);
 
+// LOS QUE NO PUEDEN ESPERAR AL RESUMEN.
+//
+// El resumen sale cuando la persona deja de trabajar, y eso puede ser en veinte
+// minutos. Una reunión agendada para dentro de media hora no sirve de nada si
+// el aviso llega justo cuando empieza.
+//
+// El resto —te asignaron una tarea, comentaron— sí puede esperar: son cosas que
+// se leen cuando uno se sienta a mirar, no en el momento.
+const URGENTE_POR_CORREO = new Set(['reunion_agendada']);
+
 // De qué módulo es el aviso, para que el correo no diga "Tareas" cuando habla
 // de una reunión.
 const SECCION_POR_TIPO = (tipo) => (String(tipo || '').startsWith('reunion') ? 'Reuniones' : 'Tareas');
@@ -124,8 +134,32 @@ export const notificar = async ({ para, actor, tipo, titulo, descripcion = null,
             entidad: n.entidad, entidadId: n.entidad_id, actorNombre: n.actor_nombre,
             prioridad: n.prioridad, fecha: n.created_at, leida: false,
         });
-        // Y por correo, sin esperar (no debe demorar la respuesta de la acción).
-        avisarPorCorreo(para, { tipo, titulo, descripcion });
+        // EL CORREO YA NO SALE ACÁ, salvo lo urgente (11-09-2026).
+        //
+        // Antes cada aviso disparaba su propio correo. El 10-09 eso significó 78
+        // correos en un día, 47 de ellos a UNA sola persona: ordenar el tablero
+        // una tarde le vació media bandeja de entrada a alguien, y cada correo
+        // decía una sola cosa.
+        //
+        // Ahora los avisos se acumulan con `correo_enviado_at = NULL` y
+        // `utils/resumenDeAvisos.js` manda UNO solo, agrupado por proyecto y por
+        // tarea, cuando la persona deja de trabajar.
+        //
+        // LA EXCEPCIÓN SON LOS QUE NO PUEDEN ESPERAR. Una reunión agendada para
+        // dentro de veinte minutos no sirve de nada en un resumen que sale en
+        // veinte: esa sí va al instante, como siempre.
+        if (URGENTE_POR_CORREO.has(tipo)) {
+            avisarPorCorreo(para, { tipo, titulo, descripcion });
+            await pool.query(
+                `UPDATE notificacion SET correo_enviado_at = NOW() WHERE id = $1`,
+                [rows[0].id]).catch(() => {});
+        } else if (!TIPOS_CON_CORREO.has(tipo)) {
+            // Los que nunca van por correo se marcan como omitidos, para que el
+            // barrido no los mire una y otra vez.
+            await pool.query(
+                `UPDATE notificacion SET correo_omitido = TRUE WHERE id = $1`,
+                [rows[0].id]).catch(() => {});
+        }
         return rows;
     });
 };

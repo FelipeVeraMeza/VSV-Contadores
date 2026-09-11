@@ -5,7 +5,15 @@ import { fetchWithAuth } from './apiClient';
 export const getCrmDataApi = (sessionId, empresaId = null, enCartera = '') => {
   const qs = enCartera ? `?enCartera=${encodeURIComponent(enCartera)}` : '';
   return fetchWithAuth(`/clientes/crm${qs}`, sessionId, {}, empresaId);
-};
+}
+
+// LAS CLAVES DEL SII, DE A UNA (11-09-2026).
+//
+// Antes venían dentro de la lista completa: cada carga del CRM traía las claves
+// de las 94 empresas que las tienen cargadas. Ahora se piden solo al abrir una
+// ficha, y cada consulta queda en la bitácora del servidor.
+export const getCredencialesClienteApi = (sessionId, empresaId) =>
+  fetchWithAuth(`/clientes/crm/${empresaId}/credenciales`, sessionId);
 
 export const updateClienteApi = (sessionId, empresaId, clientData) => {
   return fetchWithAuth(`/clientes/crm/${empresaId}`, sessionId, {
@@ -215,6 +223,14 @@ export const limpiarTareasCompletadasApi = (sessionId, scope = '') =>
   fetchWithAuth(`/crm/tareas/completadas${scope ? `?scope=${scope}` : ''}`, sessionId, { method: 'DELETE' });
 
 // ---- Módulo de Tareas: detalle, subtareas, comentarios ----
+// Guardar el orden de las subtareas tras arrastrarlas. Se manda la LISTA
+// COMPLETA de ids en el orden nuevo, no «moví la 3 a la 1»: el servidor no
+// tiene por qué reconstruir el estado de la pantalla, y dos personas
+// arrastrando a la vez dejarían órdenes imposibles.
+export const ordenarSubtareasApi = (sessionId, tareaId, orden) =>
+  fetchWithAuth(`/crm/tareas/${tareaId}/orden-subtareas`, sessionId,
+    { method: 'PUT', body: { orden } });
+
 export const obtenerTareaApi = (sessionId, id) =>
   fetchWithAuth(`/crm/tareas/${id}`, sessionId);
 
