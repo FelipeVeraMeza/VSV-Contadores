@@ -281,6 +281,13 @@ export const actualizarProyectoApi = (sessionId, id, data) =>
 export const eliminarProyectoApi = (sessionId, id) =>
   fetchWithAuth(`/crm/proyectos/${id}`, sessionId, { method: 'DELETE' });
 
+// El proyecto con todo lo que cuelga, ya anidado: sus tareas, las subtareas de
+// cada una y las de esas. Viene en una sola llamada a propósito — el proyecto
+// más grande tiene 19 tareas y 230 subtareas, y pedirlas una por una serían 20
+// viajes para pintar una pantalla.
+export const arbolDelProyectoApi = (sessionId, id) =>
+  fetchWithAuth(`/crm/proyectos/${id}/arbol`, sessionId);
+
 // ---- Cobranza desde el CRM ----
 // «Este cliente pagó» se traduce en el servidor a marcar sus cobros pendientes.
 // El estado de pago que muestra la ficha se calcula desde ahí: no se edita a mano.

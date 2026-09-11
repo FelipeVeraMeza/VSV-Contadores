@@ -23,11 +23,12 @@ import { useSearchParams } from 'react-router-dom';
 import {
     Plus, Loader2, X, Trash2, Search, FolderOpen, Users, Calendar,
     Pencil, AlertTriangle, ListChecks, CheckCircle2, LayoutGrid, List,
+    ChevronRight, Network,
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import {
     listarProyectosApi, crearProyectoApi, actualizarProyectoApi, eliminarProyectoApi,
-    agregarIntegranteApi, quitarIntegranteApi,
+    agregarIntegranteApi, quitarIntegranteApi, arbolDelProyectoApi,
 } from '@/services/crmService';
 import { getCatalogosApi as getCatalogosPersonasApi } from '@/services/personaService';
 
@@ -251,9 +252,145 @@ const IntegrantesModal = ({ proyecto, usuarios, onClose, onCambio }) => {
 };
 
 // ---------------------------------------------------------------
+// EL ÁRBOL DEL PROYECTO · «ver todas sus tareas y subtareas»
+//
+// Lo que pidió Víctor el 10-09-2026 y era la mitad que faltaba de PROY-01.
+// «Abrir tareas» ya existía, pero lleva al panel general con un filtro: una
+// LISTA PLANA donde las subtareas salen sueltas, al mismo nivel que sus madres.
+// Sirve para buscar; no sirve para ver de qué se compone un proyecto.
+//
+// Acá se dibujan los tres niveles anidados. El sangrado es la información: dice
+// qué cuelga de qué, que es justamente lo que la lista plana pierde.
+// ---------------------------------------------------------------
+const NodoTarea = ({ t, nivel = 0 }) => {
+    // Las que tienen partes empiezan abiertas: si hubiera que abrirlas una por
+    // una, ver el proyecto completo costaría 19 clics en el más grande.
+    const [abierto, setAbierto] = useState(true);
+    const hijas = t.subtareas || [];
+    const hecha = t.estado === 'completada';
+    const atrasada = !hecha && t.venceAt && new Date(t.venceAt) < new Date();
+
+    return (
+        <div>
+            <div className="flex items-center gap-2 py-1.5 border-b border-[#f5f0e8] hover:bg-slate-50/70"
+                style={{ paddingLeft: nivel * 18 }}>
+                {hijas.length > 0 ? (
+                    <button onClick={() => setAbierto(v => !v)}
+                        title={abierto ? 'Contraer' : 'Desplegar'}
+                        className="w-4 h-4 shrink-0 flex items-center justify-center text-slate-400 hover:text-slate-900">
+                        <ChevronRight size={13} className={abierto ? 'rotate-90 transition-transform' : 'transition-transform'} />
+                    </button>
+                ) : <span className="w-4 shrink-0" />}
+
+                {hecha
+                    ? <CheckCircle2 size={13} className="text-emerald-600 shrink-0" />
+                    : <span className={`w-2 h-2 rounded-full shrink-0 ${atrasada ? 'bg-red-500' : 'bg-slate-300'}`} />}
+
+                <span className={`text-xs truncate flex-1 ${hecha ? 'text-slate-400 line-through' : 'text-slate-800 font-medium'}`}>
+                    {t.titulo}
+                </span>
+
+                {t.empresaNombre && (
+                    <span className="text-[9px] text-slate-400 truncate max-w-[140px] shrink-0">{t.empresaNombre}</span>
+                )}
+                {hijas.length > 0 && (
+                    <span className="text-[9px] font-bold text-slate-400 shrink-0 tabular-nums">
+                        {hijas.filter(h => h.estado === 'completada').length}/{hijas.length}
+                    </span>
+                )}
+                {t.responsableNombre && (
+                    <span title={t.responsableNombre}
+                        className="w-6 h-6 rounded-full bg-slate-200 flex items-center justify-center text-[8px] font-black text-slate-600 shrink-0">
+                        {iniciales(t.responsableNombre)}
+                    </span>
+                )}
+            </div>
+
+            {abierto && hijas.map(h => <NodoTarea key={h.id} t={h} nivel={nivel + 1} />)}
+        </div>
+    );
+};
+
+const ArbolModal = ({ proyecto, onClose, onAbrirTareas }) => {
+    const [cargando, setCargando] = useState(true);
+    const [datos, setDatos] = useState(null);
+    const [error, setError] = useState(null);
+
+    useEffect(() => {
+        let vivo = true;
+        (async () => {
+            try {
+                const r = await arbolDelProyectoApi(getSessionId(), proyecto.id);
+                const d = await r.json();
+                if (!vivo) return;
+                if (!d.success) throw new Error(d.message || 'No se pudo leer el proyecto.');
+                setDatos(d);
+            } catch (e) {
+                if (vivo) setError(e.message);
+            } finally {
+                if (vivo) setCargando(false);
+            }
+        })();
+        return () => { vivo = false; };
+    }, [proyecto.id]);
+
+    const tareas = datos?.tareas || [];
+
+    return (
+        <div className="fixed inset-0 z-[130] bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
+            <div className="w-full max-w-2xl bg-white rounded-2xl border border-[#efe8dd] shadow-2xl flex flex-col max-h-[85vh]"
+                onClick={(e) => e.stopPropagation()}>
+                <div className="p-5 pb-3 border-b border-[#efe8dd]">
+                    <div className="flex items-center justify-between mb-1">
+                        <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest truncate">
+                            {proyecto.nombre}
+                        </h3>
+                        <button onClick={onClose} className="text-slate-400 hover:text-red-500 shrink-0"><X size={18} /></button>
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                        {cargando ? 'Cargando...' : (
+                            <>
+                                {tareas.length} {tareas.length === 1 ? 'tarea' : 'tareas'}
+                                {datos?.totalConSubtareas > tareas.length && (
+                                    <> · {datos.totalConSubtareas} contando las subtareas</>
+                                )}
+                                {' · '}{proyecto.avance}% de avance
+                            </>
+                        )}
+                    </p>
+                </div>
+
+                <div className="flex-1 overflow-y-auto px-5 py-2">
+                    {cargando && (
+                        <div className="flex items-center justify-center py-10 text-slate-400">
+                            <Loader2 size={18} className="animate-spin" />
+                        </div>
+                    )}
+                    {error && <p className="text-[11px] text-red-600 py-6">{error}</p>}
+                    {!cargando && !error && tareas.length === 0 && (
+                        <p className="text-[11px] text-slate-400 italic py-6">
+                            Este proyecto todavía no tiene tareas. Se le asignan desde la ficha de
+                            cada tarea, con el selector de proyecto.
+                        </p>
+                    )}
+                    {tareas.map(t => <NodoTarea key={t.id} t={t} />)}
+                </div>
+
+                <div className="p-4 border-t border-[#efe8dd] flex justify-end">
+                    <button onClick={() => { onClose(); onAbrirTareas(proyecto); }}
+                        className="text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900">
+                        Abrir en el panel de tareas
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+// ---------------------------------------------------------------
 // Tarjeta de un proyecto
 // ---------------------------------------------------------------
-const TarjetaProyecto = ({ p, puedeAdministrar, onEditar, onEliminar, onAbrirTareas, onIntegrantes }) => {
+const TarjetaProyecto = ({ p, puedeAdministrar, onEditar, onEliminar, onAbrirTareas, onIntegrantes, onVerArbol }) => {
     const estado = ESTADOS[p.estado] || ESTADOS.activo;
     const color = p.color || '#199b4d';
     const vencido = p.fechaTermino && new Date(p.fechaTermino) < new Date() && p.estado === 'activo';
@@ -294,9 +431,14 @@ const TarjetaProyecto = ({ p, puedeAdministrar, onEditar, onEliminar, onAbrirTar
                 </div>
             </div>
 
-            {/* Conteos */}
+            {/* Conteos. El de tareas abre el árbol: es donde uno mira cuando la
+                pregunta es «¿de qué se compone este proyecto?». */}
             <div className="flex items-center gap-3 flex-wrap text-[10px]">
-                <span className="text-slate-500 flex items-center gap-1"><ListChecks size={11} /> {p.tareasTotal} tareas</span>
+                <button onClick={() => onVerArbol(p)}
+                    title="Ver las tareas y subtareas de este proyecto"
+                    className="text-slate-500 hover:text-slate-900 font-medium flex items-center gap-1 underline decoration-dotted underline-offset-2">
+                    <Network size={11} /> {p.tareasTotal} tareas
+                </button>
                 <span className="text-emerald-600 font-bold flex items-center gap-1"><CheckCircle2 size={11} /> {p.tareasHechas} hechas</span>
                 <span className="text-slate-500">{p.tareasPendientes} pendientes</span>
                 {p.tareasAtrasadas > 0 && (
@@ -352,7 +494,7 @@ const TarjetaProyecto = ({ p, puedeAdministrar, onEditar, onEliminar, onAbrirTar
 // NO son dos fuentes de datos: dibuja exactamente `lista`, ya filtrada y
 // buscada. Si pidiera lo suyo, los contadores de una vista y otra dejarían de
 // calzar — la misma lección del tablero de tareas.
-const FilaProyecto = ({ p, puedeAdministrar, onEditar, onEliminar, onAbrirTareas, onIntegrantes }) => {
+const FilaProyecto = ({ p, puedeAdministrar, onEditar, onEliminar, onAbrirTareas, onIntegrantes, onVerArbol }) => {
     const estado = ESTADOS[p.estado] || ESTADOS.activo;
     const color = p.color || '#199b4d';
     const vencido = p.fechaTermino && new Date(p.fechaTermino) < new Date() && p.estado === 'activo';
@@ -403,7 +545,11 @@ const FilaProyecto = ({ p, puedeAdministrar, onEditar, onEliminar, onAbrirTareas
             {/* Tareas */}
             <td className="px-3 py-2.5">
                 <div className="flex items-center gap-2 text-[10px] whitespace-nowrap">
-                    <span className="text-slate-500 tabular-nums">{p.tareasTotal}</span>
+                    <button onClick={() => onVerArbol(p)}
+                        title="Ver las tareas y subtareas de este proyecto"
+                        className="text-slate-500 tabular-nums hover:text-slate-900 underline decoration-dotted underline-offset-2">
+                        {p.tareasTotal}
+                    </button>
                     <span className="text-emerald-600 font-bold tabular-nums">{p.tareasHechas} ✓</span>
                     <span className="text-slate-400 tabular-nums">{p.tareasPendientes} pend.</span>
                     {p.tareasAtrasadas > 0 && (
@@ -502,6 +648,7 @@ const ProyectosPanel = () => {
     const [filtroEstado, setFiltroEstado] = useState('vigentes'); // vigentes | todos | <estado>
     const [modal, setModal] = useState(null); // null | {} | proyecto
     const [integrantesDe, setIntegrantesDe] = useState(null); // proyecto cuyo acceso se administra
+    const [arbolDe, setArbolDe] = useState(null);             // proyecto del que se ve el árbol
 
     // Tarjetas o listado. Se recuerda entre visitas, igual que la vista de
     // tareas: cada persona tiende a quedarse con una y volver a elegirla cada
@@ -623,14 +770,14 @@ const ProyectosPanel = () => {
                     <ListaProyectos lista={lista}
                         puedeAdministrar={puedeAdministrar}
                         onEditar={setModal} onEliminar={eliminar} onAbrirTareas={abrirTareas}
-                        onIntegrantes={setIntegrantesDe} />
+                        onIntegrantes={setIntegrantesDe} onVerArbol={setArbolDe} />
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
                         {lista.map(p => (
                             <TarjetaProyecto key={p.id} p={p}
                                 puedeAdministrar={puedeAdministrar}
                                 onEditar={setModal} onEliminar={eliminar} onAbrirTareas={abrirTareas}
-                                onIntegrantes={setIntegrantesDe} />
+                                onIntegrantes={setIntegrantesDe} onVerArbol={setArbolDe} />
                         ))}
                     </div>
                 )}
@@ -656,6 +803,14 @@ const ProyectosPanel = () => {
                         setIntegrantesDe(actualizado);
                         setProyectos(prev => prev.map(p => p.id === actualizado.id ? actualizado : p));
                     }}
+                />
+            )}
+
+            {arbolDe && (
+                <ArbolModal
+                    proyecto={arbolDe}
+                    onClose={() => setArbolDe(null)}
+                    onAbrirTareas={abrirTareas}
                 />
             )}
         </div>

@@ -3,7 +3,7 @@ import {
     listarTareas, crearTarea, actualizarTarea, eliminarTarea, eliminarTareasCompletadas, archivarTarea,
     obtenerTarea, agregarComentario, eliminarComentario,
     subirAdjunto, descargarAdjunto, eliminarAdjunto,
-    listarProyectos, crearProyecto, actualizarProyecto, eliminarProyecto,
+    listarProyectos, crearProyecto, actualizarProyecto, eliminarProyecto, arbolDelProyecto,
     agregarIntegrante, quitarIntegrante,
     metricasDashboard, guardarMeta, resumenInicio,
     listarNotificaciones, marcarNotificaciones, canalDeAvisos, quienEstaConectado,
@@ -51,6 +51,8 @@ router.get('/proyectos', requireSession, listarProyectos);
 router.post('/proyectos', requireSession, crearProyecto);
 router.put('/proyectos/:id', requireSession, uuidValido('id'), actualizarProyecto);
 router.delete('/proyectos/:id', requireSession, uuidValido('id'), eliminarProyecto);
+// El proyecto con todo lo que cuelga: sus tareas y las subtareas de cada una.
+router.get('/proyectos/:id/arbol', requireSession, uuidValido('id'), arbolDelProyecto);
 // Integrantes: quién pertenece al proyecto y por lo tanto qué puede ver.
 router.post('/proyectos/:id/integrantes', requireSession, uuidValido('id'), agregarIntegrante);
 router.delete('/proyectos/:id/integrantes/:usuarioId', requireSession, uuidValido('id', 'usuarioId'), quitarIntegrante);

@@ -728,13 +728,17 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
     // el cursor arriba. Con esos dos se dibuja la línea que indica dónde va a
     // caer, que es lo único que hace entendible el arrastre.
     const [subArrastrada, setSubArrastrada] = useState(null);
+    // El mismo dato en un ref: `dragover` lo necesita leer en el mismo tick en
+    // que ocurre `dragstart`, y el estado de React no está listo todavía.
+    const subArrastradaRef = useRef(null);
     const [encima, setEncima] = useState(null);
 
     // Se ordena SOLO lo visible y lo no completado: mezclar una subtarea hecha
     // en medio de las pendientes rompe la regla de «lo hecho, abajo» y el orden
     // que se guarda no sería el que se ve.
     const soltar = async (destinoId) => {
-        const origenId = subArrastrada;
+        const origenId = subArrastradaRef.current || subArrastrada;
+        subArrastradaRef.current = null;
         setSubArrastrada(null);
         setEncima(null);
         if (!origenId || origenId === destinoId) return;
@@ -959,6 +963,16 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
     const [arrastrando, setArrastrando] = useState(0);
 
     const alSoltar = async (e) => {
+        // SOLO ARCHIVOS (11-09-2026).
+        //
+        // Antes esto se quedaba con CUALQUIER drop del panel. Cuando se agregó
+        // el arrastre de subtareas, los eventos burbujeaban hasta acá y este
+        // handler los daba por atendidos: la subtarea nunca llegaba a
+        // reordenarse, y sin ningún error a la vista.
+        //
+        // Se comprueba el tipo antes de tocar nada. Un drop que no trae
+        // archivos no es asunto de este panel.
+        if (!e.dataTransfer?.types?.includes('Files')) return;
         e.preventDefault();
         setArrastrando(0);
         const files = [...(e.dataTransfer?.files || [])];
@@ -1358,14 +1372,45 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                                 // definición, y moverlas entre las pendientes
                                 // daría un orden que no se puede mostrar.
                                 draggable={!hecha}
-                                onDragStart={() => setSubArrastrada(s.id)}
-                                onDragEnd={() => { setSubArrastrada(null); setEncima(null); }}
+                                onDragStart={(e) => {
+                                    // El id viaja en el `dataTransfer`, no solo en
+                                    // el estado de React: `dragover` necesita saber
+                                    // AL INSTANTE si lo que se arrastra es una
+                                    // subtarea, y el estado todavía no se propagó.
+                                    e.dataTransfer.effectAllowed = 'move';
+                                    try { e.dataTransfer.setData('text/subtarea', s.id); } catch { /* Safari viejo */ }
+                                    subArrastradaRef.current = s.id;
+                                    setSubArrastrada(s.id);
+                                }}
+                                onDragEnd={() => {
+                                    subArrastradaRef.current = null;
+                                    setSubArrastrada(null);
+                                    setEncima(null);
+                                }}
                                 onDragOver={(e) => {
-                                    if (hecha || !subArrastrada) return;
-                                    e.preventDefault();     // sin esto el navegador no deja soltar
+                                    // SE MIRA EL REF, NO EL ESTADO (11-09-2026).
+                                    //
+                                    // Con `subArrastrada` —estado de React— el primer
+                                    // `dragover` salía por este `return` antes de
+                                    // llamar a preventDefault, porque el estado aún
+                                    // no se había propagado. Sin ese preventDefault
+                                    // el navegador NO deja soltar, así que el `drop`
+                                    // no llegaba nunca y el arrastre no hacía nada,
+                                    // sin ningún error a la vista.
+                                    if (hecha || !subArrastradaRef.current) return;
+                                    e.preventDefault();
+                                    e.dataTransfer.dropEffect = 'move';
                                     if (encima !== s.id) setEncima(s.id);
                                 }}
-                                onDrop={(e) => { e.preventDefault(); soltar(s.id); }}
+                                onDrop={(e) => {
+                                    // `stopPropagation` además del preventDefault:
+                                    // el panel de arriba también escucha `drop`
+                                    // —para los adjuntos— y sin esto recibiría el
+                                    // de la subtarea.
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    soltar(s.id);
+                                }}
                                 className={`flex items-start gap-2 group rounded-lg px-1.5 py-1 hover:bg-slate-50 transition-colors ${
                                     subArrastrada === s.id ? 'opacity-40' : ''} ${
                                     encima === s.id && subArrastrada && subArrastrada !== s.id

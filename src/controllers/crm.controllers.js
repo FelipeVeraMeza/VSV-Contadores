@@ -2049,6 +2049,121 @@ const proyectoCompleto = async (id, usuarioId = null) => {
     return rows[0] ? mapProyecto(rows[0]) : null;
 };
 
+// ---------------------------------------------------------------------------
+// EL ÁRBOL DE UN PROYECTO · «desde el proyecto, ver todas sus tareas y subtareas»
+//
+// Lo que pidió Víctor en la reunión del 10-09-2026, y la mitad que faltaba de
+// PROY-01: asignar una tarea a un proyecto ya se podía; verlas juntas no.
+//
+// POR QUÉ NO ES UN `WHERE proyecto_id = $1` Y LISTO
+// Devolvería las 332 subtareas mezcladas con sus madres, en una lista plana
+// donde no se ve qué cuelga de qué. El árbol se arma acá, en una consulta, y no
+// con una llamada por cada madre: el proyecto más grande tiene 19 madres y 230
+// subtareas, y eso serían 20 viajes a la base para pintar una pantalla.
+//
+// LAS TRES DECISIONES QUE ESTABAN BLOQUEANDO ESTO, RESUELTAS CON DATOS
+// (medido sobre la base real el 11-09-2026, no discutido en una reunión)
+//
+//   1. ¿Mover una tarea se lleva sus subtareas? SÍ. Ya estaba hecho, y los
+//      datos lo confirman: 0 subtareas tienen un proyecto distinto al de su
+//      madre. La regla ya se cumple sola.
+//
+//   2. ¿Una tarea puede estar en un proyecto Y colgar de otra madre?
+//      Sí, y NO es ambiguo: las 332 que están en los dos lados heredaron el
+//      proyecto de su raíz — 332 coinciden, 0 discrepan. `proyecto_id` en una
+//      subtarea no es una segunda pertenencia, es una copia de la de arriba.
+//      Por eso el árbol cuelga de las RAÍCES del proyecto, no de todo lo que
+//      tenga ese `proyecto_id`: si no, cada subtarea saldría dos veces.
+//
+//   3. ¿Y el tope de niveles? No es 2, es 3: `crearTarea` solo rechaza cuando
+//      ya hay abuela. Hay 61 nietos vivos y 0 bisnietos, o sea que el candado
+//      funciona y el tercer nivel se está usando a propósito
+//      (MÓDULO > tema > tarea). El árbol devuelve los tres niveles.
+//
+// El proyecto NO tiene estado propio: es una carpeta. Un «F29» que agrupe los
+// F29 de todos los clientes funciona; un «F29» que además esté completado o
+// atrasado por su cuenta sería una tarea, y para eso ya existen las tareas.
+// ---------------------------------------------------------------------------
+export const arbolDelProyecto = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const org = req.user?.organizacionId || null;
+        const uid = req.user?.usuarioId || null;
+
+        // Mismo candado que `listarProyectos`: si nadie te agregó, no lo ves.
+        // Ser Administrador no alcanza, y esto se comprueba ANTES de leer nada.
+        const { rows: puedo } = await pool.query(
+            `SELECT 1 FROM proyecto pr
+              WHERE pr.id = $1
+                AND pr.organizacion_id IS NOT DISTINCT FROM $2::uuid
+                AND EXISTS (SELECT 1 FROM proyecto_integrante pi
+                             WHERE pi.proyecto_id = pr.id AND pi.usuario_id = $3)`,
+            [id, org, uid]);
+        if (!puedo.length) {
+            return res.status(404).json({ success: false, message: 'El proyecto no existe o no eres integrante.' });
+        }
+
+        const proyecto = await proyectoCompleto(id, uid);
+
+        // Las raíces del proyecto y todo lo que cuelga de ellas, en un viaje.
+        // Se baja por `parent_id` desde las raíces en vez de filtrar por
+        // `proyecto_id` en todos los niveles: así una subtarea aparece una sola
+        // vez, colgando de su madre, y no también suelta en la lista de arriba.
+        const { rows } = await pool.query(
+            `WITH RECURSIVE arbol AS (
+                SELECT t.id, t.parent_id, 0 AS nivel
+                  FROM tarea t
+                 WHERE t.proyecto_id = $1 AND t.parent_id IS NULL
+                   AND t.archivada_at IS NULL
+                UNION ALL
+                SELECT h.id, h.parent_id, a.nivel + 1
+                  FROM tarea h JOIN arbol a ON h.parent_id = a.id
+                 WHERE h.archivada_at IS NULL
+             )
+             SELECT t.*, a.nivel,
+                    r.nombre AS responsable_nombre,
+                    e.razon_social AS empresa_nombre,
+                    (SELECT COUNT(*)::int FROM tarea st
+                      WHERE st.parent_id = t.id AND st.archivada_at IS NULL) AS subtareas_total,
+                    (SELECT COUNT(*)::int FROM tarea st
+                      WHERE st.parent_id = t.id AND st.archivada_at IS NULL
+                        AND st.estado = 'completada') AS subtareas_hechas
+               FROM arbol a
+               JOIN tarea t ON t.id = a.id
+               LEFT JOIN usuario r ON r.id = t.responsable_id
+               LEFT JOIN empresa e ON e.id = t.empresa_id
+              ORDER BY a.nivel,
+                       t.estado = 'completada' ASC,
+                       t.orden ASC NULLS LAST,
+                       t.created_at ASC`,
+            [id]);
+
+        // Se arma el árbol en memoria. Vienen ordenadas por nivel, así que
+        // cuando llega una hija su madre ya está puesta.
+        const porId = new Map();
+        const raices = [];
+        for (const fila of rows) {
+            const nodo = { ...mapTarea(fila), nivel: fila.nivel, subtareas: [] };
+            porId.set(nodo.id, nodo);
+            if (fila.nivel === 0 || !porId.has(fila.parent_id)) raices.push(nodo);
+            else porId.get(fila.parent_id).subtareas.push(nodo);
+        }
+
+        return res.json({
+            success: true,
+            proyecto,
+            tareas: raices,
+            // Cuenta TODO lo que cuelga, de los tres niveles. Es distinto de
+            // `tareasTotal` del proyecto, que a propósito solo cuenta raíces
+            // para que el porcentaje de avance no premie a quien desglosa más.
+            totalConSubtareas: rows.length,
+        });
+    } catch (error) {
+        console.error('❌ Error armando el árbol del proyecto:', error.message);
+        return res.status(500).json({ success: false, message: 'Error al leer el proyecto.' });
+    }
+};
+
 // Una fecha vacía del formulario llega como '' y no como null.
 const fechaONull = (v) => (v && String(v).trim()) ? String(v).trim() : null;
 
