@@ -32,6 +32,9 @@ import PlantillasCorreo from '@/components/comunicaciones/PlantillasCorreo';
 import EditorRico from '@/components/comunicaciones/EditorRico';
 import CuerpoCorreo, { aHtmlEditor } from '@/components/comunicaciones/CuerpoCorreo';
 import { getCrmDataApi } from '@/services/crmService';
+// Vencidas / por vencer / sin fecha. Vive aparte para poder probarlo: acá dentro
+// no se podía, y el 15-09 salieron tres cobros a clientes que estaban en plazo.
+import { clasificarImpagas } from '@/lib/impagas';
 import {
     camposCorreoApi, previewCampanaApi, enviarCampanaApi, progresoCampanaApi,
     listarPlantillasCorreoApi, guardarPlantillaCorreoApi, eliminarPlantillaCorreoApi,
@@ -287,12 +290,17 @@ const EnvioCorreos = () => {
     // el 05-10 está impaga y NO está vencida: cobrarla hoy es cobrar antes de
     // tiempo. `vence_primera` es la fecha de vencimiento más próxima de esa
     // empresa, que es la que decide si ya corresponde reclamar.
-    const impagasVencidas = React.useMemo(
-        () => impagas.filter(i => i.vence_primera && new Date(i.vence_primera) < new Date()),
-        [impagas]);
-    const impagasPorVencer = React.useMemo(
-        () => impagas.filter(i => !i.vence_primera || new Date(i.vence_primera) >= new Date()),
-        [impagas]);
+    //
+    // La clasificación se mudó a src/lib/impagas.js (15-09-2026) para poder
+    // probarla: acá dentro no se podía, y el 15-09 salieron tres cobros a
+    // clientes cuya factura vencía recién el 05-10.
+    const { vencidas: impagasVencidas, porVencer: impagasPorVencer, sinFecha: impagasSinFecha } =
+        React.useMemo(() => clasificarImpagas(impagas), [impagas]);
+
+    // Elegir TODAS incluye a quienes todavía están en plazo, así que se pide
+    // confirmación. Un clic de más no puede terminar en un correo de cobranza a
+    // un cliente al día.
+    const [confirmarTodas, setConfirmarTodas] = useState(false);
 
     const MAX_ADJ = 7 * 1024 * 1024;
     const kb = (n) => n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`;
@@ -896,21 +904,69 @@ const EnvioCorreos = () => {
                         Es el caso de la 1484 de COMERCIALIZADORA ROVIRA, que
                         vence el 05-10: aparecía en el botón de 40 y no en las
                         35 vencidas, y no se entendía por qué. */}
+                    {/* LO QUE FALLÓ EL 15-09-2026, Y POR QUÉ ESTO ES ASÍ AHORA.
+                        Salieron 35 correos de «factura impaga · servicio
+                        suspendido» y TRES no correspondían: ROVIRA ($416.500),
+                        ESMEC y SKINPACK, las tres con factura que vencía el
+                        05-10. Se les dijo que se les suspendió el servicio por
+                        no pagar algo que todavía estaba en plazo.
+
+                        Los dos botones ya existían desde el 10-09. El problema
+                        fue el rótulo: «Elegir las 39 impagas · +7 por vencer»
+                        se lee como un DATO («además hay 7 por vencer») cuando en
+                        realidad era una CONSECUENCIA («esas 7 se van a incluir»).
+
+                        Tres cambios:
+                          · el seguro es el principal y va primero, relleno
+                          · el de TODAS dice a quién incluye, y pide confirmar
+                          · «sin fecha de vencimiento» dejó de contarse como
+                            «todavía no vence» y se muestra aparte */}
                     {impagasVencidas.length > 0 && (
                         <button
-                            onClick={() => setSeleccion(impagasVencidas.map(i => i.id))}
-                            title={`${impagasVencidas.length} empresas con facturas VENCIDAS`}
-                            className="w-full text-[10px] font-black uppercase tracking-wider text-red-700 bg-red-500/10 border border-red-500/40 rounded-lg py-1.5 hover:bg-red-500/20 transition-colors">
+                            onClick={() => { setSeleccion(impagasVencidas.map(i => i.id)); setConfirmarTodas(false); }}
+                            title={`${impagasVencidas.length} empresas cuya factura ya se pasó del plazo. Es a quienes corresponde reclamar.`}
+                            className="w-full text-[10px] font-black uppercase tracking-wider text-white bg-red-600 border border-red-600 rounded-lg py-2 hover:bg-red-500 transition-colors">
                             Elegir las {impagasVencidas.length} con factura vencida
                         </button>
                     )}
-                    {impagasPorVencer.length > 0 && (
-                        <button
-                            onClick={() => setSeleccion(impagas.map(i => i.id))}
-                            title={`${impagas.length} en total: ${impagasVencidas.length} vencidas y ${impagasPorVencer.length} que todavía no vencen`}
-                            className="w-full text-[10px] font-black uppercase tracking-wider text-amber-700 bg-amber-500/10 border border-amber-500/40 rounded-lg py-1.5 hover:bg-amber-500/20 transition-colors">
-                            Elegir las {impagas.length} impagas · +{impagasPorVencer.length} por vencer
-                        </button>
+
+                    {impagas.length > impagasVencidas.length && (
+                        confirmarTodas ? (
+                            <div className="rounded-lg border border-amber-500/60 bg-amber-500/10 p-2 space-y-1.5">
+                                <p className="text-[10px] text-amber-800 leading-snug">
+                                    Vas a elegir <b>las {impagas.length}</b>, e incluye{' '}
+                                    <b>{impagasPorVencer.length} que todavía están en plazo</b>
+                                    {impagasSinFecha.length > 0 && <> y <b>{impagasSinFecha.length} sin fecha de vencimiento</b></>}.
+                                    A esas no les corresponde un aviso de impago.
+                                </p>
+                                <div className="flex gap-1.5">
+                                    <button onClick={() => setConfirmarTodas(false)}
+                                        className="flex-1 text-[10px] font-bold uppercase tracking-wider text-slate-600 bg-white border border-[#efe8dd] rounded-lg py-1.5 hover:bg-slate-50">
+                                        Cancelar
+                                    </button>
+                                    <button onClick={() => { setSeleccion(impagas.map(i => i.id)); setConfirmarTodas(false); }}
+                                        className="flex-1 text-[10px] font-black uppercase tracking-wider text-white bg-amber-600 rounded-lg py-1.5 hover:bg-amber-500">
+                                        Sí, las {impagas.length}
+                                    </button>
+                                </div>
+                            </div>
+                        ) : (
+                            <button
+                                onClick={() => setConfirmarTodas(true)}
+                                title={`${impagas.length} en total: ${impagasVencidas.length} vencidas, ${impagasPorVencer.length} en plazo y ${impagasSinFecha.length} sin fecha`}
+                                className="w-full text-[10px] font-black uppercase tracking-wider text-amber-700 bg-amber-500/10 border border-amber-500/40 rounded-lg py-1.5 hover:bg-amber-500/20 transition-colors">
+                                Elegir TODAS ({impagas.length}) · incluye {impagasPorVencer.length + impagasSinFecha.length} que no corresponden
+                            </button>
+                        )
+                    )}
+
+                    {/* Sin fecha de vencimiento no es «todavía no vence»: es un
+                        dato roto. Se dice para que se arregle, no para filtrar. */}
+                    {impagasSinFecha.length > 0 && (
+                        <p className="text-[10px] text-amber-700 leading-snug">
+                            ⚠ {impagasSinFecha.length} empresa(s) con factura impaga <b>sin fecha de vencimiento</b>:
+                            no se puede saber si corresponde reclamarles.
+                        </p>
                     )}
 
                     {/* Las que no tienen correo no se pueden mandar. Se esconden por

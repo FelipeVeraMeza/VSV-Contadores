@@ -808,6 +808,44 @@ export async function enviarCorreoFacturaEnSesion(page, folio, datos = {}) {
         console.log(`   ✉️  [CORREO EN SESIÓN] Enviando correo a ${datosExtraidos.correo}...`);
         const enviado = await enviarCorreo(docInfo, datosExtraidos, rutaTemporal);
 
+        // EL CORREO QUE FUNCIONÓ SE GUARDA EN LA FICHA (15-09-2026).
+        //
+        // Hasta acá el flujo era de una sola dirección: la dirección sale del PDF
+        // de la factura, se usa, se registra en el log… y la ficha del cliente
+        // nunca se entera. El sistema APRENDÍA el correo de un cliente al
+        // facturarle y lo olvidaba.
+        //
+        // Eso se paga en la cobranza, que lee `empresa.email_corporativo`: el
+        // 15-09 cinco empresas activas quedaron fuera del correo masivo de
+        // cobranza —SYMMES, JESÚSTEAMA, GYF COSMETIC, MADSAL y CONSTRUCTORA
+        // AJV— teniendo el sistema su dirección y habiéndoles llegado la factura
+        // sin problema. MADSAL además aparecía en rojo con «no tiene correo
+        // cargado» mientras su correo estaba en el log de la factura anterior.
+        //
+        // Se guarda SOLO si el envío salió bien —una dirección que rebota no se
+        // aprende— y SOLO si la ficha está vacía: un correo puesto a mano por
+        // alguien del equipo no se pisa nunca con el que venía en un PDF.
+        if (enviado) {
+            const rutFicha = (docInfo.rut || datos.rut || datosExtraidos.rutReceptor || '').trim();
+            const correoOk = (datosExtraidos.correo || '').trim();
+            if (rutFicha && correoOk && !esMarcador(correoOk)) {
+                try {
+                    const { rowCount } = await pool.query(
+                        `UPDATE empresa
+                            SET email_corporativo = $2, updated_at = NOW()
+                          WHERE rut_hash = encode(sha256(TRIM($1)::bytea), 'hex')
+                            AND coalesce(trim(email_corporativo), '') = ''`,
+                        [rutFicha, correoOk]);
+                    if (rowCount > 0) {
+                        console.log(`   💾 Correo guardado en la ficha del cliente: ${correoOk}`);
+                    }
+                } catch (e) {
+                    // Nunca tumba el envío: la factura ya salió y el correo ya llegó.
+                    console.log(`   ⚠️ No se pudo guardar el correo en la ficha: ${e.message}`);
+                }
+            }
+        }
+
         // 📒 Registrar el resultado para mostrarlo en la página.
         await registrarCorreoEnLog({
             folio: folioStr,
