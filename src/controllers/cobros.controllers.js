@@ -701,23 +701,52 @@ export const cambiarEstadoCobro = async (req, res) => {
             return res.status(400).json({ success: false, message: 'Estado no válido.' });
         }
 
+        // Se devuelve DE QUIÉN y POR CUÁNTO era el cobro, no solo su id: hace
+        // falta para la bitácora (ver abajo).
         const { rows } = await pool.query(
-            `UPDATE cobro_mensual
+            `UPDATE cobro_mensual c
              SET estado = $2::text,
                  fecha_pago = CASE WHEN $2::text IN ('PAGADA','PENDIENTE_RECIBO') THEN COALESCE(fecha_pago, NOW()) ELSE NULL END,
                  updated_at = NOW()
-             WHERE id = $1
-               AND ($3::uuid IS NULL OR organizacion_id = $3)
-             RETURNING id`,
+             FROM (SELECT id, estado AS antes FROM cobro_mensual WHERE id = $1) v
+             WHERE c.id = v.id
+               AND ($3::uuid IS NULL OR c.organizacion_id = $3)
+             RETURNING c.id, c.folio, c.periodo, c.monto_facturado, c.monto_esperado,
+                       v.antes,
+                       (SELECT razon_social FROM empresa e WHERE e.id = c.empresa_id) AS razon_social`,
             [id, estado, organizacionId]
         );
 
         if (rows.length) {
+            // LA BITÁCORA TIENE QUE DECIR QUÉ COBRO, NO SOLO QUE HUBO UNO.
+            //
+            // Antes decía «Cobro marcado como PAGADA» y nada más. El 15-09-2026
+            // hubo que averiguar quién había marcado qué —tres clientes que
+            // decían estar pagados y uno que no aparecía— y con esa línea no se
+            // podía: hubo que cruzar `entidad_id` contra la base a mano.
+            //
+            // Es plata: la regla de auditoría es que toda acción sobre dinero
+            // deje rastro de quién la hizo Y sobre qué. El otro camino para
+            // marcar pagado (contactos.controllers.js) ya lo hacía bien; este
+            // era el que quedaba corto.
+            //
+            // También se anota el estado ANTERIOR, que es lo que permite ver un
+            // ida y vuelta —marcar pagada y desmarcar— que hoy es invisible.
+            const c = rows[0];
+            const monto = Number(c.monto_facturado ?? c.monto_esperado ?? 0);
             await registrar(req, {
                 modulo: 'cobros', accion: 'cambiar_estado',
                 entidad: 'cobro', entidadId: id,
-                descripcion: `Cobro marcado como ${estado}`,
-                detalle: { estado },
+                descripcion:
+                    `Cobro ${c.antes} → ${estado}` +
+                    ` · factura ${c.folio || '(sin folio)'}` +
+                    ` de ${c.razon_social || '(empresa desconocida)'}` +
+                    (monto ? ` · $${monto.toLocaleString('es-CL')}` : ''),
+                detalle: {
+                    estado, estadoAnterior: c.antes, folio: c.folio,
+                    razonSocial: c.razon_social, monto,
+                    periodo: c.periodo,
+                },
             });
         }
         if (!rows.length) return res.status(404).json({ success: false, message: 'Cobro no encontrado.' });

@@ -132,3 +132,43 @@ describe('Trazabilidad de las facturas emitidas', () => {
     }
   });
 });
+
+// ============================================================================
+// MARCAR PAGADO TIENE QUE DECIR QUÉ SE MARCÓ · 15-09-2026
+// ----------------------------------------------------------------------------
+// La bitácora registraba «Cobro marcado como PAGADA» y nada más: ni empresa, ni
+// folio, ni monto. Ese día hubo que averiguar quién había marcado qué —tres
+// clientes que se decían pagados y uno que no aparecía por ninguna parte— y con
+// esa línea no se podía: hubo que cruzar `entidad_id` contra la base a mano.
+//
+// El otro camino para marcar pagado (contactos.controllers.js) ya escribía
+// «Marcó pagada la factura 1254 de BZF CAMBIOS SPA»; el de cobros era el que
+// quedaba corto. Dos caminos para lo mismo, uno bien y otro mal.
+//
+// Es plata: la regla de esta suite es que toda acción sobre dinero deje rastro
+// de quién la hizo Y SOBRE QUÉ.
+// ============================================================================
+describe('Cambiar el estado de un cobro deja rastro de CUÁL', () => {
+  test('el registro nombra la factura, la empresa y el estado anterior', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../../src/controllers/cobros.controllers.js', import.meta.url), 'utf8');
+
+    assert.ok(/factura \$\{c\.folio/.test(src),
+      'la bitácora volvió a registrar el cambio de estado sin decir QUÉ factura: ' +
+      'un cambio sobre plata que no dice sobre qué fue no sirve de rastro');
+    assert.ok(/razon_social/.test(src) && /c\.antes/.test(src),
+      'falta la empresa o el estado anterior: sin el estado anterior, un ida y vuelta ' +
+      '—marcar pagada y desmarcar— queda invisible');
+  });
+
+  test('los cambios de estado ya registrados se pueden atribuir a un cobro', async () => {
+    const { rows: [r] } = await pool.query(
+      `SELECT COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE b.entidad_id IS NULL)::int AS sin_entidad
+         FROM bitacora_sistema b
+        WHERE b.modulo = 'cobros' AND b.accion = 'cambiar_estado'`);
+    assert.equal(r.sin_entidad, 0,
+      `${r.sin_entidad} cambio(s) de estado sin entidad_id: no hay forma de saber qué cobro fue`);
+    console.log(`      ℹ ${r.total} cambio(s) de estado de cobro registrados, todos atribuibles.`);
+  });
+});
