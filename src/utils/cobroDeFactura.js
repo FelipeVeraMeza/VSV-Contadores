@@ -76,11 +76,32 @@ export async function asegurarCobroDeFactura(cliente, {
         //
         // El índice único va sobre (empresa, periodo, folio), así que un
         // reintento con el mismo folio no duplica.
+        // LA ORGANIZACIÓN SE HEREDA DE LA EMPRESA CUANDO NO VIENE.
+        //
+        // Un cobro con `organizacion_id` en NULL NO LO VE NADIE: ni su dueño,
+        // que lo tiene fuera de su filtro, ni ninguna otra organización. Queda
+        // en la base sin poder cobrarse ni editarse desde la aplicación.
+        //
+        // Pasó de verdad: los folios 1483 al 1486, por $642.600, emitidos entre
+        // el 08 y el 11-09-2026 desde el facturador manual. Eran 2 el 11-09 y 4
+        // el 14-09 — crecía con cada factura manual. El llamador de
+        // `factura_manual.mjs` no mandaba `organizacionId`, así que entraba el
+        // valor por omisión (null) sin que nada avisara.
+        //
+        // El arreglo va en el SQL y no en cada llamador a propósito: son cuatro
+        // —factura manual, factura masiva, exenta manual y exenta masiva— y
+        // basta que uno se olvide para que vuelva. Acá la empresa siempre sabe
+        // de quién es, y un cobro es de quien es la empresa.
+        //
+        // El `::uuid` no es decoración: sin él Postgres no puede deducir el tipo
+        // del parámetro dentro del COALESCE y revienta con
+        // «could not determine data type of parameter».
         const { rows } = await cliente.query(
             `INSERT INTO cobro_mensual
                 (organizacion_id, empresa_id, periodo, monto_esperado, monto_facturado,
                  folio, tipo_dte, estado, fecha_emision, fecha_vencimiento)
-             VALUES ($1, $2, $3, $4, $4, $5, $6, 'PENDIENTE_PAGO', $7, $8)
+             VALUES (COALESCE($1::uuid, (SELECT organizacion_id FROM empresa WHERE id = $2)),
+                     $2, $3, $4, $4, $5, $6, 'PENDIENTE_PAGO', $7, $8)
              ON CONFLICT (empresa_id, periodo, TRIM(folio))
                   WHERE folio IS NOT NULL AND TRIM(folio) <> ''
              DO NOTHING

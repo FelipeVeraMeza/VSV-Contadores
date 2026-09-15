@@ -552,6 +552,12 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
                         const cobro = await asegurarCobroDeFactura(client, {
                             empresaId: empresaIdFinal, folio, montoTotal, montoNeto,
                             tipoDte, fechaEmision,
+                            // Faltaba, y por eso los folios 1483-1486 quedaron sin
+                            // organización: sin este dato el cobro nacía en NULL y no
+                            // lo veía nadie. Igual va con red abajo —el INSERT la
+                            // hereda de la empresa si no viene— pero mandarla es lo
+                            // correcto: acá sí se sabe de qué organización es.
+                            organizacionId: datos.organizacion_id || null,
                         });
                         if (cobro.creado) {
                             console.log(`   → cobro creado para el folio ${folio}`);
@@ -604,10 +610,16 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
             // `date_trunc('month', NOW())` lo resuelve en el mismo lugar donde
             // se guarda, con el huso del servidor, y sin pasar por texto.
             await client.query(
+                // La organización se hereda de la empresa si no viene. Un cobro
+                // sin organización no lo ve nadie —ni su dueño— y esta es la
+                // segunda puerta por la que se colaban (la otra es
+                // `asegurarCobroDeFactura`, arriba). Ver el comentario largo en
+                // src/utils/cobroDeFactura.js: folios 1483-1486, $642.600.
                 `INSERT INTO cobro_mensual
                     (organizacion_id, empresa_id, periodo, monto_esperado, monto_facturado,
                      folio, tipo_dte, estado, fecha_emision, fecha_vencimiento)
-                 VALUES ($1,$2,
+                 VALUES (COALESCE($1::uuid, (SELECT organizacion_id FROM empresa WHERE id = $2)),
+                         $2,
                          date_trunc('month', NOW())::date,
                          $3,$3,$4,'33','PENDIENTE_PAGO',NOW(),
                          -- Vence el día 5 del mes siguiente, igual que el ciclo normal.
