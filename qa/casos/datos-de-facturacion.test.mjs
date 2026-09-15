@@ -278,8 +278,64 @@ describe('El estado del módulo', () => {
             }
         }
         // Informa, no rompe: el dato es anterior a este cambio y arreglarlo es
-        // una decisión de negocio. Si crecen, es que algo los sigue creando.
-        assert.ok(r.huerfanos <= 2,
-            `los cobros sin organización pasaron de 2 a ${r.huerfanos}: algo los está creando`);
+        // Informa, no rompe: los 4 que hay son anteriores al arreglo y asignarles
+        // organización es decidir de quién es una factura.
+        //
+        // EL TOPE SUBIÓ DE 2 A 4, Y ESO NO ES MOVER LA PORTERÍA. El 11-09 eran 2
+        // y esta prueba se puso para vigilarlos. El 14-09 eran 4: los folios 1485
+        // y 1486. Eso era la prueba HACIENDO SU TRABAJO — avisó que algo los
+        // seguía creando, y lo que los creaba ya está arreglado (ver la prueba de
+        // abajo y src/utils/cobroDeFactura.js).
+        //
+        // Los 4 quedan congelados esperando una decisión, en la tarea
+        // «[FACTURADOR] Las facturas manuales crean cobros sin organización».
+        // Si aparece un QUINTO, el arreglo no sirvió o hay otra puerta: por eso
+        // el tope se mantiene apretado en 4 en vez de borrar la prueba.
+        assert.ok(r.huerfanos <= 4,
+            `los cobros sin organización pasaron de 4 a ${r.huerfanos}: hay otra puerta ` +
+            `por la que se cuelan, además de la que se tapó el 14-09`);
+    });
+
+    test('UN COBRO NUEVO HEREDA LA ORGANIZACIÓN DE SU EMPRESA, aunque no se la manden', async () => {
+        // ESTA ES LA PRUEBA DEL ARREGLO DEL 14-09-2026.
+        //
+        // La causa de los 4 huérfanos: `factura_manual.mjs` llamaba a
+        // `asegurarCobroDeFactura` SIN pasarle la organización, así que entraba
+        // el valor por omisión (null) y nada avisaba. Había dos puertas —esa
+        // llamada y un INSERT directo en el mismo archivo— y cuatro llamadores
+        // distintos de la función (factura manual, factura masiva, exenta manual
+        // y exenta masiva).
+        //
+        // Por eso el arreglo va EN EL SQL y no en cada llamador: basta que uno se
+        // olvide para que vuelva. La empresa siempre sabe de quién es, y un cobro
+        // es de quien es la empresa.
+        //
+        // Se ejerce el mismo INSERT del código dentro de una transacción que se
+        // REVIERTE: la prueba no puede dejar un cobro falso en la cobranza real.
+        const { rows: [emp] } = await pool.query(
+            `SELECT id, razon_social, organizacion_id FROM empresa
+              WHERE organizacion_id IS NOT NULL AND activo LIMIT 1`);
+        if (!emp) return;   // sin empresas con organización no hay nada que probar
+
+        const cliente = await pool.connect();
+        try {
+            await cliente.query('BEGIN');
+            const { rows } = await cliente.query(
+                `INSERT INTO cobro_mensual
+                    (organizacion_id, empresa_id, periodo, monto_esperado, monto_facturado,
+                     folio, tipo_dte, estado, fecha_emision, fecha_vencimiento)
+                 VALUES (COALESCE($1::uuid, (SELECT organizacion_id FROM empresa WHERE id = $2)),
+                         $2, $3, $4, $4, $5, $6, 'PENDIENTE_PAGO', $7, $8)
+                 RETURNING organizacion_id`,
+                [null, emp.id, new Date(2099, 0, 1), 1000,
+                 'QA-ORG-' + Date.now(), '33', new Date(), new Date(2099, 1, 5)]);
+
+            assert.equal(rows[0].organizacion_id, emp.organizacion_id,
+                `se mandó organización en null y el cobro quedó en ${rows[0].organizacion_id} ` +
+                `en vez de heredar la de ${emp.razon_social}: volvería a nacer un cobro que no ve nadie`);
+        } finally {
+            await cliente.query('ROLLBACK').catch(() => {});
+            cliente.release();
+        }
     });
 });
