@@ -1,10 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, UserPlus, AlertTriangle, Save, Loader2 } from 'lucide-react';
+import { X, UserPlus, AlertTriangle, Save, Loader2, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/use-toast';
 import { cleanRut, formatRut } from '@/lib/rut';
 import { crearPersonaApi, buscarDuplicadosApi, getCatalogosApi, crearServicioApi, crearAccionApi } from '@/services/personaService';
+import SelectorServicios from '@/components/crm/ui/SelectorServicios';
+// El reparto del nombre vive aparte para poder probarlo: ver src/lib/nombrePersona.js
+import { partirNombre } from '@/lib/nombrePersona';
 
 // Validación de RUT (dígito verificador, módulo 11) — lado cliente
 const validarRut = (rut) => {
@@ -48,17 +51,34 @@ const CrearClienteModal = ({ onClose, onCreated, empresaId = null }) => {
         rubro: '', observaciones: '', origen: 'manual', ejecutivoId: getUserId(), etiquetasStr: '',
         necesidad: ''
     });
+    // El nombre se escribe de corrido en un solo campo y se reparte a las tres
+    // columnas de `form`. `abrirNombre` pasa el control a las casillas separadas
+    // cuando el reparto automático quedó mal.
+    const [nombreCompleto, setNombreCompleto] = useState('');
+    const [abrirNombre, setAbrirNombre] = useState(false);
+    const [masDatos, setMasDatos] = useState(false);
     const [catalogos, setCatalogos] = useState({ etiquetas: [], ejecutivos: [], servicios: [] });
     const [serviciosSel, setServiciosSel] = useState([]);
-    // Crear un servicio al vuelo (#4)
-    const [nuevoServicio, setNuevoServicio] = useState('');
+    // Crear un servicio al vuelo (#4) — el texto lo tiene el desplegable
     const [creandoServicio, setCreandoServicio] = useState(false);
     // Próxima acción (#5/#6): qué hacer y cuándo. Al crear el prospecto se agenda.
     const [accion, setAccion] = useState({ tipo: 'llamar', fechaHora: '', titulo: '' });
 
+    // Mientras el nombre se maneje en el campo único, él manda: reparte a las
+    // tres columnas. En cuanto se abre «corregir», las casillas separadas pasan a
+    // ser la verdad y este efecto deja de pisarlas.
+    useEffect(() => {
+        if (abrirNombre) return;
+        const { nombre, segundoNombre, apellidos } = partirNombre(nombreCompleto);
+        setForm(prev => (prev.nombre === nombre && prev.segundoNombre === segundoNombre && prev.apellidos === apellidos)
+            ? prev
+            : { ...prev, nombre, segundoNombre, apellidos });
+    }, [nombreCompleto, abrirNombre]);
+
     // Agrega un servicio nuevo al catálogo (sin duplicar) y lo deja seleccionado.
-    const crearServicioInline = async () => {
-        const nombre = nuevoServicio.trim();
+    // Recibe el nombre por parámetro: lo escribe el desplegable de servicios.
+    const crearServicioInline = async (texto) => {
+        const nombre = (texto || '').trim();
         if (!nombre || creandoServicio) return;
         setCreandoServicio(true);
         try {
@@ -69,7 +89,6 @@ const CrearClienteModal = ({ onClose, onCreated, empresaId = null }) => {
                 ? prev
                 : { ...prev, servicios: [...prev.servicios, d.servicio] });
             setServiciosSel(prev => prev.includes(d.servicio.id) ? prev : [...prev, d.servicio.id]);
-            setNuevoServicio('');
             if (d.yaExistia) toast({ title: 'Ese servicio ya existía', description: `Se seleccionó "${d.servicio.nombre}".` });
         } catch (e) {
             toast({ variant: 'destructive', title: 'Error', description: e.message });
@@ -163,7 +182,7 @@ const CrearClienteModal = ({ onClose, onCreated, empresaId = null }) => {
                     });
                 } catch { /* acción opcional */ }
             }
-            toast({ title: 'Cliente creado', description: 'Se registró como prospecto.' });
+            toast({ title: 'Prospecto creado', description: 'Queda en la lista de prospectos.' });
             if (onCreated) onCreated(data.persona);
             onClose();
         } catch (error) {
@@ -188,87 +207,122 @@ const CrearClienteModal = ({ onClose, onCreated, empresaId = null }) => {
                     {/* Header */}
                     <div className="flex items-center justify-between p-4 border-b border-[#efe8dd] sticky top-0 bg-white z-10">
                         <h2 className="text-sm font-black text-slate-900 uppercase tracking-widest flex items-center gap-2">
-                            <UserPlus size={16} className="text-blue-600" /> Crear Cliente
+                            <UserPlus size={16} className="text-blue-600" /> Crear Prospecto
                         </h2>
                         <button onClick={onClose} className="text-slate-400 hover:text-slate-900"><X size={18} /></button>
                     </div>
 
                     <div className="p-4 space-y-4">
-                        <p className="text-[10px] text-slate-400">Puedes crear un cliente con un solo dato (nombre, teléfono, correo o RUT). Ingresará como <span className="text-amber-600 font-bold">prospecto</span>.</p>
+                        <p className="text-[10px] text-slate-400">Basta un solo dato: nombre, teléfono, correo o RUT. Entra como <span className="text-amber-600 font-bold">prospecto</span> y se convierte en cliente cuando contrate.</p>
 
-                        {/* Info personal */}
+                        {/* LO MÍNIMO PARA ANOTAR A ALGUIEN · pedido de Felipe (08-09):
+                            «lo primero que hay que poner es el nombre en solo un campo,
+                            teléfono y mail».
+
+                            Antes lo primero eran seis casillas —nombre, segundo nombre,
+                            apellidos, RUT, fecha de nacimiento— antes de llegar al teléfono.
+                            Anotar a alguien que llamó recién no requiere nada de eso. Lo que
+                            de verdad identifica a un prospecto y permite volver a buscarlo
+                            son el nombre, el teléfono y el correo: eso queda arriba, y el
+                            resto baja a «Más datos». */}
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                            <Field label="Nombre"><input className={inputClass} value={form.nombre} onChange={set('nombre')} placeholder="Nombre" /></Field>
-                            <Field label="Segundo nombre"><input className={inputClass} value={form.segundoNombre} onChange={set('segundoNombre')} placeholder="(opcional)" /></Field>
-                            <Field label="Apellidos"><input className={inputClass} value={form.apellidos} onChange={set('apellidos')} placeholder="Apellidos" /></Field>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            <Field label="RUT">
-                                <input className={`${inputClass} ${rutError ? 'border-red-500' : ''}`} value={form.rut} onChange={set('rut')} onBlur={handleRutBlur} placeholder="12.345.678-9" />
-                                {rutError && <span className="text-[10px] text-red-500">{rutError}</span>}
+                            <Field label="Nombre completo">
+                                <input className={inputClass} value={nombreCompleto} onChange={(e) => setNombreCompleto(e.target.value)}
+                                    placeholder="Ej: Miguel Ángel Ginio Jara" />
                             </Field>
-                            <Field label="Fecha de nacimiento"><input type="date" className={inputClass} value={form.fechaNacimiento} onChange={set('fechaNacimiento')} /></Field>
-                        </div>
-
-                        {/* Contacto */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             <Field label="Teléfono"><input className={inputClass} value={form.telefono} onChange={set('telefono')} placeholder="+56 9 1234 5678" /></Field>
-                            <Field label="Teléfono 2 (opcional)"><input className={inputClass} value={form.telefono2} onChange={set('telefono2')} placeholder="Segundo número de contacto" /></Field>
                             <Field label="Correo electrónico"><input className={inputClass} value={form.correo} onChange={set('correo')} placeholder="correo@ejemplo.cl" /></Field>
                         </div>
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                            <Field label="Dirección"><input className={inputClass} value={form.direccion} onChange={set('direccion')} placeholder="Calle 123" /></Field>
-                            <Field label="Comuna"><input className={inputClass} value={form.comuna} onChange={set('comuna')} placeholder="Comuna" /></Field>
-                            <Field label="Región"><input className={inputClass} value={form.region} onChange={set('region')} placeholder="Región" /></Field>
-                        </div>
 
-                        {/* Comercial */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            <Field label="Rubro"><input className={inputClass} value={form.rubro} onChange={set('rubro')} placeholder="Rubro / actividad" /></Field>
-                            <Field label="Origen">
-                                <select className={`${inputClass} cursor-pointer`} value={form.origen} onChange={set('origen')}>
-                                    <option value="manual">Manual</option>
-                                    <option value="whatsapp">WhatsApp</option>
-                                    <option value="correo">Correo</option>
-                                    <option value="web">Formulario web</option>
-                                    <option value="integracion">Integración</option>
-                                </select>
-                            </Field>
-                        </div>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            <Field label="Ejecutivo asignado">
-                                <select className={`${inputClass} cursor-pointer`} value={form.ejecutivoId} onChange={set('ejecutivoId')}>
-                                    <option value="">— Sin asignar —</option>
-                                    {catalogos.ejecutivos.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}
-                                </select>
-                            </Field>
-                            <Field label="Etiquetas (separadas por coma)">
-                                <input className={inputClass} value={form.etiquetasStr} onChange={set('etiquetasStr')} placeholder="VIP, urgente, referido..." />
-                            </Field>
-                        </div>
+                        {/* EL REPARTO DEL NOMBRE, A LA VISTA.
+                            El sistema guarda nombre / segundo nombre / apellidos por separado
+                            —la búsqueda de duplicados los usa así—, y partir un nombre escrito
+                            de corrido es una suposición: «Miguel Ángel Ginio Jara» puede ser
+                            dos nombres y dos apellidos o uno y tres. Se aplica la regla
+                            chilena (los dos últimos son apellidos) y SE MUESTRA cómo quedó,
+                            para que quien lo escribió lo corrija si se equivocó. Adivinar en
+                            silencio sería peor que preguntar. */}
+                        {nombreCompleto.trim() && !abrirNombre && (
+                            <p className="text-[10px] text-slate-400 -mt-2">
+                                Se guardará como <span className="text-slate-600 font-bold">{form.nombre || '—'}</span>
+                                {form.segundoNombre && <> · <span className="text-slate-600 font-bold">{form.segundoNombre}</span></>}
+                                {' · apellidos '}<span className="text-slate-600 font-bold">{form.apellidos || '—'}</span>
+                                {' '}
+                                <button type="button" onClick={() => setAbrirNombre(true)} className="text-emerald-700 font-bold hover:underline">corregir</button>
+                            </p>
+                        )}
+                        {abrirNombre && (
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                <Field label="Nombre"><input className={inputClass} value={form.nombre} onChange={set('nombre')} placeholder="Nombre" /></Field>
+                                <Field label="Segundo nombre"><input className={inputClass} value={form.segundoNombre} onChange={set('segundoNombre')} placeholder="(opcional)" /></Field>
+                                <Field label="Apellidos"><input className={inputClass} value={form.apellidos} onChange={set('apellidos')} placeholder="Apellidos" /></Field>
+                            </div>
+                        )}
 
+                        {/* SERVICIOS DE INTERÉS · desplegable con buscador.
+                            Pedido: «después poner servicios de interés en lista desplegable
+                            (con buscador)». Eran 18 botones siempre a la vista, cuatro filas
+                            en mitad del formulario. Ahora solo se ven los elegidos. */}
                         <Field label="Servicios de interés">
-                            <div className="flex flex-wrap gap-1.5 mb-2">
-                                {catalogos.servicios.map(s => (
-                                    <button type="button" key={s.id} onClick={() => toggleServicio(s.id)}
-                                        className={`text-[10px] font-bold px-2 py-1 rounded-lg border transition-colors ${serviciosSel.includes(s.id) ? 'bg-blue-600 border-blue-500 text-white' : 'bg-slate-50 border-[#efe8dd] text-slate-500 hover:text-slate-900'}`}>
-                                        {s.nombre}
-                                    </button>
-                                ))}
-                                {catalogos.servicios.length === 0 && <span className="text-[10px] text-slate-400 italic">Sin servicios en el catálogo. Crea el primero abajo.</span>}
-                            </div>
-                            {/* Crear un servicio al vuelo, sin duplicar (#4) */}
-                            <div className="flex gap-2">
-                                <input className={inputClass} value={nuevoServicio} onChange={(e) => setNuevoServicio(e.target.value)}
-                                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); crearServicioInline(); } }}
-                                    placeholder="Crear un servicio nuevo…" />
-                                <button type="button" onClick={crearServicioInline} disabled={creandoServicio || !nuevoServicio.trim()}
-                                    className="shrink-0 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-600 rounded-lg px-3 text-[11px] font-black uppercase tracking-widest">
-                                    {creandoServicio ? '…' : '+ Crear'}
-                                </button>
-                            </div>
+                            <SelectorServicios
+                                servicios={catalogos.servicios}
+                                seleccionados={serviciosSel}
+                                onToggle={toggleServicio}
+                                onCrear={crearServicioInline}
+                                creando={creandoServicio}
+                            />
                         </Field>
+
+                        {/* MÁS DATOS · todo lo que no hace falta para anotar a alguien.
+                            Plegado por omisión: se abre cuando se tiene la información, no
+                            cuando se está atendiendo el teléfono. */}
+                        <button type="button" onClick={() => setMasDatos(!masDatos)}
+                            className="flex items-center gap-1.5 text-[10px] font-black text-slate-500 uppercase tracking-widest hover:text-slate-900">
+                            <ChevronDown size={13} className={masDatos ? 'rotate-180' : ''} /> Más datos {masDatos ? '' : '(RUT, dirección, ejecutivo, etiquetas…)'}
+                        </button>
+
+                        {masDatos && (
+                            <div className="space-y-4 border-l-2 border-[#efe8dd] pl-3">
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                    <Field label="RUT">
+                                        <input className={`${inputClass} ${rutError ? 'border-red-500' : ''}`} value={form.rut} onChange={set('rut')} onBlur={handleRutBlur} placeholder="12.345.678-9" />
+                                        {rutError && <span className="text-[10px] text-red-500">{rutError}</span>}
+                                    </Field>
+                                    <Field label="Fecha de nacimiento"><input type="date" className={inputClass} value={form.fechaNacimiento} onChange={set('fechaNacimiento')} /></Field>
+                                    <Field label="Teléfono 2 (opcional)"><input className={inputClass} value={form.telefono2} onChange={set('telefono2')} placeholder="Segundo número de contacto" /></Field>
+                                </div>
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                    <Field label="Dirección"><input className={inputClass} value={form.direccion} onChange={set('direccion')} placeholder="Calle 123" /></Field>
+                                    <Field label="Comuna"><input className={inputClass} value={form.comuna} onChange={set('comuna')} placeholder="Comuna" /></Field>
+                                    <Field label="Región"><input className={inputClass} value={form.region} onChange={set('region')} placeholder="Región" /></Field>
+                                </div>
+
+                                {/* Comercial */}
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                    <Field label="Rubro"><input className={inputClass} value={form.rubro} onChange={set('rubro')} placeholder="Rubro / actividad" /></Field>
+                                    <Field label="Origen">
+                                        <select className={`${inputClass} cursor-pointer`} value={form.origen} onChange={set('origen')}>
+                                            <option value="manual">Manual</option>
+                                            <option value="whatsapp">WhatsApp</option>
+                                            <option value="correo">Correo</option>
+                                            <option value="web">Formulario web</option>
+                                            <option value="integracion">Integración</option>
+                                        </select>
+                                    </Field>
+                                </div>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                    <Field label="Ejecutivo asignado">
+                                        <select className={`${inputClass} cursor-pointer`} value={form.ejecutivoId} onChange={set('ejecutivoId')}>
+                                            <option value="">— Sin asignar —</option>
+                                            {catalogos.ejecutivos.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}
+                                        </select>
+                                    </Field>
+                                    <Field label="Etiquetas (separadas por coma)">
+                                        <input className={inputClass} value={form.etiquetasStr} onChange={set('etiquetasStr')} placeholder="VIP, urgente, referido..." />
+                                    </Field>
+                                </div>
+                            </div>
+                        )}
 
                         {/* Próxima acción con el prospecto: qué y cuándo (#5/#6) */}
                         <Field label="Próxima acción (opcional)">
@@ -321,7 +375,7 @@ const CrearClienteModal = ({ onClose, onCreated, empresaId = null }) => {
                     <div className="flex gap-3 p-4 border-t border-[#efe8dd] sticky bottom-0 bg-white">
                         <Button variant="ghost" onClick={onClose} className="flex-1 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-xl text-[10px] font-black uppercase tracking-widest h-10">Cancelar</Button>
                         <Button onClick={handleSubmit} disabled={saving || !tieneAlgo} className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[10px] font-black uppercase tracking-widest h-10 flex items-center justify-center gap-2">
-                            {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Crear Cliente
+                            {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Crear Prospecto
                         </Button>
                     </div>
                 </motion.div>

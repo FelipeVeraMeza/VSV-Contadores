@@ -9,6 +9,7 @@ import {
     listarAccionesApi, crearAccionApi, completarAccionApi, eliminarAccionApi, crearServicioApi
 } from '@/services/personaService';
 import { crearReunionApi } from '@/services/reunionesService';
+import SelectorServicios from '@/components/crm/ui/SelectorServicios';
 
 const getSessionId = () => {
     try { return JSON.parse(localStorage.getItem('user') || '{}').sessionId; }
@@ -41,9 +42,10 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
     const [saving, setSaving] = useState(false);
     const [showEstado, setShowEstado] = useState(false);
     const [showHist, setShowHist] = useState(false);
+    const [showNotasTop, setShowNotasTop] = useState(false);   // historial de notas, en la cabecera
     const [catalogos, setCatalogos] = useState({ ejecutivos: [], servicios: [], estadosComerciales: [], accionesSugeridas: [] });
     const [serviciosSel, setServiciosSel] = useState([]);
-    const [nuevoServicio, setNuevoServicio] = useState('');   // alta al vuelo desde la ficha
+    const [creandoServicio, setCreandoServicio] = useState(false);   // alta al vuelo desde la ficha
     // Empresas
     const [empQuery, setEmpQuery] = useState('');
     const [empResults, setEmpResults] = useState([]);
@@ -96,7 +98,10 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
         } catch { /* */ } finally { setLoading(false); }
     };
 
-    useEffect(() => { cargar(); setIsEditing(false); }, [personaId]);
+    // Al cambiar de persona se vuelve al estado de lectura y con el historial de
+    // notas plegado: si quedara abierto, la ficha del siguiente prospecto se
+    // abriría estirada por las notas de otro.
+    useEffect(() => { cargar(); setIsEditing(false); setShowNotasTop(false); }, [personaId]);
 
     // ---- Agenda de acciones del prospecto (#5/#6/#7) ----
     const [acciones, setAcciones] = useState([]);
@@ -283,25 +288,26 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
     // Crea un servicio que no está en el catálogo y lo deja marcado. Nace de la
     // realidad de la planilla: "bloqueo de factura" lo pedían 47 de 133 prospectos
     // y no existía como servicio, así que se escribía a mano en el texto libre.
-    const agregarServicio = async () => {
-        const nombre = (nuevoServicio || '').trim();
-        if (!nombre) return;
+    // Recibe el nombre por parámetro —y no de un input propio— porque ahora el
+    // texto lo tiene el desplegable de servicios.
+    const agregarServicioPorNombre = async (texto) => {
+        const nombre = (texto || '').trim();
+        if (!nombre || creandoServicio) return;
         const yaEsta = catalogos.servicios.find(s => s.nombre.toLowerCase() === nombre.toLowerCase());
         if (yaEsta) {                       // no se duplica: se marca el que ya existe
-            setNuevoServicio('');
-            if (!serviciosSel.includes(yaEsta.id)) toggleServicioYGuardar(yaEsta.id);
+            if (!serviciosSel.includes(yaEsta.id)) await toggleServicioYGuardar(yaEsta.id);
             return;
         }
+        setCreandoServicio(true);
         try {
             const r = await crearServicioApi(getSessionId(), nombre);
             const d = await r.json();
             if (!d.success) throw new Error(d.message);
             setCatalogos(prev => ({ ...prev, servicios: [...prev.servicios, d.servicio] }));
-            setNuevoServicio('');
-            toggleServicioYGuardar(d.servicio.id);
+            await toggleServicioYGuardar(d.servicio.id);
         } catch (e) {
             toast({ variant: 'destructive', title: 'Error', description: e.message });
-        }
+        } finally { setCreandoServicio(false); }
     };
 
     // Buscar empresas para asociar
@@ -479,30 +485,20 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                             el detalle sigue siendo libre porque cada venta es distinta. */}
                         <div className="mt-3">
                             <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1 mb-1.5"><Target size={11} /> Qué necesita</span>
-                            {catalogos.servicios.length > 0 && (
-                                <div className="flex flex-wrap gap-1 mb-1.5">
-                                    {catalogos.servicios.map(s => (
-                                        <button type="button" key={s.id} onClick={() => toggleServicioYGuardar(s.id)}
-                                            className={`text-[10px] font-bold px-2 py-1 rounded-lg border transition-colors ${
-                                                serviciosSel.includes(s.id)
-                                                    ? 'bg-emerald-600 border-emerald-500 text-white'
-                                                    : 'bg-white border-[#efe8dd] text-slate-500 hover:border-slate-300'}`}>
-                                            {s.nombre}
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-                            {/* Alta al vuelo: si el servicio no está, se crea sin salir de acá. */}
-                            <div className="flex gap-1 mb-1.5">
-                                <input value={nuevoServicio} onChange={(e) => setNuevoServicio(e.target.value)}
-                                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); agregarServicio(); } }}
-                                    placeholder="Otro servicio…"
-                                    className="flex-1 min-w-0 bg-white border border-[#efe8dd] rounded-lg px-2 py-1 text-[10px] text-slate-900 outline-none focus:border-emerald-500 placeholder:text-slate-400" />
-                                <button type="button" onClick={agregarServicio} disabled={!nuevoServicio.trim()}
-                                    title="Agregar este servicio al catálogo y marcarlo"
-                                    className="flex items-center gap-1 bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-600 rounded-lg px-2 py-1 text-[10px] font-bold transition-colors disabled:opacity-40">
-                                    <Plus size={11} /> Agregar
-                                </button>
+                            {/* Los 18 servicios ya no se pintan todos: ocupaban seis filas de
+                                una ficha angosta y empujaban las notas fuera de la vista.
+                                Ahora solo se ven los elegidos, como burbujas, y el resto vive
+                                en el desplegable con buscador. El alta al vuelo no se perdió:
+                                si lo escrito no está en el catálogo, el desplegable lo ofrece
+                                crear. */}
+                            <div className="mb-1.5">
+                                <SelectorServicios
+                                    servicios={catalogos.servicios}
+                                    seleccionados={serviciosSel}
+                                    onToggle={toggleServicioYGuardar}
+                                    onCrear={agregarServicioPorNombre}
+                                    creando={creandoServicio}
+                                />
                             </div>
                             <textarea key={`nec-top-${personaId}`} defaultValue={data.necesidad || ''} rows={2}
                                 onBlur={(e) => { const v = e.target.value.trim(); if (v !== (data.necesidad || '')) guardarRapido('necesidad', v); }}
@@ -544,9 +540,57 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                             </button>
                         )}
 
-                        {/* AGENDA DE ACCIONES · qué hacer y cuándo (#5/#6/#7) */}
-                        <div className="mt-4 border-t border-[#efe8dd] pt-3">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1 mb-2"><Clock size={11} /> Agenda de acciones</span>
+                        {/* LA ÚLTIMA NOTA, ARRIBA · pedido de Felipe (08-09):
+                            «lo primero que el vendedor quiere ver son qué necesita y las
+                            últimas notas y su historial. Sugiero poner la última nota y al
+                            apretar un botón desplegar el resto del historial».
+
+                            Las notas existían solo en la tarjeta de abajo, que quedaba fuera
+                            de la vista: para saber en qué había quedado la conversación
+                            —que es justo lo que uno mira antes de llamar— había que bajar.
+                            Acá va SOLO la última; el resto se despliega y se lee en su
+                            propio cuadro con scroll, para no volver a estirar la cabecera.
+                            Escribir, buscar y editar notas siguen abajo: son otra tarea. */}
+                        {(data.notas || []).length > 0 && (
+                            <div className="mt-3 border-t border-[#efe8dd] pt-3">
+                                <div className="flex items-center gap-1 mb-1.5">
+                                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1"><Clock size={11} /> Última nota</span>
+                                    {data.notas.length > 1 && (
+                                        <button onClick={() => setShowNotasTop(!showNotasTop)}
+                                            title={showNotasTop ? 'Ocultar el historial' : 'Ver el resto del historial'}
+                                            className="ml-auto flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-slate-400 hover:text-emerald-700">
+                                            {showNotasTop ? 'Ocultar' : `Historial (${data.notas.length})`}
+                                            <ChevronDown size={11} className={showNotasTop ? 'rotate-180' : ''} />
+                                        </button>
+                                    )}
+                                </div>
+                                <p className="text-xs text-slate-700 whitespace-pre-wrap">{data.notas[0].texto}</p>
+                                <p className="text-[9px] text-slate-400 mt-0.5">{data.notas[0].fecha} · {data.notas[0].autor}</p>
+                                {showNotasTop && (
+                                    <div className="mt-2 space-y-2 max-h-40 overflow-y-auto pr-1 border-t border-[#efe8dd] pt-2 scrollbar-thin scrollbar-thumb-white/10">
+                                        {data.notas.slice(1).map(n => (
+                                            <div key={n.id}>
+                                                <p className="text-[11px] text-slate-600 whitespace-pre-wrap">{n.texto}</p>
+                                                <p className="text-[9px] text-slate-400">{n.fecha} · {n.autor}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Contenido */}
+                    <div className="flex-1 overflow-y-auto p-4 md:p-5 space-y-4 scrollbar-thin scrollbar-thumb-white/10">
+                        {/* AGENDA DE ACCIONES · qué hacer y cuándo (#5/#6/#7)
+                            BAJÓ DESDE LA CABECERA (08-09). La cabecera no tiene scroll —es
+                            `shrink-0`— así que todo lo que crecía ahí se lo comía al cuerpo:
+                            con la agenda arriba quedaba una franja de unos pocos píxeles para
+                            recorrer notas, tickets, reuniones e información. Es el pedido
+                            «queda un pequeño espacio para moverse haciendo scroll». Arriba
+                            queda lo que se LEE de un vistazo; acá abajo lo que se TRABAJA. */}
+                        <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
+                            <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2"><Clock size={14} /> Agenda de acciones</h3>
                             <div className="space-y-1 mb-2">
                                 {acciones.length === 0 && <p className="text-[10px] text-slate-400 italic">Sin acciones agendadas.</p>}
                                 {acciones.map(a => {
@@ -574,10 +618,7 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                                 <button onClick={addAccion} className="bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-2 py-1.5 text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-1"><Plus size={12} /> Agendar</button>
                             </div>
                         </div>
-                    </div>
 
-                    {/* Contenido */}
-                    <div className="flex-1 overflow-y-auto p-4 md:p-5 space-y-4 scrollbar-thin scrollbar-thumb-white/10">
                         {/* Notas — lo primero de la ficha: es el trabajo del día a día */}
                         <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
                             <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2"><Clock size={14} /> Notas</h3>
@@ -766,13 +807,16 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                                         </button>
                                     </Field>
                                     <div className="col-span-2"><Field label="Etiquetas (coma)"><input className={inputClass} value={form.etiquetasStr} onChange={set('etiquetasStr')} placeholder="VIP, referido..." /></Field></div>
+                                    {/* Mismo control que arriba, con la diferencia de siempre: acá
+                                        dentro del formulario el cambio queda pendiente hasta
+                                        "Guardar" (toggleServicio, local), arriba se graba al toque. */}
                                     {catalogos.servicios.length > 0 && (
                                         <div className="col-span-2"><Field label="Servicios de interés">
-                                            <div className="flex flex-wrap gap-1.5">
-                                                {catalogos.servicios.map(s => (
-                                                    <button type="button" key={s.id} onClick={() => toggleServicio(s.id)} className={`text-[10px] font-bold px-2 py-1 rounded-lg border ${serviciosSel.includes(s.id) ? 'bg-blue-600 border-blue-500 text-white' : 'bg-slate-50 border-[#efe8dd] text-slate-500'}`}>{s.nombre}</button>
-                                                ))}
-                                            </div>
+                                            <SelectorServicios
+                                                servicios={catalogos.servicios}
+                                                seleccionados={serviciosSel}
+                                                onToggle={toggleServicio}
+                                            />
                                         </Field></div>
                                     )}
                                     <div className="col-span-2"><Field label="Observaciones"><textarea rows={2} className={`${inputClass} resize-none`} value={form.observaciones} onChange={set('observaciones')} /></Field></div>
