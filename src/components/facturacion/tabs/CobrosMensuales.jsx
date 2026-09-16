@@ -648,7 +648,11 @@ const CobrosMensuales = () => {
         <Kpi label="Por emitir" value={resumen?.porEmitir ?? 0}
              sub={clp(resumen?.montoPorEmitir)}
              onClick={() => setFiltro('POR_EMITIR')} activo={filtro === 'POR_EMITIR'} />
+        {/* Era la única tarjeta sin monto: un «3» suelto entre tres cifras que sí
+            decían cuánta plata había detrás, y por eso no se podía comparar con
+            ninguna de las otras. */}
         <Kpi label="Pendiente de pago" value={resumen?.pendientePago ?? 0}
+             sub={resumen?.pendientePago > 0 ? clp(resumen.montoPendiente) : 'nada por cobrar'}
              onClick={() => setFiltro('PENDIENTE_PAGO')} activo={filtro === 'PENDIENTE_PAGO'} />
         {/* La mora no se acota al mes elegido: una factura vencida lo está venga del
             período que venga. Acotada al mes, esta cifra marcaba 0 hasta el día 5
@@ -669,47 +673,81 @@ const CobrosMensuales = () => {
           falta (hay que cargarlo) o un cliente que deliberadamente no se factura
           —TCG HUB se cobra a través de la EIRL de su dueña—, y la pantalla no
           puede distinguirlos: por eso el texto invita a revisar, no acusa. */}
-      {porEmitir.sinPrecio.length > 0 && (
-        <div className="flex items-center gap-2 text-xs text-slate-600 flex-shrink-0">
-          <AlertTriangle size={14} className="text-amber-600 shrink-0" />
-          <span className="truncate" title={porEmitir.sinPrecio.map(c => c.razonSocial).join('\n')}>
-            <span className="font-medium text-slate-900">{porEmitir.sinPrecio.length} en $0</span>
-            {' '}{porEmitir.sinPrecio.length === 1 ? 'no se factura' : 'no se facturan'} — revisa si falta cargar el precio.
-          </span>
-          <button onClick={() => { setFiltro('POR_EMITIR'); setBusqueda(''); }}
-            className="text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2 shrink-0">
-            ver
-          </button>
-        </div>
-      )}
+      {/* EL REPARTO DE LO QUE ESTÁ POR EMITIR · 15-09-2026
+          ────────────────────────────────────────────────────────────────────
+          Antes esto eran tres líneas de texto sueltas —«N en $0», «N no se
+          facturan por deuda»— y arriba una tarjeta que decía 94 mientras el
+          botón de abajo decía 73. Tres piezas del mismo dato, repartidas por la
+          pantalla, y ninguna decía cómo se relacionaban.
 
-      {/* DÓNDE ESTÁ LA DIFERENCIA ENTRE «POR EMITIR» Y EL BOTÓN · 15-09-2026
-          La pantalla mostraba «Por emitir 94» arriba y «Facturar 73» abajo, sin
-          decir en ninguna parte dónde estaban los otros 21. La regla existe y es
-          correcta —no se le factura a quien arrastra deuda vencida— pero era
-          invisible: uno apretaba esperando 94 facturas y salían 73.
+          Ahora es UNA barra que suma 94 y se explica a sí misma. La barra no es
+          decoración: el ancho de cada tramo es su proporción real, así que se ve
+          de un vistazo si lo bloqueado es una esquina o es un tercio del mes.
 
-          El monto importa tanto como la cuenta: en septiembre eran $860.504 que
-          NO se iban a facturar. Y como la mora se calcula sobre pagos que alguien
-          tiene que registrar a mano, una deuda mal cargada no solo manda cobranza
-          indebida: además deja de facturar. Por eso el texto lleva a revisarla. */}
-      {resumen?.bloqueadosMora > 0 && (
-        <div className="flex items-center gap-2 text-xs text-slate-600 flex-shrink-0">
-          <AlertTriangle size={14} className="text-amber-600 shrink-0" />
-          <span className="truncate">
-            <span className="font-medium text-slate-900">
-              {resumen.bloqueadosMora} no se {resumen.bloqueadosMora === 1 ? 'factura' : 'facturan'}
-              {resumen.montoBloqueadoMora > 0 && <> · {clp(resumen.montoBloqueadoMora)}</>}
-            </span>
-            {' '}porque {resumen.bloqueadosMora === 1 ? 'arrastra' : 'arrastran'} deuda vencida.
-            {' '}Si algún pago quedó sin registrar, se está dejando de facturar de más.
-          </span>
-          <button onClick={() => { setFiltro('VENCIDOS'); setBusqueda(''); }}
-            className="text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2 shrink-0">
-            revisar la mora
-          </button>
-        </div>
-      )}
+          Los montos van al lado de cada tramo porque la cuenta sola engaña: 21
+          de 94 suena a poco hasta que se lee que son $860.504. */}
+      {resumen?.porEmitir > 0 && (() => {
+        const enCero = porEmitir.sinPrecio.length;
+        const bloq = resumen.bloqueadosMora || 0;
+        const listas = Math.max(resumen.porEmitir - bloq - enCero, 0);
+        const montoListas = Math.max((resumen.montoPorEmitir || 0) - (resumen.montoBloqueadoMora || 0), 0);
+        const tramos = [
+          { n: listas, clase: 'bg-[#199b4d]', punto: 'bg-[#199b4d]',
+            texto: `${listas} se ${listas === 1 ? 'factura' : 'facturan'}`, monto: montoListas, accion: null },
+          { n: bloq, clase: 'bg-amber-500', punto: 'bg-amber-500',
+            texto: `${bloq} con deuda vencida`, monto: resumen.montoBloqueadoMora || 0,
+            nota: 'no se les factura hasta que paguen', accion: 'VENCIDOS' },
+          { n: enCero, clase: 'bg-slate-300', punto: 'bg-slate-300',
+            texto: `${enCero} en $0`, monto: 0,
+            nota: 'revisa si falta cargar el precio', accion: 'POR_EMITIR' },
+        ].filter(t => t.n > 0);
+
+        return (
+          <div className="bg-white border border-[#efe8dd] rounded-lg px-3 py-2.5 flex-shrink-0">
+            <div className="flex items-baseline justify-between gap-3 mb-2">
+              <p className="text-[11px] text-slate-500">
+                De {resumen.porEmitir} por emitir, el botón factura{' '}
+                <span className="font-semibold text-slate-900 tabular-nums">{resumen.facturables}</span>
+              </p>
+              <p className="text-[11px] text-slate-400 tabular-nums shrink-0">{clp(resumen.montoPorEmitir)}</p>
+            </div>
+
+            <div className="flex h-2 rounded-full overflow-hidden bg-slate-100 gap-px" aria-hidden="true">
+              {tramos.map((t, i) => (
+                <div key={i} className={t.clase} style={{ flexGrow: t.n, minWidth: '3px' }} />
+              ))}
+            </div>
+
+            <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2">
+              {tramos.map((t, i) => (
+                <span key={i} className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${t.punto}`} />
+                  <span className="font-medium text-slate-900 tabular-nums">{t.texto}</span>
+                  {/* El monto es el dato del renglón, no una acotación: en gris
+                      claro se leía como metadato y era justo lo que había que ver. */}
+                  {t.monto > 0 && <span className="text-slate-600 tabular-nums">{clp(t.monto)}</span>}
+                  {t.nota && <span className="text-slate-400">· {t.nota}</span>}
+                  {t.accion && (
+                    <button onClick={() => { setFiltro(t.accion); setBusqueda(''); }}
+                      className="text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2">
+                      ver
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+
+            {/* La mora se calcula sobre pagos que alguien carga a mano. Un pago
+                sin registrar no solo manda cobranza indebida: además deja de
+                facturar. Se dice acá porque es donde se ve el monto. */}
+            {bloq > 0 && (
+              <p className="text-[11px] text-amber-700 mt-1.5">
+                Si algún pago quedó sin registrar, se está dejando de facturar de más.
+              </p>
+            )}
+          </div>
+        );
+      })()}
 
       {/* COBROS QUE NO VE NADIE.
           `organizacion_id` en NULL los deja fuera del filtro de su dueño y del de

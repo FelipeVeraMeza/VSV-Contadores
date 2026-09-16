@@ -133,14 +133,41 @@ describe('Los cobros que no ve nadie', () => {
     }
   });
 
+  test('«Pendiente de pago» trae su monto, como las otras tarjetas', async () => {
+    // Era la única de las cuatro sin monto: un número suelto entre tres cifras
+    // que sí decían cuánta plata había detrás, imposible de comparar.
+    const s = await resumen();
+    if (s.pendientePago === 0) return;
+    assert.ok(s.montoPendiente > 0,
+      `${s.pendientePago} cobros pendientes y monto en $${s.montoPendiente}: ` +
+      'la tarjeta vuelve a mostrar una cuenta sin la plata que hay detrás');
+  });
+
+  test('el reparto del mes se dibuja en la pantalla', () => {
+    const src = readFileSync(new URL(
+      '../../src/components/facturacion/tabs/CobrosMensuales.jsx', import.meta.url), 'utf8');
+    assert.ok(/por emitir, el botón factura/.test(src),
+      'se quitó la barra de reparto: vuelven a quedar «94» arriba y «73» abajo ' +
+      'sin nada que explique la diferencia');
+    assert.ok(/flexGrow: t\.n/.test(src),
+      'los tramos de la barra dejaron de ser proporcionales: una barra que no ' +
+      'respeta la proporción es decoración, no información');
+  });
+
   test('la pantalla avisa de ellos', () => {
     const src = readFileSync(new URL(
       '../../src/components/facturacion/tabs/CobrosMensuales.jsx', import.meta.url), 'utf8');
     assert.ok(/resumen\?\.huerfanos > 0/.test(src),
       'la pantalla dejó de avisar de los cobros sin organización: vuelven a ' +
       'desaparecer del total sin que nadie lo note');
-    assert.ok(/resumen\?\.bloqueadosMora > 0/.test(src),
-      'la pantalla dejó de explicar por qué el botón factura menos de lo que dice «por emitir»');
+    assert.ok(/Nadie\s*\{resumen\.huerfanos === 1 \? 'lo' : 'los'\} está cobrando/.test(src)
+              || /está cobrando/.test(src),
+      'el aviso perdió la frase que dice la consecuencia: un contador sin ' +
+      '«nadie los está cobrando» se lee como un dato más');
+    // Que la pantalla explique el 94 → 73 lo cubre la prueba del reparto, en el
+    // describe de arriba. Acá se vigilaba con la condición vieja del aviso de
+    // texto, que se reemplazó por la barra: dejó de ser cierta sin que nada se
+    // rompiera, y por eso se apunta al elemento nuevo y no a la condición.
   });
 });
 

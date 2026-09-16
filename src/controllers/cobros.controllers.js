@@ -263,6 +263,10 @@ export const resumenCobros = async (req, res) => {
                 -- MATULIC, $60.500 anulados el 28-08-2026, seguía sumando—.
                 COALESCE(SUM(monto_esperado) FILTER (WHERE estado <> 'ANULADA'), 0) AS monto_esperado,
                 COALESCE(SUM(monto_esperado) FILTER (WHERE estado = 'POR_EMITIR'), 0) AS monto_por_emitir,
+                -- «Pendiente de pago» era la única tarjeta sin monto: mostraba un
+                -- número suelto junto a tres cifras que sí decían cuánta plata
+                -- había detrás. Un 3 sin monto no se puede comparar con nada.
+                COALESCE(SUM(monto_esperado) FILTER (WHERE estado = 'PENDIENTE_PAGO'), 0) AS monto_pendiente,
                 COALESCE(SUM(monto_anulado), 0)                            AS monto_anulado,
                 -- Lo realmente facturado del período: emitido menos lo devuelto por notas
                 COALESCE(SUM(COALESCE(monto_facturado,0) - COALESCE(monto_anulado,0))
@@ -343,6 +347,7 @@ export const resumenCobros = async (req, res) => {
             montoNeto: parseFloat(r.monto_neto) || 0,
             montoEsperado: parseFloat(r.monto_esperado) || 0,
             montoPorEmitir: parseFloat(r.monto_por_emitir) || 0,
+            montoPendiente: parseFloat(r.monto_pendiente) || 0,
             // Aviso: desde el día 26 y mientras queden facturas por emitir
             avisoFacturacion: diaDelMes >= DIA_AVISO_FACTURACION && porEmitir > 0,
             diaFacturacion: DIA_AVISO_FACTURACION,  // día del mes en que toca facturar
