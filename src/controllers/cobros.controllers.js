@@ -49,7 +49,21 @@ const SQL_EMPRESA_FACTURABLE = `
     )`;
 
 // periodo: 'YYYY-MM' → primer día del mes. Sin parámetro, el mes en curso.
-const periodoSql = (periodo) => (periodo ? `${periodo}-01` : null);
+// El periodo llega como «YYYY-MM» y se convierte en el día 1 de ese mes, que es
+// la convención de la tabla: `periodo` representa un MES, no un día.
+//
+// SE VALIDA EL FORMATO · 15-09-2026. Antes se concatenaba lo que viniera: un
+// «2026-09-01» en la URL se volvía «2026-09-01-01» y Postgres respondía
+// «invalid input syntax for type date», que el controlador convertía en un 500.
+// La pantalla completa de Cobro del Mes se caía por un parámetro mal escrito.
+//
+// Es el mismo criterio que ya se aplicó en la lista de tareas: un filtro sin
+// sentido no debe tumbar la pantalla, simplemente no filtra — y se cae al mes
+// en curso, que es lo que el usuario esperaba ver.
+const periodoSql = (periodo) => {
+    const p = String(periodo || '').trim();
+    return /^\d{4}-(0[1-9]|1[0-2])$/.test(p) ? `${p}-01` : null;
+};
 
 // Lista los cobros de un periodo, con datos de la empresa
 export const listarCobros = async (req, res) => {
@@ -217,6 +231,26 @@ export const resumenCobros = async (req, res) => {
                                           AND v.fecha_vencimiento < CURRENT_DATE
                                           AND ($1::uuid IS NULL OR v.organizacion_id = $1)
                                    ))                                      AS facturables,
+                -- LOS QUE NO SE VAN A FACTURAR POR ARRASTRAR DEUDA · 15-09-2026
+                -- Es el complemento de "facturables", y hace falta contarlo aparte
+                -- porque la pantalla mostraba «Por emitir 94» junto a «Facturar 73»
+                -- sin decir en ninguna parte dónde estaban los otros 21. Con el
+                -- monto al lado se ve lo que de verdad está en juego: en septiembre
+                -- eran $860.504 que no se iban a facturar.
+                COUNT(*) FILTER (WHERE estado = 'POR_EMITIR' AND monto_esperado > 0
+                                   AND empresa_id IN (
+                                       SELECT v.empresa_id FROM cobro_mensual v
+                                        WHERE v.estado = 'PENDIENTE_PAGO'
+                                          AND v.fecha_vencimiento < CURRENT_DATE
+                                          AND ($1::uuid IS NULL OR v.organizacion_id = $1)
+                                   ))                                      AS bloqueados_mora,
+                COALESCE(SUM(monto_esperado) FILTER (WHERE estado = 'POR_EMITIR' AND monto_esperado > 0
+                                   AND empresa_id IN (
+                                       SELECT v.empresa_id FROM cobro_mensual v
+                                        WHERE v.estado = 'PENDIENTE_PAGO'
+                                          AND v.fecha_vencimiento < CURRENT_DATE
+                                          AND ($1::uuid IS NULL OR v.organizacion_id = $1)
+                                   )), 0)                                  AS monto_bloqueado_mora,
                 COUNT(*) FILTER (WHERE estado = 'PENDIENTE_PAGO')          AS pendiente_pago,
                 COUNT(*) FILTER (WHERE estado = 'PAGADA')                  AS pagada,
                 COUNT(*) FILTER (WHERE estado = 'PENDIENTE_RECIBO')        AS pendiente_recibo,
@@ -252,6 +286,27 @@ export const resumenCobros = async (req, res) => {
             [organizacionId]
         );
 
+        // COBROS QUE NO VE NADIE · 15-09-2026
+        //
+        // Un cobro con `organizacion_id` en NULL queda fuera del filtro de su
+        // dueño y de todos los demás: no aparece en esta pantalla, no suma al
+        // «Total del mes» y nadie lo persigue. El 15-09 eran 4 por $642.600 y la
+        // pantalla declaraba $4.5M de septiembre cuando eran $5.2M.
+        //
+        // La causa ya está tapada (el cobro hereda la organización de su empresa,
+        // ver src/utils/cobroDeFactura.js). Esto es el detector: si vuelven a
+        // aparecer, se ven acá en vez de descubrirse por casualidad.
+        //
+        // Va en su propia consulta porque la de arriba filtra por organización,
+        // que es justamente lo que estos no tienen.
+        const { rows: [huerf] } = await pool.query(
+            `SELECT COUNT(*) AS n, COALESCE(SUM(monto_esperado), 0) AS monto
+               FROM cobro_mensual
+              WHERE organizacion_id IS NULL
+                AND ($1::date IS NULL OR periodo = $1::date)`,
+            [per || null]
+        );
+
         const hoy = new Date();
         const diaDelMes = hoy.getDate();
         const porEmitir = parseInt(r.por_emitir) || 0;
@@ -265,6 +320,13 @@ export const resumenCobros = async (req, res) => {
             porEmitir,
             // Los que de verdad se emitirían (sin los $0 ni los que están en mora)
             facturables: parseInt(r.facturables) || 0,
+            // Y los que NO, por arrastrar deuda: la diferencia entre «Por emitir»
+            // y el botón «Facturar N», que antes no se explicaba en ninguna parte.
+            bloqueadosMora: parseInt(r.bloqueados_mora) || 0,
+            montoBloqueadoMora: parseFloat(r.monto_bloqueado_mora) || 0,
+            // Cobros sin organización: invisibles para todos, no suman al total.
+            huerfanos: parseInt(huerf.n) || 0,
+            montoHuerfano: parseFloat(huerf.monto) || 0,
             pendientePago: parseInt(r.pendiente_pago) || 0,
             pagada: parseInt(r.pagada) || 0,
             pendienteRecibo: parseInt(r.pendiente_recibo) || 0,
@@ -1110,23 +1172,59 @@ export const facturarCobrosMasivo = async (req, res) => {
         // si el usuario la cerraba —o si el robot se colgaba y nunca "terminaba"—
         // las facturas quedaban emitidas en el SII pero marcadas POR_EMITIR, listas
         // para volver a emitirse. El frontend la sigue llamando como respaldo.
+        // CÓMO TERMINÓ EL LOTE, NO SOLO QUE SE LANZÓ · 15-09-2026
+        //
+        // El registro de arriba se escribe ANTES de disparar el robot, y está
+        // bien: si el proceso se cae, igual queda quién lo lanzó. Pero era el
+        // único. Si el robot emitía 60 de 73 y moría, la bitácora decía «73
+        // factura(s)» y nadie se enteraba de las 13 que faltaron; lo único que
+        // quedaba del cierre era un console.log, que no sobrevive al reinicio
+        // del servidor.
+        //
+        // Ahora el cierre también se anota, con lo que de verdad ocurrió: cuántos
+        // cobros quedaron vinculados a su folio. Ese número comparado con el del
+        // lanzamiento es lo que dice si el lote salió completo.
+        const cerrarLote = async (ok, err) => {
+            let vinculados = null;
+            try {
+                vinculados = await vincularFoliosDeOrganizacion(organizacionId);
+                console.log(`🔗 [COBROS] ${vinculados} cobro(s) vinculados a su folio tras el lote.`);
+            } catch (e) {
+                console.error('⚠️ [COBROS] No se pudieron vincular los folios:', e.message);
+            }
+            try {
+                await registrar(req, {
+                    modulo: 'cobros', accion: 'facturacion_masiva_fin',
+                    entidad: 'periodo', entidadId: null,
+                    descripcion: ok
+                        ? `Lote de ${mesNombre} terminado: se lanzaron ${facturas.length}`
+                          + (vinculados !== null ? `, ${vinculados} quedaron con folio` : '')
+                          + (vinculados !== null && vinculados < facturas.length
+                              ? ` · FALTAN ${facturas.length - vinculados}` : '')
+                        : `Lote de ${mesNombre} FALLÓ tras lanzar ${facturas.length}`
+                          + (vinculados !== null ? ` · ${vinculados} alcanzaron a quedar con folio` : '')
+                          + `: ${err?.message || 'error desconocido'}`,
+                    resultado: ok ? 'ok' : 'error',
+                    detalle: {
+                        lanzadas: facturas.length,
+                        vinculadas: vinculados,
+                        faltantes: vinculados === null ? null : facturas.length - vinculados,
+                        error: ok ? null : String(err?.message || err || ''),
+                    },
+                });
+            } catch (e) {
+                // El registro nunca puede tumbar el cierre del lote.
+                console.error('⚠️ [COBROS] No se pudo registrar el fin del lote:', e.message);
+            }
+        };
+
         emitirLotePuppeteer(facturas)
-            .then(async () => {
-                try {
-                    const n = await vincularFoliosDeOrganizacion(organizacionId);
-                    console.log(`🔗 [COBROS] ${n} cobro(s) vinculados a su folio tras el lote.`);
-                } catch (e) {
-                    console.error('⚠️ [COBROS] No se pudieron vincular los folios:', e.message);
-                }
-            })
+            .then(() => cerrarLote(true))
             .catch(async err => {
                 console.error('❌ Error en facturación masiva de cobros:', err);
                 estadoRobot.activo = false;
                 // Aunque el lote falle a medias, lo ya emitido debe quedar vinculado.
-                try {
-                    const n = await vincularFoliosDeOrganizacion(organizacionId);
-                    console.log(`🔗 [COBROS] ${n} cobro(s) vinculados tras el fallo del lote.`);
-                } catch { /* se puede reintentar desde la pantalla */ }
+                await cerrarLote(false, err);
             });
     } catch (err) {
         console.error('❌ Error en facturarCobrosMasivo:', err.message);

@@ -683,6 +683,53 @@ const CobrosMensuales = () => {
         </div>
       )}
 
+      {/* DÓNDE ESTÁ LA DIFERENCIA ENTRE «POR EMITIR» Y EL BOTÓN · 15-09-2026
+          La pantalla mostraba «Por emitir 94» arriba y «Facturar 73» abajo, sin
+          decir en ninguna parte dónde estaban los otros 21. La regla existe y es
+          correcta —no se le factura a quien arrastra deuda vencida— pero era
+          invisible: uno apretaba esperando 94 facturas y salían 73.
+
+          El monto importa tanto como la cuenta: en septiembre eran $860.504 que
+          NO se iban a facturar. Y como la mora se calcula sobre pagos que alguien
+          tiene que registrar a mano, una deuda mal cargada no solo manda cobranza
+          indebida: además deja de facturar. Por eso el texto lleva a revisarla. */}
+      {resumen?.bloqueadosMora > 0 && (
+        <div className="flex items-center gap-2 text-xs text-slate-600 flex-shrink-0">
+          <AlertTriangle size={14} className="text-amber-600 shrink-0" />
+          <span className="truncate">
+            <span className="font-medium text-slate-900">
+              {resumen.bloqueadosMora} no se {resumen.bloqueadosMora === 1 ? 'factura' : 'facturan'}
+              {resumen.montoBloqueadoMora > 0 && <> · {clp(resumen.montoBloqueadoMora)}</>}
+            </span>
+            {' '}porque {resumen.bloqueadosMora === 1 ? 'arrastra' : 'arrastran'} deuda vencida.
+            {' '}Si algún pago quedó sin registrar, se está dejando de facturar de más.
+          </span>
+          <button onClick={() => { setFiltro('VENCIDOS'); setBusqueda(''); }}
+            className="text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2 shrink-0">
+            revisar la mora
+          </button>
+        </div>
+      )}
+
+      {/* COBROS QUE NO VE NADIE.
+          `organizacion_id` en NULL los deja fuera del filtro de su dueño y del de
+          todos: no salen en esta lista y no suman al «Total del mes». El 15-09
+          eran 4 por $642.600, y la pantalla declaraba $4.5M de septiembre cuando
+          eran $5.2M. La causa ya está tapada; esto avisa si vuelve a pasar. */}
+      {resumen?.huerfanos > 0 && (
+        <div className="flex items-center gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 flex-shrink-0">
+          <AlertTriangle size={14} className="shrink-0" />
+          <span>
+            <span className="font-semibold">
+              {resumen.huerfanos} cobro{resumen.huerfanos === 1 ? '' : 's'} sin organización
+              {resumen.montoHuerfano > 0 && <> · {clp(resumen.montoHuerfano)}</>}
+            </span>
+            {' '}— no {resumen.huerfanos === 1 ? 'aparece' : 'aparecen'} en esta lista ni {resumen.huerfanos === 1 ? 'suma' : 'suman'} al total del mes.
+            {' '}Nadie {resumen.huerfanos === 1 ? 'lo' : 'los'} está cobrando.
+          </span>
+        </div>
+      )}
+
       {/* Barra de control */}
       <div className="flex flex-col lg:flex-row lg:items-center gap-2.5 flex-shrink-0">
         {/* Navegación por mes con flechas. El `<input type="month">` abría el
