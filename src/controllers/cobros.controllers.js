@@ -104,6 +104,31 @@ export const listarCobros = async (req, res) => {
                     e.razon_social, p.nombre AS plan,
                     e.rut_encrypted, e.email_corporativo, e.nombre_rep,
                     (e.activo IS FALSE OR e.en_cartera IS FALSE) AS suspendida,
+                    -- EL HISTORIAL DE PAGO DEL CLIENTE · 16-09-2026
+                    --
+                    -- Sirve para separar al moroso del pago que nadie registró.
+                    -- Un cliente que pagó nueve meses seguidos sin fallar una sola
+                    -- vez y de golpe aparece impago no es un moroso: es mucho más
+                    -- probable que el pago esté hecho y sin cargar.
+                    --
+                    -- No es teoría. El 15-09 se midió: de 25 impagos de agosto, 18
+                    -- eran de clientes con 6 a 9 meses pagados sin fallar, y era el
+                    -- primer impago de cada uno. Dos de ellos se confirmaron
+                    -- pagados ese mismo día, una hora después de mandarles el aviso
+                    -- de servicio suspendido.
+                    --
+                    -- La tasa de cobro del estudio va entre 87% y 97% todos los
+                    -- meses; agosto marcaba 70%. Eso no es que 25 clientes dejaran
+                    -- de pagar el mismo mes.
+                    --
+                    -- Con estos dos números la pantalla puede decir por dónde
+                    -- empezar a revisar, en vez de dejar 24 impagos sin orden.
+                    (SELECT COUNT(*) FROM cobro_mensual h
+                      WHERE h.empresa_id = cm.empresa_id
+                        AND h.folio IS NOT NULL AND h.estado = 'PAGADA')::int AS pagos_previos,
+                    (SELECT COUNT(*) FROM cobro_mensual h
+                      WHERE h.empresa_id = cm.empresa_id
+                        AND h.folio IS NOT NULL AND h.estado = 'PENDIENTE_PAGO')::int AS impagos_previos,
                     -- Personas ligadas a la empresa. Quien cobra se acuerda del
                     -- interlocutor, no siempre de la razón social, así que la
                     -- búsqueda tiene que alcanzarlas.
@@ -163,6 +188,10 @@ export const listarCobros = async (req, res) => {
                 plan: r.plan || 'Sin plan',
                 // Cliente dado de baja que aún debe: sigue en cobranza, ya no en cartera
                 suspendida: r.suspendida === true,
+                // Historial de pago: con esto la pantalla distingue al moroso del
+                // pago sin registrar. Ver el comentario largo en la consulta.
+                pagosPrevios: r.pagos_previos || 0,
+                impagosPrevios: r.impagos_previos || 0,
                 periodo: r.periodo,
                 montoEsperado: parseFloat(r.monto_esperado) || 0,
                 montoFacturado: facturado,

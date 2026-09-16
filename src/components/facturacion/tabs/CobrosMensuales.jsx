@@ -4,6 +4,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Loader2, Search, AlertTriangle, RefreshCw, Zap, X, ChevronLeft, ChevronRight, FileText } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
+// Distinguir al moroso del pago que nadie registró. La regla vive aparte para
+// poder probarla y para que diga lo mismo en todas las pantallas.
+import { esMoraSospechosa, motivoMoraSospechosa } from '@/lib/moraSospechosa';
 import {
   getCobrosApi, getResumenCobrosApi, generarCobrosApi,
   cambiarEstadoCobroApi, editarMontoCobroApi,
@@ -749,6 +752,33 @@ const CobrosMensuales = () => {
         );
       })()}
 
+      {/* POR DÓNDE EMPEZAR A REVISAR LA MORA · 16-09-2026
+          Al filtrar «Vencidos» aparecían 24 impagos en fila, todos iguales a la
+          vista. Sin una pista de cuál mirar primero, se revisan al azar o no se
+          revisan — y ahí es donde se queda la plata que ya entró y nadie cargó.
+
+          Este renglón cuenta los que desentonan con su propio historial y suma
+          lo que hay en juego. No afirma que estén pagados: eso lo dice el banco.
+          Dice por dónde partir. */}
+      {filtro === 'VENCIDOS' && (() => {
+        const sosp = (cobros || []).filter(c => c.estado === 'PENDIENTE_PAGO' && esMoraSospechosa(c));
+        if (sosp.length === 0) return null;
+        const monto = sosp.reduce((s, c) => s + Number(c.montoFacturado || c.montoEsperado || 0), 0);
+        return (
+          <div className="flex items-start gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex-shrink-0">
+            <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+            <span>
+              <span className="font-semibold">
+                {sosp.length} de {cobros.length} {sosp.length === 1 ? 'desentona' : 'desentonan'} con su historial
+                {monto > 0 && <> · {clp(monto)}</>}
+              </span>
+              {' '}— {sosp.length === 1 ? 'pagó' : 'pagaron'} medio año o más sin fallar y este es su primer impago.
+              {' '}Empieza por {sosp.length === 1 ? 'ese' : 'esos'}: van marcados <span className="font-medium">¿ya pagó?</span> en la lista.
+            </span>
+          </div>
+        );
+      })()}
+
       {/* COBROS QUE NO VE NADIE.
           `organizacion_id` en NULL los deja fuera del filtro de su dueño y del de
           todos: no salen en esta lista y no suman al «Total del mes». El 15-09
@@ -879,6 +909,12 @@ const CobrosMensuales = () => {
                   <th className="px-4 py-2 font-medium">Plan</th>
                   <th className="px-4 py-2 font-medium text-right">Monto</th>
                   <th className="px-4 py-2 font-medium text-right">Folio</th>
+                  {/* SIN FECHAS NO SE PUEDE COBRAR · 16-09-2026
+                      La lista no mostraba ninguna: ni cuándo se emitió la factura
+                      ni hasta cuándo tiene el cliente para pagarla. Al llamar a
+                      cobrar, esas dos son las primeras dos preguntas, y había que
+                      salir a buscarlas a otra pantalla. */}
+                  <th className="px-4 py-2 font-medium">Emitida · vence</th>
                   <th className="px-4 py-2 font-medium">Estado</th>
                   <th className="pl-4 pr-2 py-2 font-medium text-right w-[1%]"></th>
                 </tr>
@@ -899,6 +935,20 @@ const CobrosMensuales = () => {
                             <span className="text-[10px] text-slate-500 bg-slate-100 border border-[#efe8dd] px-1.5 py-0.5 rounded shrink-0"
                               title="Cliente suspendido — la deuda sigue vigente">
                               suspendida
+                            </span>
+                          )}
+                          {/* EL MOROSO QUE PROBABLEMENTE NO LO ES · 16-09-2026
+                              Un cliente que pagó medio año seguido sin fallar y de
+                              golpe aparece impago casi nunca es un moroso: es un
+                              pago que nadie alcanzó a registrar.
+
+                              No lo afirma —eso solo lo dice el banco— pero ordena
+                              por dónde empezar. Con 24 impagos en pantalla y sin
+                              ninguna pista, se revisan al azar o no se revisan. */}
+                          {c.estado === 'PENDIENTE_PAGO' && esMoraSospechosa(c) && (
+                            <span className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded shrink-0"
+                              title={motivoMoraSospechosa(c)}>
+                              ¿ya pagó?
                             </span>
                           )}
                         </span>
@@ -967,6 +1017,52 @@ const CobrosMensuales = () => {
                             {c.formaPago === 'credito' ? 'Crédito' : c.formaPago === 'debito' ? 'Débito' : ''}
                           </p>
                         )}
+                      </td>
+                      {/* EMITIDA · VENCE — las dos preguntas de quien cobra.
+                          «¿Cuándo se le facturó?» y «¿hasta cuándo tenía para
+                          pagar?». La lista no traía ninguna fecha y había que
+                          salir a otra pantalla a buscarlas.
+
+                          El plazo se dice en días, no solo con la fecha: «vence
+                          05-10» obliga a calcular; «faltan 19 días» o «vencida
+                          hace 11 días» se entiende sin pensar, que es lo que
+                          hace falta con el cliente al teléfono. */}
+                      <td className="px-4 py-2 whitespace-nowrap">
+                        {(() => {
+                          const f = (d) => d ? new Date(d).toLocaleDateString('es-CL',
+                            { day: '2-digit', month: '2-digit', year: '2-digit' }) : null;
+                          const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+                          const vence = c.fechaVencimiento ? new Date(c.fechaVencimiento) : null;
+                          if (vence) vence.setHours(0, 0, 0, 0);
+                          const dias = vence ? Math.round((vence - hoy) / 86400000) : null;
+                          const cerrado = c.estado === 'PAGADA' || c.estado === 'ANULADA';
+
+                          return (
+                            <>
+                              <span className="block text-[11px] text-slate-600 tabular-nums">
+                                {f(c.fechaEmision) || <span className="text-slate-300">sin emitir</span>}
+                                {vence && <span className="text-slate-300"> → </span>}
+                                {vence && <span className="text-slate-500">{f(c.fechaVencimiento)}</span>}
+                              </span>
+                              {/* El plazo solo importa mientras haya algo que cobrar:
+                                  en una pagada o anulada sería ruido. */}
+                              {dias !== null && !cerrado && (
+                                <span className={`block text-[10px] tabular-nums ${
+                                  dias < 0 ? 'text-red-600 font-medium' : dias <= 5 ? 'text-amber-700' : 'text-slate-400'}`}>
+                                  {dias < 0
+                                    ? `vencida hace ${Math.abs(dias)} ${Math.abs(dias) === 1 ? 'día' : 'días'}`
+                                    : dias === 0 ? 'vence hoy'
+                                    : `faltan ${dias} ${dias === 1 ? 'día' : 'días'}`}
+                                </span>
+                              )}
+                              {c.estado === 'PAGADA' && c.fechaPago && (
+                                <span className="block text-[10px] text-emerald-700 tabular-nums">
+                                  pagada el {f(c.fechaPago)}
+                                </span>
+                              )}
+                            </>
+                          );
+                        })()}
                       </td>
                       <td className="px-4 py-2">
                         <span className={`inline-flex items-center gap-1.5 text-[11px] ${st.texto}`}>

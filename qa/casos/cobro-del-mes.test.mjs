@@ -32,6 +32,7 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pedir, pool, cerrar } from '../arnes.mjs';
+import { esMoraSospechosa, motivoMoraSospechosa } from '../../src/lib/moraSospechosa.js';
 
 after(cerrar);
 
@@ -192,5 +193,122 @@ describe('La facturación masiva deja rastro de cómo terminó', () => {
     assert.ok(reg > 0 && robot > 0 && reg < robot,
       'el registro del lote quedó después de disparar el robot: si el proceso se cae ' +
       'al arrancar, no queda constancia de quién lo lanzó');
+  });
+});
+
+// ============================================================================
+// SEPARAR AL MOROSO DEL PAGO QUE NADIE REGISTRÓ · 16-09-2026
+// ----------------------------------------------------------------------------
+// Al filtrar «Vencidos» aparecían 24 impagos en fila, todos iguales a la vista.
+// Sin una pista de cuál mirar primero se revisan al azar, y ahí se queda la
+// plata que ya entró y nadie cargó.
+//
+// El 15-09 se midió: de 25 impagos de agosto, 18 eran de clientes con 6 a 9
+// meses pagados sin fallar una sola vez, y era el primer impago de cada uno.
+// Dos se confirmaron pagados ese mismo día, una hora después del aviso.
+//
+// La regla NO afirma que el cliente pagó —eso solo lo dice el banco—: ordena la
+// revisión. Vive en src/lib/moraSospechosa.js para poder probarla acá.
+// ============================================================================
+describe('La mora que desentona con el historial del cliente', () => {
+  test('nueve meses pagados y un solo impago: sospechoso', () => {
+    assert.equal(esMoraSospechosa({ pagosPrevios: 9, impagosPrevios: 1 }), true);
+  });
+
+  test('dos impagos ya es una pauta, no una excepción', () => {
+    assert.equal(esMoraSospechosa({ pagosPrevios: 9, impagosPrevios: 2 }), false,
+      'con dos impagos la deuda es creíble: marcarla como sospechosa haría ruido ' +
+      'justo donde hay que cobrar de verdad');
+  });
+
+  test('un cliente nuevo que no paga NO es sospechoso', () => {
+    assert.equal(esMoraSospechosa({ pagosPrevios: 2, impagosPrevios: 1 }), false,
+      'con dos meses de historia no hay comportamiento del que desentonar');
+  });
+
+  test('justo en el umbral de seis meses, entra', () => {
+    assert.equal(esMoraSospechosa({ pagosPrevios: 6, impagosPrevios: 1 }), true);
+    assert.equal(esMoraSospechosa({ pagosPrevios: 5, impagosPrevios: 1 }), false);
+  });
+
+  test('sin datos no se inventa una sospecha', () => {
+    for (const v of [{}, null, undefined, { pagosPrevios: null, impagosPrevios: null }]) {
+      assert.equal(esMoraSospechosa(v), false, `inventó una sospecha con ${JSON.stringify(v)}`);
+    }
+  });
+
+  test('el motivo dice cuántos meses pagó, no una frase genérica', () => {
+    const m = motivoMoraSospechosa({ pagosPrevios: 9, impagosPrevios: 1 });
+    assert.match(m, /9 meses/, 'el aviso no dice el dato que sostiene la sospecha');
+    assert.equal(motivoMoraSospechosa({ pagosPrevios: 1, impagosPrevios: 1 }), null);
+  });
+
+  test('el servidor manda el historial en cada cobro vencido', async () => {
+    const r = await pedir('/cobros?vencidos=true');
+    assert.equal(r.estado, 200, `la lista de vencidos respondió ${r.estado}`);
+    const lista = r.datos.cobros || r.datos || [];
+    if (!Array.isArray(lista) || lista.length === 0) return;
+
+    for (const c of lista) {
+      assert.equal(typeof c.pagosPrevios, 'number',
+        `un cobro vencido llegó sin historial de pago (${c.razonSocial}): ` +
+        'sin él la pantalla no puede distinguir al moroso del pago sin registrar');
+      assert.equal(typeof c.impagosPrevios, 'number');
+    }
+
+    const sosp = lista.filter(esMoraSospechosa);
+    console.log(`      ℹ ${sosp.length} de ${lista.length} vencidos desentonan con su historial`);
+  });
+
+  test('el número calza con lo que dice la base', async () => {
+    const r = await pedir('/cobros?vencidos=true');
+    if (r.estado !== 200) return;
+    const lista = r.datos.cobros || r.datos || [];
+    if (!lista.length) return;
+
+    const { rows: [b] } = await pool.query(`
+      WITH h AS (
+        SELECT empresa_id,
+               COUNT(*) FILTER (WHERE estado = 'PAGADA')::int         AS pagados,
+               COUNT(*) FILTER (WHERE estado = 'PENDIENTE_PAGO')::int AS impagos
+          FROM cobro_mensual WHERE folio IS NOT NULL GROUP BY empresa_id)
+      SELECT COUNT(*)::int AS n
+        FROM cobro_mensual cm JOIN h ON h.empresa_id = cm.empresa_id
+       WHERE cm.estado = 'PENDIENTE_PAGO' AND cm.fecha_vencimiento < CURRENT_DATE
+         AND cm.organizacion_id IS NOT NULL
+         AND h.pagados >= 6 AND h.impagos = 1`);
+
+    assert.equal(lista.filter(esMoraSospechosa).length, b.n,
+      'la pantalla y la base no cuentan lo mismo: el historial que viaja en la ' +
+      'lista dejó de reflejar lo que hay en cobro_mensual');
+  });
+});
+
+describe('La lista dice cuándo se emitió y hasta cuándo hay plazo', () => {
+  test('la lista muestra cuándo se emitió y cuándo vence', () => {
+    // No había NINGUNA fecha en la tabla: ni emisión ni vencimiento. Al llamar a
+    // cobrar esas son las dos primeras preguntas, y había que salir a buscarlas
+    // a otra pantalla. Pedido textual de Felipe: «podríamos ver cuándo se hizo
+    // una fecha de emisión de factura y saber hasta cuándo tiene fecha límite
+    // para pago, entonces con eso igual sacamos dudas».
+    const src = readFileSync(new URL(
+      '../../src/components/facturacion/tabs/CobrosMensuales.jsx', import.meta.url), 'utf8');
+    assert.ok(/Emitida · vence/.test(src),
+      'se quitó la columna de fechas: la lista vuelve a no decir cuándo se emitió ' +
+      'la factura ni hasta cuándo tiene el cliente para pagarla');
+    assert.ok(/vencida hace \$\{/.test(src) || /vencida hace/.test(src),
+      'el plazo dejó de decirse en días. «vence 05-10» obliga a calcular; ' +
+      '«vencida hace 11 días» se entiende con el cliente al teléfono');
+  });
+
+  test('el servidor manda las tres fechas de cada cobro', async () => {
+    const r = await pedir(`/cobros?periodo=${PERIODO}`);
+    assert.equal(r.estado, 200, `la lista respondió ${r.estado}`);
+    const lista = r.datos.cobros || r.datos || [];
+    if (!Array.isArray(lista) || !lista.length) return;
+    for (const c of lista.slice(0, 5)) {
+      assert.ok('fechaEmision' in c && 'fechaVencimiento' in c && 'fechaPago' in c,
+        `el cobro de ${c.razonSocial} llegó sin alguna de las tres fechas`);
+    }
   });
 });
