@@ -3,11 +3,11 @@ import { Plus, Trash2, Save, AlertCircle, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/use-toast';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAuth } from '@/hooks/useAuth';
 import { useQuery } from '@tanstack/react-query';
 import { fetchWithAuth } from '@/services/apiClient';
 import { soloImputables } from '@/lib/documento';
+import { BuscadorCuenta } from '@/components/ui/BuscadorCuenta';
 
 const TIPOS = [
   { value: 'ingreso',  label: 'Ingreso',  color: 'text-emerald-600', bg: 'bg-emerald-500/10 border-emerald-500/30' },
@@ -44,6 +44,10 @@ const NuevoAsientoModal = ({ isOpen, setIsOpen, empresaId, onGuardadoExitoso }) 
     [planData]
   );
   const getNombre = (codigo) => plan.find(c => c.codigo === codigo)?.descripcion || '';
+
+  // Se filtra una vez y no por cada línea del asiento: son 197 cuentas y el
+  // modal repite el selector en cada fila.
+  const imputables = useMemo(() => soloImputables(plan), [plan]);
 
   /* ── totales ── */
   const totales = useMemo(() => {
@@ -162,23 +166,11 @@ const NuevoAsientoModal = ({ isOpen, setIsOpen, empresaId, onGuardadoExitoso }) 
 
             {lineas.map(l => (
               <div key={l.id} className="grid grid-cols-[1fr_110px_110px_36px] gap-2 mb-2 items-center">
-                <Select value={l.cuenta} onValueChange={val => setCuenta(l.id, val)}>
-                  <SelectTrigger className="bg-white border-[#efe8dd] text-xs text-slate-900 h-9">
-                    <SelectValue placeholder="Seleccionar cuenta...">
-                      {l.cuenta
-                        ? <span className="font-mono">{l.cuenta} — {l.nombre || getNombre(l.cuenta)}</span>
-                        : <span className="text-slate-400">Seleccionar cuenta...</span>}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent className="bg-white border-[#efe8dd] text-slate-700 max-h-[260px] overflow-y-auto">
-                    {soloImputables(plan).map(c => (
-                      <SelectItem key={c.codigo} value={c.codigo} className="text-xs">
-                        <span className="font-mono text-blue-600">{c.codigo}</span>
-                        <span className="ml-2 text-slate-600">{c.descripcion}</span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <BuscadorCuenta
+                  cuentas={imputables}
+                  value={l.cuenta}
+                  onChange={val => setCuenta(l.id, val)}
+                />
 
                 <input type="number" min="0" placeholder="0" value={l.debe}
                   onChange={e => setMonto(l.id, 'debe', e.target.value)}

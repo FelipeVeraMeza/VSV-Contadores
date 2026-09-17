@@ -348,3 +348,90 @@ export const buscarEmpresas = async (req, res) => {
         return res.status(500).json({ success: false, message: 'No se pudo buscar.' });
     }
 };
+
+// ---------------------------------------------------------------
+// LAS TAREAS DE UNA EMPRESA · 17-09-2026
+// ---------------------------------------------------------------
+// Pedido del dueño: «necesito que todo esté unido, es decir, si hay cambios en
+// uno haga cambios en el otro».
+//
+// QUÉ ESTABA PASANDO, MEDIDO
+// La ficha del cliente tenía un botón «Tareas» que decía «ver las tareas
+// pendientes con este cliente» y llevaba a /tareas?sub=todas: la lista COMPLETA,
+// sin filtrar por el cliente que uno tenía abierto. Prometía una cosa y hacía
+// otra.
+//
+// Y el vínculo ya existía en los dos lados: la tabla `tarea` tiene `empresa_id`
+// y el panel de tareas ya deja elegir la empresa al crearla (buscarEmpresas, acá
+// arriba). Lo que faltaba era el camino de vuelta: abrir un cliente y ver qué se
+// está haciendo por él. Por eso de 661 tareas ninguna tenía empresa: se podía
+// vincular, pero el vínculo no se veía en ninguna parte, así que nadie lo usaba.
+//
+// LAS SUBTAREAS NO SE LISTAN APARTE
+// Una tarea madre con 20 subtareas llenaría la ficha con 21 filas de lo mismo.
+// Se muestran las madres y, en cada una, cuántas subtareas le quedan abiertas.
+export const tareasDeEmpresa = async (req, res) => {
+    try {
+        const { empresaId } = req.params;
+        if (!await empresaEsMia(empresaId, req.user?.organizacionId)) {
+            return res.status(404).json({ success: false, message: 'Empresa no encontrada.' });
+        }
+        const limite = Math.min(Math.max(parseInt(req.query.limite, 10) || 8, 1), 50);
+
+        const { rows } = await pool.query(
+            `SELECT t.id, t.titulo, t.estado, t.prioridad, t.vence_at, t.completed_at,
+                    u.nombre AS responsable,
+                    (SELECT COUNT(*) FROM tarea s
+                      WHERE s.parent_id = t.id
+                        AND s.archivada_at IS NULL
+                        AND s.estado NOT IN ('completada','cancelada')) AS subtareas_abiertas
+               FROM tarea t
+               LEFT JOIN usuario u ON u.id = t.responsable_id
+              WHERE t.empresa_id = $1
+                AND t.archivada_at IS NULL
+                AND t.parent_id IS NULL
+              -- Lo que está vivo primero, y dentro de eso lo más urgente: una
+              -- tarea vencida tiene que saltar a la vista antes que una recién
+              -- creada. Las cerradas van al final, como referencia.
+              ORDER BY (t.estado IN ('completada','cancelada')) ASC,
+                       t.vence_at ASC NULLS LAST,
+                       t.created_at DESC
+              LIMIT $2`,
+            [empresaId, limite]);
+
+        // El conteo va aparte del listado: el listado está limitado y la ficha
+        // necesita decir «3 de 12», no «3».
+        const { rows: [tot] } = await pool.query(
+            `SELECT COUNT(*) AS total,
+                    COUNT(*) FILTER (WHERE estado NOT IN ('completada','cancelada')) AS abiertas,
+                    COUNT(*) FILTER (WHERE estado NOT IN ('completada','cancelada')
+                                       AND vence_at IS NOT NULL AND vence_at < NOW()) AS vencidas
+               FROM tarea
+              WHERE empresa_id = $1 AND archivada_at IS NULL AND parent_id IS NULL`,
+            [empresaId]);
+
+        return res.json({
+            success: true,
+            total: Number(tot.total || 0),
+            abiertas: Number(tot.abiertas || 0),
+            vencidas: Number(tot.vencidas || 0),
+            tareas: rows.map(t => ({
+                id: t.id,
+                titulo: t.titulo,
+                estado: t.estado,
+                prioridad: t.prioridad,
+                venceAt: t.vence_at,
+                completedAt: t.completed_at,
+                responsable: t.responsable,
+                subtareasAbiertas: Number(t.subtareas_abiertas || 0),
+                // Se calcula acá y no en la pantalla: la fecha del navegador
+                // puede estar corrida, y «vencida» decide de qué color se pinta.
+                vencida: t.estado !== 'completada' && t.estado !== 'cancelada'
+                         && t.vence_at !== null && new Date(t.vence_at) < new Date(),
+            })),
+        });
+    } catch (error) {
+        console.error('❌ Error listando las tareas de la empresa:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudieron cargar las tareas.' });
+    }
+};

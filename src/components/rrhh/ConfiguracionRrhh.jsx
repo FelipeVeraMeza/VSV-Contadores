@@ -9,6 +9,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getParametrosApi, upsertParametrosApi, getCatalogosApi, updateAfpApi,
     getConfigEmpresaApi, updateConfigEmpresaApi, getPlanCuentasApi } from '@/services/rrhhService';
 import { ThemedSelect } from '@/components/ui/ThemedSelect';
+import { BuscadorCuenta } from '@/components/ui/BuscadorCuenta';
 import EmpresaPicker from '@/components/rrhh/EmpresaPicker';
 
 const mesActual = () => new Date().toISOString().slice(0, 7);
@@ -110,7 +111,6 @@ const SeccionConfig = ({ empresaId, seccion = 'parametros' }) => {
 
     const setField = (k, v) => setForm(prev => ({ ...prev, [k]: v }));
     const setCfg = (k, v) => setCfgForm(prev => ({ ...prev, [k]: v }));
-    const cuentaOptions = planCuentas.map(c => ({ value: c.codigo, label: `${c.codigo} — ${c.descripcion}` }));
 
     const guardarParametros = useMutation({
         mutationFn: async () => { const r = await upsertParametrosApi(sid, { periodo, ...form }); if (!r.ok) throw new Error((await r.json())?.message || 'Error'); return r.json(); },
@@ -318,8 +318,8 @@ const SeccionConfig = ({ empresaId, seccion = 'parametros' }) => {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {CUENTAS.map(({ k, label }) => (
                     <div key={k}><Label className="text-xs">{label}</Label>
-                        {cuentaOptions.length
-                            ? <ThemedSelect value={cfgForm[k]} onChange={(v) => setCfg(k, v)} options={cuentaOptions} placeholder="Cuenta…" />
+                        {planCuentas.length
+                            ? <BuscadorCuenta cuentas={planCuentas} value={cfgForm[k]} onChange={(v) => setCfg(k, v)} />
                             : <Input value={cfgForm[k] ?? ''} onChange={e => setCfg(k, e.target.value)} placeholder="Código de cuenta" className="bg-slate-50 border-[#efe8dd]" />}
                     </div>
                 ))}

@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import fs from 'fs';
 import crypto from 'crypto'; // <-- Agregado para el Hash
 import { decrypt, encrypt } from '../../../utils/crypto.js'; // <-- Importamos encrypt también
+import { codigoDte, desglosarMontos } from '../../../lib/tiposDte.js';
 
 dotenv.config();
 
@@ -22,17 +23,19 @@ const limpiarRut = (rut) => {
     return rut.toString().toUpperCase().replace(/[^0-9K]/g, '');
 };
 
-const MAPEO_DTE = {
-    "Factura Electronica": 33,
-    "Nota de Credito Electronica": 61,
-    "Factura Exenta Electronica": 34,
-    "Guia de Despacho Electronica": 52
-};
+// El mapa de tipos y la regla de IVA viven en @/lib/tiposDte, que es lo que
+// cubre la suite. Acá estaban incompletos: faltaban las boletas (39 y 41), la
+// nota de débito (56) y la factura de compra (46), y el tipo desconocido caía
+// a 33 (factura afecta) con un IVA que no le corresponde.
+// Corregido el 17-09-2026 (BUG · no extrae boletas ni boletas voucher).
 
 async function inyectarHistorial() {
     let insertados = 0;
     let duplicados = 0;
     let empresasCreadas = 0;
+    // Tipos que el SII trajo y este script no sabe traducir. Se juntan para
+    // avisarlos al final: si quedan escondidos en medio del log, nadie los ve.
+    const desconocidos = [];
 
     try {
         await client.connect();
@@ -110,7 +113,17 @@ async function inyectarHistorial() {
             // ========================================================
             // AHORA SÍ, INSERTAMOS LA FACTURA EMITIDA
             // ========================================================
-            const tipoDte = MAPEO_DTE[doc.documento] || 33;
+            // Si el SII trae un tipo que no conocemos, se SALTA y se avisa. Antes
+            // caía a 33 (factura afecta) y se le calculaba IVA: el documento
+            // entraba mal clasificado y sin que nadie se enterara. Es preferible
+            // dejarlo fuera y que quede el aviso a guardarlo con el tipo
+            // equivocado, porque de acá salen el libro de ventas y el F29.
+            const tipoDte = codigoDte(doc.documento);
+            if (!tipoDte) {
+                console.warn(`⚠️  Tipo de documento desconocido: «${doc.documento}» (folio ${doc.folio}). NO se guardó. Agrégalo a MAPEO_DTE en src/lib/tiposDte.js.`);
+                desconocidos.push({ documento: doc.documento, folio: doc.folio });
+                continue;
+            }
             // Limpiamos montos por si vienen con puntos o vacíos
             const montoTotal = parseInt((doc.montoTotal || '0').toString().replace(/\./g, ''));
 
@@ -126,11 +139,9 @@ async function inyectarHistorial() {
             // total facturado, y con 1.074 documentos en cero faltaban unos
             // $9.200.000 de IVA en pantalla. Medido el 01-09-2026.
             //
-            // Las exentas (34) y las notas de crédito exentas (41) no llevan IVA:
-            // ahí el total ES el neto.
-            const sinIva = (tipoDte === 34 || tipoDte === 41);
-            const montoNeto = sinIva ? montoTotal : Math.round(montoTotal / 1.19);
-            const montoIva  = sinIva ? 0 : (montoTotal - montoNeto);
+            // Qué lleva IVA y qué no está en @/lib/tiposDte: la boleta exenta
+            // (41) es exenta, la boleta afecta (39) lleva IVA como la factura.
+            const { neto: montoNeto, iva: montoIva } = desglosarMontos(montoTotal, tipoDte);
             const folio = parseInt(doc.folio);
 
             // Insertamos con detección de duplicados real basada en la restricción SQL
@@ -187,6 +198,13 @@ async function inyectarHistorial() {
         console.log(`🏢 Clientes auto-creados en el CRM: ${empresasCreadas}`);
         console.log(`✨ Ventas nuevas registradas: ${insertados}`);
         console.log(`⏭️  Ventas duplicadas omitidas: ${duplicados}`);
+        if (desconocidos.length) {
+            // Va al final y con el detalle: un documento que no entró es plata
+            // que falta en el libro de ventas, y hay que poder ir a buscarlo.
+            console.log(`\n⚠️  ${desconocidos.length} documento(s) NO se guardaron por tipo desconocido:`);
+            for (const d of desconocidos) console.log(`     · «${d.documento}» folio ${d.folio}`);
+            console.log('   Agrega esos tipos a MAPEO_DTE y vuelve a correr el script.');
+        }
         console.log("=".repeat(50) + "\n");
 
     } catch (err) {

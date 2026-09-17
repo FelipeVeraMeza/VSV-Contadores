@@ -12,7 +12,7 @@ import {
 } from '../controllers/catalogo.controllers.js';
 import {
     listarContactos, crearContacto, actualizarContacto, eliminarContacto,
-    registrarPago, ultimasFacturas, buscarEmpresas,
+    registrarPago, ultimasFacturas, buscarEmpresas, tareasDeEmpresa,
 } from '../controllers/contactos.controllers.js';
 import { requireSession, requireModulo } from '../middleware/auth.js';
 import { uuidValido } from '../middleware/uuid.middleware.js';
@@ -50,6 +50,11 @@ router.delete('/crm/contactos/:contactoId', requireSession, uuidValido('contacto
 // Las últimas facturas de la empresa, con quién pagó cada una y si quedó
 // anulada por nota de crédito. Una empresa puede facturarse varias veces al mes.
 router.get('/crm/:empresaId/facturas', requireSession, uuidValido('empresaId'), ultimasFacturas);
+
+// Las tareas abiertas con este cliente. El vínculo tarea→empresa ya existía y se
+// podía crear desde el panel de tareas, pero no se veía desde la ficha: por eso
+// de 661 tareas ninguna tenía empresa asignada.
+router.get('/crm/:empresaId/tareas', requireSession, uuidValido('empresaId'), tareasDeEmpresa);
 
 // Marcar pagada una factura dejando registrado QUIÉN la pagó.
 router.patch('/crm/cobros/:cobroId/pago', requireSession, uuidValido('cobroId'), registrarPago);

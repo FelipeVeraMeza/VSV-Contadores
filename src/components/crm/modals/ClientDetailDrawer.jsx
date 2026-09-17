@@ -10,6 +10,7 @@ import { PERIODICIDADES, etiquetaPeriodicidad, sumaAlMes } from '@/lib/periodici
 import { createNotaApi, editarNotaApi, eliminarNotaApi, cambiarPlanApi, addServicioApi, removeServicioApi, editarServicioApi, reactivarServicioApi, toggleTicketApi, getCredencialesClienteApi } from '@/services/crmService';
 
 import UltimasFacturas from './UltimasFacturas';
+import TareasDelCliente from './TareasDelCliente';
 import ContactosEmpresa from './ContactosEmpresa';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -702,7 +703,11 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
                                     initial={{ opacity: 0, scale: 0.9 }}
                                     animate={{ opacity: 1, scale: 1 }}
                                     exit={{ opacity: 0, scale: 0.9 }}
-                                    onClick={() => navigate('/tareas?sub=todas')}
+                                    // Antes iba a /tareas?sub=todas: la lista
+                                    // COMPLETA, sin filtrar por el cliente que uno
+                                    // tiene abierto. El botón prometía «las tareas
+                                    // con este cliente» y mostraba las de todos.
+                                    onClick={() => navigate(`/tareas?sub=todas&empresa=${client?.id}`)}
                                     title="Ver las tareas pendientes con este cliente"
                                     className="hidden md:flex items-center gap-1.5 px-3 py-1.5 md:py-2 rounded-xl font-black uppercase tracking-widest text-[9px] md:text-[10px] bg-sky-500/20 text-sky-700 border border-sky-500/30 hover:bg-sky-600 hover:text-white transition-all shadow-lg"
                                 >
@@ -1176,6 +1181,21 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
                     </div>
                 </div>
 
+                {/* TAREAS DE ESTE CLIENTE · 17-09-2026
+                    «Necesito que todo esté unido, si hay cambios en uno haga
+                    cambios en el otro».
+                    El botón «Tareas» de arriba decía «las tareas pendientes con
+                    este cliente» y llevaba a la lista completa sin filtrar. El
+                    vínculo tarea→empresa ya existía en la base y en el panel de
+                    tareas, pero no se veía desde acá: por eso de 661 tareas
+                    ninguna tenía empresa asignada. */}
+                <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
+                    <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2">
+                        <Layers size={14} /> Tareas de este cliente
+                    </h3>
+                    <TareasDelCliente empresaId={client?.id} limite={8} />
+                </div>
+
                 {/* 1. INFO GENERAL */}
                 <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
                     <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2">
@@ -1227,9 +1247,22 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
                     )}
                 </div>
 
-                {/* PLANES · el negocio vende más de uno a la vez. Se muestra solo
-                    cuando hay más de uno; con uno solo ya está en la cabecera. */}
-                {Array.isArray(client.planes) && client.planes.length > 1 && (
+                {/* PLANES · el negocio vende más de uno a la vez.
+                    ANTES ESTA TARJETA SOLO SALÍA CON MÁS DE UN PLAN («con uno solo
+                    ya está en la cabecera»), y eso escondía justo el caso malo: el
+                    aviso de que la suma no calza con el honorario vivía adentro, así
+                    que un cliente con UN plan a otro precio no avisaba nada.
+                    Medido el 17-09-2026: los 17 clientes cuyo precio de plan difiere
+                    del que se factura tienen UN SOLO plan. Los 17 quedaban mudos.
+                    Ejemplo real: JFAY mostraba el plan en $120.000 y se le facturan
+                    $60.500 (folio 1428, pagada).
+                    Ahora la tarjeta aparece también con un plan cuando hay
+                    diferencia; con un plan que sí calza se sigue omitiendo, para no
+                    repetir en pantalla lo que ya dice la cabecera. */}
+                {Array.isArray(client.planes) && client.planes.length > 0 && (
+                    client.planes.length > 1 ||
+                    Math.round(client.planes.reduce((s, p) => s + (Number(p.precio) || 0), 0)) !== Math.round(Number(honorario) || 0)
+                ) && (
                     <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
                         <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2">
                             <Layers size={14} /> Planes contratados ({client.planes.length})
@@ -1252,8 +1285,9 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
                         {/* Si la suma no calza con lo que se cobra, hay que verlo. */}
                         {Math.round(client.planes.reduce((s, p) => s + (Number(p.precio) || 0), 0)) !== Math.round(Number(honorario) || 0) && (
                             <p className="text-[10px] text-amber-700 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5 mt-2">
-                                La suma de los planes no calza con el honorario cobrado ({fmt(honorario)}).
-                                El honorario es el que manda en la facturación.
+                                Lo que se le factura es <strong>{fmt(honorario)}</strong>, no el precio del plan.
+                                El precio del plan quedó registrado al contratar y no se actualiza solo;
+                                el honorario es el que manda en la facturación.
                             </p>
                         )}
                     </div>

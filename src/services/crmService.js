@@ -164,6 +164,8 @@ export const ultimasFacturasApi = (sessionId, empresaId, limite = 3) =>
   fetchWithAuth(`/clientes/crm/${empresaId}/facturas?limite=${limite}`, sessionId);
 export const registrarPagoApi = (sessionId, cobroId, data) =>
   fetchWithAuth(`/clientes/crm/cobros/${cobroId}/pago`, sessionId, { method: 'PATCH', body: data });
+export const tareasDeEmpresaApi = (sessionId, empresaId, limite = 8) =>
+  fetchWithAuth(`/clientes/crm/${empresaId}/tareas?limite=${limite}`, sessionId);
 
 // ---- DOCUMENTACIÓN · los .md del proyecto, dentro de la página ----
 export const documentosApi = (sessionId) =>

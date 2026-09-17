@@ -236,6 +236,14 @@ export const listarTareas = async (req, res) => {
             params.push(req.query.responsableId); where.push(`t.responsable_id = $${params.length}`);
         }
 
+        // Filtrar por cliente · 17-09-2026. Lo usa el botón «Tareas» de la ficha
+        // del cliente, que antes llevaba a la lista COMPLETA aunque prometiera
+        // «las tareas pendientes con este cliente».
+        // Mismo trato que los otros ids: si no es UUID no filtra, pero no rompe.
+        if (req.query.empresaId && ES_UUID.test(String(req.query.empresaId))) {
+            params.push(req.query.empresaId); where.push(`t.empresa_id = $${params.length}`);
+        }
+
         // Texto libre. Busca donde el usuario espera que busque: el nombre de la
         // tarea, su descripción, el responsable y el proyecto. Se escapan los
         // comodines de LIKE para que un guion bajo o un % escrito por el usuario

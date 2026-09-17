@@ -1735,6 +1735,17 @@ const TareasPanel = ({ modo = 'todas' }) => {
         if (id) p.set('proyecto', id); else p.delete('proyecto');
         setSearchParams(p, { replace: true });
     };
+    // `?empresa=<id>` deja solo las tareas de ese cliente · 17-09-2026.
+    // Lo usa el botón «Tareas» de la ficha del cliente, que antes llevaba a la
+    // lista COMPLETA aunque dijera «las tareas pendientes con este cliente».
+    // Va en la URL, como el proyecto, para que el enlace se pueda compartir.
+    const empresaSel = searchParams.get('empresa') || '';
+    const quitarFiltroEmpresa = () => {
+        const p = new URLSearchParams(searchParams);
+        p.delete('empresa');
+        setSearchParams(p, { replace: true });
+    };
+
     const [busq, setBusq] = useState('');
     // `?tarea=<id>` abre esa tarea al entrar. Es lo que permite que un aviso de
     // la campana lleve a LA tarea del aviso y no a la lista completa: antes
@@ -1865,6 +1876,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
         };
         if (!verSubtareas) o.soloRaiz = '1';
         if (proyectoSel) o.proyectoId = proyectoSel;
+        if (empresaSel) o.empresaId = empresaSel;
         // El archivo es una vista aparte: o se ve lo vivo, o se ve lo archivado.
         if (filtroEstado === 'archivadas') o.archivadas = 'solo';
         else if (filtroEstado !== 'todas') o.estado = filtroEstado;   // 'activas' | 'cerradas'
@@ -1872,7 +1884,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
         if (filtroResponsable) o.responsableId = filtroResponsable;
         if (busqAplicada) o.q = busqAplicada;
         return o;
-    }, [vista, modo, proyectoSel, filtroEstado, filtroPrioridad, filtroResponsable, busqAplicada, conSubtareas]);
+    }, [vista, modo, proyectoSel, empresaSel, filtroEstado, filtroPrioridad, filtroResponsable, busqAplicada, conSubtareas]);
 
     // Cuántas filas hay cargadas ahora mismo. Va en un ref y no en el estado a
     // propósito: si `refrescar` dependiera de `tareas.length`, cambiaría en cada
@@ -1939,16 +1951,21 @@ const TareasPanel = ({ modo = 'todas' }) => {
 
     const limpiarFiltros = () => {
         setBusq(''); setFiltroPrioridad(''); setFiltroResponsable('');
-        setFiltroEstado('activas'); elegirProyecto('');
+        setFiltroEstado('activas');
+        // Proyecto y empresa viven en la URL: si no se borran acá, «limpiar los
+        // filtros» deja la lista igual y parece que el botón no hiciera nada.
+        const p = new URLSearchParams(searchParams);
+        p.delete('proyecto'); p.delete('empresa');
+        setSearchParams(p, { replace: true });
     };
-    const hayFiltros = !!(busqAplicada || filtroPrioridad || filtroResponsable || proyectoSel || filtroEstado !== 'activas');
+    const hayFiltros = !!(busqAplicada || filtroPrioridad || filtroResponsable || proyectoSel || empresaSel || filtroEstado !== 'activas');
 
     // Cuantos filtros hay puestos, para el numerito del boton. Sin esto,
     // esconder los filtros los haria invisibles: alguien deja el responsable
     // filtrado, cierra el panel, y al dia siguiente cree que faltan tareas.
     // El buscador no cuenta: se ve escrito en su propia caja.
     const filtrosPuestos = [
-        filtroPrioridad, filtroResponsable, proyectoSel,
+        filtroPrioridad, filtroResponsable, proyectoSel, empresaSel,
         filtroEstado !== 'activas' ? filtroEstado : '',
         conSubtareas ? 'sub' : '', agrupar,
     ].filter(Boolean).length;
@@ -2221,6 +2238,17 @@ const TareasPanel = ({ modo = 'todas' }) => {
                         {total === 0 ? 'Ninguna tarea calza con el filtro'
                             : `${lista.length} de ${total} ${total === 1 ? 'tarea' : 'tareas'}`}
                     </span>
+                    {/* Se entra acá desde la ficha de un cliente. Sin este aviso
+                        uno ve una lista corta y cree que faltan tareas, sin
+                        ninguna pista de que hay un filtro puesto. */}
+                    {empresaSel && (
+                        <span className="flex items-center gap-1.5 bg-sky-500/10 border border-sky-500/25 text-sky-700 rounded-lg px-2 py-0.5">
+                            <span className="font-bold">Solo las de un cliente</span>
+                            <button onClick={quitarFiltroEmpresa}
+                                    title="Ver las tareas de todos los clientes"
+                                    className="font-black hover:text-sky-900">✕</button>
+                        </span>
+                    )}
                     {hayFiltros && (
                         <button onClick={limpiarFiltros} className="text-emerald-600 hover:text-emerald-700 font-black uppercase tracking-widest text-[10px]">
                             Limpiar filtros

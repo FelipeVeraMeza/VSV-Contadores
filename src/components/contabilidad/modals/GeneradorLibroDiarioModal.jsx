@@ -1,13 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { BookCopy, Loader2, CalendarDays } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useQuery } from '@tanstack/react-query';
 import { getChartOfAccountsApi } from '@/services/accountingService';
 import { toast } from '@/components/ui/use-toast';
 import { soloImputables } from '@/lib/documento';
+import { BuscadorCuenta } from '@/components/ui/BuscadorCuenta';
 
 const CUENTAS_LABELS = {
     CLIENTES: 'Cuenta Clientes',
@@ -53,6 +53,9 @@ const GeneradorLibroDiarioModal = ({ isOpen, setIsOpen, rawVentas = [], rawCompr
 
     const plan = dataCuentas || [];
     const getNombreCuenta = (codigo) => plan.find(c => c.codigo === codigo)?.descripcion || `CUENTA ${codigo}`;
+
+    // Una sola vez: el mapeo repite el selector por cada tipo de cuenta.
+    const imputables = useMemo(() => soloImputables(plan), [plan]);
 
     const diasEnMes = useMemo(() => new Date(parseInt(anio), parseInt(mes), 0).getDate(), [mes, anio]);
     const dias = useMemo(() => Array.from({ length: diasEnMes }, (_, i) => (i + 1).toString().padStart(2, '0')), [diasEnMes]);
@@ -221,18 +224,11 @@ const GeneradorLibroDiarioModal = ({ isOpen, setIsOpen, rawVentas = [], rawCompr
                                 {Object.entries(CUENTAS_LABELS).map(([tipo, label]) => (
                                     <div key={tipo} className="space-y-1">
                                         <label className="text-[9px] font-bold uppercase text-slate-400">{label}</label>
-                                        <Select value={mapeo[tipo]} onValueChange={(val) => setMapeo(prev => ({ ...prev, [tipo]: val }))}>
-                                            <SelectTrigger className="bg-white border-[#efe8dd] text-xs text-slate-900 h-8">
-                                                <SelectValue />
-                                            </SelectTrigger>
-                                            <SelectContent className="bg-white border-[#efe8dd] text-slate-700 max-h-[300px] overflow-y-auto">
-                                                {soloImputables(plan).map(cta => (
-                                                    <SelectItem key={cta.codigo} value={cta.codigo} className="text-xs">
-                                                        {cta.codigo} - {cta.descripcion}
-                                                    </SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
+                                        <BuscadorCuenta
+                                            cuentas={imputables}
+                                            value={mapeo[tipo]}
+                                            onChange={(val) => setMapeo(prev => ({ ...prev, [tipo]: val }))}
+                                        />
                                     </div>
                                 ))}
                             </div>
