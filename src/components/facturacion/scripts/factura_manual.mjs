@@ -523,9 +523,13 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
         // IVA y total: la factura afecta (33) lleva 19%; una exenta (34/41) no.
         const montoIva = (tipoDte === 34 || tipoDte === 41) ? 0 : Math.round(montoNeto * 0.19);
         const montoTotal = montoNeto + montoIva;
+        // Por la misma razón que los montos: el registro del cobro está fuera de
+        // este `if` y necesita la fecha. Declarada adentro daba
+        // «fechaEmision is not defined» justo en el camino que registra la plata.
+        const fechaEmisionCobro = new Date().toISOString();
 
         if (empresaIdFinal) {
-            const fechaEmision = new Date().toISOString();
+            const fechaEmision = fechaEmisionCobro;
 
             try {
                 const checkQuery = `SELECT id FROM documentos_emitidos WHERE rut_cliente = $1 AND tipo_dte = $2 AND folio = $3`;
@@ -543,27 +547,6 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
 
                     if (resDB.rowCount > 0) {
                         console.log(`✅ ¡Factura ${folio} guardada exitosamente en el historial!`);
-
-                        // Toda factura emitida necesita un cobro que la persiga:
-                        // sin él no vence el día 5 ni sale en el recordatorio de
-                        // pago. Pasó con 24 facturas por $2.132.080 (auditoría
-                        // del 03-09-2026). La función es idempotente y nunca
-                        // lanza: la factura ya está en el SII.
-                        const cobro = await asegurarCobroDeFactura(client, {
-                            empresaId: empresaIdFinal, folio, montoTotal, montoNeto,
-                            tipoDte, fechaEmision,
-                            // Faltaba, y por eso los folios 1483-1486 quedaron sin
-                            // organización: sin este dato el cobro nacía en NULL y no
-                            // lo veía nadie. Igual va con red abajo —el INSERT la
-                            // hereda de la empresa si no viene— pero mandarla es lo
-                            // correcto: acá sí se sabe de qué organización es.
-                            organizacionId: datos.organizacion_id || null,
-                        });
-                        if (cobro.creado) {
-                            console.log(`   → cobro creado para el folio ${folio}`);
-                        } else if (cobro.motivo && !cobro.motivo.includes('ya exist')) {
-                            console.warn(`   ⚠️ sin cobro para el folio ${folio}: ${cobro.motivo}`);
-                        }
                     }
                 } else {
                     console.log(`⚠️ La factura ${folio} ya existía en la BD. Omitiendo duplicado.`);
@@ -574,7 +557,7 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
         }
 
         // =======================================================================
-        // METER LA FACTURA EN LA COBRANZA  ·  esto FALTABA
+        // METER LA FACTURA EN LA COBRANZA  ·  una sola puerta
         // -----------------------------------------------------------------------
         // El facturador masivo trabaja sobre cobros que YA existen: los genera el
         // día 26 en estado POR_EMITIR y después `vincularFolios` les pega el folio
@@ -588,58 +571,59 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
         // Le pasó a CALDERÓN el 06-08-2026: factura 1367 emitida por $50.000 y
         // cero rastro en la cobranza.
         //
-        // Si el cobro del período ya existe se le pega el folio (es el caso de
-        // emitir a mano una factura que estaba pendiente). Si no existe, se crea.
-        try {
-            paso(11, 'Registrando el cobro');
+        // ── POR QUÉ ACÁ HABÍA DOS PUERTAS Y AHORA HAY UNA (17-09-2026) ─────────
+        //
+        // Este archivo registraba el cobro dos veces: `asegurarCobroDeFactura`
+        // dentro del bloque del historial, y un INSERT propio acá abajo con
+        // `ON CONFLICT (empresa_id, periodo) DO UPDATE`.
+        //
+        // Ese INSERT llevaba semanas SIN FUNCIONAR NUNCA. La migración
+        // 2026-09-04_cobros_multiples_por_mes.sql cambió la restricción
+        // (empresa_id, periodo) por dos índices PARCIALES —uno para las filas con
+        // folio y otro para las que no—, y un ON CONFLICT sin la misma cláusula
+        // WHERE no coincide con un índice parcial. Postgres lo rechaza entero con
+        // 42P10 «there is no unique or exclusion constraint matching the ON
+        // CONFLICT specification». Comprobado contra la base el 17-09-2026
+        // ejerciendo el INSERT tal cual dentro de una transacción revertida.
+        //
+        // O sea que cada factura manual caía al `catch` y escribía en el registro
+        // «la factura se emitió, pero NO quedó en la cobranza» — y era MENTIRA:
+        // el cobro sí existía, lo había creado la otra puerta. Un aviso que
+        // miente es peor que no tenerlo: manda a registrar a mano algo que ya
+        // está, y con el tiempo se aprende a ignorarlo.
+        //
+        // Se borra el INSERT en vez de repararlo porque lo que hacía —pegarle el
+        // folio al cobro del mes que ya existía— quedó contradicho por esa misma
+        // migración: desde el 04-09 una empresa PUEDE tener varios cobros en un
+        // mes (el del plan más los extras, cada uno con su factura), y pegarle a
+        // la cuota mensual el folio de un servicio extra daría por facturado un
+        // plan que nadie facturó.
+        //
+        // La llamada sube acá y sale del bloque del historial a propósito: si la
+        // factura ya estaba en `documentos_emitidos` —una reemisión— el bloque de
+        // arriba no entra, y con la llamada adentro el cobro no se aseguraba
+        // nunca. `asegurarCobroDeFactura` es idempotente y no lanza: si ya hay un
+        // cobro con ese folio, no hace nada.
+        paso(11, 'Registrando el cobro');
+        const cobro = await asegurarCobroDeFactura(client, {
+            empresaId: empresaIdFinal, folio, montoNeto, montoTotal,
+            tipoDte, fechaEmision: fechaEmisionCobro,
+            // Sin esto el cobro nacía con organización NULL y no lo veía NADIE:
+            // ni su dueño, que lo tiene fuera de su filtro, ni otra organización.
+            // Así quedaron los folios 1483-1486 por $642.600. Va con red abajo
+            // —el INSERT la hereda de la empresa si no viene— pero mandarla es lo
+            // correcto: acá sí se sabe de qué organización es.
+            organizacionId: datos.organizacion_id || null,
+        });
 
-            // EL PERIODO LO CALCULA POSTGRES, NO JAVASCRIPT.
-            //
-            // Antes se armaba acá con `new Date()` + `setDate(1)` y se mandaba
-            // como texto. Eso mezcla husos: el proceso corre en hora de Chile
-            // pero `toISOString()` devuelve UTC, así que a fin de mes el día 1
-            // local se convertía en el día 2 —o el mes anterior—. El resultado
-            // era un periodo `2026-08-02` cuando la convención de la tabla es
-            // que el periodo SIEMPRE es el día 1: representa un MES, no un día.
-            //
-            // No es cosmético. La pantalla de Correo Masivo elige qué mostrar
-            // con `MAX(periodo)` entre los pendientes, y esa fila con día 2 le
-            // ganaba a todas las de día 1: el 01-09-2026 mostraba 1 factura en
-            // vez de 93. Le pasó a la 1476 de ASESORIA SUHOUSE.
-            //
-            // `date_trunc('month', NOW())` lo resuelve en el mismo lugar donde
-            // se guarda, con el huso del servidor, y sin pasar por texto.
-            await client.query(
-                // La organización se hereda de la empresa si no viene. Un cobro
-                // sin organización no lo ve nadie —ni su dueño— y esta es la
-                // segunda puerta por la que se colaban (la otra es
-                // `asegurarCobroDeFactura`, arriba). Ver el comentario largo en
-                // src/utils/cobroDeFactura.js: folios 1483-1486, $642.600.
-                `INSERT INTO cobro_mensual
-                    (organizacion_id, empresa_id, periodo, monto_esperado, monto_facturado,
-                     folio, tipo_dte, estado, fecha_emision, fecha_vencimiento)
-                 VALUES (COALESCE($1::uuid, (SELECT organizacion_id FROM empresa WHERE id = $2)),
-                         $2,
-                         date_trunc('month', NOW())::date,
-                         $3,$3,$4,'33','PENDIENTE_PAGO',NOW(),
-                         -- Vence el día 5 del mes siguiente, igual que el ciclo normal.
-                         (date_trunc('month', NOW()) + INTERVAL '1 month' + INTERVAL '4 days')::date)
-                 ON CONFLICT (empresa_id, periodo) DO UPDATE
-                    SET folio           = EXCLUDED.folio,
-                        monto_facturado = EXCLUDED.monto_facturado,
-                        tipo_dte        = '33',
-                        fecha_emision   = NOW(),
-                        -- Un cobro ya PAGADO no se reabre por reemitir la factura.
-                        estado          = CASE WHEN cobro_mensual.estado = 'PAGADA'
-                                               THEN 'PAGADA' ELSE 'PENDIENTE_PAGO' END,
-                        updated_at      = NOW()`,
-                [datos.organizacion_id || null, empresaIdFinal,
-                 montoNeto, String(folio)]
-            );
+        if (cobro.creado) {
             console.log(`✅ Cobro registrado: folio ${folio} por $${Number(montoNeto).toLocaleString('es-CL')}.`);
-        } catch (errCobro) {
-            // La factura ya está emitida ante el SII: esto no la deshace.
-            console.log(`⚠️ La factura ${folio} se emitió, pero NO quedó en la cobranza: ${errCobro.message}`);
+        } else if (cobro.motivo && cobro.motivo.includes('ya exist')) {
+            console.log(`✅ El folio ${folio} ya tenía su cobro. No se duplica.`);
+        } else {
+            // Ahora el aviso solo sale cuando de verdad no hay cobro. La factura
+            // ya está emitida ante el SII: esto no la deshace.
+            console.log(`⚠️ La factura ${folio} se emitió, pero NO quedó en la cobranza: ${cobro.motivo}`);
             console.log(`   Hay que registrarla a mano o el cliente no aparecerá debiendo.`);
             estadoFacturaManual.avisoCobro =
                 `La factura ${folio} se emitió, pero no se pudo registrar el cobro. `

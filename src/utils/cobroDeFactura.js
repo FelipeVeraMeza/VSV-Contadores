@@ -31,7 +31,10 @@
  * @param {object} datos
  * @param {string} datos.empresaId
  * @param {string|number} datos.folio
- * @param {number} datos.montoTotal      con IVA — lo que el cliente transfiere
+ * @param {number} datos.montoTotal      con IVA. Solo se usa si no viene el neto:
+ *                                       el cobro guarda NETO, que es la convención
+ *                                       de `cobro_mensual` (ver el comentario del
+ *                                       INSERT).
  * @param {number} [datos.montoNeto]
  * @param {number} [datos.tipoDte]
  * @param {Date|string} [datos.fechaEmision]
@@ -106,7 +109,25 @@ export async function asegurarCobroDeFactura(cliente, {
                   WHERE folio IS NOT NULL AND TRIM(folio) <> ''
              DO NOTHING
              RETURNING id`,
-            [organizacionId, empresaId, periodo, montoTotal ?? montoNeto ?? 0,
+            // EL COBRO GUARDA EL NETO, NO EL TOTAL CON IVA.
+            //
+            // No es una preferencia: es la convención de la tabla, y mezclarla
+            // corrompe la cobranza. `monto_esperado` nace del precio del plan,
+            // que es neto; `vincularFolios` escribe `de.monto_neto`; y el
+            // Cobro del Mes compara esperado contra facturado para avisar
+            // «Facturado $X» cuando no calzan.
+            //
+            // Medido el 17-09-2026 sobre los cobros que tienen su DTE al lado:
+            // 951 guardaban neto y 4 guardaban el total con IVA. Esos 4 son los
+            // folios 1483-1486 —los mismos que quedaron sin organización—, y la
+            // diferencia es de $102.600 sobre $540.000 reales.
+            //
+            // El 83.300 de JESÚSTEAMA es 70.000 × 1,19: contra el cobro se veía
+            // un cliente debiendo $83.300 cuando lo pactado eran $70.000. Con
+            // IVA mezclado, cualquier suma del mes —«por cobrar», el recordatorio
+            // de pago, el IVA que se muestra en pantalla— sale mal para esas
+            // filas y bien para el resto, que es la peor forma de estar mal.
+            [organizacionId, empresaId, periodo, montoNeto ?? montoTotal ?? 0,
              folioTexto, tipoDte, emision, vencimiento]);
 
         if (rows.length) return { creado: true, cobroId: rows[0].id };

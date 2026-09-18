@@ -218,3 +218,117 @@ describe('La restricción de la base sigue protegiendo', () => {
     });
   });
 });
+
+// ============================================================================
+// EL MONTO DEL COBRO ES EL NETO  ·  17-09-2026
+// ----------------------------------------------------------------------------
+// `cobro_mensual` guarda NETO en todas partes: `monto_esperado` nace del precio
+// del plan, que es neto, y `vincularFolios` escribe `de.monto_neto`. La factura
+// manual, en cambio, terminó guardando el TOTAL con IVA.
+//
+// Medido sobre los cobros que tienen su DTE al lado: 951 con neto, 4 con el
+// total. Los 4 son los folios 1483-1486, los mismos que quedaron sin
+// organización. A JESÚSTEAMA se le veía una deuda de $83.300 cuando lo pactado
+// eran $70.000.
+//
+// Mezclar las dos convenciones en una columna es peor que elegir la equivocada:
+// ninguna suma del mes vuelve a cuadrar, y el error se ve plausible.
+// ============================================================================
+describe('El cobro guarda el neto, no el total con IVA', () => {
+  test('CON AMBOS MONTOS, GUARDA EL NETO', async () => {
+    await enTransaccion(async (c) => {
+      const e = await unaEmpresa(c);
+      const r = await asegurarCobroDeFactura(c, {
+        empresaId: e.id, folio: folioNuevo(), tipoDte: 33,
+        montoNeto: 70000, montoTotal: 83300,      // 70.000 × 1,19
+        fechaEmision: '2026-09-15', organizacionId: e.organizacion_id,
+      });
+      assert.equal(r.creado, true, `no se creó: ${r.motivo}`);
+
+      const { rows } = await c.query(
+        'SELECT monto_esperado, monto_facturado FROM cobro_mensual WHERE id = $1', [r.cobroId]);
+      assert.equal(Number(rows[0].monto_esperado), 70000,
+        'guardó el total con IVA: al cliente se le va a cobrar $83.300 por un servicio de $70.000');
+      assert.equal(Number(rows[0].monto_facturado), 70000,
+        'el facturado quedó con IVA y no va a calzar con el esperado del plan');
+    });
+  });
+
+  test('sin neto, el total sigue sirviendo de respaldo', async () => {
+    // Los llamadores antiguos mandaban solo `montoTotal`. Cambiar la
+    // preferencia no puede dejar un cobro en $0.
+    await enTransaccion(async (c) => {
+      const e = await unaEmpresa(c);
+      const r = await asegurarCobroDeFactura(c, {
+        empresaId: e.id, folio: folioNuevo(), montoTotal: 47600,
+        tipoDte: 33, organizacionId: e.organizacion_id,
+      });
+      const { rows } = await c.query(
+        'SELECT monto_esperado FROM cobro_mensual WHERE id = $1', [r.cobroId]);
+      assert.equal(Number(rows[0].monto_esperado), 47600, 'se perdió el monto');
+    });
+  });
+
+  test('una exenta no cambia: neto y total son el mismo número', async () => {
+    await enTransaccion(async (c) => {
+      const e = await unaEmpresa(c);
+      const r = await asegurarCobroDeFactura(c, {
+        empresaId: e.id, folio: folioNuevo(), tipoDte: 34,
+        montoNeto: 50000, montoTotal: 50000, organizacionId: e.organizacion_id,
+      });
+      const { rows } = await c.query(
+        'SELECT monto_esperado FROM cobro_mensual WHERE id = $1', [r.cobroId]);
+      assert.equal(Number(rows[0].monto_esperado), 50000);
+    });
+  });
+});
+
+// ============================================================================
+// LA SEGUNDA PUERTA QUE NUNCA ABRIÓ  ·  17-09-2026
+// ----------------------------------------------------------------------------
+// `factura_manual.mjs` registraba el cobro dos veces: esta función y un INSERT
+// propio con `ON CONFLICT (empresa_id, periodo) DO UPDATE`.
+//
+// Ese INSERT no funcionó NUNCA desde la migración del 04-09: los índices de
+// `cobro_mensual` son PARCIALES —uno para las filas con folio, otro para las
+// que no— y un ON CONFLICT sin la misma cláusula WHERE no coincide con ninguno.
+// Postgres lo rechaza con 42P10.
+//
+// Consecuencia: cada factura manual caía al catch y escribía «la factura se
+// emitió, pero NO quedó en la cobranza», que era falso —el cobro existía— y
+// mandaba a arreglar a mano algo que ya estaba bien.
+// ============================================================================
+describe('El facturador manual tiene una sola puerta a la cobranza', () => {
+  test('LA BASE RECHAZA UN ON CONFLICT (empresa_id, periodo) A SECAS', async () => {
+    // Es la evidencia de por qué se borró ese INSERT, no una prueba de Postgres:
+    // si mañana alguien crea un índice único total sobre (empresa_id, periodo),
+    // esta prueba cae y hay que revisar si vuelven los cobros duplicados por mes.
+    await enTransaccion(async (c) => {
+      const e = await unaEmpresa(c);
+      await assert.rejects(
+        () => c.query(
+          `INSERT INTO cobro_mensual
+              (organizacion_id, empresa_id, periodo, monto_esperado, monto_facturado,
+               folio, tipo_dte, estado)
+           VALUES ($1, $2, date_trunc('month', NOW())::date, $3, $3, $4, '33', 'PENDIENTE_PAGO')
+           ON CONFLICT (empresa_id, periodo) DO UPDATE SET folio = EXCLUDED.folio`,
+          [e.organizacion_id, e.id, 10000, folioNuevo()]),
+        /no unique or exclusion constraint/i,
+        'la base ahora sí acepta ese ON CONFLICT: revisar si volvieron los cobros duplicados');
+    });
+  });
+
+  test('NO VUELVE A HABER UN INSERT MUERTO EN EL ROBOT MANUAL', async () => {
+    // Guarda de código, y es a propósito: el defecto no se veía en ninguna
+    // prueba de datos porque el cobro igual quedaba creado por la otra puerta.
+    // Lo único observable era una línea falsa en el registro.
+    const { readFile } = await import('node:fs/promises');
+    const ruta = new URL('../../src/components/facturacion/scripts/factura_manual.mjs', import.meta.url);
+    const codigo = await readFile(ruta, 'utf8');
+    // Se miran solo las líneas de SQL, no los comentarios que explican el caso.
+    const lineasVivas = codigo.split('\n').filter(l => !l.trim().startsWith('//'));
+    const sospechosas = lineasVivas.filter(l => /ON CONFLICT\s*\(\s*empresa_id\s*,\s*periodo\s*\)/i.test(l));
+    assert.equal(sospechosas.length, 0,
+      `volvió un ON CONFLICT (empresa_id, periodo) que la base rechaza con 42P10: ${sospechosas.join(' | ')}`);
+  });
+});

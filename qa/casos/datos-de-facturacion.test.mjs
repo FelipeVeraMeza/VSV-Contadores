@@ -291,8 +291,14 @@ describe('El estado del módulo', () => {
         // «[FACTURADOR] Las facturas manuales crean cobros sin organización».
         // Si aparece un QUINTO, el arreglo no sirvió o hay otra puerta: por eso
         // el tope se mantiene apretado en 4 en vez de borrar la prueba.
-        assert.ok(r.huerfanos <= 4,
-            `los cobros sin organización pasaron de 4 a ${r.huerfanos}: hay otra puerta ` +
+        //
+        // 17-09-2026 · EL TOPE BAJA A CERO. Los 4 se repararon con aprobación de
+        // Felipe (2026-09-17_reparar_cobros_factura_manual.mjs): heredaron la
+        // organización de su empresa y el monto volvió al neto del documento.
+        // Con la causa tapada y los datos limpios, ya no hay ninguno tolerado:
+        // cualquier huérfano nuevo es una puerta nueva.
+        assert.ok(r.huerfanos === 0,
+            `apareció ${r.huerfanos} cobro(s) sin organización: hay otra puerta ` +
             `por la que se cuelan, además de la que se tapó el 14-09`);
     });
 
