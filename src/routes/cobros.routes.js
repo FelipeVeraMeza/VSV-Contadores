@@ -4,6 +4,7 @@ import { uuidValido } from '../middleware/uuid.middleware.js';
 import {
   listarCobros, resumenCobros, generarCobros, emitirCobro, cambiarEstadoCobro,
   recalcularMontos, editarMontoCobro, editarDatosFacturacion, guardarFormaPagoDefault,
+  listarAbonos, registrarAbono, eliminarAbono,
   previsualizarFacturacion, facturarCobrosMasivo, progresoFacturacion, vincularFolios,
   sincronizarNotasCredito, registrarPagoCliente, conciliarCobranza
 } from '../controllers/cobros.controllers.js';
@@ -26,6 +27,13 @@ router.put('/:id/datos-facturacion', uuidValido('id'), editarDatosFacturacion);
 // La forma de pago que viene marcada al emitir. Es de la organización, no de
 // cada persona: lo que se factura es de la oficina.
 router.put('/forma-pago-default', guardarFormaPagoDefault);
+
+// PAGOS PARCIALES · el cliente que abona una parte y queda debiendo el resto.
+// El monto va en pesos recibidos (con IVA), que es lo que transfiere.
+router.get('/:id/abonos', uuidValido('id'), listarAbonos);
+router.post('/:id/abonos', uuidValido('id'), registrarAbono);
+// Borrar uno mal cargado: sin esto, un dígito de más se arregla en la base a mano.
+router.delete('/:id/abonos/:abonoId', uuidValido('id'), uuidValido('abonoId'), eliminarAbono);
 
 // Registrar el pago de un cliente completo, desde el CRM. Con ?soloVencidos=1
 // salda únicamente los meses ya vencidos y deja lo que aún está en plazo.

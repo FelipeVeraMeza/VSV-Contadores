@@ -51,6 +51,21 @@ export const guardarFormaPagoDefaultApi = (sessionId, formaPago) => {
     { method: 'PUT', body: { formaPago } });
 };
 
+// PAGOS PARCIALES (17-09-2026) · el cliente que abona una parte.
+//
+// El monto va en PESOS RECIBIDOS, o sea con IVA: es lo que transfiere el
+// cliente. `cobro_mensual` guarda el neto, así que compararlos sería dar por
+// pagada con $50.000 una factura de $59.500.
+export const getAbonosApi = (sessionId, cobroId) =>
+  fetchWithAuth(`/cobros/${cobroId}/abonos`, sessionId);
+
+export const registrarAbonoApi = (sessionId, cobroId, { monto, fecha, medioPago, nota } = {}) =>
+  fetchWithAuth(`/cobros/${cobroId}/abonos`, sessionId,
+    { method: 'POST', body: { monto, fecha, medioPago, nota } });
+
+export const eliminarAbonoApi = (sessionId, cobroId, abonoId) =>
+  fetchWithAuth(`/cobros/${cobroId}/abonos/${abonoId}`, sessionId, { method: 'DELETE' });
+
 // Recalcula los montos aún no emitidos según el precio del plan
 export const recalcularMontosApi = (sessionId, periodo) => {
   return fetchWithAuth('/cobros/recalcular', sessionId, { method: 'POST', body: { periodo } });

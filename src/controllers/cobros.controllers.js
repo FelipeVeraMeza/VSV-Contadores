@@ -4,6 +4,9 @@ import { cleanRut } from '../lib/rut.js';
 // Robot masivo del SII (el mismo de Emisión de DTE → Factura Electrónica).
 import { emitirLotePuppeteer, estadoRobot } from '../components/facturacion/scripts/factura_masiva.mjs';
 import { registrar } from '../utils/bitacora.js';
+// Neto, IVA, total y saldo de un cobro. La MISMA regla que usa la pantalla:
+// copiada acá, el mes sumaría una cosa y la fila mostraría otra.
+import { montosDeCobro, saldoDeCobro } from '../lib/montosCobro.js';
 
 // ============================================================================
 // CICLO DE COBRO MENSUAL (honorarios del despacho a sus clientes)
@@ -101,6 +104,12 @@ export const listarCobros = async (req, res) => {
                     -- una consulta aparte: la pantalla los muestra por fila, y
                     -- pedirlos de a uno serían 100 viajes para pintar el mes.
                     cm.orden_compra, cm.forma_pago, cm.fecha_facturacion,
+                    -- Pagos parciales (17-09-2026). Va como subconsulta y no como
+                    -- JOIN + GROUP BY: la consulta ya agrupa por nada y agregar un
+                    -- GROUP BY obligaría a listar las 30 columnas de arriba.
+                    COALESCE((SELECT SUM(a.monto) FROM cobro_abono a
+                               WHERE a.cobro_id = cm.id), 0) AS monto_pagado,
+                    (SELECT COUNT(*) FROM cobro_abono a WHERE a.cobro_id = cm.id)::int AS n_abonos,
                     e.razon_social, p.nombre AS plan,
                     e.rut_encrypted, e.email_corporativo, e.nombre_rep,
                     (e.activo IS FALSE OR e.en_cartera IS FALSE) AS suspendida,
@@ -210,6 +219,27 @@ export const listarCobros = async (req, res) => {
                 ordenCompra: r.orden_compra || '',
                 formaPago: r.forma_pago || null,
                 fechaFacturacion: r.fecha_facturacion,
+                // PAGOS PARCIALES · 17-09-2026
+                //
+                // `montoPagado` es lo abonado EN PESOS RECIBIDOS (con IVA), que
+                // es como transfiere el cliente. El saldo se arma con la misma
+                // función que usa la pantalla para que las dos digan lo mismo.
+                montoPagado: parseFloat(r.monto_pagado) || 0,
+                nAbonos: r.n_abonos || 0,
+                // Neto, IVA, total, pagado y lo que falta. Se manda ya calculado
+                // porque el mismo número lo necesitan la fila, el buscador y el
+                // mostrador del mes: calculado tres veces, se desincroniza.
+                ...(() => {
+                    const s = saldoDeCobro({
+                        montoEsperado: parseFloat(r.monto_esperado) || 0,
+                        montoFacturado: facturado,
+                        montoAnulado: anulado,
+                        tipoDte: r.tipo_dte,
+                        estado: r.estado,
+                        montoPagado: parseFloat(r.monto_pagado) || 0,
+                    });
+                    return { iva: s.iva, montoBruto: s.bruto, pagado: s.pagado, falta: s.falta };
+                })(),
                 // Derivado: pendiente de pago y ya pasó el vencimiento.
                 // Una anulada nunca vence: no hay nada que cobrar.
                 vencido: r.estado === 'PENDIENTE_PAGO' && !!vence && vence < hoy,
@@ -340,6 +370,67 @@ export const resumenCobros = async (req, res) => {
             [per || null]
         );
 
+        // ════════════════════════════════════════════════════════════════════
+        // EL MOSTRADOR DE LA COBRANZA · 17-09-2026
+        // ────────────────────────────────────────────────────────────────────
+        // «Un mostrador que diga de lo facturado cuánto ya se pagó y cuánto
+        //  falta por pagar», más «monto de IVA y total IVA incluido».
+        //
+        // SE SUMA EN JAVASCRIPT Y NO EN SQL, A PROPÓSITO. El IVA depende del
+        // tipo de documento (una exenta no lleva) y esa regla ya vive en
+        // src/lib/montosCobro.js, que es la que usa la pantalla. Escribir el
+        // mismo CASE en SQL crearía una segunda verdad: el día que alguien
+        // agregue un tipo exento, el mes y la fila mostrarían cifras distintas
+        // y no habría forma de saber cuál está bien.
+        //
+        // Son ~100 filas por mes: el costo de traerlas es irrelevante al lado
+        // de que las dos cifras no puedan discrepar nunca.
+        const { rows: filasDelMes } = await pool.query(
+            `SELECT cm.estado, cm.tipo_dte, cm.monto_esperado, cm.monto_facturado, cm.monto_anulado,
+                    COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = cm.id), 0) AS monto_pagado
+               FROM cobro_mensual cm
+              ${where.length ? 'WHERE ' + where.join(' AND ') : ''}`,
+            params
+        );
+
+        // La forma de pago predeterminada de la organización. Viaja con el
+        // resumen porque la pantalla la necesita para premarcarla en el panel
+        // «Datos»: el endpoint para GUARDARLA existía desde el 11-09, pero nada
+        // la leía ni la ofrecía, así que la mitad del pedido —«debe poder
+        // marcarse ahí qué opción quiere uno como predeterminada»— no se podía
+        // usar desde ninguna pantalla.
+        const { rows: [org] } = organizacionId
+            ? await pool.query('SELECT forma_pago_default FROM organizacion WHERE id = $1', [organizacionId])
+            : { rows: [null] };
+
+        const cobranza = filasDelMes.reduce((acc, f) => {
+            const s = saldoDeCobro({
+                montoEsperado: parseFloat(f.monto_esperado) || 0,
+                montoFacturado: f.monto_facturado === null ? null : parseFloat(f.monto_facturado),
+                montoAnulado: parseFloat(f.monto_anulado) || 0,
+                tipoDte: f.tipo_dte, estado: f.estado,
+                montoPagado: parseFloat(f.monto_pagado) || 0,
+            });
+            // Las anuladas quedan fuera de todo: su factura se dio de baja y no
+            // hay nada que cobrar ni IVA que enterar.
+            if (f.estado === 'ANULADA') return acc;
+            acc.neto  += s.neto;
+            acc.iva   += s.iva;
+            acc.bruto += s.bruto;
+            // Lo pagado y lo que falta solo cuentan sobre lo YA EMITIDO: lo que
+            // está por emitir todavía no se le puede cobrar a nadie, y meterlo
+            // en «falta por pagar» convertiría el mes entero en deuda el día 1.
+            if (f.estado !== 'POR_EMITIR') {
+                acc.emitidoBruto += s.bruto;
+                acc.pagado += s.pagado;
+                acc.falta  += s.falta;
+                // Abonos de verdad cargados, distinto de «se marcó pagada».
+                acc.abonado += Math.min(s.abonado, s.bruto);
+                if (s.abonado > 0 && !s.cubierto) acc.conPagoParcial += 1;
+            }
+            return acc;
+        }, { neto: 0, iva: 0, bruto: 0, emitidoBruto: 0, pagado: 0, falta: 0, abonado: 0, conPagoParcial: 0 });
+
         const hoy = new Date();
         const diaDelMes = hoy.getDate();
         const porEmitir = parseInt(r.por_emitir) || 0;
@@ -377,6 +468,20 @@ export const resumenCobros = async (req, res) => {
             montoEsperado: parseFloat(r.monto_esperado) || 0,
             montoPorEmitir: parseFloat(r.monto_por_emitir) || 0,
             montoPendiente: parseFloat(r.monto_pendiente) || 0,
+            // EL MOSTRADOR DE LA COBRANZA (17-09-2026): neto, IVA y total del
+            // mes, y de lo ya emitido cuánto se pagó y cuánto falta. Todo en
+            // pesos de verdad —con IVA— porque es lo que transfiere el cliente.
+            cobranza: {
+                neto: Math.round(cobranza.neto),
+                iva: Math.round(cobranza.iva),
+                bruto: Math.round(cobranza.bruto),
+                emitidoBruto: Math.round(cobranza.emitidoBruto),
+                pagado: Math.round(cobranza.pagado),
+                falta: Math.round(cobranza.falta),
+                abonado: Math.round(cobranza.abonado),
+                conPagoParcial: cobranza.conPagoParcial,
+            },
+            formaPagoDefault: org?.forma_pago_default || null,
             // Aviso: desde el día 26 y mientras queden facturas por emitir
             avisoFacturacion: diaDelMes >= DIA_AVISO_FACTURACION && porEmitir > 0,
             diaFacturacion: DIA_AVISO_FACTURACION,  // día del mes en que toca facturar
@@ -707,6 +812,248 @@ export const guardarFormaPagoDefault = async (req, res) => {
 // Exportada para las pruebas: la regla del día 9 se comprueba con fechas fijas,
 // sin depender de qué día se corra la suite.
 export { revisarFechaFacturacion };
+
+// ============================================================================
+// PAGO PARCIAL · los abonos de un cobro  (17-09-2026)
+// ----------------------------------------------------------------------------
+// «Agregar un monto de pago parcial que se pueda ingresar manual, agregar un
+//  mostrador de información que diga de lo facturado cuánto ya se pagó y cuánto
+//  falta por pagar» — COBRO DEL MES (MEJORAS).
+//
+// EL ABONO VA EN PESOS RECIBIDOS, O SEA CON IVA. `cobro_mensual` guarda neto,
+// pero el cliente transfiere el total. Comparar el abono contra el neto daría
+// por pagada con $50.000 una factura por la que el cliente debe $59.500.
+// La regla del bruto vive en src/lib/montosCobro.js y es la misma que usa la
+// pantalla; acá no se recalcula a mano.
+//
+// EL ESTADO SE MUEVE SOLO, PERO SOLO CUANDO HAY ABONOS:
+//   · si los abonos cubren el total → el cobro pasa a PAGADA;
+//   · si se borra un abono y deja de cubrirlo → vuelve a PENDIENTE_PAGO.
+// Un cobro marcado PAGADA A MANO, sin abonos, NO se toca: los 883 cobros ya
+// cerrados no tienen abonos cargados y reabrirlos sería inventarles una deuda.
+// ============================================================================
+
+// Trae el cobro con lo abonado. Filtra por organización: a un abono se llega por
+// su cobro, así que el aislamiento se comprueba acá, en un solo lugar.
+const cobroConAbonos = async (cobroId, organizacionId) => {
+    const { rows } = await pool.query(
+        `SELECT cm.id, cm.empresa_id, cm.estado, cm.periodo, cm.folio, cm.tipo_dte,
+                cm.monto_esperado, cm.monto_facturado, cm.monto_anulado,
+                COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = cm.id), 0) AS monto_pagado,
+                e.razon_social
+           FROM cobro_mensual cm
+           LEFT JOIN empresa e ON e.id = cm.empresa_id
+          WHERE cm.id = $1 AND ($2::uuid IS NULL OR cm.organizacion_id = $2)`,
+        [cobroId, organizacionId]);
+    if (!rows.length) return null;
+    const r = rows[0];
+    return {
+        ...r,
+        montoEsperado: parseFloat(r.monto_esperado) || 0,
+        montoFacturado: r.monto_facturado === null ? null : parseFloat(r.monto_facturado),
+        montoAnulado: parseFloat(r.monto_anulado) || 0,
+        montoPagado: parseFloat(r.monto_pagado) || 0,
+        tipoDte: r.tipo_dte,
+    };
+};
+
+// Deja el estado que corresponde a lo abonado y lo devuelve.
+const ajustarEstadoPorAbonos = async (cobroId) => {
+    const { rows } = await pool.query(
+        `SELECT cm.id, cm.estado, cm.tipo_dte, cm.monto_esperado, cm.monto_facturado, cm.monto_anulado,
+                COALESCE(SUM(a.monto), 0) AS abonado, COUNT(a.id)::int AS n_abonos
+           FROM cobro_mensual cm
+           LEFT JOIN cobro_abono a ON a.cobro_id = cm.id
+          WHERE cm.id = $1
+          GROUP BY cm.id`, [cobroId]);
+    if (!rows.length) return null;
+    const r = rows[0];
+    // Una anulada no se cierra ni se reabre por abonos: su factura ya no existe.
+    if (r.estado === 'ANULADA') return r.estado;
+
+    const { bruto } = montosDeCobro({
+        montoEsperado: parseFloat(r.monto_esperado) || 0,
+        montoFacturado: r.monto_facturado === null ? null : parseFloat(r.monto_facturado),
+        montoAnulado: parseFloat(r.monto_anulado) || 0,
+        tipoDte: r.tipo_dte,
+    });
+    const abonado = parseFloat(r.abonado) || 0;
+    if (!r.n_abonos) return r.estado;   // sin abonos no hay nada que deducir
+
+    if (abonado >= bruto && bruto > 0 && r.estado !== 'PAGADA') {
+        // La fecha de pago es la del ÚLTIMO abono, no la de hoy: es cuando el
+        // cliente terminó de pagar, y es lo que se mira al conciliar con el banco.
+        await pool.query(
+            `UPDATE cobro_mensual
+                SET estado = 'PAGADA',
+                    fecha_pago = COALESCE((SELECT MAX(fecha) FROM cobro_abono WHERE cobro_id = $1), CURRENT_DATE),
+                    updated_at = NOW()
+              WHERE id = $1`, [cobroId]);
+        return 'PAGADA';
+    }
+    if (abonado < bruto && r.estado === 'PAGADA') {
+        // Se borró un abono y el cobro dejó de estar cubierto: vuelve a deber.
+        await pool.query(
+            `UPDATE cobro_mensual
+                SET estado = 'PENDIENTE_PAGO', fecha_pago = NULL, updated_at = NOW()
+              WHERE id = $1`, [cobroId]);
+        return 'PENDIENTE_PAGO';
+    }
+    return r.estado;
+};
+
+// Los pagos parciales de un cobro, del más nuevo al más viejo.
+export const listarAbonos = async (req, res) => {
+    try {
+        const cobro = await cobroConAbonos(req.params.id, req.user?.organizacionId || null);
+        if (!cobro) return res.status(404).json({ success: false, message: 'Cobro no encontrado.' });
+
+        const { rows } = await pool.query(
+            `SELECT id, monto, fecha, medio_pago, nota, registrado_nombre, created_at
+               FROM cobro_abono WHERE cobro_id = $1 ORDER BY fecha DESC, created_at DESC`,
+            [cobro.id]);
+
+        return res.json({
+            success: true,
+            abonos: rows.map(a => ({
+                id: a.id, monto: parseFloat(a.monto) || 0, fecha: a.fecha,
+                medioPago: a.medio_pago || '', nota: a.nota || '',
+                registradoPor: a.registrado_nombre || '', creadoEl: a.created_at,
+            })),
+            saldo: saldoDeCobro(cobro),
+        });
+    } catch (err) {
+        console.error('❌ Error listando pagos parciales:', err.message);
+        return res.status(500).json({ success: false, message: 'Error al obtener los pagos parciales.' });
+    }
+};
+
+export const registrarAbono = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { monto, fecha, medioPago, nota } = req.body;
+        const organizacionId = req.user?.organizacionId || null;
+
+        const cobro = await cobroConAbonos(id, organizacionId);
+        if (!cobro) return res.status(404).json({ success: false, message: 'Cobro no encontrado.' });
+
+        // El monto llega como texto desde la pantalla ("59.500"), donde el punto
+        // es separador de MILES y no decimal: Number("59.500") daría 59,5. Es el
+        // mismo error que en el CRM hizo que un plan de $190.000 entrara como $190.
+        //
+        // PERO EL SIGNO SE MIRA ANTES DE LIMPIAR. Quitar todo lo que no es
+        // dígito convertía «-5000» en 5000: un monto negativo entraba como un
+        // pago de $5.000 que nadie hizo. Lo encontró la suite pago-parcial el
+        // 17-09-2026, antes de que llegara a producción.
+        const texto = String(monto ?? '').trim();
+        const limpio = /-/.test(texto) ? 0 : Math.round(Number(texto.replace(/[^0-9]/g, '')) || 0);
+        if (limpio <= 0) {
+            return res.status(400).json({ success: false, message: 'El monto del pago tiene que ser mayor que cero.' });
+        }
+
+        if (cobro.estado === 'ANULADA') {
+            return res.status(400).json({
+                success: false,
+                message: 'Este cobro está anulado por nota de crédito: no hay nada que pagar.' });
+        }
+
+        const { bruto } = montosDeCobro(cobro);
+        const yaAbonado = cobro.montoPagado;
+        // NO SE ACEPTA COBRAR DE MÁS. Un abono que pasa el total casi siempre es
+        // un dígito de más al escribir; dejarlo pasar deja el mes cuadrando con
+        // plata que nadie recibió, y eso se descubre en la conciliación bancaria
+        // semanas después, cuando ya nadie se acuerda.
+        if (bruto > 0 && yaAbonado + limpio > bruto) {
+            const falta = Math.max(0, bruto - yaAbonado);
+            return res.status(400).json({
+                success: false,
+                message: falta === 0
+                    ? 'Este cobro ya está pagado por completo.'
+                    : `El pago se pasa del total: faltan $${falta.toLocaleString('es-CL')} de $${bruto.toLocaleString('es-CL')} con IVA.`,
+            });
+        }
+
+        // La fecha puede ser anterior —el pago se carga después— pero no futura:
+        // un pago que todavía no ocurrió no es un pago.
+        const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+        const fechaTexto = String(fecha || '').slice(0, 10);
+        const fechaPago = /^\d{4}-\d{2}-\d{2}$/.test(fechaTexto) ? fechaTexto : null;
+        if (fechaPago && new Date(`${fechaPago}T00:00:00`) > hoy) {
+            return res.status(400).json({ success: false, message: 'La fecha del pago no puede ser futura.' });
+        }
+
+        const { rows } = await pool.query(
+            `INSERT INTO cobro_abono (cobro_id, monto, fecha, medio_pago, nota, registrado_por, registrado_nombre)
+             VALUES ($1, $2, COALESCE($3::date, CURRENT_DATE), $4, $5, $6, $7)
+             RETURNING id, monto, fecha`,
+            [cobro.id, limpio, fechaPago, (medioPago || '').slice(0, 30) || null,
+             (nota || '').slice(0, 500) || null, req.user?.id || null, req.user?.nombre || null]);
+
+        const estadoFinal = await ajustarEstadoPorAbonos(cobro.id);
+        const saldo = saldoDeCobro({ ...(await cobroConAbonos(cobro.id, organizacionId)), estado: estadoFinal });
+
+        await registrar(req, {
+            modulo: 'cobros', accion: 'pago_parcial',
+            entidad: 'cobro', entidadId: cobro.id,
+            descripcion:
+                `Pago parcial de $${limpio.toLocaleString('es-CL')}` +
+                ` · factura ${cobro.folio || '(sin folio)'} de ${cobro.razon_social || '(empresa desconocida)'}` +
+                ` · quedan $${saldo.falta.toLocaleString('es-CL')} de $${saldo.bruto.toLocaleString('es-CL')}`,
+            detalle: {
+                abonoId: rows[0].id, monto: limpio, medioPago: medioPago || null,
+                bruto: saldo.bruto, pagado: saldo.pagado, falta: saldo.falta,
+                estado: estadoFinal, folio: cobro.folio, periodo: cobro.periodo,
+            },
+        });
+
+        return res.json({
+            success: true,
+            message: saldo.falta === 0
+                ? 'Pago registrado. El cobro queda pagado por completo.'
+                : `Pago registrado. Quedan $${saldo.falta.toLocaleString('es-CL')} por cobrar.`,
+            abono: { id: rows[0].id, monto: limpio, fecha: rows[0].fecha },
+            saldo, estado: estadoFinal,
+        });
+    } catch (err) {
+        console.error('❌ Error registrando el pago parcial:', err.message);
+        return res.status(500).json({ success: false, message: 'Error al registrar el pago parcial.' });
+    }
+};
+
+// Borrar un pago mal cargado. Sin esto, un dígito de más se arregla en la base a
+// mano — y el saldo del mes queda dependiendo de que alguien se acuerde.
+export const eliminarAbono = async (req, res) => {
+    try {
+        const { id, abonoId } = req.params;
+        const organizacionId = req.user?.organizacionId || null;
+
+        const cobro = await cobroConAbonos(id, organizacionId);
+        if (!cobro) return res.status(404).json({ success: false, message: 'Cobro no encontrado.' });
+
+        const { rows } = await pool.query(
+            `DELETE FROM cobro_abono WHERE id = $1 AND cobro_id = $2 RETURNING monto`,
+            [abonoId, cobro.id]);
+        if (!rows.length) return res.status(404).json({ success: false, message: 'Pago no encontrado.' });
+
+        const estadoFinal = await ajustarEstadoPorAbonos(cobro.id);
+        const saldo = saldoDeCobro({ ...(await cobroConAbonos(cobro.id, organizacionId)), estado: estadoFinal });
+
+        await registrar(req, {
+            modulo: 'cobros', accion: 'pago_parcial_borrado',
+            entidad: 'cobro', entidadId: cobro.id,
+            descripcion:
+                `Se borró un pago parcial de $${(parseFloat(rows[0].monto) || 0).toLocaleString('es-CL')}` +
+                ` · factura ${cobro.folio || '(sin folio)'} de ${cobro.razon_social || '(empresa desconocida)'}` +
+                ` · quedan $${saldo.falta.toLocaleString('es-CL')} por cobrar`,
+            detalle: { abonoId, monto: parseFloat(rows[0].monto) || 0, saldo, estado: estadoFinal },
+        });
+
+        return res.json({ success: true, message: 'Pago borrado.', saldo, estado: estadoFinal });
+    } catch (err) {
+        console.error('❌ Error borrando el pago parcial:', err.message);
+        return res.status(500).json({ success: false, message: 'Error al borrar el pago parcial.' });
+    }
+};
 
 // Registra la emisión de la factura: guarda folio + monto y pasa a PENDIENTE_PAGO
 export const emitirCobro = async (req, res) => {

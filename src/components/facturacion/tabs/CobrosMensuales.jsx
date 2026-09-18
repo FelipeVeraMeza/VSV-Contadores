@@ -10,9 +10,14 @@ import { esMoraSospechosa, motivoMoraSospechosa } from '@/lib/moraSospechosa';
 import {
   getCobrosApi, getResumenCobrosApi, generarCobrosApi,
   cambiarEstadoCobroApi, editarMontoCobroApi,
-  editarDatosFacturacionApi,
+  editarDatosFacturacionApi, guardarFormaPagoDefaultApi,
+  // Pagos parciales (17-09-2026): el cliente que abona una parte.
+  getAbonosApi, registrarAbonoApi, eliminarAbonoApi,
   previsualizarFacturacionApi, facturarMasivoApi, progresoFacturacionApi, vincularFoliosApi
 } from '@/services/cobrosService';
+// El campo de plata se dibuja con puntos y guarda solo dígitos: "59.500" leído
+// como número daría 59,5 —el punto es separador de MILES, no decimal—.
+import { soloDigitos, formatearMiles } from '@/components/facturacion/utils/montos';
 
 const clp = (n) => `$${Number(n || 0).toLocaleString('es-CL')}`;
 const mesActual = () => new Date().toISOString().slice(0, 7); // YYYY-MM
@@ -38,9 +43,19 @@ const minFechaFacturacion = (hoy = new Date()) => {
   return `${mismoMes(ant)}-01`;
 };
 
-const PanelDatosFacturacion = ({ cobro, onGuardar, onCerrar }) => {
+// LA PREDETERMINADA (17-09-2026). «Debe poder marcarse AHÍ qué opción quiere
+// uno como predeterminada»: se marca en este mismo panel, junto a los botones.
+// El servidor la guardaba desde el 11-09, pero ninguna pantalla la ofrecía.
+//
+// Se PREMARCA solo en cobros abiertos que no tienen forma elegida. En uno ya
+// pagado o anulado no: guardarle una forma de pago que nadie eligió en su
+// momento sería inventar contabilidad —los 958 cobros cerrados no la tienen—.
+const PanelDatosFacturacion = ({ cobro, formaDefault, onGuardar, onGuardarDefault, onCerrar }) => {
+  const abierto = cobro.estado !== 'PAGADA' && cobro.estado !== 'ANULADA';
+  const premarcada = !cobro.formaPago && abierto && formaDefault ? formaDefault : '';
   const [oc, setOc] = useState(cobro.ordenCompra || '');
-  const [forma, setForma] = useState(cobro.formaPago || '');
+  const [forma, setForma] = useState(cobro.formaPago || premarcada);
+  const [esDefault, setEsDefault] = useState(false);
   const [fecha, setFecha] = useState(cobro.fechaFacturacion ? String(cobro.fechaFacturacion).slice(0, 10) : '');
   const [guardando, setGuardando] = useState(false);
 
@@ -58,7 +73,10 @@ const PanelDatosFacturacion = ({ cobro, onGuardar, onCerrar }) => {
     const fechaOriginal = cobro.fechaFacturacion ? String(cobro.fechaFacturacion).slice(0, 10) : '';
     if (fechaOriginal !== fecha) datos.fechaFacturacion = fecha || null;
 
-    if (!Object.keys(datos).length) { onCerrar(); return; }
+    // La predeterminada se guarda aparte: es de la organización, no del cobro.
+    if (esDefault && forma && forma !== formaDefault) await onGuardarDefault(forma);
+
+    if (!Object.keys(datos).length) { setGuardando(false); onCerrar(); return; }
     await onGuardar(cobro, datos);
     setGuardando(false);
   };
@@ -101,7 +119,21 @@ const PanelDatosFacturacion = ({ cobro, onGuardar, onCerrar }) => {
             </div>
             {/* Se puede dejar sin elegir: los 1.083 cobros anteriores están así
                 y no se les inventa un valor. */}
-            <p className="text-[10px] text-slate-400 mt-1">Vuelve a tocar para dejarlo sin elegir.</p>
+            <p className="text-[10px] text-slate-400 mt-1">
+              {premarcada && forma === premarcada
+                ? 'Viene marcada porque es la predeterminada. Vuelve a tocar para dejarla sin elegir.'
+                : 'Vuelve a tocar para dejarlo sin elegir.'}
+            </p>
+            {forma && (
+              <label className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer select-none">
+                <input type="checkbox" checked={esDefault || forma === formaDefault}
+                  disabled={forma === formaDefault}
+                  onChange={(e) => setEsDefault(e.target.checked)} />
+                {forma === formaDefault
+                  ? `${forma === 'credito' ? 'Crédito' : 'Débito'} es la predeterminada`
+                  : `Dejar ${forma === 'credito' ? 'crédito' : 'débito'} como predeterminada`}
+              </label>
+            )}
           </div>
 
           <div>
@@ -124,6 +156,190 @@ const PanelDatosFacturacion = ({ cobro, onGuardar, onCerrar }) => {
             className="text-[12px] font-medium bg-slate-900 text-white px-3.5 py-1.5 rounded-md hover:bg-slate-800 disabled:opacity-50">
             {guardando ? 'Guardando…' : 'Guardar'}
           </button>
+        </div>
+      </div>
+    </div>,
+    document.body);
+};
+
+// ---------------------------------------------------------------------------
+// PAGOS PARCIALES · el cliente que abona una parte (17-09-2026)
+// ---------------------------------------------------------------------------
+// «Agregar un monto de pago parcial que se pueda ingresar manual» + «un mostrador
+// que diga de lo facturado cuánto ya se pagó y cuánto falta por pagar».
+//
+// EL MONTO SE PIDE CON IVA, y el panel lo dice en grande: es lo que el cliente
+// transfiere. La tabla guarda el neto, así que sin ese aviso alguien escribe
+// $50.000 sobre una factura de $59.500 y el cobro queda «pagado» con $9.500 de
+// menos — que ya no los persigue nadie porque el cobro está cerrado.
+const PanelPagosParciales = ({ cobro, sessionId, onCambio, onCerrar }) => {
+  const [abonos, setAbonos] = useState([]);
+  const [saldo, setSaldo] = useState(null);
+  const [cargando, setCargando] = useState(true);
+  const [guardando, setGuardando] = useState(false);
+  const [monto, setMonto] = useState('');
+  const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
+  const [medio, setMedio] = useState('');
+
+  const traer = useCallback(async () => {
+    setCargando(true);
+    try {
+      const res = await getAbonosApi(sessionId, cobro.id);
+      const d = await res.json();
+      if (d?.success) { setAbonos(d.abonos || []); setSaldo(d.saldo || null); }
+    } catch { /* se queda con lo último que tenía */ }
+    setCargando(false);
+  }, [sessionId, cobro.id]);
+
+  useEffect(() => { traer(); }, [traer]);
+
+  const registrar = async (e) => {
+    e?.preventDefault?.();
+    if (!soloDigitos(monto)) return;
+    setGuardando(true);
+    try {
+      const res = await registrarAbonoApi(sessionId, cobro.id, {
+        monto: soloDigitos(monto), fecha, medioPago: medio || null });
+      const d = await res.json();
+      if (d?.success) {
+        setMonto('');
+        toast({ title: '✅ Pago registrado', description: d.message });
+        await traer();
+        onCambio?.();
+      } else {
+        // El servidor explica el porqué —«faltan $29.500 de $59.500»—, así que
+        // se muestra tal cual: un «revisa los datos» obliga a adivinar.
+        toast({ variant: 'destructive', title: 'No se registró', description: d?.message || 'Revisa el monto.' });
+      }
+    } catch {
+      toast({ variant: 'destructive', title: 'Error', description: 'No se pudo registrar el pago.' });
+    }
+    setGuardando(false);
+  };
+
+  const borrar = async (abono) => {
+    try {
+      const res = await eliminarAbonoApi(sessionId, cobro.id, abono.id);
+      const d = await res.json();
+      if (d?.success) {
+        toast({ title: 'Pago borrado', description: `Quedan ${clp(d.saldo?.falta)} por cobrar.` });
+        await traer();
+        onCambio?.();
+      } else {
+        toast({ variant: 'destructive', title: 'Error', description: d?.message || 'No se pudo borrar.' });
+      }
+    } catch {
+      toast({ variant: 'destructive', title: 'Error', description: 'No se pudo borrar el pago.' });
+    }
+  };
+
+  const avance = saldo && saldo.bruto > 0 ? Math.min(100, Math.round((saldo.pagado / saldo.bruto) * 100)) : 0;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[140] bg-black/40 flex items-center justify-center p-4" onClick={onCerrar}>
+      <div className="w-full max-w-lg bg-white rounded-xl border border-slate-200 shadow-2xl"
+           onClick={(e) => e.stopPropagation()}>
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+          <div className="min-w-0">
+            <h3 className="text-[13px] font-semibold text-slate-900 truncate">Pagos de esta factura</h3>
+            <p className="text-[11px] text-slate-500 truncate">
+              {cobro.razonSocial}{cobro.folio ? ` · folio ${cobro.folio}` : ''}
+            </p>
+          </div>
+          <button onClick={onCerrar} className="text-slate-400 hover:text-slate-700 shrink-0"><X size={16} /></button>
+        </div>
+
+        {/* EL MOSTRADOR DE ESTA FACTURA. Las tres cifras que se preguntan al
+            teléfono: por cuánto es, cuánto entró y cuánto falta. */}
+        <div className="px-5 py-4 border-b border-slate-100">
+          <div className="flex items-end justify-between gap-3 mb-2">
+            <div>
+              <p className="text-[10px] text-slate-400 uppercase tracking-wide">Total con IVA</p>
+              <p className="text-[18px] font-semibold text-slate-900 tabular-nums">{clp(saldo?.bruto)}</p>
+              <p className="text-[10px] text-slate-400 tabular-nums">
+                neto {clp(saldo?.neto)} + IVA {clp(saldo?.iva)}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-[11px] text-emerald-700 tabular-nums">pagado {clp(saldo?.pagado)}</p>
+              <p className={`text-[13px] font-semibold tabular-nums ${saldo?.falta > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                {saldo?.falta > 0 ? `faltan ${clp(saldo.falta)}` : 'pagada por completo'}
+              </p>
+            </div>
+          </div>
+          <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden flex">
+            <div className="bg-[#199b4d] h-full transition-all" style={{ width: `${avance}%` }} />
+          </div>
+        </div>
+
+        {/* Alta de un pago. El monto va con IVA y el campo lo repite: es el error
+            que más caro sale acá. */}
+        {cobro.estado !== 'ANULADA' && saldo?.falta > 0 && (
+          <form onSubmit={registrar} className="px-5 py-4 border-b border-slate-100 grid grid-cols-2 gap-3">
+            <div className="col-span-1">
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Monto recibido · con IVA</label>
+              <input value={monto} onChange={(e) => setMonto(formatearMiles(e.target.value))}
+                // El placeholder dice «falta …» y no el número pelado: en gris
+                // claro, «416.500» solo se leía como un valor ya escrito, y el
+                // botón deshabilitado parecía una falla.
+                inputMode="numeric" placeholder={`falta ${clp(saldo?.falta).replace('$', '')}`}
+                className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px] text-slate-900 tabular-nums focus:outline-none focus:border-slate-500" />
+            </div>
+            <div className="col-span-1">
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Fecha del pago</label>
+              <input type="date" value={fecha} max={new Date().toISOString().slice(0, 10)}
+                onChange={(e) => setFecha(e.target.value)}
+                className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px] text-slate-900 focus:outline-none focus:border-slate-500" />
+            </div>
+            <div className="col-span-1">
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Medio <span className="text-slate-400 font-normal">· opcional</span>
+              </label>
+              <input value={medio} onChange={(e) => setMedio(e.target.value)} maxLength={30}
+                placeholder="transferencia, efectivo…"
+                className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px] text-slate-900 focus:outline-none focus:border-slate-500" />
+            </div>
+            <div className="col-span-1 flex items-end">
+              <button type="submit" disabled={guardando || !soloDigitos(monto)}
+                className="w-full text-[12px] font-medium bg-slate-900 text-white px-3.5 py-1.5 rounded-md hover:bg-slate-800 disabled:opacity-40">
+                {guardando ? 'Registrando…' : 'Registrar pago'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Lo ya cargado. Con el botón de borrar, porque un dígito de más se
+            arregla acá o se arregla en la base a mano. */}
+        <div className="px-5 py-3 max-h-56 overflow-auto">
+          {cargando ? (
+            <p className="text-[11px] text-slate-400 py-3 text-center">Cargando…</p>
+          ) : abonos.length === 0 ? (
+            <p className="text-[11px] text-slate-400 py-3 text-center">
+              {cobro.estado === 'PAGADA'
+                ? 'Se marcó pagada sin detalle de pagos.'
+                : 'Todavía no hay pagos cargados.'}
+            </p>
+          ) : abonos.map(a => (
+            <div key={a.id} className="flex items-center justify-between gap-3 py-1.5 border-b border-slate-50 last:border-0">
+              <div className="min-w-0">
+                <span className="text-[13px] text-slate-800 tabular-nums">{clp(a.monto)}</span>
+                <span className="text-[11px] text-slate-400">
+                  {' · '}{new Date(a.fecha).toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit', year: '2-digit' })}
+                  {a.medioPago ? ` · ${a.medioPago}` : ''}
+                </span>
+                {a.registradoPor && (
+                  <p className="text-[10px] text-slate-400 truncate">lo cargó {a.registradoPor}</p>
+                )}
+              </div>
+              <button onClick={() => borrar(a)}
+                className="text-[11px] text-slate-400 hover:text-red-600 shrink-0">borrar</button>
+            </div>
+          ))}
+        </div>
+
+        <div className="px-5 py-3 border-t border-slate-200 flex justify-end">
+          <button onClick={onCerrar}
+            className="text-[12px] font-medium text-slate-600 hover:text-slate-900 px-3 py-1.5">Cerrar</button>
         </div>
       </div>
     </div>,
@@ -189,6 +405,7 @@ const CobrosMensuales = () => {
   const [editando, setEditando] = useState(null);   // id del cobro en edición
   const [montoTmp, setMontoTmp] = useState('');
   const [datosDe, setDatosDe] = useState(null);     // cobro con el panel de datos abierto
+  const [pagosDe, setPagosDe] = useState(null);     // cobro con el panel de pagos abierto
   // Facturación masiva (robot SII)
   const [showConfirm, setShowConfirm] = useState(false);
   const [facturando, setFacturando] = useState(false);
@@ -523,6 +740,23 @@ const CobrosMensuales = () => {
 
   // Orden de compra, crédito/débito y fecha. Solo viaja lo que cambió: el
   // endpoint deja intacto lo que no recibe.
+  // La forma de pago predeterminada de la organización (se marca en el panel).
+  const guardarFormaDefault = async (formaPago) => {
+    try {
+      const res = await guardarFormaPagoDefaultApi(user.sessionId, formaPago);
+      const d = await res.json();
+      if (d?.success) {
+        setResumen(prev => prev ? { ...prev, formaPagoDefault: d.formaPagoDefault } : prev);
+        toast({ title: '✅ Predeterminada guardada',
+                description: `${formaPago === 'credito' ? 'Crédito' : 'Débito'} vendrá marcada en los cobros abiertos.` });
+      } else {
+        toast({ variant: 'destructive', title: 'No se guardó la predeterminada', description: d?.message || '' });
+      }
+    } catch {
+      toast({ variant: 'destructive', title: 'Error', description: 'No se pudo guardar la predeterminada.' });
+    }
+  };
+
   const guardarDatosFacturacion = async (cobro, datos) => {
     try {
       const res = await editarDatosFacturacionApi(user.sessionId, cobro.id, datos);
@@ -670,6 +904,53 @@ const CobrosMensuales = () => {
         <Kpi label="Total del mes" value={clp(resumen?.montoEsperado)}
              sub={`${resumen?.total ?? 0} empresas`} />
       </div>
+
+      {/* ══ EL MOSTRADOR DE LA COBRANZA · 17-09-2026 ═════════════════════════
+          «Un mostrador de información que diga de lo facturado cuánto ya se pagó
+          y cuánto falta por pagar», más «monto de IVA y total IVA incluido».
+
+          Las cuatro tarjetas de arriba hablan en NETO, porque así se pacta el
+          plan. Esta franja habla en pesos de verdad —con IVA— porque es lo que
+          el cliente transfiere y lo que se busca en la cartola del banco.
+
+          Va solo sobre lo YA EMITIDO: meter lo que está por emitir convertiría
+          el mes entero en deuda el día 1, cuando todavía no se le puede cobrar
+          a nadie. */}
+      {resumen?.cobranza?.emitidoBruto > 0 && (() => {
+        const co = resumen.cobranza;
+        const avance = co.emitidoBruto > 0 ? Math.min(100, (co.pagado / co.emitidoBruto) * 100) : 0;
+        return (
+          <div className="rounded-xl border border-[#efe8dd] bg-white px-4 py-3 flex-shrink-0">
+            <div className="flex items-baseline justify-between gap-3 mb-2 flex-wrap">
+              <p className="text-[11px] text-slate-500">
+                De lo facturado este mes —
+                <span className="text-slate-700 font-medium tabular-nums"> {clp(co.emitidoBruto)}</span>
+                <span className="text-slate-400"> con IVA</span> —
+                <span className="text-emerald-700 font-medium tabular-nums"> {clp(co.pagado)} pagado</span>
+                {co.falta > 0 && (
+                  <>
+                    {' y '}
+                    <span className="text-amber-700 font-medium tabular-nums">{clp(co.falta)} por cobrar</span>
+                  </>
+                )}
+                {co.conPagoParcial > 0 && (
+                  <span className="text-slate-400">
+                    {' · '}{co.conPagoParcial} con pago parcial
+                  </span>
+                )}
+              </p>
+              {/* El IVA del mes, que es lo que hay que enterar: se pedía verlo
+                  sin tener que sacarlo del total a mano. */}
+              <p className="text-[11px] text-slate-400 tabular-nums">
+                neto {clp(co.neto)} · IVA {clp(co.iva)} · total {clp(co.bruto)}
+              </p>
+            </div>
+            <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden flex">
+              <div className="bg-[#199b4d] h-full transition-all" style={{ width: `${avance}%` }} />
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Cobros en $0: no se emiten y no entran en ningún contador, así que sin
           este aviso se pierden de vista. Un monto en $0 puede ser un dato que
@@ -915,6 +1196,13 @@ const CobrosMensuales = () => {
                       cobrar, esas dos son las primeras dos preguntas, y había que
                       salir a buscarlas a otra pantalla. */}
                   <th className="px-4 py-2 font-medium">Emitida · vence</th>
+                  {/* CUÁNTO ENTRÓ Y CUÁNTO FALTA · 17-09-2026
+                      Antes la lista solo sabía decir «pagada» o «pendiente»: el
+                      cliente que abonó la mitad no tenía dónde quedar, así que o
+                      se le daba por pagado —y se dejaba de perseguir el resto— o
+                      se le dejaba impago y el recordatorio le pedía el total a
+                      alguien que ya había transferido. */}
+                  <th className="px-4 py-2 font-medium text-right">Pagado · falta</th>
                   <th className="px-4 py-2 font-medium">Estado</th>
                   <th className="pl-4 pr-2 py-2 font-medium text-right w-[1%]"></th>
                 </tr>
@@ -1003,6 +1291,20 @@ const CobrosMensuales = () => {
                             {c.estado !== 'ANULADA' && <> · queda {clp(c.montoCobrable)}</>}
                           </p>
                         )}
+                        {/* EL IVA Y EL TOTAL · 17-09-2026
+                            La columna guarda el NETO —así se pacta el plan— pero
+                            el cliente transfiere el total. Al llamar a cobrar se
+                            dice la cifra con IVA, y hasta hoy había que calcularla
+                            de cabeza en cada llamada. Una exenta no lo muestra
+                            porque no lleva. */}
+                        {c.iva > 0 && c.estado !== 'ANULADA' && (
+                          // whitespace-nowrap: sin él la columna angosta partía la
+                          // línea en dos («+IVA $7.600» / «· $47.600») y el total
+                          // quedaba suelto, como si fuera otro dato.
+                          <p className="text-[10px] text-slate-400 tabular-nums whitespace-nowrap">
+                            +IVA {clp(c.iva)} · <span className="text-slate-500">{clp(c.montoBruto)}</span>
+                          </p>
+                        )}
                       </td>
                       <td className="px-4 py-2 text-right">
                         <span className="text-[11px] text-slate-400 tabular-nums">{c.folio || '—'}</span>
@@ -1064,6 +1366,33 @@ const CobrosMensuales = () => {
                           );
                         })()}
                       </td>
+                      {/* PAGADO · FALTA — en pesos recibidos, o sea con IVA.
+                          Mientras no se emite no hay nada que cobrar todavía, así
+                          que la celda queda vacía en vez de mostrar una deuda que
+                          aún no existe. */}
+                      <td className="px-4 py-2 text-right whitespace-nowrap">
+                        {c.estado === 'POR_EMITIR' || c.estado === 'ANULADA' ? (
+                          <span className="text-[11px] text-slate-300">—</span>
+                        ) : c.falta === 0 ? (
+                          <span className="text-[11px] text-emerald-700 tabular-nums">
+                            {clp(c.pagado)}
+                          </span>
+                        ) : (
+                          <>
+                            {/* Solo se nombra lo abonado cuando de verdad hubo un
+                                abono: un «pagado $0» en 90 filas es ruido. */}
+                            {c.pagado > 0 && (
+                              <span className="block text-[11px] text-emerald-700 tabular-nums">
+                                {clp(c.pagado)} de {clp(c.montoBruto)}
+                              </span>
+                            )}
+                            <span className={`block tabular-nums ${c.pagado > 0
+                              ? 'text-[10px] text-amber-700 font-medium' : 'text-[11px] text-slate-500'}`}>
+                              faltan {clp(c.falta)}
+                            </span>
+                          </>
+                        )}
+                      </td>
                       <td className="px-4 py-2">
                         <span className={`inline-flex items-center gap-1.5 text-[11px] ${st.texto}`}>
                           <span className={`w-1.5 h-1.5 rounded-full ${st.punto}`} />
@@ -1085,6 +1414,16 @@ const CobrosMensuales = () => {
                             className="text-[11px] font-medium text-slate-600 bg-slate-50 border border-slate-200 hover:bg-slate-100 hover:border-slate-300 px-2.5 py-1 rounded-md transition-colors inline-flex items-center gap-1">
                             <FileText size={11} /> Datos
                           </button>
+                          {/* Pagos parciales. Solo sobre lo ya emitido: a un cobro
+                              que todavía no tiene factura no se le puede abonar
+                              nada, y ofrecerlo invita a cargar plata contra un
+                              documento que no existe. */}
+                          {c.estado !== 'POR_EMITIR' && c.estado !== 'ANULADA' && (
+                            <button onClick={() => setPagosDe(c)}
+                              className="text-[11px] font-medium text-slate-600 bg-slate-50 border border-slate-200 hover:bg-slate-100 hover:border-slate-300 px-2.5 py-1 rounded-md transition-colors">
+                              Pagos{c.nAbonos > 0 ? ` (${c.nAbonos})` : ''}
+                            </button>
+                          )}
                           {/* Con fondo y borde propios: en texto plano se leían
                               como parte de la fila y no como algo clicable. */}
                           {c.estado !== 'PAGADA' && c.estado !== 'POR_EMITIR' && c.estado !== 'ANULADA' && (
@@ -1110,8 +1449,10 @@ const CobrosMensuales = () => {
                     </tr>
                   );
                 })}
+                {/* colSpan = las 8 columnas de la cabecera. Con un número menor el
+                    mensaje queda corrido a la izquierda en vez de centrado. */}
                 {filtrados.length === 0 && (
-                  <tr><td colSpan="6" className="p-10 text-center text-slate-400 text-xs">
+                  <tr><td colSpan="8" className="p-10 text-center text-slate-400 text-xs">
                     No hay cobros que coincidan con el filtro.
                   </td></tr>
                 )}
@@ -1455,8 +1796,23 @@ const CobrosMensuales = () => {
         <PanelDatosFacturacion
           key={datosDe.id}
           cobro={datosDe}
+          formaDefault={resumen?.formaPagoDefault || null}
           onGuardar={guardarDatosFacturacion}
+          onGuardarDefault={guardarFormaDefault}
           onCerrar={() => setDatosDe(null)}
+        />
+      )}
+
+      {/* Los pagos parciales de UNA factura. Recarga la lista al cerrar porque un
+          abono puede haber cerrado el cobro: si la fila se quedara en «pendiente»
+          después de completarlo, habría que recargar la página para creerle. */}
+      {pagosDe && (
+        <PanelPagosParciales
+          key={pagosDe.id}
+          cobro={pagosDe}
+          sessionId={user.sessionId}
+          onCambio={cargar}
+          onCerrar={() => setPagosDe(null)}
         />
       )}
     </motion.div>
