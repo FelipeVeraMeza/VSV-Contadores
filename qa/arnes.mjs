@@ -39,6 +39,46 @@ const cache = new Map();
  */
 export async function sesionDe(rol = 'Administrador') {
   if (cache.has(rol)) return cache.get(rol);
+
+  // ── SI LA CUENTA GENÉRICA NO TIENE SESIÓN, SE LE CREA UNA · 17-09-2026 ──
+  //
+  // Preferir la cuenta genérica no alcanzaba: solo gana si TIENE una sesión
+  // viva. Cuando la de master había expirado, la consulta de abajo caía en la
+  // siguiente —una persona real— y todo lo que la suite escribía quedaba
+  // firmado con su nombre.
+  //
+  // Pasó otra vez el 17 y el 18-09: la bitácora quedó con «Forma de pago
+  // predeterminada: debito» y pagos parciales A NOMBRE DE VÍCTOR, que no hizo
+  // nada de eso. La bitácora es justamente el registro de quién hizo qué con la
+  // plata; una firma prestada la corrompe.
+  //
+  // Ahora, para Administrador, la suite usa SIEMPRE la cuenta master: su
+  // sesión si tiene una, y si no, una propia de una hora que se borra al
+  // terminar. Los demás roles no tienen cuenta genérica y siguen tomando una
+  // sesión existente — eso queda anotado como pendiente aparte.
+  if (rol === 'Administrador') {
+    const { rows: [master] } = await pool.query(
+      `SELECT id AS usuario_id, nombre, rol::text AS rol, organizacion_id
+         FROM usuario WHERE activo AND rol::text = 'Administrador' AND nombre ILIKE '%master%'
+        LIMIT 1`);
+    if (master) {
+      const { rows: [viva] } = await pool.query(
+        `SELECT session_id FROM sessions WHERE usuario_id = $1 AND expires_at > NOW()
+          ORDER BY expires_at DESC LIMIT 1`, [master.usuario_id]);
+      let sessionId = viva?.session_id;
+      if (!sessionId) {
+        const { randomUUID } = await import('node:crypto');
+        sessionId = randomUUID();
+        await pool.query(
+          `INSERT INTO sessions (session_id, usuario_id, expires_at)
+           VALUES ($1, $2, NOW() + INTERVAL '1 hour')`, [sessionId, master.usuario_id]);
+        alTerminar(() => pool.query('DELETE FROM sessions WHERE session_id = $1', [sessionId]));
+      }
+      const s = { session_id: sessionId, ...master };
+      cache.set(rol, s);
+      return s;
+    }
+  }
   const { rows } = await pool.query(
     `SELECT s.session_id, u.id AS usuario_id, u.nombre, u.rol::text AS rol,
             u.organizacion_id
