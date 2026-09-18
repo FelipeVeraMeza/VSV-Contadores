@@ -29,3 +29,8 @@ export const obtenerHistorialBunker = (empresaId, sessionId) =>
 
 export const obtenerComprasBunker = (empresaId, sessionId) =>
     pedir(`/dte-consulta/compras?empresa_id=${empresaId}`, sessionId);
+
+// Los números de WhatsApp de un cliente, por RUT, para mandarle una factura.
+// No envía nada: la pantalla abre el chat y la persona adjunta el PDF.
+export const obtenerDestinosWhatsapp = (rut, sessionId) =>
+    pedir(`/dte-consulta/whatsapp-destinos?rut=${encodeURIComponent(rut || '')}`, sessionId);

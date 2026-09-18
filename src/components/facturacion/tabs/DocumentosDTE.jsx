@@ -7,6 +7,9 @@ import { useAuth } from '@/hooks/useAuth.jsx';
 import { useEmpresasLista } from '@/hooks/useEmpresasLista';
 import { obtenerHistorialBunker, obtenerComprasBunker } from '@/services/dteConsultasService';
 import { descargarPdfFolio } from '@/services/apiDTE.js';
+// Mandar la factura por WhatsApp (FACTURADOR, 18-09-2026): abre el chat con el
+// número y el mensaje escritos; la persona adjunta el PDF.
+import BotonWhatsappFactura from '@/components/facturacion/modals/dte/BotonWhatsappFactura';
 import { API_BASE_URL } from '../../../../config.js'; 
 
 const NOMBRES_DTE = {
@@ -734,6 +737,12 @@ const DocumentosDTE = () => {
                               PDF": cualquier documento emitido se puede bajar,
                               solo que hay que esperar a que el robot lo traiga. */}
                           <td className="px-6 py-4 text-center whitespace-nowrap">
+                            <div className="inline-flex items-center gap-2">
+                            {/* Solo en VENTAS: una factura que nos emitieron (compra)
+                                no se le manda a nadie. */}
+                            {tipoVista === 'VENTAS' && dte.rut_cliente && (
+                              <BotonWhatsappFactura dte={dte} sessionId={user?.sessionId} />
+                            )}
                             <button
                               onClick={() => bajarPdf(dte)}
                               disabled={bajando === String(dte.folio)}
@@ -746,6 +755,7 @@ const DocumentosDTE = () => {
                                 ? <Loader2 size={16} className="animate-spin text-blue-600" />
                                 : <Download size={16} />}
                             </button>
+                            </div>
                           </td>
                         </motion.tr>
                     );
