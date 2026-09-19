@@ -24,6 +24,11 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { pedir, pool, cerrar, sesionDe } from '../arnes.mjs';
 
+// 18-09-2026 · ESTA SUITE NO PASÓ NUNCA HASTA HOY. Leía la respuesta en
+// `r.cuerpo`, y el arnés la devuelve en `r.datos` (`cuerpo` es lo que se MANDA,
+// no lo que vuelve). Toda aserción caía en «la tarea creada no trajo id» aunque
+// el endpoint respondía bien, así que durante un día hubo una suite roja que no
+// decía nada sobre la función que dice probar.
 let sesion = null;
 let empresaId = null;
 let otraEmpresaId = null;
@@ -39,8 +44,8 @@ async function crearTarea(empresa, extra = {}) {
             ...extra,
         },
     });
-    assert.equal(r.estado, 201, `crear tarea devolvió ${r.estado}: ${JSON.stringify(r.cuerpo)}`);
-    const id = r.cuerpo?.tarea?.id;
+    assert.equal(r.estado, 201, `crear tarea devolvió ${r.estado}: ${JSON.stringify(r.datos)}`);
+    const id = r.datos?.tarea?.id;
     assert.ok(id, 'la tarea creada no trajo id');
     creadas.push(id);
     return id;
@@ -70,8 +75,8 @@ describe('GET /clientes/crm/:empresaId/tareas', () => {
     test('una empresa sin tareas responde vacío, no error', async () => {
         const r = await pedir(`/clientes/crm/${empresaId}/tareas`, { sesion });
         assert.equal(r.estado, 200);
-        assert.equal(r.cuerpo.success, true);
-        assert.ok(Array.isArray(r.cuerpo.tareas), 'tareas tiene que ser un arreglo');
+        assert.equal(r.datos.success, true);
+        assert.ok(Array.isArray(r.datos.tareas), 'tareas tiene que ser un arreglo');
     });
 
     test('la tarea que se crea con empresa aparece en la ficha de ESA empresa', async () => {
@@ -79,9 +84,9 @@ describe('GET /clientes/crm/:empresaId/tareas', () => {
         const id = await crearTarea(empresaId);
         const despues = await pedir(`/clientes/crm/${empresaId}/tareas`, { sesion });
 
-        assert.equal(despues.cuerpo.total, antes.cuerpo.total + 1,
+        assert.equal(despues.datos.total, antes.datos.total + 1,
             'el total tiene que subir en uno');
-        assert.ok(despues.cuerpo.tareas.some(t => t.id === id),
+        assert.ok(despues.datos.tareas.some(t => t.id === id),
             'la tarea recién creada no apareció en la ficha del cliente');
     });
 
@@ -91,7 +96,7 @@ describe('GET /clientes/crm/:empresaId/tareas', () => {
         // hacía el botón viejo.
         const id = await crearTarea(empresaId);
         const otra = await pedir(`/clientes/crm/${otraEmpresaId}/tareas`, { sesion });
-        assert.ok(!otra.cuerpo.tareas.some(t => t.id === id),
+        assert.ok(!otra.datos.tareas.some(t => t.id === id),
             'la tarea de un cliente se está viendo en la ficha de otro');
     });
 
@@ -104,9 +109,9 @@ describe('GET /clientes/crm/:empresaId/tareas', () => {
         });
 
         const despues = await pedir(`/clientes/crm/${empresaId}/tareas`, { sesion });
-        assert.equal(despues.cuerpo.total, antes.cuerpo.total,
+        assert.equal(despues.datos.total, antes.datos.total,
             'completar una tarea no cambia el total');
-        assert.equal(despues.cuerpo.abiertas, antes.cuerpo.abiertas - 1,
+        assert.equal(despues.datos.abiertas, antes.datos.abiertas - 1,
             'completar una tarea tiene que bajar el conteo de abiertas');
     });
 
@@ -114,10 +119,10 @@ describe('GET /clientes/crm/:empresaId/tareas', () => {
         const ayer = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
         const id = await crearTarea(empresaId, { venceAt: ayer });
         const r = await pedir(`/clientes/crm/${empresaId}/tareas`, { sesion });
-        const t = r.cuerpo.tareas.find(x => x.id === id);
+        const t = r.datos.tareas.find(x => x.id === id);
         assert.ok(t, 'no se encontró la tarea vencida');
         assert.equal(t.vencida, true, 'una tarea con vencimiento pasado tiene que venir marcada');
-        assert.ok(r.cuerpo.vencidas >= 1, 'el contador de vencidas no subió');
+        assert.ok(r.datos.vencidas >= 1, 'el contador de vencidas no subió');
     });
 
     test('las subtareas no se listan sueltas, se cuentan en su madre', async () => {
@@ -126,9 +131,9 @@ describe('GET /clientes/crm/:empresaId/tareas', () => {
         const hija = await crearTarea(empresaId, { parentId: madre });
 
         const r = await pedir(`/clientes/crm/${empresaId}/tareas`, { sesion });
-        assert.ok(!r.cuerpo.tareas.some(t => t.id === hija),
+        assert.ok(!r.datos.tareas.some(t => t.id === hija),
             'la subtarea no debería aparecer como una fila propia');
-        const m = r.cuerpo.tareas.find(t => t.id === madre);
+        const m = r.datos.tareas.find(t => t.id === madre);
         assert.ok(m, 'la tarea madre tiene que estar');
         assert.equal(m.subtareasAbiertas, 1, 'la madre tiene que contar su subtarea abierta');
     });
@@ -154,9 +159,9 @@ describe('Filtro ?empresaId= en el listado de tareas', () => {
         const id = await crearTarea(empresaId);
         const r = await pedir(`/crm/tareas?empresaId=${empresaId}&limite=100`, { sesion });
         assert.equal(r.estado, 200);
-        assert.ok(r.cuerpo.tareas.some(t => t.id === id),
+        assert.ok(r.datos.tareas.some(t => t.id === id),
             'la tarea de esta empresa no salió en el listado filtrado');
-        assert.ok(r.cuerpo.tareas.every(t => !t.empresaId || t.empresaId === empresaId),
+        assert.ok(r.datos.tareas.every(t => !t.empresaId || t.empresaId === empresaId),
             'el listado filtrado trajo tareas de otra empresa');
     });
 
@@ -164,13 +169,13 @@ describe('Filtro ?empresaId= en el listado de tareas', () => {
         await crearTarea(empresaId);
         const con = await pedir(`/crm/tareas?empresaId=${empresaId}&limite=100`, { sesion });
         const sin = await pedir('/crm/tareas?limite=100', { sesion });
-        assert.ok(sin.cuerpo.total >= con.cuerpo.total,
+        assert.ok(sin.datos.total >= con.datos.total,
             'filtrar por empresa no puede devolver MÁS tareas que no filtrar');
     });
 
     test('un empresaId que no es UUID se ignora y no tumba la lista', async () => {
         const r = await pedir('/crm/tareas?empresaId=chanchito&limite=10', { sesion });
         assert.equal(r.estado, 200, 'un filtro mal escrito no debe tumbar la pantalla');
-        assert.equal(r.cuerpo.success, true);
+        assert.equal(r.datos.success, true);
     });
 });
