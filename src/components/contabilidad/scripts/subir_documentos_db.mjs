@@ -1,11 +1,70 @@
 import fs from 'fs';
 import path from 'path';
 import { pool } from '../../../database/db.js';
+// Boletas (39/41) y comprobantes de pago electrónico (48): el SII los declara
+// por TOTAL DEL MES. Ver src/lib/resumenRcv.js.
+import {
+    aNumero, etiquetaResumen, fechaDelPeriodo, periodoTributario, tipoDteDeNombre,
+} from '../../../lib/resumenRcv.js';
 
 const limpiarRut = (rut) => {
     if (!rut) return '';
     return rut.toString().toUpperCase().replace(/[^0-9K]/g, '');
 };
+
+/**
+ * Guarda —o ACTUALIZA— la fila del mes de un tipo que el SII declara por total:
+ * boletas (39, 41) y comprobantes de pago electrónico (48).
+ *
+ * No tiene folio ni contraparte: son 223 boletas a 223 personas distintas. Van
+ * `folio = periodo tributario` (202608) y RUT vacío, y con eso el índice único
+ * de la tabla garantiza UNA fila por empresa, tipo y mes.
+ *
+ * Por eso ACTUALIZA en vez de omitir, al revés que un documento normal: el
+ * resumen del SII sigue cambiando mientras el mes está abierto, y omitirlo
+ * dejaría congelado el primer número que se alcanzó a ver.
+ */
+export async function guardarResumenDelMes(client, doc, empresaId, tabla, esVenta) {
+    const tipoDte = tipoDteDeNombre(doc.Documento_Origen) || Number(doc.Tipo) || 0;
+    const folio = periodoTributario(doc.Periodo);
+    if (!tipoDte || !folio) {
+        throw new Error(`resumen ilegible: tipo "${doc.Documento_Origen}", periodo "${doc.Periodo}"`);
+    }
+
+    const neto = aNumero(doc.Monto_Neto);
+    const iva = aNumero(doc.IVA_Recuperable);
+    const exento = aNumero(doc.Monto_Exento);
+    const total = aNumero(doc.Monto_Total) || (neto + iva + exento);
+    const documentos = aNumero(doc.Numero_Documentos);
+    const etiqueta = etiquetaResumen(tipoDte, documentos);
+
+    const colRut = esVenta ? 'rut_cliente' : 'rut_proveedor';
+    const colNombre = esVenta ? 'razon_social_cliente' : 'razon_social_proveedor';
+
+    const existente = await client.query(
+        `SELECT id FROM ${tabla} WHERE empresa_id = $1 AND tipo_dte = $2 AND folio = $3`,
+        [empresaId, tipoDte, folio]
+    );
+
+    if (existente.rowCount > 0) {
+        await client.query(
+            `UPDATE ${tabla}
+                SET monto_neto = $1, monto_iva = $2, monto_total = $3,
+                    fecha_emision = $4, ${colNombre} = $5
+              WHERE id = $6`,
+            [neto, iva, total, fechaDelPeriodo(doc.Periodo), etiqueta, existente.rows[0].id]
+        );
+        return { accion: 'actualizado', etiqueta, documentos, neto };
+    }
+
+    await client.query(
+        `INSERT INTO ${tabla}
+            (empresa_id, ${colRut}, ${colNombre}, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision)
+         VALUES ($1, '', $2, $3, $4, $5, $6, $7, $8)`,
+        [empresaId, etiqueta, tipoDte, folio, neto, iva, total, fechaDelPeriodo(doc.Periodo)]
+    );
+    return { accion: 'insertado', etiqueta, documentos, neto };
+}
 
 export async function cargarJSONaBD(empresaId) {
     const rutaArchivo = path.join(process.cwd(), 'src', 'components', 'contabilidad', 'scripts', 'datos_sii', 'reporte_completo_sii.json');
@@ -24,6 +83,10 @@ export async function cargarJSONaBD(empresaId) {
         // 🧹 FILTRO ANTI-FANTASMAS DEL SII
         // ==========================================
         const documentos = documentosRaw.filter(doc => {
+            // La fila del mes (boletas, comprobantes) NO pasa por este filtro:
+            // no tiene Codigo_I ni las columnas de la tabla de detalle, así que
+            // el criterio de «fila fantasma» la descartaría siendo real.
+            if (doc.Es_Resumen) return true;
             const exento = (doc.Monto_Exento || "").trim();
             const codigoI = (doc.Codigo_I || "").trim();
             if (exento === "" && codigoI === "") return false;
@@ -60,9 +123,27 @@ export async function cargarJSONaBD(empresaId) {
         let ventasCargadas = 0;
         let omitidos = 0;
         let errores = 0;
+        // Las filas del mes se cuentan aparte: una sola fila puede valer 3.993
+        // documentos, y sumarla a «ventas: 1» diría lo contrario de lo que pasó.
+        let resumenes = 0;
+        let documentosEnResumen = 0;
 
         for (const doc of documentos) {
             try {
+                // ¿ES LA FILA DEL MES Y NO UN DOCUMENTO?
+                // Se resuelve antes que nada: no tiene folio, ni RUT, ni fecha
+                // de emisión propia, así que la limpieza de abajo no le sirve.
+                if (doc.Es_Resumen) {
+                    const esVenta = doc.Categoria === 'Venta';
+                    const r = await guardarResumenDelMes(
+                        client, doc, empresaId, esVenta ? tablaVentas : tablaCompras, esVenta
+                    );
+                    resumenes++;
+                    documentosEnResumen += r.documentos;
+                    console.log(`   Σ ${r.etiqueta}: neto $${r.neto.toLocaleString('es-CL')} — ${r.accion}.`);
+                    continue;
+                }
+
                 // Limpieza de datos
                 const rut = limpiarRut(doc.RUT_Proveedor);
                 const folio = parseInt(doc.Folio) || 0;
@@ -136,6 +217,10 @@ export async function cargarJSONaBD(empresaId) {
         console.log(`🛒 Compras insertadas: ${comprasCargadas}`);
         console.log(`📈 Ventas insertadas: ${ventasCargadas}`);
         console.log(`⏭️  Documentos omitidos (Ya existían): ${omitidos}`);
+        if (resumenes > 0) {
+            console.log(`Σ  Filas de total del mes (boletas / comprobantes): ${resumenes}`
+                + ` — ${documentosEnResumen.toLocaleString('es-CL')} documento(s) representado(s).`);
+        }
         if (errores > 0) console.log(`❌ Registros fallidos: ${errores}`);
         console.log("=".repeat(50) + "\n");
 
@@ -155,7 +240,7 @@ export async function cargarJSONaBD(empresaId) {
         // miraba la pantalla no tenía cómo distinguir «el SII no tenía nada» de
         // «algo se rompió». Se mantiene compatible con `if (cargaExitosa)` porque
         // un objeto también es verdadero.
-        return { ok: true, compras: comprasCargadas, ventas: ventasCargadas, omitidos };
+        return { ok: true, compras: comprasCargadas, ventas: ventasCargadas, omitidos, resumenes, documentosEnResumen };
 
     } catch (e) {
         if (client) await client.query('ROLLBACK');

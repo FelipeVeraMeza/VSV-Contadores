@@ -2,6 +2,11 @@ import puppeteer from 'puppeteer';
 import fs from 'fs';
 import path from 'path';
 import { cerrarNavegador } from '../../facturacion/scripts/cerrarNavegador.mjs';
+// Boletas (39/41) y comprobantes de pago electrónico (48): el SII los declara
+// por TOTAL DEL MES, no documento por documento. Ver src/lib/resumenRcv.js.
+import {
+    esPantallaResumen, leerResumenDelDom, normalizarResumen, resumenTieneDatos, tipoDteDeNombre,
+} from '../../../lib/resumenRcv.js';
 
 // ==========================================
 // FUNCIÓN PRINCIPAL
@@ -90,6 +95,10 @@ export async function ejecutarRobotSII({
 
     // Variable maestra para acumular todo
     let masterData = [];
+    // Lo que el portal declaró y la extracción no pudo traer. Viaja hasta la
+    // pantalla: una extracción incompleta que termina con el visto verde es
+    // peor que una que falla, porque nadie la revisa.
+    const avisos = [];
 
     try {
         // 1. LOGIN con el RUT del representante legal
@@ -166,7 +175,7 @@ export async function ejecutarRobotSII({
             const compras = await mirarPanel(page, 'COMPRAS');
             if (!compras.vacio) {
                 console.log("🛒 Escaneando tabla de Resúmenes (COMPRAS)...");
-                await escanearTablaResumen(page, masterData, anio, mes, 'Compra');
+                await escanearTablaResumen(page, masterData, anio, mes, 'Compra', avisos);
             }
 
             // B. VENTAS
@@ -175,7 +184,7 @@ export async function ejecutarRobotSII({
             const ventas = await mirarPanel(page, 'VENTAS');
             if (!ventas.vacio) {
                 console.log("📈 Escaneando tabla de Resúmenes (VENTAS)...");
-                await escanearTablaResumen(page, masterData, anio, mes, 'Venta');
+                await escanearTablaResumen(page, masterData, anio, mes, 'Venta', avisos);
             }
 
             mes--;
@@ -190,7 +199,7 @@ export async function ejecutarRobotSII({
             console.log('   ↳ Si arriba dice «el portal responde No hay información», el SII no tiene nada registrado para ese periodo y la extracción está bien: no hay qué traer.');
             console.log('   ↳ Si dice «sin aviso del portal y sin filas», la página no alcanzó a cargar y hay que volver a intentar.');
         }
-        return { success: true, count: masterData.length };
+        return { success: true, count: masterData.length, avisos };
 
     } catch (e) {
         // El motivo se devuelve para que llegue a la pantalla. Antes se perdía acá
@@ -227,7 +236,23 @@ export async function ejecutarRobotSII({
 // LÓGICA DE NAVEGACIÓN Y EXTRACCIÓN
 // ==========================================
 
-async function escanearTablaResumen(page, masterData, anio, mes, tipo) {
+async function escanearTablaResumen(page, masterData, anio, mes, tipo, avisos = []) {
+    // LO QUE EL PORTAL DICE QUE HAY, ANTES DE TOCAR NADA.
+    // Es la única forma de saber si la extracción se trajo todo: se compara
+    // contra esto al final. Sin esta comparación, un tipo de documento que el
+    // robot no sabe leer desaparece sin que nadie se entere — que es
+    // exactamente lo que pasó con las boletas.
+    const declaradoPorElSii = await page.evaluate(() =>
+        Array.from(document.querySelectorAll('table tbody tr')).map((tr) => {
+            const tds = tr.querySelectorAll('td');
+            if (tds.length < 2) return null;
+            return {
+                nombre: (tds[0].innerText || '').trim(),
+                documentos: Number((tds[1].innerText || '').replace(/[^\d]/g, '')) || 0,
+            };
+        }).filter(Boolean)
+    );
+
     const filas = await page.$$('table tbody tr');
     // Tercera vía por la que una extracción volvía en cero sin decir nada: la
     // tabla de resúmenes existe pero ninguna fila trae enlace, así que el bucle
@@ -245,7 +270,34 @@ async function escanearTablaResumen(page, masterData, anio, mes, tipo) {
             await link.click();
             await new Promise(r => setTimeout(r, 3000)); 
 
-            await escanearTablaDetalle(page, masterData, anio, mes, tipo, nombreDoc); 
+            // ¿EL SII ABRIÓ LA TABLA DE DETALLE O EL RESUMEN DEL MES?
+            //
+            // Las boletas (39, 41) y los comprobantes de pago electrónico (48) no
+            // se declaran documento por documento: el portal abre la pantalla
+            // «RESUMEN EN REGISTRO DE VENTA», un formulario con los totales.
+            // `escanearTablaDetalle` busca filas de 13 columnas, no encuentra
+            // ninguna y se va en blanco sin avisar. Así se perdían las ventas
+            // completas de cualquier cliente que emita boletas: MR PASTA tenía
+            // $34.080.032 en agosto y el sistema veía $38.815.
+            const textoPantalla = await page.evaluate(() => document.body.innerText);
+            if (esPantallaResumen(textoPantalla)) {
+                const datos = await page.evaluate(leerResumenDelDom);
+                const registro = normalizarResumen(datos, {
+                    periodo: `${mes}/${anio}`, categoria: tipo, documentoOrigen: nombreDoc,
+                });
+                if (resumenTieneDatos(registro)) {
+                    masterData.push(registro);
+                    console.log(`   Σ ${nombreDoc}: ${registro.Numero_Documentos} documento(s), `
+                        + `neto $${Number(registro.Monto_Neto).toLocaleString('es-CL')}, `
+                        + `IVA $${Number(registro.IVA_Recuperable).toLocaleString('es-CL')} — se guarda como total del mes.`);
+                } else {
+                    // Un mes sin boletas trae todo en cero: no es un error, pero
+                    // se dice, porque un silencio acá fue justamente el problema.
+                    console.log(`   Σ ${nombreDoc}: el resumen del mes viene en cero. No se guarda nada.`);
+                }
+            } else {
+                await escanearTablaDetalle(page, masterData, anio, mes, tipo, nombreDoc); 
+            }
 
             await page.evaluate(() => {
                 const btnVolver = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('Volver'));
@@ -256,6 +308,52 @@ async function escanearTablaResumen(page, masterData, anio, mes, tipo) {
     }
     if (!abiertos) {
         console.log(`   ⚠️  ${tipo}: la tabla tiene ${filas.length} fila(s) pero ninguna con enlace para abrir el detalle. No se extrajo nada.`);
+    }
+
+    cuadrarContraElPortal(declaradoPorElSii, masterData, anio, mes, tipo, avisos);
+}
+
+/**
+ * Compara, tipo por tipo, lo que el portal declaró contra lo que se trajo.
+ *
+ * Una fila de total del mes vale por los documentos que representa (223
+ * boletas son 223, no una), así que se cuenta por `Numero_Documentos`.
+ */
+export function cuadrarContraElPortal(declarado, masterData, anio, mes, tipo, avisos) {
+    const periodo = `${mes}/${anio}`;
+
+    for (const fila of declarado) {
+        if (!fila.documentos) continue;
+        const dte = tipoDteDeNombre(fila.nombre);
+
+        const traidos = masterData.filter((d) =>
+            d.Periodo === periodo && d.Categoria === tipo && tipoDteDeNombre(d.Documento_Origen) === dte);
+        const cuenta = traidos.reduce((n, d) => n + (d.Es_Resumen ? Number(d.Numero_Documentos) || 0 : 1), 0);
+
+        if (cuenta === 0) {
+            const aviso = `${tipo} ${periodo} · ${fila.nombre}: el SII declara ${fila.documentos} documento(s) y no se trajo ninguno.`;
+            console.log(`   ❌ ${aviso}`);
+            avisos.push(aviso);
+        } else if (cuenta !== fila.documentos) {
+            const desajuste = `${tipo} ${periodo} · ${fila.nombre}: el SII declara `
+                + `${fila.documentos} documento(s) y se trajeron ${cuenta}.`;
+
+            if (traidos.some((d) => d.Es_Resumen)) {
+                // En una fila de total del mes no hay explicación inocente: ese
+                // número sale del MISMO formulario del que salieron los montos.
+                // Si no cuadra, se leyó mal, y entonces los montos tampoco
+                // sirven. Es un aviso, no un comentario al margen.
+                console.log(`   ❌ ${desajuste}`);
+                avisos.push(desajuste);
+            } else {
+                // En el detalle sí puede haber desfase sin que nada esté roto:
+                // el portal actualiza el resumen antes que el listado, y el
+                // listado se lee de a páginas.
+                console.log(`   ⚠️  ${desajuste}`);
+            }
+        } else {
+            console.log(`   ✓  ${tipo} ${periodo} · ${fila.nombre}: ${cuenta} de ${fila.documentos}.`);
+        }
     }
 }
 

@@ -1,0 +1,68 @@
+<!doctype html>
+<!--
+  La misma pantalla para el tipo 48 (comprobantes de pago electrónico), MR
+  PASTA, periodo 202607. Trae algo que la del 39 no tiene: el «Resumen por
+  canal de venta», tres radios donde viene marcado «Ambos(Total)». Los valores
+  del formulario son los de esa opción: si la lectura toma el texto del radio
+  como si fuera un monto, o se salta el formulario por no reconocerlo, acá se cae.
+-->
+<html lang="es"><body>
+  <h2>RESUMEN EN REGISTRO DE VENTA</h2>
+
+  <div class="row">
+    <div class="col"><div class="form-group"><label>Rut empresa</label>
+      <div class="campo"><input id="g01" type="text" readonly value="77944164-4"></div></div></div>
+    <div class="col"><div class="form-group"><label>Operacion</label>
+      <div class="campo"><input id="g02" type="text" readonly value="VENTA"></div></div></div>
+  </div>
+
+  <div class="row">
+    <div class="col"><div class="form-group"><label>Periodo Tributario</label>
+      <div class="campo"><input id="g03" type="text" readonly value="202607"></div></div></div>
+    <div class="col"><div class="form-group"><label>Tipo Documento</label>
+      <div class="campo"><select id="g04"><option selected>Total mes Comprobantes Pago Electrónico (48)</option></select></div></div></div>
+  </div>
+
+  <div class="row">
+    <div class="col"><div class="form-group"><label>Numero de Documentos</label>
+      <div class="campo"><input id="g05" type="text" readonly value="4078"></div></div></div>
+    <div class="col"><div class="form-group"><label>Resumen por canal de venta</label>
+      <div class="campo">
+        <label><input type="radio" name="canal" value="P"> Presencial</label>
+        <label><input type="radio" name="canal" value="I"> Internet</label>
+        <label><input type="radio" name="canal" value="A" checked> Ambos(Total)</label>
+      </div></div></div>
+  </div>
+
+  <div class="row">
+    <div class="col"><div class="form-group"><label>Operaciones Exentas</label>
+      <div class="campo"><input id="g06" type="text" readonly value=""></div></div></div>
+    <div class="col"><div class="form-group"><label>Montos Exentos</label>
+      <div class="campo"><input id="g07" type="text" readonly value="0"></div></div></div>
+  </div>
+
+  <div class="row">
+    <div class="col"><div class="form-group"><label>Montos Netos</label>
+      <div class="campo"><input id="g08" type="text" readonly value="32409108"></div></div></div>
+    <div class="col"><div class="form-group"><label>Total Monto IVA</label>
+      <div class="campo"><input id="g09" type="text" readonly value="6157731"></div></div></div>
+  </div>
+
+  <div class="row">
+    <div class="col"><div class="form-group"><label>Total Monto IVA Propio</label>
+      <div class="campo"><input id="g10" type="text" readonly value=""></div></div></div>
+    <div class="col"><div class="form-group"><label>Total de IVA a Cuenta de Terceros</label>
+      <div class="campo"><input id="g11" type="text" readonly value=""></div></div></div>
+  </div>
+
+  <div class="row">
+    <div class="col"><div class="form-group"><label>Total Ley 18211</label>
+      <div class="campo"><input id="g12" type="text" readonly value=""></div></div></div>
+    <div class="col"><div class="form-group"><label>Total de los Montos Totales</label>
+      <div class="campo"><input id="g13" type="text" readonly value="38566838"></div></div></div>
+  </div>
+
+  <button type="button">Ingreso opcional de ventas diarias</button>
+  <button type="button">Elimina</button>
+  <button type="button">Volver pantalla anterior</button>
+</body></html>

@@ -278,18 +278,37 @@ app.post('/api/sincronizar-sii', apiLimiter, requireSession, requireAdmin, async
                     // buscaba las compras y no había ninguna, sin forma de saber
                     // si el SII no tenía nada o si el robot se había roto en
                     // silencio. Pasó con A&L SOLUCIONES el 27-08-2026.
-                    const { compras = 0, ventas = 0, omitidos = 0 } = cargaExitosa;
-                    const total = compras + ventas;
+                    const { compras = 0, ventas = 0, omitidos = 0,
+                            resumenes = 0, documentosEnResumen = 0 } = cargaExitosa;
+                    const total = compras + ventas + resumenes;
+
+                    // Las boletas y los comprobantes de pago entran como UNA fila
+                    // con el total del mes, así que hay que nombrarlos: si no, una
+                    // extracción que trajo 3.993 boletas dice «1 venta» y parece
+                    // que no trajo nada.
+                    const notaResumen = resumenes > 0
+                        ? ` Además, ${resumenes} total(es) del mes (boletas / comprobantes de pago) por `
+                          + `${documentosEnResumen.toLocaleString('es-CL')} documento(s).`
+                        : '';
+
                     let message;
                     if (total > 0) {
-                        message = `Se agregaron ${compras} compra(s) y ${ventas} venta(s).`;
+                        message = `Se agregaron ${compras} compra(s) y ${ventas} venta(s).${notaResumen}`;
                         if (omitidos) message += ` Otros ${omitidos} ya estaban registrados.`;
                     } else if (omitidos > 0) {
                         message = `Sin novedades: los ${omitidos} documentos del periodo ya estaban registrados.`;
                     } else {
                         message = 'El SII no tiene documentos registrados en ese periodo, así que no se agregó nada. Revisa que el rango de meses sea el correcto.';
                     }
-                    return res.json({ success: true, message, compras, ventas, omitidos });
+                    // Lo que el portal declaró y el robot no pudo traer se dice
+                    // ACÁ, en la misma pantalla del visto verde. Si queda solo en
+                    // el log del servidor, nadie lo ve.
+                    const avisos = resultado.avisos || [];
+                    if (avisos.length) {
+                        message += ` ATENCIÓN: ${avisos.join(' ')}`;
+                    }
+
+                    return res.json({ success: true, message, compras, ventas, omitidos, resumenes, documentosEnResumen, avisos });
                 } else {
                     return res.status(500).json({ success: false, message: "Los datos se extrajeron, pero falló la escritura en BD." });
                 }

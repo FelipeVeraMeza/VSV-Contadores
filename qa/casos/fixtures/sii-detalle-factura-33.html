@@ -1,0 +1,70 @@
+<!doctype html>
+<!--
+  La OTRA pantalla: el detalle documento por documento de las facturas (33),
+  DENTRO de la página que lo contiene, como se ve de verdad en el portal.
+
+  Eso último es lo que hace útil esta copia. El texto de la página incluye
+  «REGISTRO DE COMPRAS Y VENTAS» y «RESUMEN REGISTRO DE VENTAS» (así, sin el
+  «EN»), que se parecen mucho a «RESUMEN EN REGISTRO DE VENTA», que es la
+  pantalla del total del mes. Si el reconocimiento se afloja, esta copia lo
+  delata: confundirlas dejaría de extraer las facturas, que es peor que el bug
+  que se vino a arreglar.
+
+  Las filas 39 y 48 traen la etiqueta RESUMEN con la que el propio SII las
+  marca en la tabla de tipos.
+-->
+<html lang="es"><body>
+  <h1>REGISTRO DE COMPRAS Y VENTAS</h1>
+  <p>En esta página encontrará toda la información y opciones relacionadas con la consulta de Registro de Compra y Venta.</p>
+
+  <div class="filtros">
+    <label>RUT: <select><option selected>77944164-4</option></select></label>
+    <label>Periodo: <select><option selected>Agosto</option></select>
+      <select><option selected>2026</option></select></label>
+    <button type="button">Consultar</button>
+  </div>
+
+  <ul class="tabs">
+    <li><a href="#compra">COMPRA</a></li>
+    <li class="active"><a href="#venta">VENTA</a></li>
+    <li><a href="#observados">Documentos Observados</a></li>
+    <li><a href="#diferidas">Descargas Diferidas</a></li>
+  </ul>
+
+  <h3>RESUMEN REGISTRO DE VENTAS</h3>
+  <p>A continuación, se muestra un resumen por tipo de documento del detalle de este registro.</p>
+  <p><b>Fecha de actualizacion :</b> 03/09/2026 03:44:13</p>
+
+  <table id="resumenes">
+    <thead><tr>
+      <th>Tipo Documento</th><th>Total Documentos</th><th>Monto Exento</th>
+      <th>Monto Neto</th><th>Monto IVA</th><th>Monto Total</th>
+    </tr></thead>
+    <tbody>
+      <tr><td><a href="#d33">Factura Electrónica (33)</a></td>
+          <td>2</td><td>0</td><td>38.815</td><td>7.374</td><td>46.189</td></tr>
+      <tr><td><a href="#d39">Total Oper. del mes Boleta Electr. (39)</a> <span class="badge">RESUMEN</span></td>
+          <td>223</td><td>0</td><td>1.917.646</td><td>364.334</td><td>2.281.980</td></tr>
+      <tr><td><a href="#d48">Total mes Comprobantes Pago Electrónico (48)</a> <span class="badge">RESUMEN</span></td>
+          <td>3.993</td><td>0</td><td>32.123.571</td><td>6.103.475</td><td>38.227.050</td></tr>
+    </tbody>
+  </table>
+
+  <div id="detalle">
+    <h3>Tipo de documento: Factura Electrónica (33)</h3>
+    <p>Total documentos: 124</p>
+    <label>Mostrando <select name="tabla_length"><option>10</option><option>100</option></select> documentos por página</label>
+    <table><thead><tr>
+        <th>Tipo Compra</th><th>RUT Proveedor</th><th>Folio</th><th>Fecha Docto</th><th>Fecha Recepcion</th>
+        <th>Fecha Acuse</th><th>Monto Exento</th><th>Monto Neto</th><th>Monto IVA Recuperable</th>
+        <th>Monto Total</th><th>Otros Impuestos</th><th>IVA No Recuperable</th><th>Codigo I</th>
+      </tr></thead>
+      <tbody>
+        <tr><td>Del Giro</td><td>77770491-5</td><td>6097984</td><td>31/07/2026</td><td>31/07/2026</td><td></td>
+            <td>0</td><td>32.622</td><td>6.198</td><td>38.820</td><td></td><td></td><td>38.820</td></tr>
+        <tr><td>Del Giro</td><td>81537600-5</td><td>44901182</td><td>30/07/2026</td><td>30/07/2026</td><td></td>
+            <td>0</td><td>18.900</td><td>3.591</td><td>22.491</td><td></td><td></td><td>22.491</td></tr>
+      </tbody></table>
+    <button type="button">Volver pantalla anterior</button>
+  </div>
+</body></html>

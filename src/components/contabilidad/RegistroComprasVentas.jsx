@@ -19,7 +19,23 @@ const TIPO_DTE_MAP = {
   56: "NOTA DE DEBITO",
   52: "GUIA DE DESPACHO",
   39: "BOLETA ELECTRONICA",
+  41: "BOLETA EXENTA",
+  46: "FACTURA DE COMPRA",
+  48: "COMPROBANTE DE PAGO",
   110: "FACTURA EXPORTACION"
+};
+
+// El SII no entrega estos documentos uno por uno, sino el TOTAL DEL MES. Su
+// fila no tiene folio ni contraparte: lleva el periodo tributario (202608) en
+// el folio, y hay que mostrarla como lo que es y no como una factura con un
+// folio gigante. Ver src/lib/resumenRcv.js.
+const TIPOS_RESUMEN = [39, 41, 48];
+const esFilaDelMes = (tipoDte) => TIPOS_RESUMEN.includes(Number(tipoDte));
+
+// 202608 → «MES 08/2026».
+const periodoDelFolio = (folio) => {
+  const t = String(folio ?? '');
+  return /^\d{6}$/.test(t) ? `MES ${t.slice(4)}/${t.slice(0, 4)}` : `#${t}`;
 };
 
 const MESES = [
@@ -315,7 +331,8 @@ const RegistroComprasVentas = ({ empresaId: propEmpresaId, onGuardarSuperficial 
                     
                     const rutRelacionado = activeView === 'compras' ? doc.rut_proveedor : doc.rut_cliente;
                     const razonSocialRaw = activeView === 'compras' ? doc.razon_social_proveedor : doc.razon_social;
-                    const razonSocial = formatText(razonSocialRaw || 'SIN RAZON SOCIAL');
+                    const filaDelMes = esFilaDelMes(doc.tipo_dte);
+                    const razonSocial = formatText(razonSocialRaw || (filaDelMes ? 'TOTAL DEL MES' : 'SIN RAZON SOCIAL'));
                     
                     return (
                       <tr key={doc.id} className="hover:bg-white transition-colors group">
@@ -327,13 +344,17 @@ const RegistroComprasVentas = ({ empresaId: propEmpresaId, onGuardarSuperficial 
                             {TIPO_DTE_MAP[doc.tipo_dte] || `TIPO ${doc.tipo_dte}`}
                           </span>
                         </td>
-                        <td className="px-6 py-4 font-black text-slate-900 italic">#{doc.folio}</td>
+                        <td className="px-6 py-4 font-black text-slate-900 italic">
+                          {filaDelMes ? periodoDelFolio(doc.folio) : `#${doc.folio}`}
+                        </td>
                         <td className="px-6 py-4">
                           <div className="flex flex-col">
                             <span className="text-xs text-slate-700 font-black truncate max-w-[200px]" title={razonSocial}>
                               {razonSocial}
                             </span>
-                            <span className="text-[9px] font-mono font-bold text-slate-400 mt-0.5">{rutRelacionado}</span>
+                            <span className="text-[9px] font-mono font-bold text-slate-400 mt-0.5">
+                              {filaDelMes ? 'RESUMEN DEL SII · SIN FOLIO NI RUT' : rutRelacionado}
+                            </span>
                           </div>
                         </td>
                         <td className="px-6 py-4 text-right font-mono font-bold text-xs">{formatCLP(neto)}</td>
