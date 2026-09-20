@@ -1,0 +1,34 @@
+<!doctype html>
+<!--
+  Copia de la tabla de DETALLE de compras del SII, con los 24 encabezados
+  exactos que Felipe copió del portal el 20-09-2026 (MR PASTA, agosto 2026).
+
+  Es la copia que prueba el arreglo de fondo: leer las columnas por su NOMBRE y
+  no por su posición. Las trampas están todas acá:
+
+    · «Total Otros Impuestos» (índice 9) — lo que el código viejo guardaba como
+      monto total. La última fila la trae con valor, y es la que reproduce el
+      daño: $921.992 quedaban guardados como $8.110.
+    · «Monto Total» de verdad está en el índice 12, donde el código viejo creía
+      que estaba el «Código I».
+    · «Monto Neto Activo Fijo» y «Monto Iva No Recuperable», que se llevan por
+      delante a «Monto Neto» y «Monto IVA Recuperable» si se busca por
+      coincidencia parcial en vez de exacta.
+    · la razón social, que no es una columna: cuelga del enlace del RUT.
+-->
+<html lang="es"><body>
+  <h4>Tipo de documento: Factura Electrónica (33)</h4>
+  <p>Total documentos: 137</p>
+  <label>Mostrando <select name="tabla_length"><option>10</option><option>100</option></select> documentos por página</label>
+  <table class="table">
+    <thead><tr><th>Tipo Compra</th><th>RUT Proveedor</th><th>Folio</th><th>Fecha Docto.</th><th>Fecha Recepción</th><th>Fecha Acuse Recibo</th><th>Monto Exento</th><th>Monto Neto</th><th>Monto IVA Recuperable</th><th>Total Otros Impuestos</th><th>Monto Iva No Recuperable</th><th>Código Iva No Recuperable</th><th>Monto Total</th><th>Monto Neto Activo Fijo</th><th>IVA Activo Fijo</th><th>IVA uso Común</th><th>Impto. Sin Derecho a Crédito</th><th>IVA No Retenido</th><th>Tipo Docto. Referencia</th><th>Folio Docto. Referencia</th><th>Tabacos Puros</th><th>Tabacos Cigarrillos</th><th>Tabacos Elaborados</th><th>NCE o NDE sobre Fact. de Compra</th></tr></thead>
+    <tbody>
+      <tr><td><span class="glyphicon"></span>Del Giro</td><td><a href="#" title="TARJETAS DE PAGO SANTANDER GETNET CHILE S.A.">77190692-3</a></td><td><a href="#">6201440</a></td><td>31/08/2026</td><td>31/08/2026 22:46:40</td><td><span class="label">P</span></td><td>0</td><td>758.037</td><td>144.028</td><td></td><td>0</td><td>0</td><td>902.065</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+      <tr><td><span class="glyphicon"></span>Del Giro</td><td><a href="#" title="COMERCIAL LOS ANDES LTDA">76211425-9</a></td><td><a href="#">3354430</a></td><td>31/08/2026</td><td>31/08/2026 11:37:05</td><td><span class="label">P</span></td><td>0</td><td>35.195</td><td>6.687</td><td></td><td>0</td><td>0</td><td>41.882</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+      <tr><td><span class="glyphicon"></span>Del Giro</td><td><a href="#" title="DISTRIBUIDORA DEL SUR SPA">76032107-9</a></td><td><a href="#">821235</a></td><td>31/08/2026</td><td>31/08/2026 16:28:44</td><td><span class="label">P</span></td><td>0</td><td>2.831</td><td>538</td><td></td><td>0</td><td>0</td><td>3.369</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+      <tr><td><span class="glyphicon"></span>Del Giro</td><td><a href="#" title="SERVICIOS GENERALES SPA">77883516-9</a></td><td><a href="#">188</a></td><td>31/08/2026</td><td>31/08/2026 10:50:23</td><td><span class="label">P</span></td><td>0</td><td>22.395</td><td>4.255</td><td></td><td>0</td><td>0</td><td>26.650</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+      <tr><td><span class="glyphicon"></span>Del Giro</td><td><a href="#" title="EMPRESAS CAROZZI S.A.">81537600-5</a></td><td><a href="#">45087721</a></td><td>30/08/2026</td><td>30/08/2026 11:38:22</td><td><span class="label">P</span></td><td>0</td><td>26.861</td><td>5.104</td><td></td><td>0</td><td>0</td><td>31.965</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+      <tr><td><span class="glyphicon"></span>Del Giro</td><td><a href="#" title="PROVEEDOR CON OTROS IMPUESTOS SPA">77965620-9</a></td><td><a href="#">5733742</a></td><td>29/08/2026</td><td>29/08/2026 09:12:00</td><td><span class="label">P</span></td><td>0</td><td>774.781</td><td>147.211</td><td>8.110</td><td>0</td><td>0</td><td>921.992</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+    </tbody>
+  </table>
+</body></html>

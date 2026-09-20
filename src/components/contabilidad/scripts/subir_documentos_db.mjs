@@ -87,10 +87,15 @@ export async function cargarJSONaBD(empresaId) {
             // no tiene Codigo_I ni las columnas de la tabla de detalle, así que
             // el criterio de «fila fantasma» la descartaría siendo real.
             if (doc.Es_Resumen) return true;
-            const exento = (doc.Monto_Exento || "").trim();
-            const codigoI = (doc.Codigo_I || "").trim();
-            if (exento === "" && codigoI === "") return false;
-            return true;
+
+            // Una fila real tiene folio y algún monto. Antes esto miraba
+            // «Monto_Exento» y «Codigo_I», y «Codigo_I» era en verdad el Monto
+            // Total leído de la columna equivocada: el filtro funcionaba de
+            // casualidad. Ahora se pregunta lo que de verdad importa.
+            const folio = (doc.Folio || "").trim();
+            const neto = (doc.Monto_Neto || "").trim();
+            const total = (doc.Monto_Total || "").trim();
+            return folio !== "" && (neto !== "" || total !== "");
         });
 
         console.log(`🚀 Iniciando carga. Se descartaron ${documentosRaw.length - documentos.length} filas fantasma.`);
@@ -146,6 +151,9 @@ export async function cargarJSONaBD(empresaId) {
 
                 // Limpieza de datos
                 const rut = limpiarRut(doc.RUT_Proveedor);
+                // El SII la trae en el globito del RUT. Si no vino, va NULL y
+                // no una cadena vacía: NULL dice «no lo sé», '' diría «no tiene».
+                const razonSocial = (doc.Razon_Social || '').trim() || null;
                 const folio = parseInt(doc.Folio) || 0;
                 
                 const tipoDteMatch = doc.Documento_Origen.match(/\((\d+)\)/);
@@ -161,8 +169,11 @@ export async function cargarJSONaBD(empresaId) {
                 const montoNeto = parseFloat((doc.Monto_Neto || '0').replace(/\./g, '')) || 0;
                 const montoIva = parseFloat((doc.IVA_Recuperable || '0').replace(/\./g, '')) || 0;
                 
-                const totalTexto = (doc.Monto_Total && doc.Monto_Total.trim() !== "") ? doc.Monto_Total : (doc.Codigo_I || '0');
-                const montoTotal = parseFloat(totalTexto.replace(/\./g, '')) || (montoNeto + montoIva);
+                // El total sale de la columna «Monto Total» y ya no de un
+                // respaldo: el respaldo era «Codigo_I», que resultó ser esa
+                // misma columna leída de más allá. Si viene vacía se suma, que
+                // es aritmética y no una suposición.
+                const montoTotal = parseFloat((doc.Monto_Total || '').replace(/\./g, '')) || (montoNeto + montoIva);
 
                 // ==========================================
                 // 🛡️ INYECCIÓN CON PROTECCIÓN ANTI-DUPLICADOS (RUT + FOLIO)
@@ -178,10 +189,10 @@ export async function cargarJSONaBD(empresaId) {
                     } else {
                         const queryCompra = `
                             INSERT INTO ${tablaCompras}
-                            (empresa_id, rut_proveedor, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision)
-                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                            (empresa_id, rut_proveedor, razon_social_proveedor, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision)
+                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                         `;
-                        await client.query(queryCompra, [empresaId, rut, tipoDte, folio, montoNeto, montoIva, montoTotal, fechaEmision]);
+                        await client.query(queryCompra, [empresaId, rut, razonSocial, tipoDte, folio, montoNeto, montoIva, montoTotal, fechaEmision]);
                         comprasCargadas++;
                     }
 
@@ -196,10 +207,10 @@ export async function cargarJSONaBD(empresaId) {
                     } else {
                         const queryVenta = `
                             INSERT INTO ${tablaVentas}
-                            (empresa_id, rut_cliente, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision)
-                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                            (empresa_id, rut_cliente, razon_social_cliente, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision)
+                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                         `;
-                        await client.query(queryVenta, [empresaId, rut, tipoDte, folio, montoNeto, montoIva, montoTotal, fechaEmision]);
+                        await client.query(queryVenta, [empresaId, rut, razonSocial, tipoDte, folio, montoNeto, montoIva, montoTotal, fechaEmision]);
                         ventasCargadas++;
                     }
                 }

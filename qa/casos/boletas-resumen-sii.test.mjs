@@ -32,7 +32,8 @@ import {
     resumenTieneDatos, etiquetaResumen, periodoTributario, fechaDelPeriodo, tipoDteDeNombre,
 } from '../../src/lib/resumenRcv.js';
 import { guardarResumenDelMes } from '../../src/components/contabilidad/scripts/subir_documentos_db.mjs';
-import { cuadrarContraElPortal } from '../../src/components/contabilidad/scripts/sincronizador_sii.mjs';
+import { cuadrarContraElPortal, escanearTablaDetalle } from '../../src/components/contabilidad/scripts/sincronizador_sii.mjs';
+import { mapearColumnas, columnasQueFaltan } from '../../src/lib/columnasRcv.js';
 
 const FIXTURES = path.join(process.cwd(), 'qa', 'casos', 'fixtures');
 const urlDe = (archivo) => pathToFileURL(path.join(FIXTURES, archivo)).href;
@@ -186,6 +187,13 @@ describe('Guardar la fila del mes en el libro de ventas', () => {
         try {
             await client.query('BEGIN');
 
+            // La prueba no puede depender de si MR PASTA ya tiene la fila de
+            // agosto: desde la extracción real del 20-09-2026 la tiene. Se
+            // parte de cero DENTRO de la transacción, que termina en ROLLBACK.
+            await client.query(
+                `DELETE FROM documentos_emitidos_empresa
+                  WHERE empresa_id = $1 AND tipo_dte = 39 AND folio = 202608`, [empresaId]);
+
             const primera = await guardarResumenDelMes(
                 client, docDe(1917646, 364334, 2281980, 223), empresaId, 'documentos_emitidos_empresa', true);
             assert.equal(primera.accion, 'insertado');
@@ -316,5 +324,136 @@ describe('Avisar cuando el portal declara algo que no se trajo', () => {
             { ...factura(2), Categoria: 'Compra' },               // otro libro
         ], 2026, 8, 'Venta', avisos);
         assert.equal(avisos.length, 3, 'Nada de lo de arriba es de agosto/ventas: los tres tipos faltan.');
+    });
+});
+
+// ============================================================================
+// SEGUNDA PARTE · LAS COLUMNAS DE LA TABLA DE DETALLE
+// ----------------------------------------------------------------------------
+// La corrida real de MR PASTA del 20-09-2026 dejó a la vista un bug distinto y
+// más viejo: el detalle se leía por POSICIÓN fija de columna, y las posiciones
+// estaban corridas desde la novena en adelante.
+//
+//     índice 9  = «Total Otros Impuestos», que se guardaba como monto total
+//     índice 12 = «Monto Total», que se guardaba como «Código I»
+//
+// Efecto medido: 18 de 107 compras con el total mal (una de $921.992 quedó en
+// $8.110, $3.570.012 de diferencia) y las 2 facturas de venta con el IVA
+// guardado en el campo del neto. Los encabezados de esta prueba son los 24 que
+// Felipe copió del portal.
+// ============================================================================
+describe('Encontrar cada columna por su nombre', () => {
+    const ENCABEZADOS_REALES = [
+        'Tipo Compra', 'RUT Proveedor', 'Folio', 'Fecha Docto.', 'Fecha Recepción', 'Fecha Acuse Recibo',
+        'Monto Exento', 'Monto Neto', 'Monto IVA Recuperable', 'Total Otros Impuestos',
+        'Monto Iva No Recuperable', 'Código Iva No Recuperable', 'Monto Total',
+        'Monto Neto Activo Fijo', 'IVA Activo Fijo', 'IVA uso Común', 'Impto. Sin Derecho a Crédito',
+        'IVA No Retenido', 'Tipo Docto. Referencia', 'Folio Docto. Referencia',
+        'Tabacos Puros', 'Tabacos Cigarrillos', 'Tabacos Elaborados', 'NCE o NDE sobre Fact. de Compra',
+    ];
+
+    test('el monto total es la columna 12, no la 9', () => {
+        const cols = mapearColumnas(ENCABEZADOS_REALES);
+        assert.equal(cols.total, 12, 'La 9 es «Total Otros Impuestos»: ahí estaba el bug.');
+        assert.notEqual(cols.total, 9);
+    });
+
+    test('«Monto Neto Activo Fijo» no le roba el puesto a «Monto Neto»', () => {
+        const cols = mapearColumnas(ENCABEZADOS_REALES);
+        assert.equal(cols.neto, 7);
+        assert.equal(cols.exento, 6);
+    });
+
+    test('«Monto Iva No Recuperable» no le roba el puesto al IVA recuperable', () => {
+        assert.equal(mapearColumnas(ENCABEZADOS_REALES).iva, 8);
+    });
+
+    test('sirve igual si el SII cambia el orden o las palabras (ventas)', () => {
+        // En ventas el de enfrente es el cliente, no el proveedor, y el IVA se
+        // llama distinto. Leer por nombre es lo que hace que no importe.
+        const cols = mapearColumnas([
+            'Tipo Doc', 'Tipo Venta', 'Rut cliente', 'Razon Social', 'Folio',
+            'Fecha Docto.', 'Fecha Recepcion', 'Monto Exento', 'Monto Neto', 'Monto IVA', 'Monto Total',
+        ]);
+        assert.equal(cols.rut, 2);
+        assert.equal(cols.razon, 3);
+        assert.equal(cols.folio, 4);
+        assert.equal(cols.neto, 8);
+        assert.equal(cols.iva, 9);
+        assert.equal(cols.total, 10);
+        assert.deepEqual(columnasQueFaltan(cols), []);
+    });
+
+    test('la coincidencia es exacta, no «la que se parezca»', () => {
+        // Hoy el SII pone «Monto Neto» antes que «Monto Neto Activo Fijo», así
+        // que buscar por parecido funcionaría de casualidad. Esta lista es la
+        // misma al revés: si algún día el portal cambia el orden, la búsqueda
+        // por parecido se lleva la columna equivocada y nadie se entera.
+        const cols = mapearColumnas([
+            'Folio', 'Monto Neto Activo Fijo', 'Monto Neto',
+            'Total Otros Impuestos', 'Monto Total', 'Monto Iva No Recuperable', 'Monto IVA Recuperable',
+        ]);
+        assert.equal(cols.neto, 2, 'Se llevó «Monto Neto Activo Fijo».');
+        assert.equal(cols.total, 4, 'Se llevó «Total Otros Impuestos»: el bug original.');
+        assert.equal(cols.iva, 6, 'Se llevó «Monto Iva No Recuperable».');
+    });
+
+    test('si falta una columna obligatoria, se dice cuál', () => {
+        const cols = mapearColumnas(['Folio', 'Monto Neto', 'Monto Exento']);
+        assert.deepEqual(columnasQueFaltan(cols).sort(), ['iva', 'total']);
+    });
+});
+
+describe('Leer la tabla de detalle de verdad', () => {
+    test('los montos salen de la columna correcta, incluida la fila con otros impuestos', async () => {
+        await pagina.goto(urlDe('sii-detalle-compras-33.html'), { waitUntil: 'domcontentloaded' });
+
+        const docs = [];
+        const avisos = [];
+        await escanearTablaDetalle(pagina, docs, 2026, 8, 'Compra', 'Factura Electrónica (33)', avisos);
+
+        assert.deepEqual(avisos, [], 'Una tabla normal no puede generar avisos: ' + avisos.join(' | '));
+        assert.equal(docs.length, 6);
+
+        const trampa = docs.find((d) => d.Folio === '5733742');
+        assert.equal(trampa.Monto_Neto, '774.781');
+        assert.equal(trampa.IVA_Recuperable, '147.211');
+        assert.equal(trampa.Monto_Total, '921.992',
+            'Con el bug viejo acá quedaba «8.110», que es el «Total Otros Impuestos».');
+
+        const primera = docs.find((d) => d.Folio === '6201440');
+        assert.equal(primera.Monto_Neto, '758.037');
+        assert.equal(primera.Monto_Total, '902.065');
+        assert.equal(primera.RUT_Proveedor, '77190692-3');
+        assert.equal(primera.Fecha_Docto, '31/08/2026');
+    });
+
+    test('la razón social se saca del globito del RUT', async () => {
+        await pagina.goto(urlDe('sii-detalle-compras-33.html'), { waitUntil: 'domcontentloaded' });
+
+        const docs = [];
+        await escanearTablaDetalle(pagina, docs, 2026, 8, 'Compra', 'Factura Electrónica (33)', []);
+
+        const primera = docs.find((d) => d.Folio === '6201440');
+        assert.equal(primera.Razon_Social, 'TARJETAS DE PAGO SANTANDER GETNET CHILE S.A.',
+            'Sin esto quedan las 107 compras con «SIN RAZÓN SOCIAL», como pasó en MR PASTA.');
+        assert.ok(docs.every((d) => d.Razon_Social && d.Razon_Social.length > 3));
+    });
+
+    test('si el SII cambia las columnas, NO se guarda nada y se avisa', async () => {
+        // Lo más importante de todo el arreglo: antes, con las columnas movidas,
+        // el robot guardaba números equivocados y terminaba con el visto verde.
+        await pagina.setContent(`<table>
+            <thead><tr><th>Folio</th><th>Monto Exento</th><th>Una columna nueva</th></tr></thead>
+            <tbody><tr><td>123</td><td>0</td><td>999</td></tr></tbody></table>`);
+
+        const docs = [];
+        const avisos = [];
+        await escanearTablaDetalle(pagina, docs, 2026, 8, 'Compra', 'Factura Electrónica (33)', avisos);
+
+        assert.deepEqual(docs, [], 'Un número plausible y falso en el libro es peor que uno que falta.');
+        assert.equal(avisos.length, 1);
+        assert.ok(/cambi[óo] de columnas/.test(avisos[0]), avisos[0]);
+        assert.ok(avisos[0].includes('neto') && avisos[0].includes('total'), avisos[0]);
     });
 });

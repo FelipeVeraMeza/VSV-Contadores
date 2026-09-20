@@ -22,6 +22,11 @@ export const TIPO_DTE_LABEL = {
 export const TIPO_DTE_CORTO = {
     33: 'FAC. ELECTRÓNICA', 34: 'FAC. EXENTA', 39: 'BOLETA', 52: 'GUÍA DE DESPACHO',
     56: 'NOTA DE DÉBITO', 61: 'NOTA DE CRÉDITO', 110: 'FAC. EXPORTACIÓN',
+    // Faltaban, y salían en pantalla como «TIPO 48». Los tres llegan desde el
+    // Registro de Compras y Ventas: la boleta exenta y los comprobantes de pago
+    // electrónico como total del mes (ver src/lib/resumenRcv.js), y la factura
+    // de compra en el libro de compras.
+    41: 'BOLETA EXENTA', 46: 'FAC. DE COMPRA', 48: 'COMPROBANTE DE PAGO',
 };
 
 export const esNotaCredito = (tipoDte) => Number(tipoDte) === TIPO_DTE.NOTA_CREDITO;

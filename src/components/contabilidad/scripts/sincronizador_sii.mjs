@@ -7,6 +7,7 @@ import { cerrarNavegador } from '../../facturacion/scripts/cerrarNavegador.mjs';
 import {
     esPantallaResumen, leerResumenDelDom, normalizarResumen, resumenTieneDatos, tipoDteDeNombre,
 } from '../../../lib/resumenRcv.js';
+import { mapearColumnas, columnasQueFaltan } from '../../../lib/columnasRcv.js';
 
 // ==========================================
 // FUNCIÓN PRINCIPAL
@@ -296,7 +297,7 @@ async function escanearTablaResumen(page, masterData, anio, mes, tipo, avisos = 
                     console.log(`   Σ ${nombreDoc}: el resumen del mes viene en cero. No se guarda nada.`);
                 }
             } else {
-                await escanearTablaDetalle(page, masterData, anio, mes, tipo, nombreDoc); 
+                await escanearTablaDetalle(page, masterData, anio, mes, tipo, nombreDoc, avisos);
             }
 
             await page.evaluate(() => {
@@ -357,52 +358,102 @@ export function cuadrarContraElPortal(declarado, masterData, anio, mes, tipo, av
     }
 }
 
-async function escanearTablaDetalle(page, masterData, anio, mes, tipo, docNombre) {
+export async function escanearTablaDetalle(page, masterData, anio, mes, tipo, docNombre, avisos = []) {
     console.log("🔍 Configurando tabla a 100 resultados...");
-    
+
     await page.evaluate(() => {
         const select = document.querySelector('select[name$="length"]');
         if (select) { select.value = '100'; select.dispatchEvent(new Event('change', { bubbles: true })); }
     });
     await new Promise(r => setTimeout(r, 3000));
 
+    // LAS COLUMNAS SE IDENTIFICAN POR SU NOMBRE, NO POR SU POSICIÓN.
+    //
+    // La tabla de compras tiene 24 columnas; la de ventas, otras tantas en otro
+    // orden. Leerlas por posición fija hacía que el «Total Otros Impuestos»
+    // entrara como monto total y que, en ventas, el IVA entrara como neto.
+    // Ver src/lib/columnasRcv.js para el detalle del daño.
+    const encabezados = await page.evaluate(() => {
+        const tabla = Array.from(document.querySelectorAll('table')).find((t) =>
+            Array.from(t.querySelectorAll('th')).some((th) => /folio/i.test(th.innerText || '')));
+        if (!tabla) return null;
+        return Array.from(tabla.querySelectorAll('th')).map((th) => th.innerText);
+    });
+
+    if (!encabezados) {
+        const aviso = `${tipo} ${mes}/${anio} · ${docNombre}: no se encontró la tabla de detalle. No se extrajo nada.`;
+        console.log(`   ❌ ${aviso}`);
+        avisos.push(aviso);
+        return;
+    }
+
+    const cols = mapearColumnas(encabezados);
+    const faltan = columnasQueFaltan(cols);
+
+    if (faltan.length) {
+        // Antes esto no existía y era justamente el agujero: con las columnas
+        // corridas, el robot guardaba números equivocados y terminaba en verde.
+        // Un dato plausible y falso en el libro es peor que uno que falta.
+        const aviso = `${tipo} ${mes}/${anio} · ${docNombre}: la tabla del SII cambió de columnas. `
+            + `No se encontró ${faltan.join(', ')} entre «${encabezados.join(' | ')}». No se guardó nada de este tipo.`;
+        console.log(`   ❌ ${aviso}`);
+        avisos.push(aviso);
+        return;
+    }
+
+    console.log(`   📐 Columnas reconocidas: ${Object.entries(cols).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+
     let continuar = true;
     while (continuar) {
-        const datos = await page.evaluate((anio, mes, tipo, docNombre) => {
-            const filas = Array.from(document.querySelectorAll('table tbody tr'));
-            return filas.map(tr => {
-                const tds = tr.querySelectorAll('td');
-                if (tds.length < 13) return null;
+        const datos = await page.evaluate((anio, mes, tipo, docNombre, cols) => {
+            const tabla = Array.from(document.querySelectorAll('table')).find((t) =>
+                Array.from(t.querySelectorAll('th')).some((th) => /folio/i.test(th.innerText || '')));
+            if (!tabla) return [];
 
-                // ==========================================
-                // 🧹 FILTRO ANTI-FANTASMAS EN ORIGEN
-                // Evitamos guardar filas ocultas o desfasadas.
-                // ==========================================
-                const montoExento = tds[6].innerText.trim();
-                const codigoI = tds[12].innerText.trim();
-                if (montoExento === "" && codigoI === "") return null;
+            const texto = (tds, i) => (i === undefined || !tds[i]) ? '' : (tds[i].innerText || '').trim();
+
+            return Array.from(tabla.querySelectorAll('tbody tr')).map((tr) => {
+                const tds = tr.querySelectorAll('td');
+                if (!tds.length) return null;
+
+                const folio = texto(tds, cols.folio);
+                const neto = texto(tds, cols.neto);
+                const total = texto(tds, cols.total);
+
+                // Una fila sin folio y sin montos es el relleno que el portal
+                // deja cuando la página no alcanzó a cargar.
+                if (!folio && !neto && !total) return null;
+
+                // LA RAZÓN SOCIAL VIVE EN EL GLOBITO DEL RUT, no en una columna.
+                // El portal la cuelga del enlace; según la pantalla la pone en
+                // un atributo o en otro, así que se prueban todos y, si no está,
+                // se deja vacía en vez de inventar algo.
+                let razon = texto(tds, cols.razon);
+                if (!razon && cols.rut !== undefined && tds[cols.rut]) {
+                    const enlace = tds[cols.rut].querySelector('a') || tds[cols.rut];
+                    for (const attr of ['title', 'data-original-title', 'uib-tooltip', 'tooltip', 'aria-label', 'data-tooltip']) {
+                        const v = enlace.getAttribute && enlace.getAttribute(attr);
+                        if (v && v.trim().length > 2) { razon = v.trim(); break; }
+                    }
+                }
 
                 return {
                     Periodo: `${mes}/${anio}`,
                     Categoria: tipo,
                     Documento_Origen: docNombre,
-                    Tipo: tds[0].innerText.trim(),
-                    RUT_Proveedor: tds[1].innerText.trim(),
-                    Folio: tds[2].innerText.trim(),
-                    Fecha_Docto: tds[3].innerText.trim(),
-                    Fecha_Recepcion: tds[4].innerText.trim(),
-                    Fecha_Acuse: tds[5].innerText.trim(),
-                    Monto_Exento: montoExento,
-                    Monto_Neto: tds[7].innerText.trim(),
-                    IVA_Recuperable: tds[8].innerText.trim(),
-                    Monto_Total: tds[9].innerText.trim(),
-                    Otros_Impuestos: tds[10].innerText.trim(),
-                    IVA_No_Recuperable: tds[11].innerText.trim(),
-                    Codigo_I: codigoI
+                    Tipo: texto(tds, cols.tipo),
+                    RUT_Proveedor: texto(tds, cols.rut),
+                    Razon_Social: razon,
+                    Folio: folio,
+                    Fecha_Docto: texto(tds, cols.fecha),
+                    Monto_Exento: texto(tds, cols.exento),
+                    Monto_Neto: neto,
+                    IVA_Recuperable: texto(tds, cols.iva),
+                    Monto_Total: total,
                 };
-            }).filter(i => i !== null);
-        }, anio, mes, tipo, docNombre);
-        
+            }).filter((i) => i !== null);
+        }, anio, mes, tipo, docNombre, cols);
+
         masterData.push(...datos);
         console.log(`✅ Extraídos ${datos.length} documentos reales.`);
 
