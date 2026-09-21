@@ -306,15 +306,26 @@ describe('Avisar cuando el portal declara algo que no se trajo', () => {
         assert.ok(avisos[0].includes('223'), avisos[0]);
     });
 
-    test('un detalle incompleto se comenta, pero no se trata como fila del mes', () => {
-        // Acá sí hay una explicación inocente —el portal actualiza el resumen
-        // antes que el listado—, así que no se grita.
+    test('un detalle incompleto también avisa: faltar documentos no es un detalle', () => {
+        // 21-09-2026 · ESTA PRUEBA CAMBIÓ DE CRITERIO, a propósito.
+        //
+        // Antes decía que un detalle corto NO debía avisar: se daba por hecho
+        // que el portal actualiza el resumen antes que el listado y que el
+        // desfase se arregla solo. Agosto de MR PASTA demostró que no: salió
+        // «se trajeron 100» de 137 por un bug de paginación, el ⚠️ se perdió
+        // entre el resto del log y quedaron 37 facturas —$1.929.905 de crédito
+        // fiscal— fuera del libro, sin que nadie las echara de menos.
+        //
+        // El desfase inocente existe, pero se ve igual al mirar: lo que no se
+        // puede es que un mes incompleto pase callado. Si el portal declara
+        // más de lo que se trajo, se dice.
         const avisos = [];
         cuadrarContraElPortal(
             [{ nombre: 'Factura Electrónica (33)', documentos: 3 }],
             [factura(1), factura(2)],
             2026, 8, 'Venta', avisos);
-        assert.deepEqual(avisos, []);
+        assert.equal(avisos.length, 1);
+        assert.match(avisos[0], /declara 3 documento\(s\) y se trajeron 2/);
     });
 
     test('no se mezclan los meses ni compras con ventas', () => {
@@ -459,6 +470,56 @@ describe('Leer la tabla de detalle de verdad', () => {
         const trampa = docs.find((d) => d.Folio === '5733742');
         assert.equal(trampa.Monto_Total, '921.992');
         assert.equal(trampa.Razon_Social, 'PROVEEDOR CON OTROS IMPUESTOS SPA');
+    });
+
+    test('recorre TODAS las páginas: 137 documentos no caben en una de 100', async () => {
+        // 21-09-2026 · MR PASTA, agosto: «✅ Extraídos 100 documentos reales» y
+        // el portal declaraba 137. Las 37 que faltaban estaban en la página 2 y
+        // el bucle no fue a buscarlas: $10.157.407 de neto y ~$1.929.905 de
+        // crédito fiscal fuera del libro.
+        //
+        // El fixture tiene 6 documentos en dos páginas y el selector tope en
+        // 100, igual que el portal: no hay forma de traerlos todos sin paginar.
+        await pagina.goto(urlDe('sii-detalle-compras-33-paginado.html'), { waitUntil: 'domcontentloaded' });
+
+        const docs = [];
+        const avisos = [];
+        await escanearTablaDetalle(pagina, docs, 2026, 8, 'Compra', 'Factura Electrónica (33)', avisos);
+
+        assert.equal(docs.length, 6, 'Sin paginar llegan solo los 3 de la primera página.');
+        assert.deepEqual(avisos, [], 'Paginar es lo normal: no puede generar avisos.');
+
+        // El de la página 2, que además es la trampa de «Total Otros Impuestos».
+        const trampa = docs.find((d) => d.Folio === '5733742');
+        assert.ok(trampa, 'El documento de la segunda página no llegó.');
+        assert.equal(trampa.Monto_Total, '921.992');
+        assert.equal(trampa.Razon_Social, 'IMPORTADORA Y ALIMENTOS ICB FOOD SERVICE SPA');
+
+        // Ni uno repetido: recorrer no puede significar leer dos veces lo mismo.
+        const folios = docs.map((d) => d.Folio);
+        assert.equal(new Set(folios).size, folios.length, 'Hay documentos duplicados: ' + folios.join(', '));
+    });
+
+    test('si el clic no cambia la página, se corta y se avisa — nunca se duplica', async () => {
+        // El riesgo simétrico de paginar: un «Página siguiente» que está,
+        // responde al clic y deja la MISMA tabla. Creerle al clic haría que las
+        // mismas filas entraran una y otra vez —en un libro contable, eso es
+        // peor que quedarse corto—. Acá el enlace nunca se deshabilita y la
+        // tabla no cambia nunca: el bucle tiene que cortar solo.
+        await pagina.setContent(`
+            <table>
+              <thead><tr><th>Folio</th><th>Monto Neto</th><th>Monto IVA Recuperable</th><th>Monto Total</th></tr></thead>
+              <tbody><tr><td>777</td><td>1.000</td><td>190</td><td>1.190</td></tr></tbody>
+            </table>
+            <ul class="pagination"><li><a href="#">Página siguiente</a></li></ul>`);
+
+        const docs = [];
+        const avisos = [];
+        await escanearTablaDetalle(pagina, docs, 2026, 8, 'Compra', 'Factura Electrónica (33)', avisos);
+
+        assert.equal(docs.length, 1, 'La misma fila entró más de una vez: ' + docs.map((d) => d.Folio).join(', '));
+        assert.equal(avisos.length, 1);
+        assert.match(avisos[0], /la tabla no cambió/);
     });
 
     test('si la tabla se abre y no da ni una fila, se avisa en el momento', async () => {

@@ -1,0 +1,104 @@
+<!doctype html>
+<!--
+  Copia de la tabla de DETALLE de compras del SII CON PAGINACIÓN.
+
+  Por qué existe, con fecha y números:
+  21-09-2026, MR PASTA, agosto 2026. Con la tabla ya arreglada, la extracción
+  trajo «✅ Extraídos 100 documentos reales» y el portal declaraba 137. Las 37
+  restantes quedaron en la página 2 y nadie fue a buscarlas: eran $10.157.407
+  de neto y ~$1.929.905 de crédito fiscal que no llegaron al libro.
+
+  Lo que reproduce, igual que el portal:
+    · el selector «documentos por página» TOPE EN 100: el código pide 100 y el
+      SII no ofrece más, así que 137 documentos NO caben en una página;
+    · la paginación numerada (1 2 … Página siguiente), que es como se ve de
+      verdad — no un simple botón «Siguiente»;
+    · «Página siguiente» deshabilitada en la última página, que es la única
+      señal fiable de que ya no queda nada por recorrer.
+
+  Se simula con 6 documentos en dos páginas de 3 para que la prueba sea rápida:
+  lo que se está probando es que el bucle RECORRA, no cuántas filas caben.
+-->
+<html lang="es"><body>
+  <h4>Tipo de documento: Factura Electrónica (33)</h4>
+  <p>Total documentos: 6</p>
+  <label>Mostrando
+    <select name="tabla_length">
+      <option value="10">10</option>
+      <option value="50">50</option>
+      <option value="100">100</option>
+    </select> documentos por página</label>
+
+  <!-- La tabla de encabezados fijos del scroll horizontal: sin una sola fila. -->
+  <table class="table table-header-fixed">
+    <thead><tr><th>Tipo Compra</th><th>RUT Proveedor</th><th>Folio</th><th>Fecha Docto.</th><th>Monto Exento</th><th>Monto Neto</th><th>Monto IVA Recuperable</th><th>Total Otros Impuestos</th><th>Monto Total</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <table class="table" id="datos">
+    <thead><tr><th>Tipo Compra</th><th>RUT Proveedor</th><th>Folio</th><th>Fecha Docto.</th><th>Monto Exento</th><th>Monto Neto</th><th>Monto IVA Recuperable</th><th>Total Otros Impuestos</th><th>Monto Total</th></tr></thead>
+    <tbody id="cuerpo"></tbody>
+    <tfoot><tr><th>Tipo Compra</th><th>RUT Proveedor</th><th>Folio</th><th>Fecha Docto.</th><th>Monto Exento</th><th>Monto Neto</th><th>Monto IVA Recuperable</th><th>Total Otros Impuestos</th><th>Monto Total</th></tr></tfoot>
+  </table>
+
+  <p id="conteo"></p>
+  <ul class="pagination">
+    <li id="li-ant"><a href="#" id="ant">Página anterior</a></li>
+    <li><a href="#" class="pag" data-p="1">1</a></li>
+    <li><a href="#" class="pag" data-p="2">2</a></li>
+    <li id="li-sig"><a href="#" id="sig">Página siguiente</a></li>
+  </ul>
+
+<script>
+  // Dos páginas de 3. La página 2 trae el folio 5733742, el de la trampa de
+  // «Total Otros Impuestos»: si el bucle no pagina, ese documento no aparece y
+  // la prueba lo dice.
+  var PAGINAS = {
+    1: [
+      ['Del Giro','77190692-3','6201440','31/08/2026','0','758.037','144.028','','902.065','TARJETAS DE PAGO SANTANDER GETNET CHILE S.A.'],
+      ['Del Giro','76211425-9','3354430','31/08/2026','0','35.195','6.687','','41.882','COMERCIAL LOS ANDES LTDA'],
+      ['Del Giro','76032107-9','821235','31/08/2026','0','2.831','538','','3.369','DISTRIBUIDORA DEL SUR SPA']
+    ],
+    2: [
+      ['Del Giro','77883516-9','188','31/08/2026','0','22.395','4.255','','26.650','SERVICIOS GENERALES SPA'],
+      ['Del Giro','81537600-5','45087721','30/08/2026','0','26.861','5.104','','31.965','EMPRESAS CAROZZI S.A.'],
+      ['Del Giro','77965620-9','5733742','29/08/2026','0','774.781','147.211','8.110','921.992','IMPORTADORA Y ALIMENTOS ICB FOOD SERVICE SPA']
+    ]
+  };
+  var actual = 1;
+
+  function pintar() {
+    var filas = PAGINAS[actual] || [];
+    document.getElementById('cuerpo').innerHTML = filas.map(function (f) {
+      return '<tr>'
+        + '<td><span class="glyphicon"></span>' + f[0] + '</td>'
+        + '<td><a href="#" title="' + f[9] + '">' + f[1] + '</a></td>'
+        + '<td><a href="#">' + f[2] + '</a></td>'
+        + '<td>' + f[3] + '</td><td>' + f[4] + '</td><td>' + f[5] + '</td>'
+        + '<td>' + f[6] + '</td><td>' + f[7] + '</td><td>' + f[8] + '</td>'
+        + '</tr>';
+    }).join('');
+    var desde = (actual - 1) * 3 + 1;
+    document.getElementById('conteo').textContent =
+      desde + ' - ' + (desde + filas.length - 1) + ' de un total de 6 documentos.';
+    // En la última página el portal DESHABILITA «Página siguiente». Es la señal
+    // que el bucle tiene que respetar para saber cuándo parar.
+    document.getElementById('li-sig').className = (actual >= 2) ? 'disabled' : '';
+    document.getElementById('li-ant').className = (actual <= 1) ? 'disabled' : '';
+  }
+
+  document.getElementById('sig').addEventListener('click', function (e) {
+    e.preventDefault();
+    if (actual < 2) { actual++; pintar(); }
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('.pag'), function (a) {
+    a.addEventListener('click', function (e) {
+      e.preventDefault();
+      actual = Number(a.getAttribute('data-p'));
+      pintar();
+    });
+  });
+
+  pintar();
+</script>
+</body></html>

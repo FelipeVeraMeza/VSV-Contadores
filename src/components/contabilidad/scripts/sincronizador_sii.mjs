@@ -347,10 +347,19 @@ export function cuadrarContraElPortal(declarado, masterData, anio, mes, tipo, av
                 console.log(`   ❌ ${desajuste}`);
                 avisos.push(desajuste);
             } else {
-                // En el detalle sí puede haber desfase sin que nada esté roto:
-                // el portal actualiza el resumen antes que el listado, y el
-                // listado se lee de a páginas.
-                console.log(`   ⚠️  ${desajuste}`);
+                // FALTAR DOCUMENTOS NO ES UN COMENTARIO AL MARGEN.
+                //
+                // Esto era un ⚠️ que no se acumulaba, con el argumento de que
+                // el portal actualiza el resumen antes que el listado. Pero
+                // agosto de MR PASTA salió así —«se trajeron 100» de 137— y el
+                // aviso se perdió entre el resto del log: 37 facturas y
+                // $1.929.905 de crédito fiscal que nadie echó de menos.
+                //
+                // Si el portal declara más de lo que se trajo, se avisa fuerte.
+                // Un mes al que le faltan compras no se puede contabilizar, y
+                // eso tiene que llegar a la pantalla, no solo al log.
+                console.log(`   ❌ ${desajuste}`);
+                avisos.push(desajuste);
             }
         } else {
             console.log(`   ✓  ${tipo} ${periodo} · ${fila.nombre}: ${cuenta} de ${fila.documentos}.`);
@@ -359,12 +368,28 @@ export function cuadrarContraElPortal(declarado, masterData, anio, mes, tipo, av
 }
 
 export async function escanearTablaDetalle(page, masterData, anio, mes, tipo, docNombre, avisos = []) {
-    console.log("🔍 Configurando tabla a 100 resultados...");
-
-    await page.evaluate(() => {
+    // SE PIDE LA PÁGINA MÁS GRANDE QUE EL PORTAL OFREZCA, NO UN 100 FIJO.
+    //
+    // Pedir «100» a ciegas tiene dos problemas: si el SII algún día ofrece 500,
+    // se siguen trayendo de a 100 y se pagina de más; y si NO ofrece 100, el
+    // value queda en un valor inexistente y el portal lo ignora. Se lee lo que
+    // hay y se elige el mayor.
+    //
+    // Aun así el tope existe —hoy es 100— y agosto de MR PASTA son 137: por eso
+    // paginar no es opcional, es la única forma de traerlos todos.
+    const porPagina = await page.evaluate(() => {
         const select = document.querySelector('select[name$="length"]');
-        if (select) { select.value = '100'; select.dispatchEvent(new Event('change', { bubbles: true })); }
+        if (!select) return null;
+        const valores = Array.from(select.options)
+            .map((o) => Number(o.value || o.text))
+            .filter((v) => Number.isFinite(v) && v > 0);
+        if (!valores.length) return null;
+        const mayor = Math.max(...valores);
+        select.value = String(mayor);
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        return mayor;
     });
+    console.log(`🔍 Tabla configurada a ${porPagina ?? '(el portal no ofreció selector)'} resultados por página...`);
     await new Promise(r => setTimeout(r, 3000));
 
     // LAS COLUMNAS SE IDENTIFICAN POR SU NOMBRE, NO POR SU POSICIÓN.
@@ -494,15 +519,61 @@ export async function escanearTablaDetalle(page, masterData, anio, mes, tipo, do
             console.log(`✅ Extraídos ${datos.length} documentos reales.`);
         }
 
-        continuar = await page.evaluate(() => {
-            const btnSiguiente = Array.from(document.querySelectorAll('a')).find(a => a.innerText.includes('Siguiente'));
-            if (btnSiguiente && !btnSiguiente.closest('li')?.classList.contains('disabled')) {
-                btnSiguiente.click();
-                return true;
-            }
-            return false;
+        // PASAR DE PÁGINA, Y SABER SI DE VERDAD PASÓ.
+        //
+        // Antes se hacía clic en «Siguiente» y se creía en el clic. Si el
+        // enlace estaba pero no reaccionaba, la vuelta siguiente releía la
+        // MISMA página y los documentos entraban dos veces; si el portal
+        // nombraba el enlace de otro modo, se cortaba en la primera página sin
+        // decir nada —que es lo que pasó con agosto de MR PASTA: 100 de 137—.
+        //
+        // Ahora se anota el primer folio de la página, se pide el cambio y se
+        // espera a que ese folio CAMBIE. Si no cambia, no se pasó de página y
+        // se corta: mejor quedarse corto y avisar que duplicar documentos en un
+        // libro contable.
+        const folioAntes = await page.evaluate(() => {
+            const candidatas = Array.from(document.querySelectorAll('table')).filter((t) =>
+                Array.from(t.querySelectorAll('th')).some((th) => /folio/i.test(th.innerText || '')));
+            const tabla = candidatas.find((t) => t.querySelectorAll('tbody tr').length);
+            return tabla?.querySelector('tbody tr')?.innerText ?? null;
         });
-        if (continuar) await new Promise(r => setTimeout(r, 3000));
+
+        const pidioSiguiente = await page.evaluate(() => {
+            const deshabilitado = (a) => {
+                const li = a.closest('li');
+                return (li && li.className.includes('disabled'))
+                    || a.className.includes('disabled')
+                    || a.getAttribute('aria-disabled') === 'true';
+            };
+            // «Página siguiente» en el registro de compras, «Siguiente» en otras
+            // pantallas; también el » que el portal usa a veces.
+            const enlace = Array.from(document.querySelectorAll('a, button')).find((a) => {
+                const t = (a.innerText || '').trim();
+                return /^(página\s+)?siguiente$/i.test(t) || t === '»';
+            });
+            if (!enlace || deshabilitado(enlace)) return false;
+            enlace.click();
+            return true;
+        });
+
+        if (!pidioSiguiente) {
+            continuar = false;
+        } else {
+            await new Promise(r => setTimeout(r, 3000));
+            const folioDespues = await page.evaluate(() => {
+                const candidatas = Array.from(document.querySelectorAll('table')).filter((t) =>
+                    Array.from(t.querySelectorAll('th')).some((th) => /folio/i.test(th.innerText || '')));
+                const tabla = candidatas.find((t) => t.querySelectorAll('tbody tr').length);
+                return tabla?.querySelector('tbody tr')?.innerText ?? null;
+            });
+            continuar = folioDespues !== null && folioDespues !== folioAntes;
+            if (!continuar) {
+                const aviso = `${tipo} ${mes}/${anio} · ${docNombre}: se pidió la página siguiente y la tabla no cambió. `
+                    + `Se corta acá para no repetir documentos; puede faltar parte del detalle.`;
+                console.log(`   ❌ ${aviso}`);
+                if (!avisos.includes(aviso)) avisos.push(aviso);
+            }
+        }
     }
 }
 
