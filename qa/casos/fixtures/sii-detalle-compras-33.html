@@ -15,11 +15,24 @@
       delante a «Monto Neto» y «Monto IVA Recuperable» si se busca por
       coincidencia parcial en vez de exacta.
     · la razón social, que no es una columna: cuelga del enlace del RUT.
+
+  20-09-2026 · LO QUE FALTABA Y DEJÓ PASAR EL BUG DE LAS COMPRAS:
+  el SII repite los encabezados AL PIE (<tfoot>) y, para la barra de scroll
+  horizontal, monta además una tabla aparte que SOLO tiene encabezados y ningún
+  dato. Buscar «la primera tabla que mencione Folio» se lleva esa, cuyo tbody
+  está vacío, y la extracción termina en «0 documentos» sin un solo error.
+  Ambas cosas están reproducidas abajo, en el mismo orden que el portal.
 -->
 <html lang="es"><body>
   <h4>Tipo de documento: Factura Electrónica (33)</h4>
   <p>Total documentos: 137</p>
   <label>Mostrando <select name="tabla_length"><option>10</option><option>100</option></select> documentos por página</label>
+  <!-- La tabla de encabezados fijos del scroll horizontal: sin una sola fila de datos. -->
+  <table class="table table-header-fixed">
+    <thead><tr><th>Tipo Compra</th><th>RUT Proveedor</th><th>Folio</th><th>Fecha Docto.</th><th>Fecha Recepción</th><th>Fecha Acuse Recibo</th><th>Monto Exento</th><th>Monto Neto</th><th>Monto IVA Recuperable</th><th>Total Otros Impuestos</th><th>Monto Iva No Recuperable</th><th>Código Iva No Recuperable</th><th>Monto Total</th><th>Monto Neto Activo Fijo</th><th>IVA Activo Fijo</th><th>IVA uso Común</th><th>Impto. Sin Derecho a Crédito</th><th>IVA No Retenido</th><th>Tipo Docto. Referencia</th><th>Folio Docto. Referencia</th><th>Tabacos Puros</th><th>Tabacos Cigarrillos</th><th>Tabacos Elaborados</th><th>NCE o NDE sobre Fact. de Compra</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
   <table class="table">
     <thead><tr><th>Tipo Compra</th><th>RUT Proveedor</th><th>Folio</th><th>Fecha Docto.</th><th>Fecha Recepción</th><th>Fecha Acuse Recibo</th><th>Monto Exento</th><th>Monto Neto</th><th>Monto IVA Recuperable</th><th>Total Otros Impuestos</th><th>Monto Iva No Recuperable</th><th>Código Iva No Recuperable</th><th>Monto Total</th><th>Monto Neto Activo Fijo</th><th>IVA Activo Fijo</th><th>IVA uso Común</th><th>Impto. Sin Derecho a Crédito</th><th>IVA No Retenido</th><th>Tipo Docto. Referencia</th><th>Folio Docto. Referencia</th><th>Tabacos Puros</th><th>Tabacos Cigarrillos</th><th>Tabacos Elaborados</th><th>NCE o NDE sobre Fact. de Compra</th></tr></thead>
     <tbody>
@@ -30,5 +43,6 @@
       <tr><td><span class="glyphicon"></span>Del Giro</td><td><a href="#" title="EMPRESAS CAROZZI S.A.">81537600-5</a></td><td><a href="#">45087721</a></td><td>30/08/2026</td><td>30/08/2026 11:38:22</td><td><span class="label">P</span></td><td>0</td><td>26.861</td><td>5.104</td><td></td><td>0</td><td>0</td><td>31.965</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
       <tr><td><span class="glyphicon"></span>Del Giro</td><td><a href="#" title="PROVEEDOR CON OTROS IMPUESTOS SPA">77965620-9</a></td><td><a href="#">5733742</a></td><td>29/08/2026</td><td>29/08/2026 09:12:00</td><td><span class="label">P</span></td><td>0</td><td>774.781</td><td>147.211</td><td>8.110</td><td>0</td><td>0</td><td>921.992</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
     </tbody>
+    <tfoot><tr><th>Tipo Compra</th><th>RUT Proveedor</th><th>Folio</th><th>Fecha Docto.</th><th>Fecha Recepción</th><th>Fecha Acuse Recibo</th><th>Monto Exento</th><th>Monto Neto</th><th>Monto IVA Recuperable</th><th>Total Otros Impuestos</th><th>Monto Iva No Recuperable</th><th>Código Iva No Recuperable</th><th>Monto Total</th><th>Monto Neto Activo Fijo</th><th>IVA Activo Fijo</th><th>IVA uso Común</th><th>Impto. Sin Derecho a Crédito</th><th>IVA No Retenido</th><th>Tipo Docto. Referencia</th><th>Folio Docto. Referencia</th><th>Tabacos Puros</th><th>Tabacos Cigarrillos</th><th>Tabacos Elaborados</th><th>NCE o NDE sobre Fact. de Compra</th></tr></tfoot>
   </table>
 </body></html>

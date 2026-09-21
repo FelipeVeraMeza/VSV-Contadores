@@ -373,11 +373,34 @@ export async function escanearTablaDetalle(page, masterData, anio, mes, tipo, do
     // orden. Leerlas por posición fija hacía que el «Total Otros Impuestos»
     // entrara como monto total y que, en ventas, el IVA entrara como neto.
     // Ver src/lib/columnasRcv.js para el detalle del daño.
+    //
+    // CUÁL DE TODAS LAS TABLAS ES LA QUE TRAE LOS DATOS.
+    //
+    // El portal no muestra una tabla: muestra varias que dicen «Folio».
+    //   · la de encabezados fijos que sostiene la barra de scroll horizontal,
+    //     que no tiene ni una fila de datos;
+    //   · la de verdad, que además repite los encabezados en un <tfoot>.
+    //
+    // Quedarse con «la primera que mencione Folio» agarraba la vacía: los
+    // encabezados se leían bien —por eso el log decía «Columnas reconocidas»—
+    // pero el tbody no tenía filas y la extracción terminaba en «0 documentos»
+    // sin un solo error. Las compras de MR PASTA (137 de agosto, 93 de
+    // septiembre) se perdieron así, en verde.
+    //
+    // La regla, y la misma en los dos evaluate: de las tablas que hablan de
+    // Folio, la que TIENE FILAS. Si ninguna tiene, se devuelve la primera para
+    // que el aviso de más abajo pueda decir qué encabezados se vieron.
     const encabezados = await page.evaluate(() => {
-        const tabla = Array.from(document.querySelectorAll('table')).find((t) =>
+        const candidatas = Array.from(document.querySelectorAll('table')).filter((t) =>
             Array.from(t.querySelectorAll('th')).some((th) => /folio/i.test(th.innerText || '')));
+        const tabla = candidatas.find((t) => t.querySelectorAll('tbody tr').length) || candidatas[0];
         if (!tabla) return null;
-        return Array.from(tabla.querySelectorAll('th')).map((th) => th.innerText);
+        // Solo los encabezados de ARRIBA. El <tfoot> los repite —48 <th> donde
+        // hay 24 columnas— y hoy eso no corre los índices, porque se busca con
+        // indexOf y gana la primera coincidencia. Se acota igual: si mañana la
+        // búsqueda cambia, el pie deja de ser inofensivo y esto ya está a salvo.
+        const fila = tabla.querySelector('thead tr:last-of-type') || tabla;
+        return Array.from(fila.querySelectorAll('th')).map((th) => th.innerText);
     });
 
     if (!encabezados) {
@@ -406,8 +429,10 @@ export async function escanearTablaDetalle(page, masterData, anio, mes, tipo, do
     let continuar = true;
     while (continuar) {
         const datos = await page.evaluate((anio, mes, tipo, docNombre, cols) => {
-            const tabla = Array.from(document.querySelectorAll('table')).find((t) =>
+            // La misma regla que arriba: la que tiene filas, no la primera.
+            const candidatas = Array.from(document.querySelectorAll('table')).filter((t) =>
                 Array.from(t.querySelectorAll('th')).some((th) => /folio/i.test(th.innerText || '')));
+            const tabla = candidatas.find((t) => t.querySelectorAll('tbody tr').length);
             if (!tabla) return [];
 
             const texto = (tds, i) => (i === undefined || !tds[i]) ? '' : (tds[i].innerText || '').trim();
@@ -455,7 +480,19 @@ export async function escanearTablaDetalle(page, masterData, anio, mes, tipo, do
         }, anio, mes, tipo, docNombre, cols);
 
         masterData.push(...datos);
-        console.log(`✅ Extraídos ${datos.length} documentos reales.`);
+        // CERO FILAS NO ES UN ÉXITO.
+        //
+        // Antes esto decía «✅ Extraídos 0 documentos reales» y seguía de largo:
+        // el aviso recién aparecía al final, al cuadrar contra el portal, y en
+        // el log quedaba un visto verde donde se había perdido un mes entero de
+        // compras. Si la tabla se abrió y no dio ni una fila, se dice acá.
+        if (!datos.length) {
+            const aviso = `${tipo} ${mes}/${anio} · ${docNombre}: se abrió el detalle y no se leyó ninguna fila.`;
+            console.log(`   ❌ ${aviso}`);
+            if (!avisos.includes(aviso)) avisos.push(aviso);
+        } else {
+            console.log(`✅ Extraídos ${datos.length} documentos reales.`);
+        }
 
         continuar = await page.evaluate(() => {
             const btnSiguiente = Array.from(document.querySelectorAll('a')).find(a => a.innerText.includes('Siguiente'));

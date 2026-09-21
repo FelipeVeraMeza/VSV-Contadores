@@ -428,6 +428,55 @@ describe('Leer la tabla de detalle de verdad', () => {
         assert.equal(primera.Fecha_Docto, '31/08/2026');
     });
 
+    test('se elige la tabla CON FILAS, no la primera que diga «Folio»', async () => {
+        // 20-09-2026 · MR PASTA, en producción: «✅ Extraídos 0 documentos
+        // reales» dos veces, y 137 compras de agosto más 93 de septiembre que
+        // no llegaron nunca. Las columnas se reconocían bien —el log lo decía—
+        // pero las filas se buscaban en la tabla equivocada: el portal monta
+        // una tabla de encabezados fijos, sin datos, que aparece ANTES que la
+        // de verdad. El fixture reproduce las dos, en el mismo orden.
+        await pagina.goto(urlDe('sii-detalle-compras-33.html'), { waitUntil: 'domcontentloaded' });
+
+        const docs = [];
+        const avisos = [];
+        await escanearTablaDetalle(pagina, docs, 2026, 8, 'Compra', 'Factura Electrónica (33)', avisos);
+
+        assert.equal(docs.length, 6, 'Con la tabla vacía elegida, acá llegaban 0 documentos.');
+        assert.deepEqual(avisos, []);
+    });
+
+    test('con el <tfoot> repetido, los montos siguen saliendo bien', async () => {
+        // La tabla del SII repite los encabezados al pie: 48 <th> donde hay 24
+        // columnas. Hoy eso no corre los índices —`indexOf` se queda con la
+        // PRIMERA coincidencia, que es la de arriba— pero la tabla se lee con
+        // el pie puesto y eso hay que dejarlo amarrado: si algún día se pasa a
+        // buscar «la última» o a contar columnas, esta prueba lo agarra.
+        await pagina.goto(urlDe('sii-detalle-compras-33.html'), { waitUntil: 'domcontentloaded' });
+
+        const docs = [];
+        await escanearTablaDetalle(pagina, docs, 2026, 8, 'Compra', 'Factura Electrónica (33)', []);
+
+        const trampa = docs.find((d) => d.Folio === '5733742');
+        assert.equal(trampa.Monto_Total, '921.992');
+        assert.equal(trampa.Razon_Social, 'PROVEEDOR CON OTROS IMPUESTOS SPA');
+    });
+
+    test('si la tabla se abre y no da ni una fila, se avisa en el momento', async () => {
+        // En Railway esto salió como «✅ Extraídos 0 documentos reales», en
+        // verde, y el problema recién se supo al cuadrar contra el portal.
+        await pagina.setContent(`<table>
+            <thead><tr><th>Folio</th><th>Monto Neto</th><th>Monto IVA Recuperable</th><th>Monto Total</th></tr></thead>
+            <tbody></tbody></table>`);
+
+        const docs = [];
+        const avisos = [];
+        await escanearTablaDetalle(pagina, docs, 2026, 8, 'Compra', 'Factura Electrónica (33)', avisos);
+
+        assert.equal(docs.length, 0);
+        assert.equal(avisos.length, 1, 'Cero filas tiene que avisar, no pasar como éxito.');
+        assert.match(avisos[0], /no se leyó ninguna fila/);
+    });
+
     test('la razón social se saca del globito del RUT', async () => {
         await pagina.goto(urlDe('sii-detalle-compras-33.html'), { waitUntil: 'domcontentloaded' });
 
