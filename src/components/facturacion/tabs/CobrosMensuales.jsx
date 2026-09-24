@@ -22,6 +22,15 @@ import { soloDigitos, formatearMiles } from '@/components/facturacion/utils/mont
 const clp = (n) => `$${Number(n || 0).toLocaleString('es-CL')}`;
 const mesActual = () => new Date().toISOString().slice(0, 7); // YYYY-MM
 
+// Un periodo ('2026-08-01' o '2026-08') escrito como «ago 2026».
+// El día 2 y no el 1: '2026-03-01' leído como fecha cae en febrero en GMT-3,
+// que es el mismo cuidado que ya toma mesRelativo más abajo.
+const mesCorto = (periodo) => {
+  const p = String(periodo || '').slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(p)) return '';
+  return new Date(`${p}-02`).toLocaleDateString('es-CL', { month: 'short', year: 'numeric' });
+};
+
 // ---------------------------------------------------------------------------
 // DATOS DE FACTURACIÓN · orden de compra, crédito/débito y fecha (11-09-2026)
 // ---------------------------------------------------------------------------
@@ -57,6 +66,22 @@ const PanelDatosFacturacion = ({ cobro, formaDefault, onGuardar, onGuardarDefaul
   const [forma, setForma] = useState(cobro.formaPago || premarcada);
   const [esDefault, setEsDefault] = useState(false);
   const [fecha, setFecha] = useState(cobro.fechaFacturacion ? String(cobro.fechaFacturacion).slice(0, 10) : '');
+  // PERIODO DEL SERVICIO · 24-09-2026
+  //
+  // «ayer me llega un cliente para facturar, 21 de septiembre, pero los
+  //  servicios son de agosto» (Felipe, 23-09-2026).
+  //
+  // Se pide como mes (input type=month) y no como fecha: lo que se cobra es un
+  // MES de servicio, no un día. El backend lo normaliza al día 1 igual, pero
+  // pedir un día obligaría a elegir uno cualquiera y a explicar cuál da lo
+  // mismo.
+  //
+  // Arranca en el periodo del cobro, que es el caso normal —el ciclo y el
+  // servicio suelen coincidir— y se corre a mano cuando no. Así el caso de
+  // Felipe es un clic, no escribir la fecha entera.
+  const mesDe = (v) => (v ? String(v).slice(0, 7) : '');
+  const [servDesde, setServDesde] = useState(mesDe(cobro.servicioDesde) || mesDe(cobro.periodo));
+  const [servHasta, setServHasta] = useState(mesDe(cobro.servicioHasta) || mesDe(cobro.periodo));
   const [guardando, setGuardando] = useState(false);
 
   const hoy = new Date();
@@ -72,6 +97,15 @@ const PanelDatosFacturacion = ({ cobro, formaDefault, onGuardar, onGuardarDefaul
     if ((cobro.formaPago || '') !== forma) datos.formaPago = forma || null;
     const fechaOriginal = cobro.fechaFacturacion ? String(cobro.fechaFacturacion).slice(0, 10) : '';
     if (fechaOriginal !== fecha) datos.fechaFacturacion = fecha || null;
+
+    // El periodo de servicio se compara contra lo GUARDADO, no contra lo que
+    // muestra el campo: arranca premarcado con el periodo del cobro, así que
+    // comparar contra el valor inicial haría que abrir y cerrar el panel
+    // guardara un dato que nadie eligió.
+    const desdeOriginal = mesDe(cobro.servicioDesde);
+    const hastaOriginal = mesDe(cobro.servicioHasta);
+    if (desdeOriginal !== servDesde) datos.servicioDesde = servDesde ? `${servDesde}-01` : null;
+    if (hastaOriginal !== servHasta) datos.servicioHasta = servHasta ? `${servHasta}-01` : null;
 
     // La predeterminada se guarda aparte: es de la organización, no del cobro.
     if (esDefault && forma && forma !== formaDefault) await onGuardarDefault(forma);
@@ -145,6 +179,41 @@ const PanelDatosFacturacion = ({ cobro, formaDefault, onGuardar, onGuardarDefaul
               {hoy.getDate() >= 9
                 ? 'Hoy es día 9 o más: solo se puede fechar en este mes.'
                 : 'Hasta el día 8 se puede fechar en el mes anterior.'}
+            </p>
+          </div>
+
+          {/* QUÉ MES DE SERVICIO SE ESTÁ COBRANDO · 24-09-2026
+              El caso que lo pidió: facturar el 21 de septiembre un servicio de
+              agosto. La factura decía la fecha de emisión y nada más, así que
+              el cliente no sabía cuál de los dos meses le estaban cobrando.
+
+              OJO: acá NO rige la regla del día 9. Esa limita la FECHA DE
+              FACTURACIÓN —de qué mes es el documento tributario— y el punto de
+              este campo es justamente poder cobrar un mes ya pasado. */}
+          <div className="sm:col-span-2">
+            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+              Periodo del servicio
+            </label>
+            <div className="flex items-center gap-2">
+              <input type="month" value={servDesde} aria-label="Servicio desde"
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setServDesde(v);
+                  // Un servicio de un mes es el caso normal: arrastrar el
+                  // «hasta» evita tener que tocar dos campos para lo de todos
+                  // los días. Si ya lo corrieron a un mes posterior, se respeta.
+                  if (!servHasta || servHasta < v) setServHasta(v);
+                }}
+                className="flex-1 border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px] text-slate-900 focus:outline-none focus:border-slate-500" />
+              <span className="text-[11px] text-slate-400 shrink-0">a</span>
+              <input type="month" value={servHasta} min={servDesde} aria-label="Servicio hasta"
+                onChange={(e) => setServHasta(e.target.value)}
+                className="flex-1 border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px] text-slate-900 focus:outline-none focus:border-slate-500" />
+            </div>
+            <p className="text-[10px] text-slate-400 mt-1">
+              {servDesde && servHasta && servDesde !== servHasta
+                ? 'Servicio de varios meses: va a salir el rango completo en la factura.'
+                : 'El mes que cubre el servicio. Puede ser anterior al de la factura.'}
             </p>
           </div>
         </div>
@@ -660,11 +729,20 @@ const CobrosMensuales = () => {
   const facturarMasivo = async () => {
     const finales = lista
       .filter(it => esEmitible(it) && seleccion.has(it._key))
-      .map(({ cobroId, empresaId, rut, razonSocial, plan, monto, correo, folioDelMes }) =>
+      .map(({ cobroId, empresaId, rut, razonSocial, plan, monto, correo, folioDelMes,
+              servicioDesde, servicioHasta, periodo }) =>
         ({ cobroId, empresaId, rut, razonSocial, plan, monto: Number(monto), correo,
            // Marcarla equivale a decir «sí, emítele una segunda de este mes»: el
            // robot descarta por defecto a quien ya tiene factura del período.
-           reemitir: Boolean(folioDelMes) }));
+           reemitir: Boolean(folioDelMes),
+           // EL MES QUE VA A DECIR LA FACTURA · 24-09-2026
+           //
+           // Tiene que viajar en la lista revisada. El backend usa lo que manda
+           // el navegador cuando viene `facturas` en el body, y solo arma la
+           // lista desde la base cuando no viene: sin estos tres campos, emitir
+           // desde la previsualización —que es el camino normal— perdía el
+           // periodo de servicio y la glosa volvía al mes de hoy.
+           servicioDesde, servicioHasta, periodo }));
     if (finales.length === 0) {
       return toast({ variant: 'destructive', title: 'Nada que emitir', description: 'No hay empresas seleccionadas con monto válido.' });
     }
@@ -767,6 +845,10 @@ const CobrosMensuales = () => {
           ordenCompra: d.cobro?.orden_compra || '',
           formaPago: d.cobro?.forma_pago || null,
           fechaFacturacion: d.cobro?.fecha_facturacion || null,
+          // Sin esto la fila seguiría mostrando el periodo viejo hasta recargar,
+          // y quien acaba de corregirlo creería que no se guardó.
+          servicioDesde: d.cobro?.servicio_desde || null,
+          servicioHasta: d.cobro?.servicio_hasta || null,
         } : c));
         setDatosDe(null);
         toast({ title: '✅ Datos guardados', description: cobro.razonSocial });
@@ -802,6 +884,27 @@ const CobrosMensuales = () => {
       return c.estado === filtro;
     });
   }, [cobros, filtro, busqueda]);
+
+  // ¿LA LISTA MEZCLA MESES? · 24-09-2026
+  //
+  // «que me salgan todos los pendientes de pago, me va a salir el periodo, los
+  //  folios» (Felipe, 23-09-2026).
+  //
+  // El periodo se muestra arriba, en el selector de mes, y con una lista de UN
+  // mes eso alcanza. Pero el filtro de vencidos pide la mora COMPLETA —mirar
+  // `cargar`: manda { vencidos: true } sin acotar al periodo— y entonces el
+  // encabezado dice «septiembre de 2026» mientras abajo conviven cobros de
+  // once meses distintos. Dos filas de la misma empresa por dos meses se ven
+  // idénticas salvo por el folio. ROVIRA tiene ocho cobros en ocho periodos.
+  //
+  // Se calcula sobre lo que de verdad quedó en pantalla y no sobre el nombre
+  // del filtro: si mañana otro filtro trae varios meses, la columna aparece
+  // sola. Y si la mora resulta ser toda del mismo mes, no se muestra de más.
+  const variosMeses = useMemo(() => {
+    const meses = new Set(filtrados.map(c => String(c.periodo || '').slice(0, 7)));
+    meses.delete('');
+    return meses.size > 1;
+  }, [filtrados]);
 
   const FILTROS = [
     { id: 'TODOS', label: 'Todos' },
@@ -1187,6 +1290,15 @@ const CobrosMensuales = () => {
               <thead className="bg-slate-50/80 sticky top-0 z-10 backdrop-blur">
                 <tr className="border-b border-[#efe8dd] text-[11px] text-slate-500">
                   <th className="px-4 py-2 font-medium">Empresa</th>
+                  {/* DE QUÉ MES ES CADA FILA · 24-09-2026
+                      Solo cuando la lista mezcla meses, que en la práctica es
+                      la vista de vencidos: ahí se pide la mora completa y el
+                      periodo del encabezado deja de valer para las filas. En
+                      la vista de un mes esta columna sería ruido repetido cien
+                      veces, y la tabla ya carga seis.
+                      El <td> de más abajo cuelga de la MISMA bandera: si una se
+                      condiciona y la otra no, la tabla queda corrida. */}
+                  {variosMeses && <th className="px-4 py-2 font-medium">Periodo</th>}
                   <th className="px-4 py-2 font-medium">Plan</th>
                   <th className="px-4 py-2 font-medium text-right">Monto</th>
                   <th className="px-4 py-2 font-medium text-right">Folio</th>
@@ -1261,6 +1373,23 @@ const CobrosMensuales = () => {
                           );
                         })()}
                       </td>
+                      {/* EL MES AL QUE PERTENECE ESTE COBRO · 24-09-2026
+                          Cuelga de `variosMeses`, la misma bandera que su <th>.
+                          Si una se condiciona y la otra no, la tabla queda
+                          corrida: no revienta, solo se ve mal.
+                          El día 2 y no el 1 para leer la fecha: un periodo como
+                          '2026-03-01' en zona GMT-3 cae en febrero. Es el mismo
+                          cuidado que ya toma `mesRelativo` más arriba. */}
+                      {variosMeses && (
+                        <td className="px-4 py-2">
+                          <span className="text-[11px] text-slate-600 whitespace-nowrap">
+                            {c.periodo
+                              ? new Date(`${String(c.periodo).slice(0, 7)}-02`)
+                                  .toLocaleDateString('es-CL', { month: 'short', year: 'numeric' })
+                              : '—'}
+                          </span>
+                        </td>
+                      )}
                       <td className="px-4 py-2">
                         <span className="text-[11px] text-slate-500">{c.plan}</span>
                       </td>
@@ -1317,6 +1446,21 @@ const CobrosMensuales = () => {
                             {c.ordenCompra && <span title={`Orden de compra ${c.ordenCompra}`}>OC {c.ordenCompra}</span>}
                             {c.ordenCompra && c.formaPago && ' · '}
                             {c.formaPago === 'credito' ? 'Crédito' : c.formaPago === 'debito' ? 'Débito' : ''}
+                          </p>
+                        )}
+                        {/* QUÉ MES CUBRE EL SERVICIO · 24-09-2026
+                            Solo se muestra cuando NO coincide con el periodo del
+                            cobro. Cuando coinciden —el caso de casi todos— el
+                            dato ya está en la columna del periodo o en el
+                            encabezado, y repetirlo en cien filas es ruido.
+                            Cuando no coinciden es justo lo que hay que ver: es
+                            la factura de septiembre que cobra agosto. */}
+                        {c.servicioDesde && String(c.servicioDesde).slice(0, 7) !== String(c.periodo || '').slice(0, 7) && (
+                          <p className="text-[10px] text-slate-500 truncate max-w-[160px] ml-auto"
+                             title="Mes de servicio que cubre esta factura">
+                            servicio {mesCorto(c.servicioDesde)}
+                            {c.servicioHasta && String(c.servicioHasta).slice(0, 7) !== String(c.servicioDesde).slice(0, 7)
+                              ? `–${mesCorto(c.servicioHasta)}` : ''}
                           </p>
                         )}
                       </td>
@@ -1449,10 +1593,13 @@ const CobrosMensuales = () => {
                     </tr>
                   );
                 })}
-                {/* colSpan = las 8 columnas de la cabecera. Con un número menor el
-                    mensaje queda corrido a la izquierda en vez de centrado. */}
+                {/* colSpan = las columnas de la cabecera. Con un número menor el
+                    mensaje queda corrido a la izquierda en vez de centrado.
+                    Son 8, más la de periodo cuando la lista mezcla meses: el
+                    número fijo dejó de servir el 24-09-2026, cuando esa columna
+                    pasó a ser condicional. */}
                 {filtrados.length === 0 && (
-                  <tr><td colSpan="8" className="p-10 text-center text-slate-400 text-xs">
+                  <tr><td colSpan={variosMeses ? 9 : 8} className="p-10 text-center text-slate-400 text-xs">
                     No hay cobros que coincidan con el filtro.
                   </td></tr>
                 )}
@@ -1567,7 +1714,25 @@ const CobrosMensuales = () => {
                           </td>
                           <td className="px-3 py-2"><span className={`text-[13px] truncate block max-w-[220px] ${seEmite ? 'text-slate-800' : 'text-slate-500'}`} title={it.razonSocial}>{it.razonSocial}</span></td>
                           <td className="px-3 py-2"><span className="text-[11px] text-slate-500 tabular-nums">{it.rut || '—'}</span></td>
-                          <td className="px-3 py-2"><span className="text-[11px] text-slate-500">{it.plan}</span></td>
+                          <td className="px-3 py-2">
+                            <span className="text-[11px] text-slate-500">{it.plan}</span>
+                            {/* QUÉ MES VA A DECIR LA FACTURA · 24-09-2026
+                                La emisión en el SII es IRREVERSIBLE: si la glosa
+                                sale con el mes equivocado, se arregla con una
+                                nota de crédito. Así que el mes que va a leer el
+                                cliente se muestra acá, antes de emitir.
+                                Solo cuando difiere del periodo del cobro: si
+                                coincide, es el mes que la pantalla ya anuncia y
+                                repetirlo en cada fila es ruido. */}
+                            {it.servicioDesde && mesCorto(it.servicioDesde) !== mesCorto(it.periodo) && (
+                              <span className="block text-[10px] text-slate-600"
+                                    title="Mes de servicio que va a decir la factura">
+                                servicio {mesCorto(it.servicioDesde)}
+                                {it.servicioHasta && mesCorto(it.servicioHasta) !== mesCorto(it.servicioDesde)
+                                  ? `–${mesCorto(it.servicioHasta)}` : ''}
+                              </span>
+                            )}
+                          </td>
                           <td className="px-3 py-2 text-right">
                             {(() => {
                               const d = desvio(it);

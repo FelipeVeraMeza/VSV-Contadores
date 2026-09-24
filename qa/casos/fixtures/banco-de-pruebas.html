@@ -1,0 +1,32 @@
+<!doctype html>
+<!--
+  BANCO DE PRUEBAS DEL DOM · 24-09-2026
+  ---------------------------------------------------------------------------
+  Las pruebas de qa/casos/*.test.mjs leen el CÓDIGO: confirman que un botón
+  está escrito, que una columna es condicional, que las dependencias de un
+  useEffect son las que deben. Eso no prueba que en pantalla se VEA.
+
+  Esta página monta los componentes de verdad —los mismos archivos que sirve
+  la app— con datos inventados y sin backend, para poder mirarlos con
+  Puppeteer. No reemplaza abrir la app: reemplaza tener que abrirla para
+  responder preguntas que se contestan solas.
+
+  Se sirve con `vite dev`, que resuelve los imports y el JSX igual que en la
+  app. Por eso vive en fixtures y no en dist.
+-->
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Banco de pruebas · VSV</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background: #faf7f2; }
+    .caso { padding: 16px; border-bottom: 2px solid #efe8dd; }
+    .caso > h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em;
+                 color: #64748b; margin: 0 0 10px; }
+  </style>
+</head>
+<body>
+  <div id="raiz"></div>
+  <script type="module" src="/qa/casos/fixtures/banco-de-pruebas.jsx"></script>
+</body>
+</html>

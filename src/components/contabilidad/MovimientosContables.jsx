@@ -2098,6 +2098,35 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                                             {isSavingRow ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
                                             {isSavingRow ? 'Contabilizando...' : 'Contabilizar'}
                                           </button>
+                                          {/* CERRAR EL PANEL.
+                                              Reportado por Felipe el 23-09-2026 como «el botón cerrar
+                                              no funciona»: no estaba roto, no existía. El único cerrar
+                                              era el chevron de la fila principal, arriba y a la
+                                              derecha del todo, que con el asiento desplegado no se lee
+                                              como el cerrar de ESTE panel.
+
+                                              El stopPropagation no es decorativo: la fila principal
+                                              tiene onClick={toggleRow}, así que sin él el click
+                                              cerraría y volvería a abrir en el mismo gesto.
+
+                                              Si el asiento está sin guardar se pregunta antes. Hoy
+                                              rowEdits sobrevive a cerrar y volver a abrir, pero eso no
+                                              es evidente, y un cambio de filtro o de página sí se
+                                              lleva el trabajo. */}
+                                          <button
+                                            onClick={e => {
+                                              e.stopPropagation();
+                                              const sinGuardar = !comp && editLineas.length > 0;
+                                              if (sinGuardar && !confirm(
+                                                `El asiento del folio #${folio} no está contabilizado.\n\n` +
+                                                `Si cierras, las líneas quedan como las dejaste mientras no cambies de filtro ni de página.`
+                                              )) return;
+                                              toggleRow(rowId, doc);
+                                            }}
+                                            title="Cerrar el asiento"
+                                            className="flex items-center gap-1 text-[9px] font-black uppercase text-slate-400 hover:text-slate-900 transition-colors px-2.5 py-1.5 rounded-lg hover:bg-slate-500/10 border border-transparent hover:border-slate-300">
+                                            <X className="h-3 w-3" /> Cerrar
+                                          </button>
                                         </div>
                                       </div>
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { useSearchParams } from 'react-router-dom';
 import { Hammer, Building2 } from 'lucide-react';
@@ -18,6 +18,12 @@ const TITULOS = {
 };
 
 const hoy = () => new Date().toISOString().slice(0, 10);
+
+// El rango con el que abre el módulo. Va en una función y no en un objeto
+// suelto porque se usa en dos sitios —el estado inicial y el reinicio al
+// cambiar de empresa— y un objeto compartido entre los dos se mutaría en uno y
+// aparecería cambiado en el otro.
+const rangoPorDefecto = () => ({ desde: '2025-01-01', hasta: hoy() });
 
 const EnConstruccion = ({ titulo }) => (
   <div className="h-[55vh] flex flex-col items-center justify-center text-center">
@@ -82,7 +88,25 @@ const Contabilidad = () => {
   const sub = searchParams.get('sub') || 'compras';
 
   // Rango de fechas GLOBAL — compartido por todos los submódulos
-  const [rango, setRango] = useState({ desde: '2025-01-01', hasta: hoy() });
+  const [rango, setRango] = useState(rangoPorDefecto);
+
+  // EL PERIODO NO SE ARRASTRA DE UNA EMPRESA A OTRA.
+  //
+  // Reportado por Felipe el 23-09-2026 como «cuando me cambio del mes debería
+  // cambiar a la empresa que estoy seleccionando». La empresa nunca se perdía
+  // —sale de selectedCompany y vive en localStorage—; el que se quedaba pegado
+  // era este rango, que se inicializaba una vez y no volvía a moverse.
+  //
+  // El síntoma: mirabas enero-marzo de A&L, cambiabas a MR PASTA, y la
+  // pantalla salía vacía porque MR PASTA no tiene documentos en enero-marzo.
+  // Parecía que la empresa se había cambiado mal, cuando lo que sobraba era el
+  // periodo de la empresa anterior.
+  //
+  // Depende SOLO de empresaId: si dependiera de más cosas, se dispararía en
+  // cada render y borraría el rango que el usuario acaba de elegir.
+  useEffect(() => {
+    setRango(rangoPorDefecto());
+  }, [empresaId]);
 
   // CONTABILIDAD EXIGE UNA EMPRESA. Sin excepciones, tampoco para el Administrador.
   //

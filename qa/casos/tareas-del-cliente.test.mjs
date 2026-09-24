@@ -68,6 +68,30 @@ after(async () => {
     for (const id of creadas) {
         await pool.query('DELETE FROM tarea WHERE id = $1', [id]).catch(() => {});
     }
+
+    // RED DE SEGURIDAD · 24-09-2026
+    //
+    // Este `after` solo corre si la suite llega al final. Si una prueba revienta
+    // a mitad, o alguien corta el proceso con Ctrl-C, las tareas creadas en esa
+    // corrida se quedan vivas en el tablero REAL.
+    //
+    // Pasó: el 23-09-2026 Felipe encontró 21 «QA-tareas-cliente» en el tablero,
+    // todas de una corrida del 18-09. Eran más de la mitad de lo que se veía y
+    // tapaban las tareas de verdad.
+    //
+    // Por eso se barre también lo que haya quedado de ANTES. Se borra solo lo
+    // que no tiene nada encima: si alguien comentó una creyendo que era real,
+    // se deja y se ve a mano. Borrar en silencio algo con trabajo humano es
+    // peor que dejar una fila de basura.
+    await pool.query(`
+        DELETE FROM tarea t
+         WHERE t.titulo LIKE 'QA-tareas-cliente %'
+           AND NOT EXISTS (SELECT 1 FROM tarea_comentario c WHERE c.tarea_id = t.id)
+           AND NOT EXISTS (SELECT 1 FROM tarea_adjunto    a WHERE a.tarea_id = t.id)
+           AND NOT EXISTS (SELECT 1 FROM tarea_colaborador x WHERE x.tarea_id = t.id)
+           AND NOT EXISTS (SELECT 1 FROM tarea            s WHERE s.parent_id = t.id)
+    `).catch(() => {});
+
     await cerrar();
 });
 

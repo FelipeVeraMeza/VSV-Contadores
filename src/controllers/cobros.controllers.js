@@ -104,6 +104,12 @@ export const listarCobros = async (req, res) => {
                     -- una consulta aparte: la pantalla los muestra por fila, y
                     -- pedirlos de a uno serían 100 viajes para pintar el mes.
                     cm.orden_compra, cm.forma_pago, cm.fecha_facturacion,
+                    -- Periodo del SERVICIO facturado (24-09-2026). Distinto de
+                    -- la columna periodo, que es el mes del ciclo de cobro: el
+                    -- caso que lo motivó es facturar el 21 de septiembre un
+                    -- servicio de agosto. Son dos columnas porque un servicio
+                    -- puede cubrir varios meses (una regularización enero-marzo).
+                    cm.servicio_desde, cm.servicio_hasta,
                     -- Pagos parciales (17-09-2026). Va como subconsulta y no como
                     -- JOIN + GROUP BY: la consulta ya agrupa por nada y agregar un
                     -- GROUP BY obligaría a listar las 30 columnas de arriba.
@@ -219,6 +225,12 @@ export const listarCobros = async (req, res) => {
                 ordenCompra: r.orden_compra || '',
                 formaPago: r.forma_pago || null,
                 fechaFacturacion: r.fecha_facturacion,
+                // Qué mes de servicio cubre esta factura. NULL en los 1.085
+                // cobros anteriores al 24-09-2026: no se rellenaron suponiendo
+                // que el servicio es el mes del ciclo, porque muchas veces no lo
+                // es y es justo lo que este campo viene a aclarar.
+                servicioDesde: r.servicio_desde,
+                servicioHasta: r.servicio_hasta,
                 // PAGOS PARCIALES · 17-09-2026
                 //
                 // `montoPagado` es lo abonado EN PESOS RECIBIDOS (con IVA), que
@@ -710,7 +722,8 @@ const revisarFechaFacturacion = (fecha, hoy = new Date()) => {
 export const editarDatosFacturacion = async (req, res) => {
     try {
         const { id } = req.params;
-        const { ordenCompra, formaPago, fechaFacturacion } = req.body;
+        const { ordenCompra, formaPago, fechaFacturacion,
+                servicioDesde, servicioHasta } = req.body;
         const organizacionId = req.user?.organizacionId || null;
 
         // Cada campo es opcional por separado: `undefined` significa «no lo
@@ -719,7 +732,9 @@ export const editarDatosFacturacion = async (req, res) => {
         const tocaOC    = ordenCompra !== undefined;
         const tocaForma = formaPago !== undefined;
         const tocaFecha = fechaFacturacion !== undefined;
-        if (!tocaOC && !tocaForma && !tocaFecha) {
+        const tocaDesde = servicioDesde !== undefined;
+        const tocaHasta = servicioHasta !== undefined;
+        if (!tocaOC && !tocaForma && !tocaFecha && !tocaDesde && !tocaHasta) {
             return res.status(400).json({ success: false, message: 'No se envió ningún dato para cambiar.' });
         }
 
@@ -737,30 +752,79 @@ export const editarDatosFacturacion = async (req, res) => {
         const problemaFecha = tocaFecha ? revisarFechaFacturacion(fecha) : null;
         if (problemaFecha) return res.status(400).json({ success: false, message: problemaFecha });
 
+        // PERIODO DEL SERVICIO · 24-09-2026
+        //
+        // OJO: NO pasa por revisarFechaFacturacion. Esa regla prohíbe facturar
+        // con fecha de más de un mes atrás, y acá el mes atrás es el punto: el
+        // caso que motivó todo esto es facturar el 21 de septiembre un servicio
+        // de agosto. Aplicarle la misma validación prohibiría exactamente lo
+        // que se vino a resolver.
+        //
+        // Se normaliza al día 1 porque lo que se cobra es un MES, no un día, y
+        // así dos cobros del mismo mes comparan iguales.
+        const alDia1 = (v) => {
+            if (!v) return null;
+            const s = String(v).slice(0, 10);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return undefined; // marca de inválida
+            return `${s.slice(0, 7)}-01`;
+        };
+        const desde = tocaDesde ? alDia1(servicioDesde) : undefined;
+        const hasta = tocaHasta ? alDia1(servicioHasta) : undefined;
+        if (desde === undefined && tocaDesde) {
+            return res.status(400).json({ success: false, message: 'El mes de inicio del servicio no es una fecha válida.' });
+        }
+        if (hasta === undefined && tocaHasta) {
+            return res.status(400).json({ success: false, message: 'El mes de término del servicio no es una fecha válida.' });
+        }
+        // Se comprueba acá además del CHECK de la base para poder dar un mensaje
+        // que se entienda: el error de Postgres habla de una restricción.
+        if (desde && hasta && hasta < desde) {
+            return res.status(400).json({
+                success: false,
+                message: 'El servicio no puede terminar antes de empezar.',
+            });
+        }
+
         // Los ::boolean/::varchar/::date NO son decoración: sin ellos Postgres
         // no puede deducir el tipo de un parámetro que solo aparece dentro de un
         // CASE y rechaza la consulta entera con «could not determine data type».
         // Es el mismo problema que tumbó la creación de tareas el 01-09-2026.
         const { rows } = await pool.query(
             `UPDATE cobro_mensual c
-                SET orden_compra      = CASE WHEN $3::boolean THEN $4::varchar ELSE c.orden_compra END,
-                    forma_pago        = CASE WHEN $5::boolean THEN $6::varchar ELSE c.forma_pago END,
-                    fecha_facturacion = CASE WHEN $7::boolean THEN $8::date    ELSE c.fecha_facturacion END,
+                SET orden_compra      = CASE WHEN $3::boolean  THEN $4::varchar  ELSE c.orden_compra END,
+                    forma_pago        = CASE WHEN $5::boolean  THEN $6::varchar  ELSE c.forma_pago END,
+                    fecha_facturacion = CASE WHEN $7::boolean  THEN $8::date     ELSE c.fecha_facturacion END,
+                    servicio_desde    = CASE WHEN $9::boolean  THEN $10::date    ELSE c.servicio_desde END,
+                    servicio_hasta    = CASE WHEN $11::boolean THEN $12::date    ELSE c.servicio_hasta END,
                     updated_at = NOW()
               WHERE c.id = $1 AND ($2::uuid IS NULL OR c.organizacion_id = $2)
               RETURNING c.id, c.empresa_id, c.periodo,
-                        c.orden_compra, c.forma_pago, c.fecha_facturacion`,
+                        c.orden_compra, c.forma_pago, c.fecha_facturacion,
+                        c.servicio_desde, c.servicio_hasta`,
             [id, organizacionId,
-             tocaOC, oc ?? null, tocaForma, forma ?? null, tocaFecha, fecha ?? null]
+             tocaOC, oc ?? null, tocaForma, forma ?? null, tocaFecha, fecha ?? null,
+             tocaDesde, desde ?? null, tocaHasta, hasta ?? null]
         );
         if (!rows.length) return res.status(404).json({ success: false, message: 'Cobro no encontrado.' });
 
         const { rows: [empresa] } = await pool.query(
             'SELECT razon_social FROM empresa WHERE id = $1', [rows[0].empresa_id]);
+        // El mes en palabras: en la bitácora se lee «agosto 2026» mucho mejor
+        // que «2026-08-01», que es lo que se guarda.
+        const mesLargo = (iso) => iso
+            ? new Date(`${iso}T12:00:00`).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' })
+            : '(sin)';
+
         const cambios = [
             tocaOC    ? `orden de compra: ${oc || '(sin)'}` : null,
             tocaForma ? `forma de pago: ${forma || '(sin)'}` : null,
             tocaFecha ? `fecha de facturación: ${fecha || '(sin)'}` : null,
+            // Cambiar qué mes dice la factura es algo que alguien va a querer
+            // rastrear después, sobre todo si el cliente reclama.
+            (tocaDesde || tocaHasta)
+                ? `periodo de servicio: ${mesLargo(desde ?? rows[0].servicio_desde)}`
+                  + (hasta && hasta !== desde ? ` a ${mesLargo(hasta)}` : '')
+                : null,
         ].filter(Boolean);
 
         await registrar(req, {
@@ -1275,12 +1339,47 @@ export const registrarPagoCliente = async (req, res) => {
 // Arma el objeto que espera el robot a partir de un cliente + monto.
 // `reemitir` viaja hasta el robot para saltarse su candado anti-duplicados
 // cuando la segunda factura del mes es intencional (ver factura_masiva.mjs).
-const construirFacturaRobot = ({ empresaId, rut, razonSocial, plan, monto, correo, reemitir }, mesNombre) => {
+// Se exporta para poder probar la glosa con datos reales. Leer el código
+// confirma que la línea está escrita; solo llamándola se sabe que una factura
+// de septiembre por un servicio de agosto dice «agosto». No la usa nadie más.
+export const construirFacturaRobot = (
+    { empresaId, rut, razonSocial, plan, monto, correo, reemitir,
+      servicioDesde, servicioHasta, periodo },
+    mesNombre
+) => {
     const rutLimpio = cleanRut(String(rut || ''));
     const [rutFull, dv] = rutLimpio.includes('-') ? rutLimpio.split('-') : [rutLimpio, ''];
     if (!rutFull) return null;                       // sin RUT no se puede facturar
     const precio = Math.round(Number(monto) || 0);
     if (precio <= 0) return null;                    // no se emiten facturas en $0
+
+    // QUÉ MES DICE LA FACTURA · 24-09-2026
+    //
+    // Antes la glosa era `Servicios contables ${mesNombre}`, y mesNombre se
+    // calculaba UNA vez con new Date() para todo el lote: era el mes de HOY. Una
+    // factura emitida el 21 de septiembre por el servicio de agosto le decía al
+    // cliente «Servicios contables septiembre de 2026», justo lo contrario de lo
+    // que se quería. Y si la corrida cruzaba la medianoche de fin de mes, el
+    // lote entero salía con el mes equivocado.
+    //
+    // Orden de preferencia:
+    //   1. el periodo de servicio del cobro, que es el dato exacto
+    //   2. el periodo del cobro, para los 1.085 anteriores al 24-09-2026 que lo
+    //      tienen en NULL
+    //   3. el mes de hoy, que es lo que había: nunca queda sin glosa
+    const enPalabras = (v) => {
+        const p = String(v || '').slice(0, 7);
+        if (!/^\d{4}-\d{2}$/.test(p)) return '';
+        // El día 2 y no el 1: '2026-03-01' leído como fecha cae en febrero en
+        // GMT-3, y la factura diría el mes anterior.
+        return new Date(`${p}-02T12:00:00Z`).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' });
+    };
+    const desde = enPalabras(servicioDesde) || enPalabras(periodo) || mesNombre;
+    const hasta = enPalabras(servicioHasta);
+    // Un servicio de varios meses —una regularización de enero a marzo— no cabe
+    // en un solo mes, y es la razón de que servicio_desde y servicio_hasta sean
+    // dos columnas. Con desde y hasta iguales sale un mes solo, el caso normal.
+    const glosaPeriodo = hasta && hasta !== desde ? `${desde} a ${hasta}` : desde;
     return {
         empresa_id: empresaId || 'EXTERNO',          // receptor = el cliente que se factura
         reemitir: Boolean(reemitir),
@@ -1295,7 +1394,7 @@ const construirFacturaRobot = ({ empresaId, rut, razonSocial, plan, monto, corre
             nombre: plan || 'Servicios Contables',
             cantidad: '1', unidad: '1',
             precio: String(precio),
-            descripcion: `Servicios contables ${mesNombre}`,
+            descripcion: `Servicios contables ${glosaPeriodo}`,
         },
         datosCorreo: { razonSocial: razonSocial || '', planContable: plan || '', neto: String(precio) },
     };
@@ -1310,7 +1409,13 @@ const construirFacturaRobot = ({ empresaId, rut, razonSocial, plan, monto, corre
 // las deja visibles), así que acá solo se informa, no se excluye.
 const cobrosDelMesParaFacturar = async (organizacionId) => {
     const { rows } = await pool.query(
-        `SELECT cm.id AS cobro_id, cm.monto_esperado,
+        `SELECT cm.id AS cobro_id, cm.monto_esperado, cm.periodo,
+                -- El mes que de verdad cubre el servicio (24-09-2026). Viaja
+                -- hasta el robot porque es lo que va a leer el cliente en la
+                -- glosa de su factura, y no tiene por qué ser el mes en que se
+                -- emite: el caso que lo motivó es facturar en septiembre un
+                -- servicio de agosto.
+                cm.servicio_desde, cm.servicio_hasta,
                 e.id AS empresa_id, e.razon_social, e.rut_encrypted, e.email_corporativo,
                 p.nombre AS plan,
                 COALESCE(mora.n, 0)     AS mora_n,
@@ -1362,6 +1467,13 @@ const cobrosDelMesParaFacturar = async (organizacionId) => {
             moraDesde: r.mora_mas_antiguo || null,
             // Folio que este cliente ya tiene este mes (null = ninguno)
             folioDelMes: r.folio_del_mes ? String(r.folio_del_mes) : null,
+            // Qué mes cubre el servicio. Va a la glosa de la factura y se
+            // muestra en la previsualización: la emisión en el SII es
+            // irreversible, así que el mes que va a leer el cliente tiene que
+            // poder revisarse ANTES, no descubrirse después.
+            servicioDesde: r.servicio_desde || null,
+            servicioHasta: r.servicio_hasta || null,
+            periodo: r.periodo || null,
         };
     });
 };
