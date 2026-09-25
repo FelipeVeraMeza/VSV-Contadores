@@ -214,15 +214,64 @@ describe('Historial de campañas', () => {
       descuadradas.slice(0, 3).forEach(c => console.log(
         `         · «${String(c.asunto).slice(0, 34)}» dice ${c.total}, hay ${c.reales}`));
     }
+
+    // ESTA PRUEBA NO PODÍA FALLAR · corregido el 25-09-2026
+    //
+    // Calculaba `descuadradas`, lo imprimía y terminaba: sin assert, pasaba en
+    // verde aunque las 27 campañas estuvieran descuadradas. Una prueba que no
+    // puede fallar no protege nada, y además da falsa tranquilidad: aparece en
+    // la lista de verdes como si hubiera comprobado algo.
+    //
+    // Medido al corregirla: 27 terminadas, 0 descuadradas. O sea el assert
+    // pasa por la razón correcta, no porque no exista.
+    //
+    // Por qué importa el cuadre: `total` es lo que la campaña dice que iba a
+    // mandar y `correo_envio` son los que quedaron registrados. Si no coinciden,
+    // o se mandaron correos que no se anotaron —y no se sabe a quién le llegó—,
+    // o el contador miente. Las dos cosas rompen el registro de a quién se le
+    // escribió, que es para lo que existe la tabla.
+    assert.equal(descuadradas.length, 0,
+      `${descuadradas.length} de ${rows.length} campañas terminadas no cuadran: `
+      + descuadradas.slice(0, 3).map(c =>
+          `«${String(c.asunto).slice(0, 30)}» dice ${c.total} y hay ${c.reales}`).join(' · '));
   });
 
   test('ningún envío quedó colgado en «enviando»', async () => {
     // Un envío que quedó a medias bloquea los siguientes: el sistema cree que
     // hay uno en curso y rechaza los nuevos con 409.
+    //
+    // EL ESTADO SE LLAMA «fallida», NO «error» · corregido el 25-09-2026
+    //
+    // El CHECK de correo_campana admite exactamente:
+    //     pendiente · enviando · terminada · detenida · fallida
+    //
+    // La lista de excluidos decía 'error', que no existe. Una campaña que se
+    // cortó —y queda en 'fallida', ver correos.controllers.js:1695— no estaba
+    // excluida, así que se contaba como colgada y la prueba fallaba por un
+    // estado que es correcto y definitivo. Falso positivo.
+    //
+    // Hoy no se notaba porque no hay ninguna fallida; se habría visto la
+    // primera vez que un envío se cortara, o sea justo cuando la suite tiene
+    // que ser confiable.
+    const ESTADOS_CERRADOS = ['terminada', 'detenida', 'fallida'];
+
+    // Que los estados de la prueba existan de verdad en el CHECK: si alguien
+    // renombra uno, esto lo dice en vez de dejar la comprobación sin efecto.
+    const { rows: [ck] } = await pool.query(
+      `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+        WHERE conrelid = 'correo_campana'::regclass AND contype = 'c'
+          AND pg_get_constraintdef(oid) ILIKE '%estado%' LIMIT 1`);
+    if (ck) {
+      const inexistentes = ESTADOS_CERRADOS.filter(e => !ck.def.includes(`'${e}'`));
+      assert.deepEqual(inexistentes, [],
+        `la prueba excluye estados que el CHECK no admite (${inexistentes.join(', ')}): `
+        + `la comprobación quedaría sin efecto. CHECK real: ${ck.def}`);
+    }
+
     const { rows } = await pool.query(
       `SELECT COUNT(*)::int AS n FROM correo_campana
-        WHERE estado NOT IN ('terminada', 'detenida', 'error')
-          AND created_at < NOW() - INTERVAL '2 hours'`);
+        WHERE estado <> ALL($1::text[])
+          AND created_at < NOW() - INTERVAL '2 hours'`, [ESTADOS_CERRADOS]);
     assert.equal(rows[0].n, 0,
       `${rows[0].n} campaña(s) llevan más de 2 horas sin terminar: bloquean envíos nuevos`);
   });

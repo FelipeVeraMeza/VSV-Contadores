@@ -5,6 +5,64 @@
 import { pool } from '../../database/db.js'
 
 // ----------------------------------------------------------------
+// CACHÉ DE LO QUE LA IA RELEE EN CADA MENSAJE
+// ----------------------------------------------------------------
+// Medido el 24-09-2026: responder UN mensaje costaba 4 consultas a la base, y
+// tres de ellas piden datos que casi nunca cambian —la sesión, el conocimiento
+// y la config del modelo—. Diez mensajes seguidos: 40 consultas.
+//
+// El problema no es la latencia. El pool es de 10 conexiones compartidas con
+// TODA la aplicación (src/database/db.js): un par de conversaciones activas
+// releyendo lo mismo le quita conexiones a los cobros, la contabilidad y el
+// CRM. El encabezado de conocimiento.js ya decía «cacheado» y no lo estaba.
+//
+// El historial NO se cachea: acaba de llegar un mensaje, por definición cambió.
+//
+// TTL CORTO Y OLVIDO EXPLÍCITO
+//
+// Un caché que no puede olvidar es peor que ninguno: si alguien edita el
+// conocimiento, el bot seguiría contestando con la versión vieja y nadie
+// entendería por qué. De ahí las dos salidas:
+//
+//   · limpiarCacheIA()  — lo llaman las escrituras, para que el cambio se vea
+//                         en el siguiente mensaje
+//   · TTL_CACHE_IA_MS   — red de seguridad para cuando el dato se cambia por
+//                         fuera de la app (un UPDATE a mano en la base)
+//
+// 60 segundos: suficiente para que una ráfaga de mensajes no pegue a la base, y
+// lo bastante corto para que nadie quede esperando su cambio.
+export const TTL_CACHE_IA_MS = 60_000
+
+const cacheIA = new Map()
+
+// Devuelve el valor cacheado o lo pide a la base. La clave incluye todo lo que
+// distingue al dato (organización, sesión): una caché compartida entre
+// organizaciones sería una fuga de datos entre mundos, no una optimización.
+async function conCache(clave, cargar) {
+  const ahora = Date.now()
+  const guardado = cacheIA.get(clave)
+  if (guardado && ahora - guardado.at < TTL_CACHE_IA_MS) return guardado.valor
+
+  const valor = await cargar()
+  cacheIA.set(clave, { valor, at: ahora })
+  return valor
+}
+
+/**
+ * Vacía el caché de la IA. Lo llaman las escrituras de sesión, conocimiento y
+ * config; también sirve desde las pruebas para medir sin estado previo.
+ *
+ * Sin argumentos vacía todo. Con un prefijo, solo lo que empiece así, para no
+ * tirar el caché de las otras organizaciones por un cambio en una.
+ */
+export function limpiarCacheIA(prefijo = null) {
+  if (!prefijo) return cacheIA.clear()
+  for (const clave of cacheIA.keys()) {
+    if (clave.startsWith(prefijo)) cacheIA.delete(clave)
+  }
+}
+
+// ----------------------------------------------------------------
 // Alcance / permisos
 // ----------------------------------------------------------------
 
@@ -66,8 +124,12 @@ export async function listarSesiones(scope) {
 }
 
 export async function obtenerSesion(sesionId) {
-  const { rows } = await pool.query('SELECT * FROM whatsapp_sesion WHERE id = $1', [sesionId])
-  return rows[0] || null
+  // Cacheada: el bot la relee en cada mensaje para ver `auto_ia`, y cambia solo
+  // cuando alguien toca el interruptor (que invalida el caché).
+  return conCache(`sesion:${sesionId}`, async () => {
+    const { rows } = await pool.query('SELECT * FROM whatsapp_sesion WHERE id = $1', [sesionId])
+    return rows[0] || null
+  })
 }
 
 // Todas las sesiones activas de todas las organizaciones (para reconectar al
@@ -102,6 +164,7 @@ export async function actualizarEstadoSesion(sesionId, estado, telefono = null) 
       WHERE id = $1 RETURNING *`,
     [sesionId, estado, telefono]
   )
+  limpiarCacheIA(`sesion:${sesionId}`)
   return rows[0] || null
 }
 
@@ -110,6 +173,13 @@ export async function setAutoIaSesion(sesionId, valor) {
     'UPDATE whatsapp_sesion SET auto_ia = $2, updated_at = now() WHERE id = $1 RETURNING auto_ia',
     [sesionId, !!valor]
   )
+  // ESTE ES EL INTERRUPTOR DE LA IA, y no puede esperar el TTL.
+  //
+  // El bot lee `auto_ia` de la sesión en cada mensaje para decidir si responde
+  // solo (whatsappBot.js:291). Si se apaga y el caché sigue diciendo `true`,
+  // durante hasta un minuto el bot seguiría contestándole al cliente mientras
+  // un humano cree que ya tomó el control. Por eso se invalida acá mismo.
+  limpiarCacheIA(`sesion:${sesionId}`)
   return rows[0]?.auto_ia ?? null
 }
 
@@ -120,6 +190,7 @@ export async function desactivarSesion(sesionId) {
       WHERE id = $1`,
     [sesionId]
   )
+  limpiarCacheIA(`sesion:${sesionId}`)
 }
 
 // ----------------------------------------------------------------
@@ -313,22 +384,128 @@ export async function historialParaIA(conversacionId, maxTurnos = 20) {
 // ----------------------------------------------------------------
 
 export async function obtenerConocimiento(organizacionId, sesionId = null) {
+  // Cacheado por organización Y sesión: el conocimiento puede ser propio de un
+  // número (sesion_id) o común a la organización, así que la clave lleva los
+  // dos. Mezclarlos le daría a un mundo el conocimiento de otro.
+  return conCache(`conoc:${organizacionId}:${sesionId || 'org'}`, async () => {
+    const { rows } = await pool.query(
+      `SELECT seccion, titulo, contenido
+         FROM whatsapp_conocimiento
+        WHERE organizacion_id = $1
+          AND activo = true
+          AND (sesion_id IS NULL OR sesion_id = $2)
+        ORDER BY seccion, orden`,
+      [organizacionId, sesionId]
+    )
+    return rows
+  })
+}
+
+export async function obtenerIaConfig(organizacionId) {
+  // Cacheada: son las instrucciones y el modelo. Cambian cuando alguien las
+  // edita, no cuando llega un mensaje.
+  return conCache(`iacfg:${organizacionId}`, async () => {
+    const { rows } = await pool.query(
+      'SELECT * FROM whatsapp_ia_config WHERE organizacion_id = $1',
+      [organizacionId]
+    )
+    return rows[0] || null
+  })
+}
+
+// ----------------------------------------------------------------
+// ESCRIBIR EL CONOCIMIENTO · 24-09-2026
+// ----------------------------------------------------------------
+// Hallazgo: whatsapp_conocimiento y whatsapp_ia_config estaban en 0 filas, y
+// NINGÚN controlador ni ruta las escribía. El bot las lee y cae a
+// conocimiento.js cuando están vacías, así que el único modo de cambiar lo que
+// sabe la IA era editar ese archivo y desplegar.
+//
+// Eso explica el 0: no es que nadie lo haya usado, es que no se podía.
+//
+// Todo va acotado por organizacion_id. El conocimiento de un mundo no puede
+// llegar al bot de otro, igual que el plan de cuentas o los cobros.
+// ----------------------------------------------------------------
+
+export async function listarConocimiento(organizacionId, sesionId = null) {
   const { rows } = await pool.query(
-    `SELECT seccion, titulo, contenido
+    `SELECT id, seccion, titulo, contenido, orden, activo, sesion_id, updated_at
        FROM whatsapp_conocimiento
       WHERE organizacion_id = $1
-        AND activo = true
-        AND (sesion_id IS NULL OR sesion_id = $2)
-      ORDER BY seccion, orden`,
+        AND ($2::uuid IS NULL OR sesion_id IS NULL OR sesion_id = $2)
+      ORDER BY seccion, orden, created_at`,
     [organizacionId, sesionId]
   )
   return rows
 }
 
-export async function obtenerIaConfig(organizacionId) {
+export async function crearConocimiento(organizacionId, { seccion, titulo, contenido, orden, sesionId }) {
   const { rows } = await pool.query(
-    'SELECT * FROM whatsapp_ia_config WHERE organizacion_id = $1',
-    [organizacionId]
+    `INSERT INTO whatsapp_conocimiento
+         (organizacion_id, sesion_id, seccion, titulo, contenido, orden, activo)
+     VALUES ($1, $2, $3, $4, $5, COALESCE($6, 0), true)
+     RETURNING *`,
+    [organizacionId, sesionId || null, seccion, titulo || null, contenido, orden]
   )
+  limpiarCacheIA(`conoc:${organizacionId}`)
+  return rows[0]
+}
+
+/**
+ * Edita una fila de conocimiento. El WHERE lleva organizacion_id además del id:
+ * sin eso, un id adivinado de otra organización sería editable desde acá.
+ * Devuelve null si la fila no existe o no es de esta organización — o sea 404,
+ * nunca "editó algo ajeno en silencio".
+ */
+export async function editarConocimiento(organizacionId, id, campos = {}) {
+  const permitidos = ['seccion', 'titulo', 'contenido', 'orden', 'activo']
+  const sets = []
+  const valores = [organizacionId, id]
+
+  for (const campo of permitidos) {
+    if (campos[campo] !== undefined) {
+      valores.push(campos[campo])
+      sets.push(`${campo} = $${valores.length}`)
+    }
+  }
+  if (!sets.length) return null
+
+  const { rows } = await pool.query(
+    `UPDATE whatsapp_conocimiento
+        SET ${sets.join(', ')}, updated_at = now()
+      WHERE organizacion_id = $1 AND id = $2
+      RETURNING *`,
+    valores
+  )
+  limpiarCacheIA(`conoc:${organizacionId}`)
   return rows[0] || null
+}
+
+export async function borrarConocimiento(organizacionId, id) {
+  const { rowCount } = await pool.query(
+    'DELETE FROM whatsapp_conocimiento WHERE organizacion_id = $1 AND id = $2',
+    [organizacionId, id]
+  )
+  limpiarCacheIA(`conoc:${organizacionId}`)
+  return rowCount > 0
+}
+
+/**
+ * Guarda las instrucciones y el modelo. Una fila por organización, así que va
+ * por UPSERT: la tabla tiene organizacion_id como clave.
+ */
+export async function guardarIaConfig(organizacionId, { instrucciones, modelo, activo }) {
+  const { rows } = await pool.query(
+    `INSERT INTO whatsapp_ia_config (organizacion_id, instrucciones, modelo, activo, updated_at)
+     VALUES ($1, $2, $3, COALESCE($4, true), now())
+     ON CONFLICT (organizacion_id) DO UPDATE
+        SET instrucciones = COALESCE(EXCLUDED.instrucciones, whatsapp_ia_config.instrucciones),
+            modelo        = COALESCE(EXCLUDED.modelo,        whatsapp_ia_config.modelo),
+            activo        = COALESCE(EXCLUDED.activo,        whatsapp_ia_config.activo),
+            updated_at    = now()
+     RETURNING *`,
+    [organizacionId, instrucciones ?? null, modelo ?? null, activo]
+  )
+  limpiarCacheIA(`iacfg:${organizacionId}`)
+  return rows[0]
 }

@@ -1770,8 +1770,16 @@ const TareasPanel = ({ modo = 'todas' }) => {
         setVista(v);
         try { localStorage.setItem(LLAVE_VISTA, v); } catch { /* modo privado */ }
         // Ver `necesitaTodos` arriba: el tablero y el árbol se rompen visualmente
-        // con el filtro en "Activas". El archivo es una vista aparte y se respeta.
-        if (necesitaTodos(v) && filtroEstado !== 'archivadas') setFiltroEstado('todas');
+        // con el filtro en "Activas".
+        //
+        // Las ARCHIVADAS sí se fuerzan a 'todas' — 25-09-2026. Antes se respetaban
+        // "porque el archivo es una vista aparte", y el resultado era peor que el
+        // problema que evitaba: el tablero no tiene columna de archivadas, así que
+        // repartía las tareas del archivo entre las cuatro columnas de trabajo
+        // vivo. Se veían como pendientes, se podían arrastrar, y al soltarlas se
+        // les cambiaba el estado SIN desarchivarlas: seguían fuera de la lista.
+        // El archivo se revisa en la lista, que es la única vista que lo distingue.
+        if (necesitaTodos(v)) setFiltroEstado('todas');
     };
     // Traer también las subtareas sueltas en la lista. Apagado por omisión —una
     // subtarea se ve dentro de su madre— pero es la forma de volver a encontrar

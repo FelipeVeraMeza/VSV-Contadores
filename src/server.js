@@ -587,9 +587,33 @@ const alArrancar = (nombre, fn) => {
   }
 };
 
+// ARRANQUE EN MODO QA · QA_SOLO_API=1
+//
+// Un servidor local levantado para probar comparte la BASE DE PRODUCCIÓN
+// (config.js apunta a Railway), y dos de los tres trabajos de arranque no son
+// de solo lectura:
+//
+//   · reconectar WhatsApp — la sesión ya está tomada por el servidor de
+//     Railway. Una segunda instancia pelea por ella y las dos se caen con
+//     error 440, dejando a la oficina sin WhatsApp.
+//   · cerrar campañas a medias — hace UPDATE sobre campañas reales. Corriéndolo
+//     desde un equipo de desarrollo se cierran campañas que en Railway siguen
+//     vivas.
+//
+// Con QA_SOLO_API=1 el servidor levanta la API y nada más: sirve para correr la
+// suite contra localhost sin tocar producción. El esquema sí se verifica, que
+// es lectura y conviene que falle temprano.
+const SOLO_API = process.env.QA_SOLO_API === '1';
+
 const server = app.listen(PORT, () => {
   console.log(`✅ Servidor corriendo en el puerto ${PORT}`);
   alArrancar('verificar esquema', ensureSchema);
+
+  if (SOLO_API) {
+    console.log('🧪 QA_SOLO_API=1 · sin reconectar WhatsApp ni cerrar campañas.');
+    return;
+  }
+
   // Vuelve a levantar las sesiones de WhatsApp ya vinculadas (las credenciales
   // viven en la BD). Las que nunca se escanearon esperan al botón "Conectar".
   alArrancar('reconectar WhatsApp', reconectarSesionesGuardadas);

@@ -20,6 +20,10 @@ import * as repo from './whatsappRepo.js'
 
 const SIN_TEXTO = 'Por ahora solo puedo leer mensajes de texto. ¿Me lo puede escribir?'
 const REINICIADO = 'Listo, empecemos de nuevo.'
+// Cuando la IA no responde (proveedor caído, 503 por saturación, sin cuota).
+// No menciona «IA» ni «sistema»: para el cliente es una persona que no pudo
+// contestar en el momento, y alguien del equipo ve el chat en el panel.
+const IA_CAIDA = 'Disculpe, no puedo responderle en este momento. Le pido a alguien del equipo que lo contacte.'
 
 // Códigos de estado de WhatsApp (proto.WebMessageInfo.Status) → nuestra columna
 // whatsapp_mensaje.estado. PLAYED (5, audio escuchado) lo tratamos como leído.
@@ -331,6 +335,18 @@ async function procesarEntrante(sesionId, msg, jid) {
   } catch (e) {
     // Que falle la IA no puede romper el chat ni tumbar el proceso.
     console.error(`[WA:${sesionId.slice(0, 8)}] IA falló:`, e.message)
+
+    // EL CLIENTE NO PUEDE QUEDARSE SIN RESPUESTA · 24-09-2026
+    //
+    // Antes esto solo escribía en el log: el cliente mandaba un mensaje y no
+    // recibía NADA, sin saber si alguien lo estaba leyendo. Medido con
+    // preguntas reales, el modelo de la capa gratuita devuelve 503 («high
+    // demand») bastante seguido, así que no es un caso raro.
+    //
+    // El silencio es la peor salida: el cliente repite el mensaje, se molesta,
+    // o se va. Un aviso corto y honesto mantiene la conversación viva y deja el
+    // caso a la vista de una persona en el panel.
+    await enviarTexto(sesionId, conv, IA_CAIDA).catch(() => {})
   }
 }
 

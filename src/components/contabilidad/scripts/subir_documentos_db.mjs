@@ -175,6 +175,30 @@ export async function cargarJSONaBD(empresaId) {
                 // es aritmética y no una suposición.
                 const montoTotal = parseFloat((doc.Monto_Total || '').replace(/\./g, '')) || (montoNeto + montoIva);
 
+                // EL PERIODO EN QUE EL SII REGISTRA EL DOCUMENTO · 24-09-2026
+                //
+                // Punto (A) del briefing de Victor: el SII agrupa por PERIODO
+                // TRIBUTARIO y nosotros guardábamos solo fecha_emision. Una
+                // factura del 30 de julio que el proveedor registró en agosto
+                // pertenece al periodo de agosto; armando el libro por la fecha
+                // de emisión se declara en julio y falta en agosto.
+                //
+                // Medido en MR PASTA: 12 facturas de la última semana de julio
+                // ($3.572.015) salieron en la extracción de agosto-septiembre.
+                //
+                // Sale de doc.Periodo —el mes que se le PIDIÓ al portal, que el
+                // sincronizador ya venía guardando en cada fila— y NO de
+                // fechaEmision: deducirlo de la fecha repetiría el error que
+                // esto viene a corregir.
+                //
+                // Si el periodo no se puede leer queda NULL. Un mes plausible y
+                // falso en un libro contable es peor que uno que falta.
+                const periodoTrib = (() => {
+                    const m = String(doc.Periodo ?? '').match(/^(\d{1,2})\/(\d{4})$/);
+                    if (!m) return null;
+                    return `${m[2]}-${String(m[1]).padStart(2, '0')}-01`;
+                })();
+
                 // ==========================================
                 // 🛡️ INYECCIÓN CON PROTECCIÓN ANTI-DUPLICADOS (RUT + FOLIO)
                 // ==========================================
@@ -189,10 +213,10 @@ export async function cargarJSONaBD(empresaId) {
                     } else {
                         const queryCompra = `
                             INSERT INTO ${tablaCompras}
-                            (empresa_id, rut_proveedor, razon_social_proveedor, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision)
-                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                            (empresa_id, rut_proveedor, razon_social_proveedor, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision, periodo_tributario)
+                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                         `;
-                        await client.query(queryCompra, [empresaId, rut, razonSocial, tipoDte, folio, montoNeto, montoIva, montoTotal, fechaEmision]);
+                        await client.query(queryCompra, [empresaId, rut, razonSocial, tipoDte, folio, montoNeto, montoIva, montoTotal, fechaEmision, periodoTrib]);
                         comprasCargadas++;
                     }
 
@@ -207,10 +231,10 @@ export async function cargarJSONaBD(empresaId) {
                     } else {
                         const queryVenta = `
                             INSERT INTO ${tablaVentas}
-                            (empresa_id, rut_cliente, razon_social_cliente, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision)
-                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                            (empresa_id, rut_cliente, razon_social_cliente, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision, periodo_tributario)
+                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                         `;
-                        await client.query(queryVenta, [empresaId, rut, razonSocial, tipoDte, folio, montoNeto, montoIva, montoTotal, fechaEmision]);
+                        await client.query(queryVenta, [empresaId, rut, razonSocial, tipoDte, folio, montoNeto, montoIva, montoTotal, fechaEmision, periodoTrib]);
                         ventasCargadas++;
                     }
                 }

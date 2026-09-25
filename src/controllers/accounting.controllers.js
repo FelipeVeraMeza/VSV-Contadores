@@ -156,6 +156,17 @@ export const crearCuenta = async (req, res) => {
         );
         res.status(201).json({ cuenta: nueva });
     } catch (error) {
+        // 23505 = el chequeo de arriba y el INSERT no son atómicos: entre los dos,
+        // otra request pudo crear el mismo código, y ahí salta el índice único o el
+        // trigger sin_pisar_codigo_compartido. Es un choque, no una falla del
+        // servidor: va el mismo 409 que da el camino normal.
+        if (error.code === '23505') {
+            return res.status(409).json({
+                message: error.message.startsWith('El código')
+                    ? error.message
+                    : `El código ${codigo} ya existe en el plan de cuentas.`
+            });
+        }
         console.error("❌ Error creando cuenta:", error.message);
         res.status(500).json({ message: "Error al crear la cuenta" });
     }
@@ -580,7 +591,15 @@ export const getComprobantes = async (req, res) => {
                     ) ORDER BY cd.debe DESC) AS lineas
              FROM comprobantes c
              JOIN comprobantes_detalle cd ON cd.comprobante_id = c.id
-             LEFT JOIN plan_cuentas pc ON pc.codigo = cd.cuenta_codigo
+             -- El JOIN acota la cuenta a la empresa del asiento (o a las
+             -- compartidas). Por código a secas, una cuenta propia que pise un
+             -- código compartido devuelve DOS filas y la línea se duplica.
+             -- Medido el 24-09-2026: $100.000 al debe se mostraban como
+             -- $200.000. La base también lo impide (trigger
+             -- sin_pisar_codigo_compartido); esto es la otra mitad.
+             LEFT JOIN plan_cuentas pc
+                    ON pc.codigo = cd.cuenta_codigo
+                   AND (pc.empresa_id = c.empresa_id OR pc.empresa_id IS NULL)
              WHERE ${empCond}
              GROUP BY c.id ORDER BY c.created_at DESC`,
             empParams
@@ -618,7 +637,12 @@ const calcularBalanceData = async (empId, { mes, anio, desde, hasta } = {}, orga
                 SUM(cd.haber) AS total_haber
          FROM comprobantes c
          JOIN comprobantes_detalle cd ON cd.comprobante_id = c.id
-         LEFT JOIN plan_cuentas pc ON pc.codigo = cd.cuenta_codigo
+         -- Igual que en getComprobantes: por código a secas, una cuenta propia
+         -- que pise un código compartido parte el GROUP BY en dos filas (una
+         -- por descripción) y el balance suma la partida dos veces.
+         LEFT JOIN plan_cuentas pc
+                ON pc.codigo = cd.cuenta_codigo
+               AND (pc.empresa_id = c.empresa_id OR pc.empresa_id IS NULL)
          WHERE ${empCond} ${fechaCond}
          GROUP BY cd.cuenta_codigo, pc.descripcion
          ORDER BY cd.cuenta_codigo`,

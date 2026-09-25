@@ -22,6 +22,25 @@ export function iaDisponible() {
   return !!process.env.GEMINI_API_KEY
 }
 
+// Cuánto esperar antes del único reintento. 2,5 segundos alcanzó en las pruebas
+// y no hace que el cliente sienta que nadie le contesta.
+const ESPERA_REINTENTO_MS = 2_500
+
+/**
+ * Ejecuta `fn` y, si falla con un error que `esTransitorio` reconoce, la vuelve
+ * a intentar UNA vez. Si el segundo intento también falla, propaga ese error
+ * para que el bot pueda avisarle al cliente.
+ */
+async function conReintento(fn, esTransitorio) {
+  try {
+    return await fn()
+  } catch (e) {
+    if (!esTransitorio(e)) throw e
+    await new Promise((r) => setTimeout(r, ESPERA_REINTENTO_MS))
+    return fn()
+  }
+}
+
 // Arma el texto de conocimiento a partir de las filas de whatsapp_conocimiento.
 // Si la organización todavía no cargó nada, cae al archivo conocimiento.js para
 // no dejar a la IA sin contexto.
@@ -67,7 +86,21 @@ export async function responder({
 }) {
   const contents = [...historial, { role: 'user', parts: [{ text: mensaje }] }]
 
-  const res = await cliente().models.generateContent({
+  // UN REINTENTO ANTE SATURACIÓN DEL MODELO · 24-09-2026
+  //
+  // Los modelos de la capa gratuita devuelven 503 «high demand» con bastante
+  // frecuencia: probando 10 preguntas seguidas, 4 fallaron así, y a los pocos
+  // segundos las mismas respondían bien.
+  //
+  // Es un error transitorio, no un problema del pedido, así que se reintenta una
+  // vez. Solo ante saturación: un 400 por prompt inválido o un 401 por API key
+  // mala no mejoran esperando, y reintentarlos solo agrega demora.
+  //
+  // Un reintento y no más: al otro lado hay una persona esperando en WhatsApp.
+  const esSaturacion = (e) =>
+    /\b(503|429)\b|UNAVAILABLE|high demand|overloaded|RESOURCE_EXHAUSTED/i.test(String(e?.message))
+
+  const res = await conReintento(() => cliente().models.generateContent({
     model: modelo,
     contents,
     config: {
@@ -77,7 +110,7 @@ export async function responder({
       // pensar solo suma latencia y costo por token.
       thinkingConfig: { thinkingBudget: 0 },
     },
-  })
+  }), esSaturacion)
 
   const texto = res.text?.trim()
 

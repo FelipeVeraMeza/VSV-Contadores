@@ -2,8 +2,11 @@ import { Router } from 'express'
 import {
   getSesiones, crearSesion, getEstado, iniciar, cerrar, eliminarSesion, setAutoSesion,
   getConversaciones, getMensajes, enviarMensaje, setAutoConversacion,
+  listarConocimiento, crearConocimiento, editarConocimiento, borrarConocimiento,
+  obtenerIaConfig, guardarIaConfig,
 } from '../controllers/whatsapp.controllers.js'
-import { requireSession } from '../middleware/auth.js'
+import { requireSession, requireAdmin } from '../middleware/auth.js'
+import { uuidValido } from '../middleware/uuid.middleware.js'
 
 const router = Router()
 
@@ -27,5 +30,22 @@ router.get('/sesiones/:id/conversaciones', requireSession, getConversaciones)
 router.get('/conversaciones/:convId/mensajes', requireSession, getMensajes)
 router.post('/conversaciones/:convId/mensajes', requireSession, enviarMensaje)
 router.patch('/conversaciones/:convId/auto', requireSession, setAutoConversacion)
+
+// ---------------------------------------------------------------------------
+// Conocimiento y configuración de la IA
+// ---------------------------------------------------------------------------
+// Van con requireAdmin, a diferencia del resto: lo que se escribe acá es lo que
+// el bot le va a decir a TODOS los clientes de la organización. Un Cliente
+// puede ver su propio chat, no reescribir lo que la oficina responde.
+//
+// El uuidValido evita que un id con cualquier cosa llegue al SQL y devuelva un
+// 500 en vez de un 404.
+router.get('/conocimiento', requireSession, requireAdmin, listarConocimiento)
+router.post('/conocimiento', requireSession, requireAdmin, crearConocimiento)
+router.patch('/conocimiento/:id', requireSession, requireAdmin, uuidValido('id'), editarConocimiento)
+router.delete('/conocimiento/:id', requireSession, requireAdmin, uuidValido('id'), borrarConocimiento)
+
+router.get('/ia-config', requireSession, requireAdmin, obtenerIaConfig)
+router.put('/ia-config', requireSession, requireAdmin, guardarIaConfig)
 
 export default router

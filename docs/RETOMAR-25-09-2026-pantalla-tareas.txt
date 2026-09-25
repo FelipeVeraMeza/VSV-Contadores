@@ -1,0 +1,147 @@
+================================================================================
+RETOMAR ACA · PANTALLA DE TAREAS · 25-09-2026
+================================================================================
+Sesion cortada a pedido. Esto es el punto exacto donde quedo, con lo que ya
+esta aplicado, lo que falta, y el prompt para reanudar.
+
+Archivo principal:  src/components/crm/views/TareasPanel.jsx   (2537 lineas)
+Otros en juego:     src/components/tareas/TableroTareas.jsx    (146)
+                    src/components/tareas/ProyectosPanel.jsx   (820)
+                    src/controllers/crm.controllers.js         (backend, OK)
+
+
+================================================================================
+1 · PROMPT PARA REANUDAR  (copiar y pegar tal cual)
+================================================================================
+
+Seguimos con la auditoria de la pantalla de Tareas (src/components/crm/views/
+TareasPanel.jsx). Lee docs/RETOMAR-25-09-2026-pantalla-tareas.txt, que tiene el
+diagnostico completo del 25-09 y lo que quedo aplicado.
+
+Ya esta hecho el FIX 1 (tablero + filtro archivadas). Falta, en este orden:
+  FIX 2 - arrastrar en el tablero con filtro archivadas cambia estado sin
+          desarchivar
+  FIX 3 - no se puede agregar una tarea a un proyecto existente desde Proyectos
+  FIX 4 - el tablero no puede mover a "cancelada" si no hay ninguna cancelada
+  FIX 5 - los contadores de columna son de lo cargado, no del total real
+
+Verifica cada uno contra la base antes de darlo por bueno (hay 318 completadas
+y 352 pendientes en una sola organizacion, sirven para probar). No commitees.
+
+
+================================================================================
+2 · LO QUE YA QUEDO APLICADO (no rehacer)
+================================================================================
+
+FIX 1 · el tablero y el arbol ya no respetan el filtro "Archivadas"
+  Archivo:  src/components/crm/views/TareasPanel.jsx
+  Funcion:  cambiarVista(v)   (~linea 1769)
+  Cambio:   la condicion
+                if (necesitaTodos(v) && filtroEstado !== 'archivadas')
+            paso a ser
+                if (necesitaTodos(v))
+
+  POR QUE: el tablero no tiene columna de archivadas. Con el filtro en
+  "Archivadas" repartia las tareas del archivo entre las 4 columnas de trabajo
+  vivo: se veian como pendientes, se podian arrastrar, y al soltarlas se les
+  cambiaba el estado SIN desarchivarlas (seguian fuera de la lista).
+  Validado con babel parseSync: JSX OK.
+
+ADEMAS, de la tanda anterior (contabilidad, no es de esta pantalla):
+  src/controllers/accounting.controllers.js · crearCuenta
+  Ahora atrapa 23505 y devuelve 409 en vez de 500 en la carrera entre el
+  SELECT de chequeo y el INSERT. Validado con node --check.
+
+
+================================================================================
+3 · DIAGNOSTICO · LO QUE ENCONTRE Y NO ALCANCE A ARREGLAR
+================================================================================
+
+--------------------------------------------------------------------------------
+FIX 2 · [GRAVE] arrastrar una archivada le cambia el estado y la deja perdida
+--------------------------------------------------------------------------------
+  Donde:  moverEstado()  en TareasPanel.jsx  (~linea 2035)
+  Que pasa: manda solo el estado y nada mas. No mira si la tarea esta
+  archivada. Con el FIX 1 ya no se llega desde el tablero, PERO el agujero
+  sigue abierto para cualquier otra ruta que llame a moverEstado con una
+  archivada.
+  Que hacer: o desarchivar al mover, o rechazar el movimiento con un toast que
+  diga "esta tarea esta archivada, desarchivala primero".
+
+--------------------------------------------------------------------------------
+FIX 3 · [LO QUE PEDISTE] no se puede agregar tarea a un proyecto existente
+--------------------------------------------------------------------------------
+  Donde:  src/components/tareas/ProyectosPanel.jsx
+  Confirmado leyendo el archivo: ni ProyectosPanel ni ArbolModal tienen ningun
+  boton de crear tarea. Solo existe onAbrirTareas, que NAVEGA FUERA del
+  proyecto hacia la lista general. O sea: para sumar una tarea a un proyecto
+  viejo hay que salir, ir a Tareas, crear, y acordarse de elegir el proyecto
+  en el selector del modal.
+  El modal CrearTareaModal (TareasPanel.jsx ~linea 93) SI acepta la prop
+  proyectoActual y lo preselecciona. La pieza que falta es solo el boton
+  "+ Nueva tarea" dentro de la ficha/arbol del proyecto que lo abra con ese
+  proyecto ya puesto.
+  Es el cambio de mejor relacion esfuerzo/valor de toda la lista.
+
+--------------------------------------------------------------------------------
+FIX 4 · la columna "Canceladas" solo existe si ya hay una cancelada
+--------------------------------------------------------------------------------
+  Donde:  src/components/tareas/TableroTareas.jsx  ~linea 95
+          la lista de columnas suma CANCELADA solo si ya hay alguna cancelada
+  Que pasa: hoy hay 11 canceladas en la base, asi que la columna aparece. Pero
+  filtrando por proyecto o responsable hasta que no quede ninguna cancelada
+  visible, la columna desaparece y entonces NO HAY DONDE SOLTAR para cancelar
+  una tarea. La unica forma de cancelar queda ser el panel de detalle.
+  Que hacer: mostrarla siempre, o dejar cancelar solo desde el detalle y
+  asumirlo a proposito.
+
+--------------------------------------------------------------------------------
+FIX 5 · los contadores de columna mienten sobre el total
+--------------------------------------------------------------------------------
+  El tablero dibuja SOLO lo que ya trajo la lista (comentario explicito en
+  TableroTareas.jsx linea 12), y la lista viene paginada de 60 en 60
+  (POR_PAGINA), o de 300 en el arbol (POR_PAGINA_ARBOL). El servidor recorta a
+  500 SIEMPRE.
+  >>> Con 687 tareas en la base, el tablero NUNCA muestra todo. <<<
+  Los numeros de cada columna son "de lo cargado", no "del total", y no hay
+  nada en pantalla que lo diga. Es el tipo de dato que hace que alguien cuente
+  mal en una reunion.
+  Que hacer: o mostrar "23 de 318" en el encabezado de columna, o traer los
+  conteos reales del servidor aparte de las filas.
+
+
+================================================================================
+4 · LO QUE REVISE Y ESTA BIEN (no perder tiempo aca)
+================================================================================
+  · TableroTareas.jsx SI tiene columna "Finalizadas" (estado completada).
+    El problema nunca fue que faltara la columna: es el FIX 5 (paginado) y el
+    FIX 1 (el filtro archivadas la contaminaba).
+  · necesitaTodos() ya fuerza el filtro a todas en tablero y arbol, y se
+    inicializa bien al recargar la pagina (lee localStorage antes del useState).
+  · El backend esta solido: ORDEN_TAREAS tiene desempate estable (created_at,
+    id) para que las filas no "bailen" entre recargas; activas y cerradas se
+    resuelven en el servidor; los filtros por id que no son UUID se ignoran en
+    vez de tirar un 500.
+  · El filtro "Finalizadas" manda cerradas, no completada, asi que incluye
+    tambien las canceladas. Ya estaba corregido de antes.
+  · config.js YA apunta a Railway, la linea de localhost esta comentada.
+    NO hay nada pendiente ahi (el aviso de sesiones anteriores quedo viejo).
+
+
+================================================================================
+5 · ESTADO DEL REPO AL CORTAR
+================================================================================
+Sin commitear, como siempre. Modificados en esta sesion:
+    M src/components/crm/views/TareasPanel.jsx      <- FIX 1
+    M src/controllers/accounting.controllers.js     <- 409 en vez de 500
+
+Nuevos de esta sesion:
+    ?? docs/reunion-25-09-2026-carilla.md           <- una carilla p/ proyectar
+    ?? docs/RETOMAR-25-09-2026-pantalla-tareas.txt  <- este archivo
+
+Tambien editado:
+       docs/reunion-25-09-2026.md   <- corregido el conteo del tablero al real
+                                       (318/352/4/2/11) y fechada la medicion
+
+El resto de los M y ?? vienen de sesiones anteriores, no los toque.
+Borre los temporales (_tmp_verif.mjs, _tmp_reu.mjs).

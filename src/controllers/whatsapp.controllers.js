@@ -244,3 +244,111 @@ export const setAutoConversacion = async (req, res) => {
   const valor = await repo.setAutoIaConversacion(req.params.convId, req.body?.activo)
   res.json({ autoIa: valor })
 }
+
+// ---------------------------------------------------------------------------
+// EL CONOCIMIENTO DE LA IA · 24-09-2026
+// ---------------------------------------------------------------------------
+// Hasta hoy no había forma de editar lo que sabe el bot sin tocar
+// src/services/whatsapp/conocimiento.js y desplegar. Las tablas existían y el
+// motor las leía; faltaba todo el lado de escritura.
+//
+// La organización sale SIEMPRE de req.user, nunca del cuerpo del pedido: si
+// viniera del navegador, cualquiera podría escribir el conocimiento del bot de
+// otra oficina mandando otro id.
+// ---------------------------------------------------------------------------
+
+const SECCIONES_MAX = 60
+const CONTENIDO_MAX = 4000
+
+// GET /api/whatsapp/conocimiento
+export const listarConocimiento = async (req, res) => {
+  const filas = await repo.listarConocimiento(req.user.organizacionId, req.query.sesionId || null)
+  res.json({ conocimiento: filas })
+}
+
+// POST /api/whatsapp/conocimiento
+export const crearConocimiento = async (req, res) => {
+  const { seccion, titulo, contenido, orden, sesionId } = req.body || {}
+
+  if (!seccion?.trim()) return res.status(400).json({ message: 'La sección es obligatoria.' })
+  if (!contenido?.trim()) return res.status(400).json({ message: 'El contenido es obligatorio.' })
+  if (seccion.length > SECCIONES_MAX) {
+    return res.status(400).json({ message: `La sección no puede pasar de ${SECCIONES_MAX} caracteres.` })
+  }
+  // El conocimiento se manda COMPLETO a la IA en cada consulta: un texto
+  // enorme se paga en cada mensaje y puede desplazar al historial.
+  if (contenido.length > CONTENIDO_MAX) {
+    return res.status(400).json({
+      message: `El contenido no puede pasar de ${CONTENIDO_MAX} caracteres: se envía entero a la IA en cada mensaje.`,
+    })
+  }
+
+  // Un sesionId de otra organización convertiría el conocimiento en ajeno.
+  if (sesionId) {
+    const sesion = await repo.obtenerSesion(sesionId)
+    if (!sesion || sesion.organizacion_id !== req.user.organizacionId) {
+      return res.status(404).json({ message: 'La sesión no existe.' })
+    }
+  }
+
+  const fila = await repo.crearConocimiento(req.user.organizacionId, {
+    seccion: seccion.trim(),
+    titulo: titulo?.trim() || null,
+    contenido: contenido.trim(),
+    orden,
+    sesionId,
+  })
+  res.status(201).json({ conocimiento: fila })
+}
+
+// PATCH /api/whatsapp/conocimiento/:id
+export const editarConocimiento = async (req, res) => {
+  const { contenido, seccion } = req.body || {}
+  if (contenido !== undefined && !String(contenido).trim()) {
+    return res.status(400).json({ message: 'El contenido no puede quedar vacío.' })
+  }
+  if (contenido !== undefined && String(contenido).length > CONTENIDO_MAX) {
+    return res.status(400).json({ message: `El contenido no puede pasar de ${CONTENIDO_MAX} caracteres.` })
+  }
+  if (seccion !== undefined && !String(seccion).trim()) {
+    return res.status(400).json({ message: 'La sección no puede quedar vacía.' })
+  }
+
+  const fila = await repo.editarConocimiento(req.user.organizacionId, req.params.id, req.body || {})
+  // null = no existe, o es de otra organización. Las dos cosas son 404: decir
+  // «no autorizado» ya confirmaría que el id existe en otra parte.
+  if (!fila) return res.status(404).json({ message: 'Ese conocimiento no existe.' })
+  res.json({ conocimiento: fila })
+}
+
+// DELETE /api/whatsapp/conocimiento/:id
+export const borrarConocimiento = async (req, res) => {
+  const borrado = await repo.borrarConocimiento(req.user.organizacionId, req.params.id)
+  if (!borrado) return res.status(404).json({ message: 'Ese conocimiento no existe.' })
+  res.json({ ok: true })
+}
+
+// GET /api/whatsapp/ia-config
+export const obtenerIaConfig = async (req, res) => {
+  const cfg = await repo.obtenerIaConfig(req.user.organizacionId)
+  res.json({ config: cfg })
+}
+
+// PUT /api/whatsapp/ia-config
+export const guardarIaConfig = async (req, res) => {
+  const { instrucciones, modelo, activo } = req.body || {}
+
+  if (instrucciones !== undefined && String(instrucciones).length > CONTENIDO_MAX) {
+    return res.status(400).json({
+      message: `Las instrucciones no pueden pasar de ${CONTENIDO_MAX} caracteres.`,
+    })
+  }
+  // El modelo va tal cual al proveedor: un valor inventado hace que la IA
+  // falle en cada mensaje, y el error solo se ve en el log del servidor.
+  if (modelo !== undefined && modelo !== null && !/^[a-z0-9.-]{3,60}$/i.test(String(modelo))) {
+    return res.status(400).json({ message: 'El nombre del modelo no es válido.' })
+  }
+
+  const cfg = await repo.guardarIaConfig(req.user.organizacionId, { instrucciones, modelo, activo })
+  res.json({ config: cfg })
+}
