@@ -1419,6 +1419,8 @@ const cobrosDelMesParaFacturar = async (organizacionId) => {
                 -- emite: el caso que lo motivó es facturar en septiembre un
                 -- servicio de agosto.
                 cm.servicio_desde, cm.servicio_hasta,
+                -- El detalle del honorario que va en el correo (29-09-2026)
+                cm.nota_precio,
                 e.id AS empresa_id, e.razon_social, e.rut_encrypted, e.email_corporativo,
                 p.nombre AS plan,
                 COALESCE(mora.n, 0)     AS mora_n,
@@ -1477,6 +1479,9 @@ const cobrosDelMesParaFacturar = async (organizacionId) => {
             servicioDesde: r.servicio_desde || null,
             servicioHasta: r.servicio_hasta || null,
             periodo: r.periodo || null,
+            // Por qué sube, baja o se mantiene: se muestra en la revisión y va
+            // en el correo de la factura.
+            notaPrecio: r.nota_precio || null,
         };
     });
 };
@@ -1580,12 +1585,19 @@ export const facturarCobrosMasivo = async (req, res) => {
                     // UPDATE ya vendría con el valor nuevo y la comparación siempre
                     // daría cero diferencia.
                     const { rows: [previo] } = await pool.query(
-                        `SELECT monto_esperado FROM cobro_mensual
+                        `SELECT monto_esperado, nota_precio FROM cobro_mensual
                           WHERE id = $1 AND ($2::uuid IS NULL OR organizacion_id = $2)`,
                         [it.cobroId, organizacionId]
                     );
                     const antes = Number(previo?.monto_esperado) || 0;
                     const ahora = Math.round(Number(it.monto) || 0);
+                    // EL DETALLE DEL HONORARIO VA AL CORREO SOLO SI CALZA · 29-09-2026
+                    // Se lee de la base (no de lo que mande el navegador) y se
+                    // descarta si el monto se editó en la revisión: un correo que
+                    // dice «su honorario sube a $100.000» junto a una factura por
+                    // otro monto es peor que no decir nada.
+                    factura.datosCorreo.motivoPrecio =
+                        previo?.nota_precio && antes === ahora ? previo.nota_precio : '';
                     if (antes > 0 && Math.abs((ahora - antes) / antes) >= 0.20) {
                         desviadas.push({ razonSocial: it.razonSocial, pactado: antes, emitido: ahora });
                     }

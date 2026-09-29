@@ -560,34 +560,38 @@ export async function enviarConReintentos(mailOptions) {
     throw ultimoError || new Error('No se pudo enviar el correo.');
 }
 
-async function enviarCorreo(datosFactura, datosExtraidos, rutaPDF) {
-    try {
+// El asunto y el texto del correo de la factura. Aparte del envío para poder
+// verlo y probarlo sin emitir nada (29-09-2026).
+export function armarCorreoFactura(datosFactura = {}, datosExtraidos = {}) {
+    const razonSocial = datosFactura.razonSocial || "Estimado cliente";
+    const rutEmpresa = datosFactura.rut ? fmtRut(datosFactura.rut) : "";
+    const plan = datosFactura.planContable || datosExtraidos.descripcion || "Servicio Contable";
 
-        // ==========================================================
-        // Datos del correo: priorizamos lo que mandó el facturador
-        // (datosFactura.*) y, si falta, usamos lo leído del PDF.
-        // ==========================================================
-        const razonSocial = datosFactura.razonSocial || "Estimado cliente";
-        const rutEmpresa = datosFactura.rut ? fmtRut(datosFactura.rut) : "";
-        const plan = datosFactura.planContable || datosExtraidos.descripcion || "Servicio Contable";
+    const netoNum = parseInt(String(datosFactura.neto ?? "").replace(/[^0-9]/g, ""), 10)
+        || parseInt(String(datosExtraidos.neto ?? "").replace(/[^0-9]/g, ""), 10) || 0;
+    const brutoNum = parseInt(String(datosFactura.bruto ?? "").replace(/[^0-9]/g, ""), 10)
+        || parseInt(String(datosExtraidos.total ?? "").replace(/[^0-9]/g, ""), 10)
+        || Math.round(netoNum * 1.19);
 
-        const netoNum = parseInt(String(datosFactura.neto ?? "").replace(/[^0-9]/g, ""), 10)
-            || parseInt(String(datosExtraidos.neto ?? "").replace(/[^0-9]/g, ""), 10) || 0;
-        const brutoNum = parseInt(String(datosFactura.bruto ?? "").replace(/[^0-9]/g, ""), 10)
-            || parseInt(String(datosExtraidos.total ?? "").replace(/[^0-9]/g, ""), 10)
-            || Math.round(netoNum * 1.19);
+    const ivaNum = Math.max(0, brutoNum - netoNum);
+    // Vencimiento: el 5 del mes siguiente al de la emisión (las facturas del
+    // Cobro del Mes se emiten a fin de mes).
+    const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+                   'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    const hoy = new Date();
+    const mesVencimiento = MESES[(hoy.getMonth() + 1) % 12];
 
-        const ivaNum = Math.max(0, brutoNum - netoNum);
-        // Vencimiento: el 5 del mes siguiente al de la emisión (las facturas del
-        // Cobro del Mes se emiten a fin de mes).
-        const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
-                       'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-        const hoy = new Date();
-        const mesVencimiento = MESES[(hoy.getMonth() + 1) % 12];
+    const asunto = `Factura N°${datosFactura.folio} - Servicio Contabilidad ${plan} - Simple Pyme`;
 
-        const asunto = `Factura N°${datosFactura.folio} - Servicio Contabilidad ${plan} - Simple Pyme`;
+    // EL DETALLE DEL HONORARIO · 29-09-2026
+    // Viene de la planilla mensual, ya redactado para el cliente (ver
+    // src/lib/motivoPrecio.js): si sube, baja o se mantiene, y por qué. Va
+    // junto al valor porque es lo que explica ese número. Si no hay detalle
+    // (o el monto se editó al facturar), el correo queda como siempre.
+    const motivo = String(datosFactura.motivoPrecio || '').trim();
+    const bloqueMotivo = motivo ? `\n📊 Detalle de su honorario\n${motivo}\n` : '';
 
-        const textoCorreo = `Estimados ${razonSocial}${rutEmpresa ? `, RUT ${rutEmpresa}` : ""}
+    const textoCorreo = `Estimados ${razonSocial}${rutEmpresa ? `, RUT ${rutEmpresa}` : ""}
 
 Junto con saludar, informamos que ya hemos emitido la factura N°${datosFactura.folio} correspondiente al servicio de contabilidad ${plan}, la cual se encuentra disponible para pago.
 
@@ -596,7 +600,7 @@ Junto con saludar, informamos que ya hemos emitido la factura N°${datosFactura.
 Le agradecemos realizar el pago antes de esa fecha para mantener la continuidad normal de sus procesos contables y tributarios.
 
 VALOR: $${fmtMoneda(netoNum)} + IVA ($${fmtMoneda(ivaNum)}) = $${fmtMoneda(brutoNum)}
-
+${bloqueMotivo}
 🔄 Mecanismos de pago
 
 Transferencia bancaria:
@@ -616,6 +620,12 @@ Ante cualquier duda sobre esta factura, responda este correo y lo revisamos.
 
 Saludos cordiales,
 Simple Pyme`;
+    return { asunto, textoCorreo };
+}
+
+async function enviarCorreo(datosFactura, datosExtraidos, rutaPDF) {
+    try {
+        const { asunto, textoCorreo } = armarCorreoFactura(datosFactura, datosExtraidos);
 
         const mailOptions = {
             from: `"Matias Olivos" <matias.olivos@vsvconsultores.com>`,
@@ -755,6 +765,7 @@ export async function enviarCorreoFacturaEnSesion(page, folio, datos = {}) {
         docInfo.totalFacturacion = datos.totalFacturacion || '';
         docInfo.tramo = datos.tramo || '';
         docInfo.trabajadores = datos.trabajadores || '';
+        docInfo.motivoPrecio = datos.motivoPrecio || '';
 
         const esMarcador = (c) =>
             !c || !c.includes('@') || c.includes('No_encontrado') || c.includes('Error_al_leer');

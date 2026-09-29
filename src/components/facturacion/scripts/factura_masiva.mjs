@@ -879,7 +879,9 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
                                 ventas: dc.ventas || '',
                                 totalFacturacion: dc.totalFacturacion || '',
                                 tramo: dc.tramo || '',
-                                trabajadores: dc.trabajadores || ''
+                                trabajadores: dc.trabajadores || '',
+                                // Por qué sube, baja o se mantiene (29-09-2026)
+                                motivoPrecio: dc.motivoPrecio || ''
                             }
                         });
 

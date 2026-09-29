@@ -1731,6 +1731,20 @@ const CobrosMensuales = () => {
                                       {d > 0 ? '+' : ''}{d}% · pactado {clp(it.montoPactado)}
                                     </span>
                                   )}
+                                  {/* EL DETALLE QUE VA EN EL CORREO · 29-09-2026
+                                      Si el monto se edita acá, el detalle NO se manda
+                                      (el backend lo descarta): por eso desaparece. */}
+                                  {it.notaPrecio && Number(it.monto) === Number(it.montoPactado) && (() => {
+                                    const t = it.notaPrecio;
+                                    const [txt, cls] = /honorario sube/.test(t) ? ['↑ sube', 'text-amber-700']
+                                      : /honorario baja/.test(t) ? ['↓ baja', 'text-emerald-700']
+                                      : /^Desde este mes/.test(t) ? ['nuevo', 'text-blue-700']
+                                      : ['se mantiene', 'text-slate-400'];
+                                    return (
+                                      <span className={`block text-[10px] cursor-help ${cls}`}
+                                        title={`Va en el correo de la factura:\n\n${t}`}>{txt}</span>
+                                    );
+                                  })()}
                                 </>
                               );
                             })()}
