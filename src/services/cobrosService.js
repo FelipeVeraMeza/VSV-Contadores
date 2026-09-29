@@ -19,6 +19,11 @@ export const getResumenCobrosApi = (sessionId, periodo) => {
   return fetchWithAuth(`/cobros/resumen${periodo ? `?periodo=${periodo}` : ''}`, sessionId);
 };
 
+// Últimos N meses (neto facturado, pagado y pendiente), para el dashboard
+export const getHistoricoCobrosApi = (sessionId, meses = 6) => {
+  return fetchWithAuth(`/cobros/historico?meses=${meses}`, sessionId);
+};
+
 // Genera los cobros POR_EMITIR del mes en curso
 export const generarCobrosApi = (sessionId) => {
   return fetchWithAuth('/cobros/generar', sessionId, { method: 'POST' });

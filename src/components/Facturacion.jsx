@@ -13,6 +13,7 @@ import SIILoginModal from '@/components/facturacion/modals/SIILoginModal';
 import EmisionDTE from '@/components/facturacion/tabs/EmisionDTE';
 import DocumentosDTE from '@/components/facturacion/tabs/DocumentosDTE';
 import CobrosMensuales from '@/components/facturacion/tabs/CobrosMensuales';
+import FacturacionDashboard from '@/components/facturacion/tabs/FacturacionDashboard';
 
 import FacturaElectronicaModal from '@/components/facturacion/modals/dte/FacturaElectronicaModal';
 import ExentaElectronicaModal from '@/components/facturacion/modals/dte/ExentaElectronicaModal';
@@ -22,6 +23,7 @@ import NotaCreditoDebitoModal from '@/components/facturacion/modals/dte/NotaCred
 // Encabezado por sub-página. La navegación entre sub-páginas vive en el menú
 // lateral (?sub=...), igual que el CRM.
 const TITULOS = {
+  dashboard:  { title: 'Resumen',                 sub: 'El mes de un vistazo: cobranza, facturación y deudores' },
   emision:    { title: 'Emitir DTE',              sub: 'Emisión de documentos tributarios electrónicos' },
   documentos: { title: 'Historial de Documentos', sub: 'Documentos emitidos y recibidos en el SII' },
   cobros:     { title: 'Cobro del Mes',           sub: 'Ciclo de cobro mensual a los clientes del CRM' },
@@ -40,8 +42,9 @@ const Facturacion = () => {
   // El cobro del mes es solo para el administrador; si un cliente llega a esa
   // URL, cae de vuelta a la emisión de DTE.
   const [searchParams] = useSearchParams();
-  let activeTab = searchParams.get('sub') || 'emision';
-  if (activeTab === 'cobros' && !isAdmin) activeTab = 'emision';
+  // El administrador entra al resumen; el resto, a emitir.
+  let activeTab = searchParams.get('sub') || (isAdmin ? 'dashboard' : 'emision');
+  if ((activeTab === 'cobros' || activeTab === 'dashboard') && !isAdmin) activeTab = 'emision';
 
   const [isSIILoginModalOpen, setIsSIILoginModalOpen] = useState(false);
   const [isDocumentoModalOpen, setIsDocumentoModalOpen] = useState(false);
@@ -123,26 +126,27 @@ const Facturacion = () => {
   const info = TITULOS[activeTab] || TITULOS.emision;
 
   return (
-    <div className="h-full flex flex-col gap-6 relative">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 flex-shrink-0">
-        <div>
-          <h1 className="text-xl md:text-3xl font-black text-slate-900 uppercase tracking-tighter">{info.title}</h1>
-          <p className="text-slate-500 text-xs mt-1 font-bold tracking-widest uppercase">{info.sub}</p>
-        </div>
+    <div className="h-full flex flex-col gap-3 relative">
+      {/* Título en una línea y chico (29-09-2026): en un notebook el encabezado
+          y los márgenes dejaban la tabla del Cobro del Mes con fila y media. */}
+      <div className="flex items-baseline gap-3 flex-shrink-0 flex-wrap">
+        <h1 className="text-lg md:text-xl font-black text-slate-900 uppercase tracking-tight">{info.title}</h1>
+        <p className="text-slate-400 text-[11px] font-semibold tracking-wider uppercase">{info.sub}</p>
       </div>
 
       {/* En Cobro del Mes el panel se ajusta al contenido (`items-start` sobre el
           eje del padre vía `self-start`) en vez de estirarse: con 8 filas quedaba
           media pantalla de blanco entre la tabla y el pie. `max-h-full` lo acota
           para que con 100 filas no se pase de la ventana. */}
-      <div className={`flex flex-col bg-white backdrop-blur-xl rounded-3xl border border-[#efe8dd] shadow-2xl overflow-hidden min-h-0 ${
+      <div className={`flex flex-col rounded-2xl overflow-hidden min-h-0 ${
+        activeTab === 'dashboard' ? 'flex-1' : 'bg-white border border-[#efe8dd] shadow-sm'} ${
         activeTab === 'cobros' ? 'flex-1 max-h-full' : 'flex-1'}`}>
         {/* El Cobro del Mes trae su propia tabla con scroll: si el panel también
             desplaza, quedan dos barras anidadas y la tabla se corta a media fila
             con el pie fuera de la vista. Las otras pestañas sí necesitan scroll
             aquí, porque su contenido crece hacia abajo sin límite. */}
-        <div className={`flex-1 min-h-0 p-4 md:p-8 ${
-          activeTab === 'cobros' ? 'overflow-hidden' : 'overflow-y-auto custom-scrollbar'}`}>
+        <div className={`flex-1 min-h-0 ${activeTab === 'dashboard' ? '' : 'p-3 md:p-4'} ${
+          activeTab === 'cobros' || activeTab === 'dashboard' ? 'overflow-hidden' : 'overflow-y-auto custom-scrollbar'}`}>
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
@@ -161,6 +165,7 @@ const Facturacion = () => {
                 />
               )}
               {activeTab === 'documentos' && <DocumentosDTE />}
+              {activeTab === 'dashboard' && isAdmin && <FacturacionDashboard />}
               {activeTab === 'cobros' && isAdmin && <CobrosMensuales />}
             </motion.div>
           </AnimatePresence>

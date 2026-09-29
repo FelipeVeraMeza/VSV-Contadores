@@ -7,7 +7,7 @@ import {
   listarAbonos, registrarAbono, eliminarAbono,
   previsualizarFacturacion, facturarCobrosMasivo, progresoFacturacion, vincularFolios,
   sincronizarNotasCredito, registrarPagoCliente, conciliarCobranza,
-  listarPlanesConTramos, cambiarPlanDesdeCobro
+  listarPlanesConTramos, cambiarPlanDesdeCobro, historicoCobros
 } from '../controllers/cobros.controllers.js';
 
 const router = Router();
@@ -17,6 +17,7 @@ router.use(requireSession, requireAdmin);
 
 router.get('/', listarCobros);                     // ?periodo=YYYY-MM&estado=...
 router.get('/resumen', resumenCobros);             // KPIs + aviso del día 26
+router.get('/historico', historicoCobros);         // últimos meses, para el dashboard
 router.post('/generar', generarCobros);            // crea los POR_EMITIR del mes
 router.post('/recalcular', recalcularMontos);      // recalcula montos desde el plan
 router.put('/:id/emitir', uuidValido('id'), emitirCobro);            // registra folio + monto emitido

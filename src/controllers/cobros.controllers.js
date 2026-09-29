@@ -1491,6 +1491,11 @@ const cobrosDelMesParaFacturar = async (organizacionId) => {
 export const previsualizarFacturacion = async (req, res) => {
     try {
         const organizacionId = req.user?.organizacionId || null;
+        // Las notas de crédito recientes se aplican ANTES de decidir quién está
+        // en mora: una factura recién anulada no puede seguir bloqueando al
+        // cliente (PROHOME, 29-09-2026). Es idempotente y barata.
+        await sincronizarAnulaciones(organizacionId).catch(e =>
+            console.error('⚠️ No se pudieron aplicar las notas de crédito:', e.message));
         const items = await cobrosDelMesParaFacturar(organizacionId);
         const facturar = [], omitidas = [];
         for (const it of items) {
@@ -1537,6 +1542,10 @@ export const facturarCobrosMasivo = async (req, res) => {
         // de abrir la previsualización (o de un cliente que ya la tenía, si alguien
         // llama al endpoint directamente). La emisión en el SII es irreversible, así
         // que el filtro tiene que estar del lado que ejecuta.
+        // Con las notas de crédito ya aplicadas, por la misma razón que en la
+        // previsualización.
+        await sincronizarAnulaciones(organizacionId).catch(e =>
+            console.error('⚠️ No se pudieron aplicar las notas de crédito:', e.message));
         const { rows: enMora } = await pool.query(
             `SELECT DISTINCT cm.empresa_id
                FROM cobro_mensual cm
@@ -2229,5 +2238,50 @@ export const cambiarPlanDesdeCobro = async (req, res) => {
         return res.status(500).json({ success: false, message: 'Error al cambiar el plan.' });
     } finally {
         client.release();
+    }
+};
+
+// ============================================================================
+// HISTÓRICO PARA EL DASHBOARD DE FACTURACIÓN · 29-09-2026
+// ----------------------------------------------------------------------------
+// Los últimos meses del ciclo de cobro, en NETO: cuánto se facturó (menos lo
+// anulado por nota de crédito), cuánto está pagado y cuánto sigue pendiente.
+// Sale de cobro_mensual, la misma fuente del Cobro del Mes, para que el
+// dashboard y la lista nunca digan cifras distintas.
+// ============================================================================
+export const historicoCobros = async (req, res) => {
+    try {
+        const organizacionId = req.user?.organizacionId || null;
+        const meses = Math.min(Math.max(parseInt(req.query.meses, 10) || 6, 1), 24);
+        const { rows } = await pool.query(
+            `SELECT to_char(g.periodo, 'YYYY-MM') AS periodo,
+                    COALESCE(SUM(GREATEST(COALESCE(cm.monto_facturado, 0) - COALESCE(cm.monto_anulado, 0), 0))
+                             FILTER (WHERE cm.estado NOT IN ('POR_EMITIR', 'ANULADA')), 0) AS facturado,
+                    COALESCE(SUM(COALESCE(cm.monto_facturado, cm.monto_esperado))
+                             FILTER (WHERE cm.estado = 'PAGADA'), 0) AS pagado,
+                    COALESCE(SUM(COALESCE(cm.monto_facturado, cm.monto_esperado))
+                             FILTER (WHERE cm.estado = 'PENDIENTE_PAGO'), 0) AS pendiente,
+                    COUNT(cm.id) FILTER (WHERE cm.estado NOT IN ('POR_EMITIR', 'ANULADA')) AS facturas
+               FROM generate_series(date_trunc('month', CURRENT_DATE) - ($1::int - 1) * INTERVAL '1 month',
+                                    date_trunc('month', CURRENT_DATE), INTERVAL '1 month') AS g(periodo)
+               LEFT JOIN cobro_mensual cm
+                      ON date_trunc('month', cm.periodo) = g.periodo
+                     AND ($2::uuid IS NULL OR cm.organizacion_id = $2)
+              GROUP BY g.periodo
+              ORDER BY g.periodo`,
+            [meses, organizacionId]);
+        return res.json({
+            success: true,
+            meses: rows.map(r => ({
+                periodo: r.periodo,
+                facturado: Math.round(Number(r.facturado) || 0),
+                pagado: Math.round(Number(r.pagado) || 0),
+                pendiente: Math.round(Number(r.pendiente) || 0),
+                facturas: Number(r.facturas) || 0,
+            })),
+        });
+    } catch (err) {
+        console.error('❌ Error en histórico de cobros:', err.message);
+        return res.status(500).json({ success: false, message: 'Error al obtener el histórico.' });
     }
 };

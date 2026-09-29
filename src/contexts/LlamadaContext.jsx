@@ -37,7 +37,7 @@ import React, {
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
-    PhoneOff, Users, Minimize2, Maximize2, Loader2, CheckCircle2, GripHorizontal,
+    PhoneOff, Users, Minimize2, Maximize2, Loader2, CheckCircle2, GripHorizontal, Video, ChevronDown,
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import SalaJitsi from '@/components/reuniones/SalaJitsi';
@@ -54,13 +54,20 @@ export const useLlamada = () => {
     return ctx;
 };
 
-// La ventanita flotante. Ancho tope de 380 para que quepa en un teléfono, y el
-// alto sale de la proporción del video más la barra de arriba.
+// La ventanita flotante. Ancho tope de 320 (antes 380: en un notebook tapaba
+// media tabla), y el alto sale de la proporción del video más la barra.
+//
+// MODO PÍLDORA (29-09-2026): al minimizar, por defecto queda SOLO la barra
+// —título, tiempo, ver video, colgar—. La caja no se desmonta ni cambia de
+// padre, solo se achica al alto de la barra: el iframe sigue vivo y la llamada
+// sigue sonando. «Ver video» la agranda a la ventanita de siempre.
 const MARGEN = 16;
 const ALTO_BARRA = 42;
-const tamFlotante = () => {
+const ANCHO_PILDORA = 290;
+const tamFlotante = (mini = false) => {
     const vw = window.innerWidth, vh = window.innerHeight;
-    const ancho = Math.max(200, Math.min(380, vw - MARGEN * 2));
+    if (mini) return { ancho: Math.max(200, Math.min(ANCHO_PILDORA, vw - MARGEN * 2)), alto: ALTO_BARRA };
+    const ancho = Math.max(200, Math.min(320, vw - MARGEN * 2));
     const alto = Math.min(Math.round(ancho * 9 / 16) + ALTO_BARRA, vh - MARGEN * 2);
     return { ancho, alto };
 };
@@ -136,7 +143,7 @@ export const LlamadaProvider = ({ children }) => {
     const navigate = useNavigate();
 
     const [llamada, setLlamada] = useState(null);   // { reunion, sala, dominio, jwt }
-    const [modo, setModo] = useState('dock');       // 'dock' (quiere ir acoplada) | 'flotante'
+    const [modo, setModo] = useState('dock');       // 'dock' (quiere ir acoplada) | 'flotante' (con video) | 'mini' (píldora)
     const [hueco, setHueco] = useState(null);       // el div que dejó la pantalla de Reuniones
     const [pedirNota, setPedirNota] = useState(null);
     // Sube al colgar: la lista de reuniones lo mira para volver a leerse sola.
@@ -152,12 +159,18 @@ export const LlamadaProvider = ({ children }) => {
     // volvería a ejecutar y la llamada se cortaría sola.
     const llamadaRef = useRef(null);
     const acopladaRef = useRef(false);
+    const miniRef = useRef(false);
     const huecoRef = useRef(null);
     const cajaRef = useRef(null);
     const posRef = useRef(null);         // esquina de la ventanita flotante
     const ultimaGeo = useRef({});
     useEffect(() => { llamadaRef.current = llamada; }, [llamada]);
     useEffect(() => { acopladaRef.current = acoplada; huecoRef.current = hueco; }, [acoplada, hueco]);
+    // Al cambiar entre píldora y ventanita, vuelve a la esquina de abajo a la
+    // derecha: si conservara la esquina de arriba, la píldora quedaría flotando
+    // a media pantalla donde antes empezaba el video.
+    const mini = modo === 'mini' && !acoplada;
+    useEffect(() => { miniRef.current = mini; posRef.current = null; }, [mini]);
 
     const registrarHueco = useCallback((el) => setHueco(el), []);
 
@@ -190,7 +203,7 @@ export const LlamadaProvider = ({ children }) => {
             // anterior en vez de encoger la caja a cero y hacerla parpadear.
             if (ultimaGeo.current.w) return;
         }
-        const { ancho, alto } = tamFlotante();
+        const { ancho, alto } = tamFlotante(miniRef.current);
         if (!posRef.current) posRef.current = { x: window.innerWidth - ancho - MARGEN, y: window.innerHeight - alto - MARGEN };
         const p = posRef.current;
         p.x = Math.min(Math.max(MARGEN, p.x), Math.max(MARGEN, window.innerWidth - ancho - MARGEN));
@@ -264,7 +277,9 @@ export const LlamadaProvider = ({ children }) => {
         if (actual.creadoPor === getUser().id) setPedirNota(actual);
     }, []);
 
-    const minimizar = useCallback(() => setModo('flotante'), []);
+    // Minimizar deja la píldora: lo que se pidió es que la llamada no ocupe espacio.
+    const minimizar = useCallback(() => setModo('mini'), []);
+    const verVideo = useCallback(() => setModo('flotante'), []);
     // Ampliar desde otro módulo tiene que llevarte a la pantalla: si solo
     // cambiara el modo, no habría hueco donde acoplarla y no pasaría nada.
     const ampliar = useCallback(() => {
@@ -312,14 +327,14 @@ export const LlamadaProvider = ({ children }) => {
                     className={`flex flex-col overflow-hidden bg-slate-950 border shadow-xl ${
                         acoplada
                             ? 'z-[40] rounded-2xl border-slate-800'
-                            : 'z-[90] rounded-xl border-slate-700 shadow-2xl ring-1 ring-black/20'}`}
+                            : `z-[90] ${mini ? 'rounded-full' : 'rounded-xl'} border-slate-700 shadow-2xl ring-1 ring-black/20`}`}
                 >
                     <div
                         onPointerDown={empezarArrastre}
                         onPointerMove={moverArrastre}
                         onPointerUp={soltarArrastre}
                         onPointerCancel={soltarArrastre}
-                        className={`flex items-center gap-2 px-3 shrink-0 bg-gradient-to-b from-slate-900 to-slate-900/60 border-b border-slate-800 ${
+                        className={`flex items-center gap-2 px-3 shrink-0 bg-gradient-to-b from-slate-900 to-slate-900/60 ${mini ? '' : 'border-b border-slate-800'} ${
                             acoplada ? 'sm:gap-3 sm:px-4 py-2.5' : 'py-2 cursor-grab active:cursor-grabbing select-none'}`}
                         style={{ height: acoplada ? undefined : ALTO_BARRA }}
                     >
@@ -345,15 +360,28 @@ export const LlamadaProvider = ({ children }) => {
                         )}
 
                         {acoplada ? (
-                            <button onClick={minimizar} title="Dejarla flotando y seguir trabajando"
+                            <button onClick={minimizar} title="Achicarla y seguir trabajando"
                                 className="flex items-center justify-center h-7 w-7 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 shrink-0 transition-colors">
                                 <Minimize2 size={14} />
                             </button>
                         ) : (
-                            <button onClick={ampliar} title="Volver a la reunión"
-                                className="flex items-center justify-center h-7 w-7 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 shrink-0 transition-colors">
-                                <Maximize2 size={13} />
-                            </button>
+                            <>
+                                {mini ? (
+                                    <button onClick={verVideo} title="Ver el video"
+                                        className="flex items-center justify-center h-7 w-7 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 shrink-0 transition-colors">
+                                        <Video size={14} />
+                                    </button>
+                                ) : (
+                                    <button onClick={minimizar} title="Esconder el video (la llamada sigue)"
+                                        className="flex items-center justify-center h-7 w-7 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 shrink-0 transition-colors">
+                                        <ChevronDown size={14} />
+                                    </button>
+                                )}
+                                <button onClick={ampliar} title="Volver a la reunión en grande"
+                                    className="flex items-center justify-center h-7 w-7 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 shrink-0 transition-colors">
+                                    <Maximize2 size={13} />
+                                </button>
+                            </>
                         )}
 
                         <button onClick={colgar} title="Salir de la reunión"

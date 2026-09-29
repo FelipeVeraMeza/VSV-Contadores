@@ -22,6 +22,7 @@ import { emitirLoteExentaPuppeteer, estadoRobotExenta } from '../components/fact
 
 // Robot para Notas (DTE 61 y 56)
 import { emitirNotaCDPuppeteer } from '../components/facturacion/scripts/nota_credito_debito.mjs';
+import { sincronizarAnulaciones } from './cobros.controllers.js';
 
 // ==========================================
 // 🚀 CONTROLADORES DTE 33 (FACTURA ELECTRÓNICA)
@@ -559,6 +560,13 @@ export const emitirNotaController = async (req, res) => {
         });
 
         if (resultado && resultado.ok) {
+            // LA NOTA SE APLICA AL COBRO EN EL MOMENTO · 29-09-2026
+            // Antes quedaba esperando el barrido de cada 30 minutos: se anulaba
+            // la factura de PROHOME y al ir a facturar seguía saliendo como
+            // morosa. El barrido se mantiene para las notas que llegan por
+            // otro camino (sincronización con el SII).
+            try { await sincronizarAnulaciones(req.user?.organizacionId || null); }
+            catch (e) { console.error('⚠️ La nota se emitió pero no se aplicó al cobro todavía:', e.message); }
             return res.status(200).json(resultado);
         } else {
             throw new Error("Falla desconocida dentro del robot.");

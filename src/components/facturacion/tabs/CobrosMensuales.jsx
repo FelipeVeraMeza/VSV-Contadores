@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Loader2, Search, AlertTriangle, RefreshCw, Zap, X, ChevronLeft, ChevronRight, FileText } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
@@ -468,7 +469,17 @@ const CobrosMensuales = () => {
   const [periodo, setPeriodo] = useState(mesActual());
   const [cobros, setCobros] = useState([]);
   const [resumen, setResumen] = useState(null);
-  const [filtro, setFiltro] = useState('TODOS');
+  // El filtro puede llegar desde el Resumen (?filtro=VENCIDOS): cada bloque del
+  // dashboard lleva a la lista ya filtrada en lo que muestra.
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const FILTROS_VALIDOS = ['TODOS', 'POR_EMITIR', 'PENDIENTE_PAGO', 'VENCIDOS', 'PAGADA', 'ANULADA'];
+  const filtroUrl = searchParams.get('filtro');
+  const [filtro, setFiltro] = useState(FILTROS_VALIDOS.includes(filtroUrl) ? filtroUrl : 'TODOS');
+  useEffect(() => {
+    if (FILTROS_VALIDOS.includes(filtroUrl)) setFiltro(filtroUrl);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtroUrl]);
   const [busqueda, setBusqueda] = useState('');
   const [loading, setLoading] = useState(true);
   const [generando, setGenerando] = useState(false);
@@ -1056,130 +1067,40 @@ const CobrosMensuales = () => {
              sub={`${resumen?.total ?? 0} empresas`} />
       </div>
 
-      {/* ══ EL MOSTRADOR DE LA COBRANZA · 17-09-2026 ═════════════════════════
-          «Un mostrador de información que diga de lo facturado cuánto ya se pagó
-          y cuánto falta por pagar», más «monto de IVA y total IVA incluido».
-
-          Las cuatro tarjetas de arriba hablan en NETO, porque así se pacta el
-          plan. Esta franja habla en pesos de verdad —con IVA— porque es lo que
-          el cliente transfiere y lo que se busca en la cartola del banco.
-
-          Va solo sobre lo YA EMITIDO: meter lo que está por emitir convertiría
-          el mes entero en deuda el día 1, cuando todavía no se le puede cobrar
-          a nadie. */}
-      {resumen?.cobranza?.emitidoBruto > 0 && (() => {
-        const co = resumen.cobranza;
-        const avance = co.emitidoBruto > 0 ? Math.min(100, (co.pagado / co.emitidoBruto) * 100) : 0;
-        return (
-          <div className="rounded-xl border border-[#efe8dd] bg-white px-4 py-3 flex-shrink-0">
-            <div className="flex items-baseline justify-between gap-3 mb-2 flex-wrap">
-              <p className="text-[11px] text-slate-500">
-                De lo facturado este mes —
-                <span className="text-slate-700 font-medium tabular-nums"> {clp(co.emitidoBruto)}</span>
-                <span className="text-slate-400"> con IVA</span> —
-                <span className="text-emerald-700 font-medium tabular-nums"> {clp(co.pagado)} pagado</span>
-                {co.falta > 0 && (
-                  <>
-                    {' y '}
-                    <span className="text-amber-700 font-medium tabular-nums">{clp(co.falta)} por cobrar</span>
-                  </>
-                )}
-                {co.conPagoParcial > 0 && (
-                  <span className="text-slate-400">
-                    {' · '}{co.conPagoParcial} con pago parcial
-                  </span>
-                )}
-              </p>
-              {/* El IVA del mes, que es lo que hay que enterar: se pedía verlo
-                  sin tener que sacarlo del total a mano. */}
-              <p className="text-[11px] text-slate-400 tabular-nums">
-                neto {clp(co.neto)} · IVA {clp(co.iva)} · total {clp(co.bruto)}
-              </p>
-            </div>
-            <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden flex">
-              <div className="bg-[#199b4d] h-full transition-all" style={{ width: `${avance}%` }} />
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* Cobros en $0: no se emiten y no entran en ningún contador, así que sin
-          este aviso se pierden de vista. Un monto en $0 puede ser un dato que
-          falta (hay que cargarlo) o un cliente que deliberadamente no se factura
-          —TCG HUB se cobra a través de la EIRL de su dueña—, y la pantalla no
-          puede distinguirlos: por eso el texto invita a revisar, no acusa. */}
-      {/* EL REPARTO DE LO QUE ESTÁ POR EMITIR · 15-09-2026
-          ────────────────────────────────────────────────────────────────────
-          Antes esto eran tres líneas de texto sueltas —«N en $0», «N no se
-          facturan por deuda»— y arriba una tarjeta que decía 94 mientras el
-          botón de abajo decía 73. Tres piezas del mismo dato, repartidas por la
-          pantalla, y ninguna decía cómo se relacionaban.
-
-          Ahora es UNA barra que suma 94 y se explica a sí misma. La barra no es
-          decoración: el ancho de cada tramo es su proporción real, así que se ve
-          de un vistazo si lo bloqueado es una esquina o es un tercio del mes.
-
-          Los montos van al lado de cada tramo porque la cuenta sola engaña: 21
-          de 94 suena a poco hasta que se lee que son $860.504. */}
-      {resumen?.porEmitir > 0 && (() => {
-        const enCero = porEmitir.sinPrecio.length;
+      {/* UNA LÍNEA EN VEZ DE DOS FRANJAS · 29-09-2026
+          El mostrador de la cobranza y el reparto de lo que está por emitir se
+          mudaron al Resumen de Facturación: en un notebook ocupaban el espacio
+          de la tabla y dejaban fila y media a la vista. Acá queda lo mínimo para
+          trabajar —cuántos se facturan y quién está bloqueado— y el enlace al
+          detalle. */}
+      {resumen && (() => {
         const bloq = resumen.bloqueadosMora || 0;
-        const listas = Math.max(resumen.porEmitir - bloq - enCero, 0);
-        const montoListas = Math.max((resumen.montoPorEmitir || 0) - (resumen.montoBloqueadoMora || 0), 0);
-        const tramos = [
-          { n: listas, clase: 'bg-[#199b4d]', punto: 'bg-[#199b4d]',
-            texto: `${listas} se ${listas === 1 ? 'factura' : 'facturan'}`, monto: montoListas, accion: null },
-          { n: bloq, clase: 'bg-amber-500', punto: 'bg-amber-500',
-            texto: `${bloq} con deuda vencida`, monto: resumen.montoBloqueadoMora || 0,
-            nota: 'no se les factura hasta que paguen', accion: 'VENCIDOS' },
-          { n: enCero, clase: 'bg-slate-300', punto: 'bg-slate-300',
-            texto: `${enCero} en $0`, monto: 0,
-            nota: 'revisa si falta cargar el precio', accion: 'POR_EMITIR' },
-        ].filter(t => t.n > 0);
-
+        const enCero = porEmitir.sinPrecio.length;
+        const co = resumen.cobranza || {};
+        const avance = co.emitidoBruto > 0 ? Math.round(Math.min(100, (co.pagado / co.emitidoBruto) * 100)) : null;
         return (
-          <div className="bg-white border border-[#efe8dd] rounded-lg px-3 py-2.5 flex-shrink-0">
-            <div className="flex items-baseline justify-between gap-3 mb-2">
-              <p className="text-[11px] text-slate-500">
-                De {resumen.porEmitir} por emitir, el botón factura{' '}
-                <span className="font-semibold text-slate-900 tabular-nums">{resumen.facturables}</span>
-              </p>
-              <p className="text-[11px] text-slate-400 tabular-nums shrink-0">{clp(resumen.montoPorEmitir)}</p>
-            </div>
-
-            <div className="flex h-2 rounded-full overflow-hidden bg-slate-100 gap-px" aria-hidden="true">
-              {tramos.map((t, i) => (
-                <div key={i} className={t.clase} style={{ flexGrow: t.n, minWidth: '3px' }} />
-              ))}
-            </div>
-
-            <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2">
-              {tramos.map((t, i) => (
-                <span key={i} className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
-                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${t.punto}`} />
-                  <span className="font-medium text-slate-900 tabular-nums">{t.texto}</span>
-                  {/* El monto es el dato del renglón, no una acotación: en gris
-                      claro se leía como metadato y era justo lo que había que ver. */}
-                  {t.monto > 0 && <span className="text-slate-600 tabular-nums">{clp(t.monto)}</span>}
-                  {t.nota && <span className="text-slate-400">· {t.nota}</span>}
-                  {t.accion && (
-                    <button onClick={() => { setFiltro(t.accion); setBusqueda(''); }}
-                      className="text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2">
-                      ver
-                    </button>
-                  )}
-                </span>
-              ))}
-            </div>
-
-            {/* La mora se calcula sobre pagos que alguien carga a mano. Un pago
-                sin registrar no solo manda cobranza indebida: además deja de
-                facturar. Se dice acá porque es donde se ve el monto. */}
-            {bloq > 0 && (
-              <p className="text-[11px] text-amber-700 mt-1.5">
-                Si algún pago quedó sin registrar, se está dejando de facturar de más.
-              </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 px-1 flex-shrink-0">
+            {resumen.porEmitir > 0 && (
+              <span><span className="font-semibold text-slate-900 tabular-nums">{resumen.facturables}</span> listos para facturar</span>
             )}
+            {bloq > 0 && (
+              <button onClick={() => { setFiltro('VENCIDOS'); setBusqueda(''); }}
+                title="No se les factura hasta que paguen. Si algún pago quedó sin registrar, se está dejando de facturar de más."
+                className="text-amber-700 hover:underline decoration-dotted underline-offset-2">
+                {bloq} bloqueados por deuda · {clp(resumen.montoBloqueadoMora)}
+              </button>
+            )}
+            {enCero > 0 && (
+              <button onClick={() => { setFiltro('POR_EMITIR'); setBusqueda(''); }}
+                className="text-slate-500 hover:underline decoration-dotted underline-offset-2">
+                {enCero} sin precio
+              </button>
+            )}
+            {avance !== null && <span>cobrado {avance}% de lo emitido</span>}
+            <button onClick={() => navigate('/facturacion?sub=dashboard')}
+              className="ml-auto text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2">
+              Ver resumen del mes
+            </button>
           </div>
         );
       })()}

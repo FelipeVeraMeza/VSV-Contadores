@@ -116,6 +116,9 @@ function MainPage() {
   // lo que se le manda al cliente. Emitir un documento y avisar de él son dos
   // trabajos distintos.
   const subFacturacion = [
+    ...(esAdministrador ? [
+      { id: 'dashboard', name: 'Resumen',                icon: LayoutDashboard },
+    ] : []),
     { id: 'emision',    name: 'Emitir DTE',              icon: Send },
     { id: 'documentos', name: 'Historial de Documentos', icon: FileText },
     ...(esAdministrador ? [
