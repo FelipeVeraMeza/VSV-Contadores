@@ -1,5 +1,8 @@
 // ============================================================================
-// EL DETALLE DEL HONORARIO QUE LEE EL CLIENTE · 29-09-2026
+// EL DETALLE DE NUESTROS HONORARIOS QUE LEE EL CLIENTE · 29-09-2026
+//
+// Se habla de NUESTROS honorarios (los de la oficina), en plural: «nuestros
+// honorarios suben / bajan / se mantienen». Pedido de Felipe, 29-09-2026.
 // ----------------------------------------------------------------------------
 // La planilla mensual trae una nota INTERNA por cliente, por ejemplo:
 //
@@ -71,7 +74,7 @@ export function motivoParaCliente(nota, netoFactura, plan = '') {
 
         // Empieza a facturarse (antes $0)
         if (calza && antes === 0) {
-            let texto = `Desde este mes su servicio de contabilidad se factura en ${clp(neto)} + IVA.`;
+            let texto = `Desde este mes el servicio de contabilidad de su empresa se factura en ${clp(neto)} + IVA.`;
             if (movimiento) texto += ` Corresponde al tramo ${tramoLegible(tramo)} según ${MOVIMIENTO}, que fue de ${movimiento}.`;
             return { texto: texto + rrhh, sentido: 'nuevo' };
         }
@@ -79,14 +82,15 @@ export function motivoParaCliente(nota, netoFactura, plan = '') {
         // Sube o baja de verdad (más que un redondeo)
         if (calza && Math.abs(despues - antes) >= 1000) {
             const sentido = m[1].toUpperCase() === 'SUBE' ? 'sube' : 'baja';
+            const verbo = sentido === 'sube' ? 'suben' : 'bajan';
             let texto;
             if (/correcci[oó]n del c[aá]lculo/i.test(s)) {
-                texto = `Este mes su honorario ${sentido} de ${clp(antes)} a ${clp(despues)} + IVA `
+                texto = `Este mes nuestros honorarios ${verbo} de ${clp(antes)} a ${clp(despues)} + IVA `
                       + 'por una corrección en el cálculo del mes anterior.';
             } else {
-                texto = `Este mes su honorario ${sentido} de ${clp(antes)} a ${clp(despues)} + IVA.`;
+                texto = `Este mes nuestros honorarios ${verbo} de ${clp(antes)} a ${clp(despues)} + IVA.`;
                 if (movimiento) {
-                    texto += ` El valor del plan depende ${DEL_MOVIMIENTO}: en el último período fue de `
+                    texto += ` Este valor depende ${DEL_MOVIMIENTO}: en el último período fue de `
                            + `${movimiento}, que corresponde al tramo ${tramoLegible(tramo)}.`;
                 }
             }
@@ -96,7 +100,7 @@ export function motivoParaCliente(nota, netoFactura, plan = '') {
     }
 
     // SE MANTIENE (o cualquier otra nota)
-    let texto = `Su honorario de este mes se mantiene en ${clp(neto)} + IVA.`;
+    let texto = `Nuestros honorarios de este mes se mantienen en ${clp(neto)} + IVA.`;
     const pendiente = /contrato est[aá] PENDIENTE/i.test(s) || !/^\s*SE MANTIENE en/i.test(s);
     if (movimiento) {
         texto += pendiente

@@ -1736,8 +1736,8 @@ const CobrosMensuales = () => {
                                       (el backend lo descarta): por eso desaparece. */}
                                   {it.notaPrecio && Number(it.monto) === Number(it.montoPactado) && (() => {
                                     const t = it.notaPrecio;
-                                    const [txt, cls] = /honorario sube/.test(t) ? ['↑ sube', 'text-amber-700']
-                                      : /honorario baja/.test(t) ? ['↓ baja', 'text-emerald-700']
+                                    const [txt, cls] = /honorarios suben/.test(t) ? ['↑ sube', 'text-amber-700']
+                                      : /honorarios bajan/.test(t) ? ['↓ baja', 'text-emerald-700']
                                       : /^Desde este mes/.test(t) ? ['nuevo', 'text-blue-700']
                                       : ['se mantiene', 'text-slate-400'];
                                     return (

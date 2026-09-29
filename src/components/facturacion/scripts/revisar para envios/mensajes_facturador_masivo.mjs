@@ -589,7 +589,7 @@ export function armarCorreoFactura(datosFactura = {}, datosExtraidos = {}) {
     // junto al valor porque es lo que explica ese número. Si no hay detalle
     // (o el monto se editó al facturar), el correo queda como siempre.
     const motivo = String(datosFactura.motivoPrecio || '').trim();
-    const bloqueMotivo = motivo ? `\n📊 Detalle de su honorario\n${motivo}\n` : '';
+    const bloqueMotivo = motivo ? `\n📊 Detalle de nuestros honorarios\n${motivo}\n` : '';
 
     const textoCorreo = `Estimados ${razonSocial}${rutEmpresa ? `, RUT ${rutEmpresa}` : ""}
 
