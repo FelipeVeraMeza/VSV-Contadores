@@ -320,6 +320,10 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
 
     const pendientes = [];
     const reemitidos = [];
+    // LAS QUE EL CANDADO SACA SE NOMBRAN · 28-09-2026
+    // Antes desaparecían en silencio: la pantalla mandaba 86, el robot contaba
+    // 85 y el resumen final decía «1 no se procesó» sin decir cuál ni por qué.
+    const omitidasCandado = [];
     facturasFront.forEach((f) => {
         const rutCuerpo = String(f.rutReceptor || '').toUpperCase().trim();
         const nombrePlan = (f.producto?.nombre || '').toUpperCase();
@@ -343,13 +347,30 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
             return;
         }
 
-        if (!yaFacturado && !esExclusion) pendientes.push(f);
+        if (!yaFacturado && !esExclusion) { pendientes.push(f); return; }
+        omitidasCandado.push({
+            rut: `${f.rutReceptor}-${f.dvReceptor}`,
+            razonSocial: f.datosCorreo?.razonSocial || '',
+            estado: 'omitida',
+            error: esExclusion
+                ? 'Excluida del facturador masivo'
+                : 'Ya tiene factura emitida este mes: no se emite otra para no duplicar',
+        });
     });
+    if (omitidasCandado.length) {
+        console.log(`[DEDUP BD] ${omitidasCandado.length} omitida(s): ${omitidasCandado.map(o => o.razonSocial || o.rut).join(', ')}`);
+    }
     if (reemitidos.length) {
         console.log(`[DEDUP BD] ${reemitidos.length} RUT(s) se reemiten a pedido: ${reemitidos.join(', ')}`);
     }
 
-    if (pendientes.length === 0) return { ok: true, mensaje: "No hay facturas pendientes." };
+    if (pendientes.length === 0) {
+        // También acá se dejan a la vista: si TODAS estaban facturadas, la
+        // pantalla tiene que poder decir cuáles y por qué.
+        estadoRobot.resultados = [...omitidasCandado];
+        estadoRobot.total = 0; estadoRobot.exitos = 0; estadoRobot.errores = 0;
+        return { ok: true, mensaje: "No hay facturas pendientes." };
+    }
 
     // INICIALIZAR EL RASTREADOR LIMPIO
     estadoRobot.activo = true;
@@ -358,7 +379,7 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
     estadoRobot.actual = 0;
     estadoRobot.exitos = 0;
     estadoRobot.errores = 0;
-    estadoRobot.resultados = [];  // se llena con el detalle por empresa
+    estadoRobot.resultados = [...omitidasCandado];  // detalle por empresa; arranca con las omitidas
     estadoRobot.detenidoPorSii = false;
     estadoRobot.motivoDetencion = "";
 
@@ -415,10 +436,25 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
             while (intentoRealizado < MAX_INTENTOS && !facturaCompletada && !estadoRobot.cancelar) {
                 if (Date.now() - inicioEmpresa > TOPE_POR_EMPRESA_MS) {
                     console.log(`⏱️ [TIMEOUT] ${f.rutReceptor} lleva más de 4 minutos sin completarse. Se marca como error y se pasa a la siguiente.`);
+                    // El comentario decía «se marca como error» pero solo salía
+                    // del ciclo: la empresa no quedaba ni en éxitos ni en
+                    // errores. Era la otra forma de que 86 terminaran en 85.
+                    resultados.push({ rut: f.rutReceptor, estado: 'error', error: 'Tiempo agotado (4 min)' });
+                    estadoRobot.resultados.push({
+                        rut: `${f.rutReceptor}-${f.dvReceptor}`,
+                        razonSocial: f.datosCorreo?.razonSocial || '',
+                        estado: 'error',
+                        error: 'El SII no respondió en 4 minutos. Revisa en el SII si alcanzó a emitirse antes de reintentar.',
+                    });
+                    estadoRobot.errores++;
                     break;
                 }
                 intentoRealizado++;
                 let razonSocialCapturadaDelSII = null;
+                // Se vuelve true al apretar «Firmar». Desde ese momento el SII
+                // puede haber emitido la factura aunque no alcancemos a leer el
+                // folio, así que reintentar podría emitirla DOS veces.
+                let firmaEnviada = false;
 
                 console.log(`\n==================================================`);
                 console.log(`[INFO] FACTURANDO: RUT ${f.rutReceptor} (Intento ${intentoRealizado}/${MAX_INTENTOS}) | Progreso Global: ${indiceGlobal}/${pendientes.length}`);
@@ -705,6 +741,7 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
                     await delay(1000);
 
                     console.log('   📤 Enviando factura al SII (firmando)...');
+                    firmaEnviada = true;
                     await Promise.all([
                         page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 60000 }).catch(() => {}),
                         page.evaluate(() => {
@@ -781,14 +818,47 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
                                     await asegurarCobroDeFactura(dbClient, {
                                         empresaId: empresaIdFinal, folio, tipoDte: 33,
                                         montoTotal: netoMasivo + ivaMasivo, montoNeto: netoMasivo,
+                                        cobroId: f.cobroId || null,
                                     });
                                     console.log(`✅ Guardado en Bóveda Historial.`);
                                 }
                             }
                         } catch (dbErr) {
                             console.log(`⚠️ Error de Red BD:`, dbErr.message);
+                            // La factura YA está en el SII. Si no queda en la base,
+                            // el candado anti-duplicados no la ve y el próximo lote
+                            // la vuelve a emitir. Segundo intento por el pool
+                            // compartido; si tampoco, queda avisado en el resultado.
+                            let guardada = false;
+                            try {
+                                const rutOriginal = `${f.rutReceptor}-${f.dvReceptor}`;
+                                const empresaId = f.empresa_id !== 'EXTERNO' ? f.empresa_id : null;
+                                const neto = parseInt(f.producto.precio) || 0;
+                                const iva = Math.round(neto * 0.19);
+                                if (empresaId) {
+                                    await pool.query(
+                                        `INSERT INTO documentos_emitidos (empresa_id, rut_cliente, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision)
+                                         SELECT $1, $2::text, 33, $3, $4, $5, $6, NOW()
+                                          WHERE NOT EXISTS (SELECT 1 FROM documentos_emitidos WHERE rut_cliente = $2::text AND tipo_dte = 33 AND folio = $3)`,
+                                        [empresaId, rutOriginal, folio, neto, iva, neto + iva]);
+                                    await asegurarCobroDeFactura(pool, {
+                                        empresaId, folio, tipoDte: 33,
+                                        montoTotal: neto + iva, montoNeto: neto, cobroId: f.cobroId || null,
+                                    });
+                                    guardada = true;
+                                    console.log('✅ Guardada en la BD al segundo intento.');
+                                }
+                            } catch (dbErr2) {
+                                console.log('❌ Tampoco se pudo guardar por el pool:', dbErr2.message);
+                            }
+                            if (!guardada) {
+                                const ultimo = estadoRobot.resultados[estadoRobot.resultados.length - 1];
+                                if (ultimo && ultimo.folio === folio) {
+                                    ultimo.aviso = `Emitida en el SII (folio ${folio}) pero NO quedó guardada en el sistema. Regístrala antes del próximo lote o se volverá a emitir.`;
+                                }
+                            }
                         } finally {
-                            await dbClient.end();
+                            await dbClient.end().catch(() => {});
                         }
 
                         // ==============================================================
@@ -819,6 +889,17 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
 
                 } catch (e) {
                     console.log(`❌ [ERROR] Intento ${intentoRealizado} falló en ${f.rutReceptor}: ${e.message}`);
+
+                    // FIRMADA PERO SIN FOLIO LEÍDO: NO SE REINTENTA · 28-09-2026
+                    // Emitir en el SII es irreversible. Si el error llegó después de
+                    // firmar, lo más probable es que la factura SÍ exista y solo se
+                    // haya perdido la respuesta. Reintentar le emitía una segunda
+                    // factura al mismo cliente. Se marca para revisar a mano.
+                    if (firmaEnviada && !estadoRobot.cancelar) {
+                        intentoRealizado = MAX_INTENTOS;
+                        e.message = `Se envió al SII pero no se pudo confirmar el folio (${e.message}). `
+                                  + 'Revisa en el SII si quedó emitida ANTES de volver a facturar a este cliente.';
+                    }
 
                     // 🛑 EL SII CORTÓ LA SESIÓN.
                     // Tras ~60 facturas seguidas el SII empieza a rechazar el login.

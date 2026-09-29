@@ -77,6 +77,38 @@ function textoDe(msg) {
   return m.conversation ?? m.extendedTextMessage?.text ?? null
 }
 
+// EL NÚMERO DE VERDAD DETRÁS DE UN LID · 28-09-2026
+//
+// Desde Baileys 7 muchos contactos llegan como `260047401709813@lid`: un
+// identificador interno de WhatsApp, no un teléfono. El panel mostraba esos
+// dígitos como si fueran el número, y el cruce con el CRM (por los últimos 9
+// dígitos) nunca encontraba al cliente. WhatsApp manda el número real aparte,
+// en `remoteJidAlt`; si no viene, se le pregunta al mapa LID→teléfono de la
+// sesión. Si ninguno lo sabe, se devuelve null: mejor sin número que con uno
+// falso.
+async function telefonoReal(sock, msg, jid) {
+  if (!jid?.endsWith('@lid')) return null
+  const soloNumero = (j) => (j || '').split('@')[0].split(':')[0] || null
+  const alt = msg?.key?.remoteJidAlt
+  if (alt && alt.endsWith('@s.whatsapp.net')) return soloNumero(alt)
+  try {
+    const pn = await sock?.signalRepository?.lidMapping?.getPNForLID(jid)
+    if (pn) return soloNumero(pn)
+  } catch { /* sin mapa: queda sin número */ }
+  return null
+}
+
+// Mensajes de sistema que no son de nadie: reacciones, avisos de cifrado,
+// ediciones, borrados. Antes cada uno abría una conversación vacía en el panel
+// —la que se veía con el LID y sin mensajes—.
+function esMensajeDeSistema(msg) {
+  const m = msg.message
+  if (!m) return true
+  const claves = Object.keys(m).filter((k) => k !== 'messageContextInfo')
+  return Boolean(m.protocolMessage || m.reactionMessage) ||
+    (claves.length === 1 && claves[0] === 'senderKeyDistributionMessage')
+}
+
 function esConversacion(jid) {
   if (!jid) return false
   // Grupos, estados y canales: el bot es de atención uno a uno.
@@ -260,9 +292,14 @@ async function procesarEntrante(sesionId, msg, jid) {
   const fromMe = !!msg.key.fromMe
   const nombre = msg.pushName || null
   const texto = textoDe(msg)
+  // Sin contenido que mostrar no se abre conversación: un eco propio sin
+  // texto o un aviso de sistema dejaba un chat vacío en el panel.
+  if (esMensajeDeSistema(msg)) return
+  if (fromMe && !texto) return
+  const telefono = await telefonoReal(r.sock, msg, jid)
   // En un fromMe el pushName es el del dueño, no el del contacto: no lo usamos
   // para nombrar la conversación.
-  const conv = await repo.obtenerOCrearConversacion(sesionId, jid, fromMe ? null : nombre)
+  const conv = await repo.obtenerOCrearConversacion(sesionId, jid, fromMe ? null : nombre, telefono)
 
   // Mensaje escrito desde el propio teléfono (o eco de uno enviado por el CRM):
   // se guarda como saliente para que el panel muestre la conversación completa.

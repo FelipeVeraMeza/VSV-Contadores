@@ -197,15 +197,31 @@ export async function desactivarSesion(sesionId) {
 // Conversaciones
 // ----------------------------------------------------------------
 
-const telefonoDe = (jid) => (jid || '').split('@')[0]
+// Un JID `@lid` NO trae el teléfono: sus dígitos son un id interno de WhatsApp.
+// Solo los `@s.whatsapp.net` (y los jid sin dominio) llevan el número.
+export const telefonoDe = (jid) => {
+  const j = jid || ''
+  if (j.endsWith('@lid')) return null
+  return j.split('@')[0].split(':')[0] || null
+}
 
-export async function obtenerOCrearConversacion(sesionId, jid, nombreContacto = null) {
-  const telefono = telefonoDe(jid)
+export async function obtenerOCrearConversacion(sesionId, jid, nombreContacto = null, telefonoConocido = null) {
+  // La columna es NOT NULL: sin número conocido se guardan los dígitos del JID
+  // como antes, pero nunca se usan como teléfono (ver telefonoUtil y
+  // telefonoVisible en el controlador).
+  const telefono = telefonoConocido || telefonoDe(jid) || String(jid || '').split('@')[0]
+  // El teléfono se completa si antes no se sabía, o si lo que había eran los
+  // dígitos del LID (conversaciones creadas antes del 28-09-2026).
   const { rows } = await pool.query(
     `INSERT INTO whatsapp_conversacion (sesion_id, jid, telefono, nombre_contacto)
      VALUES ($1, $2, $3, $4)
      ON CONFLICT (sesion_id, jid) DO UPDATE
        SET nombre_contacto = COALESCE(EXCLUDED.nombre_contacto, whatsapp_conversacion.nombre_contacto),
+           telefono = CASE
+             WHEN EXCLUDED.telefono IS NOT NULL
+              AND (whatsapp_conversacion.telefono IS NULL
+                   OR whatsapp_conversacion.telefono = split_part(whatsapp_conversacion.jid, '@', 1))
+             THEN EXCLUDED.telefono ELSE whatsapp_conversacion.telefono END,
            updated_at = now()
      RETURNING *`,
     [sesionId, jid, telefono, nombreContacto]
@@ -213,8 +229,11 @@ export async function obtenerOCrearConversacion(sesionId, jid, nombreContacto = 
   const conv = rows[0]
 
   // RF-25: si aún no sabemos de qué empresa es, intentamos identificarla.
-  if (!conv.empresa_id) {
-    const empresaId = await buscarEmpresaPorTelefono(telefono, sesionId)
+  // Solo con un teléfono de verdad: los dígitos de un LID no son de nadie.
+  const telefonoUtil = conv.telefono && conv.telefono !== String(conv.jid).split('@')[0].split(':')[0]
+    ? conv.telefono : (String(conv.jid).endsWith('@lid') ? null : conv.telefono)
+  if (!conv.empresa_id && telefonoUtil) {
+    const empresaId = await buscarEmpresaPorTelefono(telefonoUtil, sesionId)
     if (empresaId) {
       await pool.query('UPDATE whatsapp_conversacion SET empresa_id = $2 WHERE id = $1', [conv.id, empresaId])
       conv.empresa_id = empresaId
@@ -280,6 +299,9 @@ export async function listarConversaciones(sesionId) {
        FROM whatsapp_conversacion c
        LEFT JOIN empresa e ON e.id = c.empresa_id
       WHERE c.sesion_id = $1
+        -- Sin ningún mensaje no hay nada que mostrar: eran los chats vacíos que
+        -- abrían los avisos de sistema (ver esMensajeDeSistema en el bot).
+        AND c.ultimo_mensaje_at IS NOT NULL
       ORDER BY c.ultimo_mensaje_at DESC NULLS LAST`,
     [sesionId]
   )

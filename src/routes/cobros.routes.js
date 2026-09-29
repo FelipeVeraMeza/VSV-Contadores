@@ -6,7 +6,8 @@ import {
   recalcularMontos, editarMontoCobro, editarDatosFacturacion, guardarFormaPagoDefault,
   listarAbonos, registrarAbono, eliminarAbono,
   previsualizarFacturacion, facturarCobrosMasivo, progresoFacturacion, vincularFolios,
-  sincronizarNotasCredito, registrarPagoCliente, conciliarCobranza
+  sincronizarNotasCredito, registrarPagoCliente, conciliarCobranza,
+  listarPlanesConTramos, cambiarPlanDesdeCobro
 } from '../controllers/cobros.controllers.js';
 
 const router = Router();
@@ -21,6 +22,9 @@ router.post('/recalcular', recalcularMontos);      // recalcula montos desde el 
 router.put('/:id/emitir', uuidValido('id'), emitirCobro);            // registra folio + monto emitido
 router.put('/:id/estado', uuidValido('id'), cambiarEstadoCobro);     // PAGADA | PENDIENTE_RECIBO | PENDIENTE_PAGO
 router.put('/:id/monto', uuidValido('id'), editarMontoCobro);        // corrige el monto a mano
+// Plan + precio por tramo, desde la revisión de la facturación masiva
+router.get('/planes-tramos', listarPlanesConTramos);
+router.put('/:id/plan', uuidValido('id'), cambiarPlanDesdeCobro);
 // Orden de compra, crédito/débito y fecha de facturación. Los tres son
 // opcionales y se pueden mandar por separado: lo que no viene, no se toca.
 router.put('/:id/datos-facturacion', uuidValido('id'), editarDatosFacturacion);

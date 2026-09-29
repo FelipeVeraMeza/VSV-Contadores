@@ -13,7 +13,8 @@ import {
   editarDatosFacturacionApi, guardarFormaPagoDefaultApi,
   // Pagos parciales (17-09-2026): el cliente que abona una parte.
   getAbonosApi, registrarAbonoApi, eliminarAbonoApi,
-  previsualizarFacturacionApi, facturarMasivoApi, progresoFacturacionApi, vincularFoliosApi
+  previsualizarFacturacionApi, facturarMasivoApi, progresoFacturacionApi, vincularFoliosApi,
+  getPlanesTramosApi, cambiarPlanCobroApi
 } from '@/services/cobrosService';
 // El campo de plata se dibuja con puntos y guarda solo dígitos: "59.500" leído
 // como número daría 59,5 —el punto es separador de MILES, no decimal—.
@@ -483,6 +484,8 @@ const CobrosMensuales = () => {
   // Previsualización editable antes de emitir
   const [preparando, setPreparando] = useState(false);
   const [lista, setLista] = useState([]);                 // TODAS las candidatas del periodo
+  const [planes, setPlanes] = useState([]);               // planes + tramos, para el selector de la fila
+  const [cambiandoPlan, setCambiandoPlan] = useState(null); // _key de la fila que se está guardando
   const [seleccion, setSeleccion] = useState(new Set());  // _keys marcadas para emitir
   const [buscarModal, setBuscarModal] = useState('');
   const [orden, setOrden] = useState({ campo: 'razonSocial', dir: 'asc' });
@@ -589,6 +592,11 @@ const CobrosMensuales = () => {
       }));
       const todas = [...norm(d.facturar, 'f'), ...norm(d.omitidas, 'o')];
       setLista(todas);
+      // Los planes para el selector de cada fila. Si fallan, la fila sigue
+      // mostrando el plan como texto: no es motivo para no poder emitir.
+      getPlanesTramosApi(user.sessionId)
+        .then(r => r.json()).then(p => { if (p?.success) setPlanes(p.planes || []); })
+        .catch(() => {});
       // Se marcan las que se pueden emitir. Quedan fuera por regla —no por
       // olvido— los deudores y quienes ya tienen factura de este mes: ambos se
       // ven en la lista, y la segunda factura se marca a mano si corresponde.
@@ -635,6 +643,46 @@ const CobrosMensuales = () => {
     if (pactado <= 0 || actual === pactado) return null;
     const pct = ((actual - pactado) / pactado) * 100;
     return Math.abs(pct) >= TOLERANCIA ? Math.round(pct) : null;
+  };
+
+  // CAMBIAR EL PLAN DESDE LA REVISIÓN · 28-09-2026
+  // Cambia el plan del cliente de verdad —el CRM lee el mismo plan— y el precio
+  // pasa al de la lámina «Valores Contabilidad» en el MISMO tramo en que está el
+  // cliente. Se pide confirmación porque no es un ajuste de este lote: queda
+  // como el precio del cliente para los meses siguientes.
+  const cambiarPlanFila = async (it, planId) => {
+    const plan = planes.find(p => p.id === planId);
+    if (!plan || !it.cobroId) return;
+    const ok = window.confirm(
+      `Cambiar el plan de ${it.razonSocial} a ${plan.nombre}.\n\n` +
+      'El precio pasa al de la tabla de tramos (mismo tramo en que está hoy) y queda ' +
+      'así también en el CRM y en los meses siguientes.'
+    );
+    if (!ok) return;
+    setCambiandoPlan(it._key);
+    try {
+      const r = await cambiarPlanCobroApi(user.sessionId, it.cobroId, planId);
+      const d = await r.json();
+      if (!d?.success) {
+        toast({ variant: 'destructive', title: 'No se cambió el plan', description: d?.message || 'Intenta de nuevo.' });
+        return;
+      }
+      // El precio nuevo es el pactado de ahora en adelante: se mueve también el
+      // ancla del 20%, o la fila quedaría marcada como «desviada» de un precio
+      // que ya no existe.
+      setLista(prev => prev.map(x => x._key === it._key
+        ? { ...x, plan: d.plan, monto: d.monto, montoPactado: d.monto } : x));
+      toast({
+        title: `${it.razonSocial}: ${d.plan}`,
+        description: `${clp(it.monto)} → ${clp(d.monto)}`
+          + (d.tramo ? ` · tramo ${d.tramo}` : '')
+          + (d.inferido === false && d.tramo ? ' · el precio anterior era negociado: revisa el tramo' : ''),
+      });
+    } catch {
+      toast({ variant: 'destructive', title: 'Error', description: 'No se pudo cambiar el plan.' });
+    } finally {
+      setCambiandoPlan(null);
+    }
   };
 
   const editarMontoLista = (k, valor) => {
@@ -1715,7 +1763,19 @@ const CobrosMensuales = () => {
                           <td className="px-3 py-2"><span className={`text-[13px] truncate block max-w-[220px] ${seEmite ? 'text-slate-800' : 'text-slate-500'}`} title={it.razonSocial}>{it.razonSocial}</span></td>
                           <td className="px-3 py-2"><span className="text-[11px] text-slate-500 tabular-nums">{it.rut || '—'}</span></td>
                           <td className="px-3 py-2">
-                            <span className="text-[11px] text-slate-500">{it.plan}</span>
+                            {planes.length > 0 && it.cobroId ? (
+                              <select
+                                value={planes.find(p => p.nombre === it.plan)?.id || ''}
+                                disabled={cambiandoPlan === it._key}
+                                onChange={(e) => cambiarPlanFila(it, e.target.value)}
+                                title="Cambia el plan del cliente (también en el CRM) y su precio según el tramo"
+                                className="text-[11px] text-slate-600 bg-transparent border border-transparent hover:border-[#efe8dd] focus:border-slate-400 rounded-md px-1 py-0.5 cursor-pointer disabled:opacity-50 focus:outline-none">
+                                {!planes.some(p => p.nombre === it.plan) && <option value="">{it.plan}</option>}
+                                {planes.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                              </select>
+                            ) : (
+                              <span className="text-[11px] text-slate-500">{it.plan}</span>
+                            )}
                             {/* QUÉ MES VA A DECIR LA FACTURA · 24-09-2026
                                 La emisión en el SII es IRREVERSIBLE: si la glosa
                                 sale con el mes equivocado, se arregla con una
@@ -1928,15 +1988,37 @@ const CobrosMensuales = () => {
                       {resultado.detalle.filter(r => r.estado === 'exito').map((r, i) => (
                         <div key={`s${i}`} className="flex items-center justify-between gap-3 px-3 py-2">
                           <span className="text-xs text-slate-700 truncate">{r.razonSocial || r.nombre || r.rut}</span>
-                          <span className="text-[11px] text-slate-500 tabular-nums">Folio {r.folio}</span>
+                          <span className="text-[11px] text-slate-500 tabular-nums text-right">
+                            Folio {r.folio}
+                            {/* Emitida en el SII pero sin guardar en el sistema: si no se
+                                registra, el próximo lote no la ve y la vuelve a emitir. */}
+                            {r.aviso && <span className="block text-red-600 max-w-[260px]">{r.aviso}</span>}
+                          </span>
                         </div>
                       ))}
                     </div>
                   </div>
                 )}
-                {resultado.noProcesadas > 0 && (
+                {/* LAS OMITIDAS, CON NOMBRE · 28-09-2026
+                    Antes solo se veía «1 no se procesó», sin decir cuál: justo el
+                    caso de «mandé 86 y salieron 85». Ahora el robot dice a quién
+                    dejó fuera y por qué. */}
+                {resultado.detalle.filter(r => r.estado === 'omitida').length > 0 && (
+                  <div>
+                    <p className="text-xs font-medium text-slate-900 mb-2">No se emitieron</p>
+                    <div className="flex flex-col divide-y divide-[#f5f0e8] border border-[#efe8dd] rounded-lg overflow-hidden">
+                      {resultado.detalle.filter(r => r.estado === 'omitida').map((r, i) => (
+                        <div key={`o${i}`} className="flex items-start justify-between gap-3 px-3 py-2">
+                          <span className="text-xs text-slate-700 truncate">{r.razonSocial || r.rut}</span>
+                          <span className="text-[11px] text-slate-500 text-right max-w-[55%]">{r.error}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {resultado.noProcesadas > resultado.detalle.filter(r => r.estado === 'omitida').length && (
                   <p className="text-[11px] text-slate-400">
-                    {resultado.noProcesadas} no se procesaron (ya facturadas este mes o sin datos válidos) — el sistema evita duplicados.
+                    {resultado.noProcesadas - resultado.detalle.filter(r => r.estado === 'omitida').length} no alcanzaron a procesarse (el lote se detuvo antes). Siguen en «Por emitir».
                   </p>
                 )}
                 {resultado.vinc && <p className="text-[11px] text-slate-500">{resultado.vinc}</p>}

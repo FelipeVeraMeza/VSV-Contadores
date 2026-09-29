@@ -1343,7 +1343,7 @@ export const registrarPagoCliente = async (req, res) => {
 // confirma que la línea está escrita; solo llamándola se sabe que una factura
 // de septiembre por un servicio de agosto dice «agosto». No la usa nadie más.
 export const construirFacturaRobot = (
-    { empresaId, rut, razonSocial, plan, monto, correo, reemitir,
+    { cobroId, empresaId, rut, razonSocial, plan, monto, correo, reemitir,
       servicioDesde, servicioHasta, periodo },
     mesNombre
 ) => {
@@ -1382,6 +1382,9 @@ export const construirFacturaRobot = (
     const glosaPeriodo = hasta && hasta !== desde ? `${desde} a ${hasta}` : desde;
     return {
         empresa_id: empresaId || 'EXTERNO',          // receptor = el cliente que se factura
+        // El cobro que esta factura paga: el robot le escribe el folio a ESE
+        // cobro en vez de crear otro (ver asegurarCobroDeFactura).
+        cobroId: cobroId || null,
         reemitir: Boolean(reemitir),
         tipo_documento: '33',
         rutReceptor: rutFull,
@@ -2071,5 +2074,160 @@ export const conciliarCobranza = async (req, res) => {
     } catch (error) {
         console.error('❌ Error conciliando cobranza:', error.message);
         return res.status(500).json({ success: false, message: 'No se pudo conciliar la cobranza.' });
+    }
+};
+
+// ============================================================================
+// CAMBIAR EL PLAN DESDE EL COBRO DEL MES · 28-09-2026
+// ----------------------------------------------------------------------------
+// El precio de cada plan depende del tramo de facturación del cliente (la
+// matriz `plan_precio_tramo`, la misma de la lámina «Valores Contabilidad»).
+// Cambiar el plan desde el CRM no movía el precio de casi nadie: el cobro sale
+// de `empresa.precio_mensual`, y ese número quedaba fijo.
+//
+// Acá el plan y el precio se mueven juntos, CONSERVANDO EL TRAMO: un cliente
+// GO a $40.000 está en el tramo 2, y si pasa a EXECUTIVE queda en el tramo 2 de
+// EXECUTIVE ($70.000), no en el primero. El tramo se deduce del precio que
+// paga hoy porque las ventas de los clientes todavía no están cargadas (el
+// 28-09-2026 había datos de 3 de 103). Cuando lo estén, este es el lugar donde
+// el tramo tiene que salir de la facturación real.
+// ============================================================================
+
+/**
+ * Precio del plan nuevo en el mismo tramo en que está el cliente.
+ * Pura: se prueba sin base.
+ * @returns {{ precio: number, tramo: number|null, inferido: boolean }}
+ *   inferido=false → el precio actual no calza con ningún tramo del plan viejo
+ *   (precio negociado): se usa el tramo más bajo y la pantalla lo advierte.
+ */
+export const precioPorTramo = ({ tramosViejo = [], tramosNuevo = [], montoActual = 0, precioBaseNuevo = 0 }) => {
+    const monto = Math.round(Number(montoActual) || 0);
+    const calce = tramosViejo.find(t => Math.round(Number(t.precio)) === monto);
+    const ordenados = [...tramosNuevo].sort((a, b) => a.orden - b.orden);
+    if (calce) {
+        const mismo = ordenados.find(t => t.orden === calce.orden);
+        if (mismo) return { precio: Math.round(Number(mismo.precio)), tramo: mismo.orden, inferido: true };
+    }
+    if (ordenados.length) {
+        return { precio: Math.round(Number(ordenados[0].precio)), tramo: ordenados[0].orden, inferido: false };
+    }
+    return { precio: Math.round(Number(precioBaseNuevo) || 0), tramo: null, inferido: false };
+};
+
+const tramosDePlanes = async (cliente, organizacionId) => {
+    const { rows } = await cliente.query(
+        `SELECT p.id, p.nombre, p.precio_base,
+                COALESCE(json_agg(json_build_object(
+                    'orden', t.tramo_orden, 'min', t.tramo_min, 'max', t.tramo_max,
+                    'precio', t.precio_neto, 'rrhh', t.rrhh_gratis)
+                    ORDER BY t.tramo_orden) FILTER (WHERE t.id IS NOT NULL), '[]') AS tramos
+           FROM plan p
+           LEFT JOIN plan_precio_tramo t ON t.plan_id = p.id AND t.activo
+          WHERE p.organizacion_id IS NOT DISTINCT FROM $1::uuid
+          GROUP BY p.id
+          ORDER BY p.precio_base NULLS FIRST, p.nombre`,
+        [organizacionId]);
+    return rows.map(r => ({
+        id: r.id, nombre: r.nombre, precioBase: Number(r.precio_base) || 0,
+        tramos: (r.tramos || []).map(t => ({
+            orden: Number(t.orden), min: Number(t.min), max: Number(t.max),
+            precio: Number(t.precio), rrhh: Number(t.rrhh) || 0,
+        })),
+    }));
+};
+
+// GET /cobros/planes-tramos
+export const listarPlanesConTramos = async (req, res) => {
+    try {
+        const planes = await tramosDePlanes(pool, req.user?.organizacionId || null);
+        return res.json({ success: true, planes });
+    } catch (err) {
+        console.error('❌ Error listando planes:', err.message);
+        return res.status(500).json({ success: false, message: 'Error al obtener los planes.' });
+    }
+};
+
+// PUT /cobros/:id/plan  { planId }
+export const cambiarPlanDesdeCobro = async (req, res) => {
+    const organizacionId = req.user?.organizacionId || null;
+    const { planId } = req.body || {};
+    if (!planId) return res.status(400).json({ success: false, message: 'Falta el plan.' });
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        // Solo un cobro AÚN NO EMITIDO: una factura emitida es un documento real.
+        const { rows: [cobro] } = await client.query(
+            `SELECT cm.id, cm.empresa_id, cm.monto_esperado, e.plan_id, e.razon_social, p.nombre AS plan_nombre
+               FROM cobro_mensual cm
+               JOIN empresa e ON e.id = cm.empresa_id
+               LEFT JOIN plan p ON p.id = e.plan_id
+              WHERE cm.id = $1 AND cm.estado = 'POR_EMITIR'
+                AND ($2::uuid IS NULL OR cm.organizacion_id = $2)
+              FOR UPDATE OF cm`,
+            [req.params.id, organizacionId]);
+        if (!cobro) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ success: false, message: 'El cobro no existe o ya fue emitido.' });
+        }
+        const planes = await tramosDePlanes(client, organizacionId);
+        const nuevo = planes.find(p => p.id === planId);
+        if (!nuevo) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ success: false, message: 'El plan indicado no existe.' });
+        }
+        if (cobro.plan_id === planId) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({ success: false, message: 'El cliente ya tiene ese plan.' });
+        }
+        const viejo = planes.find(p => p.id === cobro.plan_id);
+        const { precio, tramo, inferido } = precioPorTramo({
+            tramosViejo: viejo?.tramos || [], tramosNuevo: nuevo.tramos,
+            montoActual: cobro.monto_esperado, precioBaseNuevo: nuevo.precioBase,
+        });
+
+        await client.query(
+            `UPDATE empresa SET plan_id = $2, precio_mensual = $3, honorario_neto = $3,
+                    fecha_cambio_plan = NOW(), updated_at = NOW()
+              WHERE id = $1`,
+            [cobro.empresa_id, planId, precio]);
+        // El plan principal de la ficha. Si el cliente ya tenía el plan nuevo como
+        // secundario, se deja como está: el índice único no admite dos iguales.
+        await client.query(
+            `UPDATE empresa_plan SET plan_id = $2, precio_pactado = $3, updated_at = NOW()
+              WHERE empresa_id = $1 AND principal AND fecha_termino IS NULL
+                AND NOT EXISTS (SELECT 1 FROM empresa_plan x
+                                 WHERE x.empresa_id = $1 AND x.plan_id = $2 AND x.fecha_termino IS NULL)`,
+            [cobro.empresa_id, planId, precio]);
+        await client.query(
+            `UPDATE cobro_mensual SET monto_esperado = $2, updated_at = NOW() WHERE id = $1`,
+            [cobro.id, precio]);
+        const motivo = `Cambio desde Cobro del Mes · ${tramo ? `tramo ${tramo}` : 'sin tramo'}`
+                     + (inferido ? '' : ' (el precio anterior no calzaba con ningún tramo: se usó el primero)');
+        await client.query(
+            `INSERT INTO empresa_plan_historial
+                (empresa_id, plan_anterior_id, plan_nuevo_id, plan_anterior_nombre, plan_nuevo_nombre, usuario_id, usuario_nombre, motivo)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+            [cobro.empresa_id, cobro.plan_id, planId, cobro.plan_nombre, nuevo.nombre,
+             req.user?.usuarioId || null, req.user?.nombre || null, motivo]);
+        await client.query('COMMIT');
+
+        try {
+            await registrar(req, {
+                modulo: 'cobros', accion: 'cambiar_plan',
+                entidad: 'empresa', entidadId: cobro.empresa_id,
+                descripcion: `${cobro.razon_social}: ${cobro.plan_nombre || 'sin plan'} → ${nuevo.nombre} · `
+                           + `$${Number(cobro.monto_esperado).toLocaleString('es-CL')} → $${precio.toLocaleString('es-CL')}`,
+                detalle: { cobroId: cobro.id, planAnterior: cobro.plan_id, planNuevo: planId,
+                           montoAnterior: Number(cobro.monto_esperado), montoNuevo: precio, tramo, inferido },
+            });
+        } catch { /* el registro nunca deshace un cambio ya confirmado */ }
+
+        return res.json({ success: true, plan: nuevo.nombre, planId, monto: precio, tramo, inferido });
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        console.error('❌ Error cambiando el plan:', err.message);
+        return res.status(500).json({ success: false, message: 'Error al cambiar el plan.' });
+    } finally {
+        client.release();
     }
 };

@@ -332,3 +332,87 @@ describe('El facturador manual tiene una sola puerta a la cobranza', () => {
       `volvió un ON CONFLICT (empresa_id, periodo) que la base rechaza con 42P10: ${sospechosas.join(' | ')}`);
   });
 });
+
+// ============================================================================
+// EL ROBOT MASIVO LE PONE EL FOLIO AL COBRO DEL MES · 28-09-2026
+// ----------------------------------------------------------------------------
+// El robot factura cobros que YA existen (POR_EMITIR, sin folio). La función
+// buscaba por folio, no los encontraba y creaba un segundo cobro al lado;
+// `vincularFolios` después veía el folio «ya usado» y no tocaba el del mes.
+// Resultado en la simulación del 28-09 (antes de emitir el lote de septiembre):
+// dos cobros por cliente, el del mes en POR_EMITIR para siempre.
+// ============================================================================
+describe('El lote masivo usa el cobro del mes, no crea otro', () => {
+  // Un cobro POR_EMITIR de prueba, dentro de la transacción. Se usa un período
+  // lejano para no chocar con el cobro real del mes de la empresa.
+  async function cobroPorEmitir(c, e, periodo = '2031-01-01') {
+    const { rows: [cm] } = await c.query(
+      `INSERT INTO cobro_mensual (organizacion_id, empresa_id, periodo, monto_esperado, estado, fecha_vencimiento)
+       VALUES ($1, $2, $3, 30000, 'POR_EMITIR', ($3::date + interval '1 month 4 days'))
+       RETURNING id`, [e.organizacion_id, e.id, periodo]);
+    return cm.id;
+  }
+
+  test('con cobroId, el folio queda en ESE cobro y no nace otro', async () => {
+    await enTransaccion(async (c) => {
+      const e = await unaEmpresa(c);
+      const cobroId = await cobroPorEmitir(c, e);
+      const folio = folioNuevo();
+      const r = await asegurarCobroDeFactura(c, {
+        empresaId: e.id, folio, tipoDte: 33, montoTotal: 35700, montoNeto: 30000,
+        fechaEmision: '2031-01-28', cobroId,
+      });
+      assert.equal(r.vinculado, true, `no adoptó el cobro del mes: ${r.motivo}`);
+      assert.equal(r.cobroId, cobroId);
+
+      const { rows } = await c.query(
+        `SELECT id, estado, TRIM(folio) AS folio, monto_facturado FROM cobro_mensual
+          WHERE empresa_id = $1 AND periodo = '2031-01-01'`, [e.id]);
+      assert.equal(rows.length, 1, `quedaron ${rows.length} cobros en el mes: el del plan y uno duplicado`);
+      assert.equal(rows[0].estado, 'PENDIENTE_PAGO');
+      assert.equal(rows[0].folio, folio);
+      assert.equal(Number(rows[0].monto_facturado), 30000, 'el cobro guarda NETO');
+    });
+  });
+
+  test('no le pisa el folio a un cobro que ya estaba facturado', async () => {
+    await enTransaccion(async (c) => {
+      const e = await unaEmpresa(c);
+      const cobroId = await cobroPorEmitir(c, e);
+      const folioViejo = folioNuevo();
+      await c.query(`UPDATE cobro_mensual SET folio = $2, estado = 'PENDIENTE_PAGO' WHERE id = $1`,
+        [cobroId, folioViejo]);
+      const folio = folioNuevo();
+      const r = await asegurarCobroDeFactura(c, {
+        empresaId: e.id, folio, tipoDte: 33, montoTotal: 35700, montoNeto: 30000,
+        fechaEmision: '2031-01-28', cobroId,
+      });
+      assert.notEqual(r.vinculado, true, 'adoptó un cobro que ya tenía factura');
+      const { rows: [viejo] } = await c.query(`SELECT TRIM(folio) AS folio FROM cobro_mensual WHERE id = $1`, [cobroId]);
+      assert.equal(viejo.folio, folioViejo, 'se sobrescribió el folio de un cobro ya facturado');
+    });
+  });
+
+  test('no adopta el cobro de OTRA empresa aunque le pasen su id', async () => {
+    await enTransaccion(async (c) => {
+      const { rows: [a, b] } = await c.query(
+        `SELECT id, organizacion_id FROM empresa WHERE activo AND es_principal = false LIMIT 2`);
+      const cobroDeB = await cobroPorEmitir(c, b);
+      const r = await asegurarCobroDeFactura(c, {
+        empresaId: a.id, folio: folioNuevo(), tipoDte: 33, montoTotal: 35700, montoNeto: 30000,
+        fechaEmision: '2031-01-28', cobroId: cobroDeB,
+      });
+      assert.notEqual(r.vinculado, true, 'le puso la factura de una empresa al cobro de otra');
+      const { rows: [cb] } = await c.query(`SELECT estado FROM cobro_mensual WHERE id = $1`, [cobroDeB]);
+      assert.equal(cb.estado, 'POR_EMITIR');
+    });
+  });
+
+  test('el controlador le entrega el cobroId al robot', async () => {
+    const { construirFacturaRobot } = await import('../../src/controllers/cobros.controllers.js');
+    const f = construirFacturaRobot({
+      cobroId: 'abc', empresaId: 'e1', rut: '77984639-3', razonSocial: 'X', plan: 'GO', monto: 30000,
+    }, 'septiembre de 2026');
+    assert.equal(f.cobroId, 'abc', 'la factura del robot no lleva el id de su cobro');
+  });
+});

@@ -39,11 +39,15 @@
  * @param {number} [datos.tipoDte]
  * @param {Date|string} [datos.fechaEmision]
  * @param {string} [datos.organizacionId]
- * @returns {Promise<{creado: boolean, motivo?: string, cobroId?: string}>}
+ * @param {string} [datos.cobroId]       el cobro del mes que esta factura paga.
+ *                                       Lo manda el robot masivo: con él, el
+ *                                       folio se escribe en ESE cobro en vez de
+ *                                       crear uno nuevo al lado.
+ * @returns {Promise<{creado: boolean, vinculado?: boolean, motivo?: string, cobroId?: string}>}
  */
 export async function asegurarCobroDeFactura(cliente, {
     empresaId, folio, montoTotal, montoNeto = null, tipoDte = null,
-    fechaEmision = null, organizacionId = null,
+    fechaEmision = null, organizacionId = null, cobroId = null,
 } = {}) {
     if (!empresaId || !folio) {
         return { creado: false, motivo: 'faltan empresa o folio' };
@@ -63,6 +67,38 @@ export async function asegurarCobroDeFactura(cliente, {
             `SELECT id FROM cobro_mensual WHERE TRIM(folio) = $1 LIMIT 1`, [folioTexto]);
         if (existente.length) {
             return { creado: false, motivo: 'ya existe', cobroId: existente[0].id };
+        }
+
+        // LA FACTURA DEL COBRO DEL MES VA A ESE COBRO · 28-09-2026
+        //
+        // El robot masivo factura cobros que YA existen (POR_EMITIR, sin folio).
+        // Sin esto, la función no los encontraba —busca por folio y el cobro
+        // todavía no tiene— y creaba un segundo cobro al lado. Después
+        // `vincularFolios` veía el folio «ya usado» por ese segundo cobro y no
+        // tocaba el del mes: quedaban dos cobros por cliente, el del mes en
+        // POR_EMITIR para siempre. Se comprobó contra la base el 28-09, antes
+        // del primer lote masivo desde que esta función existe (04-09).
+        //
+        // Solo se adopta un cobro de la misma empresa, todavía POR_EMITIR y sin
+        // folio: nunca se le pisa el folio a un cobro ya facturado.
+        if (cobroId) {
+            const neto = montoNeto ?? montoTotal ?? 0;
+            const { rows: adoptado } = await cliente.query(
+                `UPDATE cobro_mensual
+                    SET folio = $3, monto_facturado = $4, tipo_dte = $5,
+                        estado = 'PENDIENTE_PAGO', fecha_emision = $6, updated_at = NOW()
+                  WHERE id = $1 AND empresa_id = $2
+                    AND estado = 'POR_EMITIR'
+                    AND (folio IS NULL OR TRIM(folio) = '')
+                  RETURNING id`,
+                [cobroId, empresaId, folioTexto, neto,
+                 tipoDte != null ? String(tipoDte) : null, emision]);
+            if (adoptado.length) {
+                return { creado: false, vinculado: true, cobroId: adoptado[0].id };
+            }
+            // Si el cobro ya no está POR_EMITIR (lo facturaron por otro lado
+            // mientras corría el lote), se sigue al camino de siempre: la
+            // factura existe en el SII y necesita un cobro que la persiga.
         }
 
         // El período es el MES DE EMISIÓN, y el vencimiento el día 5 del mes

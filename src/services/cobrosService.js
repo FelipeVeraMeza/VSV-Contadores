@@ -76,6 +76,17 @@ export const editarMontoCobroApi = (sessionId, cobroId, montoEsperado) => {
   return fetchWithAuth(`/cobros/${cobroId}/monto`, sessionId, { method: 'PUT', body: { montoEsperado } });
 };
 
+// Planes con su tabla de precios por tramo de facturación (plan_precio_tramo)
+export const getPlanesTramosApi = (sessionId) => {
+  return fetchWithAuth('/cobros/planes-tramos', sessionId);
+};
+
+// Cambia el plan del cliente desde un cobro por emitir. Mueve también el precio
+// (mismo tramo, plan nuevo) y el plan que ve el CRM.
+export const cambiarPlanCobroApi = (sessionId, cobroId, planId) => {
+  return fetchWithAuth(`/cobros/${cobroId}/plan`, sessionId, { method: 'PUT', body: { planId } });
+};
+
 // Previsualiza la facturación masiva: lista lo que se emitiría (para revisar/editar)
 export const previsualizarFacturacionApi = (sessionId) => {
   return fetchWithAuth('/cobros/previsualizar-facturacion', sessionId);

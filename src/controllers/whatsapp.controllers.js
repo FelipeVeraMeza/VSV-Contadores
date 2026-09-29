@@ -170,6 +170,15 @@ export const setAutoSesion = async (req, res) => {
 // Conversaciones y mensajes
 // ----------------------------------------------------------------
 
+// El teléfono que se puede mostrar. En un contacto `@lid` cuyo número real no
+// se conoce, la columna guarda los dígitos del LID: mostrarlos hacía creer que
+// ese era el número del cliente.
+const telefonoVisible = (c) => {
+  const jid = String(c?.jid || '')
+  if (jid.endsWith('@lid') && c.telefono === jid.split('@')[0]) return null
+  return c?.telefono || null
+}
+
 // GET /api/whatsapp/sesiones/:id/conversaciones
 export const getConversaciones = async (req, res) => {
   const auth = await sesionAutorizada(req, res, req.params.id)
@@ -178,8 +187,8 @@ export const getConversaciones = async (req, res) => {
   res.json(
     convs.map((c) => ({
       id: c.id,
-      nombre: c.nombre_contacto || c.telefono,
-      telefono: c.telefono,
+      nombre: c.nombre_contacto || telefonoVisible(c) || 'Contacto de WhatsApp',
+      telefono: telefonoVisible(c) || 'número no informado',
       noLeidos: c.no_leidos,
       autoIa: c.auto_ia,
       empresaNombre: c.empresa_nombre,
@@ -199,11 +208,14 @@ export const getMensajes = async (req, res) => {
   // el chat nazca ligado al cliente: antes el panel mandaba `detalle.personaId`
   // y esa propiedad NUNCA venía en la respuesta, así que el vínculo se perdía
   // siempre y había que buscar el cliente a mano después.
-  const cliente = await clienteDelTelefono(auth.conv.telefono, req.user?.organizacionId)
+  const tel = telefonoVisible(auth.conv)
+  const cliente = tel
+    ? await clienteDelTelefono(tel, req.user?.organizacionId)
+    : { personaId: null, personaNombre: null, empresaId: null }
   res.json({
     id: auth.conv.id,
-    nombre: auth.conv.nombre_contacto || auth.conv.telefono,
-    telefono: auth.conv.telefono,
+    nombre: auth.conv.nombre_contacto || tel || 'Contacto de WhatsApp',
+    telefono: tel || 'número no informado',
     autoIa: auth.conv.auto_ia,
     personaId: cliente.personaId,
     personaNombre: cliente.personaNombre,
