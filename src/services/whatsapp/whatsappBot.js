@@ -9,16 +9,27 @@
 import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
+  downloadMediaMessage,
 } from '@whiskeysockets/baileys'
 import { Boom } from '@hapi/boom'
 import pino from 'pino'
 import QRCode from 'qrcode'
 
 import { usePostgresAuthState, limpiarCredenciales } from './authStatePg.js'
-import { responder, iaDisponible, construirConocimiento, MODELO_POR_DEFECTO } from './ia.js'
+import { responder, iaDisponible, construirConocimiento, extraerTraspaso, MODELO_POR_DEFECTO } from './ia.js'
+import { notificarA } from '../../utils/notificaciones.js'
 import * as repo from './whatsappRepo.js'
+import { mediaDe } from './media.js'
 
 const SIN_TEXTO = 'Por ahora solo puedo leer mensajes de texto. ¿Me lo puede escribir?'
+const SIN_AUDIO = 'Por ahora no puedo escuchar audios. ¿Me lo puede escribir?'
+// Una foto o un documento la IA no los puede leer, pero sí puede avisar que
+// llegaron y dejar la tarea para que alguien los revise.
+const ARCHIVO_RECIBIDO = 'Recibido, gracias. Se lo paso al equipo para que lo revise.'
+
+// Límites de lo que se guarda en la base (ver 2026-09-28_whatsapp_adjuntos.sql).
+const TOPE_ARCHIVO = 10 * 1024 * 1024
+const TOPE_TOTAL = 300 * 1024 * 1024
 const REINICIADO = 'Listo, empecemos de nuevo.'
 // Cuando la IA no responde (proveedor caído, 503 por saturación, sin cuota).
 // No menciona «IA» ni «sistema»: para el cliente es una persona que no pudo
@@ -109,6 +120,66 @@ function esMensajeDeSistema(msg) {
     (claves.length === 1 && claves[0] === 'senderKeyDistributionMessage')
 }
 
+// La IA le dijo al cliente que alguien lo va a contactar: se crea la tarea de
+// llamada y se avisa a quien administra el número. Nunca tumba la conversación.
+async function pasarAPersona(sesion, conv, motivo) {
+  try {
+    const ultimos = await repo.ultimosMensajes(conv.id)
+    const t = await repo.crearTareaDeTraspaso({ sesion, conv, motivo, ultimos })
+    if (t.creada && t.responsableId) {
+      await notificarA([t.responsableId], {
+        actor: { nombre: 'WhatsApp', organizacionId: sesion.organizacion_id },
+        tipo: 'tarea_asignada', titulo: t.titulo,
+        descripcion: 'La IA le dijo al cliente que alguien del equipo lo contactaría.',
+        prioridad: 'alta', entidad: 'tarea', entidadId: t.tareaId,
+        organizacionId: sesion.organizacion_id,
+      })
+    }
+    console.log(`📞 [WA:${String(sesion.id).slice(0, 8)}] Traspaso a persona: ${motivo} (${t.creada ? 'tarea creada' : 'ya había una abierta'})`)
+  } catch (e) {
+    console.error('[WA] No se pudo crear la tarea de traspaso:', e.message)
+  }
+}
+
+// Guarda el mensaje con archivo y, si corresponde, el archivo mismo. Devuelve
+// la fila del mensaje (null si ya estaba: mismo wa_message_id).
+async function guardarConArchivo(r, conv, msg, media, direccion) {
+  const cuerpo = media.texto
+    ? media.texto
+    : `[${media.etiqueta}${media.tipo === 'documento' ? `: ${media.nombre}` : ''}]`
+  const fila = await repo.guardarMensaje({
+    conversacionId: conv.id, direccion, cuerpo, tipo: media.tipo, waMessageId: msg.key.id,
+  })
+  if (!fila || media.tipo === 'sticker') return fila
+
+  let contenido = null
+  let motivo = null
+  try {
+    if (!media.guardar) motivo = 'Los videos no se guardan: pídelo por correo si hace falta.'
+    else if (media.tamano > TOPE_ARCHIVO) motivo = 'El archivo pesa más de 10 MB: pídelo por correo.'
+    else if (await repo.bytesAdjuntos() > TOPE_TOTAL) motivo = 'Se llenó el espacio para archivos de WhatsApp: avisa al administrador.'
+    else {
+      contenido = await downloadMediaMessage(msg, 'buffer', {}, {
+        logger: pino({ level: 'silent' }), reuploadRequest: r.sock?.updateMediaMessage,
+      })
+      if (contenido.length > TOPE_ARCHIVO) { contenido = null; motivo = 'El archivo pesa más de 10 MB: pídelo por correo.' }
+    }
+  } catch (e) {
+    contenido = null
+    motivo = 'No se pudo descargar el archivo desde WhatsApp.'
+    console.error('[WA] No se pudo descargar un archivo:', e.message)
+  }
+  try {
+    await repo.guardarAdjunto({
+      mensajeId: fila.id, conversacionId: conv.id, tipo: media.tipo,
+      nombre: media.nombre, mime: media.mime, tamano: media.tamano || null, contenido, motivo,
+    })
+  } catch (e) {
+    console.error('[WA] No se pudo guardar el archivo:', e.message)
+  }
+  return fila
+}
+
 function esConversacion(jid) {
   if (!jid) return false
   // Grupos, estados y canales: el bot es de atención uno a uno.
@@ -146,6 +217,16 @@ export async function enviarTexto(sesionId, conversacion, texto, { esIA = false,
     enviadoPor,
   })
   return true
+}
+
+// ¿Este número tiene WhatsApp? Devuelve el jid con que WhatsApp lo conoce, o
+// null. Se pregunta ANTES de abrir un chat desde el CRM: escribirle a un número
+// sin WhatsApp deja un mensaje que nunca llega y nadie se entera.
+export async function existeEnWhatsapp(sesionId, telefono) {
+  const r = rt(sesionId)
+  if (!r.sock || r.estado !== 'conectado') throw new Error('Esta sesión de WhatsApp no está conectada.')
+  const [res] = await r.sock.onWhatsApp(`${telefono}@s.whatsapp.net`)
+  return res?.exists ? res.jid : null
 }
 
 export async function cerrar(sesionId) {
@@ -292,10 +373,11 @@ async function procesarEntrante(sesionId, msg, jid) {
   const fromMe = !!msg.key.fromMe
   const nombre = msg.pushName || null
   const texto = textoDe(msg)
+  const media = texto ? null : mediaDe(msg)
   // Sin contenido que mostrar no se abre conversación: un eco propio sin
   // texto o un aviso de sistema dejaba un chat vacío en el panel.
   if (esMensajeDeSistema(msg)) return
-  if (fromMe && !texto) return
+  if (fromMe && !texto && !media) return
   const telefono = await telefonoReal(r.sock, msg, jid)
   // En un fromMe el pushName es el del dueño, no el del contacto: no lo usamos
   // para nombrar la conversación.
@@ -309,18 +391,22 @@ async function procesarEntrante(sesionId, msg, jid) {
       await repo.guardarMensaje({
         conversacionId: conv.id, direccion: 'out', cuerpo: texto, waMessageId: msg.key.id,
       })
+    } else if (media) {
+      await guardarConArchivo(r, conv, msg, media, 'out')
     }
     return
   }
 
   // Guardamos el entrante (sea texto o no) para que el panel muestre la
   // conversación completa, INDEPENDIENTE de si la IA está activa.
-  const guardado = await repo.guardarMensaje({
-    conversacionId: conv.id, direccion: 'in',
-    cuerpo: texto || '[mensaje no de texto]',
-    tipo: texto ? 'text' : 'otro',
-    waMessageId: msg.key.id,
-  })
+  const guardado = media
+    ? await guardarConArchivo(r, conv, msg, media, 'in')
+    : await repo.guardarMensaje({
+      conversacionId: conv.id, direccion: 'in',
+      cuerpo: texto || '[mensaje no de texto]',
+      tipo: texto ? 'text' : 'otro',
+      waMessageId: msg.key.id,
+    })
   // null = ya lo teníamos (mismo wa_message_id): no procesar dos veces.
   if (!guardado) return
 
@@ -331,9 +417,17 @@ async function procesarEntrante(sesionId, msg, jid) {
   const sesion = await repo.obtenerSesion(sesionId)
   if (!sesion || !iaDisponible() || !sesion.auto_ia || !conv.auto_ia) return
 
-  // Mensaje que no es texto (sticker, audio, imagen): avisamos (solo con IA on).
+  // Mensaje que no es texto (solo con IA on).
   if (!texto) {
-    await enviarTexto(sesionId, conv, SIN_TEXTO).catch(() => {})
+    // Un sticker no pide respuesta: contestarle «solo leo texto» era raro.
+    if (media?.tipo === 'sticker') return
+    // Foto o documento: se acusa recibo y queda la tarea para revisarlo.
+    if (media?.tipo === 'imagen' || media?.tipo === 'documento') {
+      await enviarTexto(sesionId, conv, ARCHIVO_RECIBIDO).catch(() => {})
+      await pasarAPersona(sesion, conv, `revisar ${media.tipo === 'imagen' ? 'la foto' : `el documento «${media.nombre}»`} que envió`)
+      return
+    }
+    await enviarTexto(sesionId, conv, media?.tipo === 'audio' ? SIN_AUDIO : SIN_TEXTO).catch(() => {})
     return
   }
 
@@ -348,10 +442,11 @@ async function procesarEntrante(sesionId, msg, jid) {
   try {
     await r.sock?.sendPresenceUpdate('composing', jid)
 
-    const [historial, filasConoc, cfg] = await Promise.all([
+    const [historial, filasConoc, cfg, precios] = await Promise.all([
       repo.historialParaIA(conv.id),
       repo.obtenerConocimiento(sesion.organizacion_id, sesionId),
       repo.obtenerIaConfig(sesion.organizacion_id),
+      repo.textoPreciosPlanes(sesion.organizacion_id).catch(() => ''),
     ])
 
     if (cfg && cfg.activo === false) return
@@ -363,12 +458,14 @@ async function procesarEntrante(sesionId, msg, jid) {
     const respuesta = await responder({
       historial,
       mensaje: texto,
-      conocimiento: construirConocimiento(filasConoc),
+      conocimiento: construirConocimiento(filasConoc, precios),
       instrucciones: cfg?.instrucciones || undefined,
       modelo: cfg?.modelo || MODELO_POR_DEFECTO,
     })
 
-    await enviarTexto(sesionId, conv, respuesta, { esIA: true })
+    const { texto: paraEnviar, motivo } = extraerTraspaso(respuesta)
+    await enviarTexto(sesionId, conv, paraEnviar, { esIA: true })
+    if (motivo) await pasarAPersona(sesion, conv, motivo)
   } catch (e) {
     // Que falle la IA no puede romper el chat ni tumbar el proceso.
     console.error(`[WA:${sesionId.slice(0, 8)}] IA falló:`, e.message)
@@ -384,6 +481,8 @@ async function procesarEntrante(sesionId, msg, jid) {
     // o se va. Un aviso corto y honesto mantiene la conversación viva y deja el
     // caso a la vista de una persona en el panel.
     await enviarTexto(sesionId, conv, IA_CAIDA).catch(() => {})
+    // IA_CAIDA promete que alguien lo contacta: tiene que ser verdad.
+    await pasarAPersona(sesion, conv, 'la IA no pudo responder')
   }
 }
 

@@ -220,6 +220,12 @@ export const getMensajes = async (req, res) => {
     personaId: cliente.personaId,
     personaNombre: cliente.personaNombre,
     empresaId: auth.conv.empresa_id || cliente.empresaId,
+    // Para mostrar en el encabezado del chat a qué cliente está ligado, o
+    // ofrecer «Vincular a cliente» si no lo está.
+    empresaNombre: (auth.conv.empresa_id || cliente.empresaId)
+      ? (await pool.query('SELECT razon_social FROM empresa WHERE id = $1',
+          [auth.conv.empresa_id || cliente.empresaId]).catch(() => ({ rows: [] }))).rows[0]?.razon_social || null
+      : null,
     mensajes: mensajes.map((m) => ({
       id: m.id,
       direccion: m.direccion,
@@ -227,6 +233,10 @@ export const getMensajes = async (req, res) => {
       estado: m.estado,
       esIa: m.es_ia,
       timestamp: m.timestamp,
+      adjunto: m.adjunto_id ? {
+        id: m.adjunto_id, tipo: m.adjunto_tipo, nombre: m.adjunto_nombre, mime: m.adjunto_mime,
+        tamano: m.adjunto_tamano, disponible: m.adjunto_disponible, motivo: m.adjunto_motivo,
+      } : null,
     })),
   })
 }
@@ -247,6 +257,113 @@ export const enviarMensaje = async (req, res) => {
   } catch (e) {
     res.status(400).json({ message: e.message })
   }
+}
+
+// ---------------------------------------------------------------------------
+// INICIAR UN CHAT DESDE EL CRM · 28-09-2026
+// ---------------------------------------------------------------------------
+// Hasta hoy el panel solo podía contestar: para escribirle primero a un cliente
+// había que tomar el teléfono. Ahora se busca al contacto en el CRM (personas,
+// empresas, representantes) o se escribe el número, y se manda el primer mensaje.
+
+// La agenda completa y las plantillas de la oficina no son para un usuario
+// Cliente: él solo ve el chat de su propia empresa.
+const soloEquipo = (req, res) => {
+  if (req.user?.rol === 'Cliente') {
+    res.status(403).json({ message: 'No tienes acceso a esta función.' })
+    return false
+  }
+  return true
+}
+
+// GET /api/whatsapp/contactos?q=
+export const buscarContactos = async (req, res) => {
+  if (!soloEquipo(req, res)) return
+  try {
+    const contactos = await repo.buscarContactos(req.user?.organizacionId || null, req.query.q || '')
+    res.json(contactos)
+  } catch (e) {
+    console.error('[WA] Error buscando contactos:', e.message)
+    res.status(500).json({ message: 'No se pudo buscar contactos.' })
+  }
+}
+
+// POST /api/whatsapp/sesiones/:id/conversaciones  { telefono, nombre, empresaId, texto }
+export const iniciarConversacion = async (req, res) => {
+  if (!soloEquipo(req, res)) return
+  const auth = await sesionAutorizada(req, res, req.params.id)
+  if (!auth) return
+  const { telefono, nombre, empresaId, texto } = req.body || {}
+  const tel = repo.numeroChileno(telefono)
+  if (!tel) return res.status(400).json({ message: 'El número no es válido. Usa un número chileno, por ejemplo 9 1234 5678.' })
+  if (!texto?.trim()) return res.status(400).json({ message: 'Escribe el primer mensaje.' })
+  try {
+    const existe = await bot.existeEnWhatsapp(req.params.id, tel)
+    if (!existe) return res.status(400).json({ message: `El +${tel} no tiene WhatsApp.` })
+
+    let conv = await repo.conversacionPorTelefono(req.params.id, tel)
+    const nueva = !conv
+    if (!conv) conv = await repo.obtenerOCrearConversacion(req.params.id, `${tel}@s.whatsapp.net`, nombre || null, tel)
+    // Un chat que abre una persona lo sigue una persona: si el cliente contesta,
+    // la IA no se mete en medio. Se puede encender después desde el chat.
+    if (nueva) await repo.setAutoIaConversacion(conv.id, false)
+    if (empresaId && !conv.empresa_id) {
+      const v = await repo.vincularConversacion(conv.id, empresaId)
+      if (v) conv.empresa_id = v.empresa_id
+    }
+    await bot.enviarTexto(req.params.id, conv, texto.trim(), { enviadoPor: req.user.usuarioId })
+    res.json({ id: conv.id, nueva })
+  } catch (e) {
+    res.status(400).json({ message: e.message })
+  }
+}
+
+// PATCH /api/whatsapp/conversaciones/:convId/cliente  { empresaId }
+export const vincularCliente = async (req, res) => {
+  const auth = await conversacionAutorizada(req, res, req.params.convId)
+  if (!auth) return
+  const v = await repo.vincularConversacion(req.params.convId, req.body?.empresaId)
+  if (!v) return res.status(404).json({ message: 'La empresa no existe en tu organización.' })
+  res.json({ empresaId: v.empresa_id, empresaNombre: v.razon_social })
+}
+
+// Plantillas · GET/POST /api/whatsapp/plantillas · PUT/DELETE /api/whatsapp/plantillas/:id
+export const listarPlantillas = async (req, res) => {
+  try { res.json(await repo.listarPlantillas(req.user?.organizacionId || null)) }
+  catch (e) { res.status(500).json({ message: 'No se pudieron cargar las plantillas.' }) }
+}
+export const guardarPlantilla = async (req, res) => {
+  if (!soloEquipo(req, res)) return
+  const nombre = String(req.body?.nombre || '').trim()
+  const contenido = String(req.body?.contenido || '').trim()
+  if (!nombre || !contenido) return res.status(400).json({ message: 'La plantilla necesita nombre y texto.' })
+  if (nombre.length > 120) return res.status(400).json({ message: 'El nombre es demasiado largo.' })
+  const p = await repo.guardarPlantilla(req.user?.organizacionId || null, { id: req.params.id || null, nombre, contenido })
+  if (!p) return res.status(404).json({ message: 'La plantilla no existe.' })
+  res.json(p)
+}
+export const borrarPlantilla = async (req, res) => {
+  if (!soloEquipo(req, res)) return
+  const ok = await repo.borrarPlantilla(req.user?.organizacionId || null, req.params.id)
+  if (!ok) return res.status(404).json({ message: 'La plantilla no existe.' })
+  res.json({ ok: true })
+}
+
+// GET /api/whatsapp/adjuntos/:id → el archivo (foto, documento, audio)
+// Se verifica el acceso por la conversación dueña, igual que los mensajes.
+export const descargarAdjunto = async (req, res) => {
+  const a = await repo.obtenerAdjunto(req.params.id)
+  if (!a) return res.status(404).json({ message: 'Archivo no encontrado.' })
+  const auth = await conversacionAutorizada(req, res, a.conversacion_id)
+  if (!auth) return
+  if (!a.contenido) return res.status(410).json({ message: a.motivo_sin_archivo || 'El archivo no se guardó.' })
+  const nombre = String(a.nombre || 'archivo').replace(/[^\w.\- ]/g, '_')
+  res.setHeader('Content-Type', a.mime || 'application/octet-stream')
+  res.setHeader('Content-Disposition', `inline; filename="${nombre}"`)
+  // Nunca ejecutar lo que manda un desconocido como si fuera de nuestra página.
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; media-src 'self'; sandbox")
+  res.send(a.contenido)
 }
 
 // PATCH /api/whatsapp/conversaciones/:convId/auto → toggle IA del chat

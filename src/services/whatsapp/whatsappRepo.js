@@ -206,6 +206,19 @@ export const telefonoDe = (jid) => {
 }
 
 export async function obtenerOCrearConversacion(sesionId, jid, nombreContacto = null, telefonoConocido = null) {
+  // Un @lid cuyo teléfono ya conocemos puede ser alguien a quien le escribimos
+  // desde el CRM (conversación con jid de teléfono). Es la misma persona: se
+  // sigue en esa conversación en vez de abrir otra.
+  if (String(jid).endsWith('@lid') && telefonoConocido) {
+    const previa = await conversacionPorTelefono(sesionId, telefonoConocido)
+    if (previa && previa.jid !== jid) {
+      if (nombreContacto && !previa.nombre_contacto) {
+        await pool.query('UPDATE whatsapp_conversacion SET nombre_contacto = $2 WHERE id = $1', [previa.id, nombreContacto])
+        previa.nombre_contacto = nombreContacto
+      }
+      return previa
+    }
+  }
   // La columna es NOT NULL: sin número conocido se guardan los dígitos del JID
   // como antes, pero nunca se usan como teléfono (ver telefonoUtil y
   // telefonoVisible en el controlador).
@@ -368,10 +381,15 @@ export async function guardarMensaje({
 
 export async function listarMensajes(conversacionId, limite = 200) {
   const { rows } = await pool.query(
-    `SELECT id, direccion, cuerpo, estado, es_ia, "timestamp"
-       FROM whatsapp_mensaje
-      WHERE conversacion_id = $1
-      ORDER BY "timestamp" DESC
+    `SELECT m.id, m.direccion, m.cuerpo, m.estado, m.es_ia, m."timestamp", m.tipo,
+            a.id AS adjunto_id, a.tipo AS adjunto_tipo, a.nombre AS adjunto_nombre,
+            a.mime AS adjunto_mime, a.tamano AS adjunto_tamano,
+            (a.contenido IS NOT NULL) AS adjunto_disponible, a.motivo_sin_archivo AS adjunto_motivo
+       FROM whatsapp_mensaje m
+       LEFT JOIN LATERAL (SELECT * FROM whatsapp_adjunto x WHERE x.mensaje_id = m.id
+                           ORDER BY x.created_at LIMIT 1) a ON true
+      WHERE m.conversacion_id = $1
+      ORDER BY m."timestamp" DESC
       LIMIT $2`,
     [conversacionId, limite]
   )
@@ -530,4 +548,301 @@ export async function guardarIaConfig(organizacionId, { instrucciones, modelo, a
   )
   limpiarCacheIA(`iacfg:${organizacionId}`)
   return rows[0]
+}
+
+// ----------------------------------------------------------------
+// Precios vigentes para la IA · 28-09-2026
+// ----------------------------------------------------------------
+// El conocimiento escrito a mano decía que los tramos iban por facturación
+// ANUAL; la lámina «Valores Contabilidad» dice MENSUAL. Un precio mal dicho por
+// el bot es peor que ninguno, así que la tabla se arma desde `plan_precio_tramo`
+// —la misma que usa el Cobro del Mes— y no se vuelve a escribir a mano.
+const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`
+
+export async function textoPreciosPlanes(organizacionId) {
+  return conCache(`precios:${organizacionId}`, async () => {
+    const { rows } = await pool.query(
+      `SELECT p.nombre, p.precio_base, t.tramo_orden, t.tramo_min, t.tramo_max, t.precio_neto, t.rrhh_gratis
+         FROM plan p
+         LEFT JOIN plan_precio_tramo t ON t.plan_id = p.id AND t.activo
+        WHERE p.organizacion_id IS NOT DISTINCT FROM $1::uuid
+          AND COALESCE(p.precio_base, 0) > 0
+        ORDER BY p.precio_base, p.nombre, t.tramo_orden`,
+      [organizacionId]
+    )
+    return armarTextoPrecios(rows)
+  })
+}
+
+// Pura, para poder probarla sin base.
+export function armarTextoPrecios(rows = []) {
+  if (!rows.length) return ''
+  const porPlan = new Map()
+  for (const r of rows) {
+    if (!porPlan.has(r.nombre)) porPlan.set(r.nombre, { base: r.precio_base, tramos: [] })
+    if (r.tramo_orden != null) porPlan.get(r.nombre).tramos.push(r)
+  }
+  const lineas = [
+    '## Precios vigentes (tabla oficial)',
+    'Valores mensuales NETOS: al valor se le suma IVA. El tramo depende de cuánto',
+    'FACTURA LA EMPRESA AL MES (no al año).',
+  ]
+  for (const [nombre, { base, tramos }] of porPlan) {
+    // Un solo tramo que cubre todo = tarifa plana.
+    if (tramos.length <= 1) {
+      lineas.push(`- ${nombre}: ${clp(tramos[0]?.precio_neto ?? base)} + IVA, tarifa plana.`)
+      continue
+    }
+    const partes = tramos.map((t, i) => {
+      const hasta = i === tramos.length - 1 ? `sobre ${clp(t.tramo_min)}` : `${clp(t.tramo_min)} a ${clp(t.tramo_max)}`
+      const rrhh = Number(t.rrhh_gratis) > 0 ? ` (RRHH gratis hasta ${t.rrhh_gratis} trabajadores)` : ''
+      return `${hasta}: ${clp(t.precio_neto)}${rrhh}`
+    })
+    lineas.push(`- ${nombre}, según facturación mensual → ${partes.join('; ')}.`)
+  }
+  return lineas.join('\n')
+}
+
+// ----------------------------------------------------------------
+// Traspaso a una persona · 28-09-2026
+// ----------------------------------------------------------------
+// La IA le decía al cliente «le pido a alguien del equipo que lo llame» y nada
+// en el sistema se enteraba: nadie llamaba. Ahora ese momento crea una tarea de
+// llamada en el CRM, asignada a quien administra el número, y le avisa.
+//
+// Una sola tarea abierta por conversación: si el cliente sigue escribiendo y la
+// IA vuelve a pasar el caso, no se apilan diez tareas iguales.
+// `cliente` permite correrla dentro de una transacción (las pruebas la revierten).
+export async function crearTareaDeTraspaso({ sesion, conv, motivo, ultimos = [] }, cliente = pool) {
+  const marca = `[wa:${conv.id}]`
+  const { rows: abiertas } = await cliente.query(
+    `SELECT id FROM tarea
+      WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid
+        AND descripcion LIKE '%' || $2 || '%'
+        AND estado NOT IN ('completada', 'cancelada')
+        AND archivada_at IS NULL
+      LIMIT 1`,
+    [sesion.organizacion_id, marca]
+  )
+  if (abiertas.length) return { creada: false, tareaId: abiertas[0].id }
+
+  const quien = conv.nombre_contacto || 'contacto de WhatsApp'
+  const tel = conv.telefono && !String(conv.jid || '').endsWith('@lid') ? conv.telefono : null
+  const titulo = `Llamar a ${quien}: ${motivo}`.slice(0, 200)
+  const descripcion = [
+    `Pedido desde WhatsApp${tel ? ` (+${tel})` : ''}. La IA le dijo al cliente que alguien del equipo lo contactaría.`,
+    ultimos.length ? '\nÚltimos mensajes:' : '',
+    ...ultimos.map((m) => `${m.direccion === 'in' ? 'Cliente' : 'Nosotros'}: ${String(m.cuerpo).slice(0, 300)}`),
+    '',
+    marca,
+  ].filter((l) => l !== '').join('\n')
+
+  const { rows } = await cliente.query(
+    `INSERT INTO tarea
+        (organizacion_id, empresa_id, titulo, descripcion, tipo, prioridad, estado,
+         responsable_id, vence_at, origen, creado_por, visibilidad)
+     VALUES ($1, $2, $3, $4, 'llamada', 'alta', 'pendiente',
+             $5, NOW() + INTERVAL '1 day', 'ia', NULL, 'proyecto')
+     RETURNING id`,
+    [sesion.organizacion_id, conv.empresa_id || null, titulo, descripcion, sesion.creado_por || null]
+  )
+  return { creada: true, tareaId: rows[0].id, responsableId: sesion.creado_por || null, titulo }
+}
+
+// Los últimos mensajes de la conversación, en orden, para dar contexto a quien llame.
+export async function ultimosMensajes(conversacionId, n = 6) {
+  const { rows } = await pool.query(
+    `SELECT direccion, cuerpo FROM (
+        SELECT direccion, cuerpo, "timestamp" FROM whatsapp_mensaje
+         WHERE conversacion_id = $1 AND cuerpo IS NOT NULL
+         ORDER BY "timestamp" DESC LIMIT $2) x
+      ORDER BY "timestamp" ASC`,
+    [conversacionId, n]
+  )
+  return rows
+}
+
+// ----------------------------------------------------------------
+// Iniciar chats desde el CRM · 28-09-2026
+// ----------------------------------------------------------------
+
+// Normaliza a 56XXXXXXXXX (misma regla que src/lib/whatsapp.js).
+export const numeroChileno = (texto) => {
+  const d = String(texto ?? '').replace(/\D/g, '')
+  if (d.length === 11 && d.startsWith('56')) return d
+  if (d.length === 9) return `56${d}`
+  if (d.length === 8) return `569${d}`
+  return null
+}
+
+// La conversación de este número en esta sesión, venga como teléfono o como LID
+// con el teléfono ya conocido. UNA persona = UNA conversación: sin esto, el chat
+// que se abre desde el CRM (jid de teléfono) y la respuesta del cliente (que
+// puede llegar como @lid) quedaban en dos conversaciones distintas.
+export async function conversacionPorTelefono(sesionId, telefono, cliente = pool) {
+  const tel = numeroChileno(telefono)
+  if (!tel) return null
+  const { rows } = await cliente.query(
+    `SELECT * FROM whatsapp_conversacion
+      WHERE sesion_id = $1
+        AND (jid = $2 || '@s.whatsapp.net' OR right(regexp_replace(telefono, '\\D', '', 'g'), 9) = right($2, 9))
+      ORDER BY ultimo_mensaje_at DESC NULLS LAST, created_at
+      LIMIT 1`,
+    [sesionId, tel]
+  )
+  return rows[0] || null
+}
+
+// A quién se le puede escribir: personas del CRM, empresas y representantes
+// legales con un teléfono chileno válido. Se busca por nombre, empresa o número.
+export async function buscarContactos(organizacionId, q = '', limite = 20) {
+  const texto = String(q || '').trim()
+  const digitos = texto.replace(/\D/g, '')
+  const { rows } = await pool.query(
+    `WITH c AS (
+        SELECT 'persona' AS origen, p.id AS persona_id, pe.empresa_id,
+               TRIM(CONCAT_WS(' ', p.nombre, p.apellidos)) AS nombre,
+               e.razon_social AS empresa, pt.telefono_norm AS telefono
+          FROM persona_telefono pt
+          JOIN persona p ON p.id = pt.persona_id AND p.activo
+          LEFT JOIN LATERAL (SELECT empresa_id FROM persona_empresa WHERE persona_id = p.id
+                              ORDER BY principal DESC NULLS LAST LIMIT 1) pe ON true
+          LEFT JOIN empresa e ON e.id = pe.empresa_id
+         WHERE p.organizacion_id IS NOT DISTINCT FROM $1::uuid
+        UNION ALL
+        SELECT 'empresa', NULL, e.id, e.razon_social, e.razon_social,
+               COALESCE(NULLIF(e.whatsapp, ''), e.telefono_corporativo)
+          FROM empresa e
+         WHERE e.organizacion_id IS NOT DISTINCT FROM $1::uuid AND e.activo
+        UNION ALL
+        SELECT 'representante', NULL, e.id, er.nombre, e.razon_social, er.telefono
+          FROM empresa_representante er
+          JOIN empresa e ON e.id = er.empresa_id AND e.activo
+         WHERE e.organizacion_id IS NOT DISTINCT FROM $1::uuid
+     )
+     SELECT * FROM c
+      WHERE telefono IS NOT NULL AND telefono ~ '[0-9]'
+        AND ($2 = '' OR nombre ILIKE '%' || $2 || '%' OR empresa ILIKE '%' || $2 || '%'
+             OR ($3 <> '' AND regexp_replace(telefono, '\\D', '', 'g') LIKE '%' || $3 || '%'))
+      ORDER BY (origen = 'persona') DESC, nombre
+      LIMIT 200`,
+    [organizacionId, texto, digitos.length >= 4 ? digitos : '']
+  )
+  // Un mismo número puede venir de la persona y del representante: se muestra una vez.
+  const vistos = new Set()
+  const salida = []
+  for (const r of rows) {
+    const telefono = numeroChileno(r.telefono)
+    if (!telefono || vistos.has(telefono)) continue
+    vistos.add(telefono)
+    salida.push({
+      origen: r.origen, personaId: r.persona_id, empresaId: r.empresa_id,
+      nombre: r.nombre, empresa: r.empresa, telefono,
+    })
+    if (salida.length >= limite) break
+  }
+  return salida
+}
+
+// Vincula a mano una conversación con un cliente (cuando el número no está en el
+// CRM, o llegó como @lid sin teléfono). La empresa tiene que ser de la misma
+// organización que el número de WhatsApp.
+export async function vincularConversacion(conversacionId, empresaId) {
+  const { rows } = await pool.query(
+    `UPDATE whatsapp_conversacion c SET empresa_id = e.id, updated_at = now()
+       FROM whatsapp_sesion s, empresa e
+      WHERE c.id = $1 AND s.id = c.sesion_id AND e.id = $2
+        AND e.organizacion_id IS NOT DISTINCT FROM s.organizacion_id
+      RETURNING c.empresa_id, e.razon_social`,
+    [conversacionId, empresaId || null]
+  )
+  return rows[0] || null
+}
+
+// ----------------------------------------------------------------
+// Plantillas de WhatsApp (editables) · 28-09-2026
+// ----------------------------------------------------------------
+// Antes eran cuatro textos fijos en el código del panel. Ahora viven en la base
+// y las edita el equipo. Marcas: {nombre} y {empresa}.
+export const PLANTILLAS_INICIALES = [
+  { nombre: 'Saludo inicial', contenido: 'Hola {nombre}, le saluda Simple Pyme. ¿En qué podemos ayudarle hoy?' },
+  { nombre: 'Recordatorio F29', contenido: 'Hola {nombre}, le recordamos que la declaración F29 de {empresa} está pendiente. Quedamos atentos.' },
+  { nombre: 'Cobranza', contenido: 'Hola {nombre}, tenemos un pago pendiente del servicio contable de {empresa}. ¿Nos confirma cuándo puede regularizarlo?' },
+  { nombre: 'Solicitud de documentos', contenido: 'Hola {nombre}, necesitamos los documentos del mes de {empresa} para procesar la contabilidad. ¿Nos los puede enviar por aquí?' },
+]
+
+export async function listarPlantillas(organizacionId) {
+  const leer = () => pool.query(
+    `SELECT id, nombre, contenido, orden FROM whatsapp_plantilla
+      WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND activo
+      ORDER BY orden, nombre`, [organizacionId])
+  let { rows } = await leer()
+  // La primera vez se siembran las cuatro de siempre, para no empezar en blanco.
+  const { rows: [{ n }] } = await pool.query(
+    `SELECT COUNT(*)::int n FROM whatsapp_plantilla WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid`,
+    [organizacionId])
+  if (n === 0) {
+    for (const [i, p] of PLANTILLAS_INICIALES.entries()) {
+      await pool.query(
+        `INSERT INTO whatsapp_plantilla (organizacion_id, nombre, contenido, orden) VALUES ($1, $2, $3, $4)`,
+        [organizacionId, p.nombre, p.contenido, i])
+    }
+    ;({ rows } = await leer())
+  }
+  return rows
+}
+
+export async function guardarPlantilla(organizacionId, { id = null, nombre, contenido }) {
+  if (id) {
+    const { rows } = await pool.query(
+      `UPDATE whatsapp_plantilla SET nombre = $3, contenido = $4, updated_at = now()
+        WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid
+        RETURNING id, nombre, contenido, orden`,
+      [id, organizacionId, nombre, contenido])
+    return rows[0] || null
+  }
+  const { rows } = await pool.query(
+    `INSERT INTO whatsapp_plantilla (organizacion_id, nombre, contenido, orden)
+     VALUES ($1, $2, $3, COALESCE((SELECT MAX(orden) + 1 FROM whatsapp_plantilla
+                                   WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid), 0))
+     RETURNING id, nombre, contenido, orden`,
+    [organizacionId, nombre, contenido])
+  return rows[0]
+}
+
+export async function borrarPlantilla(organizacionId, id) {
+  // Se desactiva, no se borra: así no reaparecen las iniciales al quedar en cero.
+  const { rowCount } = await pool.query(
+    `UPDATE whatsapp_plantilla SET activo = false, updated_at = now()
+      WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
+    [id, organizacionId])
+  return rowCount > 0
+}
+
+// ----------------------------------------------------------------
+// Adjuntos (fotos, documentos, audios) · 28-09-2026
+// ----------------------------------------------------------------
+export async function guardarAdjunto({ mensajeId, conversacionId, tipo, nombre, mime, tamano, contenido = null, motivo = null }, cliente = pool) {
+  const { rows } = await cliente.query(
+    `INSERT INTO whatsapp_adjunto (mensaje_id, conversacion_id, tipo, nombre, mime, tamano, contenido, motivo_sin_archivo)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+    [mensajeId, conversacionId, tipo, nombre ? String(nombre).slice(0, 255) : null,
+     mime ? String(mime).slice(0, 120) : null, tamano || (contenido ? contenido.length : null),
+     contenido, contenido ? null : (motivo || 'No se pudo guardar el archivo.')]
+  )
+  return rows[0].id
+}
+
+// Cuánto ocupan ya los archivos de WhatsApp, para no llenar la base.
+export async function bytesAdjuntos() {
+  const { rows } = await pool.query(`SELECT COALESCE(SUM(length(contenido)), 0)::bigint AS b FROM whatsapp_adjunto`)
+  return Number(rows[0].b) || 0
+}
+
+// El archivo, con la conversación a la que pertenece (para verificar acceso).
+export async function obtenerAdjunto(id) {
+  const { rows } = await pool.query(
+    `SELECT id, conversacion_id, nombre, mime, tamano, contenido, motivo_sin_archivo
+       FROM whatsapp_adjunto WHERE id = $1`, [id])
+  return rows[0] || null
 }

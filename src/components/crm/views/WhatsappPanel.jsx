@@ -7,8 +7,10 @@ import {
 import { Button } from '@/components/ui/button';
 import {
     getSesionesApi, crearSesionApi, iniciarSesionApi, eliminarSesionApi, setAutoSesionApi,
-    getConversacionesApi, getMensajesApi, enviarMensajeApi, setAutoConversacionApi
+    getConversacionesApi, getMensajesApi, enviarMensajeApi, setAutoConversacionApi,
+    getPlantillasWaApi
 } from '@/services/whatsappService';
+import { NuevoChatModal, VincularClienteModal, PlantillasModal, aplicarMarcas, AdjuntoWa, esEtiquetaDeArchivo } from './WhatsappExtras';
 import { crearTareaApi } from '@/services/crmService';
 import { toast } from '@/components/ui/use-toast';
 
@@ -23,12 +25,8 @@ const getUser = () => {
     catch { return {}; }
 };
 
-const PLANTILLAS = [
-    { id: 't1', nombre: 'Saludo inicial', contenido: 'Hola {nombre}, le saluda VSV Contadores. ¿En qué podemos ayudarle hoy?' },
-    { id: 't2', nombre: 'Recordatorio F29', contenido: 'Estimado/a {nombre}, le recordamos que su declaración F29 se encuentra pendiente. Quedamos atentos.' },
-    { id: 't3', nombre: 'Cobranza', contenido: 'Estimado/a {nombre}, registramos un pago pendiente de su servicio contable. Agradecemos regularizar a la brevedad.' },
-    { id: 't4', nombre: 'Solicitud de documentos', contenido: 'Hola {nombre}, necesitamos los documentos del mes para procesar su contabilidad. ¿Nos los puede enviar?' },
-];
+// Las plantillas ya no viven acá: se leen de la base y se editan desde el panel
+// (ver PlantillasModal en WhatsappExtras.jsx).
 
 const hora = (ts) => ts
     ? new Date(ts).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })
@@ -250,6 +248,11 @@ const WhatsappPanel = () => {
     const [search, setSearch] = useState('');
     const [input, setInput] = useState('');
     const [showPlantillas, setShowPlantillas] = useState(false);
+    const [plantillas, setPlantillas] = useState([]);
+    const [showNuevoChat, setShowNuevoChat] = useState(false);
+    const [showVincular, setShowVincular] = useState(false);
+    const [showEditarPlantillas, setShowEditarPlantillas] = useState(false);
+    const esCliente = user.rol === 'Cliente';
     const [enviando, setEnviando] = useState(false);
 
     const mensajesRef = useRef(null);
@@ -293,6 +296,16 @@ const WhatsappPanel = () => {
         const id = setInterval(tick, 4000);
         return () => { vivo = false; clearInterval(id); };
     }, [authSid, sesionId, conectado]);
+
+    // ----- Plantillas (de la base, editables) -----
+    const cargarPlantillas = useCallback(async () => {
+        if (!authSid || esCliente) return;
+        try {
+            const r = await getPlantillasWaApi(authSid);
+            if (r.ok) setPlantillas(await r.json());
+        } catch { /* sin plantillas el chat sigue funcionando */ }
+    }, [authSid, esCliente]);
+    useEffect(() => { cargarPlantillas(); }, [cargarPlantillas]);
 
     // Al cambiar de número, limpia el chat abierto
     useEffect(() => { setConvId(null); setDetalle(null); }, [sesionId]);
@@ -365,7 +378,7 @@ const WhatsappPanel = () => {
     };
 
     const aplicarPlantilla = (p) => {
-        setInput(p.contenido.replace('{nombre}', detalle?.nombre || ''));
+        setInput(aplicarMarcas(p.contenido, { nombre: detalle?.personaNombre || detalle?.nombre, empresa: detalle?.empresaNombre }));
         setShowPlantillas(false);
     };
 
@@ -458,6 +471,12 @@ const WhatsappPanel = () => {
                 <div className="flex-1 min-h-0 flex gap-3 lg:gap-4">
                     {/* ===== COLUMNA 1: CONVERSACIONES (reducida para ampliar el chat) ===== */}
                     <div className="w-44 lg:w-52 xl:w-56 shrink-0 flex flex-col gap-3 bg-white border border-[#efe8dd] rounded-2xl p-3">
+                        {!esCliente && (
+                            <button onClick={() => setShowNuevoChat(true)}
+                                className="flex items-center justify-center gap-1.5 w-full bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl py-2 text-[10px] font-black uppercase tracking-widest">
+                                <Plus size={13} /> Nuevo chat
+                            </button>
+                        )}
                         <div className="relative">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
                             <input
@@ -515,6 +534,13 @@ const WhatsappPanel = () => {
                                     <div className="min-w-0 flex-1">
                                         <h3 className="font-black text-slate-900 text-sm truncate">{detalle.nombre}</h3>
                                         <span className="text-[10px] text-slate-500 flex items-center gap-1"><Phone size={10} /> {detalle.telefono}</span>
+                                        {detalle.empresaNombre ? (
+                                            <span className="text-[10px] text-blue-500 flex items-center gap-1 truncate"><Building2 size={10} /> {detalle.empresaNombre}</span>
+                                        ) : !esCliente && (
+                                            <button onClick={() => setShowVincular(true)} className="text-[10px] text-amber-600 hover:text-amber-700 flex items-center gap-1">
+                                                <Building2 size={10} /> Vincular a un cliente
+                                            </button>
+                                        )}
                                     </div>
                                     <button
                                         onClick={toggleAutoConv}
@@ -530,7 +556,10 @@ const WhatsappPanel = () => {
                                     {detalle.mensajes.map(m => (
                                         <div key={m.id} className={`flex ${m.direccion === 'out' ? 'justify-end' : 'justify-start'}`}>
                                             <div className={`max-w-[75%] rounded-2xl px-3 py-2 text-xs ${m.direccion === 'out' ? 'bg-emerald-600/80 text-white rounded-br-sm' : 'bg-slate-100 text-slate-700 rounded-bl-sm'}`}>
-                                                <p className="leading-relaxed whitespace-pre-wrap">{m.cuerpo}</p>
+                                                {m.adjunto && <AdjuntoWa a={m.adjunto} authSid={authSid} saliente={m.direccion === 'out'} />}
+                                                {!(m.adjunto && esEtiquetaDeArchivo(m.cuerpo)) && (
+                                                    <p className="leading-relaxed whitespace-pre-wrap">{m.cuerpo}</p>
+                                                )}
                                                 <div className={`flex items-center gap-1 justify-end mt-1 text-[9px] ${m.direccion === 'out' ? 'text-emerald-100/70' : 'text-slate-400'}`}>
                                                     {m.esIa && <Sparkles size={10} className="text-purple-200" />}
                                                     {hora(m.timestamp)}
@@ -544,8 +573,13 @@ const WhatsappPanel = () => {
                                 <div className="p-3 border-t border-[#efe8dd] shrink-0 relative">
                                     {showPlantillas && (
                                         <div className="absolute bottom-full left-3 mb-2 w-80 bg-white border border-[#efe8dd] rounded-xl shadow-2xl p-2 z-20">
-                                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest px-2 py-1">Plantillas</p>
-                                            {PLANTILLAS.map(p => (
+                                            <div className="flex items-center justify-between px-2 py-1">
+                                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Plantillas</p>
+                                                <button onClick={() => { setShowPlantillas(false); setShowEditarPlantillas(true); }}
+                                                    className="text-[9px] font-bold text-emerald-600 hover:text-emerald-700">Editar</button>
+                                            </div>
+                                            {plantillas.length === 0 && <p className="text-[10px] text-slate-400 px-2 py-1">Sin plantillas.</p>}
+                                            {plantillas.map(p => (
                                                 <button key={p.id} onClick={() => aplicarPlantilla(p)} className="w-full text-left px-2 py-2 rounded-lg hover:bg-slate-100 transition-colors">
                                                     <span className="block text-xs font-bold text-emerald-400">{p.nombre}</span>
                                                     <span className="block text-[10px] text-slate-400 truncate">{p.contenido}</span>
@@ -589,6 +623,24 @@ const WhatsappPanel = () => {
             )}
 
             {showNueva && <NuevaSesionModal onClose={() => setShowNueva(false)} onCrear={handleCrearSesion} />}
+            {showNuevoChat && sesion && (
+                <NuevoChatModal authSid={authSid} sesionId={sesion.id} plantillas={plantillas}
+                    onClose={() => setShowNuevoChat(false)}
+                    onCreado={(id) => { setShowNuevoChat(false); setConvId(id); }} />
+            )}
+            {showVincular && convId && (
+                <VincularClienteModal authSid={authSid} convId={convId}
+                    onClose={() => setShowVincular(false)}
+                    onVinculado={(d) => {
+                        setShowVincular(false);
+                        setDetalle(prev => prev ? { ...prev, empresaId: d.empresaId, empresaNombre: d.empresaNombre } : prev);
+                        toast({ title: 'Chat vinculado', description: d.empresaNombre });
+                    }} />
+            )}
+            {showEditarPlantillas && (
+                <PlantillasModal authSid={authSid} plantillas={plantillas}
+                    onClose={() => setShowEditarPlantillas(false)} onCambio={cargarPlantillas} />
+            )}
         </div>
     );
 };

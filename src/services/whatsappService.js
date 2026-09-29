@@ -46,3 +46,37 @@ export const setAutoConversacionApi = (sessionId, conversacionId, activo) =>
     method: 'PATCH',
     body: { activo },
   });
+
+// ----- Iniciar chats desde el CRM (28-09-2026) -----
+export const buscarContactosWaApi = (sessionId, q) =>
+  fetchWithAuth(`/whatsapp/contactos?q=${encodeURIComponent(q || '')}`, sessionId);
+
+export const iniciarConversacionApi = (sessionId, sesionId, { telefono, nombre, empresaId, texto }) =>
+  fetchWithAuth(`/whatsapp/sesiones/${sesionId}/conversaciones`, sessionId, {
+    method: 'POST',
+    body: { telefono, nombre, empresaId, texto },
+  });
+
+export const vincularClienteWaApi = (sessionId, conversacionId, empresaId) =>
+  fetchWithAuth(`/whatsapp/conversaciones/${conversacionId}/cliente`, sessionId, {
+    method: 'PATCH',
+    body: { empresaId },
+  });
+
+// ----- Plantillas editables -----
+export const getPlantillasWaApi = (sessionId) =>
+  fetchWithAuth('/whatsapp/plantillas', sessionId);
+
+export const guardarPlantillaWaApi = (sessionId, { id, nombre, contenido }) =>
+  fetchWithAuth(id ? `/whatsapp/plantillas/${id}` : '/whatsapp/plantillas', sessionId, {
+    method: id ? 'PUT' : 'POST',
+    body: { nombre, contenido },
+  });
+
+export const borrarPlantillaWaApi = (sessionId, id) =>
+  fetchWithAuth(`/whatsapp/plantillas/${id}`, sessionId, { method: 'DELETE' });
+
+// ----- Archivos que llegan por WhatsApp (28-09-2026) -----
+// Se piden con la sesión (fetch) y no con <img src>: la ruta exige autenticación.
+export const descargarAdjuntoWaApi = (sessionId, adjuntoId) =>
+  fetchWithAuth(`/whatsapp/adjuntos/${adjuntoId}`, sessionId);

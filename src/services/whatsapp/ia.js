@@ -44,8 +44,11 @@ async function conReintento(fn, esTransitorio) {
 // Arma el texto de conocimiento a partir de las filas de whatsapp_conocimiento.
 // Si la organización todavía no cargó nada, cae al archivo conocimiento.js para
 // no dejar a la IA sin contexto.
-export function construirConocimiento(filas = []) {
-  if (!filas.length) return CONOCIMIENTO
+// La tabla de precios vigentes (desde la base) se agrega SIEMPRE, se cargue o
+// no conocimiento propio: los precios no se escriben a mano en ningún lado.
+export function construirConocimiento(filas = [], precios = '') {
+  const cola = precios ? `\n\n${precios}` : ''
+  if (!filas.length) return CONOCIMIENTO + cola
 
   const porSeccion = new Map()
   for (const f of filas) {
@@ -61,7 +64,19 @@ export function construirConocimiento(filas = []) {
     }
     partes.push('')
   }
-  return partes.join('\n').trim()
+  return partes.join('\n').trim() + cola
+}
+
+// MARCA DE TRASPASO · 28-09-2026
+// Cuando la IA pasa el caso a una persona, termina su respuesta con
+// [[PASAR: motivo]]. El bot la quita antes de enviar (el cliente nunca la ve) y
+// con el motivo crea la tarea de llamada. Cualquier otro [[...]] también se
+// borra: un corchete doble que se escape al cliente no tiene arreglo.
+export function extraerTraspaso(texto = '') {
+  const m = String(texto).match(/\[\[\s*PASAR\s*:\s*([^\]]*?)\s*\]\]/i)
+  const limpio = String(texto).replace(/\[\[[^\]]*\]\]/g, '').replace(/[ \t]+\n/g, '\n').trim()
+  if (!m) return { texto: limpio, motivo: null }
+  return { texto: limpio, motivo: (m[1] || '').trim() || 'lo pidió el cliente' }
 }
 
 /**

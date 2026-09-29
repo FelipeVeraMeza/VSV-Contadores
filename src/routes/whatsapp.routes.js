@@ -4,6 +4,8 @@ import {
   getConversaciones, getMensajes, enviarMensaje, setAutoConversacion,
   listarConocimiento, crearConocimiento, editarConocimiento, borrarConocimiento,
   obtenerIaConfig, guardarIaConfig,
+  buscarContactos, iniciarConversacion, vincularCliente,
+  listarPlantillas, guardarPlantilla, borrarPlantilla, descargarAdjunto,
 } from '../controllers/whatsapp.controllers.js'
 import { requireSession, requireAdmin } from '../middleware/auth.js'
 import { uuidValido } from '../middleware/uuid.middleware.js'
@@ -25,6 +27,15 @@ router.patch('/sesiones/:id/auto', requireSession, setAutoSesion)
 
 // Conversaciones de una sesión
 router.get('/sesiones/:id/conversaciones', requireSession, getConversaciones)
+// Escribirle primero a un cliente desde el CRM (28-09-2026)
+router.post('/sesiones/:id/conversaciones', requireSession, uuidValido('id'), iniciarConversacion)
+router.get('/contactos', requireSession, buscarContactos)
+router.patch('/conversaciones/:convId/cliente', requireSession, uuidValido('convId'), vincularCliente)
+router.get('/plantillas', requireSession, listarPlantillas)
+router.get('/adjuntos/:id', requireSession, uuidValido('id'), descargarAdjunto)
+router.post('/plantillas', requireSession, guardarPlantilla)
+router.put('/plantillas/:id', requireSession, uuidValido('id'), guardarPlantilla)
+router.delete('/plantillas/:id', requireSession, uuidValido('id'), borrarPlantilla)
 
 // Mensajes de una conversación
 router.get('/conversaciones/:convId/mensajes', requireSession, getMensajes)
