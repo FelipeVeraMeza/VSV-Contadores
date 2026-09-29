@@ -33,13 +33,12 @@
 // =====================================================================
 import React from 'react';
 import { motion } from 'framer-motion';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Navigate } from 'react-router-dom';
 import { ShieldAlert } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import ClienteCorreo from '@/components/comunicaciones/ClienteCorreo';
 import WhatsappPanel from '@/components/crm/views/WhatsappPanel';
 import PlantillasCorreo from '@/components/comunicaciones/PlantillasCorreo';
-import CorreoMasivo from '@/components/facturacion/tabs/CorreoMasivo';
 import ReunionesPanel from '@/components/reuniones/ReunionesPanel';
 
 const SECCIONES = {
@@ -95,12 +94,10 @@ const Comunicaciones = () => {
         );
       // Viene de Facturación, donde se dibujaba dentro de una tarjeta blanca.
       // Se la conserva para que la pantalla se vea igual que antes de mudarse.
+      // Se mudó a Facturación → «Envío de facturas» (29-09-2026). El enlace
+      // viejo lleva allá en vez de dejar una pantalla vacía.
       case 'masivo':
-        return puedeMasivo ? (
-          <div className="h-full min-h-0 bg-white border border-[#efe8dd] rounded-2xl p-4 md:p-5 overflow-hidden">
-            <CorreoMasivo />
-          </div>
-        ) : <SinPermiso />;
+        return puedeMasivo ? <Navigate to="/facturacion?sub=envios" replace /> : <SinPermiso />;
       // El cliente de correo completo: carpetas, bandeja, enviados y redactar.
       default: return <ClienteCorreo />;
     }

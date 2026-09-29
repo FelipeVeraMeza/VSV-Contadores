@@ -43,11 +43,28 @@
  *                                       Lo manda el robot masivo: con él, el
  *                                       folio se escribe en ESE cobro en vez de
  *                                       crear uno nuevo al lado.
+ * @param {string} [datos.periodoServicio] 'YYYY-MM': el mes que cubre la factura.
+ *                                       Lo mandan la factura manual y la masiva
+ *                                       por archivo (ver «EL MES DEL SERVICIO»).
  * @returns {Promise<{creado: boolean, vinculado?: boolean, motivo?: string, cobroId?: string}>}
  */
+// 'YYYY-MM' o 'YYYY-MM-DD' → 'YYYY-MM-01'. Cualquier otra cosa → null.
+export const mesDeServicio = (valor) => {
+    const m = String(valor || '').match(/^(\d{4})-(\d{2})/);
+    if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) return null;
+    return `${m[1]}-${m[2]}-01`;
+};
+
+// El día 5 del mes siguiente a la emisión, como texto 'YYYY-MM-DD' (sin horas:
+// un Date viaja con zona horaria y puede correrse un día).
+const vencimientoDeEmision = (emision) => {
+    const d = new Date(emision.getFullYear(), emision.getMonth() + 1, 5);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-05`;
+};
+
 export async function asegurarCobroDeFactura(cliente, {
     empresaId, folio, montoTotal, montoNeto = null, tipoDte = null,
-    fechaEmision = null, organizacionId = null, cobroId = null,
+    fechaEmision = null, organizacionId = null, cobroId = null, periodoServicio = null,
 } = {}) {
     if (!empresaId || !folio) {
         return { creado: false, motivo: 'faltan empresa o folio' };
@@ -81,18 +98,57 @@ export async function asegurarCobroDeFactura(cliente, {
         //
         // Solo se adopta un cobro de la misma empresa, todavía POR_EMITIR y sin
         // folio: nunca se le pisa el folio a un cobro ya facturado.
+        const neto = montoNeto ?? montoTotal ?? 0;
+        const servicio = mesDeServicio(periodoServicio);
+        const vence = vencimientoDeEmision(emision);
+
+        // EL MES DEL SERVICIO · 29-09-2026
+        //
+        // En octubre se puede facturar un servicio de septiembre —pasa: un
+        // cliente que llega tarde, un cobro que quedó sin emitir—. Antes la
+        // factura manual caía siempre en el cobro del MES DE EMISIÓN: el
+        // cliente quedaba con un cobro de octubre y, al lado, el de septiembre
+        // «por emitir» para siempre, como si nunca se le hubiera facturado.
+        //
+        // Con el mes del servicio, si la empresa tiene un cobro POR_EMITIR de
+        // ese mes por el MISMO MONTO, la factura es ese cobro y lo salda. Si el
+        // monto no calza, es otra cosa (un trabajo adicional) y nace un cobro
+        // aparte en ese mes: no se le pisa el honorario del mes a nadie.
+        if (!cobroId && servicio) {
+            const { rows: candidato } = await cliente.query(
+                `SELECT id FROM cobro_mensual
+                  WHERE empresa_id = $1 AND periodo = $2::date
+                    AND estado = 'POR_EMITIR'
+                    AND (folio IS NULL OR TRIM(folio) = '')
+                    AND ROUND(monto_esperado) = ROUND($3::numeric)
+                  ORDER BY created_at
+                  LIMIT 1`,
+                [empresaId, servicio, neto]);
+            if (candidato.length) cobroId = candidato[0].id;
+        }
+
         if (cobroId) {
-            const neto = montoNeto ?? montoTotal ?? 0;
+            // Al saldar un cobro:
+            //  · el mes del servicio queda escrito (si no lo estaba, es su propio
+            //    período: el cobro de septiembre es servicio de septiembre)
+            //  · el vencimiento nunca queda ANTES del día 5 del mes siguiente a
+            //    la emisión. Un cobro de septiembre vence el 5 de octubre; si se
+            //    factura el 10 de octubre, nacería vencido y el próximo lote
+            //    bloquearía al cliente por una deuda que tiene cinco minutos.
             const { rows: adoptado } = await cliente.query(
                 `UPDATE cobro_mensual
                     SET folio = $3, monto_facturado = $4, tipo_dte = $5,
-                        estado = 'PENDIENTE_PAGO', fecha_emision = $6, updated_at = NOW()
+                        estado = 'PENDIENTE_PAGO', fecha_emision = $6,
+                        servicio_desde = COALESCE(servicio_desde, $8::date, periodo),
+                        servicio_hasta = COALESCE(servicio_hasta, $8::date, periodo),
+                        fecha_vencimiento = GREATEST(COALESCE(fecha_vencimiento, $7::date), $7::date),
+                        updated_at = NOW()
                   WHERE id = $1 AND empresa_id = $2
                     AND estado = 'POR_EMITIR'
                     AND (folio IS NULL OR TRIM(folio) = '')
                   RETURNING id`,
                 [cobroId, empresaId, folioTexto, neto,
-                 tipoDte != null ? String(tipoDte) : null, emision]);
+                 tipoDte != null ? String(tipoDte) : null, emision, vence, servicio]);
             if (adoptado.length) {
                 return { creado: false, vinculado: true, cobroId: adoptado[0].id };
             }
@@ -101,11 +157,12 @@ export async function asegurarCobroDeFactura(cliente, {
             // factura existe en el SII y necesita un cobro que la persiga.
         }
 
-        // El período es el MES DE EMISIÓN, y el vencimiento el día 5 del mes
-        // siguiente: la misma regla que usa el ciclo mensual, para que estas
-        // facturas se persigan igual que todas las demás.
-        const periodo = new Date(emision.getFullYear(), emision.getMonth(), 1);
-        const vencimiento = new Date(emision.getFullYear(), emision.getMonth() + 1, 5);
+        // El período es el MES DEL SERVICIO si se indicó, y si no el mes de
+        // emisión. El vencimiento, el día 5 del mes siguiente a la EMISIÓN: la
+        // misma regla del ciclo mensual, para que se persiga igual que las demás.
+        const periodo = servicio
+            || `${emision.getFullYear()}-${String(emision.getMonth() + 1).padStart(2, '0')}-01`;
+        const vencimiento = vence;
 
         // Una empresa puede tener varios cobros del mismo mes: el del plan más
         // los extras, cada uno con su factura. Lo permite la migración
@@ -138,9 +195,10 @@ export async function asegurarCobroDeFactura(cliente, {
         const { rows } = await cliente.query(
             `INSERT INTO cobro_mensual
                 (organizacion_id, empresa_id, periodo, monto_esperado, monto_facturado,
-                 folio, tipo_dte, estado, fecha_emision, fecha_vencimiento)
+                 folio, tipo_dte, estado, fecha_emision, fecha_vencimiento,
+                 servicio_desde, servicio_hasta)
              VALUES (COALESCE($1::uuid, (SELECT organizacion_id FROM empresa WHERE id = $2)),
-                     $2, $3, $4, $4, $5, $6, 'PENDIENTE_PAGO', $7, $8)
+                     $2, $3::date, $4, $4, $5, $6, 'PENDIENTE_PAGO', $7, $8::date, $9::date, $9::date)
              ON CONFLICT (empresa_id, periodo, TRIM(folio))
                   WHERE folio IS NOT NULL AND TRIM(folio) <> ''
              DO NOTHING
@@ -163,8 +221,8 @@ export async function asegurarCobroDeFactura(cliente, {
             // IVA mezclado, cualquier suma del mes —«por cobrar», el recordatorio
             // de pago, el IVA que se muestra en pantalla— sale mal para esas
             // filas y bien para el resto, que es la peor forma de estar mal.
-            [organizacionId, empresaId, periodo, montoNeto ?? montoTotal ?? 0,
-             folioTexto, tipoDte, emision, vencimiento]);
+            [organizacionId, empresaId, periodo, neto,
+             folioTexto, tipoDte, emision, vencimiento, servicio]);
 
         if (rows.length) return { creado: true, cobroId: rows[0].id };
         return { creado: false, motivo: 'ya existía un cobro con ese folio' };

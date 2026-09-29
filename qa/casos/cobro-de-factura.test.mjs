@@ -416,3 +416,89 @@ describe('El lote masivo usa el cobro del mes, no crea otro', () => {
     assert.equal(f.cobroId, 'abc', 'la factura del robot no lleva el id de su cobro');
   });
 });
+
+// ============================================================================
+// EL MES DEL SERVICIO · 29-09-2026
+// ----------------------------------------------------------------------------
+// «Estamos en octubre y facturo el servicio de septiembre.» La factura tiene que
+// quedar en el cobro de SEPTIEMBRE, saldar el que estaba por emitir si es el
+// honorario del mes, y no nacer vencida.
+// ============================================================================
+describe('Facturar un mes pasado', () => {
+  // Cobro POR_EMITIR de «septiembre 2031» para una empresa de prueba.
+  async function cobroDelMes(c, e, { monto = 30000, periodo = '2031-09-01', vence = '2031-10-05' } = {}) {
+    const { rows: [cm] } = await c.query(
+      `INSERT INTO cobro_mensual (organizacion_id, empresa_id, periodo, monto_esperado, estado, fecha_vencimiento)
+       VALUES ($1, $2, $3, $4, 'POR_EMITIR', $5) RETURNING id`,
+      [e.organizacion_id, e.id, periodo, monto, vence]);
+    return cm.id;
+  }
+
+  test('en octubre, la factura de septiembre SALDA el cobro de septiembre', async () => {
+    await enTransaccion(async (c) => {
+      const e = await unaEmpresa(c);
+      const cobroId = await cobroDelMes(c, e);
+      const folio = folioNuevo();
+      const r = await asegurarCobroDeFactura(c, {
+        empresaId: e.id, folio, tipoDte: 33, montoNeto: 30000, montoTotal: 35700,
+        fechaEmision: '2031-10-10T12:00:00', periodoServicio: '2031-09',
+      });
+      assert.equal(r.vinculado, true, `no saldó el cobro de septiembre: ${r.motivo}`);
+      assert.equal(r.cobroId, cobroId);
+      const { rows: [cm] } = await c.query(
+        `SELECT estado, TRIM(folio) folio, to_char(servicio_desde,'YYYY-MM') servicio,
+                fecha_vencimiento::text vence FROM cobro_mensual WHERE id = $1`, [cobroId]);
+      assert.equal(cm.estado, 'PENDIENTE_PAGO');
+      assert.equal(cm.folio, folio);
+      assert.equal(cm.servicio, '2031-09');
+      // Vencía el 05-10; emitida el 10-10 nacería vencida. Pasa al 05-11.
+      assert.equal(cm.vence, '2031-11-05', 'la factura nació vencida: bloquearía al cliente en el próximo lote');
+      const { rows: [{ n }] } = await c.query(
+        `SELECT COUNT(*)::int n FROM cobro_mensual WHERE empresa_id = $1 AND periodo >= '2031-09-01'`, [e.id]);
+      assert.equal(n, 1, 'quedó un cobro de octubre además del de septiembre');
+    });
+  });
+
+  test('si el monto NO calza es otro trabajo: cobro aparte, en el mes del servicio', async () => {
+    await enTransaccion(async (c) => {
+      const e = await unaEmpresa(c);
+      const cobroId = await cobroDelMes(c, e, { monto: 30000 });
+      const r = await asegurarCobroDeFactura(c, {
+        empresaId: e.id, folio: folioNuevo(), tipoDte: 33, montoNeto: 150000,
+        fechaEmision: '2031-10-10T12:00:00', periodoServicio: '2031-09',
+      });
+      assert.equal(r.creado, true);
+      const { rows: [nuevo] } = await c.query(
+        `SELECT to_char(periodo,'YYYY-MM') periodo, to_char(servicio_desde,'YYYY-MM') servicio,
+                fecha_vencimiento::text vence FROM cobro_mensual WHERE id = $1`, [r.cobroId]);
+      assert.equal(nuevo.periodo, '2031-09', 'el cobro quedó en el mes de emisión, no en el del servicio');
+      assert.equal(nuevo.servicio, '2031-09');
+      assert.equal(nuevo.vence, '2031-11-05');
+      const { rows: [mes] } = await c.query(`SELECT estado FROM cobro_mensual WHERE id = $1`, [cobroId]);
+      assert.equal(mes.estado, 'POR_EMITIR', 'un trabajo adicional le pisó el honorario del mes');
+    });
+  });
+
+  test('sin mes de servicio todo sigue como antes: el cobro va al mes de emisión', async () => {
+    await enTransaccion(async (c) => {
+      const e = await unaEmpresa(c);
+      const r = await asegurarCobroDeFactura(c, {
+        empresaId: e.id, folio: folioNuevo(), tipoDte: 33, montoNeto: 30000,
+        fechaEmision: '2031-10-10T12:00:00',
+      });
+      const { rows: [cm] } = await c.query(
+        `SELECT to_char(periodo,'YYYY-MM') periodo, servicio_desde FROM cobro_mensual WHERE id = $1`, [r.cobroId]);
+      assert.equal(cm.periodo, '2031-10');
+      assert.equal(cm.servicio_desde, null);
+    });
+  });
+
+  test('un mes de servicio mal escrito se ignora, no rompe la factura', async () => {
+    const { mesDeServicio } = await import('../../src/utils/cobroDeFactura.js');
+    assert.equal(mesDeServicio('2026-09'), '2026-09-01');
+    assert.equal(mesDeServicio('2026-09-15'), '2026-09-01');
+    assert.equal(mesDeServicio('2026-13'), null);
+    assert.equal(mesDeServicio('septiembre'), null);
+    assert.equal(mesDeServicio(null), null);
+  });
+});

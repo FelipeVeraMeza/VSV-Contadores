@@ -614,6 +614,9 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
             // —el INSERT la hereda de la empresa si no viene— pero mandarla es lo
             // correcto: acá sí se sabe de qué organización es.
             organizacionId: datos.organizacion_id || null,
+            // El mes que cubre la factura (29-09-2026): el cobro va a ese mes y,
+            // si había uno por emitir por el mismo monto, lo salda.
+            periodoServicio: datos.periodoServicio || null,
         });
 
         if (cobro.creado) {

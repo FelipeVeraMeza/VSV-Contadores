@@ -14,6 +14,7 @@ import EmisionDTE from '@/components/facturacion/tabs/EmisionDTE';
 import DocumentosDTE from '@/components/facturacion/tabs/DocumentosDTE';
 import CobrosMensuales from '@/components/facturacion/tabs/CobrosMensuales';
 import FacturacionDashboard from '@/components/facturacion/tabs/FacturacionDashboard';
+import CorreoMasivo from '@/components/facturacion/tabs/CorreoMasivo';
 
 import FacturaElectronicaModal from '@/components/facturacion/modals/dte/FacturaElectronicaModal';
 import ExentaElectronicaModal from '@/components/facturacion/modals/dte/ExentaElectronicaModal';
@@ -27,6 +28,7 @@ const TITULOS = {
   emision:    { title: 'Emitir DTE',              sub: 'Emisión de documentos tributarios electrónicos' },
   documentos: { title: 'Historial de Documentos', sub: 'Documentos emitidos y recibidos en el SII' },
   cobros:     { title: 'Cobro del Mes',           sub: 'Ciclo de cobro mensual a los clientes del CRM' },
+  envios:     { title: 'Envío de facturas',       sub: 'Correos de las facturas: enviados, fallidos y pendientes' },
 };
 
 const Facturacion = () => {
@@ -44,7 +46,7 @@ const Facturacion = () => {
   const [searchParams] = useSearchParams();
   // El administrador entra al resumen; el resto, a emitir.
   let activeTab = searchParams.get('sub') || (isAdmin ? 'dashboard' : 'emision');
-  if ((activeTab === 'cobros' || activeTab === 'dashboard') && !isAdmin) activeTab = 'emision';
+  if (['cobros', 'dashboard', 'envios'].includes(activeTab) && !isAdmin) activeTab = 'emision';
 
   const [isSIILoginModalOpen, setIsSIILoginModalOpen] = useState(false);
   const [isDocumentoModalOpen, setIsDocumentoModalOpen] = useState(false);
@@ -54,7 +56,8 @@ const Facturacion = () => {
   // manda al cliente. El enlace viejo llega a destino en vez de aterrizar en
   // una pestaña que ya no existe. Va ANTES del candado de empresa: el correo
   // masivo es de la firma completa y nunca necesitó una empresa elegida.
-  if (activeTab === 'correos') return <Navigate to="/comunicaciones?sub=masivo" replace />;
+  // Enlaces viejos: la pantalla vuelve a vivir acá, como «Envío de facturas».
+  if (activeTab === 'correos') return <Navigate to="/facturacion?sub=envios" replace />;
 
   // Sin empresa seleccionada hay DOS situaciones muy distintas, y antes las dos
   // mostraban el mismo mensaje: "selecciona una empresa en el menú superior".
@@ -167,6 +170,7 @@ const Facturacion = () => {
               {activeTab === 'documentos' && <DocumentosDTE />}
               {activeTab === 'dashboard' && isAdmin && <FacturacionDashboard />}
               {activeTab === 'cobros' && isAdmin && <CobrosMensuales />}
+              {activeTab === 'envios' && isAdmin && <CorreoMasivo />}
             </motion.div>
           </AnimatePresence>
         </div>

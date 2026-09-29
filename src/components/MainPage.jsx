@@ -105,9 +105,9 @@ function MainPage() {
     // hablar con alguien, sea por correo, por WhatsApp o por video.
     { id: 'reuniones',  name: 'Reuniones',     icon: Video },
     { id: 'plantillas', name: 'Plantillas',    icon: LayoutTemplate },
-    ...(esAdministrador && puedeVerFacturacion ? [
-      { id: 'masivo',   name: 'Correo Masivo', icon: Send },
-    ] : []),
+    // «Correo Masivo» volvió a Facturación como «Envío de facturas» (29-09-2026):
+    // es el correo de LAS FACTURAS, y estaba lejos del Cobro del Mes, que es
+    // donde se trabaja con ellas.
   ];
 
   // Submódulos del menú de Facturación (soporte interno / SII).
@@ -115,15 +115,18 @@ function MainPage() {
   // "Correo Masivo" ya no está acá: se mudó a Comunicaciones, junto al resto de
   // lo que se le manda al cliente. Emitir un documento y avisar de él son dos
   // trabajos distintos.
+  // En el orden en que se trabaja (29-09-2026): ver el mes, cobrarlo, emitir lo
+  // suelto, mandar las facturas y, si hace falta, buscar en el historial.
   const subFacturacion = [
     ...(esAdministrador ? [
       { id: 'dashboard', name: 'Resumen',                icon: LayoutDashboard },
+      { id: 'cobros',    name: 'Cobro del Mes',          icon: Wallet },
     ] : []),
-    { id: 'emision',    name: 'Emitir DTE',              icon: Send },
-    { id: 'documentos', name: 'Historial de Documentos', icon: FileText },
+    { id: 'emision',    name: 'Emitir DTE',              icon: FileText },
     ...(esAdministrador ? [
-      { id: 'cobros',   name: 'Cobro del Mes',           icon: Wallet },
+      { id: 'envios',    name: 'Envío de facturas',      icon: Send },
     ] : []),
+    { id: 'documentos', name: 'Historial de Documentos', icon: FileText },
   ];
 
   // Submódulos del menú de Tickets.

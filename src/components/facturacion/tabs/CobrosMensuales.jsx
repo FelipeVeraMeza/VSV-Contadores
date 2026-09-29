@@ -431,6 +431,11 @@ const mesRelativo = (periodo, delta) => {
 const estiloEstado = (c) => {
   // Anulada por nota de crédito: no se cobra y no cuenta como mora.
   if (c.estado === 'ANULADA')          return { label: 'Anulada',      punto: 'bg-slate-300',   texto: 'text-slate-400' };
+  // Por emitir de un cliente que debe: el botón no lo factura salvo que se
+  // autorice en la revisión. Antes se veía igual que los demás.
+  if (c.estado === 'POR_EMITIR' && c.moraMonto > 0)
+                                       return { label: 'Por emitir · debe', punto: 'bg-amber-500', texto: 'text-amber-700',
+                                                title: `Debe ${clp(c.moraMonto)} vencidos${c.moraDesde ? ` desde ${new Date(`${String(c.moraDesde).slice(0, 7)}-02`).toLocaleDateString('es-CL', { month: 'long' })}` : ''}. No entra al lote salvo que marques «Facturar igual» en la revisión.` };
   if (c.estado === 'POR_EMITIR')       return { label: 'Por emitir',   punto: 'bg-slate-400',   texto: 'text-slate-600' };
   if (c.estado === 'PAGADA')           return { label: 'Pagada',       punto: 'bg-emerald-500', texto: 'text-slate-600' };
   if (c.estado === 'PENDIENTE_RECIBO') return { label: 'Pend. recibo', punto: 'bg-sky-500',     texto: 'text-slate-600' };
@@ -466,7 +471,14 @@ const Kpi = ({ label, value, sub, acento = 'text-slate-900', onClick, activo, ti
 
 const CobrosMensuales = () => {
   const { user } = useAuth();
-  const [periodo, setPeriodo] = useState(mesActual());
+  // El mes puede venir en la dirección (?periodo=2026-01), desde el Resumen:
+  // «quedó por emitir en enero → revisar». Nunca un mes futuro.
+  const [periodo, setPeriodo] = useState(() => {
+    try {
+      const p = new URLSearchParams(window.location.search).get('periodo');
+      return /^\d{4}-(0[1-9]|1[0-2])$/.test(p || '') && p <= mesActual() ? p : mesActual();
+    } catch { return mesActual(); }
+  });
   const [cobros, setCobros] = useState([]);
   const [resumen, setResumen] = useState(null);
   // El filtro puede llegar desde el Resumen (?filtro=VENCIDOS): cada bloque del
@@ -504,6 +516,8 @@ const CobrosMensuales = () => {
   const [resultado, setResultado] = useState(null);       // resumen tras emitir
   const [resumenMora, setResumenMora] = useState(null);   // { morosos, monto } del preview
   const [aceptaDesvio, setAceptaDesvio] = useState(false); // aprobó los montos fuera de lo pactado
+  // Deudores que se decidió facturar igual (_key). Por defecto ninguno.
+  const [autorizadasMora, setAutorizadasMora] = useState(new Set());
 
   // Corta el sondeo de progreso si se desmonta el componente
   useEffect(() => () => { if (pollRef.current) clearInterval(pollRef.current); }, []);
@@ -575,7 +589,8 @@ const CobrosMensuales = () => {
   // selección por defecto, el "marcar todas", el contador y el lote que se manda
   // al robot. Cuando cada uno lo calculaba por su lado, bastaba con olvidar una
   // condición en uno para que se emitiera algo que no correspondía.
-  const esEmitible = (it) => Boolean(it.rut) && Number(it.monto) > 0 && !(it.moraCobros > 0);
+  const esEmitible = (it) => Boolean(it.rut) && Number(it.monto) > 0
+    && (!(it.moraCobros > 0) || autorizadasMora.has(it._key));
 
   // Ya tiene factura de este mes. Se PUEDE emitir otra (a veces corresponde: una
   // por un servicio puntual y otra por el honorario del ciclo), pero nunca por
@@ -586,7 +601,9 @@ const CobrosMensuales = () => {
   const abrirPreview = async () => {
     setPreparando(true);
     try {
-      const res = await previsualizarFacturacionApi(user.sessionId);
+      // EL MES QUE SE ESTÁ MIRANDO · 29-09-2026: antes la revisión traía siempre
+      // el mes en curso, aunque en pantalla estuviera elegido otro.
+      const res = await previsualizarFacturacionApi(user.sessionId, periodo);
       const d = await res.json();
       if (!d?.success) {
         toast({ variant: 'destructive', title: 'Error', description: d?.message || 'No se pudo previsualizar.' });
@@ -615,6 +632,7 @@ const CobrosMensuales = () => {
         todas.filter(it => esEmitible(it) && !yaFacturadoEsteMes(it)).map(it => it._key)
       ));
       setResumenMora({ morosos: d.morosos || 0, monto: d.montoMoroso || 0 });
+      setAutorizadasMora(new Set());
       setBuscarModal('');
       setOrden({ campo: 'razonSocial', dir: 'asc' });
       setConfirmando(false);
@@ -634,11 +652,22 @@ const CobrosMensuales = () => {
   // cobranza. Por eso la mora es un impedimento como cualquier otro y el checkbox
   // queda bloqueado: si hiciera falta emitirle igual, primero se le registra el
   // pago (o se marca la factura vencida como pagada) y deja de estar en mora.
+  //
+  // Desde el 29-09-2026 la deuda deja de ser un impedimento absoluto: el deudor
+  // queda fuera por defecto, y se le factura si se marca «Facturar igual».
   const motivoNoEmitible = (it) =>
     !it.rut ? 'Sin RUT'
     : Number(it.monto) <= 0 ? 'Monto inválido'
-    : it.moraCobros > 0 ? `Debe ${clp(it.moraMonto)}`
+    : it.moraCobros > 0 && !autorizadasMora.has(it._key) ? `Debe ${clp(it.moraMonto)}`
     : null;
+
+  // «Facturar igual» / «quitar»: autoriza al deudor y lo marca (o lo saca).
+  const alternarMora = (it) => {
+    const k = it._key;
+    const autorizar = !autorizadasMora.has(k);
+    setAutorizadasMora(prev => { const n = new Set(prev); autorizar ? n.add(k) : n.delete(k); return n; });
+    setSeleccion(prev => { const n = new Set(prev); autorizar ? n.add(k) : n.delete(k); return n; });
+  };
 
   // ¿El monto a emitir se aparta de lo pactado? Devuelve el % de diferencia, o
   // null si está dentro de lo normal.
@@ -788,9 +817,11 @@ const CobrosMensuales = () => {
   const facturarMasivo = async () => {
     const finales = lista
       .filter(it => esEmitible(it) && seleccion.has(it._key))
-      .map(({ cobroId, empresaId, rut, razonSocial, plan, monto, correo, folioDelMes,
+      .map(({ _key, moraCobros, cobroId, empresaId, rut, razonSocial, plan, monto, correo, folioDelMes,
               servicioDesde, servicioHasta, periodo }) =>
         ({ cobroId, empresaId, rut, razonSocial, plan, monto: Number(monto), correo,
+           // Deudor autorizado a mano: sin esta marca el servidor lo saca del lote.
+           facturarConDeuda: moraCobros > 0 && autorizadasMora.has(_key),
            // Marcarla equivale a decir «sí, emítele una segunda de este mes»: el
            // robot descarta por defecto a quien ya tiene factura del período.
            reemitir: Boolean(folioDelMes),
@@ -811,7 +842,7 @@ const CobrosMensuales = () => {
     setFacturando(true);
     setProgreso(null);
     try {
-      const res = await facturarMasivoApi(user.sessionId, finales);
+      const res = await facturarMasivoApi(user.sessionId, finales, periodo);
       const d = await res.json();
       if (!d?.success) {
         toast({ variant: 'destructive', title: 'No se pudo iniciar', description: d?.message || 'El robot está ocupado.' });
@@ -1507,7 +1538,7 @@ const CobrosMensuales = () => {
                         )}
                       </td>
                       <td className="px-4 py-2">
-                        <span className={`inline-flex items-center gap-1.5 text-[11px] ${st.texto}`}>
+                        <span className={`inline-flex items-center gap-1.5 text-[11px] ${st.texto} ${st.title ? 'cursor-help' : ''}`} title={st.title}>
                           <span className={`w-1.5 h-1.5 rounded-full ${st.punto}`} />
                           {st.label}
                         </span>
@@ -1600,8 +1631,17 @@ const CobrosMensuales = () => {
               {/* Encabezado */}
               <div className="flex items-start justify-between px-6 py-4 border-b border-[#efe8dd] flex-shrink-0">
                 <div>
-                  <h3 className="text-base font-semibold text-slate-900">Revisar facturación masiva</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">Revisa los montos y confirma. No se factura a quien tiene deuda vencida.</p>
+                  <h3 className="text-base font-semibold text-slate-900">
+                    Revisar facturación masiva · servicio de {new Date(`${periodo}-02`).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' })}
+                  </h3>
+                  {/* Facturar un mes pasado es válido (un cliente que llegó tarde),
+                      pero tiene que verse: la glosa dirá ese mes, no el de hoy. */}
+                  {periodo !== mesActual() && (
+                    <p className="text-[11px] text-amber-700 mt-0.5">
+                      Estás facturando un mes anterior: las facturas dirán «{new Date(`${periodo}-02`).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' })}» y se emiten hoy.
+                    </p>
+                  )}
+                  <p className="text-xs text-slate-500 mt-0.5">Revisa los montos y confirma. A quien tiene deuda vencida no se le factura, salvo que marques «Facturar igual».</p>
                 </div>
                 <button onClick={() => setShowConfirm(false)} className="text-slate-400 hover:text-slate-700 -mr-1"><X size={18} /></button>
               </div>
@@ -1636,8 +1676,11 @@ const CobrosMensuales = () => {
                   <AlertTriangle size={14} className="text-red-500 shrink-0 mt-0.5" />
                   <p className="text-xs text-slate-600 leading-relaxed">
                     <span className="font-medium text-slate-900">{resumenMora.morosos} cliente(s) con deuda vencida</span> por{' '}
-                    <span className="font-medium text-slate-900 tabular-nums">{clp(resumenMora.monto)}</span> no se facturan.
-                    Para emitirles, primero registra el pago de su factura vencida.
+                    <span className="font-medium text-slate-900 tabular-nums">{clp(resumenMora.monto)}</span> quedan fuera por defecto.
+                    Si ya pagaron, registra el pago. Si corresponde facturarles igual, márcalo en su fila con «Facturar igual».
+                    {autorizadasMora.size > 0 && (
+                      <span className="font-medium text-amber-700"> {autorizadasMora.size} autorizado(s) para facturar igual.</span>
+                    )}
                   </p>
                 </div>
               )}
@@ -1765,10 +1808,25 @@ const CobrosMensuales = () => {
                             )}
                           </td>
                           <td className="px-3 py-2">
-                            {motivo
-                              ? <span className="inline-flex items-center gap-1.5 text-[11px] text-red-600" title={it.moraCobros > 0 ? 'No se factura mientras tenga facturas vencidas sin pagar' : motivo}>
+                            {it.moraCobros > 0 && Number(it.monto) > 0 && it.rut
+                              ? (autorizadasMora.has(it._key)
+                                  ? <span className="inline-flex items-center gap-1.5 text-[11px] text-amber-700">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                                      Se emite · con deuda
+                                      <button onClick={() => alternarMora(it)} className="text-slate-400 hover:text-slate-700 underline decoration-dotted ml-1">quitar</button>
+                                    </span>
+                                  : <span className="inline-flex items-center gap-1.5 text-[11px]">
+                                      <span className="text-red-600 inline-flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-red-500" />No se factura</span>
+                                      <button onClick={() => alternarMora(it)}
+                                        title="Emitirle la factura del mes aunque tenga una factura vencida sin pagar"
+                                        className="text-[10px] font-medium text-slate-700 border border-[#efe8dd] hover:border-slate-400 rounded px-1.5 py-0.5 ml-1">
+                                        Facturar igual
+                                      </button>
+                                    </span>)
+                            : motivo
+                              ? <span className="inline-flex items-center gap-1.5 text-[11px] text-red-600" title={motivo}>
                                   <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
-                                  {it.moraCobros > 0 ? 'No se factura' : motivo}
+                                  {motivo}
                                 </span>
                               : marcada
                                 ? <span className={`inline-flex items-center gap-1.5 text-[11px] ${it.folioDelMes ? 'text-amber-700' : 'text-slate-600'}`}
@@ -1816,6 +1874,12 @@ const CobrosMensuales = () => {
                         Vas a emitir <span className="font-medium text-slate-900">{seleccionadas.length} factura(s)</span> por{' '}
                         <span className="font-medium text-slate-900 tabular-nums">{clp(totalSel)}</span> de forma definitiva en el SII,
                         y se enviará el correo a cada cliente. No se puede deshacer.
+                        {autorizadasMora.size > 0 && (
+                          <span className="block mt-1 text-amber-700">
+                            {seleccionadas.filter(s => s.moraCobros > 0).length} se emiten <b>aunque deben</b> (autorizado a mano):{' '}
+                            {seleccionadas.filter(s => s.moraCobros > 0).map(s => `${s.razonSocial} (debe ${clp(s.moraMonto)})`).join(', ')}.
+                          </span>
+                        )}
                         {segundaFactura.length > 0 && (
                           <span className="block mt-1 text-amber-700">
                             {segundaFactura.length} recibirá una <b>segunda factura de este mes</b>:{' '}

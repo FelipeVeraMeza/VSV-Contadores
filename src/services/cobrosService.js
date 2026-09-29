@@ -24,6 +24,11 @@ export const getHistoricoCobrosApi = (sessionId, meses = 6) => {
   return fetchWithAuth(`/cobros/historico?meses=${meses}`, sessionId);
 };
 
+// Correos de las facturas del mes y cobros olvidados de meses anteriores (Resumen)
+export const getControlCobrosApi = (sessionId, periodo) => {
+  return fetchWithAuth(`/cobros/control${periodo ? `?periodo=${periodo}` : ''}`, sessionId);
+};
+
 // Genera los cobros POR_EMITIR del mes en curso
 export const generarCobrosApi = (sessionId) => {
   return fetchWithAuth('/cobros/generar', sessionId, { method: 'POST' });
@@ -93,15 +98,16 @@ export const cambiarPlanCobroApi = (sessionId, cobroId, planId) => {
 };
 
 // Previsualiza la facturación masiva: lista lo que se emitiría (para revisar/editar)
-export const previsualizarFacturacionApi = (sessionId) => {
-  return fetchWithAuth('/cobros/previsualizar-facturacion', sessionId);
+// `periodo` 'YYYY-MM': el mes cuyos cobros se facturan (vacío = el mes en curso).
+export const previsualizarFacturacionApi = (sessionId, periodo) => {
+  return fetchWithAuth(`/cobros/previsualizar-facturacion${periodo ? `?periodo=${periodo}` : ''}`, sessionId);
 };
 
 // Facturación masiva: emite el lote. Si se pasa `facturas` (lista revisada), emite
 // exactamente esa; si no, el backend la arma sola desde la BD.
-export const facturarMasivoApi = (sessionId, facturas) => {
+export const facturarMasivoApi = (sessionId, facturas, periodo) => {
   return fetchWithAuth('/cobros/facturar-masivo', sessionId,
-    { method: 'POST', body: facturas ? { facturas } : {} });
+    { method: 'POST', body: { ...(facturas ? { facturas } : {}), ...(periodo ? { periodo } : {}) } });
 };
 
 // Progreso en vivo del robot masivo

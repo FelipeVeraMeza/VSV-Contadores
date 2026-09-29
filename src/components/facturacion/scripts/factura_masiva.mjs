@@ -318,6 +318,44 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
         fallbackLineas = fs.readFileSync(RUTA_LOG, 'utf-8').toUpperCase().split('\n');
     }
 
+    // ¿YA ESTÁ FACTURADO? SE PREGUNTA AL COBRO, NO AL CALENDARIO · 29-09-2026
+    //
+    // El candado de arriba mira «¿este RUT tiene factura emitida ESTE MES?».
+    // Sirve para el mes en curso, pero falla al facturar un mes pasado: en
+    // octubre, facturando septiembre, saltaría a quien ya tiene su factura de
+    // octubre. Y deja pasar a quien ya tiene la de septiembre.
+    //
+    //  · Lo que viene del Cobro del Mes trae su cobro: si ya no está por emitir
+    //    (alguien lo facturó por otro lado), no se emite.
+    //  · Lo que viene de una planilla con mes de servicio: si esa empresa ya
+    //    tiene factura por ese mes, no se emite.
+    //  · Lo demás sigue con el candado de siempre.
+    const cobrosCerrados = new Set();
+    const servicioFacturado = new Set();
+    try {
+        const ids = facturasFront.map(f => f.cobroId).filter(Boolean);
+        if (ids.length) {
+            const { rows } = await pool.query(
+                `SELECT id::text FROM cobro_mensual
+                  WHERE id = ANY($1::uuid[])
+                    AND (estado <> 'POR_EMITIR' OR COALESCE(TRIM(folio), '') <> '')`, [ids]);
+            rows.forEach(r => cobrosCerrados.add(r.id));
+        }
+        const empresas = [...new Set(facturasFront
+            .filter(f => !f.cobroId && f.periodoServicio && f.empresa_id && f.empresa_id !== 'EXTERNO')
+            .map(f => f.empresa_id))];
+        if (empresas.length) {
+            const { rows } = await pool.query(
+                `SELECT empresa_id::text AS e, to_char(periodo, 'YYYY-MM') AS m FROM cobro_mensual
+                  WHERE empresa_id = ANY($1::uuid[])
+                    AND COALESCE(TRIM(folio), '') <> '' AND estado <> 'ANULADA'`, [empresas]);
+            rows.forEach(r => servicioFacturado.add(`${r.e}|${r.m}`));
+        }
+    } catch (e) {
+        console.log(`⚠️ [DEDUP COBRO] No se pudo revisar los cobros (${e.message}). Se usa el candado por mes.`);
+    }
+    const claveServicio = (f) => `${f.empresa_id}|${String(f.periodoServicio || '').slice(0, 7)}`;
+
     const pendientes = [];
     const reemitidos = [];
     // LAS QUE EL CANDADO SACA SE NOMBRAN · 28-09-2026
@@ -328,9 +366,14 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
         const rutCuerpo = String(f.rutReceptor || '').toUpperCase().trim();
         const nombrePlan = (f.producto?.nombre || '').toUpperCase();
         const esExclusion = nombrePlan.includes('HAMABU') || nombrePlan.includes('ANITA MARIA VEAS');
-        const yaFacturado = fallbackLineas
-            ? fallbackLineas.some(linea => linea.includes(rutCuerpo) && !linea.includes('FALLO') && !linea.includes('ERROR'))
-            : yaEmitidos.has(rutCuerpo);
+        const conServicio = !f.cobroId && f.periodoServicio && f.empresa_id && f.empresa_id !== 'EXTERNO';
+        const yaFacturado = f.cobroId
+            ? cobrosCerrados.has(String(f.cobroId))
+            : conServicio
+                ? servicioFacturado.has(claveServicio(f))
+                : fallbackLineas
+                    ? fallbackLineas.some(linea => linea.includes(rutCuerpo) && !linea.includes('FALLO') && !linea.includes('ERROR'))
+                    : yaEmitidos.has(rutCuerpo);
 
         // SEGUNDA FACTURA DEL MISMO MES, A PROPÓSITO.
         //
@@ -354,7 +397,11 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
             estado: 'omitida',
             error: esExclusion
                 ? 'Excluida del facturador masivo'
-                : 'Ya tiene factura emitida este mes: no se emite otra para no duplicar',
+                : f.cobroId
+                    ? 'Ese cobro ya se facturó por otro camino: no se emite otra para no duplicar'
+                    : conServicio
+                        ? 'Ya tiene factura por el servicio de ese mes: no se emite otra para no duplicar'
+                        : 'Ya tiene factura emitida este mes: no se emite otra para no duplicar',
         });
     });
     if (omitidasCandado.length) {
@@ -420,6 +467,26 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
             
             estadoRobot.actual = indiceGlobal;
             estadoRobot.rutActual = f.rutReceptor;
+
+            // Un lote de 80 facturas dura más de una hora. Si en ese rato alguien
+            // facturó a mano uno de estos cobros, emitirlo acá lo duplicaría: se
+            // vuelve a preguntar justo antes de cada una.
+            if (f.cobroId) {
+                try {
+                    const { rows: [cob] } = await pool.query(
+                        `SELECT estado, COALESCE(TRIM(folio), '') AS folio FROM cobro_mensual WHERE id = $1`, [f.cobroId]);
+                    if (cob && (cob.estado !== 'POR_EMITIR' || cob.folio)) {
+                        console.log(`⏭️ ${f.rutReceptor}: su cobro ya se facturó mientras corría el lote (folio ${cob.folio || '—'}). Se salta.`);
+                        estadoRobot.resultados.push({
+                            rut: `${f.rutReceptor}-${f.dvReceptor}`,
+                            razonSocial: f.datosCorreo?.razonSocial || '',
+                            estado: 'omitida',
+                            error: `Se facturó por otro camino mientras corría el lote${cob.folio ? ` (folio ${cob.folio})` : ''}`,
+                        });
+                        continue;
+                    }
+                } catch { /* si la base no responde, se sigue: el candado de arriba ya filtró */ }
+            }
 
             let intentoRealizado = 0;
             const MAX_INTENTOS = 3;
@@ -819,6 +886,7 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
                                         empresaId: empresaIdFinal, folio, tipoDte: 33,
                                         montoTotal: netoMasivo + ivaMasivo, montoNeto: netoMasivo,
                                         cobroId: f.cobroId || null,
+                                        periodoServicio: f.periodoServicio || null,
                                     });
                                     console.log(`✅ Guardado en Bóveda Historial.`);
                                 }
@@ -844,6 +912,7 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
                                     await asegurarCobroDeFactura(pool, {
                                         empresaId, folio, tipoDte: 33,
                                         montoTotal: neto + iva, montoNeto: neto, cobroId: f.cobroId || null,
+                                        periodoServicio: f.periodoServicio || null,
                                     });
                                     guardada = true;
                                     console.log('✅ Guardada en la BD al segundo intento.');

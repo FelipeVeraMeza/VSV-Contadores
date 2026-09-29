@@ -692,7 +692,7 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
                                     initial={{ opacity: 0, scale: 0.9 }}
                                     animate={{ opacity: 1, scale: 1 }}
                                     exit={{ opacity: 0, scale: 0.9 }}
-                                    onClick={() => navigate('/comunicaciones?sub=masivo')}
+                                    onClick={() => navigate('/facturacion?sub=envios')}
                                     title="Ver los correos que se le enviaron"
                                     className="hidden md:flex items-center gap-1.5 px-3 py-1.5 md:py-2 rounded-xl font-black uppercase tracking-widest text-[9px] md:text-[10px] bg-purple-500/20 text-purple-700 border border-purple-500/30 hover:bg-purple-600 hover:text-white transition-all shadow-lg"
                                 >

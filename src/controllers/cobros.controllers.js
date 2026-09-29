@@ -68,6 +68,16 @@ const periodoSql = (periodo) => {
     return /^\d{4}-(0[1-9]|1[0-2])$/.test(p) ? `${p}-01` : null;
 };
 
+// El mes a facturar: 'YYYY-MM' → 'YYYY-MM-01'; vacío → null (el mes en curso);
+// un mes FUTURO → false (no se factura un servicio que no ha empezado).
+export const periodoFacturable = (periodo) => {
+    const p = periodoSql(periodo);
+    if (!p) return null;
+    const hoy = new Date();
+    const actual = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-01`;
+    return p > actual ? false : p;
+};
+
 // Lista los cobros de un periodo, con datos de la empresa
 export const listarCobros = async (req, res) => {
     try {
@@ -119,6 +129,17 @@ export const listarCobros = async (req, res) => {
                     e.razon_social, p.nombre AS plan,
                     e.rut_encrypted, e.email_corporativo, e.nombre_rep,
                     (e.activo IS FALSE OR e.en_cartera IS FALSE) AS suspendida,
+                    -- DEUDA VENCIDA DEL CLIENTE (29-09-2026). Un cobro «por emitir»
+                    -- de un cliente que debe no sale en el lote salvo que se
+                    -- autorice a mano: la lista tiene que decirlo, o parece que
+                    -- se va a facturar y no. Misma regla que aplica el botón.
+                    (SELECT COALESCE(SUM(COALESCE(v.monto_facturado, v.monto_esperado)), 0)
+                       FROM cobro_mensual v
+                      WHERE v.empresa_id = cm.empresa_id AND v.id <> cm.id
+                        AND v.estado = 'PENDIENTE_PAGO' AND v.fecha_vencimiento < CURRENT_DATE) AS mora_monto,
+                    (SELECT MIN(v.periodo) FROM cobro_mensual v
+                      WHERE v.empresa_id = cm.empresa_id AND v.id <> cm.id
+                        AND v.estado = 'PENDIENTE_PAGO' AND v.fecha_vencimiento < CURRENT_DATE) AS mora_desde,
                     -- EL HISTORIAL DE PAGO DEL CLIENTE · 16-09-2026
                     --
                     -- Sirve para separar al moroso del pago que nadie registró.
@@ -203,6 +224,8 @@ export const listarCobros = async (req, res) => {
                 plan: r.plan || 'Sin plan',
                 // Cliente dado de baja que aún debe: sigue en cobranza, ya no en cartera
                 suspendida: r.suspendida === true,
+                moraMonto: Math.round(parseFloat(r.mora_monto) || 0),
+                moraDesde: r.mora_desde || null,
                 // Historial de pago: con esto la pantalla distingue al moroso del
                 // pago sin registrar. Ver el comentario largo en la consulta.
                 pagosPrevios: r.pagos_previos || 0,
@@ -1410,7 +1433,12 @@ export const construirFacturaRobot = (
 // emitirle otra factura al que lleva meses sin pagar agranda la deuda y ensucia
 // la cobranza. La decisión final es del usuario (la pantalla las desmarca pero
 // las deja visibles), así que acá solo se informa, no se excluye.
-const cobrosDelMesParaFacturar = async (organizacionId) => {
+// FACTURA EL MES ELEGIDO, NO SIEMPRE EL ACTUAL · 29-09-2026
+// Antes esto miraba solo el mes en curso: en octubre, lo que quedó por emitir de
+// septiembre no aparecía en ninguna revisión y se olvidaba. Y la pantalla
+// dejaba elegir septiembre pero al apretar «Facturar» traía octubre.
+// `periodo` = 'YYYY-MM-01' (null = el mes en curso).
+const cobrosDelMesParaFacturar = async (organizacionId, periodo = null) => {
     const { rows } = await pool.query(
         `SELECT cm.id AS cobro_id, cm.monto_esperado, cm.periodo,
                 -- El mes que de verdad cubre el servicio (24-09-2026). Viaja
@@ -1426,14 +1454,14 @@ const cobrosDelMesParaFacturar = async (organizacionId) => {
                 COALESCE(mora.n, 0)     AS mora_n,
                 COALESCE(mora.monto, 0) AS mora_monto,
                 mora.mas_antiguo        AS mora_mas_antiguo,
-                -- Factura del mes que este cliente YA tiene. El robot no vuelve a
-                -- emitirle salvo que se le pida expresamente, así que la pantalla
-                -- tiene que mostrarlo: si no, se manda el lote creyendo que va y
-                -- el cobro vuelve marcado con el folio viejo, sin factura nueva.
-                (SELECT de.folio FROM documentos_emitidos de
-                  WHERE de.empresa_id = e.id AND de.tipo_dte = 33
-                    AND de.fecha_emision >= date_trunc('month', CURRENT_DATE)
-                  ORDER BY de.fecha_emision DESC LIMIT 1) AS folio_del_mes
+                -- Factura que este cliente YA tiene por ESE mes (29-09-2026: se
+                -- mira el cobro del período, no la fecha de emisión, para que
+                -- funcione igual al facturar un mes pasado). La pantalla la
+                -- muestra y no la marca por defecto.
+                (SELECT TRIM(c2.folio) FROM cobro_mensual c2
+                  WHERE c2.empresa_id = e.id AND c2.periodo = cm.periodo
+                    AND COALESCE(TRIM(c2.folio), '') <> '' AND c2.estado <> 'ANULADA'
+                  ORDER BY c2.fecha_emision DESC NULLS LAST LIMIT 1) AS folio_del_mes
          FROM cobro_mensual cm
          JOIN empresa e ON e.id = cm.empresa_id
          LEFT JOIN plan p ON p.id = e.plan_id
@@ -1449,11 +1477,11 @@ const cobrosDelMesParaFacturar = async (organizacionId) => {
               AND ($1::uuid IS NULL OR v.organizacion_id = $1)
             GROUP BY v.empresa_id
          ) mora ON mora.empresa_id = cm.empresa_id
-         WHERE cm.periodo = date_trunc('month', CURRENT_DATE)::date
+         WHERE cm.periodo = COALESCE($2::date, date_trunc('month', CURRENT_DATE)::date)
            AND cm.estado = 'POR_EMITIR'
            AND ($1::uuid IS NULL OR cm.organizacion_id = $1)
          ORDER BY e.razon_social`,
-        [organizacionId]
+        [organizacionId, periodo]
     );
     return rows.map(r => {
         let rut = '';
@@ -1501,7 +1529,11 @@ export const previsualizarFacturacion = async (req, res) => {
         // cliente (PROHOME, 29-09-2026). Es idempotente y barata.
         await sincronizarAnulaciones(organizacionId).catch(e =>
             console.error('⚠️ No se pudieron aplicar las notas de crédito:', e.message));
-        const items = await cobrosDelMesParaFacturar(organizacionId);
+        const periodo = periodoFacturable(req.query.periodo);
+        if (periodo === false) {
+            return res.status(400).json({ success: false, message: 'No se puede facturar un mes que todavía no empieza.' });
+        }
+        const items = await cobrosDelMesParaFacturar(organizacionId, periodo);
         const facturar = [], omitidas = [];
         for (const it of items) {
             if (!it.rut)            omitidas.push({ ...it, motivo: 'Sin RUT' });
@@ -1537,8 +1569,12 @@ export const facturarCobrosMasivo = async (req, res) => {
 
         // Lista revisada desde el frontend (preview editable); si no viene, se arma
         // sola desde la BD (compatibilidad).
+        const periodo = periodoFacturable(req.body?.periodo);
+        if (periodo === false) {
+            return res.status(400).json({ success: false, message: 'No se puede facturar un mes que todavía no empieza.' });
+        }
         const revisadas = Array.isArray(req.body?.facturas) ? req.body.facturas : null;
-        const origenBruto = revisadas || await cobrosDelMesParaFacturar(organizacionId);
+        const origenBruto = revisadas || await cobrosDelMesParaFacturar(organizacionId, periodo);
 
         // REGLA: al cliente con facturas vencidas sin pagar no se le emite otra.
         //
@@ -1561,8 +1597,18 @@ export const facturarCobrosMasivo = async (req, res) => {
         );
         const morosos = new Set(enMora.map(r => r.empresa_id));
         const bloqueadas = [];
+        // FACTURAR IGUAL, UNO A UNO · 29-09-2026
+        // Decisión de Felipe: el deudor sigue fuera por defecto, pero se le puede
+        // facturar si alguien lo marca en la revisión («Facturar igual»). Solo
+        // cuenta la marca explícita en ESE cliente; queda en la bitácora con el
+        // nombre de quien lanzó el lote.
+        const autorizadasConDeuda = [];
         const origen = origenBruto.filter(it => {
             if (it.empresaId && morosos.has(it.empresaId)) {
+                if (it.facturarConDeuda === true) {
+                    autorizadasConDeuda.push(it.razonSocial || it.rut || 'sin nombre');
+                    return true;
+                }
                 bloqueadas.push(it.razonSocial || it.rut || 'sin nombre');
                 return false;
             }
@@ -1637,10 +1683,10 @@ export const facturarCobrosMasivo = async (req, res) => {
         const { rows: pendientesBD } = await pool.query(
             `SELECT cm.id, cm.empresa_id, e.razon_social
              FROM cobro_mensual cm JOIN empresa e ON e.id = cm.empresa_id
-             WHERE cm.periodo = date_trunc('month', CURRENT_DATE)::date
+             WHERE cm.periodo = COALESCE($2::date, date_trunc('month', CURRENT_DATE)::date)
                AND cm.estado = 'POR_EMITIR'
                AND ($1::uuid IS NULL OR cm.organizacion_id = $1)`,
-            [organizacionId]
+            [organizacionId, periodo]
         );
         const noIncluidas = pendientesBD
             .filter(c => !enviados.has(c.id) && !morosos.has(c.empresa_id))
@@ -1659,12 +1705,14 @@ export const facturarCobrosMasivo = async (req, res) => {
             modulo: 'cobros', accion: 'facturacion_masiva',
             entidad: 'periodo', entidadId: null,
             descripcion: `Facturación masiva de ${mesNombre}: ${facturas.length} factura(s)`
+                       + (autorizadasConDeuda.length ? `, ${autorizadasConDeuda.length} con deuda vencida autorizada(s) a mano` : '')
                        + (bloqueadas.length ? `, ${bloqueadas.length} bloqueada(s) por deuda vencida` : '')
                        + (omitidas ? `, ${omitidas} omitida(s)` : ''),
             detalle: {
                 total: facturas.length,
                 omitidas,
                 bloqueadas,
+                autorizadasConDeuda,
                 desviadas,
                 noIncluidas,
             },
@@ -2295,5 +2343,65 @@ export const historicoCobros = async (req, res) => {
     } catch (err) {
         console.error('❌ Error en histórico de cobros:', err.message);
         return res.status(500).json({ success: false, message: 'Error al obtener el histórico.' });
+    }
+};
+
+// ============================================================================
+// CONTROL DEL MES PARA EL RESUMEN · 29-09-2026
+// ----------------------------------------------------------------------------
+// Dos cosas que no se veían en ninguna parte sin ir a buscarlas:
+//
+//  · Los CORREOS de las facturas del mes: cuántas le llegaron al cliente,
+//    cuántas fallaron y cuántas se emitieron sin que saliera correo. Una
+//    factura sin correo es una factura que el cliente no sabe que tiene.
+//  · Lo que quedó POR EMITIR en meses anteriores. El Cobro del Mes muestra un
+//    mes a la vez: un cobro de enero sin emitir no aparece en ninguna vista
+//    del mes en curso y se pierde. El 29-09-2026 eran 6 por $301.508.
+// ============================================================================
+export const controlDelMes = async (req, res) => {
+    try {
+        const organizacionId = req.user?.organizacionId || null;
+        const periodo = periodoSql(req.query.periodo);
+        const { rows: [correos] } = await pool.query(
+            `WITH emitidas AS (
+                 SELECT cm.id, TRIM(cm.folio) AS folio
+                   FROM cobro_mensual cm
+                  WHERE cm.periodo = COALESCE($2::date, date_trunc('month', CURRENT_DATE)::date)
+                    AND ($1::uuid IS NULL OR cm.organizacion_id = $1)
+                    AND COALESCE(TRIM(cm.folio), '') <> ''
+                    AND cm.estado <> 'ANULADA'
+             )
+             SELECT COUNT(*)::int AS total,
+                    COUNT(*) FILTER (WHERE ult.estado = 'enviado')::int AS enviados,
+                    COUNT(*) FILTER (WHERE ult.estado IS NOT NULL AND ult.estado <> 'enviado')::int AS fallidos,
+                    COUNT(*) FILTER (WHERE ult.estado IS NULL)::int AS sin_enviar
+               FROM emitidas em
+               LEFT JOIN LATERAL (
+                    SELECT cf.estado FROM correos_facturas cf
+                     WHERE TRIM(cf.folio) = em.folio
+                       AND cf.organizacion_id IS NOT DISTINCT FROM $1::uuid
+                     ORDER BY cf.fecha DESC LIMIT 1
+               ) ult ON true`,
+            [organizacionId, periodo]);
+        const { rows: anteriores } = await pool.query(
+            `SELECT to_char(periodo, 'YYYY-MM') AS periodo, COUNT(*)::int AS n,
+                    COALESCE(SUM(monto_esperado), 0)::bigint AS monto
+               FROM cobro_mensual
+              WHERE estado = 'POR_EMITIR' AND monto_esperado > 0
+                AND periodo < date_trunc('month', CURRENT_DATE)::date
+                AND ($1::uuid IS NULL OR organizacion_id = $1)
+              GROUP BY 1 ORDER BY 1`,
+            [organizacionId]);
+        return res.json({
+            success: true,
+            correos: {
+                total: correos.total, enviados: correos.enviados,
+                fallidos: correos.fallidos, sinEnviar: correos.sin_enviar,
+            },
+            porEmitirAnteriores: anteriores.map(a => ({ periodo: a.periodo, n: a.n, monto: Number(a.monto) })),
+        });
+    } catch (err) {
+        console.error('❌ Error en el control del mes:', err.message);
+        return res.status(500).json({ success: false, message: 'Error al obtener el control del mes.' });
     }
 };

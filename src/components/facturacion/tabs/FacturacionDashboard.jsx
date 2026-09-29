@@ -1,8 +1,8 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, ArrowRight, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Loader2, ArrowRight, AlertTriangle, RefreshCw, Mail, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
-import { getResumenCobrosApi, getCobrosApi, getHistoricoCobrosApi } from '@/services/cobrosService';
+import { getResumenCobrosApi, getCobrosApi, getHistoricoCobrosApi, getControlCobrosApi } from '@/services/cobrosService';
 
 // ===============================================================
 // DASHBOARD DE FACTURACIÓN · 29-09-2026
@@ -48,21 +48,27 @@ const FacturacionDashboard = () => {
     const [resumen, setResumen] = useState(null);
     const [vencidos, setVencidos] = useState([]);
     const [historico, setHistorico] = useState([]);
+    const [control, setControl] = useState(null);
     const [cargando, setCargando] = useState(true);
     const [error, setError] = useState(null);
 
     const ir = (filtro) => navigate(`/facturacion?sub=cobros${filtro ? `&filtro=${filtro}` : ''}`);
+    const irMes = (periodo) => navigate(`/facturacion?sub=cobros&periodo=${periodo}&filtro=POR_EMITIR`);
 
     const cargar = useCallback(async () => {
         if (!user?.sessionId) return;
         setCargando(true); setError(null);
         try {
-            const [r1, r2, r3] = await Promise.all([
+            const [r1, r2, r3, r4] = await Promise.all([
                 getResumenCobrosApi(user.sessionId),
                 getCobrosApi(user.sessionId, { vencidos: true }),
                 getHistoricoCobrosApi(user.sessionId, 6),
+                getControlCobrosApi(user.sessionId),
             ]);
-            const [d1, d2, d3] = await Promise.all([r1.json(), r2.json(), r3.json().catch(() => ({}))]);
+            const [d1, d2, d3, d4] = await Promise.all([
+                r1.json(), r2.json(), r3.json().catch(() => ({})), r4.json().catch(() => ({})),
+            ]);
+            setControl(d4?.success ? d4 : null);
             if (!d1?.success) throw new Error(d1?.message || 'No se pudo cargar el resumen.');
             setResumen(d1);
             setVencidos((d2?.cobros || []).filter(c => c.vencido));
@@ -175,6 +181,66 @@ const FacturacionDashboard = () => {
                     )}
                 </Tarjeta>
             </div>
+
+            {/* LO QUE HAY QUE REVISAR · 29-09-2026: los correos de las facturas del
+                mes y lo que quedó sin emitir de meses anteriores. Ninguna de las
+                dos cosas se veía sin ir a buscarla. */}
+            {control && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    <Tarjeta titulo="Correos de las facturas del mes" accion="Ir a Envío de facturas"
+                        onAccion={() => navigate('/facturacion?sub=envios')}>
+                        {control.correos.total === 0 ? (
+                            <p className="text-xs text-slate-400">Todavía no hay facturas emitidas este mes.</p>
+                        ) : (
+                            <div className="grid grid-cols-3 gap-2">
+                                <div>
+                                    <p className="text-[11px] text-slate-500 flex items-center gap-1"><CheckCircle2 size={11} className="text-emerald-600" /> Enviados</p>
+                                    <p className="text-xl font-semibold tabular-nums text-slate-900">{control.correos.enviados}</p>
+                                </div>
+                                <div>
+                                    <p className="text-[11px] text-slate-500">Fallidos</p>
+                                    <p className={`text-xl font-semibold tabular-nums ${control.correos.fallidos > 0 ? 'text-red-600' : 'text-slate-300'}`}>{control.correos.fallidos}</p>
+                                </div>
+                                <div>
+                                    <p className="text-[11px] text-slate-500 flex items-center gap-1"><Mail size={11} /> Sin enviar</p>
+                                    <p className={`text-xl font-semibold tabular-nums ${control.correos.sinEnviar > 0 ? 'text-amber-700' : 'text-slate-300'}`}>{control.correos.sinEnviar}</p>
+                                </div>
+                            </div>
+                        )}
+                        {(control.correos.fallidos > 0 || control.correos.sinEnviar > 0) && (
+                            <p className="text-[11px] text-amber-700 mt-2">
+                                Hay clientes que no recibieron su factura por correo. Reenvíalas desde Envío de facturas.
+                            </p>
+                        )}
+                    </Tarjeta>
+
+                    <Tarjeta titulo="Quedó por emitir en meses anteriores">
+                        {control.porEmitirAnteriores.length === 0 ? (
+                            <p className="text-xs text-slate-400 flex items-center gap-1.5"><CheckCircle2 size={12} className="text-emerald-600" /> No quedó nada pendiente de meses anteriores.</p>
+                        ) : (
+                            <>
+                                <ul className="divide-y divide-[#f5f0e8]">
+                                    {control.porEmitirAnteriores.map(m => (
+                                        <li key={m.periodo} className="flex items-center justify-between gap-2 py-1.5 text-xs">
+                                            <span className="text-slate-800 capitalize">
+                                                {new Date(`${m.periodo}-02`).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' })}
+                                                <span className="text-slate-400"> · {m.n} cobro{m.n === 1 ? '' : 's'}</span>
+                                            </span>
+                                            <span className="flex items-center gap-3">
+                                                <span className="tabular-nums text-amber-700 font-semibold">{clp(m.monto)}</span>
+                                                <button onClick={() => irMes(m.periodo)} className="text-[11px] text-slate-500 hover:text-slate-900 underline decoration-dotted">revisar</button>
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                                <p className="text-[11px] text-slate-500 mt-2">
+                                    Nadie los facturó y no aparecen en el mes actual. Revisa si se deben cobrar o si hay que darlos de baja.
+                                </p>
+                            </>
+                        )}
+                    </Tarjeta>
+                </div>
+            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-5 gap-3">
                 {/* Quién debe, de mayor a menor. */}

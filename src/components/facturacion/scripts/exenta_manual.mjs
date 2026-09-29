@@ -334,6 +334,7 @@ export async function emitirExentaPuppeteer(datos, credSii = credencialesDelSist
                         const cobro = await asegurarCobroDeFactura(client, {
                             empresaId: empresaIdFinal, folio, montoTotal, montoNeto,
                             tipoDte, fechaEmision,
+                            periodoServicio: datos.periodoServicio || null,
                         });
                         if (cobro.creado) {
                             console.log(`   → cobro creado para el folio ${folio}`);

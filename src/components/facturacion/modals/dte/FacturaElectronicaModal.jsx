@@ -57,6 +57,27 @@ const getCurrentMonth = () => {
   return meses[new Date().getMonth()];
 };
 
+// EL MES DEL SERVICIO · 29-09-2026
+// La factura dice qué mes cobra, y el cobro queda en ESE mes (no en el de hoy).
+// Caso: en octubre se factura el servicio de septiembre de un cliente atrasado.
+const MESES_GLOSA = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"];
+const mesISO = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+const glosaMes = (periodo) => {
+  const [a, m] = String(periodo || mesISO()).split('-').map(Number);
+  return `SERVICIOS CORRESPONDIENTES A ${MESES_GLOSA[m - 1]} ${a}`;
+};
+// El mes actual y los 12 anteriores: no se factura un servicio que no empezó.
+const opcionesMes = () => {
+  const hoy = new Date();
+  return Array.from({ length: 13 }, (_, i) => {
+    const d = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1);
+    return { valor: mesISO(d), texto: `${MESES_GLOSA[d.getMonth()]} ${d.getFullYear()}` };
+  });
+};
+// Una glosa escrita por el sistema (se puede reemplazar al cambiar el mes) o por
+// una persona (se respeta: alguien escribió otra cosa a propósito).
+const esGlosaAutomatica = (t) => /^SERVICIOS CORRESPONDIENTES A [A-Z]+( \d{4})?$/.test(String(t || '').trim().toUpperCase());
+
 const formatRutSimple = (rut) => {
   if (!rut) return "";
   const cleaned = String(rut).replace(/[^0-9kK]/g, '').toUpperCase();
@@ -83,7 +104,7 @@ const createEmptyItem = () => ({
   rutSolicita: "", 
   unidadProducto: "1",  
   descuentoPct: "", 
-  descripcionProducto: `SERVICIOS CORRESPONDIENTES A ${getCurrentMonth()}`, 
+  descripcionProducto: glosaMes(), 
 });
 
 // =======================================================
@@ -165,6 +186,14 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
 
   const [activeTab, setActiveTab] = useState(TABS.UNICA);
   const [item, setItem] = useState(createEmptyItem());
+  // Mes del servicio: vale para la factura única y para el lote masivo.
+  const [periodoServicio, setPeriodoServicio] = useState(mesISO());
+  const cambiarPeriodoServicio = (p) => {
+    setPeriodoServicio(p);
+    const glosa = glosaMes(p);
+    setItem(prev => (esGlosaAutomatica(prev.descripcionProducto) ? { ...prev, descripcionProducto: glosa } : prev));
+    setBulkRows(prev => prev.map(r => (esGlosaAutomatica(r.observacion) ? { ...r, observacion: glosa } : r)));
+  };
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
   const [folioGenerado, setFolioGenerado] = useState(null);
@@ -272,6 +301,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
     setActiveRowIndex(null);
     setActiveTab(TABS.UNICA);
     setIsBulkSubmitting(false);
+    setPeriodoServicio(mesISO());
 
     // 🔥 Siempre cargamos la lista del CRM: la pestaña MASIVA la necesita para
     // cruzar los RUT del Excel y saber qué empresas ya están registradas (no son externas).
@@ -294,7 +324,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
         contactoReceptor: email,
         name: selectedCompany.plan_nombre || selectedCompany.plan || "",
         precio: selectedCompany.honorarioNeto || selectedCompany.honorario_neto || selectedCompany.precioMensual || selectedCompany.impuesto_pagar || selectedCompany.neto || "",
-        descripcionProducto: `SERVICIOS CORRESPONDIENTES A ${getCurrentMonth()}`,
+        descripcionProducto: glosaMes(periodoServicio),
       });
     } else {
       setItem(createEmptyItem());
@@ -383,7 +413,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
       // (honorario_neto / precio_mensual), NO impuesto_pagar (que es otra cosa y
       // casi siempre está en 0). Se cae a los campos viejos por si acaso.
       precio: cliente.honorarioNeto || cliente.honorario_neto || cliente.precioMensual || cliente.impuesto_pagar || cliente.neto || prev.precio,
-      descripcionProducto: `SERVICIOS CORRESPONDIENTES A ${getCurrentMonth()}`
+      descripcionProducto: glosaMes(periodoServicio)
     }));
   };
 
@@ -492,7 +522,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
           razonSocial: razonFinal,
           plan: planFinal,
           precio: netoNum > 0 ? String(netoNum) : "",
-          observacion: `SERVICIOS CORRESPONDIENTES A ${getCurrentMonth()}`,
+          observacion: glosaMes(periodoServicio),
           contacto: correoFinal,
           estado: estadoFila,
           motivo: estadoFila === "omitido" ? "Neto en $0 — no se factura" : "",
@@ -555,7 +585,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
       razonSocial: '---',
       plan: '',
       precio: '',
-      observacion: `SERVICIOS CORRESPONDIENTES A ${getCurrentMonth()}`,
+      observacion: glosaMes(periodoServicio),
       contacto: '',
       estado: 'pendiente',
       motivo: ''
@@ -657,6 +687,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
 
       return {
         empresa_id: row.id,
+        periodoServicio,
         tipo_documento: "33", 
         rutReceptor: rutFull,
         dvReceptor: dv,
@@ -744,6 +775,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
       
       const payload = {
         empresa_id: empresaEfectiva.id,
+        periodoServicio,
         razonSocial: razonSocialSegura,
         rutReceptor: rutFull,
         dvReceptor: dv,
@@ -962,6 +994,16 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                         </div>
                       </div>
                       <div className="md:col-span-2 space-y-2">
+                        <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Mes del servicio</Label>
+                        <select value={periodoServicio} onChange={(e) => cambiarPeriodoServicio(e.target.value)}
+                          className="w-full h-12 bg-slate-50 border border-[#efe8dd] rounded-xl px-3 text-sm font-bold text-slate-800 uppercase outline-none focus:border-blue-500">
+                          {opcionesMes().map(o => <option key={o.valor} value={o.valor}>{o.texto}</option>)}
+                        </select>
+                        <p className="text-[10px] text-slate-500 ml-1 leading-snug">
+                          La factura queda en el cobro de ese mes. Si el cliente tenía ese mes «por emitir» y el valor coincide, esta factura lo salda; si no, queda como un cobro adicional de ese mes.
+                        </p>
+                      </div>
+                      <div className="md:col-span-2 space-y-2">
                         <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Observaciones / Mes</Label>
                         <Input value={cleanStr(item.descripcionProducto)} onChange={(e) => setItem({ ...item, descripcionProducto: e.target.value })} className="h-12 bg-slate-50 border-[#efe8dd] rounded-xl uppercase" placeholder="EJ: SERVICIOS CORRESPONDIENTES A..." />
                       </div>
@@ -975,6 +1017,15 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
               {/* ================================================= */}
               {activeTab === TABS.MASIVA && (
                 <div className="flex-1 flex flex-col overflow-hidden animate-in fade-in duration-300">
+                  {/* Mes del servicio del lote completo */}
+                  <div className="flex flex-wrap items-center gap-3 mb-3 flex-shrink-0">
+                    <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Mes del servicio</span>
+                    <select value={periodoServicio} onChange={(e) => cambiarPeriodoServicio(e.target.value)} disabled={isBulkSubmitting}
+                      className="h-9 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 text-xs font-bold text-slate-800 uppercase outline-none focus:border-blue-500 disabled:opacity-50">
+                      {opcionesMes().map(o => <option key={o.valor} value={o.valor}>{o.texto}</option>)}
+                    </select>
+                    <span className="text-[10px] text-slate-500">Cada factura queda en el cobro de ese mes. A quien ya tiene factura por ese mes no se le emite otra.</span>
+                  </div>
                   
                   {/* 🔥 BARRA DE PROGRESO EN VIVO */}
                   {progresoRobot.activo && (
