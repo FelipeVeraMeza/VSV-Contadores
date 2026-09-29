@@ -29,6 +29,8 @@
 
 ---
 
+
+
 ### 1. Auditoría de permisos y limpieza del login
 - Se revisaron los 2 usuarios y sus permisos.
 - Se **quitaron las credenciales demo** del login (ya no aparece "ejemplo@vsv.cl", solo "Correo").
