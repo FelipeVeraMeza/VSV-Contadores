@@ -94,12 +94,15 @@ export const saveCredencialGlobal = async (req, res) => {
         const { dteRut, dteDv, dtePass, pfxPass, ciudad } = req.body;
 
         // El RUT y el DV son campos separados: el RUT es solo el cuerpo (sin DV).
-        const rutBody = dteRut !== undefined ? String(dteRut).replace(/[.\s]/g, '').trim() : '';
+        // `!= null` y no `!== undefined`: String(null) es 'null', y se habría
+        // cifrado y guardado «null» como clave del certificado.
+        const hay = (v) => v != null && String(v).trim() !== '';
+        const rutBody = hay(dteRut) ? String(dteRut).replace(/[.\s]/g, '').trim() : '';
         const rutEnc = rutBody !== '' ? encrypt(rutBody) : null;
-        const passEnc = (dtePass !== undefined && String(dtePass).trim() !== '') ? encrypt(String(dtePass)) : null;
-        const pfxEnc = (pfxPass !== undefined && String(pfxPass).trim() !== '') ? encrypt(String(pfxPass)) : null;
-        const dv = (dteDv !== undefined && String(dteDv).trim() !== '') ? String(dteDv).trim() : null;
-        const city = (ciudad !== undefined && String(ciudad).trim() !== '') ? String(ciudad).trim() : null;
+        const passEnc = hay(dtePass) ? encrypt(String(dtePass)) : null;
+        const pfxEnc = hay(pfxPass) ? encrypt(String(pfxPass)) : null;
+        const dv = hay(dteDv) ? String(dteDv).trim() : null;
+        const city = hay(ciudad) ? String(ciudad).trim() : null;
 
         await pool.query(
             `INSERT INTO credencial_global

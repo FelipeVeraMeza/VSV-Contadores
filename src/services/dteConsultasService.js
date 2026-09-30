@@ -30,6 +30,11 @@ export const obtenerHistorialBunker = (empresaId, sessionId) =>
 export const obtenerComprasBunker = (empresaId, sessionId) =>
     pedir(`/dte-consulta/compras?empresa_id=${empresaId}`, sessionId);
 
+// Ficha de un documento (al pinchar un folio del Historial): cobro, notas que
+// lo anulan, envíos, contabilidad y caja. `libro`: 'VENTAS' | 'COMPRAS'.
+export const obtenerDetalleDocumento = (id, libro, sessionId) =>
+    pedir(`/dte-consulta/documento/${encodeURIComponent(id)}?libro=${libro}`, sessionId);
+
 // Los números de WhatsApp de un cliente, por RUT, para mandarle una factura.
 // No envía nada: la pantalla abre el chat y la persona adjunta el PDF.
 export const obtenerDestinosWhatsapp = (rut, sessionId) =>

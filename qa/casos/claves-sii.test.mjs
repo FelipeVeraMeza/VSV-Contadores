@@ -176,7 +176,10 @@ describe('El estado del cifrado', () => {
         const clientes = readFileSync('src/controllers/clientes.controllers.js', 'utf8');
         const companies = readFileSync('src/controllers/companies.controllers.js', 'utf8');
 
-        assert.ok(/sii_password_encrypted = \$\$\{paramIndex\+\+\}[\s\S]{0,120}encrypt\(claveSII\)/.test(clientes),
+        // 30-09-2026: la ficha hace upsert (12 empresas no tenían fila y la
+        // clave se perdía). Sigue cifrando: `cifrar` es encrypt o ''.
+        assert.ok(/const cifrar = \(v\) => \(vacio\(v\) \? '' : encrypt\(/.test(clientes)
+                  && /const sii = claveSII !== undefined \? cifrar\(claveSII\)/.test(clientes),
             'actualizar un cliente guardaría la clave del SII sin cifrar');
         assert.ok(/INSERT INTO empresa_credenciales[\s\S]{0,400}encrypt\(siiPassword\)/.test(companies),
             'crear una empresa guardaría la clave del SII sin cifrar');

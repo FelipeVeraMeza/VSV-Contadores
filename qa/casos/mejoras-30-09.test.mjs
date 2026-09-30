@@ -129,7 +129,9 @@ describe('Sincronización del Historial: tabla vacía', () => {
   // La función no se puede importar (el módulo arranca el robot al cargarse):
   // se toma su código y se corre con una página del SII simulada.
   const correr = async (archivo, nombreFn, pagina) => {
-    const src = await leer(`sii_core/sii_historial_DTE/${archivo}`);
+    // En Windows git deja los archivos con \r\n (core.autocrlf): sin normalizar,
+    // '\n}\n' no aparece, la función sale vacía y la prueba falla sin motivo.
+    const src = (await leer(`sii_core/sii_historial_DTE/${archivo}`)).replace(/\r\n/g, '\n');
     const ini = src.indexOf(`async function ${nombreFn}(page)`);
     const fin = src.indexOf('\n}\n', ini) + 2;
     const fn = new Function('fechaLimiteSii', 'describirRango', 'console',

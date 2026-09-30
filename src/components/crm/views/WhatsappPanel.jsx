@@ -1,3 +1,4 @@
+import { conExito } from '@/services/apiClient';
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
     Search, Send, Sparkles, CheckCheck, ChevronDown, MessageCircle, Phone,
@@ -359,7 +360,8 @@ const WhatsappPanel = () => {
     const handleEliminarSesion = async () => {
         if (!sesion) return;
         if (!window.confirm(`¿Eliminar el número "${sesion.nombre}"? Se desvinculará el teléfono. El historial de conversaciones se conserva.`)) return;
-        await eliminarSesionApi(authSid, sesion.id);
+        try { await conExito(eliminarSesionApi(authSid, sesion.id)); }
+        catch (e) { toast({ variant: 'destructive', title: 'No se eliminó el número', description: e.message }); return; }
         setSesiones(prev => prev.filter(s => s.id !== sesion.id));
         setSesionId(prev => (prev === sesion.id ? null : prev));
     };
@@ -370,10 +372,13 @@ const WhatsappPanel = () => {
         setEnviando(true);
         setInput('');
         try {
-            await enviarMensajeApi(authSid, convId, texto);
+            await conExito(enviarMensajeApi(authSid, convId, texto));
             const r = await getMensajesApi(authSid, convId);
             if (r.ok) setDetalle(await r.json());
-        } catch { setInput(texto); }
+        } catch (e) {
+            setInput(texto);
+            toast({ variant: 'destructive', title: 'El mensaje no se envió', description: e.message });
+        }
         finally { setEnviando(false); }
     };
 
@@ -386,7 +391,7 @@ const WhatsappPanel = () => {
         if (!sesion) return;
         const nuevo = !sesion.autoIa;
         setSesiones(prev => prev.map(s => s.id === sesion.id ? { ...s, autoIa: nuevo } : s));
-        try { await setAutoSesionApi(authSid, sesion.id, nuevo); }
+        try { await conExito(setAutoSesionApi(authSid, sesion.id, nuevo)); }
         catch { setSesiones(prev => prev.map(s => s.id === sesion.id ? { ...s, autoIa: !nuevo } : s)); }
     };
 
@@ -394,7 +399,7 @@ const WhatsappPanel = () => {
         if (!detalle) return;
         const nuevo = !detalle.autoIa;
         setDetalle(prev => ({ ...prev, autoIa: nuevo }));
-        try { await setAutoConversacionApi(authSid, convId, nuevo); }
+        try { await conExito(setAutoConversacionApi(authSid, convId, nuevo)); }
         catch { setDetalle(prev => ({ ...prev, autoIa: !nuevo })); }
     };
 

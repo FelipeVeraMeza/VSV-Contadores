@@ -570,3 +570,165 @@ export const consultarComprasBunkerController = async (req, res) => {
         return res.status(500).json({ ok: false, error: 'Error al obtener compras.' });
     }
 };
+
+// ========================================================
+// 3. DETALLE DE UN DOCUMENTO · 30-09-2026
+// --------------------------------------------------------
+// Al pinchar un folio del Historial se abre su ficha: no solo los montos de la
+// fila, sino lo que le pasó al documento después de emitirse —si se cobró, si
+// una nota de crédito lo anuló, a quién se le mandó, si está contabilizado—.
+// Antes eso estaba repartido en cinco pantallas y había que buscarlo a mano.
+//
+// El alcance es el mismo del listado: un documento que no se vería en la tabla
+// tampoco se puede abrir pidiéndolo por id.
+// ========================================================
+const TABLAS_LIBRO = {
+    VENTAS:  { firma: 'documentos_emitidos',  empresa: 'documentos_emitidos_empresa',  rut: 'rut_cliente',   nombre: 'razon_social_cliente' },
+    COMPRAS: { firma: 'documentos_recibidos', empresa: 'documentos_recibidos_empresa', rut: 'rut_proveedor', nombre: 'razon_social_proveedor' },
+};
+
+// Código de referencia del SII (campo CodRef de una nota).
+const COD_REF = { 1: 'Anula el documento', 2: 'Corrige texto', 3: 'Corrige montos' };
+
+// El RUT se compara solo por dígitos y K: cada origen lo guarda distinto.
+const RUT_IGUAL = (col, param) =>
+    `(${param}::text IS NULL OR regexp_replace(upper(${col}), '[^0-9K]', '', 'g') = regexp_replace(upper(${param}::text), '[^0-9K]', '', 'g'))`;
+
+export const detalleDocumentoController = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const libro = String(req.query.libro || 'VENTAS').toUpperCase();
+        const T = TABLAS_LIBRO[libro];
+        if (!T) return res.status(400).json({ ok: false, error: 'Libro inválido.' });
+        if (!/^[0-9a-f-]{36}$/i.test(String(id || ''))) {
+            return res.status(400).json({ ok: false, error: 'Documento inválido.' });
+        }
+        const org = req.user?.organizacionId || null;
+
+        // ¿En qué libro está? Las tablas de la firma y las de cada empresa
+        // tienen columnas distintas; por eso SELECT * y se lee lo que haya.
+        let origen = 'firma';
+        let { rows: [doc] } = await pool.query(`SELECT * FROM ${T.firma} WHERE id = $1`, [id]);
+        if (!doc) {
+            origen = 'empresa';
+            ({ rows: [doc] } = await pool.query(`SELECT * FROM ${T.empresa} WHERE id = $1`, [id]));
+        }
+        const noVisible = () => res.status(404).json({ ok: false, error: 'Documento no encontrado.' });
+        if (!doc) return noVisible();
+
+        // --- Alcance: el mismo del listado ---
+        const { rows: [principal] } = await pool.query(
+            'SELECT id FROM empresa WHERE es_principal AND organizacion_id IS NOT DISTINCT FROM $1::uuid LIMIT 1', [org]);
+        if (origen === 'empresa') {
+            if (!await empresaPermitida(req, doc.empresa_id)) return noVisible();
+        } else {
+            if (doc.empresa_id) {
+                const { rows: [e] } = await pool.query('SELECT organizacion_id FROM empresa WHERE id = $1', [doc.empresa_id]);
+                if (!e || (e.organizacion_id || null) !== org) return noVisible();
+            }
+            // Quien ve solo sus empresas asignadas no ve el libro de la firma,
+            // salvo que tenga asignada la principal (igual que en el listado).
+            if (veSoloAsignadas(req) && !(principal && await empresaPermitida(req, principal.id))) return noVisible();
+        }
+
+        const folioTxt = String(doc.folio ?? '');
+        const rutDoc = normalizarRut(doc[T.rut]);
+        const tipo = Number(doc.tipo_dte);
+
+        // Empresa del CRM ligada al documento. En el libro de la firma es el
+        // cliente facturado; en el de una empresa, la empresa dueña.
+        let empresa = null;
+        if (doc.empresa_id) {
+            const { rows: [e] } = await pool.query(
+                `SELECT e.id, e.razon_social, e.email_corporativo AS correo, p.nombre AS plan, u.nombre AS responsable
+                   FROM empresa e
+                   LEFT JOIN plan p ON p.id = e.plan_id
+                   LEFT JOIN usuario u ON u.id = e.responsable_id
+                  WHERE e.id = $1`, [doc.empresa_id]);
+            empresa = e || null;
+        }
+
+        // Notas y documento de referencia: dentro del mismo libro. Solo las
+        // tablas de la firma guardan la referencia (folio_ref).
+        const tablaDoc = origen === 'firma' ? T.firma : T.empresa;
+        const tieneRefs = origen === 'firma';
+        const alcanceRef = `(d.empresa_id IS NULL OR d.empresa_id IN (SELECT id FROM empresa WHERE organizacion_id IS NOT DISTINCT FROM $3::uuid))`;
+
+        const notas = tieneRefs ? (await pool.query(
+            `SELECT d.id, d.tipo_dte, d.folio, d.fecha_emision, d.monto_neto, d.monto_iva, d.monto_total, d.cod_ref
+               FROM ${tablaDoc} d
+              WHERE d.folio_ref = $1 AND d.tipo_dte_ref = $2 AND ${alcanceRef}
+              ORDER BY d.fecha_emision`, [doc.folio, tipo, org])).rows : [];
+
+        let referencia = null;
+        if (tieneRefs && doc.folio_ref) {
+            const { rows: [r] } = await pool.query(
+                `SELECT d.id, d.tipo_dte, d.folio, d.fecha_emision, d.monto_total
+                   FROM ${tablaDoc} d
+                  WHERE d.folio = $1 AND d.tipo_dte IS NOT DISTINCT FROM $2 AND ${alcanceRef}
+                  LIMIT 1`, [doc.folio_ref, doc.tipo_dte_ref, org]);
+            referencia = {
+                folio: doc.folio_ref, tipoDte: doc.tipo_dte_ref, codRef: doc.cod_ref,
+                motivo: COD_REF[doc.cod_ref] || null, documento: r || null,
+            };
+        }
+
+        // Cobro del mes: solo existe para lo que factura la firma.
+        let cobro = null;
+        if (libro === 'VENTAS' && origen === 'firma' && folioTxt) {
+            const { rows: [c] } = await pool.query(
+                `SELECT periodo, estado, monto_esperado, monto_facturado, monto_anulado, fecha_vencimiento,
+                        fecha_pago, pagado_por_nombre, medio_pago, forma_pago, orden_compra, nota_precio,
+                        servicio_desde, servicio_hasta
+                   FROM cobro_mensual
+                  WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND folio = $2
+                    AND (tipo_dte IS NULL OR tipo_dte = $3)
+                  ORDER BY created_at DESC LIMIT 1`, [org, folioTxt, String(tipo)]);
+            cobro = c || null;
+        }
+
+        // Envíos por correo. El folio solo no basta —una nota y una factura
+        // vieja pueden compartir número—: se cruza también por RUT.
+        const correos = (libro === 'VENTAS' && folioTxt) ? (await pool.query(
+            `SELECT fecha, correo, estado, motivo
+               FROM correos_facturas
+              WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND folio = $2 AND ${RUT_IGUAL('rut', '$3')}
+              ORDER BY fecha DESC LIMIT 20`, [org, folioTxt, rutDoc])).rows : [];
+
+        // Contabilidad: misma clave que upsertComprobante (empresa + clase +
+        // tipo + folio + RUT de la contraparte). El libro de la firma se
+        // contabiliza en la empresa principal.
+        const empresaContable = origen === 'empresa' ? doc.empresa_id : (principal?.id || null);
+        const comprobantes = (await pool.query(
+            `SELECT numero_comprobante, fecha, tipo, estado, glosa, contabilizado_por, contabilizado_at
+               FROM comprobantes
+              WHERE empresa_id IS NOT DISTINCT FROM $1::uuid AND clase = $2 AND tipo_dte = $3 AND folio = $4
+                AND ($5::text IS NULL OR rut_contraparte = $5)
+              ORDER BY created_at DESC LIMIT 5`,
+            [empresaContable, libro === 'VENTAS' ? 'venta' : 'compra', tipo, doc.folio, rutDoc])).rows;
+
+        // Pagos o cobros registrados en caja con este folio.
+        const caja = folioTxt ? (await pool.query(
+            `SELECT fecha, tipo, monto, medio_pago, glosa, creado_por
+               FROM movimientos_caja
+              WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND folio_asociado = $2 AND ${RUT_IGUAL('rut', '$3')}
+              ORDER BY fecha DESC LIMIT 20`, [org, folioTxt, rutDoc])).rows : [];
+
+        return res.json({
+            ok: true,
+            documento: {
+                id: doc.id, libro, origen, tipoDte: tipo, folio: doc.folio,
+                fechaEmision: doc.fecha_emision, creadoEn: doc.created_at,
+                rut: doc[T.rut] || null, razonSocial: doc[T.nombre] || empresa?.razon_social || null,
+                montoNeto: Number(doc.monto_neto) || 0, montoIva: Number(doc.monto_iva) || 0,
+                montoTotal: Number(doc.monto_total) || 0,
+                periodoTributario: doc.periodo_tributario || null,
+                origenRegistro: doc.ref_origen || null,
+            },
+            empresa, referencia, notas, cobro, correos, comprobantes, caja,
+        });
+    } catch (error) {
+        console.error('❌ Error detalle de documento:', error.message);
+        return res.status(500).json({ ok: false, error: 'No se pudo cargar el documento.' });
+    }
+};

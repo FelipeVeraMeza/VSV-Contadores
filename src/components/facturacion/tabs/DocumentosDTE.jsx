@@ -10,7 +10,9 @@ import { descargarPdfFolio } from '@/services/apiDTE.js';
 // Mandar la factura por WhatsApp (FACTURADOR, 18-09-2026): abre el chat con el
 // número y el mensaje escritos; la persona adjunta el PDF.
 import BotonWhatsappFactura from '@/components/facturacion/modals/dte/BotonWhatsappFactura';
-import { API_BASE_URL } from '../../../../config.js'; 
+// Ficha del documento: se abre al pinchar una fila (30-09-2026).
+import DetalleDocumento from '@/components/facturacion/modals/dte/DetalleDocumento';
+import { API_BASE_URL } from '../../../../config.js';
 
 const NOMBRES_DTE = {
   33: "Factura Electrónica",
@@ -19,8 +21,18 @@ const NOMBRES_DTE = {
   56: "Nota de Débito",
   52: "Guía de Despacho",
   39: "Boleta Electrónica",
+  41: "Boleta Exenta",
+  46: "Factura de Compra",
+  48: "Comprobante de Pago",
   110: "Factura Exportación"
 };
+
+// LAS NOTAS DE CRÉDITO RESTAN · 30-09-2026
+// Los totales de arriba sumaban todo como si fuera venta: las 124 notas de
+// crédito del libro de la firma ($8,2 millones) se sumaban en vez de restarse,
+// y el total quedaba inflado en el doble de eso. En el libro de ventas (y en el
+// de compras) una nota de crédito descuenta; una de débito agrega.
+const signoDte = (tipo) => (Number(tipo) === 61 ? -1 : 1);
 
 // FECHA DE EMISIÓN EN EL DÍA CORRECTO · 30-09-2026
 // Hay dos orígenes y guardan distinto:
@@ -77,6 +89,8 @@ const DocumentosDTE = () => {
   // Folio que se está bajando en este momento (uno a la vez: el SII no admite
   // dos sesiones simultáneas de la misma cuenta).
   const [bajando, setBajando] = useState(null);
+  // Documento cuya ficha está abierta (id), o null.
+  const [docAbierto, setDocAbierto] = useState(null);
 
   const [tipoVista, setTipoVista] = useState('VENTAS'); 
   const [vistaGlobal, setVistaGlobal] = useState(false); 
@@ -131,6 +145,10 @@ const DocumentosDTE = () => {
 
       if (data.ok) {
         setDocumentos(data.documentos || []);
+      } else {
+        // Antes un 403 dejaba la tabla vacía sin decir por qué: parecía que no
+        // había documentos.
+        toast({ variant: "destructive", title: "No se pudieron cargar los documentos", description: data.error || 'El servidor rechazó la consulta.' });
       }
     } catch (error) {
       toast({ variant: "destructive", title: "Error de Conexión", description: "Falla al sincronizar con el búnker." });
@@ -329,25 +347,41 @@ const DocumentosDTE = () => {
   }, [documentosFiltrados, orden]);
 
   // Totales del filtro: suma sobre TODO lo filtrado (no solo la página visible).
+  // Las notas de crédito restan (ver signoDte).
   const totales = useMemo(() => documentosFiltrados.reduce((acc, d) => {
-    const neto = Number(d.monto_neto) || 0;
-    const iva = Number(d.monto_iva) || 0;
-    acc.neto += neto; acc.iva += iva; acc.total += totalDe(d);
+    const s = signoDte(d.tipo_dte);
+    acc.neto += s * (Number(d.monto_neto) || 0);
+    acc.iva += s * (Number(d.monto_iva) || 0);
+    acc.total += s * totalDe(d);
+    if (s < 0) acc.notas += 1;
     return acc;
-  }, { neto: 0, iva: 0, total: 0 }), [documentosFiltrados]);
+  }, { neto: 0, iva: 0, total: 0, notas: 0 }), [documentosFiltrados]);
+
+  // Los filtros de tipo y año salen de los documentos cargados. Estaban
+  // escritos a mano: el año se cortaba en 2026 y faltaban tipos que sí hay
+  // (nota de débito, boleta exenta, comprobante de pago).
+  const tiposPresentes = useMemo(
+    () => [...new Set(documentos.map(d => Number(d.tipo_dte)).filter(Boolean))].sort((a, b) => a - b),
+    [documentos]);
+  const aniosPresentes = useMemo(
+    () => [...new Set(documentos.map(d => partesFecha(d.fecha_emision)?.anio).filter(Boolean))].sort((a, b) => b - a),
+    [documentos]);
 
   // Exporta lo que está filtrado (y ordenado) a un CSV que Excel abre directo.
   const exportarCSV = () => {
     if (documentosOrdenados.length === 0) return;
-    const encabezado = ['Documento', 'Folio', 'Nombre', 'RUT', 'Emision', 'Neto', 'IVA', 'Total'];
+    // Las notas de crédito van en negativo: así la suma de la columna en Excel
+    // da lo mismo que el total de la pantalla.
+    const encabezado = ['Documento', 'Tipo', 'Folio', 'Nombre', 'RUT', 'Emision', 'Neto', 'IVA', 'Total'];
     const filas = documentosOrdenados.map((d) => {
       const nombre = tipoVista === 'VENTAS' ? (d.razon_social || '') : (d.razon_social_proveedor || '');
       const rut = tipoVista === 'VENTAS' ? (d.rut_cliente || '') : (d.rut_proveedor || '');
       const fecha = partesFecha(d.fecha_emision)?.texto || '';
+      const s = signoDte(d.tipo_dte);
       return [
-        NOMBRES_DTE[d.tipo_dte] || `DTE ${d.tipo_dte}`,
+        NOMBRES_DTE[d.tipo_dte] || `DTE ${d.tipo_dte}`, d.tipo_dte,
         d.folio, `"${String(nombre).replace(/"/g, '""')}"`, rut, fecha,
-        Number(d.monto_neto) || 0, Number(d.monto_iva) || 0, totalDe(d),
+        s * (Number(d.monto_neto) || 0), s * (Number(d.monto_iva) || 0), s * totalDe(d),
       ].join(';');
     });
     const csv = [encabezado.join(';'), ...filas].join('\n');
@@ -541,11 +575,9 @@ const DocumentosDTE = () => {
         <div className="relative">
             <select value={filterTipo} onChange={(e) => setFilterTipo(e.target.value)} className="w-full bg-slate-50 border border-[#efe8dd] rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-emerald-500 appearance-none cursor-pointer">
                 <option value="TODOS">Todos los Tipos</option>
-                <option value="33">Factura Electrónica (33)</option>
-                <option value="34">Factura Exenta (34)</option>
-                <option value="61">Nota de Crédito (61)</option>
-                <option value="52">Guía de Despacho (52)</option>
-                <option value="39">Boleta Electrónica (39)</option>
+                {tiposPresentes.map((t) => (
+                  <option key={t} value={String(t)}>{NOMBRES_DTE[t] || 'DTE'} ({t})</option>
+                ))}
             </select>
         </div>
         <select value={filterMes} onChange={(e) => setFilterMes(e.target.value)} className="bg-slate-50 border border-[#efe8dd] rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-emerald-500 appearance-none cursor-pointer">
@@ -556,9 +588,7 @@ const DocumentosDTE = () => {
         </select>
         <select value={filterAnio} onChange={(e) => setFilterAnio(e.target.value)} className="bg-slate-50 border border-[#efe8dd] rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-emerald-500 appearance-none cursor-pointer">
           <option value="TODOS">Todos los Años</option>
-          <option value="2024">2024</option>
-          <option value="2025">2025</option>
-          <option value="2026">2026</option>
+          {aniosPresentes.map((a) => <option key={a} value={String(a)}>{a}</option>)}
         </select>
       </div>
 
@@ -571,6 +601,11 @@ const DocumentosDTE = () => {
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Neto <b className="text-slate-700 font-mono normal-case">${totales.neto.toLocaleString('es-CL')}</b></span>
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">IVA <b className="text-slate-700 font-mono normal-case">${totales.iva.toLocaleString('es-CL')}</b></span>
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Total <b className={`font-mono normal-case ${tipoVista === 'VENTAS' ? 'text-blue-600' : 'text-emerald-600'}`}>${totales.total.toLocaleString('es-CL')}</b></span>
+          {totales.notas > 0 && (
+            <span className="text-[10px] text-slate-400" title="Las notas de crédito restan del neto, el IVA y el total">
+              descontadas {totales.notas} nota{totales.notas === 1 ? '' : 's'} de crédito
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -706,14 +741,20 @@ const DocumentosDTE = () => {
                     const netoDte = Number(dte.monto_neto) || 0;
                     const ivaDte = Number(dte.monto_iva) || 0;
                     const totalDte = totalDe(dte);
+                    const esNotaCredito = signoDte(dte.tipo_dte) < 0;
+                    const abrirFicha = () => dte.id && setDocAbierto(dte.id);
 
                     return (
-                        <motion.tr 
-                          key={dte.id || `dte-${idx}-${dte.folio}`} 
-                          initial={{ opacity: 0, y: 10 }} 
-                          animate={{ opacity: 1, y: 0 }} 
+                        <motion.tr
+                          key={dte.id || `dte-${idx}-${dte.folio}`}
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
                           transition={{ delay: idx * 0.02 }}
-                          className="hover:bg-white group transition-colors border-b border-[#efe8dd] last:border-none"
+                          onClick={abrirFicha}
+                          onKeyDown={(e) => { if (e.key === 'Enter') abrirFicha(); }}
+                          tabIndex={0}
+                          title={`Ver el detalle del folio ${dte.folio}`}
+                          className={`hover:bg-white group transition-colors border-b border-[#efe8dd] last:border-none cursor-pointer focus:outline-none focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-300 ${docAbierto === dte.id ? 'bg-white' : ''}`}
                         >
                           <td className="px-6 py-4 whitespace-nowrap">
                             <span className={`px-3 py-1 rounded-lg text-[9px] font-black uppercase border ${
@@ -723,7 +764,7 @@ const DocumentosDTE = () => {
                             </span>
                           </td>
                           <td className="px-6 py-4 text-sm font-bold text-slate-900 italic tracking-tighter whitespace-nowrap">
-                            #{dte.folio}
+                            <span className="group-hover:text-blue-600 group-hover:underline underline-offset-2">#{dte.folio}</span>
                           </td>
                           <td className="px-6 py-4 whitespace-nowrap">
                             <div className="flex flex-col">
@@ -740,8 +781,9 @@ const DocumentosDTE = () => {
                           </td>
                           <td className="px-6 py-4 text-right whitespace-nowrap">
                             <div className="flex flex-col items-end">
-                                <span className={`text-sm font-black font-mono tracking-tighter ${tipoVista === 'VENTAS' ? 'text-blue-600' : 'text-emerald-600'}`}>
-                                    ${totalDte.toLocaleString('es-CL')}
+                                <span className={`text-sm font-black font-mono tracking-tighter ${esNotaCredito ? 'text-red-600' : tipoVista === 'VENTAS' ? 'text-blue-600' : 'text-emerald-600'}`}
+                                      title={esNotaCredito ? 'Nota de crédito: resta del total' : undefined}>
+                                    {esNotaCredito ? '-' : ''}${totalDte.toLocaleString('es-CL')}
                                 </span>
                                 {ivaDte > 0 && (
                                     <span className="text-[9px] text-slate-400 uppercase tracking-widest mt-0.5">
@@ -755,7 +797,8 @@ const DocumentosDTE = () => {
                               PDF": cualquier documento emitido se puede bajar,
                               solo que hay que esperar a que el robot lo traiga. */}
                           <td className="px-6 py-4 text-center whitespace-nowrap">
-                            <div className="inline-flex items-center gap-2">
+                            {/* Los botones hacen lo suyo sin abrir la ficha de la fila. */}
+                            <div className="inline-flex items-center gap-2" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                             {/* Solo en VENTAS: una factura que nos emitieron (compra)
                                 no se le manda a nadie. */}
                             {tipoVista === 'VENTAS' && dte.rut_cliente && (
@@ -786,7 +829,9 @@ const DocumentosDTE = () => {
                         Bóveda Vacía
                       </p>
                       <p className="text-xs text-slate-400 max-w-[300px] mx-auto uppercase tracking-widest mt-2 leading-relaxed">
-                        No se encontraron resultados para "{searchTerm}". Intenta con otro término o limpia los filtros.
+                        {searchTerm
+                          ? `No se encontraron resultados para "${searchTerm}". Intenta con otro término o limpia los filtros.`
+                          : 'No hay documentos con estos filtros.'}
                       </p>
                     </td>
                   </motion.tr>
@@ -832,6 +877,15 @@ const DocumentosDTE = () => {
         )}
 
       </div>
+
+      <DetalleDocumento
+        documentoId={docAbierto}
+        libro={tipoVista}
+        sessionId={user?.sessionId}
+        onClose={() => setDocAbierto(null)}
+        onDescargarPdf={bajarPdf}
+        bajando={bajando}
+      />
     </div>
   );
 };

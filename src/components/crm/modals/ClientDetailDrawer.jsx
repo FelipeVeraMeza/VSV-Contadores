@@ -56,6 +56,9 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
     const navigate = useNavigate();
     const [isEditing, setIsEditing] = useState(false);
     const [formData, setFormData] = useState(client);
+    // Se eligió un estado de F29 en esta edición (aunque sea el mismo texto
+    // guardado: «DECLARADO» de agosto no es «DECLARADO» de septiembre).
+    const [f29Tocado, setF29Tocado] = useState(false);
     // Las claves del SII ya no vienen en la lista: se piden al abrir la ficha.
     // `null` significa «todavía no llegaron», no «no hay».
     const [credenciales, setCredenciales] = useState(null);
@@ -147,6 +150,7 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
     useEffect(() => {
         setFormData(client);
         setIsEditing(false);
+        setF29Tocado(false);
         setConfirmDelete(false);
         setNewNote('');
         setBitacoraTab('conversacion');
@@ -177,8 +181,34 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
             toast({ title: "Correo inválido", description: "Ingresa un correo con formato válido.", variant: "destructive" });
             return;
         }
-        if (onUpdateClient) await onUpdateClient(formData);
+        // SOLO LO QUE CAMBIÓ · 30-09-2026
+        // Se mandaba el cliente entero, con los valores que la lista rellena
+        // para mostrar: 'PENDIENTE' si no hay F29, 'FREE' si no hay plan, 0 si
+        // no hay monto. Guardar un correo reescribía todo eso —y un 0 en
+        // «Fact. Total» cambia el tramo de precio—. Además pisaba lo que otra
+        // persona hubiera cambiado mientras la ficha estaba abierta.
+        const cambios = {};
+        for (const [k, v] of Object.entries(formData)) {
+            if (k === 'estadoFormulario' || k === 'f29Periodo') continue;
+            if (v !== null && typeof v === 'object') continue; // notas, servicios, historial
+            if (v !== client[k]) cambios[k] = v;
+        }
+        // El F29 se manda con el mes que muestra la ficha: si el estado guardado
+        // es de un mes viejo, lo que se está declarando es el mes que toca.
+        if (f29Tocado) {
+            cambios.estadoFormulario = formData.estadoFormulario;
+            cambios.f29Periodo = leerF29(client).periodo;
+        }
+        if (Object.keys(cambios).length === 0) {
+            setIsEditing(false);
+            toast({ title: 'Sin cambios', description: 'No había nada nuevo que guardar.' });
+            return;
+        }
+        // Si el servidor rechaza, la ficha sigue en edición: cerrarla borraba lo
+        // que se había escrito y parecía que se había guardado.
+        if (onUpdateClient && (await onUpdateClient(formData, cambios)) === false) return;
         setIsEditing(false);
+        setF29Tocado(false);
         if (onRefresh) onRefresh(); // re-sincroniza el score recalculado por el trigger
     };
 
@@ -810,7 +840,13 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
                                     <span className={`w-fit text-[10px] font-black px-2 py-0.5 rounded-full border uppercase ${(pagoServicio === 'AL DIA') ? 'text-emerald-700 bg-emerald-500/10 border-emerald-500/30' : pagoServicio === 'NO PAGADO' ? 'text-red-600 bg-red-500/10 border-red-500/30' : 'text-slate-600 bg-slate-500/10 border-slate-500/30'}`}>{pagoServicio}</span>
                                     <span className="text-[9px] text-slate-400 italic leading-tight">Sale del ciclo de cobro. Se cambia registrando el pago, no acá.</span>
                                 </div>
-                                <SelectField label="Estado F29" name="estadoFormulario" value={formData.estadoFormulario || estadoF29} isEditing={true} onChange={handleInputChange} options={conActual(OPCIONES_F29, formData.estadoFormulario || estadoF29)} />
+                                {/* Parte del estado QUE SE VE (con su mes), no del texto crudo:
+                                    un «DECLARADO» de agosto en octubre se ve pendiente, y
+                                    antes el selector decía DECLARADO y no había cómo
+                                    marcar septiembre. */}
+                                <SelectField label={`Estado F29 · ${mesF29}`} name="estadoFormulario" value={f29Tocado ? formData.estadoFormulario : estadoF29} isEditing={true}
+                                    onChange={(e) => { setF29Tocado(true); handleInputChange(e); }}
+                                    options={conActual(OPCIONES_F29, f29Tocado ? formData.estadoFormulario : estadoF29)} />
                                 <div className="flex flex-col gap-1.5">
                                     <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Score (automático)</span>
                                     <span className="text-[10px] text-slate-400 italic">Se recalcula según los estados</span>
@@ -1582,7 +1618,7 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
             {/* FOOTER BOTÓN GUARDAR */}
             {isEditing && (
                 <div className="p-4 border-t border-[#efe8dd] bg-white flex gap-3 shrink-0 mt-auto">
-                    <Button variant="ghost" onClick={() => { setIsEditing(false); setFormData(client); }} className="flex-1 uppercase font-black text-[10px] tracking-widest text-slate-500 h-10 rounded-xl bg-slate-50 hover:bg-slate-100 transition-colors">
+                    <Button variant="ghost" onClick={() => { setIsEditing(false); setFormData(client); setF29Tocado(false); }} className="flex-1 uppercase font-black text-[10px] tracking-widest text-slate-500 h-10 rounded-xl bg-slate-50 hover:bg-slate-100 transition-colors">
                         Cancelar
                     </Button>
                     <Button onClick={handleSave} className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white uppercase font-black text-[10px] tracking-widest h-10 rounded-xl flex items-center justify-center gap-2 transition-colors shadow-lg shadow-blue-500/20">

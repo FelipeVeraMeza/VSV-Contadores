@@ -44,3 +44,21 @@ export const fetchWithAuth = async (endpoint, sessionId, options = {}, empresaId
     
     return res;
 };
+
+// PARA LAS ESCRITURAS QUE NO LEEN LA RESPUESTA · 30-09-2026
+//
+// `fetchWithAuth` no lanza con un 400 o un 500: devuelve la respuesta y cada
+// pantalla decide. Muchas hacían solo `await xApi(...)` dentro de un try/catch,
+// y ese catch —«No se pudo guardar», volver atrás lo que se pintó— nunca
+// corría: la pantalla mostraba el cambio y el servidor no lo había guardado.
+// Es lo que pasó con el correo de INTER PACKING. Envolviendo la llamada
+// (`await conExito(xApi(...))`) el catch se entera, con el mensaje del servidor.
+export const conExito = async (pendiente) => {
+    const res = await pendiente;
+    let d = null;
+    try { d = await res.clone().json(); } catch { /* sin cuerpo JSON */ }
+    if (!res.ok || d?.success === false) {
+        throw new Error(d?.message || d?.error || `El servidor respondió ${res.status}.`);
+    }
+    return res;
+};

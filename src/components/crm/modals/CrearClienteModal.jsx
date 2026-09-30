@@ -1,3 +1,4 @@
+import { conExito } from '@/services/apiClient';
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, UserPlus, AlertTriangle, Save, Loader2, ChevronDown } from 'lucide-react';
@@ -175,11 +176,11 @@ const CrearClienteModal = ({ onClose, onCreated, empresaId = null }) => {
             // falla, el prospecto igual quedó creado.
             if (data.persona?.id && (accion.fechaHora || accion.titulo.trim())) {
                 try {
-                    await crearAccionApi(getSessionId(), data.persona.id, {
+                    await conExito(crearAccionApi(getSessionId(), data.persona.id, {
                         tipo: accion.tipo,
                         titulo: accion.titulo.trim() || null,
                         fechaHora: accion.fechaHora || null,
-                    });
+                    }));
                 } catch { /* acción opcional */ }
             }
             toast({ title: 'Prospecto creado', description: 'Queda en la lista de prospectos.' });

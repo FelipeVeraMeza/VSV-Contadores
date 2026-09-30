@@ -1,3 +1,4 @@
+import { conExito } from '@/services/apiClient';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
@@ -385,7 +386,7 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                 acciones: (prev[p.id]?.acciones || []).map(x => x.id === a.id ? { ...x, estado: 'completada' } : x),
             },
         }));
-        try { await completarAccionApi(getSessionId(), a.id); }
+        try { await conExito(completarAccionApi(getSessionId(), a.id)); }
         catch { toast({ variant: 'destructive', title: 'No se pudo marcar como hecha' }); }
     };
 

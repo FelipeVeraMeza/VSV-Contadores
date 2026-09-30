@@ -108,7 +108,9 @@ describe('F29 con período', () => {
 
   test('al cambiar el estado se guarda el período, y la lista lo trae', async () => {
     const ctrl = await leer('controllers/clientes.controllers.js');
-    assert.match(ctrl, /if \(b\.estadoFormulario !== undefined\) \{[\s\S]{0,400}estado_f29_periodo = COALESCE/);
+    // 30-09-2026: CASE en vez de COALESCE — el mes solo se mueve si el estado
+    // cambia o si la pantalla manda el período (ver crm-ficha-guardado).
+    assert.match(ctrl, /if \(b\.estadoFormulario !== undefined\) \{[\s\S]{0,400}estado_f29_periodo = CASE/);
     const conPer = (await clientes()).filter(c => c.f29Periodo);
     assert.ok(conPer.length > 50);
     for (const c of conPer) assert.match(c.f29Periodo, /^\d{4}-\d{2}$/);

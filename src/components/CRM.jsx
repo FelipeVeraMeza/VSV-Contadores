@@ -423,19 +423,26 @@ const CRM = () => {
     refresh();
   };
 
-  const handleUpdateClient = async (updatedClient) => {
+  // `cambios`: solo los campos que se tocaron (ver handleSave en la ficha).
+  const handleUpdateClient = async (updatedClient, cambios) => {
     try {
       const user = JSON.parse(localStorage.getItem('user') || '{}');
       if (!user.sessionId) throw new Error("Sesión inválida");
-      const res = await updateClienteApi(user.sessionId, updatedClient.id, updatedClient);
-      if(res.success || res){
-          setClients(clients.map(c => c.id === updatedClient.id ? updatedClient : c));
-          if(selectedClient?.id === updatedClient.id) setSelectedClient(updatedClient);
-          toast({ title: "Cliente actualizado", description: "Los cambios se guardaron correctamente." });
-          refresh(); // trae lo que recalculó el servidor (score, estados, servicios)
-      }
+      const res = await updateClienteApi(user.sessionId, updatedClient.id, cambios || updatedClient);
+      // Se lee la respuesta. Antes era `if (res.success || res)`: `res` es el
+      // Response de fetch y siempre es verdadero, así que un 400 del servidor
+      // igual mostraba «Cliente actualizado» y el cambio no quedaba en ninguna
+      // parte (INTER PACKING, 30-09-2026: el correo nunca se guardó).
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.success) throw new Error(d.message || `El servidor respondió ${res.status}.`);
+      setClients(clients.map(c => c.id === updatedClient.id ? updatedClient : c));
+      if(selectedClient?.id === updatedClient.id) setSelectedClient(updatedClient);
+      toast({ title: "Cliente actualizado", description: "Los cambios se guardaron correctamente." });
+      refresh(); // trae lo que recalculó el servidor (score, estados, servicios)
+      return true;
     } catch (error) {
-      toast({ variant: "destructive", title: "Error", description: "No se pudo actualizar el cliente." });
+      toast({ variant: "destructive", title: "No se guardaron los cambios", description: error.message || "No se pudo actualizar el cliente." });
+      return false;
     }
   };
 

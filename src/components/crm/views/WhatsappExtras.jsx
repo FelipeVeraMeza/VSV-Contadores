@@ -1,3 +1,4 @@
+import { conExito } from '@/services/apiClient';
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, X, Loader2, Send, Building2, Plus, Trash2, Pencil, Check, Paperclip, Download } from 'lucide-react';
 import {
@@ -219,7 +220,8 @@ export const PlantillasModal = ({ authSid, plantillas, onClose, onCambio }) => {
     };
     const borrar = async (p) => {
         if (!window.confirm(`¿Borrar la plantilla «${p.nombre}»?`)) return;
-        await borrarPlantillaWaApi(authSid, p.id).catch(() => {});
+        try { await conExito(borrarPlantillaWaApi(authSid, p.id)); }
+        catch (e) { window.alert(`No se borró la plantilla: ${e.message}`); }
         onCambio();
     };
 

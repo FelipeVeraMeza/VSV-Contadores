@@ -1,3 +1,4 @@
+import { conExito } from '@/services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -708,7 +709,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
     // subtareas nacían solo con título.
     const guardarCampo = async (campo, valor, extra = {}) => {
         setData(p => ({ ...p, [campo]: valor }));
-        try { await actualizarTareaApi(getSessionId(), tareaId, { [campo]: valor, ...extra }); onChanged(); }
+        try { await conExito(actualizarTareaApi(getSessionId(), tareaId, { [campo]: valor, ...extra })); onChanged(); }
         catch { toast({ variant: 'destructive', title: 'No se pudo guardar' }); cargar(); }
     };
 
@@ -763,7 +764,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
         });
 
         try {
-            await ordenarSubtareasApi(getSessionId(), tareaId, lista);
+            await conExito(ordenarSubtareasApi(getSessionId(), tareaId, lista));
         } catch {
             toast({ variant: 'destructive', title: 'No se pudo guardar el orden' });
             cargar();
@@ -793,7 +794,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                 .map(u => ({ id: u.id, nombre: u.nombre })),
         }));
         try {
-            await actualizarTareaApi(getSessionId(), tareaId, { colaboradores: ids });
+            await conExito(actualizarTareaApi(getSessionId(), tareaId, { colaboradores: ids }));
             onChanged();
         } catch {
             setData(p => ({ ...p, colaboradores: antes }));
@@ -829,7 +830,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
         const anterior = data.estado || 'pendiente';
         setData(p => ({ ...p, estado }));
         try {
-            await actualizarTareaApi(getSessionId(), tareaId, { estado });
+            await conExito(actualizarTareaApi(getSessionId(), tareaId, { estado }));
             if (estado === 'completada' && anterior !== 'completada') {
                 avisarFinalizada(data.titulo, () => cambiarEstado(anterior));
             }
@@ -863,7 +864,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
         const nuevo = s.estado === 'completada' ? 'pendiente' : 'completada';
         setSubs(prev => prev.map(x => x.id === s.id ? { ...x, estado: nuevo } : x));
         try {
-            await actualizarTareaApi(getSessionId(), s.id, { estado: nuevo });
+            await conExito(actualizarTareaApi(getSessionId(), s.id, { estado: nuevo }));
             // Al REABRIRLA se avisa dónde quedó: sale de «Finalizadas» —la única
             // lista que muestra subtareas sueltas— y la lista normal la esconde
             // por `soloRaiz`. Sin este aviso desaparece de la vista sin
@@ -877,7 +878,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
     };
     const delSub = async (s) => {
         setSubs(prev => prev.filter(x => x.id !== s.id));
-        try { await eliminarTareaApi(getSessionId(), s.id); cargar(); onChanged(); } catch { cargar(); }
+        try { await conExito(eliminarTareaApi(getSessionId(), s.id)); cargar(); onChanged(); } catch { cargar(); }
     };
     // ⚠️ EL COMENTARIO SE VACÍA ANTES DE ENVIAR, NO DESPUÉS.
     //
@@ -904,7 +905,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
     };
     const delCom = async (c) => {
         setComs(prev => prev.filter(x => x.id !== c.id));
-        try { await eliminarComentarioApi(getSessionId(), c.id); } catch { cargar(); }
+        try { await conExito(eliminarComentarioApi(getSessionId(), c.id)); } catch { cargar(); }
     };
     // ---- Adjuntos (se guardan como binario en la base) ----
     // El cuerpo de la subida vive aparte porque tiene DOS entradas: el botón del
@@ -1108,7 +1109,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
     const delAdj = async (a) => {
         setAdjs(prev => prev.filter(x => x.id !== a.id));
         setLimites(l => ({ ...l, usado: Math.max(0, l.usado - Number(a.tamano || 0)) }));
-        try { await eliminarAdjuntoApi(getSessionId(), a.id); } catch { cargar(); }
+        try { await conExito(eliminarAdjuntoApi(getSessionId(), a.id)); } catch { cargar(); }
     };
     const kb = (n) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 
@@ -2063,7 +2064,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
         )) return;
         setTareas(prev => prev.filter(x => x.id !== t.id));
         if (selId === t.id) setSelId(null);
-        try { await eliminarTareaApi(getSessionId(), t.id); refrescar(); } catch { refrescar(); }
+        try { await conExito(eliminarTareaApi(getSessionId(), t.id)); refrescar(); } catch { refrescar(); }
     };
 
     // Archivar y desarchivar (RF-TA-17). La tarea desaparece de la lista actual
@@ -2104,7 +2105,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
     const borrarProyecto = async (p, e) => {
         e.stopPropagation();
         if (!window.confirm(`¿Eliminar el proyecto "${p.nombre}"? Sus tareas quedarán sin proyecto.`)) return;
-        try { await eliminarProyectoApi(getSessionId(), p.id); if (proyectoSel === p.id) elegirProyecto(''); cargar(); }
+        try { await conExito(eliminarProyectoApi(getSessionId(), p.id)); if (proyectoSel === p.id) elegirProyecto(''); cargar(); }
         catch { toast({ variant: 'destructive', title: 'Error' }); }
     };
 

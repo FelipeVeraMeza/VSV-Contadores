@@ -1,3 +1,4 @@
+import { conExito } from '@/services/apiClient';
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { X, User, Edit, Save, Send, Clock, Building2, Loader2, History, ChevronDown, Trash2, CheckCircle2, UserMinus, Tag, Briefcase, Plus, Search, Pencil, GitMerge, Phone, Mail, Target, ArrowRight, Video, ListChecks } from 'lucide-react';
@@ -122,11 +123,11 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
     const toggleAccion = async (a) => {
         const nuevo = a.estado === 'completada' ? 'pendiente' : 'completada';
         setAcciones(prev => prev.map(x => x.id === a.id ? { ...x, estado: nuevo } : x));
-        try { await completarAccionApi(getSessionId(), a.id, nuevo); cargarAcciones(); cargar(); } catch { cargarAcciones(); }
+        try { await conExito(completarAccionApi(getSessionId(), a.id, nuevo)); cargarAcciones(); cargar(); } catch { cargarAcciones(); }
     };
     const delAccion = async (a) => {
         setAcciones(prev => prev.filter(x => x.id !== a.id));
-        try { await eliminarAccionApi(getSessionId(), a.id); cargar(); } catch { cargarAcciones(); }
+        try { await conExito(eliminarAccionApi(getSessionId(), a.id)); cargar(); } catch { cargarAcciones(); }
     };
 
     const set = (k) => (e) => setForm(prev => ({ ...prev, [k]: e.target.value }));

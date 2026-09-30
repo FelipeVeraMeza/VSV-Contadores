@@ -756,27 +756,42 @@ export const updateClienteCRM = async (req, res) => {
         const b = req.body;
         const { rut, repRut, plan, direccion, comuna, ciudad, claveWeb, claveSII } = b;
 
+        // `null` ES VACÍO · 30-09-2026
+        // La ficha manda el cliente entero, y un campo sin dato viaja como null.
+        // `String(null)` es 'null', no '': el RUT del representante se validaba
+        // como el texto «null», fallaba, y la ficha no se podía guardar. Pasaba
+        // con las 23 empresas sin representante (INTER PACKING, al querer
+        // cargarle el correo) y la pantalla igual decía «Cliente actualizado».
+        const vacio = (v) => v === undefined || v === null || String(v).trim() === '';
+
         // --- Validación server-side ---
-        if (rut !== undefined && String(rut).trim() !== '' && !validarRutDV(rut)) {
+        if (!vacio(rut) && !validarRutDV(rut)) {
             return res.status(400).json({ success: false, message: 'El RUT no es válido (dígito verificador).' });
         }
-        if (repRut !== undefined && String(repRut).trim() !== '' && !validarRutDV(repRut)) {
+        if (!vacio(repRut) && !validarRutDV(repRut)) {
             return res.status(400).json({ success: false, message: 'El RUT del representante no es válido.' });
         }
-        if (b.correo !== undefined && String(b.correo).trim() !== '' && !validarCorreoFmt(b.correo)) {
+        if (!vacio(b.correo) && !validarCorreoFmt(b.correo)) {
             return res.status(400).json({ success: false, message: 'El correo electrónico no es válido.' });
         }
         // La razón social es lo único que no se puede dejar en blanco: es el nombre
         // con el que el cliente aparece en toda la aplicación. Antes se intentaba
         // escribir nulo y reventaba la base con un error genérico.
-        if (b.razonSocial !== undefined && String(b.razonSocial).trim() === '') {
+        if (b.razonSocial !== undefined && vacio(b.razonSocial)) {
             return res.status(400).json({ success: false, message: 'La razón social no puede quedar vacía.' });
         }
 
+        // Montos en formato chileno. Antes se sacaba todo menos dígitos y puntos
+        // y se hacía parseFloat: «12.500.000» escrito en la ficha se guardaba
+        // como 12,5. En Chile el punto separa miles y la coma es el decimal.
         const parseNum = (val) => {
             if (val === undefined || val === null || val === '') return null;
-            const clean = String(val).replace(/[^0-9.-]+/g, "");
-            return isNaN(parseFloat(clean)) ? null : parseFloat(clean);
+            if (typeof val === 'number') return Number.isFinite(val) ? val : null;
+            let s = String(val).replace(/[^0-9.,-]+/g, '');
+            if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');   // 1.234,5
+            else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ''); // 12.500.000
+            const n = parseFloat(s);
+            return Number.isFinite(n) ? n : null;
         };
         const txt = (v) => (v === undefined || v === null || String(v).trim() === '') ? null : String(v).trim();
 
@@ -797,7 +812,10 @@ export const updateClienteCRM = async (req, res) => {
             score: 'score', bruto: 'monto_bruto', neto: 'impuesto_pagar', ventas: 'ventas_mensuales',
             compras: 'compras_mensuales', impuestoUnico: 'impuesto_unico', montoRenta: 'monto_renta',
             rentaMarzoNeto: 'renta_marzo_neto', rentaMarzoBruto: 'renta_marzo_bruto',
-            honorario: 'honorario_neto'
+            honorario: 'honorario_neto',
+            // «Fact. Total» se podía editar en la ficha y no tenía columna: lo
+            // escrito se perdía. Ojo: define el TRAMO de precio del plan.
+            facturacionTotal: 'facturacion_total'
         };
 
         const sets = [];
@@ -809,23 +827,33 @@ export const updateClienteCRM = async (req, res) => {
         // F29 CON PERÍODO (30-09-2026): al cambiar el estado se guarda de qué mes
         // es. Por omisión el ANTERIOR al actual, que es el que se declara ahora;
         // si la pantalla manda `f29Periodo` ('YYYY-MM'), manda ese.
+        //
+        // Sin período explícito, el mes solo se mueve si el estado CAMBIA: la
+        // ficha mandaba el cliente entero y guardar un correo re-sellaba el
+        // período de un estado que nadie tocó. En un UPDATE, `estado_f29` a la
+        // derecha es el valor ANTERIOR de la fila.
         if (b.estadoFormulario !== undefined) {
             const per = /^\d{4}-\d{2}$/.test(String(b.f29Periodo || '')) ? `${b.f29Periodo}-01` : null;
-            sets.push(`estado_f29_periodo = COALESCE($${i++}::date, (date_trunc('month', (now() AT TIME ZONE 'America/Santiago')) - INTERVAL '1 month')::date)`);
-            vals.push(per);
+            const porDefecto = `(date_trunc('month', (now() AT TIME ZONE 'America/Santiago')) - INTERVAL '1 month')::date`;
+            sets.push(`estado_f29_periodo = CASE
+                WHEN $${i}::date IS NOT NULL THEN $${i}::date
+                WHEN estado_f29 IS NOT DISTINCT FROM $${i + 1}::text THEN COALESCE(estado_f29_periodo, ${porDefecto})
+                ELSE ${porDefecto} END`);
+            vals.push(per, txt(b.estadoFormulario));
+            i += 2;
         }
         for (const [key, col] of Object.entries(numCols)) {
             if (b[key] !== undefined) { sets.push(`${col} = $${i++}`); vals.push(parseNum(b[key])); }
         }
         // RUT propio: nunca se vacía (es el identificador). Si viene, se re-encripta + rehashea.
-        if (rut !== undefined && String(rut).trim() !== '') {
+        if (!vacio(rut)) {
             const clean = cleanRut(rut);
             sets.push(`rut_encrypted = $${i++}`); vals.push(encrypt(clean));
             sets.push(`rut_hash = $${i++}`); vals.push(generateHash(clean));
         }
         // RUT representante: se puede vaciar
         if (repRut !== undefined) {
-            if (String(repRut).trim() === '') {
+            if (vacio(repRut)) {
                 sets.push(`rut_rep_encrypted = $${i++}`); vals.push(null);
                 sets.push(`rut_rep_hash = $${i++}`); vals.push(null);
             } else {
@@ -894,13 +922,81 @@ export const updateClienteCRM = async (req, res) => {
             activoAntes = prev ? { activo: prev.activo !== false, razonSocial: prev.razon_social } : null;
         }
 
-        if (sets.length > 0) {
-            vals.push(empresaId);
-            const result = await pool.query(
-                `UPDATE empresa SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${i} RETURNING id`,
-                vals
-            );
-            if (result.rows.length === 0) return res.status(404).json({ success: false, message: 'Empresa no encontrada.' });
+        // TODO O NADA · 30-09-2026
+        // Eran tres UPDATE sueltos: si fallaba la dirección o las claves, la
+        // empresa ya había quedado cambiada y la pantalla recibía un 500. Ahora
+        // van en una transacción.
+        const tx = await pool.connect();
+        try {
+            await tx.query('BEGIN');
+
+            if (sets.length > 0) {
+                vals.push(empresaId);
+                const result = await tx.query(
+                    `UPDATE empresa SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${i} RETURNING id`,
+                    vals
+                );
+                if (result.rows.length === 0) {
+                    await tx.query('ROLLBACK');
+                    return res.status(404).json({ success: false, message: 'Empresa no encontrada.' });
+                }
+            }
+
+            // Dirección (casa matriz).
+            // 98 de las 110 empresas activas NO tenían casa matriz (medido el
+            // 30-09-2026): el UPDATE no encontraba fila y lo escrito se perdía
+            // sin aviso. Si no existe, se crea. Las tres columnas son NOT NULL:
+            // vacío se guarda como en el alta ('Sin dirección' / 'Sin especificar'),
+            // porque escribir null reventaba la base.
+            if (direccion !== undefined || comuna !== undefined || ciudad !== undefined) {
+                const dir = (v, porDefecto) => (vacio(v) ? porDefecto : String(v).trim());
+                const campos = { direccion: [direccion, 'Sin dirección'], comuna: [comuna, 'Sin especificar'], ciudad: [ciudad, 'Sin especificar'] };
+                const dsets = [];
+                const dvals = [];
+                let j = 1;
+                for (const [col, [v, porDefecto]] of Object.entries(campos)) {
+                    if (v !== undefined) { dsets.push(`${col} = $${j++}`); dvals.push(dir(v, porDefecto)); }
+                }
+                dvals.push(empresaId);
+                const upd = await tx.query(
+                    `UPDATE sucursal SET ${dsets.join(', ')}, updated_at = NOW() WHERE empresa_id = $${j} AND es_casa_matriz = TRUE`,
+                    dvals
+                );
+                if (upd.rowCount === 0) {
+                    await tx.query(
+                        `INSERT INTO sucursal (empresa_id, direccion, comuna, ciudad, es_casa_matriz)
+                         VALUES ($1, $2, $3, $4, TRUE)`,
+                        [empresaId, dir(direccion, 'Sin dirección'), dir(comuna, 'Sin especificar'), dir(ciudad, 'Sin especificar')]
+                    );
+                }
+            }
+
+            // Claves del SII. 12 empresas activas no tenían fila en
+            // `empresa_credenciales` y la clave cargada desde la ficha se perdía.
+            // Vacío = '' (NOT NULL, misma convención que el alta).
+            if (claveWeb !== undefined || claveSII !== undefined) {
+                const cifrar = (v) => (vacio(v) ? '' : encrypt(String(v).trim()));
+                const web = claveWeb !== undefined ? cifrar(claveWeb) : null;
+                const sii = claveSII !== undefined ? cifrar(claveSII) : null;
+                await tx.query(
+                    `INSERT INTO empresa_credenciales
+                        (empresa_id, sii_rut_encrypted, sii_email_encrypted, sii_password_encrypted, web_password_encrypted)
+                     SELECT e.id, COALESCE(e.rut_encrypted, ''), '', COALESCE($2, ''), COALESCE($3, '')
+                       FROM empresa e WHERE e.id = $1
+                     ON CONFLICT (empresa_id) DO UPDATE SET
+                        sii_password_encrypted = COALESCE($2, empresa_credenciales.sii_password_encrypted),
+                        web_password_encrypted = COALESCE($3, empresa_credenciales.web_password_encrypted),
+                        updated_at = NOW()`,
+                    [empresaId, sii, web]
+                );
+            }
+
+            await tx.query('COMMIT');
+        } catch (err) {
+            await tx.query('ROLLBACK').catch(() => {});
+            throw err;
+        } finally {
+            tx.release();
         }
 
         if (activoAntes) {
@@ -912,49 +1008,6 @@ export const updateClienteCRM = async (req, res) => {
                     descripcion: `${activoAntes.razonSocial}: ${activoAhora ? 'reactivado (vuelve a Activos)' : 'dado de baja'}`,
                     detalle: { antes: activoAntes.activo, ahora: activoAhora },
                 }).catch(() => {});
-            }
-        }
-
-        // Dirección (casa matriz): también permite vaciar
-        if (direccion !== undefined || comuna !== undefined || ciudad !== undefined) {
-            const dsets = [];
-            const dvals = [];
-            let j = 1;
-            if (direccion !== undefined) { dsets.push(`direccion = $${j++}`); dvals.push(txt(direccion)); }
-            if (comuna !== undefined) { dsets.push(`comuna = $${j++}`); dvals.push(txt(comuna)); }
-            if (ciudad !== undefined) { dsets.push(`ciudad = $${j++}`); dvals.push(txt(ciudad)); }
-            if (dsets.length > 0) {
-                dvals.push(empresaId);
-                await pool.query(
-                    `UPDATE sucursal SET ${dsets.join(', ')}, updated_at = NOW() WHERE empresa_id = $${j} AND es_casa_matriz = TRUE`,
-                    dvals
-                );
-            }
-        }
-
-        // GUARDAR CONTRASEÑAS EN SU TABLA CORRESPONDIENTE
-        if (claveWeb !== undefined || claveSII !== undefined) {
-            const credUpdates = [];
-            const credVals = [];
-            let paramIndex = 1;
-            
-            if (claveWeb !== undefined) {
-                credUpdates.push(`web_password_encrypted = $${paramIndex++}`);
-                credVals.push(claveWeb ? encrypt(claveWeb) : null);
-            }
-            if (claveSII !== undefined) {
-                credUpdates.push(`sii_password_encrypted = $${paramIndex++}`);
-                credVals.push(claveSII ? encrypt(claveSII) : null);
-            }
-            
-            if (credUpdates.length > 0) {
-                credUpdates.push(`updated_at = NOW()`);
-                credVals.push(empresaId);
-                await pool.query(`
-                    UPDATE empresa_credenciales 
-                    SET ${credUpdates.join(', ')} 
-                    WHERE empresa_id = $${paramIndex}
-                `, credVals);
             }
         }
 

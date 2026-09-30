@@ -339,9 +339,6 @@ export async function emitirNotaCDPuppeteer(datos, credSii = credencialesDelSist
                 const tipoFinal = Number(datos.tipo_documento);
                 const fechaHoy = new Date().toISOString();
                 
-                // Calculamos Neto si es DTE 61 (Nota Crédito), le sacamos el IVA al monto rescatado
-                const montoNetoFinal = Math.round(montoRescatado / 1.19); 
-
                 // El folio que estamos afectando lo sabemos con certeza: es el que el
                 // usuario eligió y el que acabamos de encontrar en el historial del SII.
                 // Guardarlo es lo que permite después descontar la nota del cobro.
@@ -349,11 +346,39 @@ export async function emitirNotaCDPuppeteer(datos, credSii = credencialesDelSist
                 const tipoAfectado = Number(datos.referencia.tipo_dte) || 33;
                 const codRef = parseInt(datos.referencia.codigo, 10) || null;
 
+                // MONTOS COMPLETOS · 30-09-2026
+                // Se guardaba solo el neto: IVA y total quedaban en 0, y la nota
+                // no restaba bien en el historial (NC 127 a 132). Además:
+                //   · una factura EXENTA (34) no lleva IVA: el neto es el total;
+                //   · una nota que solo corrige texto (código 2) va en $0 ante el
+                //     SII: guardarla con el monto de la factura la descontaba
+                //     como si la anulara.
+                // Si anula (código 1) se copian los montos de la factura
+                // original, que son exactos; si no está, se deducen del total.
+                let montoNetoFinal, montoIvaFinal, montoTotalFinal;
+                const original = (codRef === 1 && Number.isFinite(folioAfectado))
+                    ? (await client.query(
+                        `SELECT monto_neto, monto_iva, monto_total FROM documentos_emitidos
+                          WHERE folio = $1 AND tipo_dte = $2 AND COALESCE(monto_total, 0) > 0 LIMIT 1`,
+                        [folioAfectado, tipoAfectado])).rows[0]
+                    : null;
+                if (codRef === 2) {
+                    montoNetoFinal = 0; montoIvaFinal = 0; montoTotalFinal = 0;
+                } else if (original) {
+                    montoNetoFinal = Number(original.monto_neto) || 0;
+                    montoIvaFinal = Number(original.monto_iva) || 0;
+                    montoTotalFinal = Number(original.monto_total) || 0;
+                } else {
+                    montoTotalFinal = Math.round(Number(montoRescatado) || 0);
+                    montoNetoFinal = tipoAfectado === 34 ? montoTotalFinal : Math.round(montoTotalFinal / 1.19);
+                    montoIvaFinal = montoTotalFinal - montoNetoFinal;
+                }
+
                 const queryInsert = `
                     INSERT INTO documentos_emitidos
-                    (empresa_id, rut_cliente, tipo_dte, folio, monto_neto, fecha_emision,
+                    (empresa_id, rut_cliente, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision,
                      folio_ref, tipo_dte_ref, cod_ref, ref_origen)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'robot')
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'robot')
                     ON CONFLICT ON CONSTRAINT unique_empresa_tipo_folio DO NOTHING
                     RETURNING id;
                 `;
@@ -364,6 +389,8 @@ export async function emitirNotaCDPuppeteer(datos, credSii = credencialesDelSist
                     tipoFinal,
                     folioGenerado,
                     montoNetoFinal,
+                    montoIvaFinal,
+                    montoTotalFinal,
                     fechaHoy,
                     Number.isFinite(folioAfectado) ? folioAfectado : null,
                     Number.isFinite(folioAfectado) ? tipoAfectado : null,

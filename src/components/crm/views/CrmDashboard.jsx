@@ -1,3 +1,4 @@
+import { conExito } from '@/services/apiClient';
 import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -283,9 +284,9 @@ const CrmDashboard = ({ onCrear }) => {
         const anterior = t.estado || 'pendiente';
         setTareas(prev => prev.filter(x => x.id !== t.id));
         try {
-            await completarTareaApi(getSessionId(), t.id);
+            await conExito(completarTareaApi(getSessionId(), t.id));
             avisarFinalizada(t.titulo, async () => {
-                try { await actualizarTareaApi(getSessionId(), t.id, { estado: anterior }); cargar(true); }
+                try { await conExito(actualizarTareaApi(getSessionId(), t.id, { estado: anterior })); cargar(true); }
                 catch { toast({ variant: 'destructive', title: 'No se pudo deshacer' }); }
             });
             cargar(true);
