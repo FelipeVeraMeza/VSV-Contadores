@@ -1790,10 +1790,27 @@ export const facturarCobrosMasivo = async (req, res) => {
         const cerrarLote = async (ok, err) => {
             let vinculados = null;
             try {
-                vinculados = await vincularFoliosDeOrganizacion(organizacionId);
-                console.log(`🔗 [COBROS] ${vinculados} cobro(s) vinculados a su folio tras el lote.`);
+                // Esto solo liga lo que el robot NO alcanzó a ligar. El robot liga
+                // cada factura al emitirla, así que aquí casi siempre da 0.
+                const rezagados = await vincularFoliosDeOrganizacion(organizacionId);
+                console.log(`🔗 [COBROS] ${rezagados} cobro(s) vinculados a su folio tras el lote.`);
             } catch (e) {
                 console.error('⚠️ [COBROS] No se pudieron vincular los folios:', e.message);
+            }
+            // CUÁNTOS DEL LOTE QUEDARON CON FOLIO · 30-09-2026
+            // Se contaba lo ligado DESPUÉS del lote (casi siempre 0), y la bitácora
+            // decía «se lanzaron 101, 0 quedaron con folio · FALTAN 101» con las
+            // 101 emitidas. Se pregunta a los cobros del lote si tienen folio.
+            try {
+                const ids = facturas.map(f => f.cobroId).filter(Boolean);
+                if (ids.length === facturas.length) {
+                    const { rows: [n] } = await pool.query(
+                        `SELECT COUNT(*)::int AS n FROM cobro_mensual
+                          WHERE id = ANY($1::uuid[]) AND COALESCE(TRIM(folio), '') <> ''`, [ids]);
+                    vinculados = n.n;
+                }
+            } catch (e) {
+                console.error('⚠️ [COBROS] No se pudo contar los emitidos del lote:', e.message);
             }
             try {
                 await registrar(req, {

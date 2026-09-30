@@ -21,6 +21,7 @@ import CatalogoPanel from './crm/views/CatalogoPanel';
 import CrmDashboard from './crm/views/CrmDashboard';
 
 import { useAuth } from '@/hooks/useAuth';
+import { estadoF29 } from '@/lib/f29Periodo';
 
 const cleanStr = (str) => {
   if (!str) return '';
@@ -172,12 +173,11 @@ const CRM = () => {
       return {
           total: clientesEnVista.length,
           criticos: clientesEnVista.filter(esMoroso).length,
-          f29Pendientes: clientesEnVista.filter(c => {
-              const f29 = String(c.estado_f29 || c.estadoFormulario || '').trim().toUpperCase();
-              return f29 === 'PENDIENTE';
-          }).length,
+          // Con período: un «declarado» de un mes viejo cuenta como pendiente.
+          f29Pendientes: clientesEnVista.filter(c => estadoF29(c).estado === 'PENDIENTE').length,
           alDia: clientesEnVista.filter(c => !esMoroso(c)).length,
-          deudaTotal: clientesEnVista.reduce((s, c) => s + (Number(c.deudaVencida) || 0), 0),
+          // Con IVA (lo que se cobra), igual que la etiqueta de cada fila.
+          deudaTotal: clientesEnVista.reduce((s, c) => s + (Number(c.faltaVencida ?? c.deudaVencida) || 0), 0),
       };
   }, [clients, vista]);
 
@@ -187,7 +187,7 @@ const CRM = () => {
           const rut = String(c.rut_encrypted || c.rut || '').toLowerCase();
           const tipo = String(c.tipo_cliente || c.type || '');
           const pago = String(c.estado_pago || c.pagoServicio || '').trim().toUpperCase();
-          const f29 = String(c.estado_f29 || c.estadoFormulario || '').trim().toUpperCase();
+          const f29 = estadoF29(c).estado;
           const dts = parseInt(c.dts_mensuales || c.dtAtrasados || 0);
           const rep = c.nombre_rep || c.repNombre;
           const rutRep = c.rut_rep_encrypted || c.repRut;
@@ -392,8 +392,12 @@ const CRM = () => {
     const user = JSON.parse(localStorage.getItem('user') || '{}');
     if (!user.sessionId) return;
 
-    const deuda = clientsArr.reduce((s, c) => s + (Number(c.deudaTotal) || Number(c.deudaVencida) || 0), 0);
-    const conDeuda = clientsArr.filter(c => (Number(c.deudaTotal) || Number(c.deudaVencida) || 0) > 0);
+    // Con IVA: es lo que el cliente transfirió, y lo que dice cada fila.
+    const debeDe = (c) => (c.faltaVencida !== undefined || c.faltaEnPlazo !== undefined)
+      ? (Number(c.faltaVencida) || 0) + (Number(c.faltaEnPlazo) || 0)
+      : (Number(c.deudaTotal) || Number(c.deudaVencida) || 0);
+    const deuda = clientsArr.reduce((s, c) => s + debeDe(c), 0);
+    const conDeuda = clientsArr.filter(c => debeDe(c) > 0);
 
     if (conDeuda.length === 0) {
       toast({ title: 'Nada que registrar', description: 'Ninguno de los seleccionados tiene cobros pendientes.' });

@@ -13,6 +13,7 @@ import UltimasFacturas from './UltimasFacturas';
 import TareasDelCliente from './TareasDelCliente';
 import ContactosEmpresa from './ContactosEmpresa';
 import { useAuth } from '@/hooks/useAuth';
+import { estadoF29 as leerF29, nombreMesF29 } from '@/lib/f29Periodo';
 
 const getSessionId = () => {
     try { return JSON.parse(localStorage.getItem('user') || '{}').sessionId; }
@@ -480,7 +481,11 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
     const ciudad = formData.ciudad || 'Sin Registro';
     const score = formData.score ?? 50;
     const pagoServicio = formData.pagoServicio || formData.estado_pago || 'AL DIA';
-    const estadoF29 = formData.estadoFormulario || formData.estado_f29 || 'PENDIENTE';
+    // F29 con su mes (30-09-2026), con la misma regla que la lista del CRM: un
+    // «declarado» de un mes viejo se muestra pendiente del mes que toca.
+    const f29Info = leerF29(formData);
+    const estadoF29 = f29Info.estado;
+    const mesF29 = nombreMesF29(f29Info.periodo);
     const logoUrl = formData.logo || formData.logo_url || '';
 
     const ventas = formData.ventas_mensuales ?? formData.ventas ?? 0;
@@ -503,7 +508,14 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
     const importante = formData.nota_urgente || formData.importante || '';
 
     // --- Precio de plan según tramo de facturación de la empresa ---
-    const facturacionMensual = Number(ventas) || 0; // ventas mensuales = facturación mensual
+    // El tramo se mide con la FACTURACIÓN TOTAL (compras + ventas), como la
+    // planilla de la oficina; si no está cargada, con las ventas. Misma regla
+    // que `precio_sugerido` en clientes.controllers.js.
+    // Ojo: `facturacionTotal` viene como 0 cuando no hay dato; el crudo
+    // `facturacion_total` viene null, y es ese el que distingue «sin dato» de «$0».
+    const facturacionMensual = Number(
+      formData.facturacion_total !== null && formData.facturacion_total !== undefined
+        ? formData.facturacion_total : ventas) || 0;
     // Lista de precios predefinida (netos de los tramos de plan) para sugerir al asignar un servicio.
     const preciosSugeridos = React.useMemo(
         () => [...new Set((preciosPlanTramo || []).map(r => Number(r.precioNeto)).filter(n => n > 0))].sort((a, b) => a - b),
@@ -568,7 +580,7 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
     const f29Up = String(estadoF29).toUpperCase();
     if (pagoUp === 'NO PAGADO') recordatorios.push({ t: 'Pago pendiente', tone: 'red' });
     if (pagoUp === 'SERVICIO SUSPENDIDO') recordatorios.push({ t: 'Servicio suspendido', tone: 'red' });
-    if (f29Up === 'PENDIENTE') recordatorios.push({ t: 'F29 pendiente de declarar', tone: 'amber' });
+    if (f29Up === 'PENDIENTE') recordatorios.push({ t: `F29 de ${mesF29} pendiente de declarar`, tone: 'amber' });
     if (Number(dtAtrasados) > 0) recordatorios.push({ t: `${dtAtrasados} trámite(s) DT atrasado(s)`, tone: 'amber' });
     if (ticketsAbiertos > 0) recordatorios.push({ t: `${ticketsAbiertos} ticket(s) abierto(s)`, tone: 'sky' });
     const toneCls = {
@@ -812,7 +824,7 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
                                 </div>
                                 <div className="flex flex-col gap-1.5">
                                     <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Estado F29</span>
-                                    <span className={`w-fit text-[10px] font-black px-2 py-0.5 rounded-full border uppercase ${(estadoF29 === 'DECLARADO' || estadoF29 === 'NO DECLARAR') ? 'text-emerald-700 bg-emerald-500/10 border-emerald-500/30' : estadoF29 === 'PENDIENTE' ? 'text-amber-700 bg-amber-500/10 border-amber-500/30' : 'text-orange-700 bg-orange-500/10 border-orange-500/30'}`}>{estadoF29}</span>
+                                    <span className={`w-fit text-[10px] font-black px-2 py-0.5 rounded-full border uppercase ${(estadoF29 === 'DECLARADO' || estadoF29 === 'NO DECLARAR') ? 'text-emerald-700 bg-emerald-500/10 border-emerald-500/30' : estadoF29 === 'PENDIENTE' ? 'text-amber-700 bg-amber-500/10 border-amber-500/30' : 'text-orange-700 bg-orange-500/10 border-orange-500/30'}`}>{mesF29}: {estadoF29}</span>
                                 </div>
                                 <div className="flex flex-col gap-1.5">
                                     <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Score</span>

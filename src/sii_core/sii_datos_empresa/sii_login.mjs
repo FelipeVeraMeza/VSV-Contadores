@@ -1,5 +1,6 @@
 import puppeteer from 'puppeteer-extra';
 import StealthPlugin from 'puppeteer-extra-plugin-stealth';
+import { cerrarSesionSii } from '../../utils/siiSesion.js';
 
 puppeteer.use(StealthPlugin());
 
@@ -79,4 +80,8 @@ export async function cerrarSesion(page) {
         });
         await new Promise(r => setTimeout(r, 3000));
     } catch (e) {}
+    // El botón / «siihome.cgi?fin» cierran Mi SII, no siempre la AUTENTICACIÓN:
+    // las sesiones quedaban abiertas y el SII terminaba bloqueando el ingreso
+    // («máximo de sesiones autenticadas»). Ver src/utils/siiSesion.js · 30-09-2026.
+    await cerrarSesionSii(page, { timeout: 8000 });
 }

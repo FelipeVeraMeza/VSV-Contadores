@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import fs from 'fs';
 import path from 'path';
+import { cerrarSesionSii } from '../../../utils/siiSesion.js';
 
 export async function iniciarSesion(page) {
     console.log("🔑 [1/4] Iniciando sesión en el SII...");
@@ -221,4 +222,8 @@ export async function cerrarSesion(page) {
         await new Promise(r => setTimeout(r, 3000));
         console.log("✅ Sesión cerrada correctamente.");
     } catch (e) {}
+    // El botón / «siihome.cgi?fin» cierran Mi SII, no siempre la AUTENTICACIÓN:
+    // las sesiones quedaban abiertas y el SII terminaba bloqueando el ingreso
+    // («máximo de sesiones autenticadas»). Ver src/utils/siiSesion.js · 30-09-2026.
+    await cerrarSesionSii(page, { timeout: 8000 });
 }

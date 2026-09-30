@@ -90,6 +90,17 @@ describe('Cobro del Mes · filas', () => {
   });
 });
 
+describe('Cobro del Mes · los de $0', () => {
+  test('se ven como «No se factura», sin vencimiento y fuera de «Por emitir»', async () => {
+    const ui = await leer('components/facturacion/tabs/CobrosMensuales.jsx');
+    assert.match(ui, /if \(noSeFactura\(c\)\)\s+return \{ label: 'No se factura'/);
+    assert.match(ui, /if \(filtro === 'POR_EMITIR'\) return c\.estado === 'POR_EMITIR' && !noSeFactura\(c\)/);
+    assert.match(ui, /if \(noSeFactura\(c\)\) return <span className="text-\[11px\] text-slate-300">no se factura<\/span>/);
+    assert.match(ui, /\{ id: 'EN_CERO', label: 'No se facturan' \}/);
+    assert.doesNotMatch(ui, /: 'Sin precio'\}/);
+  });
+});
+
 describe('Sincronizar con CRM', () => {
   test('no depende de una regla única que ya no existe, y no duplica al ya facturado', async () => {
     const ctrl = await leer('controllers/cobros.controllers.js');

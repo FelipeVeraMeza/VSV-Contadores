@@ -505,6 +505,8 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
                 }
                 intentoRealizado++;
                 let razonSocialCapturadaDelSII = null;
+                // true solo si el nombre se LEYÓ del SII (no el de respaldo).
+                let razonSocialEsDelSii = false;
                 // Se vuelve true al apretar «Firmar». Desde ese momento el SII
                 // puede haber emitido la factura aunque no alcancemos a leer el
                 // folio, así que reintentar podría emitirla DOS veces.
@@ -703,6 +705,7 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
 
                         if (nombreEncontrado) {
                             razonSocialCapturadaDelSII = nombreEncontrado;
+                            razonSocialEsDelSii = true;
                             break;
                         }
                         await delay(500);
@@ -880,6 +883,21 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
                                     const netoMasivo = parseInt(f.producto.precio) || 0;
                                     const ivaMasivo = Math.round(netoMasivo * 0.19);
                                     await dbClient.query(`INSERT INTO documentos_emitidos (empresa_id, rut_cliente, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision) VALUES ($1, $2, 33, $3, $4, $5, $6, $7)`, [empresaIdFinal, rutOriginal, folio, netoMasivo, ivaMasivo, netoMasivo + ivaMasivo, new Date().toISOString()]);
+
+                                    // LA RAZÓN SOCIAL ES LA DEL SII · 30-09-2026
+                                    // La factura sale con el nombre que tiene el SII, y
+                                    // la ficha tenía otro en 42 de 104 clientes (GOOK vs
+                                    // GOK LIMITADA, una EIRL que ya era SPA…). Se deja la
+                                    // ficha igual a lo facturado. Solo base de datos: no
+                                    // toca el navegador ni ningún tiempo del robot.
+                                    const nombreSii = String(razonSocialCapturadaDelSII || '').replace(/\s+/g, ' ').trim();
+                                    // Solo si se leyó del SII: el respaldo puede ser «CLIENTE MASIVO SII».
+                                    if (nombreSii && razonSocialEsDelSii) {
+                                        await dbClient.query(
+                                            `UPDATE empresa SET razon_social = $2, updated_at = NOW()
+                                              WHERE id = $1 AND razon_social IS DISTINCT FROM $2`,
+                                            [empresaIdFinal, nombreSii]).catch(() => {});
+                                    }
 
                                     // El cobro que la persigue. Sin esto la
                                     // factura no vence el día 5 ni sale en el

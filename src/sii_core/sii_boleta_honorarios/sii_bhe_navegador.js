@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { cerrarSesionSii } from '../../utils/siiSesion.js';
 
 // 🛡️ Destructor de Pop-ups intrusivos
 async function matarPopups(page) {
@@ -138,4 +139,8 @@ export async function cerrarSesion(page) {
     try {
         await page.goto('https://misiir.sii.cl/cgi_misii/siihome.cgi?fin', { waitUntil: 'networkidle2' });
     } catch (e) {}
+    // El botón / «siihome.cgi?fin» cierran Mi SII, no siempre la AUTENTICACIÓN:
+    // las sesiones quedaban abiertas y el SII terminaba bloqueando el ingreso
+    // («máximo de sesiones autenticadas»). Ver src/utils/siiSesion.js · 30-09-2026.
+    await cerrarSesionSii(page, { timeout: 8000 });
 }

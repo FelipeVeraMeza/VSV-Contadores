@@ -48,6 +48,10 @@ async function extraerTablaFoliosRecibidos(page) {
 
     let facturasExtraidas = [];
     let paginaActual = 1;
+    // TABLA VACÍA NO ES «SIN FOLIOS NUEVOS» · 30-09-2026
+    // El 29-09 la sincronización leyó 0 facturas con más de 100 emitidas en el
+    // mes y dijo «No hay folios nuevos»: la tabla del SII no había cargado.
+    let tablaNoCargo = false;
     let hayMasDatos = true;
     let primerFolioAnterior = null; 
 
@@ -62,6 +66,8 @@ async function extraerTablaFoliosRecibidos(page) {
             await page.waitForSelector('#tablaDatos tbody tr', { timeout: 15000 });
         } catch (e) {
             console.log(`⚠️ No se encontró la tabla en la página ${paginaActual}. Terminando extracción.`);
+            // En la PRIMERA página no es «no hay más»: es que no se pudo leer nada.
+            if (paginaActual === 1) tablaNoCargo = true;
             break; 
         }
 
@@ -114,6 +120,9 @@ async function extraerTablaFoliosRecibidos(page) {
             return lista;
         });
 
+        if (paginaActual === 1 && datosPagina.length === 0) tablaNoCargo = true;
+
+
         // ✨ FILTRO INTELIGENTE DE FECHA (El freno de mano)
         let encontroDocViejo = false;
         const datosDelPeriodo = datosPagina.filter(doc => {
@@ -155,6 +164,10 @@ async function extraerTablaFoliosRecibidos(page) {
         }
     }
     
+    if (tablaNoCargo) {
+        console.log(`\n⚠️ [COMPRAS] La tabla de documentos del SII no cargó: NO se pudo revisar si hay documentos nuevos. Vuelve a sincronizar en un rato.`);
+        facturasExtraidas.tablaNoCargo = true;
+    }
     console.log(`\n✅ ¡Extracción de COMPRAS completa! Total capturadas en el periodo: ${facturasExtraidas.length}`);
     return facturasExtraidas;
 }
@@ -204,7 +217,9 @@ async function ejecutarRobotAutomatico() {
             // Igual que en ventas: esto es el archivo temporal, no la base.
             console.log(`💾 ${facturasNuevas.length} documentos nuevos guardados en el archivo temporal (todavía no en la base).`);
         } else {
-            console.log(`📊 No hay documentos de compra nuevos en el portal para el periodo analizado.`);
+            console.log(facturasExtraidas.tablaNoCargo
+                ? `⚠️ No se pudo leer la tabla del SII: no se sabe si hay documentos de compra nuevos. Reintenta la sincronización.`
+                : `📊 No hay documentos de compra nuevos en el portal para el periodo analizado.`);
         }
 
         await cerrarSesion(page);

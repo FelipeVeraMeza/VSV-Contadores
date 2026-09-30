@@ -428,9 +428,18 @@ const mesRelativo = (periodo, delta) => {
 // Etiqueta y color por estado del cobro. Un punto de color + texto normal: en una
 // tabla de 100 filas, cien píldoras en mayúscula compiten entre sí y no dejan leer
 // los montos, que es a lo que uno viene.
+// COBRO EN $0 = ESE MES NO SE FACTURA · 30-09-2026
+// Es una decisión (la oficina dijo «a Globalink no se le factura»), no un dato
+// que falte. Se mostraba como «Sin precio» en naranjo, «Por emitir» y con un
+// vencimiento al 05-10 de una factura que no va a existir: parecía trabajo
+// pendiente con el mes ya cerrado.
+const noSeFactura = (c) => c.estado === 'POR_EMITIR' && !(Number(c.montoEsperado) > 0);
+
 const estiloEstado = (c) => {
   // Anulada por nota de crédito: no se cobra y no cuenta como mora.
   if (c.estado === 'ANULADA')          return { label: 'Anulada',      punto: 'bg-slate-300',   texto: 'text-slate-400' };
+  if (noSeFactura(c))                  return { label: 'No se factura', punto: 'bg-slate-300',  texto: 'text-slate-400',
+                                                title: 'Cobro en $0: este mes no se le factura. Si corresponde, ponle el monto.' };
   // Por emitir de un cliente que debe: el botón no lo factura salvo que se
   // autorice en la revisión. Antes se veía igual que los demás.
   if (c.estado === 'POR_EMITIR' && c.moraMonto > 0)
@@ -979,6 +988,10 @@ const CobrosMensuales = () => {
       if (!matchTexto) return false;
       if (filtro === 'TODOS') return true;
       if (filtro === 'VENCIDOS') return c.vencido;
+      // «Por emitir» es lo que de verdad falta emitir: sin los de $0, igual
+      // que la tarjeta. Esos tienen su propio filtro, desde la línea de abajo.
+      if (filtro === 'POR_EMITIR') return c.estado === 'POR_EMITIR' && !noSeFactura(c);
+      if (filtro === 'EN_CERO') return noSeFactura(c);
       return c.estado === filtro;
     });
   }, [cobros, filtro, busqueda]);
@@ -1011,6 +1024,7 @@ const CobrosMensuales = () => {
     { id: 'VENCIDOS', label: 'Vencidas' },
     { id: 'PAGADA', label: 'Pagadas' },
     { id: 'ANULADA', label: 'Anuladas' },
+    { id: 'EN_CERO', label: 'No se facturan' },
   ];
 
   // Lo que realmente se emitiría en la facturación masiva.
@@ -1139,7 +1153,7 @@ const CobrosMensuales = () => {
               </button>
             )}
             {enCero > 0 && (
-              <button onClick={() => { setFiltro('POR_EMITIR'); setBusqueda(''); }}
+              <button onClick={() => { setFiltro('EN_CERO'); setBusqueda(''); }}
                 title="Cobros en $0: ese mes no se les factura. Si alguno sí corresponde, ponle el monto."
                 className="text-slate-500 hover:underline decoration-dotted underline-offset-2">
                 {enCero} en $0 · no se facturan
@@ -1431,9 +1445,9 @@ const CobrosMensuales = () => {
                           <button
                             onClick={() => { setEditando(c.id); setMontoTmp(String(c.montoEsperado)); }}
                             title="Clic para corregir el monto"
-                            className={`text-[13px] tabular-nums hover:underline decoration-dotted underline-offset-2 ${c.montoEsperado > 0 ? 'text-slate-800' : 'text-amber-600'}`}
+                            className={`text-[13px] tabular-nums hover:underline decoration-dotted underline-offset-2 ${c.montoEsperado > 0 ? 'text-slate-800' : 'text-slate-400'}`}
                           >
-                            {c.montoEsperado > 0 ? clp(c.montoEsperado) : 'Sin precio'}
+                            {c.montoEsperado > 0 ? clp(c.montoEsperado) : '$0'}
                           </button>
                         )}
                         {c.montoFacturado !== null && !c.montoCoincide && c.estado !== 'POR_EMITIR' && (
@@ -1507,6 +1521,8 @@ const CobrosMensuales = () => {
                           if (vence) vence.setHours(0, 0, 0, 0);
                           const dias = vence ? Math.round((vence - hoy) / 86400000) : null;
                           const cerrado = c.estado === 'PAGADA' || c.estado === 'ANULADA';
+                          // Sin factura no hay vencimiento que mostrar.
+                          if (noSeFactura(c)) return <span className="text-[11px] text-slate-300">no se factura</span>;
 
                           return (
                             <>
@@ -1635,7 +1651,12 @@ const CobrosMensuales = () => {
       </div>
 
       <p className="text-[11px] text-slate-400 flex-shrink-0">
-        {filtrados.length} de {cobros.length} cobros · Refleja los clientes activos del CRM
+        {/* Mismo conteo que la tarjeta «Honorarios del mes»: sin los de $0, que
+            van aparte. Decía «109 cobros» junto a «104 empresas». */}
+        {(() => {
+          const enCero = cobros.filter(noSeFactura).length;
+          return <>{filtrados.length} de {cobros.length - enCero} cobros{enCero > 0 ? ` · ${enCero} en $0` : ''} · Refleja los clientes activos del CRM</>;
+        })()}
       </p>
 
       {/* Previsualización editable de la facturación masiva (en portal al body
@@ -1881,6 +1902,26 @@ const CobrosMensuales = () => {
               {/* Pie: acciones — con paso de confirmación final */}
               {!confirmando ? (
                 <div className="flex items-center justify-end gap-2 px-6 py-3.5 border-t border-[#efe8dd] bg-slate-50/60 flex-shrink-0">
+                  {/* CUPO DE CORREOS · 30-09-2026
+                      Resend (plan Free) manda 100 correos al día y el día se corta
+                      a las 21:00 de Chile (medianoche UTC). El lote de septiembre
+                      fue de 101 facturas: entró justo porque una no tenía correo.
+                      Si el lote pasa el cupo, las facturas salen igual, pero los
+                      últimos correos fallan y hay que reenviarlos al día siguiente. */}
+                  {(() => {
+                    const CUPO_DIARIO_CORREOS = 100;
+                    const conCorreo = seleccionadas.filter(it => String(it.correo || '').trim()).length;
+                    if (conCorreo <= CUPO_DIARIO_CORREOS * 0.8) return null;
+                    const pasa = conCorreo > CUPO_DIARIO_CORREOS;
+                    return (
+                      <span className={`mr-auto text-[11px] ${pasa ? 'text-red-600' : 'text-amber-700'}`}
+                            title="Plan de Resend: 100 correos al día. El día se reinicia a las 21:00 de Chile.">
+                        {pasa
+                          ? `⚠️ Son ${conCorreo} correos y el cupo es ${CUPO_DIARIO_CORREOS} al día: los últimos ${conCorreo - CUPO_DIARIO_CORREOS} van a fallar. Las facturas salen igual; esos correos se reenvían desde «Envío de facturas» después de las 21:00.`
+                          : `${conCorreo} correos de un cupo de ${CUPO_DIARIO_CORREOS} al día (sin contar lo que ya se mandó hoy).`}
+                      </span>
+                    );
+                  })()}
                   <button onClick={() => setShowConfirm(false)}
                     className="px-3.5 py-1.5 rounded-lg text-xs text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors">
                     Cancelar

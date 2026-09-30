@@ -2,6 +2,7 @@ import React from 'react';
 import { Search, Filter, ChevronDown, ChevronUp, Users, AlertTriangle, FileText, CheckCircle2, Building2, User, MessageSquare, SlidersHorizontal, Layers, Trash2, Download, X, CheckSquare, Mail, Copy, Archive, DollarSign, UserPlus } from 'lucide-react';
 import { FilterChip } from '../ui/CrmUI';
 import { toast } from '@/components/ui/use-toast';
+import { estadoF29, nombreMesF29 } from '@/lib/f29Periodo';
 
 // Copiar sin salir de la lista. Es de lo que más se usa —el correo y el RUT— y
 // hasta ahora obligaba a abrir la ficha y seleccionar el texto a mano.
@@ -161,32 +162,40 @@ const CrmTableList = ({
             return { label: 'De baja', c: 'text-slate-500 bg-slate-100 border-slate-200', dot: 'bg-slate-400',
                      title: 'Cliente dado de baja' };
         }
-        const vencida = Number(client.deudaVencida) || 0;
-        const total = Number(client.deudaTotal) || 0;
+        // CON IVA Y SEPARANDO LO VENCIDO DE LO QUE ESTÁ EN PLAZO · 30-09-2026
+        // Decía «No pagó $10.000» a quien debía $11.900 vencidos MÁS $11.900 de
+        // la factura de septiembre recién emitida: el monto era neto y la de
+        // septiembre no aparecía en ninguna parte. Y «Pend. pago» en ámbar hacía
+        // parecer deuda una factura de ayer con plazo hasta el día 5.
+        // faltaVencida / faltaEnPlazo vienen del servidor con IVA y sin lo ya
+        // abonado; los netos quedan de respaldo por si el servidor es viejo.
+        const vencida = client.faltaVencida ?? Number(client.deudaVencida) ?? 0;
+        const enPlazo = client.faltaEnPlazo ?? Math.max(0, (Number(client.deudaTotal) || 0) - (Number(client.deudaVencida) || 0));
         const meses = Number(client.mesesVencidos) || 0;
-        const fmt = (n) => `$${n.toLocaleString('es-CL')}`;
+        const fmt = (n) => `$${Math.round(n).toLocaleString('es-CL')}`;
+        const vence = client.proximoVencimiento
+            ? new Date(client.proximoVencimiento).toLocaleDateString('es-CL')
+            : null;
 
         if (vencida > 0 || client.cobroVencido) {
             const desde = client.venceMasAntiguo
                 ? ` desde el ${new Date(client.venceMasAntiguo).toLocaleDateString('es-CL')}`
                 : '';
-            const resto = total > vencida ? ` · ${fmt(total - vencida)} más aún en plazo` : '';
             return {
-                label: `No pagó ${fmt(vencida)}`,
+                label: `Vencida ${fmt(vencida)}${enPlazo > 0 ? ` + ${fmt(enPlazo)} en plazo` : ''}`,
                 c: 'text-red-600 bg-red-50 border-red-200', dot: 'bg-red-500',
-                title: `Se le pasó el plazo: ${meses} factura(s) sin pagar${desde}. Debe ${fmt(total)} en total${resto}`,
+                title: `Con IVA. ${meses} factura(s) vencida(s)${desde}: ${fmt(vencida)}.`
+                     + (enPlazo > 0 ? ` Además ${fmt(enPlazo)} de la factura del mes, que todavía está en plazo${vence ? ` (vence el ${vence})` : ''}.` : '')
+                     + ` Total a cobrar: ${fmt(vencida + enPlazo)}.`,
             };
         }
-        if (total > 0) {
-            const vence = client.proximoVencimiento
-                ? new Date(client.proximoVencimiento).toLocaleDateString('es-CL')
-                : null;
+        if (enPlazo > 0) {
             return {
-                label: `Pend. pago ${fmt(total)}`,
-                c: 'text-amber-700 bg-amber-50 border-amber-200', dot: 'bg-amber-500',
+                label: `Por cobrar ${fmt(enPlazo)}`,
+                c: 'text-sky-700 bg-sky-50 border-sky-200', dot: 'bg-sky-500',
                 title: vence
-                    ? `Factura emitida, esperando el pago. Tiene plazo hasta el ${vence}.`
-                    : 'Factura emitida, esperando el pago.',
+                    ? `Con IVA. Factura emitida y en plazo: vence el ${vence}. No es deuda todavía.`
+                    : 'Con IVA. Factura emitida y en plazo.',
             };
         }
         return { label: 'Sin deuda', c: 'text-emerald-700 bg-emerald-50 border-emerald-200', dot: 'bg-emerald-500',
@@ -219,6 +228,13 @@ const CrmTableList = ({
             if (client.clienteNuevo) {
                 return { label: 'Cliente nuevo', c: 'text-sky-700 bg-sky-50 border-sky-200', dot: 'bg-sky-500',
                          title: `Se dio de alta después de ${MES_PASADO.toLowerCase()}: su primer cobro es el de este mes` };
+            }
+            // Si ESTE mes ya se le facturó, el mes sin factura es historia (estuvo
+            // de baja y se reactivó, o se le cobró junto con otro mes): no es una
+            // alarma. El rojo queda para quien de verdad dejó de facturarse.
+            if (client.cobroActual && !['POR_EMITIR', 'ANULADA'].includes(client.cobroActual)) {
+                return { label: `${MES_PASADO}: sin factura`, c: 'text-slate-500 bg-slate-50 border-slate-200', dot: 'bg-slate-400',
+                         title: `En ${MES_PASADO.toLowerCase()} no se le emitió factura, pero este mes sí: no es un cliente suspendido` };
             }
             return { label: `${MES_PASADO}: sin facturar`, c: 'text-red-600 bg-red-50 border-red-200', dot: 'bg-red-500',
                      title: `En ${MES_PASADO.toLowerCase()} no se le emitió factura` };
@@ -271,7 +287,10 @@ const CrmTableList = ({
         const whatsapp = wsRaw.length > 5 ? wsRaw : (telRaw.length > 5 ? telRaw : '');
         const correo = client.email_corporativo || client.correo || '';
 
-        const estadoFormulario = String(client.estado_f29 || client.estadoFormulario || 'PENDIENTE').trim().toUpperCase();
+        // F29 CON PERÍODO (30-09-2026): el estado se lee junto con su mes, y si
+        // es de un mes viejo cuenta como pendiente del que toca. Ver f29Periodo.js.
+        const f29 = estadoF29(client);
+        const estadoFormulario = f29.estado;
         const neto = Number(client.honorarioNeto ?? client.honorario_neto ?? 0);
 
         // DESCALCE ENTRE LO QUE SE COBRA Y LO QUE DICE SU TRAMO.
@@ -301,7 +320,10 @@ const CrmTableList = ({
             sugerido, difPrecio, descalzado,
             whatsapp, correo, estadoFormulario, neto, isAlDiaF29, tieneImportante, moroso,
             pSt: cobranzaStyle(client),   // deuda real, no el campo estático
-            fSt: f29Style(estadoFormulario),
+            fSt: { ...f29Style(estadoFormulario), label: `F29 ${nombreMesF29(f29.periodo)}: ${estadoFormulario.toLowerCase()}`,
+                   title: f29.viejo
+                     ? `El último estado cargado es de un mes anterior: el F29 de ${nombreMesF29(f29.periodo)} está pendiente.`
+                     : `Formulario 29 de ${nombreMesF29(f29.periodo)}. No tiene relación con el pago de honorarios.` },
             cSt: cobroStyle(client),
             // Semáforo lateral: rojo si debe o hay alerta, ámbar si F29 no al día, verde si todo ok
             accent: (tieneImportante || moroso) ? 'bg-red-500' : (!isAlDiaF29 ? 'bg-amber-500' : 'bg-emerald-500'),
@@ -628,7 +650,7 @@ const CrmTableList = ({
                                           style={{ width: `${completitud}%` }}
                                        />
                                     </div>
-                                    <span className="text-[8px] font-black text-slate-400 tabular-nums">{completitud}%</span>
+                                    <span className="text-[8px] font-black text-slate-400 tabular-nums" title="Qué tan completa está la ficha del cliente">ficha {completitud}%</span>
                                  </div>
                               </div>
                             </div>
@@ -685,13 +707,13 @@ const CrmTableList = ({
                                         <span className={`w-1.5 h-1.5 rounded-full ${pSt.dot}`} /> {pSt.label}
                                     </span>
                                     <span className={`flex items-center gap-1.5 text-[9px] font-black px-2 py-0.5 rounded-full border uppercase ${cSt.c}`}
-                                          title={`${cSt.title || ''}\n\nEsto es el cobro de ESTE mes. La etiqueta de al lado es la deuda acumulada: son cosas distintas.`}>
+                                          title={`${cSt.title || ''}\n\nEsta es la factura de ${MES_PASADO.toLowerCase()}. La etiqueta de al lado es lo que debe hoy, con IVA: son cosas distintas.`}>
                                         <span className={`w-1.5 h-1.5 rounded-full ${cSt.dot}`} /> {cSt.label}
                                     </span>
                                 </div>
                                 <span className={`flex items-center gap-1.5 text-[9px] font-black px-2 py-0.5 rounded-full border uppercase ${fSt.c}`}
-                                      title="Estado del formulario 29 del cliente. No tiene relación con el pago de honorarios.">
-                                    <span className={`w-1.5 h-1.5 rounded-full ${fSt.dot}`} /> F29 {estadoFormulario}
+                                      title={fSt.title}>
+                                    <span className={`w-1.5 h-1.5 rounded-full ${fSt.dot}`} /> {fSt.label}
                                 </span>
                              </div>
                           </td>
@@ -842,8 +864,8 @@ Abre la ficha para revisarlo: el precio no se cambia solo.`}
                         <span className={`flex items-center gap-1.5 text-[9px] font-black px-2 py-0.5 rounded-full border uppercase ${cSt.c}`}>
                           <span className={`w-1.5 h-1.5 rounded-full ${cSt.dot}`} /> {cSt.label}
                         </span>
-                        <span className={`flex items-center gap-1.5 text-[9px] font-black px-2 py-0.5 rounded-full border uppercase ${fSt.c}`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${fSt.dot}`} /> F29 {estadoFormulario}
+                        <span className={`flex items-center gap-1.5 text-[9px] font-black px-2 py-0.5 rounded-full border uppercase ${fSt.c}`} title={fSt.title}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${fSt.dot}`} /> {fSt.label}
                         </span>
                       </div>
 

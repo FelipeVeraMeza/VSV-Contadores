@@ -78,7 +78,9 @@ const FILTROS = [
   { id: 'todos',      label: 'Todas' },
   { id: 'correo',     label: 'Correo con problema' },
   { id: 'por_cobrar', label: 'Por cobrar · en plazo' },
-  { id: 'vencidas',   label: 'Vencidas' },
+  // Del MES DE SERVICIO elegido arriba: las vencidas de meses anteriores se ven
+  // eligiendo ese mes (o en el CRM / Cobro del Mes, que suman todos los meses).
+  { id: 'vencidas',   label: 'Vencidas de este mes' },
   { id: 'pagaron',    label: 'Pagadas' },
   { id: 'anuladas',   label: 'Anuladas' },
   { id: 'sin_cobro',  label: 'Sin cobro asociado' },

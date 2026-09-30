@@ -114,6 +114,18 @@ export const estadoDePago = (c) => {
     return 'AL DIA';
 };
 
+// Lo que falta cobrar (con IVA, menos abonos) de los cobros PENDIENTE_PAGO de
+// la empresa `e`, filtrados por `extra`. Espejo en SQL de saldoDeCobro: si se
+// cambia la regla allá, cambiarla acá (la prueba crm-cobranza-con-iva lo vigila).
+const SQL_FALTA_COBRO = (alias, extra) => `
+              (SELECT COALESCE(SUM(GREATEST(0,
+                        ROUND(CASE WHEN cm.monto_facturado IS NULL THEN cm.monto_esperado
+                                   ELSE GREATEST(0, cm.monto_facturado - COALESCE(cm.monto_anulado, 0)) END
+                              * CASE WHEN cm.tipo_dte::text IN ('34', '41') THEN 1 ELSE 1.19 END)
+                        - COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = cm.id), 0))), 0)
+                 FROM cobro_mensual cm
+                WHERE cm.empresa_id = e.id AND cm.estado = 'PENDIENTE_PAGO' ${extra}) AS falta_${alias}`;
+
 export const getClientesCRM = async (req, res) => {
     try {
         // Multi-tenant por organización:
@@ -229,6 +241,14 @@ export const getClientesCRM = async (req, res) => {
               -- aparecía "al día" cuando en realidad ya debe: solo que aún en plazo.
               (SELECT COALESCE(SUM(cm.monto_esperado), 0) FROM cobro_mensual cm
                WHERE cm.empresa_id = e.id AND cm.estado = 'PENDIENTE_PAGO') AS deuda_total,
+              -- LO QUE FALTA COBRAR EN PESOS DE VERDAD · 30-09-2026
+              -- Las dos sumas de arriba son NETAS y el cliente transfiere con
+              -- IVA: el CRM decía «Pend. pago $10.000» a quien debe $11.900.
+              -- Misma regla que src/lib/montosCobro.js (saldoDeCobro): neto
+              -- facturado menos notas de crédito (o el esperado si no hay
+              -- factura), +19% salvo exenta (34/41), menos lo abonado.
+              ${SQL_FALTA_COBRO('vencida', `AND cm.fecha_vencimiento < CURRENT_DATE`)},
+              ${SQL_FALTA_COBRO('en_plazo', `AND (cm.fecha_vencimiento IS NULL OR cm.fecha_vencimiento >= CURRENT_DATE)`)},
               (SELECT min(cm.fecha_vencimiento) FROM cobro_mensual cm
                WHERE cm.empresa_id = e.id
                  AND cm.estado = 'PENDIENTE_PAGO'
@@ -278,11 +298,19 @@ export const getClientesCRM = async (req, res) => {
               --
               -- Un plan SIN tramos (precio único) devuelve NULL: no hay nada que
               -- comparar, y marcarlo como descalce sería una falsa alarma.
+              --
+              -- LA BASE ES LA FACTURACIÓN TOTAL, NO SOLO LAS VENTAS · 30-09-2026
+              -- La oficina define el tramo con «TOTAL FACTURACIÓN» (compras +
+              -- ventas) de la planilla. Se usaban las ventas de la ficha, un dato
+              -- viejo que no calzaba con la planilla en 29 de los 33 «precio
+              -- descalzado»: AGUSTO LE GLACE figuraba con $10,3 MM (tramo $50.000)
+              -- cuando su facturación es $1,15 MM (tramo $30.000). Si la ficha no
+              -- tiene facturación cargada, se cae a las ventas como antes.
               (SELECT t.precio_neto FROM plan_precio_tramo t
                 WHERE t.plan_id = e.plan_id AND t.activo
-                  AND e.ventas_mensuales IS NOT NULL
-                  AND e.ventas_mensuales >= t.tramo_min
-                  AND e.ventas_mensuales <  t.tramo_max
+                  AND COALESCE(e.facturacion_total, e.ventas_mensuales) IS NOT NULL
+                  AND COALESCE(e.facturacion_total, e.ventas_mensuales) >= t.tramo_min
+                  AND COALESCE(e.facturacion_total, e.ventas_mensuales) <  t.tramo_max
                 LIMIT 1) AS precio_sugerido`;
 
         const clientesQuery = `
@@ -549,6 +577,14 @@ export const getClientesCRM = async (req, res) => {
                 ventas: parseFloat(cliente.ventas_mensuales) || 0,
                 compras: parseFloat(cliente.compras_mensuales) || 0,
                 facturacionTotal: parseFloat(cliente.facturacion_total) || 0,
+                // De qué mes es el estado del F29 ('YYYY-MM'). Ver src/lib/f29Periodo.js.
+                f29Periodo: cliente.estado_f29_periodo
+                    ? (() => { const d = new Date(cliente.estado_f29_periodo);
+                               return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })()
+                    : null,
+                // Crudo: null = sin dato (≠ $0). La ficha lo usa para el tramo.
+                facturacion_total: cliente.facturacion_total === null || cliente.facturacion_total === undefined
+                    ? null : parseFloat(cliente.facturacion_total),
                 numeroFactura: cliente.nro_factura || '',
                 nro_factura: cliente.nro_factura || '',
                 impuestoUnico: parseFloat(cliente.impuesto_unico) || 0,
@@ -628,6 +664,9 @@ export const getClientesCRM = async (req, res) => {
                 mesesVencidos: parseInt(cliente.meses_vencidos) || 0,
                 venceMasAntiguo: cliente.vence_mas_antiguo || null,
                 deudaTotal: parseFloat(cliente.deuda_total) || 0,
+                // Con IVA y descontando abonos: lo que de verdad hay que pedir.
+                faltaVencida: Math.round(parseFloat(cliente.falta_vencida) || 0),
+                faltaEnPlazo: Math.round(parseFloat(cliente.falta_en_plazo) || 0),
                 proximoVencimiento: cliente.proximo_vencimiento || null,
                 ultimoFolio: cliente.ultimo_folio || null,
                 ultimaEmision: cliente.ultima_emision || null,
@@ -767,6 +806,14 @@ export const updateClienteCRM = async (req, res) => {
         for (const [key, col] of Object.entries(textCols)) {
             if (b[key] !== undefined) { sets.push(`${col} = $${i++}`); vals.push(txt(b[key])); }
         }
+        // F29 CON PERÍODO (30-09-2026): al cambiar el estado se guarda de qué mes
+        // es. Por omisión el ANTERIOR al actual, que es el que se declara ahora;
+        // si la pantalla manda `f29Periodo` ('YYYY-MM'), manda ese.
+        if (b.estadoFormulario !== undefined) {
+            const per = /^\d{4}-\d{2}$/.test(String(b.f29Periodo || '')) ? `${b.f29Periodo}-01` : null;
+            sets.push(`estado_f29_periodo = COALESCE($${i++}::date, (date_trunc('month', (now() AT TIME ZONE 'America/Santiago')) - INTERVAL '1 month')::date)`);
+            vals.push(per);
+        }
         for (const [key, col] of Object.entries(numCols)) {
             if (b[key] !== undefined) { sets.push(`${col} = $${i++}`); vals.push(parseNum(b[key])); }
         }
@@ -836,6 +883,17 @@ export const updateClienteCRM = async (req, res) => {
             if (planResult.rows[0]?.id) { sets.push(`plan_id = $${i++}`); vals.push(planResult.rows[0].id); }
         }
 
+        // DAR DE BAJA / REACTIVAR QUEDA REGISTRADO · 30-09-2026
+        // COMERCIALIZADORA ROVIRA apareció «de baja» con agosto y septiembre
+        // facturados, y no había forma de saber quién ni cuándo la dio de baja:
+        // este cambio no dejaba rastro. Se lee el estado anterior para anotar
+        // solo si de verdad cambió.
+        let activoAntes = null;
+        if (b.activo !== undefined) {
+            const { rows: [prev] } = await pool.query('SELECT activo, razon_social FROM empresa WHERE id = $1', [empresaId]);
+            activoAntes = prev ? { activo: prev.activo !== false, razonSocial: prev.razon_social } : null;
+        }
+
         if (sets.length > 0) {
             vals.push(empresaId);
             const result = await pool.query(
@@ -843,6 +901,18 @@ export const updateClienteCRM = async (req, res) => {
                 vals
             );
             if (result.rows.length === 0) return res.status(404).json({ success: false, message: 'Empresa no encontrada.' });
+        }
+
+        if (activoAntes) {
+            const activoAhora = b.activo === true || b.activo === 'activo' || b.activo === 'Activo';
+            if (activoAhora !== activoAntes.activo) {
+                await registrar(req, {
+                    modulo: 'clientes', accion: activoAhora ? 'reactivar_cliente' : 'dar_de_baja_cliente',
+                    entidad: 'empresa', entidadId: empresaId,
+                    descripcion: `${activoAntes.razonSocial}: ${activoAhora ? 'reactivado (vuelve a Activos)' : 'dado de baja'}`,
+                    detalle: { antes: activoAntes.activo, ahora: activoAhora },
+                }).catch(() => {});
+            }
         }
 
         // Dirección (casa matriz): también permite vaciar

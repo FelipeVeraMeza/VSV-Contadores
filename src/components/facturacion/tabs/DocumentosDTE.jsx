@@ -22,6 +22,24 @@ const NOMBRES_DTE = {
   110: "Factura Exportación"
 };
 
+// FECHA DE EMISIÓN EN EL DÍA CORRECTO · 30-09-2026
+// Hay dos orígenes y guardan distinto:
+//   · la sincronización con el SII guarda SOLO LA FECHA, a las 00:00 UTC;
+//   · el robot guarda el INSTANTE exacto de la emisión.
+// Se mostraba todo en UTC (bien para lo primero) y las facturas que el robot
+// emitió el 29-09 a las 21:30 de Chile aparecían como 30-09. A fin de mes eso
+// pasa una factura al mes siguiente en el filtro. Con hora → hora de Chile;
+// sin hora → la fecha tal cual.
+const partesFecha = (valor) => {
+  if (!valor) return null;
+  const d = new Date(valor);
+  if (Number.isNaN(d.getTime())) return null;
+  const soloFecha = d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0;
+  const timeZone = soloFecha ? 'UTC' : 'America/Santiago';
+  const [y, m] = d.toLocaleDateString('en-CA', { timeZone }).split('-').map(Number);
+  return { anio: y, mes: m, texto: d.toLocaleDateString('es-CL', { timeZone }) };
+};
+
 // UTILIDAD PARA BUSCADOR
 const normalizeText = (text) => {
   if (!text) return "";
@@ -264,7 +282,7 @@ const DocumentosDTE = () => {
 
   const documentosFiltrados = useMemo(() => {
     return documentos.filter(doc => {
-      const fecha = new Date(doc.fecha_emision);
+      const fecha = partesFecha(doc.fecha_emision);
       const termText = normalizeText(searchTerm);
       const termRut = cleanRutForSearch(searchTerm);
       
@@ -282,8 +300,8 @@ const DocumentosDTE = () => {
                           (termFolio !== "" && String(doc.folio || '').includes(termFolio));
 
       const matchTipo = filterTipo === "TODOS" || doc.tipo_dte.toString() === filterTipo;
-      const matchAnio = filterAnio === "TODOS" || fecha.getUTCFullYear().toString() === filterAnio;
-      const matchMes = filterMes === "TODOS" || (fecha.getUTCMonth() + 1).toString() === filterMes;
+      const matchAnio = filterAnio === "TODOS" || String(fecha?.anio) === filterAnio;
+      const matchMes = filterMes === "TODOS" || String(fecha?.mes) === filterMes;
       
       return matchSearch && matchTipo && matchAnio && matchMes;
     });
@@ -325,7 +343,7 @@ const DocumentosDTE = () => {
     const filas = documentosOrdenados.map((d) => {
       const nombre = tipoVista === 'VENTAS' ? (d.razon_social || '') : (d.razon_social_proveedor || '');
       const rut = tipoVista === 'VENTAS' ? (d.rut_cliente || '') : (d.rut_proveedor || '');
-      const fecha = d.fecha_emision ? new Date(d.fecha_emision).toLocaleDateString('es-CL', { timeZone: 'UTC' }) : '';
+      const fecha = partesFecha(d.fecha_emision)?.texto || '';
       return [
         NOMBRES_DTE[d.tipo_dte] || `DTE ${d.tipo_dte}`,
         d.folio, `"${String(nombre).replace(/"/g, '""')}"`, rut, fecha,
@@ -718,7 +736,7 @@ const DocumentosDTE = () => {
                             </div>
                           </td>
                           <td className="px-6 py-4 text-xs text-slate-500 font-medium whitespace-nowrap">
-                            {dte.fecha_emision ? new Date(dte.fecha_emision).toLocaleDateString('es-CL', { timeZone: 'UTC' }) : 'Sin Fecha'}
+                            {partesFecha(dte.fecha_emision)?.texto || 'Sin Fecha'}
                           </td>
                           <td className="px-6 py-4 text-right whitespace-nowrap">
                             <div className="flex flex-col items-end">
