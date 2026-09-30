@@ -62,12 +62,17 @@ describe('El resumen explica en qué se va la diferencia', () => {
           AND COALESCE(monto_esperado, 0) <= 0
           AND organizacion_id IS NOT NULL`, [PERIODO_DIA1]);
 
+    // Desde el 30-09-2026 «Por emitir» ya no cuenta los de $0 (clientes que
+    // ese mes no se facturan): salían como «Por emitir 5 · $0» con el mes
+    // entero emitido. Van aparte, en `enCero`, y la cuenta tiene que seguir
+    // cerrando: nada puede quedar sin explicar.
     assert.equal(
-      s.facturables + sin.n + s.bloqueadosMora, s.porEmitir,
+      s.facturables + s.bloqueadosMora, s.porEmitir,
       `«Por emitir» (${s.porEmitir}) no calza con facturables (${s.facturables}) ` +
-      `+ en $0 (${sin.n}) + bloqueados por mora (${s.bloqueadosMora}). ` +
+      `+ bloqueados por mora (${s.bloqueadosMora}). ` +
       'Si no cuadra, la pantalla vuelve a tener un hueco sin explicar entre el ' +
       'contador de arriba y el botón de abajo.');
+    assert.equal(s.enCero, sin.n, `los cobros en $0 (${sin.n}) no aparecen aparte en el resumen (${s.enCero})`);
   });
 
   test('los bloqueados por mora traen su monto, no solo la cuenta', async () => {

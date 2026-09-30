@@ -23,26 +23,65 @@ import { toast } from '@/components/ui/use-toast';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import * as apiDTE from '@/services/apiDTE.js';
 import { conciliarCobranzaApi } from '@/services/cobrosService';
+import { saldoDeCobro, clp } from '@/lib/montosCobro';
 
-// Estado del COBRO de cada folio (no del correo). Sale de `cobro_mensual`.
+// ESTADO DEL PAGO DE CADA FACTURA · 30-09-2026
+// Antes había uno solo, «Debe», para todo lo impago: la factura emitida anoche,
+// que vence el día 5, se veía igual que la de hace dos meses. Con 103 «deben»
+// en pantalla el día después de facturar, el botón ofrecía «Cobrar a los 103»
+// —recordatorio a clientes que todavía tenían plazo— y la «deuda a la vista»
+// sumaba como deuda el mes entero recién emitido, en neto.
+//
+// Ahora: EN PLAZO no es deuda (se está cobrando); VENCIDA sí. Los montos van con
+// IVA, que es lo que transfiere el cliente (la base guarda neto).
 const ESTILO_PAGO = {
-  PAGADA:            { label: 'Pagada',      c: 'text-emerald-700 bg-emerald-500/10 border-emerald-500/30' },
-  PENDIENTE_PAGO:    { label: 'Debe',        c: 'text-amber-700 bg-amber-500/10 border-amber-500/30' },
-  PENDIENTE_RECIBO:  { label: 'Pend. recibo',c: 'text-sky-700 bg-sky-500/10 border-sky-500/30' },
-  POR_EMITIR:        { label: 'Por emitir',  c: 'text-blue-700 bg-blue-500/10 border-blue-500/30' },
-  ANULADA:           { label: 'Anulada',     c: 'text-slate-500 bg-slate-500/10 border-slate-400/30' },
+  por_cobrar: { label: 'Por cobrar',   c: 'text-sky-700 bg-sky-500/10 border-sky-500/30' },
+  vencida:    { label: 'Vencida',      c: 'text-red-600 bg-red-500/10 border-red-500/30' },
+  pagada:     { label: 'Pagada',       c: 'text-emerald-700 bg-emerald-500/10 border-emerald-500/30' },
+  recibo:     { label: 'Pend. recibo', c: 'text-sky-700 bg-sky-500/10 border-sky-500/30' },
+  por_emitir: { label: 'Por emitir',   c: 'text-blue-700 bg-blue-500/10 border-blue-500/30' },
+  anulada:    { label: 'Anulada',      c: 'text-slate-500 bg-slate-500/10 border-slate-400/30' },
 };
 
-// «Anuladas» existe porque, sin ella, una factura dada de baja con nota de
-// crédito no caía en ningún filtro: no debe, no pagó y sí tiene cobro asociado.
-// Quedaba fuera de las tres pestañas y solo aparecía en «Todos», donde las
-// cuentas no cuadraban (91 + 0 + 5 = 96 de 97).
+// Hoy en Chile como 'YYYY-MM-DD', para comparar con el vencimiento sin que la
+// zona horaria mueva el día.
+const hoyISO = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+
+// Situación de pago de una fila: tipo + lo que falta con IVA.
+const pagoDe = (c) => {
+  if (!c.estadoPago) return { tipo: null, falta: 0, bruto: 0 };
+  const s = saldoDeCobro({
+    montoEsperado: Number(c.montoEsperado) || 0,
+    montoFacturado: c.montoCobro === null || c.montoCobro === undefined ? null : Number(c.montoCobro),
+    montoAnulado: Number(c.montoAnulado) || 0,
+    tipoDte: c.tipoDte, estado: c.estadoPago,
+    montoPagado: Number(c.montoPagado) || 0,
+  });
+  const tipo = c.estadoPago === 'PAGADA' ? 'pagada'
+    : c.estadoPago === 'ANULADA' ? 'anulada'
+    : c.estadoPago === 'PENDIENTE_RECIBO' ? 'recibo'
+    : c.estadoPago === 'POR_EMITIR' ? 'por_emitir'
+    : (c.fechaVencimiento && c.fechaVencimiento < hoyISO() ? 'vencida' : 'por_cobrar');
+  return { tipo, falta: s.falta, bruto: s.bruto };
+};
+
+// Mes del servicio en corto: '2026-08' → 'ago 2026'. Al mediodía del día 2
+// para que la zona horaria no lo corra al mes anterior.
+const mesServicio = (p) => p
+  ? new Date(`${String(p).slice(0, 7)}-02T12:00:00`).toLocaleDateString('es-CL', { month: 'short', year: 'numeric' })
+  : null;
+
+// Primero lo que pide acción: el correo que no llegó. Después la cobranza,
+// separando lo que está en plazo de lo vencido. «Anuladas» existe porque, sin
+// ella, una factura dada de baja con nota de crédito no caía en ningún filtro.
 const FILTROS = [
-  { id: 'deben',     label: 'Deben' },
-  { id: 'pagaron',   label: 'Ya pagaron' },
-  { id: 'anuladas',  label: 'Anuladas' },
-  { id: 'sin_cobro', label: 'Sin cobro asociado' },
-  { id: 'todos',     label: 'Todos' },
+  { id: 'todos',      label: 'Todas' },
+  { id: 'correo',     label: 'Correo con problema' },
+  { id: 'por_cobrar', label: 'Por cobrar · en plazo' },
+  { id: 'vencidas',   label: 'Vencidas' },
+  { id: 'pagaron',    label: 'Pagadas' },
+  { id: 'anuladas',   label: 'Anuladas' },
+  { id: 'sin_cobro',  label: 'Sin cobro asociado' },
 ];
 
 // Al cambiar de sub-página, Facturacion.jsx desmonta este componente y se
@@ -69,7 +108,9 @@ const CorreoMasivo = () => {
   // impagos, que son exactamente los destinatarios del recordatorio. Ver
   // "Todos" incluye el histórico completo (169 filas) y esconde lo importante.
   const [searchParams, setSearchParams] = useSearchParams();
-  const filtroPago = searchParams.get('pago') || 'deben';
+  // Se abre en «Todas»: esta es la pantalla de ENVÍO de las facturas del mes.
+  // Un enlace viejo con ?pago=deben sigue funcionando (ver coincideFiltro).
+  const filtroPago = searchParams.get('pago') || 'todos';
   const setFiltroPago = (id) => {
     const params = new URLSearchParams(searchParams);
     params.set('pago', id);
@@ -460,13 +501,31 @@ const CorreoMasivo = () => {
   // La lista sale de los cobros PENDIENTE_PAGO del mes, no de las facturas
   // enviadas: al que ya pagó no se le cobra de nuevo.
   // ====================================================
+  // A QUIÉN VA EL RECORDATORIO DE PAGO si no hay nada marcado: a las VENCIDAS
+  // del mes que se está mirando. Solo si uno está parado en «Por cobrar · en
+  // plazo» va a esas —un aviso antes del vencimiento, que a veces se quiere—,
+  // y el botón lo dice con todas sus letras.
+  const destinoRecordatorio = (() => {
+    if (selectedFolios.length) {
+      return { folios: selectedFolios, texto: `Recordar pago a ${selectedFolios.length} seleccionada(s)` };
+    }
+    if (filtroPago === 'por_cobrar') {
+      const f = correosLog.filter(c => pagoDe(c).tipo === 'por_cobrar').map(c => String(c.folio));
+      return { folios: f, texto: `Avisar pago a ${f.length} en plazo` };
+    }
+    const f = correosLog.filter(c => pagoDe(c).tipo === 'vencida').map(c => String(c.folio));
+    return { folios: f, texto: f.length ? `Recordar pago a ${f.length} vencida(s)` : 'Nada vencido' };
+  })();
+
   const enviarRecordatoriosPago = async () => {
     try {
       // Si hay filas marcadas, el recordatorio va SOLO a esas. Antes este botón
       // ignoraba la selección y mandaba a los 93 siempre: quedaba pegado al lado
       // de "Enviar seleccionados" y era muy fácil confundirlos.
-      const folios = selectedFolios.length ? selectedFolios : null;
-      const query = folios ? `?folios=${encodeURIComponent(folios.join(','))}` : '';
+      // Siempre con una lista explícita: sin folios, el servidor manda a TODOS
+      // los pendientes del periodo, estén en plazo o no.
+      const folios = destinoRecordatorio.folios;
+      if (!folios.length) return;
 
       const prev = await apiDTE.previewRecordatorios(folios);
       const prevData = await prev.json();
@@ -489,9 +548,11 @@ const CorreoMasivo = () => {
         : '';
 
       const ok = window.confirm(
-        (folios
-          ? `Se enviará el RECORDATORIO DE PAGO a los ${prevData.total} SELECCIONADO(S):\n${aQuienes}`
-          : `Se enviará el RECORDATORIO DE PAGO a TODOS los ${prevData.total} cliente(s) con el pago PENDIENTE del periodo ${prevData.periodo || 'en curso'}.${aQuienes}`) +
+        `Se enviará el RECORDATORIO DE PAGO a ${prevData.total} cliente(s)`
+          + (selectedFolios.length ? ' (los seleccionados)'
+             : filtroPago === 'por_cobrar' ? ' que TODAVÍA ESTÁN EN PLAZO'
+             : ' con la factura VENCIDA')
+          + `:\n${aQuienes}` +
         `\nDeuda cubierta: $${deuda}\n` +
         `Los que ya pagaron NO reciben nada.\n\n` +
         (prevData.totalExcluidos
@@ -538,9 +599,12 @@ const CorreoMasivo = () => {
   // exactamente a quienes va el recordatorio.
   const coincideFiltro = (c, id) => {
     if (id === 'todos') return true;
+    if (id === 'correo') return ['fallido', 'omitido', 'pendiente'].includes(c.estado);
     if (id === 'sin_cobro') return !c.estadoPago;
     if (id === 'pagaron') return c.estadoPago === 'PAGADA';
     if (id === 'anuladas') return c.estadoPago === 'ANULADA';
+    if (id === 'por_cobrar') return pagoDe(c).tipo === 'por_cobrar';
+    if (id === 'vencidas') return pagoDe(c).tipo === 'vencida';
     if (id === 'deben') return c.estadoPago === 'PENDIENTE_PAGO' || c.estadoPago === 'PENDIENTE_RECIBO';
     return true;
   };
@@ -574,9 +638,15 @@ const CorreoMasivo = () => {
   // con "Total: 169" fijo mientras la tabla muestra 93 no se entiende nada.
   const cuenta = (estado) => filas.filter(c => c.estado === estado).length;
 
-  const deudaVisible = filas
-    .filter(c => c.estadoPago === 'PENDIENTE_PAGO' || c.estadoPago === 'PENDIENTE_RECIBO')
-    .reduce((a, c) => a + Number(c.montoCobro || 0), 0);
+  // Lo que falta cobrar de lo que se ve, con IVA, separado en plazo / vencido.
+  // «Deuda a la vista» sumaba en neto las 103 recién emitidas como si fueran
+  // deuda.
+  const totales = filas.reduce((a, c) => {
+    const p = pagoDe(c);
+    if (p.tipo === 'por_cobrar') a.enPlazo += p.falta;
+    if (p.tipo === 'vencida') a.vencido += p.falta;
+    return a;
+  }, { enPlazo: 0, vencido: 0 });
 
   // Al cambiar de filtro se limpia lo seleccionado: si no, quedarían marcados
   // folios que ya no se ven y el "enviar seleccionados" mandaría de más.
@@ -627,14 +697,16 @@ const CorreoMasivo = () => {
               type="month">` porque, vacío, el input pinta su máscara
               («---------- de ----») y parece un campo roto. Acá el valor por
               omisión se puede nombrar: "Mes en cobro". */}
+          {/* Es el MES DEL SERVICIO, no el del envío: las facturas de
+              septiembre que se emiten en octubre salen en «septiembre». */}
           <select
             value={periodo} onChange={(e) => setPeriodo(e.target.value)}
-            title="Mes de los envíos que se están mostrando."
+            title="Mes del servicio facturado (no la fecha de emisión ni de envío)."
             className="h-9 px-3 bg-white border border-[#efe8dd] rounded-lg text-xs text-slate-700 focus:outline-none focus:border-slate-400 cursor-pointer"
           >
-            <option value="">Mes en cobro</option>
+            <option value="">Servicio · mes en cobro</option>
             {mesesDisponibles.map(m => (
-              <option key={m.valor} value={m.valor}>{m.label}</option>
+              <option key={m.valor} value={m.valor}>Servicio de {m.label}</option>
             ))}
           </select>
           <Button
@@ -651,23 +723,43 @@ const CorreoMasivo = () => {
           Va ARRIBA y en rojo, no como una pestaña más: es plata facturada que
           nadie está persiguiendo, y el resto de la pantalla no la muestra
           porque filtra por mes. Aparece solo cuando hay algo que avisar. */}
+      {/* FACTURAS FUERA DEL CICLO · 30-09-2026
+          Era una franja roja con un total y ninguna lista: alarmaba sin decir
+          qué hacer. Revisadas una por una, casi todas son una SEGUNDA factura
+          al mismo cliente en el mismo mes (servicio extra o duplicado). No es
+          un problema del envío de este mes: es una revisión contable pendiente.
+          Queda en ámbar y plegada, con el detalle a mano. */}
       {sinCobroGlobal?.total > 0 && (
-        <div className="mb-2 flex-shrink-0 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5">
-          <AlertTriangle size={16} className="text-red-500 mt-0.5 flex-shrink-0" />
-          <div className="min-w-0">
-            <p className="text-[11px] font-black uppercase tracking-widest text-red-700">
-              {sinCobroGlobal.total} factura{sinCobroGlobal.total === 1 ? '' : 's'} emitida
-              {sinCobroGlobal.total === 1 ? '' : 's'} sin cobro que la
-              {sinCobroGlobal.total === 1 ? '' : 's'} persiga · ${Number(sinCobroGlobal.monto).toLocaleString('es-CL')}
-            </p>
-            <p className="text-[11px] text-red-600/90 leading-snug mt-0.5">
-              Están en el SII pero no en la cobranza: no vencen el día 5 ni entran al
-              recordatorio de pago.
-              {sinCobroGlobal.vencidas > 0 && ` ${sinCobroGlobal.vencidas} ya pasaron su vencimiento.`}
-              {' '}Últimos 6 meses, todos los periodos.
-            </p>
+        <details className="mb-2 flex-shrink-0 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2">
+          <summary className="cursor-pointer text-[11px] text-amber-800 flex items-center gap-2">
+            <AlertTriangle size={14} className="text-amber-600 flex-shrink-0" />
+            <span className="font-bold">
+              {sinCobroGlobal.total} factura{sinCobroGlobal.total === 1 ? '' : 's'} fuera del ciclo de cobro · {clp(sinCobroGlobal.monto)}
+            </span>
+            <span className="text-amber-700/80">
+              — emitidas en los últimos 6 meses sin cobro que las siga. Revisar: se cobran aparte o se anulan con nota de crédito.
+            </span>
+          </summary>
+          <div className="mt-2 max-h-48 overflow-y-auto custom-scrollbar">
+            <table className="w-full text-[10px] text-slate-600">
+              <thead className="text-slate-400 uppercase tracking-widest text-[9px]">
+                <tr><th className="text-left py-1">Folio</th><th className="text-left">Emitida</th><th className="text-left">Empresa</th>
+                    <th className="text-right">Total c/IVA</th><th className="text-left pl-3">Qué es</th></tr>
+              </thead>
+              <tbody>
+                {(sinCobroGlobal.facturas || []).map(x => (
+                  <tr key={`${x.tipoDte}-${x.folio}`} className="border-t border-amber-100">
+                    <td className="py-1 font-mono">{x.folio}</td>
+                    <td>{x.fechaEmision ? new Date(`${String(x.fechaEmision).slice(0, 10)}T12:00:00`).toLocaleDateString('es-CL') : '—'}</td>
+                    <td className="truncate max-w-[260px]">{x.razonSocial}</td>
+                    <td className="text-right tabular-nums">{clp(x.montoTotal)}</td>
+                    <td className="pl-3 text-slate-500">{x.esExtra ? 'Otra factura del mismo mes' : 'Sin cobro ese mes'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        </div>
+        </details>
       )}
 
       {/* Filtro por estado de pago: para ver a quién le corresponde el cobro
@@ -689,9 +781,13 @@ const CorreoMasivo = () => {
           ))}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          {deudaVisible > 0 && (
-            <span className="text-[10px] font-black uppercase tracking-widest text-amber-700">
-              Deuda a la vista: ${deudaVisible.toLocaleString('es-CL')}
+          {(totales.enPlazo > 0 || totales.vencido > 0) && (
+            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500"
+                  title="Lo que falta cobrar de las filas que se ven, con IVA">
+              {totales.enPlazo > 0 && <>Por cobrar <span className="text-sky-700">{clp(totales.enPlazo)}</span></>}
+              {totales.enPlazo > 0 && totales.vencido > 0 && ' · '}
+              {totales.vencido > 0 && <>Vencido <span className="text-red-600">{clp(totales.vencido)}</span></>}
+              <span className="normal-case font-normal text-slate-400"> c/IVA</span>
             </span>
           )}
           {/* BUSCADOR. Con 169 filas, encontrar una empresa era desplazarse y
@@ -779,7 +875,7 @@ const CorreoMasivo = () => {
           {/* Qué manda cada botón, a la vista: son dos correos distintos y el
               tooltip solo aparece si uno sospecha que hay algo que leer. */}
           <span className="text-slate-400 hidden lg:inline">
-            · <span className="text-amber-700">Cobrar</span> = aviso de pago (sin factura)
+            · <span className="text-amber-700">Recordar pago</span> = aviso de pago (sin factura)
             · <span className="text-emerald-700">Reenviar</span> = la factura con su PDF
           </span>
         </div>
@@ -791,17 +887,17 @@ const CorreoMasivo = () => {
         <div className="flex items-center gap-2">
           <Button
             onClick={enviarRecordatoriosPago}
-            disabled={isEnviandoRecordatorios || isReenviandoMasivo || reenviandoFolio !== null}
+            disabled={isEnviandoRecordatorios || isReenviandoMasivo || reenviandoFolio !== null || destinoRecordatorio.folios.length === 0}
             title={selectedFolios.length
               ? `Manda un correo de COBRO ("recuerda pagar") a los ${selectedFolios.length} seleccionado(s). No adjunta la factura.`
-              : 'Manda un correo de COBRO ("recuerda pagar") a TODOS los que tienen el cobro del mes pendiente. No adjunta la factura.'}
+              : filtroPago === 'por_cobrar'
+                ? 'Aviso de pago a las facturas que TODAVÍA ESTÁN EN PLAZO. No adjunta la factura.'
+                : 'Recordatorio de pago a las facturas VENCIDAS de este mes de servicio. No adjunta la factura.'}
             className="h-9 px-5 bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-lg shadow-amber-600/20 inline-flex items-center gap-2"
           >
             {isEnviandoRecordatorios
               ? <><Loader2 size={14} className="animate-spin" />{progresoRecordatorio?.total ? ` ${progresoRecordatorio.actual}/${progresoRecordatorio.total}` : ' Enviando…'}</>
-              : <><Mail size={14} /> {selectedFolios.length
-                    ? `Cobrar a ${selectedFolios.length} seleccionado(s)`
-                    : `Cobrar a los ${cuentaFiltro('deben')} que deben`}</>}
+              : <><Mail size={14} /> {destinoRecordatorio.texto}</>}
           </Button>
           <Button
             onClick={reenviarSeleccionados}
@@ -842,12 +938,13 @@ const CorreoMasivo = () => {
                     title="Seleccionar todos los visibles"
                   />
                 </th>
-                <th className="px-4 py-2.5">Fecha</th>
+                <th className="px-4 py-2.5" title="Cuándo se mandó (o se intentó mandar) el correo, hora de Chile">Enviado</th>
                 <th className="px-3 py-2.5">Folio</th>
+                <th className="px-3 py-2.5" title="Mes del servicio que cobra la factura">Servicio</th>
                 <th className="px-3 py-2.5 min-w-[160px]">Razón Social</th>
                 <th className="px-3 py-2.5 min-w-[160px]">Correo</th>
                 <th className="px-3 py-2.5 text-center">Envío</th>
-                <th className="px-3 py-2.5 text-center">Pago</th>
+                <th className="px-3 py-2.5 text-center" title="Con IVA: lo que transfiere el cliente">Pago <span className="normal-case font-normal">c/IVA</span></th>
                 <th className="px-3 py-2.5 min-w-[200px]">Detalle</th>
                 <th className="px-3 py-2.5 text-center">Acción</th>
               </tr>
@@ -863,8 +960,9 @@ const CorreoMasivo = () => {
                       onChange={() => toggleFolio(c.folio)}
                     />
                   </td>
-                  <td className="px-4 py-2 text-[10px] text-slate-500 font-mono">{c.fecha ? new Date(c.fecha).toLocaleString('es-CL') : '—'}</td>
+                  <td className="px-4 py-2 text-[10px] text-slate-500 font-mono">{c.fecha ? new Date(c.fecha).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'}</td>
                   <td className="px-3 py-2 text-[10px] font-mono font-bold text-blue-600">{c.folio || '—'}</td>
+                  <td className="px-3 py-2 text-[10px] text-slate-600">{mesServicio(c.periodoCobro) || <span className="text-slate-300">—</span>}</td>
                   <td className="px-3 py-2 text-[10px] font-bold text-slate-700 uppercase truncate max-w-[200px]">{c.razonSocial || '—'}</td>
                   <td className="px-3 py-2 text-[10px] text-slate-600 truncate max-w-[200px]">{c.correo || '—'}</td>
                   <td className="px-3 py-2 text-center">
@@ -878,12 +976,19 @@ const CorreoMasivo = () => {
                     {!['enviado', 'fallido', 'omitido', 'pendiente'].includes(c.estado) && <span className="text-slate-400 text-[9px]">{c.estado}</span>}
                   </td>
                   <td className="px-3 py-2 text-center">
-                    {c.estadoPago ? (
-                      <span className={`px-2 py-1 rounded-full font-black text-[8px] uppercase border inline-block ${(ESTILO_PAGO[c.estadoPago] || ESTILO_PAGO.PENDIENTE_PAGO).c}`}>
-                        {(ESTILO_PAGO[c.estadoPago] || { label: c.estadoPago }).label}
-                        {c.montoCobro ? ` · $${Number(c.montoCobro).toLocaleString('es-CL')}` : ''}
-                      </span>
-                    ) : (
+                    {c.estadoPago ? (() => {
+                      const p = pagoDe(c);
+                      const est = ESTILO_PAGO[p.tipo] || ESTILO_PAGO.por_cobrar;
+                      // En plazo o vencida se dice cuánto FALTA; pagada o
+                      // anulada, el total de la factura.
+                      const monto = (p.tipo === 'por_cobrar' || p.tipo === 'vencida') ? p.falta : p.bruto;
+                      return (
+                        <span className={`px-2 py-1 rounded-full font-black text-[8px] uppercase border inline-block ${est.c}`}
+                              title={c.fechaVencimiento ? `Vence el ${new Date(`${c.fechaVencimiento}T12:00:00`).toLocaleDateString('es-CL')}` : undefined}>
+                          {est.label}{monto > 0 && p.tipo !== 'anulada' ? ` · ${clp(monto)}` : ''}
+                        </span>
+                      );
+                    })() : (
                       <span className="text-slate-300 text-[9px] font-bold uppercase">sin cobro</span>
                     )}
                   </td>

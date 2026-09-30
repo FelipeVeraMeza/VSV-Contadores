@@ -206,13 +206,27 @@ export const getCorreosLogController = async (req, res) => {
         // llave común entre las dos.
         const { rows } = await pool.query(
             `SELECT cf.folio, cf.rut, cf.razon_social AS "razonSocial", cf.correo,
-                    cf.estado, cf.motivo, cf.datos, cf.fecha,
+                    cf.estado, cf.motivo, cf.datos,
+                    -- La columna es «timestamp sin zona» y guarda la hora UTC.
+                    -- Sin decirle que es UTC, el servidor la leía como hora de
+                    -- Chile y la pantalla mostraba el envío de las 21:40 del
+                    -- 29-09 como «30-09 00:40» (30-09-2026).
+                    (cf.fecha AT TIME ZONE 'UTC')  AS fecha,
                     cm.estado                       AS "estadoPago",
                     cm.monto_facturado              AS "montoCobro",
-                    to_char(cm.periodo, 'YYYY-MM')  AS "periodoCobro"
+                    to_char(cm.periodo, 'YYYY-MM')  AS "periodoCobro",
+                    -- Para decir si está EN PLAZO o VENCIDA, y cuánto debe con
+                    -- IVA (la columna guarda neto; ver src/lib/montosCobro.js).
+                    to_char(cm.fecha_vencimiento, 'YYYY-MM-DD') AS "fechaVencimiento",
+                    cm.tipo_dte                     AS "tipoDte",
+                    cm.monto_esperado               AS "montoEsperado",
+                    cm.monto_anulado                AS "montoAnulado",
+                    cm.pagado                       AS "montoPagado"
                FROM correos_facturas cf
                LEFT JOIN LATERAL (
-                    SELECT c.estado, c.monto_facturado, c.periodo
+                    SELECT c.estado, c.monto_facturado, c.periodo, c.fecha_vencimiento, c.tipo_dte,
+                           c.monto_esperado, c.monto_anulado,
+                           COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = c.id), 0) AS pagado
                       FROM cobro_mensual c
                      WHERE TRIM(c.folio) = TRIM(cf.folio)
                      ORDER BY c.periodo DESC
@@ -271,11 +285,18 @@ export const getCorreosLogController = async (req, res) => {
                     de.fecha_emision        AS fecha,
                     cm.estado               AS "estadoPago",
                     cm.monto_facturado      AS "montoCobro",
-                    to_char(cm.periodo, 'YYYY-MM') AS "periodoCobro"
+                    to_char(cm.periodo, 'YYYY-MM') AS "periodoCobro",
+                    to_char(cm.fecha_vencimiento, 'YYYY-MM-DD') AS "fechaVencimiento",
+                    cm.tipo_dte             AS "tipoDte",
+                    cm.monto_esperado       AS "montoEsperado",
+                    cm.monto_anulado        AS "montoAnulado",
+                    cm.pagado               AS "montoPagado"
                FROM documentos_emitidos de
                JOIN empresa e ON e.id = de.empresa_id
                LEFT JOIN LATERAL (
-                    SELECT c.estado, c.monto_facturado, c.periodo
+                    SELECT c.estado, c.monto_facturado, c.periodo, c.fecha_vencimiento, c.tipo_dte,
+                           c.monto_esperado, c.monto_anulado,
+                           COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = c.id), 0) AS pagado
                       FROM cobro_mensual c
                      WHERE TRIM(c.folio) = de.folio::text
                      ORDER BY c.periodo DESC LIMIT 1

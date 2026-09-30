@@ -316,8 +316,12 @@ export const resumenCobros = async (req, res) => {
                 -- El total acompaña al monto del mes, así que cuenta lo mismo
                 -- que él: sin las anuladas. Decir "92 empresas" junto a un monto
                 -- que solo cubre 91 no cuadra con nada.
-                COUNT(*) FILTER (WHERE estado <> 'ANULADA')                AS total,
-                COUNT(*) FILTER (WHERE estado = 'POR_EMITIR')              AS por_emitir,
+                -- Tampoco los de $0: son clientes que ese mes NO se facturan
+                -- (lo decidió la oficina). Contarlos daba «109 empresas» y
+                -- «Por emitir 5 · $0» con el mes ya entero emitido (30-09-2026).
+                COUNT(*) FILTER (WHERE estado <> 'ANULADA' AND monto_esperado > 0) AS total,
+                COUNT(*) FILTER (WHERE estado = 'POR_EMITIR' AND monto_esperado > 0) AS por_emitir,
+                COUNT(*) FILTER (WHERE estado = 'POR_EMITIR' AND NOT (monto_esperado > 0)) AS en_cero,
                 COUNT(*) FILTER (WHERE estado = 'POR_EMITIR' AND monto_esperado > 0
                                    AND empresa_id NOT IN (
                                        SELECT v.empresa_id FROM cobro_mensual v
@@ -383,6 +387,25 @@ export const resumenCobros = async (req, res) => {
                AND ($1::uuid IS NULL OR organizacion_id = $1)`,
             [organizacionId]
         );
+        // Lo vencido en pesos de verdad —con IVA y descontando abonos—, que es
+        // lo que hay que pedirle al cliente. La suma de netos de arriba queda
+        // por compatibilidad, pero la pantalla ya no la muestra: al lado de
+        // «faltan $11.900» por fila, un total neto no cuadraba con nada.
+        const { rows: filasVencidas } = await pool.query(
+            `SELECT cm.estado, cm.tipo_dte, cm.monto_esperado, cm.monto_facturado, cm.monto_anulado,
+                    COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = cm.id), 0) AS monto_pagado
+               FROM cobro_mensual cm
+              WHERE cm.estado = 'PENDIENTE_PAGO' AND cm.fecha_vencimiento < CURRENT_DATE
+                AND ($1::uuid IS NULL OR cm.organizacion_id = $1)`,
+            [organizacionId]
+        );
+        const faltaVencida = filasVencidas.reduce((a, f) => a + saldoDeCobro({
+            montoEsperado: parseFloat(f.monto_esperado) || 0,
+            montoFacturado: f.monto_facturado === null ? null : parseFloat(f.monto_facturado),
+            montoAnulado: parseFloat(f.monto_anulado) || 0,
+            tipoDte: f.tipo_dte, estado: f.estado,
+            montoPagado: parseFloat(f.monto_pagado) || 0,
+        }).falta, 0);
 
         // COBROS QUE NO VE NADIE · 15-09-2026
         //
@@ -493,6 +516,8 @@ export const resumenCobros = async (req, res) => {
             // vencidosDelPeriodo queda por si se necesita el dato acotado al mes.
             vencidos: parseInt(glob.n) || 0,
             montoVencido: parseFloat(glob.monto) || 0,
+            faltaVencida: Math.round(faltaVencida),
+            enCero: parseInt(r.en_cero) || 0,
             vencidoMasAntiguo: glob.mas_antiguo || null,
             vencidosDelPeriodo: parseInt(r.vencidos) || 0,
             // Facturas dadas de baja con nota de crédito: no son mora, no se cobran.
@@ -554,7 +579,20 @@ export const generarCobros = async (req, res) => {
              LEFT JOIN plan p ON p.id = e.plan_id
              WHERE ($1::uuid IS NULL OR e.organizacion_id = $1)
                AND ${SQL_EMPRESA_FACTURABLE}
-             ON CONFLICT (empresa_id, periodo) DO NOTHING`,
+               -- YA TIENE COBRO ESTE MES → NO SE TOCA · 30-09-2026
+               -- La regla única (empresa_id, periodo) se cambió por dos índices
+               -- parciales —con folio y sin folio— para admitir más de una
+               -- factura al mes. El «ON CONFLICT (empresa_id, periodo)» quedó
+               -- apuntando a una regla que ya no existe y Postgres rechazaba
+               -- la consulta entera: «Sincronizar con CRM» fallaba siempre.
+               -- Y aunque se apuntara al índice «sin folio», al cliente ya
+               -- facturado (su cobro tiene folio) se le crearía un segundo
+               -- cobro POR_EMITIR. Por eso se pregunta por CUALQUIER cobro.
+               AND NOT EXISTS (
+                   SELECT 1 FROM cobro_mensual c
+                    WHERE c.empresa_id = e.id
+                      AND c.periodo = date_trunc('month', CURRENT_DATE)::date)
+             ON CONFLICT DO NOTHING`,
             [organizacionId]
         );
 

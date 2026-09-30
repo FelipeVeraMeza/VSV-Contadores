@@ -439,8 +439,10 @@ const estiloEstado = (c) => {
   if (c.estado === 'POR_EMITIR')       return { label: 'Por emitir',   punto: 'bg-slate-400',   texto: 'text-slate-600' };
   if (c.estado === 'PAGADA')           return { label: 'Pagada',       punto: 'bg-emerald-500', texto: 'text-slate-600' };
   if (c.estado === 'PENDIENTE_RECIBO') return { label: 'Pend. recibo', punto: 'bg-sky-500',     texto: 'text-slate-600' };
-  if (c.vencido)                       return { label: 'Vencido',      punto: 'bg-red-500',     texto: 'text-red-600 font-medium' };
-  return { label: 'Pend. pago', punto: 'bg-amber-500', texto: 'text-slate-600' };
+  if (c.vencido)                       return { label: 'Vencida',      punto: 'bg-red-500',     texto: 'text-red-600 font-medium' };
+  // Emitida y dentro del plazo: se está cobrando, pero NO es deuda todavía.
+  // «Pend. pago» en ámbar la hacía parecer mora el mismo día de la emisión.
+  return { label: 'Por cobrar', punto: 'bg-sky-400', texto: 'text-slate-600' };
 };
 
 // Indicador del encabezado. `acento` tiñe solo la cifra, para que el color
@@ -575,7 +577,13 @@ const CobrosMensuales = () => {
     setGenerando(true);
     try {
       const res = await generarCobrosApi(user.sessionId);
-      const d = await res.json();
+      const d = await res.json().catch(() => ({}));
+      // Un 500 también llega acá (fetch no lanza por status): antes salía
+      // «✅ Cobros sincronizados» con «Error al generar los cobros» debajo.
+      if (!res.ok || d?.success === false) {
+        toast({ variant: 'destructive', title: 'No se pudo sincronizar con el CRM', description: d?.message || `Error ${res.status}` });
+        return;
+      }
       toast({ title: '✅ Cobros sincronizados con el CRM', description: d?.message || '' });
       cargar();
     } catch {
@@ -999,8 +1007,8 @@ const CobrosMensuales = () => {
   const FILTROS = [
     { id: 'TODOS', label: 'Todos' },
     { id: 'POR_EMITIR', label: 'Por emitir' },
-    { id: 'PENDIENTE_PAGO', label: 'Pend. pago' },
-    { id: 'VENCIDOS', label: 'Vencidos' },
+    { id: 'PENDIENTE_PAGO', label: 'Por cobrar' },
+    { id: 'VENCIDOS', label: 'Vencidas' },
     { id: 'PAGADA', label: 'Pagadas' },
     { id: 'ANULADA', label: 'Anuladas' },
   ];
@@ -1075,27 +1083,36 @@ const CobrosMensuales = () => {
           quiere hacer apenas la ve; antes había un banner que explicaba dónde
           estaba el filtro en vez de llevarte a él. */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-shrink-0">
+        {/* CUATRO TARJETAS, UNA SOLA VARA · 30-09-2026
+            Lo que se FACTURA (por emitir, honorarios) va en NETO, como se pacta
+            el plan y como viene la planilla. Lo que se COBRA (por cobrar,
+            vencidas) va CON IVA, que es lo que transfiere el cliente y lo que
+            dice cada fila en «Pagado · falta». Antes todas eran netas y la
+            tarjeta de 4,8 millones no cuadraba con la suma de las filas.
+            Los cobros en $0 (clientes que ese mes no se facturan) no cuentan en
+            ninguna: aparecen aparte, en la línea de abajo. */}
         <Kpi label="Por emitir" value={resumen?.porEmitir ?? 0}
-             sub={clp(resumen?.montoPorEmitir)}
+             sub={resumen?.porEmitir > 0 ? `${clp(resumen?.montoPorEmitir)} neto` : 'todo emitido'}
              onClick={() => setFiltro('POR_EMITIR')} activo={filtro === 'POR_EMITIR'} />
         {/* Era la única tarjeta sin monto: un «3» suelto entre tres cifras que sí
             decían cuánta plata había detrás, y por eso no se podía comparar con
             ninguna de las otras. */}
-        <Kpi label="Pendiente de pago" value={resumen?.pendientePago ?? 0}
-             sub={resumen?.pendientePago > 0 ? clp(resumen.montoPendiente) : 'nada por cobrar'}
+        <Kpi label="Por cobrar · este mes" value={resumen?.pendientePago ?? 0}
+             sub={resumen?.pendientePago > 0 ? `${clp(resumen?.cobranza?.falta)} con IVA` : 'nada por cobrar'}
+             title="Facturas de este mes de servicio emitidas y todavía sin pagar (en plazo o vencidas)"
              onClick={() => setFiltro('PENDIENTE_PAGO')} activo={filtro === 'PENDIENTE_PAGO'} />
         {/* La mora no se acota al mes elegido: una factura vencida lo está venga del
             período que venga. Acotada al mes, esta cifra marcaba 0 hasta el día 5
             del mes siguiente y escondía lo que se arrastra de meses anteriores. */}
-        <Kpi label="Vencidos · todos los meses" value={resumen?.vencidos ?? 0}
-             sub={resumen?.vencidos > 0 ? clp(resumen.montoVencido) : 'al día'}
+        <Kpi label="Vencidas · todos los meses" value={resumen?.vencidos ?? 0}
+             sub={resumen?.vencidos > 0 ? `${clp(resumen.faltaVencida ?? resumen.montoVencido)} con IVA` : 'al día'}
              acento={resumen?.vencidos > 0 ? 'text-red-600' : 'text-slate-900'}
              title={resumen?.vencidoMasAntiguo
                ? `La más antigua venció el ${new Date(resumen.vencidoMasAntiguo).toLocaleDateString('es-CL')}`
                : undefined}
              onClick={() => setFiltro('VENCIDOS')} activo={filtro === 'VENCIDOS'} />
-        <Kpi label="Total del mes" value={clp(resumen?.montoEsperado)}
-             sub={`${resumen?.total ?? 0} empresas`} />
+        <Kpi label="Honorarios del mes" value={clp(resumen?.montoEsperado)}
+             sub={`neto · ${resumen?.total ?? 0} empresas`} />
       </div>
 
       {/* UNA LÍNEA EN VEZ DE DOS FRANJAS · 29-09-2026
@@ -1123,8 +1140,9 @@ const CobrosMensuales = () => {
             )}
             {enCero > 0 && (
               <button onClick={() => { setFiltro('POR_EMITIR'); setBusqueda(''); }}
+                title="Cobros en $0: ese mes no se les factura. Si alguno sí corresponde, ponle el monto."
                 className="text-slate-500 hover:underline decoration-dotted underline-offset-2">
-                {enCero} sin precio
+                {enCero} en $0 · no se facturan
               </button>
             )}
             {avance !== null && <span>cobrado {avance}% de lo emitido</span>}
@@ -1145,7 +1163,7 @@ const CobrosMensuales = () => {
           lo que hay en juego. No afirma que estén pagados: eso lo dice el banco.
           Dice por dónde partir. */}
       {filtro === 'VENCIDOS' && (() => {
-        const sosp = (cobros || []).filter(c => c.estado === 'PENDIENTE_PAGO' && esMoraSospechosa(c));
+        const sosp = (cobros || []).filter(c => c.estado === 'PENDIENTE_PAGO' && c.vencido && esMoraSospechosa(c));
         if (sosp.length === 0) return null;
         const monto = sosp.reduce((s, c) => s + Number(c.montoFacturado || c.montoEsperado || 0), 0);
         return (
@@ -1193,7 +1211,11 @@ const CobrosMensuales = () => {
             className="px-2 py-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-50 transition-colors">
             <ChevronLeft size={14} />
           </button>
-          <span className="px-2 text-xs text-slate-700 whitespace-nowrap min-w-[104px] text-center">
+          {/* Es el MES DEL SERVICIO, no el de emisión: la factura de septiembre
+              que se emite en octubre vive acá, en septiembre. */}
+          <span className="px-2 text-xs text-slate-700 whitespace-nowrap min-w-[104px] text-center"
+                title="Mes del servicio que se cobra (no la fecha de emisión)">
+            <span className="text-slate-400">Servicio </span>
             {new Date(`${periodo}-02`).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' })}
           </span>
           <button onClick={() => setPeriodo(mesRelativo(periodo, 1))}
@@ -1314,7 +1336,7 @@ const CobrosMensuales = () => {
                       se le daba por pagado —y se dejaba de perseguir el resto— o
                       se le dejaba impago y el recordatorio le pedía el total a
                       alguien que ya había transferido. */}
-                  <th className="px-4 py-2 font-medium text-right">Pagado · falta</th>
+                  <th className="px-4 py-2 font-medium text-right" title="En pesos con IVA: lo que transfiere el cliente">Pagado · falta <span className="text-slate-400 font-normal">c/IVA</span></th>
                   <th className="px-4 py-2 font-medium">Estado</th>
                   <th className="pl-4 pr-2 py-2 font-medium text-right w-[1%]"></th>
                 </tr>
@@ -1345,7 +1367,10 @@ const CobrosMensuales = () => {
                               No lo afirma —eso solo lo dice el banco— pero ordena
                               por dónde empezar. Con 24 impagos en pantalla y sin
                               ninguna pista, se revisan al azar o no se revisan. */}
-                          {c.estado === 'PENDIENTE_PAGO' && esMoraSospechosa(c) && (
+                          {/* Solo si YA VENCIÓ: una factura emitida ayer no es un
+                              impago, y marcarla «¿ya pagó?» ponía la duda sobre
+                              clientes que todavía tienen plazo (30-09-2026). */}
+                          {c.estado === 'PENDIENTE_PAGO' && c.vencido && esMoraSospechosa(c) && (
                             <span className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded shrink-0"
                               title={motivoMoraSospechosa(c)}>
                               ¿ya pagó?
@@ -1537,7 +1562,7 @@ const CobrosMensuales = () => {
                           </>
                         )}
                       </td>
-                      <td className="px-4 py-2">
+                      <td className="px-4 py-2 whitespace-nowrap">
                         <span className={`inline-flex items-center gap-1.5 text-[11px] ${st.texto} ${st.title ? 'cursor-help' : ''}`} title={st.title}>
                           <span className={`w-1.5 h-1.5 rounded-full ${st.punto}`} />
                           {st.label}
