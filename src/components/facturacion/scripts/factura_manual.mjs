@@ -13,6 +13,7 @@ import { cerrarNavegador, cerrarCliente } from './cerrarNavegador.mjs';
 // necesitan y copiado se corrige en uno y se olvida en los otros tres.
 import { seleccionarEmpresaEmisora } from './empresaEmisora.mjs';
 import { asegurarCobroDeFactura } from '../../../utils/cobroDeFactura.js';
+import { cerrarSesionSii } from '../../../utils/siiSesion.js';
 
 const { Client } = pkg;
 dotenv.config();
@@ -708,7 +709,7 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
         estadoFacturaManual.activo = false;
         if (page && !page.isClosed()) {
             console.log('🧹 Cerrando sesión del SII...');
-            try { await page.goto('https://misiir.sii.cl/cgi_misii/siu/cgi_misii_logout', { timeout: 5000 }); } catch (e) {}
+            await cerrarSesionSii(page, { timeout: 5000 });   // ver utils/siiSesion.js
         }
         
         // La base PRIMERO. Antes iba después del navegador y, si `browser.close()`

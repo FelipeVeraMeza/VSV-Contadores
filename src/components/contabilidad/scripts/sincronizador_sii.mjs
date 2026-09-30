@@ -8,6 +8,7 @@ import {
     esPantallaResumen, leerResumenDelDom, normalizarResumen, resumenTieneDatos, tipoDteDeNombre,
 } from '../../../lib/resumenRcv.js';
 import { mapearColumnas, columnasQueFaltan } from '../../../lib/columnasRcv.js';
+import { cerrarSesionSii } from '../../../utils/siiSesion.js';
 
 // ==========================================
 // FUNCIÓN PRINCIPAL
@@ -768,5 +769,5 @@ async function matarPopups(page) {
 }
 
 async function cerrarSesion(page) {
-    try { await page.goto('https://misiir.sii.cl/cgi_misii/siu/cgi_misii_logout', { timeout: 3000 }); } catch(e) {}
+    await cerrarSesionSii(page, { timeout: 3000 });   // ver utils/siiSesion.js
 }

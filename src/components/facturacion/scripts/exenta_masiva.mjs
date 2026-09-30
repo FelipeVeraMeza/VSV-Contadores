@@ -11,6 +11,7 @@ import { seleccionarEmpresaEmisora } from './empresaEmisora.mjs';
 // Bajar el PDF del documento emitido, igual que la factura.
 import { descargarDocumentoSii } from './descargarDocumentoSii.mjs';
 import { asegurarCobroDeFactura } from '../../../utils/cobroDeFactura.js';
+import { cerrarSesionSii } from '../../../utils/siiSesion.js';
 
 const { Client } = pkg;
 dotenv.config();
@@ -433,7 +434,7 @@ export async function emitirLoteExentaPuppeteer(facturasFront, credSii = credenc
         } 
 
         console.log(`\n🧹 Cerrando navegador para limpiar memoria del SII...`);
-        try { await page.goto('https://misiir.sii.cl/cgi_misii/siu/cgi_misii_logout', { timeout: 5000 }); } catch (err) {}
+        await cerrarSesionSii(page, { timeout: 5000 });   // ver utils/siiSesion.js
         try { await browser.close(); } catch(e) {}
 
         if (estadoRobotExenta.cancelar) {

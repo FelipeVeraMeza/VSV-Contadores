@@ -12,6 +12,7 @@ import { seleccionarEmpresaEmisora } from './empresaEmisora.mjs';
 // La descarga del PDF deja de depender de que el correo salga bien.
 import { descargarDocumentoSii } from './descargarDocumentoSii.mjs';
 import { asegurarCobroDeFactura } from '../../../utils/cobroDeFactura.js';
+import { cerrarSesionSii, esMaximoSesionesSii } from '../../../utils/siiSesion.js';
 
 const { Client } = pkg;
 dotenv.config();
@@ -217,28 +218,14 @@ const esperarFormularioEmision = async (page, maxRefrescos = 3) => {
 async function cerrarSesionSII(page, browser) {
     console.log('🔒 [LOGOUT] Iniciando cierre de sesión seguro del SII...');
     
-    // Intento 1: URL oficial de logout
-    try {
-        await page.goto('https://misiir.sii.cl/cgi_misii/siu/cgi_misii_logout', { 
-            waitUntil: 'domcontentloaded', 
-            timeout: 10000 
-        });
+    // El cierre de la AUTENTICACIÓN, no solo el de Mi SII: ver utils/siiSesion.js.
+    // Antes se cerraba solo Mi SII y cada lote de 3 dejaba una sesión viva; a las
+    // ~57 facturas el SII cortó por «máximo de sesiones autenticadas».
+    if (await cerrarSesionSii(page)) {
         await delay(2000);
-        console.log('✅ [LOGOUT] Sesión cerrada vía URL oficial.');
-    } catch (e1) {
-        console.log(`⚠️ [LOGOUT] URL oficial falló: ${e1.message}. Probando alternativa...`);
-        
-        // Intento 2: URL alternativa de logout del SII
-        try {
-            await page.goto('https://zeusr.sii.cl/AUT2000/InicioAutenticacion/CerrarSesion.html', { 
-                waitUntil: 'domcontentloaded', 
-                timeout: 10000 
-            });
-            await delay(2000);
-            console.log('✅ [LOGOUT] Sesión cerrada vía URL alternativa.');
-        } catch (e2) {
-            console.log(`⚠️ [LOGOUT] URL alternativa también falló: ${e2.message}`);
-        }
+        console.log('✅ [LOGOUT] Sesión del SII cerrada (autenticación + Mi SII).');
+    } else {
+        console.log('⚠️ [LOGOUT] El SII no respondió al cierre; la sesión vencerá sola por inactividad.');
     }
     
     // Limpieza extra: borrar cookies y storage para que no quede sesión "fantasma"
@@ -581,6 +568,7 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
                     // ============================================================
                     let loginCompletado = false;
                     let intentosLogin = 0;
+                    let maximoSesiones = false;
 
                     while (!loginCompletado && intentosLogin < 3 && !estadoRobot.cancelar) {
                         const inputRutExiste = await buscarSelectorSeguro(page, '#rutcntr');
@@ -603,6 +591,12 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
                                 ]);
 
                                 await delay(800);
+
+                                // «Superó el máximo de sesiones autenticadas»: insistir
+                                // solo abre más sesiones. Se para acá (ver abajo).
+                                const textoIngreso = await page.evaluate(() => document.body?.innerText || '').catch(() => '');
+                                if (esMaximoSesionesSii(textoIngreso)) { maximoSesiones = true; break; }
+
                                 await navegarAEmision(page);
                                 await delay(800);
 
@@ -621,6 +615,14 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
                     }
 
                     if (estadoRobot.cancelar) throw new Error("Operación cancelada por el usuario.");
+                    if (maximoSesiones) {
+                        console.log('\n🛑 [SII] «Máximo de sesiones autenticadas» (01.01.116.500.720.27). Se detiene el lote sin reintentar.');
+                        estadoRobot.cancelar = true;
+                        estadoRobot.detenidoPorSii = true;
+                        estadoRobot.motivoDetencion = 'El SII tiene demasiadas sesiones abiertas con esta cuenta y no deja entrar. '
+                            + 'Se detuvo la emisión; las facturas ya emitidas quedaron registradas. Espera a que venzan y retoma con las que faltan.';
+                        throw new Error("El SII rechazó el ingreso: máximo de sesiones autenticadas.");
+                    }
                     if (!loginCompletado) throw new Error("El SII no permitió iniciar sesión después de 3 intentos.");
 
                     // 2. VALIDAR EMPRESA EMISORA · por RUT de la EMPRESA, no por
@@ -999,7 +1001,7 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
                                  console.log('🔄 [RESETEO POST-FALLO] Cerrando sesión y preparando navegador limpio para la siguiente factura...');
                                  
                                  if (page && !page.isClosed()) {
-                                     try { await page.goto('https://misiir.sii.cl/cgi_misii/siu/cgi_misii_logout', { timeout: 5000 }); } catch (errLogout) {}
+                                     await cerrarSesionSii(page, { timeout: 5000 });   // ver utils/siiSesion.js
                                  }
                                  if (browser) {
                                      await browser.close();

@@ -7,6 +7,7 @@ import os from 'os';
 import { fileURLToPath } from 'url';
 import pdf from 'pdf-parse/lib/pdf-parse.js';
 import { pool } from '../../../../database/db.js';
+import { cerrarSesionSii } from '../../../../utils/siiSesion.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -16,11 +17,11 @@ const delay = (ms) => new Promise(res => setTimeout(res, ms));
 // Cierra sesión en el SII de forma segura antes de matar el navegador.
 async function cerrarSesionSiiSimple(page) {
     if (!page || page.isClosed?.()) return;
-    try {
-        await page.goto('https://misiir.sii.cl/cgi_misii/siu/cgi_misii_logout', { waitUntil: 'domcontentloaded', timeout: 10000 });
+    // Cierra la AUTENTICACIÓN, no solo Mi SII: ver utils/siiSesion.js.
+    if (await cerrarSesionSii(page)) {
         await delay(1500);
         console.log('   🔒 [SII] Sesión cerrada correctamente.');
-    } catch (e) {
+    } else {
         // Respaldo: limpiar cookies para que no quede sesión "fantasma".
         try {
             const client = await page.target().createCDPSession();

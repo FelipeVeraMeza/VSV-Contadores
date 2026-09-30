@@ -20,6 +20,7 @@ import fs from 'fs';
 import 'dotenv/config';
 import { credencialesDelSistema } from '../../../utils/credencialesFacturacion.js';
 import { descargarDocumentoSii } from './descargarDocumentoSii.mjs';
+import { cerrarSesionSii } from '../../../utils/siiSesion.js';
 
 // Estado en vivo, para que la pantalla diga en qué va en vez de quedarse muda.
 export const estadoDescarga = {
@@ -170,18 +171,12 @@ export async function buscarYDescargarPdf(folio, tipoDte = 33, { verNavegador = 
         // Por eso va en el `finally` y no depende de que la descarga saliera
         // bien: si algo se cayó a mitad de camino, con más razón hay que salir.
         if (browser) {
-            try {
-                const p = (await browser.pages())[0];
-                if (p && !p.isClosed()) {
-                    await p.goto('https://misiir.sii.cl/cgi_misii/siu/cgi_misii_logout',
-                                 { waitUntil: 'domcontentloaded', timeout: 8000 });
-                    console.log('   [PDF] Sesión del SII cerrada');
-                }
-            } catch {
-                // Si el logout no responde, igual se cierra el navegador: el SII
-                // suelta la sesión por inactividad, solo que tarda más.
-                console.log('   ⚠️ [PDF] No se pudo cerrar la sesión del SII por la vía normal.');
-            }
+            // Cierra la AUTENTICACIÓN, no solo Mi SII: ver utils/siiSesion.js.
+            // Si no responde, igual se cierra el navegador: el SII suelta la
+            // sesión por inactividad, solo que tarda más.
+            const p = (await browser.pages().catch(() => []))[0];
+            if (await cerrarSesionSii(p, { timeout: 8000 })) console.log('   [PDF] Sesión del SII cerrada');
+            else console.log('   ⚠️ [PDF] No se pudo cerrar la sesión del SII por la vía normal.');
             await browser.close().catch(() => {});
         }
         liberar();

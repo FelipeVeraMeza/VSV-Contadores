@@ -5,6 +5,7 @@ import { credencialesDelSistema } from '../../../utils/credencialesFacturacion.j
 // Bajar el PDF de la nota, igual que las facturas.
 import { descargarDocumentoSii } from './descargarDocumentoSii.mjs';
 import { cerrarNavegador, cerrarCliente } from './cerrarNavegador.mjs';
+import { cerrarSesionSii } from '../../../utils/siiSesion.js';
 
 const { Client } = pkg;
 dotenv.config();
@@ -395,7 +396,7 @@ export async function emitirNotaCDPuppeteer(datos, credSii = credencialesDelSist
     } finally {
         // Cierre Seguro
         if (page && !page.isClosed()) {
-            try { await page.goto("https://misiir.sii.cl/cgi_misii/siu/cgi_misii_logout", { timeout: 3000 }); } catch (e) {}
+            await cerrarSesionSii(page, { timeout: 3000 });   // ver utils/siiSesion.js
         }
         // La base PRIMERO: ver la nota en factura_manual.mjs.
         await cerrarCliente(client, 'NOTA');

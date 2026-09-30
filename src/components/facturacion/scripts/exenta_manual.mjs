@@ -9,6 +9,7 @@ import { descargarDocumentoSii } from './descargarDocumentoSii.mjs';
 import { cerrarNavegador, cerrarCliente } from './cerrarNavegador.mjs';
 import { seleccionarEmpresaEmisora } from './empresaEmisora.mjs';
 import { asegurarCobroDeFactura } from '../../../utils/cobroDeFactura.js';
+import { cerrarSesionSii } from '../../../utils/siiSesion.js';
 
 const { Client } = pkg;
 dotenv.config();
@@ -358,7 +359,7 @@ export async function emitirExentaPuppeteer(datos, credSii = credencialesDelSist
     } finally {
         if (page && !page.isClosed()) {
             console.log('🧹 Cerrando sesión del SII...');
-            try { await page.goto('https://misiir.sii.cl/cgi_misii/siu/cgi_misii_logout', { timeout: 5000 }); } catch (e) {}
+            await cerrarSesionSii(page, { timeout: 5000 });   // ver utils/siiSesion.js
         }
         
         // La base PRIMERO: ver la nota en factura_manual.mjs.
