@@ -4,6 +4,7 @@ import { pool } from '../database/db.js';
 // deben generar exactamente el mismo movimiento y el mismo asiento.
 import { crearAsientoCaja, borrarAsientoCaja } from '../utils/caja.js';
 import { empresaPermitida, empresasVisibles, veSoloAsignadas } from '../utils/scope.js';
+import { diaDe } from '../lib/hoyChile.js';
 
 const normEmp = (empresaId) =>
   (!empresaId || empresaId === 'ALL' || empresaId === 'undefined' || empresaId === 'null') ? null : empresaId;
@@ -33,6 +34,8 @@ const movimientoFueraDeAlcance = async (req, id) => {
 };
 
 // Registrar recaudación (cobro a cliente) o pago (a proveedor)
+const TIPOS_CAJA = ['recaudacion', 'pago'];
+
 export const crearMovimientoCaja = async (req, res) => {
   const { empresaId, tipo, fecha, rut, nombre, folio_asociado, monto, medio_pago, glosa } = req.body;
   const usuario = req.user || {};
@@ -41,6 +44,14 @@ export const crearMovimientoCaja = async (req, res) => {
   if (!tipo || !(Number(monto) > 0)) {
     return res.status(400).json({ ok: false, error: 'tipo y monto (> 0) son requeridos' });
   }
+  // Solo hay dos tipos: el asiento trata cualquier otro como «pago», y un tipo
+  // inventado («robo») quedaba guardado con un asiento que no le correspondía.
+  if (!TIPOS_CAJA.includes(tipo)) {
+    return res.status(400).json({ ok: false, error: 'El tipo tiene que ser recaudacion o pago.' });
+  }
+  // Ver diaDe: `new Date(fecha)` guardaba el día ANTERIOR en la columna date.
+  const fechaFinal = diaDe(fecha);
+  if (!fechaFinal) return res.status(400).json({ ok: false, error: 'La fecha no es válida.' });
   const motivo = await puedeVerEmpresa(req, empId);
   if (motivo) return sinAcceso(res, motivo);
   if (!empId && veSoloAsignadas(req)) {
@@ -48,7 +59,6 @@ export const crearMovimientoCaja = async (req, res) => {
   }
 
   const medio = medio_pago || 'transferencia';
-  const fechaFinal = fecha ? new Date(fecha) : new Date();
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -85,6 +95,9 @@ export const crearMovimientosCajaLote = async (req, res) => {
   if (!tipo || !Array.isArray(movimientos) || movimientos.length === 0) {
     return res.status(400).json({ ok: false, error: 'tipo y movimientos[] (no vacío) son requeridos' });
   }
+  if (!TIPOS_CAJA.includes(tipo)) {
+    return res.status(400).json({ ok: false, error: 'El tipo tiene que ser recaudacion o pago.' });
+  }
   const motivo = await puedeVerEmpresa(req, empId);
   if (motivo) return sinAcceso(res, motivo);
   if (!empId && veSoloAsignadas(req)) {
@@ -98,7 +111,8 @@ export const crearMovimientosCajaLote = async (req, res) => {
     for (const mv of movimientos) {
       if (!(Number(mv.monto) > 0)) continue;
       const medio = mv.medio_pago || 'transferencia';
-      const fechaFinal = mv.fecha ? new Date(mv.fecha) : new Date();
+      const fechaFinal = diaDe(mv.fecha);
+      if (!fechaFinal) continue;   // fecha imposible: no se inventa una
       const { rows: [m] } = await client.query(
         `INSERT INTO movimientos_caja
            (id, empresa_id, tipo, fecha, rut, nombre, folio_asociado, monto, medio_pago, glosa, creado_por, organizacion_id)
@@ -179,7 +193,11 @@ export const editarMovimientoCaja = async (req, res) => {
   const params = [];
   if (medio_pago !== undefined) campos.push(`medio_pago = $${params.push(medio_pago)}`);
   if (monto !== undefined && Number(monto) >= 0) campos.push(`monto = $${params.push(Number(monto))}`);
-  if (fecha !== undefined && fecha) campos.push(`fecha = $${params.push(new Date(fecha))}`);
+  if (fecha !== undefined && fecha) {
+    const dia = diaDe(fecha);
+    if (!dia) return res.status(400).json({ ok: false, error: 'La fecha no es válida.' });
+    campos.push(`fecha = $${params.push(dia)}`);
+  }
   if (glosa !== undefined) campos.push(`glosa = $${params.push(glosa)}`);
 
   if (campos.length === 0) {

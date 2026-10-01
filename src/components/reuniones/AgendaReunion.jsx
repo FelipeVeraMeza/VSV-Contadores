@@ -33,6 +33,7 @@ import {
     agendaApi, agregarATemarioApi, anotarEnTemarioApi, quitarDelTemarioApi,
 } from '@/services/reunionesService';
 import { listarTareasApi } from '@/services/crmService';
+import { conExito } from '@/services/apiClient';
 
 const getSessionId = () => {
     try { return JSON.parse(localStorage.getItem('user') || '{}').sessionId; } catch { return null; }
@@ -221,7 +222,7 @@ const AgendaReunion = ({ reunionId, editable = true }) => {
 
     const agregar = async (tareaId) => {
         try {
-            await agregarATemarioApi(getSessionId(), reunionId, tareaId);
+            await conExito(agregarATemarioApi(getSessionId(), reunionId, tareaId));
             setTexto(''); setResultados([]);
             await cargar();
         } catch (e) { setError(e.message); }
@@ -232,7 +233,7 @@ const AgendaReunion = ({ reunionId, editable = true }) => {
         // esperar al servidor para verse.
         setAgenda(prev => prev.map(i => i.tareaId === tareaId ? { ...i, ...cambios } : i));
         try {
-            await anotarEnTemarioApi(getSessionId(), reunionId, tareaId, cambios);
+            await conExito(anotarEnTemarioApi(getSessionId(), reunionId, tareaId, cambios));
             await cargar();
         } catch (e) { setError(e.message); await cargar(); }
     };

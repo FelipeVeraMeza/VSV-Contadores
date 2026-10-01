@@ -41,20 +41,29 @@ describe('La regla de vencimiento', () => {
     test('EL VENCIMIENTO SALE DEL PERÍODO, SIEMPRE IGUAL', async () => {
         // Si esto cambiara, el diagnóstico de arriba deja de valer: habría que
         // volver a mirar de dónde sale la fecha.
+        // Regla: día 5 del mes siguiente al PERÍODO, salvo que se haya
+        // facturado tarde — entonces nunca antes del día 5 del mes siguiente a
+        // la EMISIÓN (cobroDeFactura.js). Agosto facturado en septiembre vence
+        // el 5 de octubre y está bien: si no, nacería vencido.
         const { rows } = await pool.query(
             `SELECT to_char(periodo, 'YYYY-MM') AS periodo,
                     to_char(fecha_vencimiento, 'YYYY-MM-DD') AS vence,
+                    to_char(fecha_emision AT TIME ZONE 'America/Santiago', 'YYYY-MM') AS emitido,
                     COUNT(*)::int AS n
                FROM cobro_mensual
               WHERE fecha_vencimiento IS NOT NULL AND periodo >= '2026-01-01'
-              GROUP BY 1, 2`);
+              GROUP BY 1, 2, 3`);
 
+        const dia5Siguiente = (aaaamm) => {
+            const [a, m] = aaaamm.split('-').map(Number);
+            return new Date(Date.UTC(a, m, 5));
+        };
         const raros = rows.filter(r => {
-            const [a, m] = r.periodo.split('-').map(Number);
-            const esperado = new Date(Date.UTC(a, m, 5));   // mes siguiente, día 5
             const real = new Date(`${r.vence}T00:00:00Z`);
             // Se admite un día de diferencia: hay 2 cobros con vencimiento el 6.
-            return Math.abs(real - esperado) > 36 * 3600 * 1000;
+            const cerca = (f) => Math.abs(real - f) <= 36 * 3600 * 1000;
+            return !cerca(dia5Siguiente(r.periodo))
+                && !(r.emitido && cerca(dia5Siguiente(r.emitido)));
         });
         assert.deepEqual(raros, [],
             `hay períodos cuyo vencimiento no sigue la regla: ${JSON.stringify(raros)}`);

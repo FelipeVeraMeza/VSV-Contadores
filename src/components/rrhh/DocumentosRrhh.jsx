@@ -7,9 +7,10 @@ import { useAuth } from '@/hooks/useAuth';
 import { useQuery } from '@tanstack/react-query';
 import { getLibroRemuneracionesApi } from '@/services/rrhhService';
 import { exportLibro, exportPrevired, exportLre, exportNominaBancaria } from '@/services/rrhhReportes';
+import { mesChile } from '@/lib/hoyChile';
 
 const clp = (v) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', minimumFractionDigits: 0 }).format(Number(v) || 0);
-const mesActual = () => new Date().toISOString().slice(0, 7);
+const mesActual = () => mesChile();
 const periodoTexto = (v) => { const d = String(v).slice(0, 7).split('-'); const M = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']; return d.length === 2 ? `${M[Number(d[1]) - 1]} ${d[0]}` : String(v); };
 
 const TIPOS = {

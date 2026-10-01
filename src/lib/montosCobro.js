@@ -94,4 +94,8 @@ export const saldoDeCobro = (cobro = {}) => {
 };
 
 /** Formato de pesos chilenos, el mismo que usa el resto del módulo. */
-export const clp = (n) => `$${Number(n || 0).toLocaleString('es-CL')}`;
+// El signo va antes del $: «-$5.000», no «$-5.000» (notas de crédito, saldos).
+export const clp = (n) => {
+    const v = Number(n || 0);
+    return `${v < 0 ? '-' : ''}$${Math.abs(v).toLocaleString('es-CL')}`;
+};

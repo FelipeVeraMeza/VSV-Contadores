@@ -20,6 +20,16 @@ const OperacionRenta = () => {
   const empresaId = selectedCompany?.id;
   const [activeTab, setActiveTab] = useState('dashboard');
 
+  // Antes del return condicional de abajo: si no, al elegir empresa cambia
+  // el número de hooks y React bota la pantalla.
+  const tabs = useMemo(() => [
+    { id: 'dashboard', name: 'Dashboard Renta', icon: LayoutDashboard, component: <OperacionRentaDashboard empresaId={empresaId} /> },
+    { id: 'analisis', name: 'Análisis de Operaciones', icon: BarChart3, component: <AnalisisOperaciones empresaId={empresaId} /> },
+    { id: 'calculo', name: 'Cálculo de Impuestos', icon: Calculator, component: <CalculoImpuestos empresaId={empresaId} /> },
+    { id: 'socios', name: 'Análisis de Socios', icon: Users, component: <AnalisisSocios empresaId={empresaId} /> },
+    { id: 'declaraciones', name: 'Gestión de Declaraciones', icon: FileText, component: <GestionDeclaraciones empresaId={empresaId} /> },
+  ], [empresaId]);
+
   // GOD MODE
   if (!empresaId && !isAdmin) {
     return (
@@ -43,13 +53,6 @@ const OperacionRenta = () => {
     });
   };
 
-  const tabs = useMemo(() => [
-    { id: 'dashboard', name: 'Dashboard Renta', icon: LayoutDashboard, component: <OperacionRentaDashboard empresaId={empresaId} /> },
-    { id: 'analisis', name: 'Análisis de Operaciones', icon: BarChart3, component: <AnalisisOperaciones empresaId={empresaId} /> },
-    { id: 'calculo', name: 'Cálculo de Impuestos', icon: Calculator, component: <CalculoImpuestos empresaId={empresaId} /> },
-    { id: 'socios', name: 'Análisis de Socios', icon: Users, component: <AnalisisSocios empresaId={empresaId} /> },
-    { id: 'declaraciones', name: 'Gestión de Declaraciones', icon: FileText, component: <GestionDeclaraciones empresaId={empresaId} /> },
-  ], [empresaId]);
 
   return (
     <div className="space-y-8">

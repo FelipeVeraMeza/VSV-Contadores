@@ -11,6 +11,7 @@
 // o se deshacen juntos, nunca a medias.
 // ============================================================================
 import { siguienteNumeroComprobante } from './comprobantes.js';
+import { diaDe } from '../lib/hoyChile.js';
 
 // ── Cuentas para la centralización de cobranzas y pagos ──────────────────────
 export const CTA_CAJA        = '1101-01'; // CUENTA CAJA
@@ -79,7 +80,8 @@ export async function registrarMovimientoCaja(client, {
   empId, tipo, fecha, rut, nombre, folioAsociado, monto, medio, glosa, usuario = {},
 }) {
   const medioFinal = medio || 'transferencia';
-  const fechaFinal = fecha ? new Date(fecha) : new Date();
+  // Ver diaDe: `new Date(fecha)` guardaba el día anterior en la columna date.
+  const fechaFinal = diaDe(fecha) || diaDe();
 
   const { rows: [m] } = await client.query(
     `INSERT INTO movimientos_caja

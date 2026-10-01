@@ -7,9 +7,10 @@ import { useAuth } from '@/hooks/useAuth';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { previewCentralizacionApi, centralizarApi, reversarCentralizacionApi } from '@/services/rrhhService';
 import EmpresaPicker from '@/components/rrhh/EmpresaPicker';
+import { mesChile } from '@/lib/hoyChile';
 
 const clp = (v) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', minimumFractionDigits: 0 }).format(Number(v) || 0);
-const mesActual = () => new Date().toISOString().slice(0, 7);
+const mesActual = () => mesChile();
 
 const CentralizacionRrhh = ({ empresaId }) => {
     const { user } = useAuth();

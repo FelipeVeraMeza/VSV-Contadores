@@ -45,12 +45,40 @@ export const corsOptions = {
   optionsSuccessStatus: 204
 };
 
+// Es POR IP, y en la oficina todos salen por la misma: el cupo es de toda la
+// oficina junta. Con 1000, una persona con WhatsApp abierto (tres sondeos,
+// ~55 peticiones por minuto) se comía 825 en 15 minutos y el resto empezaba a
+// recibir «Demasiadas peticiones». 5000 deja holgura para el equipo y sigue
+// cortando una inundación. El login tiene su propio límite (loginLimiter).
 export const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 1000,
+  max: 5000,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Demasiadas peticiones. Intente más tarde.' }
+});
+
+// ============================================================================
+// LÍMITE DEL LOGIN · 30-09-2026
+// ----------------------------------------------------------------------------
+// El login solo tenía el límite global: 1000 intentos cada 15 minutos por IP,
+// unas 96.000 contraseñas al día para quien quisiera adivinar una.
+//
+// Cuenta solo los intentos FALLIDOS (`skipSuccessfulRequests`) y por IP +
+// usuario: en la oficina todos salen por la misma IP, y que alguien se
+// equivoque cinco veces con su clave no puede dejar afuera a los demás.
+// ============================================================================
+export const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const quien = String(req.body?.identificador ?? req.body?.email ?? '').trim().toLowerCase();
+    return `${ipKeyGenerator(req.ip)}|${quien}`;
+  },
+  message: { message: 'Demasiados intentos fallidos. Espera 15 minutos antes de volver a intentar.' }
 });
 
 // ============================================================================

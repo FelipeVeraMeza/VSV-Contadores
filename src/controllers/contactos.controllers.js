@@ -22,6 +22,7 @@ import { pool } from '../database/db.js';
 import { encrypt, decrypt, generateHash } from '../utils/crypto.js';
 import { cleanRut } from '../lib/rut.js';
 import { registrar } from '../utils/bitacora.js';
+import { esFechaValida } from '../lib/hoyChile.js';
 
 const ROLES = ['contacto', 'pagador', 'contador', 'representante', 'otro'];
 const MEDIOS = ['transferencia', 'efectivo', 'cheque', 'tarjeta', 'otro'];
@@ -66,6 +67,13 @@ export const listarContactos = async (req, res) => {
     }
 };
 
+// El correo de un contacto se usa para mandarle facturas y avisos: uno mal
+// escrito («malo») se aceptaba sin decir nada y el envío fallaba después.
+const correoInvalido = (v) => {
+    const t = String(v ?? '').trim();
+    return t !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t);
+};
+
 export const crearContacto = async (req, res) => {
     try {
         const { empresaId } = req.params;
@@ -76,6 +84,7 @@ export const crearContacto = async (req, res) => {
         const nombre = String(req.body?.nombre || '').trim();
         if (!nombre) return res.status(400).json({ success: false, message: 'La persona necesita un nombre.' });
         if (nombre.length > 200) return res.status(400).json({ success: false, message: 'El nombre es muy largo.' });
+        if (correoInvalido(req.body?.email)) return res.status(400).json({ success: false, message: 'El correo no es válido.' });
 
         const rol = ROLES.includes(req.body?.rol) ? req.body.rol : 'contacto';
         const limpio = req.body?.rut ? cleanRut(req.body.rut) : null;
@@ -123,6 +132,9 @@ export const actualizarContacto = async (req, res) => {
             sets.push(`rol = $${vals.push(req.body.rol)}`);
         }
         if (Object.hasOwn(req.body, 'externo')) sets.push(`externo = $${vals.push(req.body.externo === true)}`);
+        if (Object.hasOwn(req.body, 'email') && correoInvalido(req.body.email)) {
+            return res.status(400).json({ success: false, message: 'El correo no es válido.' });
+        }
         if (Object.hasOwn(req.body, 'email')) sets.push(`email = $${vals.push(req.body.email?.trim() || null)}`);
         if (Object.hasOwn(req.body, 'telefono')) sets.push(`telefono = $${vals.push(req.body.telefono?.trim() || null)}`);
         if (Object.hasOwn(req.body, 'nota')) sets.push(`nota = $${vals.push(req.body.nota?.trim() || null)}`);
@@ -231,7 +243,13 @@ export const registrarPago = async (req, res) => {
             nombre = c[0].nombre;
         }
 
-        const fecha = req.body?.fechaPago ? new Date(req.body.fechaPago) : new Date();
+        // «2026-09-15» a secas es medianoche UTC: en Chile se veía «pagado el 14».
+        // Un día suelto se guarda a mediodía de Chile; si viene con hora, tal cual.
+        const fp = req.body?.fechaPago;
+        const soloDia = typeof fp === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(fp);
+        const fecha = !fp ? new Date()
+            : soloDia ? (esFechaValida(fp) ? new Date(`${fp}T12:00:00-04:00`) : new Date(NaN))
+            : new Date(fp);
         if (Number.isNaN(fecha.getTime())) {
             return res.status(400).json({ success: false, message: 'La fecha de pago no es válida.' });
         }

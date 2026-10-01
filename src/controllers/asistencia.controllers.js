@@ -9,7 +9,7 @@ import { pool } from '../database/db.js';
 
 const primerDia = (periodo) => {
   const m = String(periodo || '').match(/^(\d{4})-(\d{2})/);
-  return m ? `${m[1]}-${m[2]}-01` : null;
+  return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${m[1]}-${m[2]}-01` : null; // mes 01–12
 };
 
 const cargarTrabajador = async (req, trabajadorId) => {

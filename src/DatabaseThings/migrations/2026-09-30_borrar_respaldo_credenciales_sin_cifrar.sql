@@ -1,0 +1,16 @@
+-- BORRAR EL RESPALDO DE CLAVES EN TEXTO PLANO · 30-09-2026
+--
+-- `respaldo_credenciales_sin_cifrar_20260911` guarda, SIN CIFRAR, las claves del
+-- SII de 35 empresas. Se dejó el 11-09 por si alguna clave cifrada no se leía
+-- bien (ver 2026-09-11_respaldo_credenciales_sin_cifrar.sql).
+--
+-- Verificado el 30-09-2026, sin mostrar ningún valor:
+--   · las 35 claves del SII cifradas en empresa_credenciales se descifran y
+--     coinciden con el respaldo;
+--   · de las claves web, 2 se cifraron en esa migración y coinciden; las otras
+--     33 ya estaban cifradas y el respaldo tiene la misma cadena cifrada.
+--
+-- El respaldo ya no protege nada y sí expone 35 claves del SII a cualquiera
+-- que lea la base o un respaldo de ella. NO SE HA APLICADO: borrar es
+-- irreversible y lo decide el equipo.
+DROP TABLE IF EXISTS respaldo_credenciales_sin_cifrar_20260911;

@@ -8,8 +8,11 @@ import {
 import { previsualizarImportacion, importarProspectos } from '../controllers/importarProspectos.controllers.js';
 import { requireSession } from '../middleware/auth.js';
 import { uuidValido } from '../middleware/uuid.middleware.js';
+import { validarUuidParams } from '../middleware/uuid.middleware.js';
 
 const router = Router();
+// Un id que no es UUID salta la ruta (404) en vez de reventar en Postgres (500).
+validarUuidParams(router);
 
 // Importar desde planilla. Van ANTES de /:id para que "importar" no se lea
 // como el id de una persona.

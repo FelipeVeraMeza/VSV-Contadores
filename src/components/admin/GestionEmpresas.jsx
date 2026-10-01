@@ -23,11 +23,14 @@
   } from '@/services/companyService';
 
   // Sub-componente para cada tarjeta de empresa en la lista
-  const CompanyListCard = ({ company, isSelected, onClick, searchTerm }) => {
+  // forwardRef: AnimatePresence mode="popLayout" necesita el ref para medir la
+  // tarjeta al sacarla de la lista (ver UserListCard en GestionUsuarios).
+  const CompanyListCard = React.forwardRef(({ company, isSelected, onClick, searchTerm }, ref) => {
     const isRutMatch = searchTerm && cleanRut(company.rut).includes(cleanRut(searchTerm));
 
     return (
       <motion.div
+        ref={ref}
         layout
         onClick={onClick}
         className={`relative p-5 rounded-[1.8rem] border transition-all duration-300 cursor-pointer flex items-center justify-between group
@@ -61,7 +64,7 @@
         </div>
       </motion.div>
     );
-  };
+  });
 
   // Sub-componente para el inspector de detalles en la columna derecha
   const CompanyInspector = ({ company, onEdit, onDelete }) => {

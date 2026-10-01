@@ -408,17 +408,24 @@ const CRM = () => {
       `Sus cobros pendientes quedarán como PAGADOS y dejarán de aparecer en la cobranza.\n\n¿Continuar?`
     )) return;
 
+    // Los que fallan se juntan y se nombran: antes se tragaban en silencio y el
+    // aviso decía «Pagos registrados» aunque a alguno no se le hubiera marcado.
     let ok = 0, marcados = 0, total = 0;
+    const fallidos = [];
     for (const c of conDeuda) {
       try {
         const r = await registrarPagoClienteApi(user.sessionId, c.id);
         const d = await r.json();
         if (d.success) { ok++; marcados += d.marcados || 0; total += Number(d.total) || 0; }
-      } catch { /* sigue con el resto */ }
+        else fallidos.push(c.razon_social || c.razonSocial || c.id);
+      } catch { fallidos.push(c.razon_social || c.razonSocial || c.id); }
     }
     toast({
-      title: 'Pagos registrados',
-      description: `${ok} cliente(s) · ${marcados} cobro(s) por $${total.toLocaleString('es-CL')}.`,
+      variant: fallidos.length ? 'destructive' : undefined,
+      title: fallidos.length ? `${fallidos.length} pago(s) no se registraron` : 'Pagos registrados',
+      description: `${ok} cliente(s) · ${marcados} cobro(s) por $${total.toLocaleString('es-CL')}.`
+        + (fallidos.length ? ` Sin registrar: ${fallidos.join(', ')}.` : ''),
+      ...(fallidos.length ? { duration: 15000 } : {}),
     });
     refresh();
   };

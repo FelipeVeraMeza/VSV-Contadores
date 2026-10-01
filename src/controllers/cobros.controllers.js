@@ -7,6 +7,7 @@ import { registrar } from '../utils/bitacora.js';
 // Neto, IVA, total y saldo de un cobro. La MISMA regla que usa la pantalla:
 // copiada acá, el mes sumaría una cosa y la fila mostraría otra.
 import { montosDeCobro, saldoDeCobro } from '../lib/montosCobro.js';
+import { esFechaValida } from '../lib/hoyChile.js';
 
 // ============================================================================
 // CICLO DE COBRO MENSUAL (honorarios del despacho a sus clientes)
@@ -94,11 +95,11 @@ export const listarCobros = async (req, res) => {
         const soloVencidos = String(vencidos) === 'true';
         if (soloVencidos) {
             where.push(`cm.estado = 'PENDIENTE_PAGO'`);
-            where.push(`cm.fecha_vencimiento < CURRENT_DATE`);
+            where.push(`cm.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date`);
         } else {
             const per = periodoSql(periodo);
             if (per) { params.push(per); where.push(`cm.periodo = $${params.length}::date`); }
-            else where.push(`cm.periodo = date_trunc('month', CURRENT_DATE)::date`);
+            else where.push(`cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date`);
 
             if (estado) { params.push(estado); where.push(`cm.estado = $${params.length}`); }
         }
@@ -136,10 +137,10 @@ export const listarCobros = async (req, res) => {
                     (SELECT COALESCE(SUM(COALESCE(v.monto_facturado, v.monto_esperado)), 0)
                        FROM cobro_mensual v
                       WHERE v.empresa_id = cm.empresa_id AND v.id <> cm.id
-                        AND v.estado = 'PENDIENTE_PAGO' AND v.fecha_vencimiento < CURRENT_DATE) AS mora_monto,
+                        AND v.estado = 'PENDIENTE_PAGO' AND v.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date) AS mora_monto,
                     (SELECT MIN(v.periodo) FROM cobro_mensual v
                       WHERE v.empresa_id = cm.empresa_id AND v.id <> cm.id
-                        AND v.estado = 'PENDIENTE_PAGO' AND v.fecha_vencimiento < CURRENT_DATE) AS mora_desde,
+                        AND v.estado = 'PENDIENTE_PAGO' AND v.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date) AS mora_desde,
                     -- EL HISTORIAL DE PAGO DEL CLIENTE · 16-09-2026
                     --
                     -- Sirve para separar al moroso del pago que nadie registró.
@@ -306,7 +307,7 @@ export const resumenCobros = async (req, res) => {
         const where = [];
         if (organizacionId) where.push(`organizacion_id = $1`);
         if (per) { params.push(per); where.push(`periodo = $${params.length}::date`); }
-        else where.push(`periodo = date_trunc('month', CURRENT_DATE)::date`);
+        else where.push(`periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date`);
 
         // `facturables` = lo que realmente saldría en la emisión masiva: por emitir,
         // con monto, y del cliente que no arrastra deuda vencida. El botón mostraba
@@ -326,7 +327,7 @@ export const resumenCobros = async (req, res) => {
                                    AND empresa_id NOT IN (
                                        SELECT v.empresa_id FROM cobro_mensual v
                                         WHERE v.estado = 'PENDIENTE_PAGO'
-                                          AND v.fecha_vencimiento < CURRENT_DATE
+                                          AND v.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date
                                           AND ($1::uuid IS NULL OR v.organizacion_id = $1)
                                    ))                                      AS facturables,
                 -- LOS QUE NO SE VAN A FACTURAR POR ARRASTRAR DEUDA · 15-09-2026
@@ -339,21 +340,21 @@ export const resumenCobros = async (req, res) => {
                                    AND empresa_id IN (
                                        SELECT v.empresa_id FROM cobro_mensual v
                                         WHERE v.estado = 'PENDIENTE_PAGO'
-                                          AND v.fecha_vencimiento < CURRENT_DATE
+                                          AND v.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date
                                           AND ($1::uuid IS NULL OR v.organizacion_id = $1)
                                    ))                                      AS bloqueados_mora,
                 COALESCE(SUM(monto_esperado) FILTER (WHERE estado = 'POR_EMITIR' AND monto_esperado > 0
                                    AND empresa_id IN (
                                        SELECT v.empresa_id FROM cobro_mensual v
                                         WHERE v.estado = 'PENDIENTE_PAGO'
-                                          AND v.fecha_vencimiento < CURRENT_DATE
+                                          AND v.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date
                                           AND ($1::uuid IS NULL OR v.organizacion_id = $1)
                                    )), 0)                                  AS monto_bloqueado_mora,
                 COUNT(*) FILTER (WHERE estado = 'PENDIENTE_PAGO')          AS pendiente_pago,
                 COUNT(*) FILTER (WHERE estado = 'PAGADA')                  AS pagada,
                 COUNT(*) FILTER (WHERE estado = 'PENDIENTE_RECIBO')        AS pendiente_recibo,
                 COUNT(*) FILTER (WHERE estado = 'PENDIENTE_PAGO'
-                                   AND fecha_vencimiento < CURRENT_DATE)   AS vencidos,
+                                   AND fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date)   AS vencidos,
                 COUNT(*) FILTER (WHERE estado = 'ANULADA')                 AS anuladas,
                 -- Las ANULADAS no suman: su factura se dio de baja con nota de
                 -- crédito y no hay nada que cobrar. Incluirlas hacía que el
@@ -383,7 +384,7 @@ export const resumenCobros = async (req, res) => {
             `SELECT COUNT(*) AS n, COALESCE(SUM(monto_esperado), 0) AS monto,
                     MIN(fecha_vencimiento) AS mas_antiguo
              FROM cobro_mensual
-             WHERE estado = 'PENDIENTE_PAGO' AND fecha_vencimiento < CURRENT_DATE
+             WHERE estado = 'PENDIENTE_PAGO' AND fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date
                AND ($1::uuid IS NULL OR organizacion_id = $1)`,
             [organizacionId]
         );
@@ -395,7 +396,7 @@ export const resumenCobros = async (req, res) => {
             `SELECT cm.estado, cm.tipo_dte, cm.monto_esperado, cm.monto_facturado, cm.monto_anulado,
                     COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = cm.id), 0) AS monto_pagado
                FROM cobro_mensual cm
-              WHERE cm.estado = 'PENDIENTE_PAGO' AND cm.fecha_vencimiento < CURRENT_DATE
+              WHERE cm.estado = 'PENDIENTE_PAGO' AND cm.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date
                 AND ($1::uuid IS NULL OR cm.organizacion_id = $1)`,
             [organizacionId]
         );
@@ -571,10 +572,10 @@ export const generarCobros = async (req, res) => {
                 (organizacion_id, empresa_id, periodo, monto_esperado, estado, fecha_vencimiento)
              SELECT
                 e.organizacion_id, e.id,
-                date_trunc('month', CURRENT_DATE)::date,
+                date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date,
                 ${SQL_PRECIO_MENSUAL},
                 'POR_EMITIR',
-                (date_trunc('month', CURRENT_DATE) + INTERVAL '1 month' + INTERVAL '4 days')::date
+                (date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date) + INTERVAL '1 month' + INTERVAL '4 days')::date
              FROM empresa e
              LEFT JOIN plan p ON p.id = e.plan_id
              WHERE ($1::uuid IS NULL OR e.organizacion_id = $1)
@@ -591,7 +592,7 @@ export const generarCobros = async (req, res) => {
                AND NOT EXISTS (
                    SELECT 1 FROM cobro_mensual c
                     WHERE c.empresa_id = e.id
-                      AND c.periodo = date_trunc('month', CURRENT_DATE)::date)
+                      AND c.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date)
              ON CONFLICT DO NOTHING`,
             [organizacionId]
         );
@@ -601,7 +602,7 @@ export const generarCobros = async (req, res) => {
         //    o pagadas se conservan: corresponden a un documento real).
         const del = await client.query(
             `DELETE FROM cobro_mensual cm
-             WHERE cm.periodo = date_trunc('month', CURRENT_DATE)::date
+             WHERE cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date
                AND cm.estado = 'POR_EMITIR'
                AND ($1::uuid IS NULL OR cm.organizacion_id = $1)
                AND NOT EXISTS (
@@ -657,7 +658,7 @@ export const recalcularMontos = async (req, res) => {
              ) sub
              WHERE cm.empresa_id = sub.empresa_id
                AND cm.estado = 'POR_EMITIR'
-               AND cm.periodo = COALESCE($1::date, date_trunc('month', CURRENT_DATE)::date)
+               AND cm.periodo = COALESCE($1::date, date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date)
                AND ($2::uuid IS NULL OR cm.organizacion_id = $2)`,
             [per, organizacionId]
         );
@@ -666,7 +667,7 @@ export const recalcularMontos = async (req, res) => {
             `DELETE FROM cobro_mensual cm USING empresa e
              WHERE cm.empresa_id = e.id AND e.activo = FALSE
                AND cm.estado = 'POR_EMITIR'
-               AND cm.periodo = COALESCE($1::date, date_trunc('month', CURRENT_DATE)::date)`,
+               AND cm.periodo = COALESCE($1::date, date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date)`,
             [per]
         );
         // Recalcular reescribe el monto de todos los cobros sin emitir del mes.
@@ -747,7 +748,7 @@ export const editarMontoCobro = async (req, res) => {
 //     «Si se factura con fecha del mes anterior, esta no debe poder ponerse si
 //      uno se encuentra en el 9no día del mes»
 //
-// Depende de qué día es HOY. Un CHECK con CURRENT_DATE se reevalúa también al
+// Depende de qué día es HOY. Un CHECK con (now() AT TIME ZONE 'America/Santiago')::date se reevalúa también al
 // LEER, así que una fila perfectamente válida al guardarla se volvería inválida
 // al mes siguiente y reventaría consultas que no tienen nada que ver con esto.
 // Acá además se puede explicar el motivo a quien lo intenta, que un CHECK no
@@ -1011,7 +1012,7 @@ const ajustarEstadoPorAbonos = async (cobroId) => {
         await pool.query(
             `UPDATE cobro_mensual
                 SET estado = 'PAGADA',
-                    fecha_pago = COALESCE((SELECT MAX(fecha) FROM cobro_abono WHERE cobro_id = $1), CURRENT_DATE),
+                    fecha_pago = COALESCE((SELECT MAX(fecha) FROM cobro_abono WHERE cobro_id = $1), (now() AT TIME ZONE 'America/Santiago')::date),
                     updated_at = NOW()
               WHERE id = $1`, [cobroId]);
         return 'PAGADA';
@@ -1102,14 +1103,17 @@ export const registrarAbono = async (req, res) => {
         // un pago que todavía no ocurrió no es un pago.
         const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
         const fechaTexto = String(fecha || '').slice(0, 10);
-        const fechaPago = /^\d{4}-\d{2}-\d{2}$/.test(fechaTexto) ? fechaTexto : null;
+        if (fechaTexto && !esFechaValida(fechaTexto)) {
+            return res.status(400).json({ success: false, message: 'La fecha del pago no es válida.' });
+        }
+        const fechaPago = fechaTexto || null;
         if (fechaPago && new Date(`${fechaPago}T00:00:00`) > hoy) {
             return res.status(400).json({ success: false, message: 'La fecha del pago no puede ser futura.' });
         }
 
         const { rows } = await pool.query(
             `INSERT INTO cobro_abono (cobro_id, monto, fecha, medio_pago, nota, registrado_por, registrado_nombre)
-             VALUES ($1, $2, COALESCE($3::date, CURRENT_DATE), $4, $5, $6, $7)
+             VALUES ($1, $2, COALESCE($3::date, (now() AT TIME ZONE 'America/Santiago')::date), $4, $5, $6, $7)
              RETURNING id, monto, fecha`,
             [cobro.id, limpio, fechaPago, (medioPago || '').slice(0, 30) || null,
              (nota || '').slice(0, 500) || null, req.user?.id || null, req.user?.nombre || null]);
@@ -1345,7 +1349,7 @@ export const registrarPagoCliente = async (req, res) => {
         // se saldan solo los meses ya vencidos y se deja lo que aún está en plazo.
         const soloVencidos = req.query.soloVencidos === '1' || req.body?.soloVencidos === true;
 
-        const filtroVencidos = soloVencidos ? `AND cm.fecha_vencimiento < CURRENT_DATE` : '';
+        const filtroVencidos = soloVencidos ? `AND cm.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date` : '';
 
         const { rows } = await pool.query(
             `UPDATE cobro_mensual cm
@@ -1511,11 +1515,11 @@ const cobrosDelMesParaFacturar = async (organizacionId, periodo = null) => {
                    MIN(v.fecha_vencimiento)                                   AS mas_antiguo
             FROM cobro_mensual v
             WHERE v.estado = 'PENDIENTE_PAGO'
-              AND v.fecha_vencimiento < CURRENT_DATE
+              AND v.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date
               AND ($1::uuid IS NULL OR v.organizacion_id = $1)
             GROUP BY v.empresa_id
          ) mora ON mora.empresa_id = cm.empresa_id
-         WHERE cm.periodo = COALESCE($2::date, date_trunc('month', CURRENT_DATE)::date)
+         WHERE cm.periodo = COALESCE($2::date, date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date)
            AND cm.estado = 'POR_EMITIR'
            AND ($1::uuid IS NULL OR cm.organizacion_id = $1)
          ORDER BY e.razon_social`,
@@ -1629,7 +1633,7 @@ export const facturarCobrosMasivo = async (req, res) => {
             `SELECT DISTINCT cm.empresa_id
                FROM cobro_mensual cm
               WHERE cm.estado = 'PENDIENTE_PAGO'
-                AND cm.fecha_vencimiento < CURRENT_DATE
+                AND cm.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date
                 AND ($1::uuid IS NULL OR cm.organizacion_id = $1)`,
             [organizacionId]
         );
@@ -1721,7 +1725,7 @@ export const facturarCobrosMasivo = async (req, res) => {
         const { rows: pendientesBD } = await pool.query(
             `SELECT cm.id, cm.empresa_id, e.razon_social
              FROM cobro_mensual cm JOIN empresa e ON e.id = cm.empresa_id
-             WHERE cm.periodo = COALESCE($2::date, date_trunc('month', CURRENT_DATE)::date)
+             WHERE cm.periodo = COALESCE($2::date, date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date)
                AND cm.estado = 'POR_EMITIR'
                AND ($1::uuid IS NULL OR cm.organizacion_id = $1)`,
             [organizacionId, periodo]
@@ -1876,7 +1880,7 @@ export const vincularFoliosDeOrganizacion = async (organizacionId) => {
             SELECT DISTINCT ON (de.empresa_id) de.empresa_id, de.folio, de.monto_neto, de.fecha_emision
             FROM documentos_emitidos de
             WHERE de.tipo_dte = 33
-              AND de.fecha_emision >= date_trunc('month', CURRENT_DATE)
+              AND de.fecha_emision >= date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)
               AND NOT EXISTS (
                     -- documentos_emitidos.folio es bigint y cobro_mensual.folio es
                     -- varchar: hay que castear o Postgres no compara.
@@ -1891,14 +1895,14 @@ export const vincularFoliosDeOrganizacion = async (organizacionId) => {
               AND de.fecha_emision >= (
                     SELECT c.updated_at FROM cobro_mensual c
                      WHERE c.empresa_id = de.empresa_id
-                       AND c.periodo = date_trunc('month', CURRENT_DATE)::date
+                       AND c.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date
                        AND c.estado = 'POR_EMITIR'
                      LIMIT 1
               )
             ORDER BY de.empresa_id, de.fecha_emision DESC
          ) de
          WHERE cm.empresa_id = de.empresa_id
-           AND cm.periodo = date_trunc('month', CURRENT_DATE)::date
+           AND cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date
            AND cm.estado = 'POR_EMITIR'
            AND ($1::uuid IS NULL OR cm.organizacion_id = $1)`,
         [organizacionId]
@@ -1951,7 +1955,8 @@ export const sincronizarAnulaciones = async (organizacionId = null) => {
                 SELECT 1 FROM documentos_emitidos nc
                  WHERE nc.tipo_dte = 61 AND nc.folio_ref IS NOT NULL
                    AND nc.empresa_id = cm.empresa_id
-                   AND nc.folio_ref::text = cm.folio)`,
+                   AND nc.folio_ref::text = cm.folio
+                   AND (cm.tipo_dte IS NULL OR nc.tipo_dte_ref::text = cm.tipo_dte))`,
         [organizacionId]
     );
 
@@ -1960,11 +1965,27 @@ export const sincronizarAnulaciones = async (organizacionId = null) => {
         `WITH creditos AS (
              SELECT nc.empresa_id,
                     nc.folio_ref,
+                    nc.tipo_dte_ref,
                     SUM(nc.monto_neto) AS anulado
                FROM documentos_emitidos nc
               WHERE nc.tipo_dte = 61 AND nc.folio_ref IS NOT NULL
                 AND nc.tipo_dte_ref IN (33, 34)
-              GROUP BY nc.empresa_id, nc.folio_ref
+              GROUP BY nc.empresa_id, nc.folio_ref, nc.tipo_dte_ref
+         ),
+         -- Lo anulado nunca pasa de lo facturado. Dos notas sobre la misma
+         -- factura (la 1472, anulada por la NC 127 y la 128) dejaban
+         -- monto_anulado al doble y el saldo por cobrar salía NEGATIVO.
+         topes AS (
+             SELECT cm.id,
+                    CASE WHEN cm.monto_facturado IS NULL THEN c.anulado
+                         ELSE LEAST(c.anulado, cm.monto_facturado) END AS anulado
+               FROM cobro_mensual cm
+               JOIN creditos c
+                 ON cm.empresa_id = c.empresa_id
+                AND cm.folio = c.folio_ref::text
+                -- Factura (33) y exenta (34) son series de folios distintas:
+                -- el folio solo no identifica el documento.
+                AND (cm.tipo_dte IS NULL OR cm.tipo_dte = c.tipo_dte_ref::text)
          )
          UPDATE cobro_mensual cm
             SET monto_anulado = c.anulado,
@@ -1993,9 +2014,8 @@ export const sincronizarAnulaciones = async (organizacionId = null) => {
                 -- factura deja de ser cobrable. Pero conserva su historia.
                 fecha_pago = cm.fecha_pago,
                 updated_at = NOW()
-           FROM creditos c
-          WHERE cm.empresa_id = c.empresa_id
-            AND cm.folio = c.folio_ref::text
+           FROM topes c
+          WHERE cm.id = c.id
             AND ($1::uuid IS NULL OR cm.organizacion_id = $1)
             -- Solo las filas que de verdad cambian, para que correr esto muchas
             -- veces no toque updated_at de media base.
@@ -2377,8 +2397,8 @@ export const historicoCobros = async (req, res) => {
                     COALESCE(SUM(COALESCE(cm.monto_facturado, cm.monto_esperado))
                              FILTER (WHERE cm.estado = 'PENDIENTE_PAGO'), 0) AS pendiente,
                     COUNT(cm.id) FILTER (WHERE cm.estado NOT IN ('POR_EMITIR', 'ANULADA')) AS facturas
-               FROM generate_series(date_trunc('month', CURRENT_DATE) - ($1::int - 1) * INTERVAL '1 month',
-                                    date_trunc('month', CURRENT_DATE), INTERVAL '1 month') AS g(periodo)
+               FROM generate_series(date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date) - ($1::int - 1) * INTERVAL '1 month',
+                                    date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date), INTERVAL '1 month') AS g(periodo)
                LEFT JOIN cobro_mensual cm
                       ON date_trunc('month', cm.periodo) = g.periodo
                      AND ($2::uuid IS NULL OR cm.organizacion_id = $2)
@@ -2421,7 +2441,7 @@ export const controlDelMes = async (req, res) => {
             `WITH emitidas AS (
                  SELECT cm.id, TRIM(cm.folio) AS folio
                    FROM cobro_mensual cm
-                  WHERE cm.periodo = COALESCE($2::date, date_trunc('month', CURRENT_DATE)::date)
+                  WHERE cm.periodo = COALESCE($2::date, date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date)
                     AND ($1::uuid IS NULL OR cm.organizacion_id = $1)
                     AND COALESCE(TRIM(cm.folio), '') <> ''
                     AND cm.estado <> 'ANULADA'
@@ -2443,7 +2463,7 @@ export const controlDelMes = async (req, res) => {
                     COALESCE(SUM(monto_esperado), 0)::bigint AS monto
                FROM cobro_mensual
               WHERE estado = 'POR_EMITIR' AND monto_esperado > 0
-                AND periodo < date_trunc('month', CURRENT_DATE)::date
+                AND periodo < date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date
                 AND ($1::uuid IS NULL OR organizacion_id = $1)
               GROUP BY 1 ORDER BY 1`,
             [organizacionId]);

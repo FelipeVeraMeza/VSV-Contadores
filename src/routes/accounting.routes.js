@@ -19,8 +19,11 @@ import {
 } from '../controllers/accounting.controllers.js';
 import { requireSession, requireModulo } from "../middleware/auth.js";
 import { uuidValido } from "../middleware/uuid.middleware.js";
+import { validarUuidParams } from '../middleware/uuid.middleware.js';
 
 const router = Router();
+// Un id que no es UUID salta la ruta (404) en vez de reventar en Postgres (500).
+validarUuidParams(router);
 const upload = multer({ storage: multer.memoryStorage() });
 
 router.use(requireSession);

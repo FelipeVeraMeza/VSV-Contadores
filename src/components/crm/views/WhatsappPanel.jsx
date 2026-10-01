@@ -264,7 +264,12 @@ const WhatsappPanel = () => {
     useEffect(() => {
         if (!authSid) return;
         let vivo = true;
+        // Con la pestaña oculta no se pregunta: los tres sondeos de este panel
+        // suman ~55 peticiones por minuto, y el límite de la API es por IP —la
+        // misma para toda la oficina—. Una pestaña olvidada en WhatsApp
+        // agotaba el cupo de todos. Al volver a la pestaña se retoma solo.
         const tick = async () => {
+            if (document.hidden) return;
             try {
                 const r = await getSesionesApi(authSid);
                 if (!r.ok) return;
@@ -286,6 +291,7 @@ const WhatsappPanel = () => {
         if (!authSid || !sesionId || !conectado) { setConvs([]); return; }
         let vivo = true;
         const tick = async () => {
+            if (document.hidden) return;   // ver el sondeo de sesiones
             try {
                 const r = await getConversacionesApi(authSid, sesionId);
                 if (!r.ok) return;
@@ -316,6 +322,7 @@ const WhatsappPanel = () => {
         if (!authSid || !convId) { setDetalle(null); return; }
         let vivo = true;
         const tick = async () => {
+            if (document.hidden) return;   // ver el sondeo de sesiones
             try {
                 const r = await getMensajesApi(authSid, convId);
                 if (!r.ok) return;

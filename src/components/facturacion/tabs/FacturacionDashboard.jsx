@@ -222,8 +222,11 @@ const FacturacionDashboard = () => {
                                 <ul className="divide-y divide-[#f5f0e8]">
                                     {control.porEmitirAnteriores.map(m => (
                                         <li key={m.periodo} className="flex items-center justify-between gap-2 py-1.5 text-xs">
-                                            <span className="text-slate-800 capitalize">
-                                                {new Date(`${m.periodo}-02`).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' })}
+                                            {/* Mayúscula solo en la primera letra: con `capitalize`
+                                                salía «Enero De 2026 · 4 Cobros». */}
+                                            <span className="text-slate-800">
+                                                {(t => t.charAt(0).toUpperCase() + t.slice(1))(
+                                                    new Date(`${m.periodo}-02`).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' }))}
                                                 <span className="text-slate-400"> · {m.n} cobro{m.n === 1 ? '' : 's'}</span>
                                             </span>
                                             <span className="flex items-center gap-3">

@@ -7,9 +7,10 @@ import { useAuth } from '@/hooks/useAuth';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getLibroRemuneracionesApi, marcarPeriodoPagadoApi } from '@/services/rrhhService';
 import { exportLibro, exportNominaBancaria, exportPrevired, exportLre } from '@/services/rrhhReportes';
+import { mesChile } from '@/lib/hoyChile';
 
 const clp = (v) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', minimumFractionDigits: 0 }).format(Number(v) || 0);
-const mesActual = () => new Date().toISOString().slice(0, 7);
+const mesActual = () => mesChile();
 
 const ReportesRrhh = ({ empresaId }) => {
     const { user } = useAuth();

@@ -158,6 +158,20 @@ export const buscarDuplicadosCRM = async (req, res) => {
 // ============================================================
 // CREAR PERSONA / CLIENTE
 // ============================================================
+// LARGOS DE LA FICHA · 30-09-2026
+// Un nombre de más de 150 caracteres reventaba en Postgres con un 500 («No se
+// pudo crear el cliente») sin decir cuál campo sobraba. Los límites son los de
+// las columnas de `persona`.
+const LARGOS_PERSONA = { nombre: 150, segundoNombre: 150, apellidos: 200, direccion: 255, comuna: 100,
+    region: 100, rubro: 150, estadoComercial: 120, accionSiguiente: 120 };
+const campoDemasiadoLargo = (b = {}) => {
+    for (const [campo, max] of Object.entries(LARGOS_PERSONA)) {
+        const v = b[campo];
+        if (v !== undefined && v !== null && String(v).trim().length > max) return `El campo ${campo} admite hasta ${max} caracteres.`;
+    }
+    return null;
+};
+
 export const crearPersona = async (req, res) => {
     const client = await pool.connect();
     try {
@@ -180,6 +194,8 @@ export const crearPersona = async (req, res) => {
         if (!nombre?.trim() && !rut?.trim() && tels.length === 0 && mails.length === 0) {
             return res.status(400).json({ success: false, message: 'Debes ingresar al menos un dato: nombre, teléfono, correo o RUT.' });
         }
+        const largo = campoDemasiadoLargo(req.body);
+        if (largo) return res.status(400).json({ success: false, message: largo });
 
         // Validaciones de formato
         if (rut?.trim() && !validarRutDV(rut)) {
@@ -292,6 +308,12 @@ export const crearPersona = async (req, res) => {
             });
         }
         console.error('❌ Error creando persona:', error.message);
+        // Un id con forma válida que no existe (responsable, empresa, AFP…) chocaba
+        // con la clave foránea y respondía 500 sin decir qué faltaba.
+        if (error.code === '23503') {
+          const msg = `Uno de los datos indicados no existe (${error.constraint || 'referencia'}).`;
+          return res.status(400).json({ success: false, message: msg });
+        }
         return res.status(500).json({ success: false, message: 'No se pudo crear el cliente.' });
     } finally {
         client.release();
@@ -549,6 +571,8 @@ export const actualizarPersona = async (req, res) => {
             etiquetas, serviciosInteres, proximoContacto, consentimiento,
             necesidad, estadoComercial, accionSiguiente
         } = req.body;
+        const largo = campoDemasiadoLargo(req.body);
+        if (largo) return res.status(400).json({ success: false, message: largo });
 
         if (!await cargarPersonaPermitida(req, id)) return res.status(404).json(NO_ENCONTRADO);
 
@@ -627,6 +651,12 @@ export const actualizarPersona = async (req, res) => {
     } catch (error) {
         await client.query('ROLLBACK');
         console.error('❌ Error actualizando persona:', error.message);
+        // Un id con forma válida que no existe (responsable, empresa, AFP…) chocaba
+        // con la clave foránea y respondía 500 sin decir qué faltaba.
+        if (error.code === '23503') {
+          const msg = `Uno de los datos indicados no existe (${error.constraint || 'referencia'}).`;
+          return res.status(400).json({ success: false, message: msg });
+        }
         return res.status(500).json({ success: false, message: 'No se pudo actualizar el cliente.' });
     } finally {
         client.release();

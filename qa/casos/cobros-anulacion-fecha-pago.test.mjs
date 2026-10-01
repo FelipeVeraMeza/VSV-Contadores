@@ -34,11 +34,24 @@ import { pool, cerrar } from '../arnes.mjs';
 // escribiría de verdad.
 const SINCRONIZAR = `
 WITH creditos AS (
-    SELECT nc.empresa_id, nc.folio_ref, SUM(nc.monto_neto) AS anulado
+    SELECT nc.empresa_id, nc.folio_ref, nc.tipo_dte_ref, SUM(nc.monto_neto) AS anulado
       FROM documentos_emitidos nc
      WHERE nc.tipo_dte = 61 AND nc.folio_ref IS NOT NULL
        AND nc.tipo_dte_ref IN (33, 34)
-     GROUP BY nc.empresa_id, nc.folio_ref
+     GROUP BY nc.empresa_id, nc.folio_ref, nc.tipo_dte_ref
+),
+-- 30-09-2026: lo anulado se topa en lo facturado y se cruza por tipo (33/34),
+-- igual que en cobros.controllers.js. Con la copia vieja, la doble anulación
+-- de la 1472 volvía a quedar en $100.000 y esta prueba contaba 3 filas.
+topes AS (
+    SELECT cm.id,
+           CASE WHEN cm.monto_facturado IS NULL THEN c.anulado
+                ELSE LEAST(c.anulado, cm.monto_facturado) END AS anulado
+      FROM cobro_mensual cm
+      JOIN creditos c
+        ON cm.empresa_id = c.empresa_id
+       AND cm.folio = c.folio_ref::text
+       AND (cm.tipo_dte IS NULL OR cm.tipo_dte = c.tipo_dte_ref::text)
 )
 UPDATE cobro_mensual cm
    SET monto_anulado = c.anulado,
@@ -49,9 +62,8 @@ UPDATE cobro_mensual cm
        END,
        fecha_pago = cm.fecha_pago,
        updated_at = NOW()
-  FROM creditos c
- WHERE cm.empresa_id = c.empresa_id
-   AND cm.folio = c.folio_ref::text
+  FROM topes c
+ WHERE cm.id = c.id
    AND ($1::uuid IS NULL OR cm.organizacion_id = $1)
    AND (cm.monto_anulado IS DISTINCT FROM c.anulado
         OR (c.anulado >= COALESCE(cm.monto_facturado, 0) - 1
@@ -74,7 +86,8 @@ UPDATE cobro_mensual cm
        SELECT 1 FROM documentos_emitidos nc
         WHERE nc.tipo_dte = 61 AND nc.folio_ref IS NOT NULL
           AND nc.empresa_id = cm.empresa_id
-          AND nc.folio_ref::text = cm.folio)`;
+          AND nc.folio_ref::text = cm.folio
+          AND (cm.tipo_dte IS NULL OR nc.tipo_dte_ref::text = cm.tipo_dte))`;
 
 // Folios muy altos para no chocar con los reales.
 const F_PAGADO   = '990001';

@@ -40,4 +40,31 @@ export const uuidValido = (...nombres) => (req, res, next) => {
     next();
 };
 
+// LO MISMO PARA TODO UN ROUTER · 30-09-2026
+// `uuidValido` hay que acordarse de ponerlo ruta por ruta, y al 30-09 faltaba
+// en 59 de 137 rutas con id (reuniones, rrhh, caja, WhatsApp…): todas
+// respondían 500 con un id mal formado. Con `router.param` Express lo aplica a
+// cualquier ruta del router que use ese parámetro, también a las que se
+// agreguen después.
+//
+// Usa `next('route')` y no un 404 directo: si más abajo hay una ruta literal
+// con el mismo prefijo (`/tareas/inicio` después de `/tareas/:id`), tiene que
+// seguir alcanzándola. Si no calza ninguna, termina en el 404 JSON de /api
+// (server.js).
+//
+// No va en `documentacion` (sus ids son nombres: «crm», «correo») ni en el
+// asistente (`conversacionId` puede ser «default»).
+const PARAMS_UUID = [
+    'id', 'empresaId', 'abonoId', 'accionId', 'adjuntoId', 'cobroId', 'comentarioId',
+    'contactoId', 'convId', 'empresaServicioId', 'notaId', 'tareaId', 'trabajadorId',
+    'usuarioId', 'vinculoId',
+];
+
+export const validarUuidParams = (router, nombres = PARAMS_UUID) => {
+    for (const nombre of nombres) {
+        router.param(nombre, (_req, _res, next, valor) =>
+            (ES_UUID.test(String(valor)) ? next() : next('route')));
+    }
+};
+
 export { ES_UUID };

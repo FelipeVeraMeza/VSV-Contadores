@@ -1,4 +1,5 @@
 import puppeteer from 'puppeteer';
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 import pkg from 'pg'; 
 import { credencialesDelSistema } from '../../../utils/credencialesFacturacion.js';
@@ -312,19 +313,30 @@ export async function emitirNotaCDPuppeteer(datos, credSii = credencialesDelSist
                 //    aparte que arranca en 1 y choca con los folios de factura.
                 const busquedaOriginal = await client.query(
                     `SELECT empresa_id FROM documentos_emitidos
-                      WHERE folio = $1 AND tipo_dte IN (33, 34) LIMIT 1`,
-                    [datos.referencia.folio]
+                      WHERE folio = $1 AND tipo_dte = $2 LIMIT 1`,
+                    [datos.referencia.folio, Number(datos.referencia.tipo_dte) || 33]
                 );
                 
                 if (busquedaOriginal.rows.length > 0) {
                     empresaIdFinal = busquedaOriginal.rows[0].empresa_id;
                     console.log(`✅ Empresa ID recuperada de la factura original: ${empresaIdFinal}`);
                 } else {
-                    // 2. Si no la encuentra, buscamos a la empresa OLIVOS por defecto
-                    const busquedaOlivos = await client.query(`SELECT id FROM empresa WHERE razon_social ILIKE '%OLIVOS%' LIMIT 1`);
-                    if (busquedaOlivos.rows.length > 0) {
-                        empresaIdFinal = busquedaOlivos.rows[0].id;
-                        console.log(`✅ Empresa ID asignada por defecto (OLIVOS): ${empresaIdFinal}`);
+                    // 2. Si no está la factura, por el RUT del receptor (mismo
+                    //    hash que usan los robots de factura: «cuerpo-DV»).
+                    //    Antes se asignaba a la primera empresa con «OLIVOS» en el
+                    //    nombre, de cualquier organización: la nota quedaba en un
+                    //    cliente ajeno y podía anularle un cobro con el mismo folio.
+                    //    Si no se encuentra, NO se adivina: se avisa y no se guarda.
+                    const rutLimpio = `${datos.rutReceptor}${datos.dvReceptor}`.replace(/[^0-9kK]/g, '').toUpperCase();
+                    const rutHash = crypto.createHash('sha256')
+                        .update(`${rutLimpio.slice(0, -1)}-${rutLimpio.slice(-1)}`).digest('hex');
+                    const porRut = await client.query(
+                        `SELECT id FROM empresa WHERE rut_hash = $1 ORDER BY activo DESC NULLS LAST LIMIT 1`, [rutHash]);
+                    if (porRut.rows.length > 0) {
+                        empresaIdFinal = porRut.rows[0].id;
+                        console.log(`✅ Empresa ID recuperada por el RUT del receptor: ${empresaIdFinal}`);
+                    } else {
+                        console.log(`⚠️ La nota ${folioGenerado} quedó emitida en el SII, pero el RUT ${datos.rutReceptor}-${datos.dvReceptor} no es de ninguna empresa: no se guarda en la base.`);
                     }
                 }
             } catch (err) {

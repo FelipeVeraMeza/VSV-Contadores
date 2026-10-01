@@ -9,8 +9,9 @@ import { useAuth } from '@/hooks/useAuth';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getLicenciasApi, createLicenciaApi, deleteLicenciaApi } from '@/services/rrhhService';
 import TrabajadorSelect from '@/components/rrhh/TrabajadorSelect';
+import { mesChile } from '@/lib/hoyChile';
 
-const mesActual = () => new Date().toISOString().slice(0, 7);
+const mesActual = () => mesChile();
 const fmtFecha = (v) => { if (!v) return '—'; const d = String(v).slice(0, 10).split('-'); return d.length === 3 ? `${d[2]}/${d[1]}/${d[0]}` : '—'; };
 const periodoTexto = (v) => { const d = String(v).slice(0, 7).split('-'); return d.length === 2 ? `${d[1]}/${d[0]}` : String(v); };
 

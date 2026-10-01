@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireSession, requireAdmin, requireModulo } from '../middleware/auth.js';
 import { uuidValido } from '../middleware/uuid.middleware.js';
+import { validarUuidParams } from '../middleware/uuid.middleware.js';
 import {
   listarCobros, resumenCobros, generarCobros, emitirCobro, cambiarEstadoCobro,
   recalcularMontos, editarMontoCobro, editarDatosFacturacion, guardarFormaPagoDefault,
@@ -11,6 +12,8 @@ import {
 } from '../controllers/cobros.controllers.js';
 
 const router = Router();
+// Un id que no es UUID salta la ruta (404) en vez de reventar en Postgres (500).
+validarUuidParams(router);
 
 // Ciclo de cobro mensual (solo administradores: es la facturación del despacho)
 router.use(requireSession, requireAdmin);

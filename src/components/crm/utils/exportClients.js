@@ -34,10 +34,17 @@ export const exportClientsToExcel = (clients = []) => {
     writeFile(book, nombreArchivo('xlsx'));
 };
 
+// Un texto que empieza con = + - @ Excel lo ejecuta como FÓRMULA al abrir el
+// CSV: una nota o un nombre escrito así («=HYPERLINK(...)») corre en el equipo
+// de quien abre la planilla. Se antepone un apóstrofo, que Excel no muestra.
+const sinFormula = (v) => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+
 export const exportClientsToCSV = (clients = []) => {
-    const rows = toRows(clients);
+    const rows = toRows(clients).map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, sinFormula(v)])));
     const sheet = utils.json_to_sheet(rows);
-    const csv = utils.sheet_to_csv(sheet);
+    // `;` y no `,`: el Excel con configuración chilena usa la coma como
+    // decimal y abría cada fila entera en una sola columna.
+    const csv = utils.sheet_to_csv(sheet, { FS: ';' });
     // BOM para que Excel abra bien los acentos
     const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);

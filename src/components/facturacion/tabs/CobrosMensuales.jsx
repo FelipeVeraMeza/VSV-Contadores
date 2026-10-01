@@ -20,9 +20,10 @@ import {
 // El campo de plata se dibuja con puntos y guarda solo dígitos: "59.500" leído
 // como número daría 59,5 —el punto es separador de MILES, no decimal—.
 import { soloDigitos, formatearMiles } from '@/components/facturacion/utils/montos';
+import { hoyChile, mesChile } from '@/lib/hoyChile';
 
 const clp = (n) => `$${Number(n || 0).toLocaleString('es-CL')}`;
-const mesActual = () => new Date().toISOString().slice(0, 7); // YYYY-MM
+const mesActual = () => mesChile(); // YYYY-MM
 
 // Un periodo ('2026-08-01' o '2026-08') escrito como «ago 2026».
 // El día 2 y no el 1: '2026-03-01' leído como fecha cae en febrero en GMT-3,
@@ -249,7 +250,7 @@ const PanelPagosParciales = ({ cobro, sessionId, onCambio, onCerrar }) => {
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
   const [monto, setMonto] = useState('');
-  const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
+  const [fecha, setFecha] = useState(hoyChile());
   const [medio, setMedio] = useState('');
 
   const traer = useCallback(async () => {
@@ -358,7 +359,7 @@ const PanelPagosParciales = ({ cobro, sessionId, onCambio, onCerrar }) => {
             </div>
             <div className="col-span-1">
               <label className="block text-[11px] font-medium text-slate-600 mb-1">Fecha del pago</label>
-              <input type="date" value={fecha} max={new Date().toISOString().slice(0, 10)}
+              <input type="date" value={fecha} max={hoyChile()}
                 onChange={(e) => setFecha(e.target.value)}
                 className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px] text-slate-900 focus:outline-none focus:border-slate-500" />
             </div>

@@ -12,6 +12,7 @@ import {
 
 import { requireSession, requireAdmin } from "../middleware/auth.js";
 import { validateSchema } from "../middleware/validator.middleware.js";
+import { validarUuidParams } from '../middleware/uuid.middleware.js';
 
 import { 
   createCompanySchema, 
@@ -20,6 +21,8 @@ import {
 } from "../schemas/company.schema.js";
 
 const router = Router();
+// Un id que no es UUID salta la ruta (404) en vez de reventar en Postgres (500).
+validarUuidParams(router);
 
 router.get('/assigned', requireSession, getAssignedCompanies);
 // Lista canónica de empresas de la organización (fuente única de los selectores).

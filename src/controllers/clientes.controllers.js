@@ -2,6 +2,7 @@ import { pool } from '../database/db.js';
 import { decrypt, encrypt, generateHash } from '../utils/crypto.js';
 import { cleanRut } from '../lib/rut.js';
 import { registrar } from '../utils/bitacora.js';
+import { ES_UUID } from '../middleware/uuid.middleware.js';
 
 // RUT chileno con dígito verificador (módulo 11)
 const validarRutDV = (rut) => {
@@ -202,40 +203,40 @@ export const getClientesCRM = async (req, res) => {
         const cobroSelect = `
             , (SELECT cm.estado FROM cobro_mensual cm
                WHERE cm.empresa_id = e.id
-                 AND cm.periodo = date_trunc('month', CURRENT_DATE - INTERVAL '1 month')::date
+                 AND cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date - INTERVAL '1 month')::date
                LIMIT 1) AS cobro_mes_pasado,
               (SELECT cm.estado FROM cobro_mensual cm
                WHERE cm.empresa_id = e.id
-                 AND cm.periodo = date_trunc('month', CURRENT_DATE)::date
+                 AND cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date
                LIMIT 1) AS cobro_actual,
               (SELECT cm.monto_esperado FROM cobro_mensual cm
                WHERE cm.empresa_id = e.id
-                 AND cm.periodo = date_trunc('month', CURRENT_DATE)::date
+                 AND cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date
                LIMIT 1) AS monto_esperado,
               (SELECT cm.fecha_vencimiento FROM cobro_mensual cm
                WHERE cm.empresa_id = e.id
-                 AND cm.periodo = date_trunc('month', CURRENT_DATE - INTERVAL '1 month')::date
+                 AND cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date - INTERVAL '1 month')::date
                LIMIT 1) AS vencimiento_mes_pasado,
               -- Moroso REAL: tiene alguna factura emitida, vencida y sin pagar.
               -- (No se usa empresa.estado_pago porque quedó desactualizado desde la importación.)
               EXISTS (SELECT 1 FROM cobro_mensual cm
                       WHERE cm.empresa_id = e.id
                         AND cm.estado = 'PENDIENTE_PAGO'
-                        AND cm.fecha_vencimiento < CURRENT_DATE) AS tiene_cobro_vencido,
+                        AND cm.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date) AS tiene_cobro_vencido,
               -- Cuánto y desde cuándo debe. Es lo que se muestra en el CRM en vez del
               -- campo estado_pago, que es un texto de la importación que nadie actualiza.
               (SELECT COALESCE(SUM(cm.monto_esperado), 0) FROM cobro_mensual cm
                WHERE cm.empresa_id = e.id
                  AND cm.estado = 'PENDIENTE_PAGO'
-                 AND cm.fecha_vencimiento < CURRENT_DATE) AS deuda_vencida,
+                 AND cm.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date) AS deuda_vencida,
               (SELECT count(*) FROM cobro_mensual cm
                WHERE cm.empresa_id = e.id
                  AND cm.estado = 'PENDIENTE_PAGO'
-                 AND cm.fecha_vencimiento < CURRENT_DATE) AS meses_vencidos,
+                 AND cm.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date) AS meses_vencidos,
               (SELECT min(cm.fecha_vencimiento) FROM cobro_mensual cm
                WHERE cm.empresa_id = e.id
                  AND cm.estado = 'PENDIENTE_PAGO'
-                 AND cm.fecha_vencimiento < CURRENT_DATE) AS vence_mas_antiguo,
+                 AND cm.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date) AS vence_mas_antiguo,
               -- Deuda TOTAL: todo lo facturado y no pagado, esté vencido o no.
               -- Sin esto, un cliente al que se le acaba de emitir la factura del mes
               -- aparecía "al día" cuando en realidad ya debe: solo que aún en plazo.
@@ -247,12 +248,12 @@ export const getClientesCRM = async (req, res) => {
               -- Misma regla que src/lib/montosCobro.js (saldoDeCobro): neto
               -- facturado menos notas de crédito (o el esperado si no hay
               -- factura), +19% salvo exenta (34/41), menos lo abonado.
-              ${SQL_FALTA_COBRO('vencida', `AND cm.fecha_vencimiento < CURRENT_DATE`)},
-              ${SQL_FALTA_COBRO('en_plazo', `AND (cm.fecha_vencimiento IS NULL OR cm.fecha_vencimiento >= CURRENT_DATE)`)},
+              ${SQL_FALTA_COBRO('vencida', `AND cm.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date`)},
+              ${SQL_FALTA_COBRO('en_plazo', `AND (cm.fecha_vencimiento IS NULL OR cm.fecha_vencimiento >= (now() AT TIME ZONE 'America/Santiago')::date)`)},
               (SELECT min(cm.fecha_vencimiento) FROM cobro_mensual cm
                WHERE cm.empresa_id = e.id
                  AND cm.estado = 'PENDIENTE_PAGO'
-                 AND cm.fecha_vencimiento >= CURRENT_DATE) AS proximo_vencimiento,
+                 AND cm.fecha_vencimiento >= (now() AT TIME ZONE 'America/Santiago')::date) AS proximo_vencimiento,
               -- ÚLTIMA FACTURA · folio y fecha, para verlo en la lista sin abrir
               -- la ficha. Se ordena por fecha de emisión y no por período: una
               -- empresa puede tener varias facturas del mismo mes (trabajos
@@ -268,7 +269,7 @@ export const getClientesCRM = async (req, res) => {
               -- dice, porque el folio solo mostraría una de ellas.
               (SELECT COUNT(*)::int FROM cobro_mensual cm
                 WHERE cm.empresa_id = e.id AND cm.folio IS NOT NULL
-                  AND date_trunc('month', cm.fecha_emision) = date_trunc('month', CURRENT_DATE)) AS facturas_del_mes,
+                  AND date_trunc('month', cm.fecha_emision) = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)) AS facturas_del_mes,
               -- QUIÉN PAGÓ · los nombres de quienes pagaron facturas de esta
               -- empresa, y los contactos cargados. Van juntos en un solo texto
               -- para que el buscador del CRM pueda encontrar por ahí sin tener
@@ -818,6 +819,29 @@ export const updateClienteCRM = async (req, res) => {
             facturacionTotal: 'facturacion_total'
         };
 
+        // ENTRADAS IMPOSIBLES · 30-09-2026
+        //   · un texto que no es texto (un arreglo) se guardaba convertido en «array»;
+        //   · uno más largo que su columna reventaba en Postgres con un 500;
+        //   · un honorario o una facturación negativos se guardaban tal cual.
+        const LARGO_MAX = { razon_social: 255, nombre_rep: 255, regimen_tributario: 100, telefono_corporativo: 50,
+            email_corporativo: 255, estado_f29: 30, nro_factura: 50, estado_formulario_renta: 100, whatsapp: 50 };
+        for (const [key, col] of Object.entries(textCols)) {
+            const v = b[key];
+            if (v === undefined || v === null) continue;
+            if (typeof v === 'object') {
+                return res.status(400).json({ success: false, message: `El campo ${key} tiene que ser texto.` });
+            }
+            if (LARGO_MAX[col] && String(v).trim().length > LARGO_MAX[col]) {
+                return res.status(400).json({ success: false, message: `El campo ${key} admite hasta ${LARGO_MAX[col]} caracteres.` });
+            }
+        }
+        for (const key of ['honorario', 'facturacionTotal', 'ventas', 'compras', 'bruto']) {
+            const n = parseNum(b[key]);
+            if (n !== null && n < 0) {
+                return res.status(400).json({ success: false, message: `El campo ${key} no puede ser negativo.` });
+            }
+        }
+
         const sets = [];
         const vals = [];
         let i = 1;
@@ -1198,6 +1222,8 @@ export const cambiarPlanCRM = async (req, res) => {
         const { empresaId } = req.params;
         const { planId, motivo } = req.body;
         if (!planId) return res.status(400).json({ success: false, message: 'Debe indicar el nuevo plan.' });
+        // Un id que no es UUID reventaba en Postgres (500): es un plan que no existe.
+        if (!ES_UUID.test(String(planId))) return res.status(404).json({ success: false, message: 'Plan no encontrado.' });
 
         await client.query('BEGIN');
 
@@ -1262,7 +1288,7 @@ export const cambiarPlanCRM = async (req, res) => {
                     LEFT JOIN plan pa ON pa.id = $3
               WHERE e.id = cm.empresa_id
                 AND cm.empresa_id = $1
-                AND cm.periodo = date_trunc('month', CURRENT_DATE)::date
+                AND cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date
                 AND cm.estado = 'POR_EMITIR'
                 AND (cm.monto_esperado = 0 OR cm.monto_esperado = pa.precio_base)
               RETURNING cm.monto_esperado`,
@@ -1375,6 +1401,7 @@ export const addServicioCRM = async (req, res) => {
         const { empresaId } = req.params;
         const { servicioId, precioPactado, periodicidad, primeraFacturacion } = req.body;
         if (!servicioId) return res.status(400).json({ success: false, message: 'Debe indicar el servicio.' });
+        if (!ES_UUID.test(String(servicioId))) return res.status(404).json({ success: false, message: 'Servicio no encontrado.' });
         // La empresa debe ser de la organización del usuario.
         if (!await empresaEnOrg(empresaId, req.user?.organizacionId || null)) {
             return res.status(404).json({ success: false, message: 'Cliente no encontrado.' });
@@ -1426,6 +1453,12 @@ export const addServicioCRM = async (req, res) => {
         });
     } catch (error) {
         console.error('❌ Error agregando servicio CRM:', error.message);
+        // Un id con forma válida que no existe (responsable, empresa, AFP…) chocaba
+        // con la clave foránea y respondía 500 sin decir qué faltaba.
+        if (error.code === '23503') {
+          const msg = `Uno de los datos indicados no existe (${error.constraint || 'referencia'}).`;
+          return res.status(400).json({ success: false, message: msg });
+        }
         return res.status(500).json({ success: false, message: 'No se pudo agregar el servicio.' });
     }
 };

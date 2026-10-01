@@ -133,11 +133,17 @@ const PlantillasCorreo = () => {
     };
 
     const insertarMarca = (marca) => {
-        const campo = ultimoCampo.current === 'asunto' ? 'asunto' : 'cuerpo';
-        const ref = campo === 'asunto' ? refAsunto : refCuerpo;
-        const el = ref.current;
-        const texto = borrador[campo] || '';
         const marcado = `{{${marca}}}`;
+        // El cuerpo es el editor enriquecido (HTML): no tiene selectionStart, la
+        // marca se inserta con su propia API donde quedó el cursor. Antes se
+        // leía `refCuerpo`, que no existía: pinchar una marca botaba la pantalla.
+        if (ultimoCampo.current !== 'asunto') {
+            refEditor.current?.insertar(marcado);
+            return;
+        }
+        const campo = 'asunto';
+        const el = refAsunto.current;
+        const texto = borrador[campo] || '';
         const pos = el ? el.selectionStart : texto.length;
         const nuevo = texto.slice(0, pos) + marcado + texto.slice(el ? el.selectionEnd : texto.length);
         setBorrador(b => ({ ...b, [campo]: nuevo }));

@@ -19,13 +19,17 @@ import { getCompaniesApi } from '@/services/companyService';
 import { cleanRut } from '@/lib/rut';
 
 // --- TARJETA DE LISTA ---
-const UserListCard = ({ u, isSelected, onClick, rolStyles, searchTerm }) => {
+// forwardRef: vive dentro de <AnimatePresence mode="popLayout">, que necesita
+// el ref para medir la tarjeta al sacarla. Sin él React avisaba «Function
+// components cannot be given refs» y la lista saltaba al quitar a alguien.
+const UserListCard = React.forwardRef(({ u, isSelected, onClick, rolStyles, searchTerm }, ref) => {
   const style = rolStyles[u.rol] || rolStyles.Cliente;
 
   const isRutMatch = searchTerm && cleanRut(u.rut).includes(cleanRut(searchTerm));
 
   return (
     <motion.div
+      ref={ref}
       layout
       onClick={onClick}
       className={`relative p-5 rounded-[1.8rem] border transition-all duration-300 cursor-pointer flex items-center justify-between group
@@ -54,21 +58,14 @@ const UserListCard = ({ u, isSelected, onClick, rolStyles, searchTerm }) => {
       </div>
     </motion.div>
   );
-};
+});
 
 /* Visor del perfil */
 const UserInspector = ({ u, onEdit, onDelete, rolStyles, allCompanies = [] }) => {
-  if (!u) return (
-    <div className="h-full flex flex-col items-center justify-center text-center p-10 opacity-20">
-      <LayoutDashboard size={40} className="text-slate-400 mb-4" />
-      <p className="text-[10px] font-black uppercase tracking-[0.4em] text-slate-500 italic">Esperando Selección</p>
-    </div>
-  );
-
+  // Antes del `if (!u) return`: un hook después de un return condicional
+  // rompía la pantalla al seleccionar el primer usuario («Rendered more hooks»).
   const assignedData = useMemo(() => {
-    if (!u.assignedCompanies) return [];
-
-    console.log("Asignaciones del usuario:", u.assignedCompanies);
+    if (!u?.assignedCompanies) return [];
 
     return u.assignedCompanies.map(companyId => {
       const found = allCompanies.find(c => String(c.id) === String(companyId));
@@ -77,11 +74,19 @@ const UserInspector = ({ u, onEdit, onDelete, rolStyles, allCompanies = [] }) =>
         razonSocial: found.razonSocial,
         rut: found.rut
       } : { 
-        razonSocial: "ID: " + companyId.substring(0,8),
+        razonSocial: "ID: " + String(companyId).substring(0,8),
         rut: "No disponible" 
       };
     });
-  }, [u.assignedCompanies, allCompanies]);
+  }, [u?.assignedCompanies, allCompanies]);
+
+  if (!u) return (
+    <div className="h-full flex flex-col items-center justify-center text-center p-10 opacity-20">
+      <LayoutDashboard size={40} className="text-slate-400 mb-4" />
+      <p className="text-[10px] font-black uppercase tracking-[0.4em] text-slate-500 italic">Esperando Selección</p>
+    </div>
+  );
+
 
   const style = rolStyles[u.rol] || rolStyles.Cliente;
 

@@ -18,8 +18,11 @@ import {
 import { requireSession, requireModulo } from '../middleware/auth.js';
 import { uuidValido } from '../middleware/uuid.middleware.js';
 import { exigirPermisoTarea } from '../utils/permisosTarea.js';
+import { validarUuidParams } from '../middleware/uuid.middleware.js';
 
 const router = Router();
+// Un id que no es UUID salta la ruta (404) en vez de reventar en Postgres (500).
+validarUuidParams(router);
 
 // Notificaciones (la campana). Van antes de /tareas/:id para no confundirse.
 //

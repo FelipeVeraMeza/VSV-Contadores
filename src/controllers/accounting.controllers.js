@@ -1,4 +1,5 @@
 import { pool } from "../database/db.js";
+import { diaDe } from '../lib/hoyChile.js';
 import * as XLSX from 'xlsx';
 import PDFDocument from 'pdfkit';
 import { decrypt } from '../utils/crypto.js';
@@ -57,7 +58,7 @@ export const getAccountingMetrics = async (req, res) => {
                 COALESCE(SUM(d.debe)  FILTER (WHERE LEFT(d.cuenta_codigo,1) = '1'), 0)::float8 AS activos,
                 COALESCE(SUM(d.haber) FILTER (WHERE LEFT(d.cuenta_codigo,1) = '2'), 0)::float8 AS pasivos,
                 COUNT(DISTINCT c.id) FILTER (
-                    WHERE c.fecha >= date_trunc('month', CURRENT_DATE))::int AS asientos_mes,
+                    WHERE c.fecha >= date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date))::int AS asientos_mes,
                 COUNT(DISTINCT c.id)::int AS asientos_total
                FROM comprobantes c
                LEFT JOIN comprobantes_detalle d ON d.comprobante_id = c.id
@@ -388,8 +389,24 @@ export const guardarComprobante = async (req, res) => {
             message: 'Elige una empresa antes de contabilizar. Un asiento sin empresa queda sin dueño y no se puede corregir después.',
         });
     }
+    // LÍNEAS QUE NO SON CONTABILIDAD · 30-09-2026
+    // Cuadrar no basta: se aceptaban montos negativos (−100 / −100 cuadra),
+    // una línea con debe Y haber, un asiento entero en cero, montos en texto
+    // («cien» → 0) y líneas sin cuenta (se descartaban antes de validar el
+    // código y se guardaban con la cuenta en blanco).
+    if (!Array.isArray(lineas)) return res.status(400).json({ message: 'Las líneas tienen que venir como lista.' });
+    for (const [i, l] of lineas.entries()) {
+        const d = l?.debe === '' || l?.debe == null ? 0 : Number(l.debe);
+        const h = l?.haber === '' || l?.haber == null ? 0 : Number(l.haber);
+        if (!Number.isFinite(d) || !Number.isFinite(h)) return res.status(400).json({ message: `La línea ${i + 1} tiene un monto que no es un número.` });
+        if (d < 0 || h < 0) return res.status(400).json({ message: `La línea ${i + 1} tiene un monto negativo.` });
+        if (d > 0 && h > 0) return res.status(400).json({ message: `La línea ${i + 1} tiene debe y haber a la vez.` });
+        if ((d > 0 || h > 0) && !String(l?.cuenta || '').trim()) return res.status(400).json({ message: `La línea ${i + 1} no tiene cuenta.` });
+    }
+    if (fecha && !diaDe(fecha)) return res.status(400).json({ message: 'La fecha del asiento no es válida.' });
     const totalDebe  = lineas.reduce((s, l) => s + (Number(l.debe)  || 0), 0);
     const totalHaber = lineas.reduce((s, l) => s + (Number(l.haber) || 0), 0);
+    if (totalDebe <= 0) return res.status(400).json({ message: 'El asiento no tiene montos.' });
     if (Math.abs(totalDebe - totalHaber) > 1) {
         return res.status(400).json({ message: `Asiento descuadrado: Debe ${totalDebe} ≠ Haber ${totalHaber}` });
     }
@@ -655,16 +672,24 @@ const calcularBalanceData = async (empId, { mes, anio, desde, hasta } = {}, orga
         const d1 = codigo.charAt(0);
         const esDeudor = d1 === '1' || d1 === '4';        // Activo y Gasto son de naturaleza deudora
         const saldo = esDeudor ? (debe - haber) : (haber - debe);
+        // BALANCE DE 8 COLUMNAS · 30-09-2026
+        // Cada saldo va en la columna de su SIGNO, no de la naturaleza de la
+        // cuenta: un banco sobregirado (activo con saldo acreedor) salía como
+        // «activo negativo» en vez de ir a saldo acreedor y pasivo. Los totales
+        // cuadran igual; lo que cambia es dónde se lee cada partida.
+        const saldoDeudor = Math.max(debe - haber, 0);
+        const saldoAcreedor = Math.max(haber - debe, 0);
+        const deInventario = d1 === '1' || d1 === '2' || d1 === '3';
         return {
             codigo, nombre: r.nombre, debe, haber,
             naturaleza: esDeudor ? 'DEUDOR' : 'ACREEDOR',
             saldo,
-            saldoDeudor:   esDeudor ? saldo : 0,
-            saldoAcreedor: esDeudor ? 0 : saldo,
-            activo:   d1 === '1' ? saldo : 0,
-            pasivo:   (d1 === '2' || d1 === '3') ? saldo : 0,
-            perdida:  d1 === '4' ? saldo : 0,
-            ganancia: d1 === '5' ? saldo : 0,
+            saldoDeudor,
+            saldoAcreedor,
+            activo:   deInventario ? saldoDeudor : 0,
+            pasivo:   deInventario ? saldoAcreedor : 0,
+            perdida:  deInventario ? 0 : saldoDeudor,
+            ganancia: deInventario ? 0 : saldoAcreedor,
         };
     });
     const tot = cuentas.reduce((a, c) => ({

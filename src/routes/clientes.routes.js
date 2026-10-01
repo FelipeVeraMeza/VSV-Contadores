@@ -16,8 +16,11 @@ import {
 } from '../controllers/contactos.controllers.js';
 import { requireSession, requireModulo } from '../middleware/auth.js';
 import { uuidValido } from '../middleware/uuid.middleware.js';
+import { validarUuidParams } from '../middleware/uuid.middleware.js';
 
 const router = Router();
+// Un id que no es UUID salta la ruta (404) en vez de reventar en Postgres (500).
+validarUuidParams(router);
 
 router.get('/crm', requireSession, getClientesCRM);
 // Las claves del SII se piden DE A UNA, al abrir la ficha, y cada consulta queda

@@ -1,6 +1,7 @@
 import * as bot from '../services/whatsapp/whatsappBot.js'
 import * as repo from '../services/whatsapp/whatsappRepo.js'
 import { pool } from '../database/db.js'
+import { ES_UUID } from '../middleware/uuid.middleware.js'
 
 // ---------------------------------------------------------------------------
 // ¿DE QUIÉN ES ESTE NÚMERO?
@@ -90,7 +91,10 @@ export const getSesiones = async (req, res) => {
       }))
     )
   } catch (e) {
-    res.status(500).json({ message: 'No se pudieron listar las sesiones.', error: e.message })
+    // El detalle va al registro del servidor, no al navegador: puede traer
+    // el texto de un error de la base.
+    console.error('❌ [WhatsApp] No se pudieron listar las sesiones.', e.message)
+    res.status(500).json({ message: 'No se pudieron listar las sesiones.' })
   }
 }
 
@@ -116,7 +120,10 @@ export const crearSesion = async (req, res) => {
     if (e.code === '23505') {
       return res.status(409).json({ message: 'Esa empresa ya tiene una sesión de WhatsApp activa.' })
     }
-    res.status(500).json({ message: 'No se pudo crear la sesión.', error: e.message })
+    // El detalle va al registro del servidor, no al navegador: puede traer
+    // el texto de un error de la base.
+    console.error('❌ [WhatsApp] No se pudo crear la sesión.', e.message)
+    res.status(500).json({ message: 'No se pudo crear la sesión.' })
   }
 }
 
@@ -134,7 +141,10 @@ export const iniciar = async (req, res) => {
   try {
     res.json(await bot.iniciar(req.params.id))
   } catch (e) {
-    res.status(500).json({ message: 'No se pudo iniciar la sesión.', error: e.message })
+    // El detalle va al registro del servidor, no al navegador: puede traer
+    // el texto de un error de la base.
+    console.error('❌ [WhatsApp] No se pudo iniciar la sesión.', e.message)
+    res.status(500).json({ message: 'No se pudo iniciar la sesión.' })
   }
 }
 
@@ -403,6 +413,14 @@ export const crearConocimiento = async (req, res) => {
   if (!contenido?.trim()) return res.status(400).json({ message: 'El contenido es obligatorio.' })
   if (seccion.length > SECCIONES_MAX) {
     return res.status(400).json({ message: `La sección no puede pasar de ${SECCIONES_MAX} caracteres.` })
+  }
+  // El título no tenía control y la columna admite 255: uno más largo, o un
+  // sesionId que no es UUID, llegaban a Postgres y respondían 500.
+  if (titulo && String(titulo).length > 255) {
+    return res.status(400).json({ message: 'El título no puede pasar de 255 caracteres.' })
+  }
+  if (sesionId && !ES_UUID.test(String(sesionId))) {
+    return res.status(404).json({ message: 'La sesión no existe.' })
   }
   // El conocimiento se manda COMPLETO a la IA en cada consulta: un texto
   // enorme se paga en cada mensaje y puede desplazar al historial.

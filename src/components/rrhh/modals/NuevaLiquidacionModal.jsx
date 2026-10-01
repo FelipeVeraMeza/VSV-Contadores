@@ -12,9 +12,10 @@ import {
     createMovimientoApi, deleteMovimientoApi, previewLiquidacionApi, guardarLiquidacionApi,
 } from '@/services/rrhhService';
 import { ThemedSelect } from '@/components/ui/ThemedSelect';
+import { mesChile } from '@/lib/hoyChile';
 
 const clp = (v) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', minimumFractionDigits: 0 }).format(Number(v) || 0);
-const mesActual = () => new Date().toISOString().slice(0, 7);
+const mesActual = () => mesChile();
 
 const NuevaLiquidacionModal = ({ isOpen, setIsOpen, empresaId }) => {
     const { user } = useAuth();

@@ -11,13 +11,20 @@ import { pool } from '../database/db.js';
 import { calcularLiquidacion } from '../services/liquidacion.service.js';
 import { decrypt } from '../utils/crypto.js';
 import { formatRut } from '../lib/rut.js';
+import { numeroALetras } from '../lib/numeroALetras.js';
 import { enviarCorreo } from '../utils/mailer.js';
+import { esFechaValida } from '../lib/hoyChile.js';
 
 // Normaliza 'YYYY-MM' o 'YYYY-MM-DD' → primer día del mes 'YYYY-MM-01'.
 const primerDia = (periodo) => {
   const m = String(periodo || '').match(/^(\d{4})-(\d{2})/);
-  return m ? `${m[1]}-${m[2]}-01` : null;
+  return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${m[1]}-${m[2]}-01` : null; // mes 01–12
 };
+
+// Días trabajados: el cálculo los recorta a 0–30, pero la respuesta y la
+// liquidación guardada mostraban lo pedido (45, -3).
+const diasFueraDeRango = (v) => v !== undefined && v !== null && v !== ''
+  && (!Number.isFinite(Number(v)) || Number(v) < 0 || Number(v) > 30);
 
 // Carga el trabajador y verifica que sea de la organización del usuario.
 const cargarTrabajador = async (req, trabajadorId, client = pool) => {
@@ -138,6 +145,13 @@ export const createMovimiento = async (req, res) => {
     const t = await cargarTrabajador(req, b.trabajadorId);
     if (!t) return res.status(404).json({ message: 'Trabajador no encontrado' });
 
+    // El signo lo pone el concepto (haber o descuento): un monto negativo
+    // invertía su efecto en la liquidación.
+    for (const [campo, v] of [['monto', b.monto], ['cantidad', b.cantidad]]) {
+      if (v === undefined || v === null || v === '') continue;
+      if (!Number.isFinite(Number(v)) || Number(v) < 0) return res.status(400).json({ message: `El campo ${campo} tiene que ser un número positivo.` });
+    }
+
     let codigo = b.codigo || null;
     if (b.conceptoId && !codigo) {
       const c = await pool.query('SELECT codigo FROM rem_concepto WHERE id = $1', [b.conceptoId]);
@@ -154,6 +168,12 @@ export const createMovimiento = async (req, res) => {
     return res.status(201).json({ success: true, movimiento: rows[0] });
   } catch (e) {
     console.error('❌ createMovimiento:', e.message);
+    // Un id con forma válida que no existe (responsable, empresa, AFP…) chocaba
+    // con la clave foránea y respondía 500 sin decir qué faltaba.
+    if (e.code === '23503') {
+      const msg = `Uno de los datos indicados no existe (${e.constraint || 'referencia'}).`;
+      return res.status(400).json({ message: msg });
+    }
     return res.status(500).json({ message: 'Error al registrar la novedad' });
   }
 };
@@ -193,6 +213,7 @@ export const previewLiquidacion = async (req, res) => {
       return res.status(400).json({ message: 'No hay indicadores previsionales para ese período. Cárgalos primero.' });
     }
     // Los días de licencia médica descuentan del período (30 base − licencia).
+    if (diasFueraDeRango(b.diasTrabajados)) return res.status(400).json({ message: 'Los días trabajados van de 0 a 30.' });
     const diasBase = b.diasTrabajados != null ? Number(b.diasTrabajados) : 30;
     const diasTrabajados = Math.max(0, diasBase - insumos.diasLicencia);
     const resultado = calcularLiquidacion({ trabajador: t, ...insumos, diasTrabajados });
@@ -283,6 +304,7 @@ export const guardarLiquidacion = async (req, res) => {
       return res.status(409).json({ message: `La liquidación está ${prev.rows[0].estado} y no puede recalcularse. Reábrela primero.` });
     }
 
+    if (diasFueraDeRango(b.diasTrabajados)) return res.status(400).json({ message: 'Los días trabajados van de 0 a 30.' });
     const { id, totales } = await computeAndUpsert(t, periodoDate, b.diasTrabajados);
     return res.status(200).json({ success: true, id, totales });
   } catch (e) {
@@ -652,31 +674,8 @@ const clpFmt = (v) => new Intl.NumberFormat('es-CL', { style: 'currency', curren
 const nfmt = (v) => new Intl.NumberFormat('es-CL').format(Math.round(Number(v) || 0)); // 350000 → "350.000"
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-// Convierte un entero a palabras en español (para la línea "SON: … PESOS").
-const numeroALetras = (n) => {
-  n = Math.round(Math.abs(Number(n) || 0));
-  if (n === 0) return 'CERO';
-  const U = ['', 'UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE'];
-  const D = ['', '', '', 'TREINTA', 'CUARENTA', 'CINCUENTA', 'SESENTA', 'SETENTA', 'OCHENTA', 'NOVENTA'];
-  const C = ['', 'CIENTO', 'DOSCIENTOS', 'TRESCIENTOS', 'CUATROCIENTOS', 'QUINIENTOS', 'SEISCIENTOS', 'SETECIENTOS', 'OCHOCIENTOS', 'NOVECIENTOS'];
-  const centena = (x) => {
-    if (x === 0) return '';
-    if (x === 100) return 'CIEN';
-    const c = Math.floor(x / 100), dd = x % 100, d = Math.floor(dd / 10), u = dd % 10;
-    let r = c ? C[c] + ' ' : '';
-    if (dd <= 20) r += U[dd];
-    else if (dd < 30) r += 'VEINTI' + U[u];
-    else { r += D[d]; if (u) r += ' Y ' + U[u]; }
-    return r.trim();
-  };
-  const grupo = (x, sing, plur) => x === 1 ? sing : centena(x) + ' ' + plur;
-  const millones = Math.floor(n / 1000000), miles = Math.floor((n % 1000000) / 1000), resto = n % 1000;
-  let r = '';
-  if (millones) r += grupo(millones, 'UN MILLON', 'MILLONES') + ' ';
-  if (miles) r += grupo(miles, 'MIL', 'MIL') + ' ';
-  if (resto) r += centena(resto);
-  return r.trim().replace(/UNO MIL/g, 'UN MIL').replace(/UNO MILLON/g, 'UN MILLON');
-};
+// numeroALetras vive en src/lib (la usa también el finiquito): esta copia
+// se había quedado con los mismos errores de ortografía.
 
 // Carga todos los datos que necesita una liquidación imprimible.
 const cargarPayslip = async (id, orgId) => {
@@ -982,6 +981,12 @@ export const createLicencia = async (req, res) => {
     if (!t) return res.status(404).json({ message: 'Trabajador no encontrado' });
     const dias = Number(b.dias);
     if (!(dias > 0)) return res.status(400).json({ message: 'Indica los días de licencia' });
+    for (const f of [b.fechaInicio, b.fechaFin]) {
+      if (f && !esFechaValida(String(f).slice(0, 10))) return res.status(400).json({ message: 'Fecha inválida.' });
+    }
+    if (b.fechaInicio && b.fechaFin && String(b.fechaFin).slice(0, 10) < String(b.fechaInicio).slice(0, 10)) {
+      return res.status(400).json({ message: 'La licencia termina antes de empezar.' });
+    }
     const tipo = TIPOS_LICENCIA.includes(b.tipo) ? b.tipo : 'comun';
 
     const { rows } = await pool.query(

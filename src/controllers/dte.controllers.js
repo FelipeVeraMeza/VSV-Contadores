@@ -117,11 +117,28 @@ export const emitirManualController = async (req, res) => {
     }
 };
 
+// UN LOTE NO EMITE DOCUMENTOS EN $0 · 30-09-2026
+// Ni el modal de facturas, ni este controlador, ni el robot revisaban el
+// precio: una fila «pendiente» sin precio viajaba como "0" y el robot escribía
+// $0 en el formulario del SII, un documento tributario real. Se rechaza el lote
+// completo, nombrando las filas, ANTES de tomar la cuenta del SII.
+const filasSinPrecio = (facturas) => facturas
+    .filter(f => !(Number(String(f?.producto?.precio ?? '').replace(/[^0-9]/g, '')) > 0))
+    .map(f => f?.datosCorreo?.razonSocial || f?.razonSocial || `${f?.rutReceptor || '?'}-${f?.dvReceptor || ''}`);
+
 export const emitirMasivoController = async (req, res) => {
     try {
         const { facturas } = req.body; 
         if (!facturas || !Array.isArray(facturas) || facturas.length === 0) {
             return res.status(400).json({ ok: false, error: "Array de facturas inválido." });
+        }
+        const sinPrecio = filasSinPrecio(facturas);
+        if (sinPrecio.length) {
+            return res.status(400).json({
+                ok: false,
+                error: `${sinPrecio.length} fila(s) sin precio: ${sinPrecio.slice(0, 8).join(', ')}${sinPrecio.length > 8 ? '…' : ''}. `
+                     + 'No se emitió nada: corrige el precio o quítalas del lote.',
+            });
         }
 
         // Se resuelve ANTES de responder: después de `res.json` ya no hay a quién
@@ -522,6 +539,14 @@ export const emitirExentaMasivaController = async (req, res) => {
         if (!facturas || !Array.isArray(facturas) || facturas.length === 0) {
             return res.status(400).json({ ok: false, error: "Array de exentas inválido." });
         }
+        const sinPrecio = filasSinPrecio(facturas);
+        if (sinPrecio.length) {
+            return res.status(400).json({
+                ok: false,
+                error: `${sinPrecio.length} fila(s) sin precio: ${sinPrecio.slice(0, 8).join(', ')}${sinPrecio.length > 8 ? '…' : ''}. `
+                     + 'No se emitió nada: corrige el precio o quítalas del lote.',
+            });
+        }
 
         const sii = await tomarSiiPara(req, res, `lote de ${facturas.length} factura(s) exenta(s)`);
         if (!sii) return;
@@ -563,6 +588,28 @@ export const emitirNotaController = async (req, res) => {
                 ok: false, 
                 error: "Faltan datos. Se requiere al menos RUT del cliente y Folio a afectar." 
             });
+        }
+
+        // UNA FACTURA SE ANULA UNA SOLA VEZ · 30-09-2026
+        // La 1472 se anuló dos veces (NC 127 el 08-09 y NC 128 el 16-09) y al
+        // cliente se le acreditaron $59.500 de más. Nada lo impedía: el robot
+        // emitía lo que se le pidiera. Se revisa ANTES de abrir el SII.
+        if (Number(datos.tipo_documento) === 61 && String(datos.referencia?.codigo) === '1') {
+            const tipoRef = Number(datos.referencia?.tipo_dte) || 33;
+            const { rows: previas } = await pool.query(
+                `SELECT folio, fecha_emision FROM documentos_emitidos
+                  WHERE tipo_dte = 61 AND cod_ref = 1
+                    AND folio_ref = $1 AND tipo_dte_ref = $2
+                  ORDER BY fecha_emision LIMIT 1`,
+                [String(datos.referencia.folio).replace(/\D/g, '') || null, tipoRef]);
+            if (previas.length) {
+                const f = new Date(previas[0].fecha_emision).toLocaleDateString('es-CL');
+                return res.status(409).json({
+                    ok: false,
+                    error: `El folio ${datos.referencia.folio} ya fue anulado con la nota de crédito `
+                         + `${previas[0].folio} (${f}). Una segunda nota le acreditaría el monto dos veces al cliente.`,
+                });
+            }
         }
 
         // Llamamos al robot de Puppeteer directamente
@@ -684,7 +731,8 @@ export const emitirDTE = async (req, res) => {
            empresa_id: empresaId,
            tipo_documento_id: 33, 
            numero_documento: numeroDocumento,
-           fecha_emision: dteJson.Encabezado.IdDoc.FchEmis || new Date().toISOString().split('T')[0],
+           // Hoy en Chile: toISOString() es UTC y desde las 20/21 h ya da mañana.
+           fecha_emision: dteJson.Encabezado.IdDoc.FchEmis || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }),
            receptor_rut: receptor.RUTRecep || '',
            receptor_razon_social: receptor.RznSocRecep || 'Sin Razón Social',
            monto_neto: montoTotal, 
@@ -790,25 +838,9 @@ export const emitirBoletaHonorarios = async (req, res) => {
      } catch(error) { res.status(500).json({ ok: false, error: error.message }); }
 }
 
-export const getHistorialController = async (req, res) => {
-    try {
-        const { empresa_id, mes, anio } = req.query;
-        if (!empresa_id) return res.status(400).json({ ok: false, error: "Se requiere ID de empresa." });
-
-        let query = supabase.from('documentos_emitidos').select('*').eq('empresa_id', empresa_id);
-        if (mes && anio) {
-            const inicioMes = `${anio}-${mes}-01`;
-            const finMes = `${anio}-${mes}-31`; 
-            query = query.gte('fecha_emision', inicioMes).lte('fecha_emision', finMes);
-        }
-
-        const { data, error } = await query.order('fecha_emision', { ascending: false });
-        if (error) throw error;
-        res.status(200).json({ ok: true, documentos: data });
-    } catch (error) {
-        res.status(500).json({ ok: false, error: error.message });
-    }
-};
+// `getHistorialController` se quitó el 30-09-2026: usaba un cliente `supabase`
+// que no se importaba (siempre 500), no tenía ruta y no revisaba el alcance de
+// la empresa pedida. El historial real es GET /dte-consulta (dteConsulta).
 
 export const obtenerProgresoMasivoController = (req, res) => {
     res.status(200).json(estadoRobot);
@@ -854,7 +886,7 @@ export const facturasSinCobro = async (req, res) => {
                FROM documentos_emitidos d
                LEFT JOIN empresa e ON e.id = d.empresa_id
               WHERE d.tipo_dte IN (33, 34)
-                AND d.fecha_emision >= CURRENT_DATE - ($1 || ' months')::interval
+                AND d.fecha_emision >= (now() AT TIME ZONE 'America/Santiago')::date - ($1 || ' months')::interval
                 AND NOT EXISTS (SELECT 1 FROM cobro_mensual c
                                  WHERE TRIM(c.folio) = d.folio::text)
                 -- Una anulada con nota de crédito no se persigue, con razón.

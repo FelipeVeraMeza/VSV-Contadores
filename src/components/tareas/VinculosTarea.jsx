@@ -21,6 +21,8 @@ import {
     listarTareasApi,
 } from '@/services/crmService';
 import { ESTADO_PUNTO } from './estilos';
+import { conExito } from '@/services/apiClient';
+import { toast } from '@/components/ui/use-toast';
 
 // Cómo se dice cada vínculo EN LA FICHA DE ESTA TAREA. Los tipos entrantes ya
 // vienen invertidos del servidor: «A bloquea a B» leído desde B es «me bloquea».
@@ -58,10 +60,14 @@ export default function VinculosTarea({ sessionId, tareaId, onCambio }) {
 
     React.useEffect(() => { cargar(); }, [cargar]);
 
+    // conExito: el servidor rechaza vínculos inválidos (consigo misma, de otra
+    // organización, repetidos) y antes la pantalla los daba por hechos.
     const quitar = async (id) => {
-        await eliminarVinculoApi(sessionId, id);
-        await cargar();
-        onCambio?.();
+        try {
+            await conExito(eliminarVinculoApi(sessionId, id));
+            await cargar();
+            onCambio?.();
+        } catch (e) { toast({ variant: 'destructive', title: 'No se pudo quitar el vínculo', description: e.message }); }
     };
 
     return (
@@ -85,10 +91,12 @@ export default function VinculosTarea({ sessionId, tareaId, onCambio }) {
                     sessionId={sessionId}
                     excluir={tareaId}
                     onElegir={async ({ destinoId, tipo, nota }) => {
-                        await crearVinculoApi(sessionId, tareaId, { destinoId, tipo, nota });
-                        setAbriendo(false);
-                        await cargar();
-                        onCambio?.();
+                        try {
+                            await conExito(crearVinculoApi(sessionId, tareaId, { destinoId, tipo, nota }));
+                            setAbriendo(false);
+                            await cargar();
+                            onCambio?.();
+                        } catch (e) { toast({ variant: 'destructive', title: 'No se pudo vincular', description: e.message }); }
                     }}
                 />
             )}

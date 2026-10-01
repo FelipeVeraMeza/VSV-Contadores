@@ -2,6 +2,7 @@ import { createContext, useState, useContext, useEffect, useCallback, useMemo } 
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 
+import { API_BASE_URL } from '../../config.js';
 import { loginApi } from '../services/authService.js';
 import { saveUserApi, deleteUserApi } from '../services/userService.js';
 import { saveCompanyApi, deleteCompanyApi, getEmpresasListaApi } from '../services/companyService.js';
@@ -11,7 +12,12 @@ const AuthContext = createContext(null);
 
 const getInitialState = (key, fallback) => {
     try {
-        const item = localStorage.getItem(key) || localStorage.getItem('empresaActivaCRM');
+        // `empresaActivaCRM` es el nombre viejo de la EMPRESA elegida: solo
+        // sirve de respaldo para esa clave. Antes se usaba para cualquiera, y
+        // un navegador con la clave vieja cargaba una empresa como si fuera
+        // el usuario (sin rol ni sesión).
+        const item = localStorage.getItem(key)
+            || (key === 'selectedCompany' ? localStorage.getItem('empresaActivaCRM') : null);
         return item ? JSON.parse(item) : fallback;
     } catch (error) {
         return fallback;
@@ -30,6 +36,19 @@ export const AuthProvider = ({ children }) => {
     }, []);
 
     const logout = useCallback((param) => {
+        // 0. Matar la sesión en el servidor. Antes solo se limpiaba el navegador
+        // y el id seguía sirviendo. `fetch` directo y no apiClient: un 401 acá
+        // volvería a llamar a logout. `keepalive` para que la redirección de
+        // abajo no corte la petición.
+        try {
+            const sid = JSON.parse(localStorage.getItem('user') || 'null')?.sessionId;
+            if (sid) {
+                fetch(`${API_BASE_URL}/auth/logout`, {
+                    method: 'POST', headers: { 'x-session-id': sid }, keepalive: true,
+                }).catch(() => {});
+            }
+        } catch { /* sin sesión guardada: no hay nada que cerrar */ }
+
         // 1. Borramos los estados de React
         setUser(null);
         setSelectedCompany(null);

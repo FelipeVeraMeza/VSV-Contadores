@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetchWithAuth } from '@/services/apiClient';
 import { getMovimientosBancariosApi } from '@/services/bancoService';
 import { obtenerHistorialBunker } from '@/services/dteConsultasService';
+import { hoyChile } from '@/lib/hoyChile';
 
 const formatCLP = (val) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', minimumFractionDigits: 0 }).format(val || 0);
 const formatFecha = (f) => f ? new Date(f.length === 10 ? f + 'T00:00:00' : f).toLocaleDateString('es-CL', { timeZone: 'UTC' }) : '—';
@@ -80,7 +81,7 @@ const ConciliacionBancaria = ({ empresaId }) => {
     setIsConciliando(true);
     try {
       const empresaIdPayload = (!targetId || targetId === 'ALL') ? null : targetId;
-      const fecha = matches[0].abono.fecha || new Date().toISOString().slice(0, 10);
+      const fecha = matches[0].abono.fecha || hoyChile();
       const res = await fetchWithAuth('/accounting/comprobantes', user.sessionId, {
         method: 'POST',
         body: {

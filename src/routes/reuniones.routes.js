@@ -8,11 +8,14 @@ import {
     listarAgenda, agregarATemario, quitarDelTemario, anotarEnTemario, reunionesDeUnaTarea,
 } from '../controllers/agendaReunion.controllers.js';
 import { requireSession } from '../middleware/auth.js';
+import { validarUuidParams } from '../middleware/uuid.middleware.js';
 
 // Sin `requireModulo`: reunirse es transversal, como los tickets. Recortarlo
 // por módulo dejaría a alguien sin poder entrar a una reunión a la que lo
 // invitaron, que es el peor error posible en algo que pasa a una hora fija.
 const router = Router();
+// Un id que no es UUID salta la ruta (404) en vez de reventar en Postgres (500).
+validarUuidParams(router);
 
 router.get('/',            requireSession, listarReuniones);
 router.post('/',           requireSession, crearReunion);

@@ -46,6 +46,11 @@ const planEsMio = async (planId, organizacionId) => {
 };
 
 const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
+// `Number('gratis')` es NaN, y `NaN < 0` es falso: un precio en texto pasaba
+// las validaciones y quedaba `precio_base = 'NaN'` en la base, que contamina
+// cualquier suma que lo toque. Cualquier valor que no sea un número real se
+// rechaza antes de guardar.
+const noEsNumero = (...vs) => vs.some(v => v !== null && !Number.isFinite(v));
 
 // Las cinco del enum de la base. La categoría es OBLIGATORIA en `servicio`, así
 // que un servicio nuevo sin categoría reventaba con un 500 en vez de decir qué
@@ -145,6 +150,7 @@ export const crearPlan = async (req, res) => {
         if (nombre.length > 100) return res.status(400).json({ success: false, message: 'El nombre es muy largo.' });
 
         const precio = num(req.body?.precioBase) ?? 0;
+        if (noEsNumero(precio)) return res.status(400).json({ success: false, message: 'El precio tiene que ser un número.' });
         if (precio < 0) return res.status(400).json({ success: false, message: 'El precio no puede ser negativo.' });
 
         const org = req.user?.organizacionId || null;
@@ -188,6 +194,7 @@ export const actualizarPlan = async (req, res) => {
         }
         if (Object.hasOwn(req.body, 'precioBase')) {
             const p = num(req.body.precioBase) ?? 0;
+            if (noEsNumero(p)) return res.status(400).json({ success: false, message: 'El precio tiene que ser un número.' });
             if (p < 0) return res.status(400).json({ success: false, message: 'El precio no puede ser negativo.' });
             sets.push(`precio_base = $${vals.push(p)}`);
         }
@@ -270,6 +277,7 @@ export const guardarTramos = async (req, res) => {
             const precio = num(t?.precioNeto);
             const rrhh = num(t?.rrhhGratis) ?? 0;
 
+            if (noEsNumero(min, max, precio, rrhh)) return res.status(400).json({ success: false, message: `El tramo ${i + 1} tiene un valor que no es un número.` });
             if (max === null) return res.status(400).json({ success: false, message: `Al tramo ${i + 1} le falta el tope.` });
             if (min < 0 || max < 0) return res.status(400).json({ success: false, message: 'Los montos no pueden ser negativos.' });
             if (max <= min) return res.status(400).json({ success: false, message: `El tramo ${i + 1} termina antes de empezar (${min} → ${max}).` });

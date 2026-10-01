@@ -12,7 +12,8 @@
 // ============================================================================
 import { pool } from '../database/db.js';
 import { encrypt, decrypt, generateHash } from '../utils/crypto.js';
-import { cleanRut, formatRut } from '../lib/rut.js';
+import { cleanRut, formatRut, validateRut } from '../lib/rut.js';
+import { esFechaValida } from '../lib/hoyChile.js';
 import { empresaPermitida, empresasVisibles } from '../utils/scope.js';
 
 const esAdmin = (req) => req.user?.rol === 'Administrador';
@@ -88,7 +89,7 @@ const normContrato = (v) => {
 // Normaliza 'YYYY-MM' o 'YYYY-MM-DD' → primer día del mes.
 const primerDia = (periodo) => {
   const m = String(periodo || '').match(/^(\d{4})-(\d{2})/);
-  return m ? `${m[1]}-${m[2]}-01` : null;
+  return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${m[1]}-${m[2]}-01` : null; // mes 01–12
 };
 
 // ============================================================================
@@ -104,8 +105,8 @@ export const getMetrics = async (req, res) => {
       `SELECT
          count(*) FILTER (WHERE estado_contrato = 'activo')                                        AS activos,
          COALESCE(SUM(sueldo_base) FILTER (WHERE estado_contrato = 'activo'), 0)                    AS masa,
-         count(*) FILTER (WHERE date_trunc('month', fecha_ingreso) = date_trunc('month', CURRENT_DATE)) AS nuevos,
-         count(*) FILTER (WHERE date_trunc('month', fecha_termino) = date_trunc('month', CURRENT_DATE)) AS finiquitos
+         count(*) FILTER (WHERE date_trunc('month', fecha_ingreso) = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)) AS nuevos,
+         count(*) FILTER (WHERE date_trunc('month', fecha_termino) = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)) AS finiquitos
        FROM rem_trabajador WHERE empresa_id = $1`,
       [empresaId]
     );
@@ -484,6 +485,34 @@ export const getTrabajador = async (req, res) => {
 // ============================================================================
 // CREAR TRABAJADOR
 // ============================================================================
+// FICHA DEL TRABAJADOR · 30-09-2026
+// No se validaba casi nada: un RUT con dígito verificador incorrecto (que
+// después rechaza Previred), un sueldo negativo, un término de contrato
+// anterior al ingreso, y una fecha imposible («2026-02-30») que reventaba en
+// Postgres con un 500. `actual` es la ficha guardada, para comparar fechas
+// cuando solo se cambia una de las dos.
+const problemaTrabajador = (b = {}, actual = {}) => {
+  if (b.rut !== undefined && b.rut !== null && String(b.rut).trim() && !validateRut(String(b.rut))) {
+    return 'El RUT del trabajador no es válido (dígito verificador).';
+  }
+  for (const campo of ['sueldoBase', 'planIsapreMonto', 'gratificacionPct', 'zonaExtremaPct',
+                       'cargasNormales', 'cargasMaternales', 'cargasInvalidas']) {
+    const v = b[campo];
+    if (v === undefined || v === null || v === '') continue;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0) return `El campo ${campo} tiene que ser un número mayor o igual a cero.`;
+  }
+  for (const campo of ['fechaIngreso', 'fechaTermino', 'fechaNacimiento']) {
+    const v = b[campo];
+    if (v && !esFechaValida(String(v).slice(0, 10))) return `La fecha ${campo} no es válida.`;
+  }
+  const dia = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : (v ? String(v).slice(0, 10) : null));
+  const ingreso = dia(b.fechaIngreso ?? actual.fecha_ingreso);
+  const termino = dia(b.fechaTermino ?? actual.fecha_termino);
+  if (ingreso && termino && termino < ingreso) return 'La fecha de término no puede ser anterior a la de ingreso.';
+  return null;
+};
+
 export const createTrabajador = async (req, res) => {
   try {
     const b = req.body || {};
@@ -498,6 +527,8 @@ export const createTrabajador = async (req, res) => {
     if (!b.rut || !String(b.rut).trim()) {
       return res.status(400).json({ message: 'El RUT del trabajador es obligatorio' });
     }
+    const problema = problemaTrabajador(b);
+    if (problema) return res.status(400).json({ message: problema });
 
     const rutClaro = cleanRut(b.rut);
     const rutHash = generateHash(rutClaro);
@@ -615,6 +646,8 @@ export const updateTrabajador = async (req, res) => {
       client.release();
       return res.status(404).json({ message: 'Trabajador no encontrado' });
     }
+    const problema = problemaTrabajador(b, actual);
+    if (problema) { client.release(); return res.status(400).json({ message: problema }); }
 
     const sets = [];
     const vals = [];
@@ -660,6 +693,12 @@ export const updateTrabajador = async (req, res) => {
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     console.error('❌ updateTrabajador:', error.message);
+    // Un id con forma válida que no existe (responsable, empresa, AFP…) chocaba
+    // con la clave foránea y respondía 500 sin decir qué faltaba.
+    if (error.code === '23503') {
+      const msg = `Uno de los datos indicados no existe (${error.constraint || 'referencia'}).`;
+      return res.status(400).json({ message: msg });
+    }
     return res.status(500).json({ message: 'Error al actualizar el trabajador' });
   } finally {
     client.release();

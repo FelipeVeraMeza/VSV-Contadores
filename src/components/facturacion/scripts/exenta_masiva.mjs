@@ -91,7 +91,7 @@ export async function emitirLoteExentaPuppeteer(facturasFront, credSii = credenc
     try {
         const { rows } = await pool.query(
             `SELECT rut_cliente FROM documentos_emitidos
-             WHERE tipo_dte = 34 AND fecha_emision >= date_trunc('month', CURRENT_DATE)`
+             WHERE tipo_dte = 34 AND fecha_emision >= date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)`
         );
         rows.forEach(r => yaEmitidos.add(String(r.rut_cliente).split('-')[0].toUpperCase().trim()));
         console.log(`[DEDUP BD] ${yaEmitidos.size} RUT(s) ya facturados (exenta) este mes.`);
@@ -388,7 +388,11 @@ export async function emitirLoteExentaPuppeteer(facturasFront, credSii = credenc
                                 const checkRes = await dbClient.query(checkQuery, [rutOriginal, folio]);
                                 if (checkRes.rows.length === 0) {
                                     // Exenta: IVA 0 y total = neto (se reutiliza $4).
-                                    await dbClient.query(`INSERT INTO documentos_emitidos (empresa_id, rut_cliente, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision) VALUES ($1, $2, 34, $3, $4, 0, $4, $5)`, [empresaIdFinal, rutOriginal, folio, parseInt(f.producto.precio), new Date().toISOString()]);
+                                    // `$4::integer` en los dos lados: monto_neto es integer y
+                                    // monto_total numeric, y sin el cast Postgres rechazaba el
+                                    // INSERT («inconsistent types deduced for parameter $4»):
+                                    // la exenta quedaba emitida en el SII sin registro ni cobro.
+                                    await dbClient.query(`INSERT INTO documentos_emitidos (empresa_id, rut_cliente, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision) VALUES ($1, $2, 34, $3, $4::integer, 0, $4::integer, $5)`, [empresaIdFinal, rutOriginal, folio, parseInt(f.producto.precio), new Date().toISOString()]);
 
                                     // La exenta no lleva IVA: total = neto.
                                     await asegurarCobroDeFactura(dbClient, {

@@ -14,6 +14,7 @@ import {
     getMetricasCrmApi, guardarMetaCrmApi, listarTareasApi, actualizarTareaApi,
     crearTareaApi, completarTareaApi, eliminarTareaApi, limpiarTareasCompletadasApi
 } from '@/services/crmService';
+import { hoyChile } from '@/lib/hoyChile';
 
 const getUser = () => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } };
 const getSessionId = () => getUser().sessionId;
@@ -85,12 +86,14 @@ const relativo = (d) => {
 // Cifra principal. La etiqueta va ARRIBA y en versalita discreta; la cifra
 // manda por tamaño, no por negrita ni por un círculo de color al lado.
 const Kpi = ({ label, value, sub, alerta, right }) => (
-    <div className="bg-white border border-[#e8e0d2] rounded-lg px-5 py-4 flex flex-col min-w-0">
+    <div className="bg-white border border-[#e8e0d2] rounded-lg px-4 sm:px-5 py-4 flex flex-col min-w-0">
         <div className="flex items-start justify-between gap-2 mb-2">
             <span className="text-[10.5px] font-medium uppercase tracking-[0.07em] text-slate-500 truncate">{label}</span>
             {right}
         </div>
-        <span className={`text-[27px] leading-none font-semibold tabular-nums tracking-[-0.02em] truncate
+        {/* 20px en el teléfono: a 27px un «$4.179.500» no cabía en media
+            pantalla y `truncate` lo dejaba en «$4.179....», ilegible. */}
+        <span className={`text-[20px] sm:text-[27px] leading-none font-semibold tabular-nums tracking-[-0.02em] truncate
             ${alerta ? 'text-red-700' : 'text-slate-900'}`}>{value}</span>
         {sub && <span className="text-[11.5px] text-slate-500 mt-2 truncate">{sub}</span>}
     </div>
@@ -220,7 +223,9 @@ const CrmDashboard = ({ onCrear }) => {
     const user = getUser();
     const esAdmin = user?.rol === 'Administrador';
     const nombre = (user?.nombre || '').split(' ')[0] || '';
-    const hoy = new Date().toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' });
+    // Mayúscula solo al inicio: con `capitalize` salía «Miércoles, 30 De Septiembre».
+    const hoy = (t => t.charAt(0).toUpperCase() + t.slice(1))(
+        new Date().toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' }));
 
     const [metricas, setMetricas] = useState(null);
     const [tareas, setTareas] = useState([]);
@@ -430,7 +435,7 @@ const CrmDashboard = ({ onCrear }) => {
         const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
-        a.href = url; a.download = `dashboard-crm-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+        a.href = url; a.download = `dashboard-crm-${hoyChile()}.csv`; a.click();
         URL.revokeObjectURL(url);
     };
 
@@ -463,7 +468,7 @@ const CrmDashboard = ({ onCrear }) => {
             <div className="flex items-end justify-between flex-wrap gap-3">
                 <div>
                     <h2 className="text-[15px] font-semibold text-slate-900 tracking-[-0.01em]">Panel comercial</h2>
-                    <p className="text-[11.5px] text-slate-500 capitalize mt-1">{hoy}{nombre ? ` · ${nombre}` : ''}</p>
+                    <p className="text-[11.5px] text-slate-500 mt-1">{hoy}{nombre ? ` · ${nombre}` : ''}</p>
                 </div>
                 <div className="flex items-center gap-3 flex-wrap">
                     {/* Filtro de período (RF-018) */}

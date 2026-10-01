@@ -29,6 +29,7 @@ import {
     editarNotasApi, eliminarReunionApi, cancelarReunionApi, reagendarReunionApi,
 } from '@/services/reunionesService';
 import AgendaReunion from './AgendaReunion';
+import { conExito } from '@/services/apiClient';
 
 const getUser = () => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } };
 const getSessionId = () => getUser().sessionId;
@@ -103,10 +104,12 @@ const DetalleReunion = ({ reunion, usuarios, onCerrar, onCambio, onEntrar }) => 
     const cancelar = async () => {
         if (!window.confirm(`¿Cancelar «${r.titulo}»?\n\nSe avisa a los invitados y al cliente. Queda en el historial como cancelada.`)) return;
         try {
-            await cancelarReunionApi(getSessionId(), r.id);
+            // conExito: sin él, un 403 («solo quien convocó puede cancelarla»)
+            // mostraba «Reunión cancelada» igual.
+            await conExito(cancelarReunionApi(getSessionId(), r.id));
             toast({ title: 'Reunión cancelada' });
             onCambio?.(); onCerrar();
-        } catch { toast({ variant: 'destructive', title: 'No se pudo cancelar' }); }
+        } catch (e) { toast({ variant: 'destructive', title: 'No se pudo cancelar', description: e.message }); }
     };
 
     // MOVERLA DE FECHA · el caso es siempre «el cliente avisó que no puede».

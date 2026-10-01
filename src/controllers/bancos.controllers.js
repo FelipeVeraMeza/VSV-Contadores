@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { pool } from '../database/db.js';
 import { empresasDeLaOrganizacion, empresaPermitida, empresasVisibles, veSoloAsignadas } from '../utils/scope.js';
 // Nuevas herramientas de Node.js nativas para ejecutar el script
 import { exec } from 'child_process';
@@ -11,7 +11,43 @@ const execPromise = util.promisify(exec);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const supabase = createClient(process.env.VITE_SUPABASE_URL, process.env.VITE_SUPABASE_KEY);
+// SIN supabase-js · 30-09-2026
+// Este módulo era el único que hablaba con la base por la API de Supabase, con
+// una clave `sb_secret_` guardada bajo VITE_ (SEC-003). Esa clave ya no es
+// válida («Unregistered API key») y TODO Bancos respondía 500. La tabla vive en
+// el mismo Postgres que el resto del sistema: se lee con el pool, como todo lo
+// demás, y la clave deja de hacer falta.
+//
+// Las columnas se devuelven con la MISMA forma que daba la API: la fecha como
+// texto AAAA-MM-DD (el anti-duplicados la compara así) y los montos como
+// número, no como texto (pg devuelve `numeric` como string).
+const COLUMNAS_MOV = `id, empresa_id, banco, numero_cuenta, to_char(fecha, 'YYYY-MM-DD') AS fecha,
+    oficina, descripcion, documento, cargo::float8 AS cargo, abono::float8 AS abono,
+    saldo::float8 AS saldo, created_at, estado`;
+
+// Movimientos ya guardados de una empresa (o de la bóveda global si es null),
+// para descartar los repetidos antes de insertar.
+const movimientosExistentes = async (empresaId) => (await pool.query(
+    `SELECT to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion,
+            cargo::float8 AS cargo, abono::float8 AS abono, saldo::float8 AS saldo
+       FROM movimientos_bancarios
+      WHERE empresa_id IS NOT DISTINCT FROM $1::uuid`, [empresaId || null])).rows;
+
+// Inserta en tandas: una cartola puede traer cientos de filas y Postgres admite
+// hasta 65.535 parámetros por consulta.
+const insertarMovimientos = async (filas) => {
+    const CAMPOS = ['empresa_id', 'banco', 'fecha', 'oficina', 'descripcion', 'documento', 'cargo', 'abono', 'saldo'];
+    for (let i = 0; i < filas.length; i += 500) {
+        const tanda = filas.slice(i, i + 500);
+        const valores = [];
+        const marcas = tanda.map((f, k) => {
+            CAMPOS.forEach(c => valores.push(f[c] ?? null));
+            return `(${CAMPOS.map((_, j) => `$${k * CAMPOS.length + j + 1}`).join(', ')})`;
+        });
+        await pool.query(
+            `INSERT INTO movimientos_bancarios (${CAMPOS.join(', ')}) VALUES ${marcas.join(', ')}`, valores);
+    }
+};
 
 // =============================================================================
 // EL PORTERO — el mismo criterio que Contabilidad y Remuneraciones
@@ -36,11 +72,8 @@ export const getConnectedBanks = async (req, res) => {
         const motivo = await puedeVerEmpresa(req, empresaId);
         if (motivo) return sinAcceso(res, motivo);
 
-        const { data } = await supabase
-            .from('movimientos_bancarios')
-            .select('banco')
-            .eq('empresa_id', empresaId)
-            .limit(1);
+        const { rows: data } = await pool.query(
+            'SELECT banco FROM movimientos_bancarios WHERE empresa_id = $1 LIMIT 1', [empresaId]);
 
         const bancosConectados = data && data.length > 0 ? ['bci'] : [];
         return res.status(200).json(bancosConectados);
@@ -54,7 +87,7 @@ export const getMovimientosBancarios = async (req, res) => {
     try {
         let { empresaId } = req.query;
         const esAdmin = req.user?.rol === 'Administrador';
-        const query = supabase.from('movimientos_bancarios').select('*');
+        let filtro = null;   // [condición SQL, parámetro]
 
         const empresaValida = empresaId && empresaId !== 'undefined' && empresaId !== 'null' && empresaId !== '' && empresaId !== 'ALL';
 
@@ -63,7 +96,7 @@ export const getMovimientosBancarios = async (req, res) => {
             // Antes se confiaba en el id recibido; ahora se comprueba primero.
             const motivo = await puedeVerEmpresa(req, empresaId);
             if (motivo) return sinAcceso(res, motivo);
-            query.eq('empresa_id', empresaId);
+            filtro = ['empresa_id = $1', empresaId];
         } else if (esAdmin) {
             // El ADMIN sin empresa seleccionada ve la Bóveda "global", pero global
             // significa TODAS SUS empresas, no todas las del sistema: antes esta rama
@@ -79,16 +112,16 @@ export const getMovimientosBancarios = async (req, res) => {
                 return res.status(200).json([]);
             }
             console.log(`📊 Vista global/admin: ${idsDeMiOrganizacion.length} empresas de la organización.`);
-            query.in('empresa_id', idsDeMiOrganizacion);
+            filtro = ['empresa_id = ANY($1::uuid[])', idsDeMiOrganizacion];
         } else {
             // 🔒 Un CLIENTE sin empresa NO puede ver datos globales del búnker
             console.log("🔒 Cliente sin empresa seleccionada: devolviendo espacio vacío.");
             return res.status(200).json([]);
         }
 
-        const { data, error } = await query.order('fecha', { ascending: false });
-
-        if (error) throw error;
+        const { rows: data } = await pool.query(
+            `SELECT ${COLUMNAS_MOV} FROM movimientos_bancarios
+              WHERE ${filtro[0]} ORDER BY fecha DESC`, [filtro[1]]);
 
         console.log(`[BACKEND] Devolviendo ${data.length} movimientos al Frontend.`);
         res.status(200).json(data);
@@ -194,14 +227,8 @@ export const connectBank = async (req, res) => {
         // ==========================================
         // FASE 3: FILTRO ANTI-DUPLICADOS Y SUBIDA
         // ==========================================
-        console.log(`🔍 [ORQUESTADOR] Filtrando duplicados en Supabase...`);
-        const queryExistentes = supabase.from('movimientos_bancarios').select('fecha, descripcion, cargo, abono, saldo');
-        
-        if (empresaId) queryExistentes.eq('empresa_id', empresaId);
-        else queryExistentes.is('empresa_id', null);
-
-        const { data: existentes, error: errorExistentes } = await queryExistentes;
-        if (errorExistentes) throw errorExistentes;
+        console.log(`🔍 [ORQUESTADOR] Filtrando duplicados...`);
+        const existentes = await movimientosExistentes(empresaId);
 
         const movimientosNuevos = [];
         let duplicadosEncontrados = 0;
@@ -219,10 +246,7 @@ export const connectBank = async (req, res) => {
             else movimientosNuevos.push(m);
         }
 
-        if (movimientosNuevos.length > 0) {
-            const { error } = await supabase.from('movimientos_bancarios').insert(movimientosNuevos);
-            if (error) throw error;
-        }
+        if (movimientosNuevos.length > 0) await insertarMovimientos(movimientosNuevos);
 
         // Limpieza: Borramos el archivo JSON para no dejar basura
         await fs.unlink(jsonResultPath).catch(() => {});
@@ -263,16 +287,7 @@ export const uploadCartola = async (req, res) => {
 
         // 1. OBTENER MOVIMIENTOS YA EXISTENTES EN LA BASE DE DATOS
         console.log("🔍 Consultando base de datos para buscar posibles repetidos...");
-        const queryExistentes = supabase.from('movimientos_bancarios').select('fecha, descripcion, cargo, abono, saldo');
-        
-        if (empresaId) {
-            queryExistentes.eq('empresa_id', empresaId);
-        } else {
-            queryExistentes.is('empresa_id', null);
-        }
-
-        const { data: existentes, error: errorExistentes } = await queryExistentes;
-        if (errorExistentes) throw errorExistentes;
+        const existentes = await movimientosExistentes(empresaId);
 
         // 2. FILTRO INTELIGENTE: Separar Nuevos de Duplicados
         const movimientosNuevos = [];
@@ -317,8 +332,7 @@ export const uploadCartola = async (req, res) => {
 
         // 3. GUARDAR SÓLO LOS NUEVOS
         if (movimientosNuevos.length > 0) {
-            const { error } = await supabase.from('movimientos_bancarios').insert(movimientosNuevos);
-            if (error) throw error;
+            await insertarMovimientos(movimientosNuevos);
             console.log("✅ [BACKEND] ¡Inyección exitosa!");
         } else {
             console.log("✅ [BACKEND] No hubo nada que subir, todos los datos ya existían.");
@@ -332,6 +346,8 @@ export const uploadCartola = async (req, res) => {
     } catch (error) {
         console.error("\n❌ [BACKEND] ERROR FATAL AL GUARDAR EN BD:");
         console.error("Detalle del error:", error);
-        res.status(500).json({ message: "Error interno al guardar en BD.", error: error.message });
+        // El detalle ya quedó en el registro de arriba; al navegador no va
+        // (es el texto de un error de la base).
+        res.status(500).json({ message: "Error interno al guardar en BD." });
     }
 };

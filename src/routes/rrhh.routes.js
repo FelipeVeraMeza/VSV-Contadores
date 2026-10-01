@@ -65,8 +65,11 @@ import {
 } from '../controllers/finiquitos.controllers.js';
 import { listCompaniesLista } from '../controllers/companies.controllers.js';
 import { requireSession, requireAdmin, requireModulo } from "../middleware/auth.js";
+import { validarUuidParams } from '../middleware/uuid.middleware.js';
 
 const router = Router();
+// Un id que no es UUID salta la ruta (404) en vez de reventar en Postgres (500).
+validarUuidParams(router);
 
 router.use(requireSession);
 router.use(requireAdmin);

@@ -13,6 +13,7 @@ import BotonWhatsappFactura from '@/components/facturacion/modals/dte/BotonWhats
 // Ficha del documento: se abre al pinchar una fila (30-09-2026).
 import DetalleDocumento from '@/components/facturacion/modals/dte/DetalleDocumento';
 import { API_BASE_URL } from '../../../../config.js';
+import { hoyChile } from '@/lib/hoyChile';
 
 const NOMBRES_DTE = {
   33: "Factura Electrónica",
@@ -93,7 +94,10 @@ const DocumentosDTE = () => {
   const [docAbierto, setDocAbierto] = useState(null);
 
   const [tipoVista, setTipoVista] = useState('VENTAS'); 
-  const [vistaGlobal, setVistaGlobal] = useState(false); 
+  const [vistaGlobal, setVistaGlobal] = useState(false);
+  // Al cambiar de libro o de vista el documento abierto ya no está en la tabla,
+  // y pedirlo con el otro libro daba «Documento no encontrado».
+  useEffect(() => { setDocAbierto(null); }, [tipoVista, vistaGlobal]);
 
   const [searchTerm, setSearchTerm] = useState(""); 
   const [showSuggestions, setShowSuggestions] = useState(false); // NUEVO: Estado para mostrar/ocultar buscador
@@ -360,12 +364,19 @@ const DocumentosDTE = () => {
   // Los filtros de tipo y año salen de los documentos cargados. Estaban
   // escritos a mano: el año se cortaba en 2026 y faltaban tipos que sí hay
   // (nota de débito, boleta exenta, comprobante de pago).
-  const tiposPresentes = useMemo(
-    () => [...new Set(documentos.map(d => Number(d.tipo_dte)).filter(Boolean))].sort((a, b) => a - b),
-    [documentos]);
-  const aniosPresentes = useMemo(
-    () => [...new Set(documentos.map(d => partesFecha(d.fecha_emision)?.anio).filter(Boolean))].sort((a, b) => b - a),
-    [documentos]);
+  // El valor elegido se mantiene en la lista aunque ya no haya documentos de
+  // ese tipo o año (al cambiar de libro o de empresa): si desaparecía, el select
+  // mostraba «Todos» mientras el filtro seguía aplicado y la tabla salía vacía.
+  const tiposPresentes = useMemo(() => {
+    const t = new Set(documentos.map(d => Number(d.tipo_dte)).filter(Boolean));
+    if (filterTipo !== 'TODOS' && Number(filterTipo)) t.add(Number(filterTipo));
+    return [...t].sort((a, b) => a - b);
+  }, [documentos, filterTipo]);
+  const aniosPresentes = useMemo(() => {
+    const a = new Set(documentos.map(d => partesFecha(d.fecha_emision)?.anio).filter(Boolean));
+    if (filterAnio !== 'TODOS' && Number(filterAnio)) a.add(Number(filterAnio));
+    return [...a].sort((x, y) => y - x);
+  }, [documentos, filterAnio]);
 
   // Exporta lo que está filtrado (y ordenado) a un CSV que Excel abre directo.
   const exportarCSV = () => {
@@ -374,7 +385,9 @@ const DocumentosDTE = () => {
     // da lo mismo que el total de la pantalla.
     const encabezado = ['Documento', 'Tipo', 'Folio', 'Nombre', 'RUT', 'Emision', 'Neto', 'IVA', 'Total'];
     const filas = documentosOrdenados.map((d) => {
-      const nombre = tipoVista === 'VENTAS' ? (d.razon_social || '') : (d.razon_social_proveedor || '');
+      const crudo = tipoVista === 'VENTAS' ? (d.razon_social || '') : (d.razon_social_proveedor || '');
+      // Un nombre que empieza con = + - @ Excel lo ejecuta como fórmula.
+      const nombre = /^[=+\-@]/.test(crudo) ? `'${crudo}` : crudo;
       const rut = tipoVista === 'VENTAS' ? (d.rut_cliente || '') : (d.rut_proveedor || '');
       const fecha = partesFecha(d.fecha_emision)?.texto || '';
       const s = signoDte(d.tipo_dte);
@@ -390,7 +403,7 @@ const DocumentosDTE = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${tipoVista.toLowerCase()}_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `${tipoVista.toLowerCase()}_${hoyChile()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

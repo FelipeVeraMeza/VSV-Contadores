@@ -10,8 +10,9 @@ import { pool } from '../database/db.js';
 import { calcularFiniquito, CAUSALES, mesesEntre } from '../services/finiquito.service.js';
 import { decrypt } from '../utils/crypto.js';
 import { formatRut } from '../lib/rut.js';
+import { esFechaValida } from '../lib/hoyChile.js';
 
-const primerDia = (d) => { const m = String(d || '').match(/^(\d{4})-(\d{2})/); return m ? `${m[1]}-${m[2]}-01` : null; };
+const primerDia = (d) => { const m = String(d || '').match(/^(\d{4})-(\d{2})/); return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${m[1]}-${m[2]}-01` : null; }; // mes 01–12
 const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const nombreTrab = (t) => [t.nombres, t.apellido_paterno, t.apellido_materno].filter(Boolean).join(' ').trim();
 
@@ -85,7 +86,17 @@ export const registrarVacaciones = async (req, res) => {
     if (!t) return res.status(404).json({ message: 'Trabajador no encontrado' });
     const dias = Number(b.dias);
     if (!Number.isFinite(dias) || dias === 0) return res.status(400).json({ message: 'Días inválidos' });
+    // Un tipo desconocido se guardaba como «consumo» sin avisar, y un consumo
+    // NEGATIVO aumentaba el saldo de vacaciones. Solo un ajuste puede restar.
+    if (b.tipo && !['consumo', 'ajuste'].includes(b.tipo)) return res.status(400).json({ message: 'El tipo tiene que ser consumo o ajuste.' });
     const tipo = b.tipo === 'ajuste' ? 'ajuste' : 'consumo';
+    if (tipo === 'consumo' && dias < 0) return res.status(400).json({ message: 'Los días consumidos tienen que ser positivos.' });
+    for (const f of [b.fechaDesde, b.fechaHasta]) {
+      if (f && !esFechaValida(String(f).slice(0, 10))) return res.status(400).json({ message: 'Fecha inválida.' });
+    }
+    if (b.fechaDesde && b.fechaHasta && String(b.fechaHasta).slice(0, 10) < String(b.fechaDesde).slice(0, 10)) {
+      return res.status(400).json({ message: 'La fecha de término no puede ser anterior a la de inicio.' });
+    }
     const { rows } = await pool.query(
       `INSERT INTO rem_vacaciones (organizacion_id, empresa_id, trabajador_id, tipo, dias, fecha_desde, fecha_hasta, glosa, creado_por)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
@@ -123,6 +134,10 @@ const armarFiniquito = async (req, b) => {
   const fechaTermino = String(b.fechaTermino || '').slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaTermino)) return { error: 400, msg: 'Fecha de término inválida' };
   if (!CAUSALES.find(c => c.codigo === b.causal)) return { error: 400, msg: 'Causal inválida' };
+  if (!esFechaValida(fechaTermino)) return { error: 400, msg: 'Fecha de término inválida' };
+  // Un término anterior al ingreso calculaba un finiquito de 0 meses sin avisar.
+  const ingreso = t.fecha_ingreso instanceof Date ? t.fecha_ingreso.toISOString().slice(0, 10) : String(t.fecha_ingreso || '').slice(0, 10);
+  if (ingreso && fechaTermino < ingreso) return { error: 400, msg: `La fecha de término es anterior al ingreso (${ingreso}).` };
 
   const param = (await pool.query('SELECT uf FROM rem_parametro_previsional WHERE periodo <= $1 ORDER BY periodo DESC LIMIT 1', [primerDia(fechaTermino)])).rows[0];
   const uf = param?.uf || 0;

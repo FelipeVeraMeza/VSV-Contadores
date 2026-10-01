@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { crearMovimientoCajaApi, crearMovimientosCajaLoteApi, listarMovimientosCajaApi, editarMovimientoCajaApi, eliminarMovimientoCajaApi } from '@/services/cajaService';
 import { obtenerHistorialBunker, obtenerComprasBunker } from '@/services/dteConsultasService';
 import { fetchWithAuth } from '@/services/apiClient';
+import { hoyChile } from '@/lib/hoyChile';
 
 const formatCLP = (v) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', minimumFractionDigits: 0 }).format(v || 0);
 const formatFecha = (f) => f ? new Date(String(f).length === 10 ? f + 'T00:00:00' : f).toLocaleDateString('es-CL', { timeZone: 'UTC' }) : '—';
@@ -47,7 +48,7 @@ const GestionCaja = ({ empresaId, rango, tipo }) => {
   const [medioModal, setMedioModal]   = useState(null); // { titulo, ids:[], actual }
   const [savingMedio, setSavingMedio] = useState(false);
   const [form, setForm] = useState({
-    fecha: new Date().toISOString().slice(0, 10),
+    fecha: hoyChile(),
     rut: '', nombre: '', folio_asociado: '', monto: '', medio_pago: 'transferencia', glosa: '',
   });
 
@@ -211,7 +212,7 @@ const GestionCaja = ({ empresaId, rango, tipo }) => {
     if (objetivo.length === 0) return;
     objetivo.length > 1 ? setIsEfectivizando(true) : setEfectivizandoId(objetivo[0].id);
     try {
-      const hoy = new Date().toISOString().slice(0, 10);
+      const hoy = hoyChile();
       const res = await crearMovimientosCajaLoteApi(user.sessionId, {
         empresaId: targetId, tipo,
         movimientos: objetivo.map(c => ({
@@ -265,7 +266,7 @@ const GestionCaja = ({ empresaId, rango, tipo }) => {
   };
 
   const resetForm = () => setForm({
-    fecha: new Date().toISOString().slice(0, 10),
+    fecha: hoyChile(),
     rut: '', nombre: '', folio_asociado: '', monto: '', medio_pago: 'transferencia', glosa: '',
   });
 

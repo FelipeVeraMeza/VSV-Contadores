@@ -10,6 +10,7 @@ import ConciliacionBancaria from '@/components/contabilidad/ConciliacionBancaria
 import ReportesHub from '@/components/contabilidad/ReportesHub';
 import GestionCaja from '@/components/contabilidad/GestionCaja';
 import CampoFecha from '@/components/ui/CampoFecha';
+import { hoyChile } from '@/lib/hoyChile';
 
 const TITULOS = {
   compras: 'Compras', ventas: 'Ventas', honorarios: 'Honorarios',
@@ -17,7 +18,7 @@ const TITULOS = {
   traspaso: 'Traspaso Apertura', reportes: 'Reportes',
 };
 
-const hoy = () => new Date().toISOString().slice(0, 10);
+const hoy = () => hoyChile();
 
 // El rango con el que abre el módulo. Va en una función y no en un objeto
 // suelto porque se usa en dos sitios —el estado inicial y el reinicio al

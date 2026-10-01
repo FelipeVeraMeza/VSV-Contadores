@@ -34,6 +34,31 @@ export const mesesEntre = (ini, fin) => {
   return Math.max(0, m);
 };
 
+// FERIADO PROPORCIONAL EN DÍAS CORRIDOS · 30-09-2026
+// Los días pendientes son HÁBILES, pero se pagan como días corridos: desde el
+// día siguiente al término se cuentan los hábiles pendientes y se suman los
+// sábados y domingos que caen dentro (art. 73 CT, criterio de la Dirección del
+// Trabajo). Antes se pagaban los hábiles a secas: 15 hábiles valían 15 días y
+// no ~21, un 30% menos. OJO: los feriados legales también se suman y el
+// sistema no tiene el calendario cargado; un período con feriado queda corto
+// en ese día.
+export const habilesACorridos = (fechaTermino, habiles) => {
+  const h = Math.max(0, num(habiles));
+  const entero = Math.floor(h);
+  const fraccion = h - entero;
+  if (!fechaTermino || entero === 0) return h;
+  const { y, m, d } = parse(fechaTermino);
+  const dia = new Date(Date.UTC(y, m - 1, d));
+  let contados = 0, corridos = 0;
+  while (contados < entero) {
+    dia.setUTCDate(dia.getUTCDate() + 1);
+    corridos++;
+    const sem = dia.getUTCDay();
+    if (sem !== 0 && sem !== 6) contados++;
+  }
+  return corridos + fraccion;
+};
+
 /**
  * @param {object} input
  * @param {object} input.trabajador      fila rem_trabajador
@@ -55,7 +80,8 @@ export function calcularFiniquito({ trabajador, uf, fechaTermino, causal, dioAvi
   const anos = Math.floor(meses / 12);
   const resto = meses % 12;
 
-  const vacProporcional = round(num(diasVacPendientes) * valorDia);
+  const diasVacCorridos = habilesACorridos(fechaTermino, diasVacPendientes);
+  const vacProporcional = round(diasVacCorridos * valorDia);
 
   const info = CAUSALES.find(c => c.codigo === causal);
   const indemniza = !!info?.indemniza;
@@ -78,7 +104,7 @@ export function calcularFiniquito({ trabajador, uf, fechaTermino, causal, dioAvi
     mesesServicio: meses, anosServicio: anos, restoMeses: resto,
     sueldoBase: round(sueldoBase), topeSueldo, valorDia: round(valorDia),
     causalLabel: info?.label || causal, indemniza,
-    diasVacPendientes: num(diasVacPendientes), vacProporcional,
+    diasVacPendientes: num(diasVacPendientes), diasVacCorridos: Math.round(diasVacCorridos * 100) / 100, vacProporcional,
     anosIndemnizables: anosIndem, indemAnos, indemAviso,
     otrosHaberes: oh, descuentos: desc,
     total,

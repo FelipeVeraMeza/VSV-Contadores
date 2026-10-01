@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { fetchWithAuth } from '@/services/apiClient';
 import { API_BASE_URL } from '../../../../config.js';
 import { soloImputables } from '@/lib/documento';
+import { hoyChile } from '@/lib/hoyChile';
 
 const TIPOS_DOCUMENTO = [
   { value: '33', label: 'Factura Electrónica' },
@@ -48,7 +49,7 @@ const NuevoMovimientoModal = ({ isOpen, setIsOpen, tipo, empresaId, onGuardado }
   const [nombre, setNombre]     = useState('');
   const [tipoDoc, setTipoDoc]   = useState('33');
   const [folio, setFolio]       = useState('');
-  const [fecha, setFecha]       = useState(new Date().toISOString().split('T')[0]);
+  const [fecha, setFecha]       = useState(hoyChile());
   const [descripcion, setDescripcion] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [lineas, setLineas]     = useState(() => makeLineas(tipo));
@@ -206,7 +207,7 @@ const NuevoMovimientoModal = ({ isOpen, setIsOpen, tipo, empresaId, onGuardado }
 
   const resetForm = () => {
     setRut(''); setNombre(''); setTipoDoc('33'); setFolio('');
-    setFecha(new Date().toISOString().split('T')[0]); setDescripcion('');
+    setFecha(hoyChile()); setDescripcion('');
     setLineas(makeLineas(tipo));
     setRutQuery(''); setShowSuggestions(false);
   };

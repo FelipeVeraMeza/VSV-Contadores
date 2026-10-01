@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { fetchWithAuth } from '@/services/apiClient';
 import { soloImputables } from '@/lib/documento';
 import { BuscadorCuenta } from '@/components/ui/BuscadorCuenta';
+import { hoyChile } from '@/lib/hoyChile';
 
 const TIPOS = [
   { value: 'ingreso',  label: 'Ingreso',  color: 'text-emerald-600', bg: 'bg-emerald-500/10 border-emerald-500/30' },
@@ -20,7 +21,7 @@ const TIPO_DB = { ingreso: 'INGRESO', egreso: 'EGRESO', traspaso: 'TRASPASO' };
 const NuevoAsientoModal = ({ isOpen, setIsOpen, empresaId, onGuardadoExitoso }) => {
   const { user } = useAuth();
   const [tipo, setTipo]   = useState('ingreso');
-  const [fecha, setFecha] = useState(new Date().toISOString().split('T')[0]);
+  const [fecha, setFecha] = useState(hoyChile());
   const [glosa, setGlosa] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [lineas, setLineas] = useState([
@@ -71,7 +72,7 @@ const NuevoAsientoModal = ({ isOpen, setIsOpen, empresaId, onGuardadoExitoso }) 
 
   const reset = () => {
     setTipo('ingreso'); setGlosa('');
-    setFecha(new Date().toISOString().split('T')[0]);
+    setFecha(hoyChile());
     setLineas([
       { id: 1, cuenta: '', nombre: '', debe: '', haber: '' },
       { id: 2, cuenta: '', nombre: '', debe: '', haber: '' },

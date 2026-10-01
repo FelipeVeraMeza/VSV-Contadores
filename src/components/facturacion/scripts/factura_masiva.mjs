@@ -290,12 +290,12 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
         const { rows } = await pool.query(
             `SELECT de.rut_cliente FROM documentos_emitidos de
              WHERE de.tipo_dte = 33
-               AND de.fecha_emision >= date_trunc('month', CURRENT_DATE)
+               AND de.fecha_emision >= date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)
                AND NOT EXISTS (
                      -- folio es bigint acá y varchar en cobro_mensual: se castea.
                      SELECT 1 FROM cobro_mensual cm
                      WHERE cm.folio = de.folio::text
-                       AND cm.periodo < date_trunc('month', CURRENT_DATE)::date
+                       AND cm.periodo < date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date
                )`
         );
         rows.forEach(r => yaEmitidos.add(String(r.rut_cliente).split('-')[0].toUpperCase().trim()));

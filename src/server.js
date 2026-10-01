@@ -445,33 +445,41 @@ app.get('/api/sincronizar-sii/progreso', requireSession, (req, res) => {
 //     console.log('⏸️ [CRON 4H] Deshabilitado - Solo se ejecuta manualmente');
 // });
 
-// RECORDATORIO DE REUNIONES · este SÍ corre solo, y es la excepción a la regla
-// de arriba. Los dos cron comentados son robots del SII: pesados, lentos y con
-// efectos hacia afuera, por eso se dejaron a mano. Este es lo contrario —una
-// consulta a un índice parcial que casi siempre devuelve cero filas y, cuando
-// devuelve algo, solo escribe una notificación interna—. Y a mano no serviría:
-// el sentido del aviso es que llegue 15 minutos antes sin que nadie lo pida.
-iniciarRecordatoriosReunion();
-// Las sesiones vencidas no las borraba nadie: 599 de 604 filas al 04-09-2026.
-iniciarLimpiezaSesiones();
-// Las reuniones tampoco se cerraban solas: al 09-09-2026 había una de 30
-// minutos que llevaba 124 HORAS «en curso», con dos personas marcadas dentro
-// que se habían ido hacía días. Se cierra sola cuando queda vacía o cuando se
-// pasa de largo de su duración agendada.
-iniciarCierreAutomatico();
-// Las notas de credito solo se aplicaban si alguien apretaba un boton. Al
-// 09-09-2026 habia TRES cobros con nota emitida que seguian sin anular, por
-// $150.000 que el sistema creia cobrables: el de Calderon salia vencido con su
-// nota ya emitida.
-iniciarSincronizacionCobros();
-// Un correo por cada cambio de tarea llenaba la bandeja: el 10-09-2026 salieron
-// 78 correos en un dia y 47 fueron a UNA sola persona. Ahora los avisos se
-// juntan y sale UN resumen agrupado por proyecto cuando la persona deja de
-// trabajar. La campana no cambia: sigue siendo instantanea.
-iniciarResumenDeAvisos();
+// Con QA_SOLO_API=1 (ver el arranque, más abajo) NINGUNO de estos barridos
+// corre: el resumen de avisos manda correos de verdad y la sincronización de
+// cobros escribe en la base compartida. Una instancia de QA los duplicaría.
+const SOLO_API = process.env.QA_SOLO_API === '1';
 
-// --- Archivos Estáticos ---
-app.use('/static', express.static(path.join(process.cwd(), 'tmp')));
+if (!SOLO_API) {
+    // RECORDATORIO DE REUNIONES · este SÍ corre solo, y es la excepción a la regla
+    // de arriba. Los dos cron comentados son robots del SII: pesados, lentos y con
+    // efectos hacia afuera, por eso se dejaron a mano. Este es lo contrario —una
+    // consulta a un índice parcial que casi siempre devuelve cero filas y, cuando
+    // devuelve algo, solo escribe una notificación interna—. Y a mano no serviría:
+    // el sentido del aviso es que llegue 15 minutos antes sin que nadie lo pida.
+    iniciarRecordatoriosReunion();
+    // Las sesiones vencidas no las borraba nadie: 599 de 604 filas al 04-09-2026.
+    iniciarLimpiezaSesiones();
+    // Las reuniones tampoco se cerraban solas: al 09-09-2026 había una de 30
+    // minutos que llevaba 124 HORAS «en curso», con dos personas marcadas dentro
+    // que se habían ido hacía días. Se cierra sola cuando queda vacía o cuando se
+    // pasa de largo de su duración agendada.
+    iniciarCierreAutomatico();
+    // Las notas de credito solo se aplicaban si alguien apretaba un boton. Al
+    // 09-09-2026 habia TRES cobros con nota emitida que seguian sin anular, por
+    // $150.000 que el sistema creia cobrables: el de Calderon salia vencido con su
+    // nota ya emitida.
+    iniciarSincronizacionCobros();
+    // Un correo por cada cambio de tarea llenaba la bandeja: el 10-09-2026 salieron
+    // 78 correos en un dia y 47 fueron a UNA sola persona. Ahora los avisos se
+    // juntan y sale UN resumen agrupado por proyecto cuando la persona deja de
+    // trabajar. La campana no cambia: sigue siendo instantanea.
+    iniciarResumenDeAvisos();
+}
+
+// `/static` servía la carpeta `tmp` SIN sesión: ahí se escriben los adjuntos de
+// las campañas de correo (documentos de clientes). Nada del sistema lo usaba,
+// así que se quitó (30-09-2026).
 
 // --- Eliminación de Archivos Temporales ---
 const cleanTmpFolder = () => {
@@ -484,15 +492,31 @@ const cleanTmpFolder = () => {
   const now = Date.now();
   const ONE_HOUR = 60 * 60 * 1000;
   files.forEach(file => {
-    const filePath = path.join(folderPath, file);
-    const stats = fs.statSync(filePath);
-    if (now - stats.mtimeMs > ONE_HOUR) {
-      fs.unlinkSync(filePath);
-      console.log(`🧹 Limpieza: ${file} eliminado.`);
+    // Cada archivo por separado y con try: esto corre en un setInterval, y un
+    // error sin capturar acá (una carpeta, un PDF abierto en Windows → EPERM)
+    // llegaba a `uncaughtException` y APAGABA el servidor.
+    try {
+      const filePath = path.join(folderPath, file);
+      const stats = fs.statSync(filePath);
+      if (!stats.isFile()) return;
+      if (now - stats.mtimeMs > ONE_HOUR) {
+        fs.unlinkSync(filePath);
+        console.log(`🧹 Limpieza: ${file} eliminado.`);
+      }
+    } catch (e) {
+      console.error(`⚠️ Limpieza: no se pudo borrar ${file}: ${e.message}`);
     }
   });
 };
 setInterval(cleanTmpFolder, 30 * 60 * 1000);
+
+// --- 404 de la API en JSON ---
+// Sin esto, una ruta de /api que no existe (o un id mal formado, que
+// uuid.middleware.js deja pasar de largo) respondía la página HTML «Cannot GET» de
+// Express, y el frontend fallaba al intentar leerla como JSON.
+app.use('/api', (req, res) => {
+  res.status(404).json({ success: false, ok: false, message: 'No encontrado.' });
+});
 
 // --- Manejo de Errores Global ---
 app.use((err, req, res, next) => {
@@ -603,8 +627,6 @@ const alArrancar = (nombre, fn) => {
 // Con QA_SOLO_API=1 el servidor levanta la API y nada más: sirve para correr la
 // suite contra localhost sin tocar producción. El esquema sí se verifica, que
 // es lectura y conviene que falle temprano.
-const SOLO_API = process.env.QA_SOLO_API === '1';
-
 const server = app.listen(PORT, () => {
   console.log(`✅ Servidor corriendo en el puerto ${PORT}`);
   alArrancar('verificar esquema', ensureSchema);

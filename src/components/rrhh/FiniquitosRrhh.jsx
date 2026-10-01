@@ -11,9 +11,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ThemedSelect } from '@/components/ui/ThemedSelect';
 import { getTrabajadoresApi, getCausalesApi, previewFiniquitoApi, guardarFiniquitoApi, listFiniquitosApi, getFiniquitoApi } from '@/services/rrhhService';
 import { numeroALetras } from '@/lib/numeroALetras';
+import { hoyChile } from '@/lib/hoyChile';
 
 const clp = (v) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', minimumFractionDigits: 0 }).format(Number(v) || 0);
-const hoy = () => new Date().toISOString().slice(0, 10);
+const hoy = () => hoyChile();
 
 // ── Modal: nuevo finiquito con preview en vivo ──────────────────────────────
 const NuevoFiniquitoModal = ({ empresaId, onClose }) => {
@@ -87,7 +88,7 @@ const NuevoFiniquitoModal = ({ empresaId, onClose }) => {
                                             <p className="font-bold text-slate-900">{prev.trabajador?.nombre}</p>
                                             <p className="text-[11px] text-slate-500">{prev.anosServicio} años {prev.restoMeses} meses · {prev.causalLabel}</p>
                                         </div>
-                                        <Row label="Vacaciones proporcionales" val={prev.vacProporcional} hint={`${prev.diasVacPendientes} días`} />
+                                        <Row label="Vacaciones proporcionales" val={prev.vacProporcional} hint={`${prev.diasVacPendientes} hábiles${prev.diasVacCorridos != null ? ` = ${prev.diasVacCorridos} corridos` : ''}`} />
                                         <Row label="Indemnización años servicio" val={prev.indemAnos} hint={prev.anosIndemnizables ? `${prev.anosIndemnizables} años` : '—'} />
                                         <Row label="Indemnización aviso previo" val={prev.indemAviso} />
                                         {prev.otrosHaberes > 0 && <Row label="Otros haberes" val={prev.otrosHaberes} />}
@@ -148,7 +149,7 @@ const DetalleModal = ({ id, onClose }) => {
           <table>
             <thead><tr><th>Concepto</th><th class="n">Monto</th></tr></thead>
             <tbody>
-              ${row('Vacaciones proporcionales (' + f.diasVacPendientes + ' días)', f.vacProporcional)}
+              ${row('Vacaciones proporcionales (' + f.diasVacPendientes + ' días hábiles)', f.vacProporcional)}
               ${f.indemAnos ? row('Indemnización por años de servicio', f.indemAnos) : ''}
               ${f.indemAviso ? row('Indemnización sustitutiva del aviso previo', f.indemAviso) : ''}
               ${f.otrosHaberes ? row('Otros haberes', f.otrosHaberes) : ''}
@@ -179,7 +180,7 @@ const DetalleModal = ({ id, onClose }) => {
                             <p className="text-slate-500">{f.rut} · {f.empresa}</p>
                             <p className="text-[11px] text-slate-400 mt-1">Término {String(f.fechaTermino || '').slice(0, 10)} · {f.causalLabel}</p>
                         </div>
-                        <Row label="Vacaciones proporcionales" val={f.vacProporcional} hint={`${f.diasVacPendientes} días`} />
+                        <Row label="Vacaciones proporcionales" val={f.vacProporcional} hint={`${f.diasVacPendientes} días hábiles`} />
                         <Row label="Indemnización años servicio" val={f.indemAnos} />
                         <Row label="Indemnización aviso previo" val={f.indemAviso} />
                         {f.otrosHaberes > 0 && <Row label="Otros haberes" val={f.otrosHaberes} />}

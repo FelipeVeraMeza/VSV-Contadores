@@ -385,11 +385,19 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
   const handleDetenerMasivo = async () => {
       if (confirm("¿Estás seguro de detener el robot? Cancelará el ciclo activo y las exentas restantes.")) {
           try {
-              // 🔥 Asegura que este endpoint lo tengas creado en tu backend (exenta)
-              await apiDTE.detenerRobotExenta();
+              // fetch no lanza con un 401/500: sin mirar la respuesta, la
+              // pantalla daba el robot por detenido aunque siguiera emitiendo.
+              const r = await apiDTE.detenerRobotExenta();
+              if (!r.ok) throw new Error(`el servidor respondió ${r.status}`);
               toast({ title: "Señal de Aborto Enviada", description: "El robot se detendrá de forma segura." });
               setIsBulkSubmitting(false);
-          } catch (e) {}
+          } catch (e) {
+              toast({
+                  variant: "destructive", duration: 20000,
+                  title: "No se pudo detener el robot",
+                  description: `El robot SIGUE emitiendo exentas (${e.message}). Vuelve a intentarlo o recarga la página.`,
+              });
+          }
       }
   };
 
@@ -412,7 +420,20 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
     setBulkRows(prev => prev.map(r => r.estado === 'pendiente' ? { ...r, estado: "procesando" } : r));
     
     // 🔥 Endpoint para emitir Exentas en lote
-    apiDTE.emitirMasivoExenta(facturasAProcesar).catch(err => { console.error("Error al enviar lote:", err); setIsBulkSubmitting(false); });
+    // Se mira la respuesta (ver el modal de facturas): un lote rechazado
+    // dejaba la pantalla en «procesando» sin emitir nada.
+    const revertir = (motivo) => {
+        setIsBulkSubmitting(false);
+        setBulkRows(prev => prev.map(r => r.estado === 'procesando' ? { ...r, estado: 'pendiente' } : r));
+        toast({ variant: "destructive", duration: 15000, title: "El lote no se inició", description: motivo });
+    };
+    apiDTE.emitirMasivoExenta(facturasAProcesar)
+      .then(async (res) => {
+        if (res.ok) return;
+        const d = await res.json().catch(() => ({}));
+        revertir(d.error || d.message || `El servidor respondió ${res.status}.`);
+      })
+      .catch(err => { console.error("Error al enviar lote:", err); revertir('No hay conexión con el servidor.'); });
   };
 
   const handleSubmitUnica = async (e) => {
@@ -652,7 +673,7 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
                                 <td className="px-3 py-1.5"><Input value={row.rut} readOnly className="h-9 bg-transparent border-transparent text-[10px] font-mono font-bold text-emerald-600 rounded-lg shadow-none uppercase transition-all" /></td>
                                 <td className="px-3 py-1.5"><Input value={row.contacto} onChange={(e) => updateBulkRow(absoluteIndex, 'contacto', e.target.value)} className="h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-[9px] font-medium text-slate-600 rounded-lg" placeholder="EMAIL@..." disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted} /></td>
                                 <td className="px-3 py-1.5"><Input value={formatData(row.plan)} onChange={(e) => updateBulkRow(absoluteIndex, 'plan', e.target.value)} className="h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-[9px] font-bold text-slate-600 rounded-lg" placeholder="CONCEPTO" disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted} /></td>
-                                <td className="px-3 py-1.5 text-right"><Input value={row.precio} onChange={(e) => updateBulkRow(absoluteIndex, 'precio', e.target.value)} className="h-9 w-20 ml-auto bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-[11px] font-mono font-bold text-emerald-600 text-right rounded-lg" placeholder="0" disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted} /></td>
+                                <td className="px-3 py-1.5 text-right"><Input {...campoMonto(row.precio, (v) => updateBulkRow(absoluteIndex, 'precio', v))} className="h-9 w-20 ml-auto bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-[11px] font-mono font-bold text-emerald-600 text-right rounded-lg" placeholder="0" disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted} /></td>
                                 <td className="px-4 py-1.5 text-center">
                                   {row.estado === 'completado' ? <CheckCircle2 className="text-emerald-500 inline" size={18} /> : row.estado === 'procesando' ? <Loader2 className="animate-spin text-blue-600 inline" size={18} /> : <button onClick={() => toggleSkipRow(absoluteIndex)} disabled={isBulkSubmitting} className={`p-1.5 rounded-md transition-all ${isOmitted ? 'bg-gray-500/20 text-slate-400 hover:text-slate-900' : 'bg-red-500/10 text-red-500 hover:bg-red-500/20'}`} title={isOmitted ? "Activar" : "Omitir"}><X size={14} className={isOmitted ? 'rotate-45 transition-transform' : 'transition-transform'} /></button>}
                                 </td>

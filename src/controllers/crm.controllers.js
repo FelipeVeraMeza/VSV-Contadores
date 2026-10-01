@@ -410,6 +410,12 @@ export const tareaCompleta = async (id) => {
 
 // Devuelve el mensaje del primer problema, o null si está todo bien.
 const revisarDatosTarea = ({ titulo, venceAt, proyectoId, parentId, personaId, empresaId, responsableId, colaboradores }) => {
+    // Al crear ya se exigía; al EDITAR, `titulo: ''` dejaba la tarea sin nombre
+    // en la lista. Y un título que no es texto reventaba en `.trim()` (500).
+    if (titulo !== undefined && titulo !== null && typeof titulo !== 'string')
+        return 'El título tiene que ser texto.';
+    if (typeof titulo === 'string' && !titulo.trim())
+        return 'El título no puede quedar vacío.';
     if (titulo !== undefined && titulo !== null && titulo.trim().length > MAX_TITULO)
         return `El título no puede pasar de ${MAX_TITULO} caracteres (tiene ${titulo.trim().length}).`;
     if (venceAt && Number.isNaN(new Date(venceAt).getTime()))
@@ -1118,7 +1124,7 @@ const TOPE_LISTA = 8;      // por grupo; la pantalla es un resumen, no un listad
 // dos veces, y la sensación de ir atrasado apenas empieza el día.
 // Con el corte por día los dos grupos quedan separados: hoy es hoy, atrasado es
 // de ayer para atrás.
-const ATRASADA = `t.vence_at::date < CURRENT_DATE`;
+const ATRASADA = `(t.vence_at AT TIME ZONE 'America/Santiago')::date < (now() AT TIME ZONE 'America/Santiago')::date`;
 
 // Y su contraparte: lo que vence HOY. Existía como contador desde el principio
 // —la tarjeta "Vencen hoy"— pero no como lista: las tareas de hoy caían dentro
@@ -1128,7 +1134,7 @@ const ATRASADA = `t.vence_at::date < CURRENT_DATE`;
 // Se separa con el MISMO corte por día que ATRASADA, así que los tres grupos
 // —atrasada / hoy / próxima— son excluyentes y ninguna tarea se cuenta dos
 // veces. Pedido en un comentario del 14-ago-2026 y cerrado sin hacerse.
-const VENCE_HOY = `t.vence_at::date = CURRENT_DATE`;
+const VENCE_HOY = `(t.vence_at AT TIME ZONE 'America/Santiago')::date = (now() AT TIME ZONE 'America/Santiago')::date`;
 
 export const resumenInicio = async (req, res) => {
     try {
@@ -1194,9 +1200,9 @@ export const resumenInicio = async (req, res) => {
                 `SELECT
                     COUNT(*) FILTER (WHERE ${activa})::int AS activas,
                     COUNT(*) FILTER (WHERE ${activa} AND ${ATRASADA})::int AS vencidas,
-                    COUNT(*) FILTER (WHERE ${activa} AND t.vence_at::date = CURRENT_DATE)::int AS vencen_hoy,
-                    COUNT(*) FILTER (WHERE ${activa} AND t.vence_at::date >= CURRENT_DATE
-                        AND t.vence_at::date <= CURRENT_DATE + ${DIAS_PROXIMAS})::int AS proximas,
+                    COUNT(*) FILTER (WHERE ${activa} AND (t.vence_at AT TIME ZONE 'America/Santiago')::date = (now() AT TIME ZONE 'America/Santiago')::date)::int AS vencen_hoy,
+                    COUNT(*) FILTER (WHERE ${activa} AND (t.vence_at AT TIME ZONE 'America/Santiago')::date >= (now() AT TIME ZONE 'America/Santiago')::date
+                        AND (t.vence_at AT TIME ZONE 'America/Santiago')::date <= (now() AT TIME ZONE 'America/Santiago')::date + ${DIAS_PROXIMAS})::int AS proximas,
                     COUNT(*) FILTER (WHERE t.estado = 'completada'
                         AND t.completed_at >= NOW() - INTERVAL '${DIAS_RECIENTES} days')::int AS recientes,
                     COUNT(*) FILTER (WHERE ${activa} AND t.prioridad = 'critica')::int AS criticas
@@ -1250,7 +1256,7 @@ export const resumenInicio = async (req, res) => {
                         -- día— la estuviera contando. La tarjeta decía un
                         -- número y la lista mostraba otro.
                         (${activa} AND t.vence_at IS NOT NULL
-                         AND t.vence_at::date <= CURRENT_DATE + ${DIAS_PROXIMAS})
+                         AND (t.vence_at AT TIME ZONE 'America/Santiago')::date <= (now() AT TIME ZONE 'America/Santiago')::date + ${DIAS_PROXIMAS})
                         OR (t.estado = 'completada'
                             AND t.completed_at >= NOW() - INTERVAL '${DIAS_RECIENTES} days')
                       )
@@ -1354,13 +1360,13 @@ export const metricasDashboard = async (req, res) => {
                     -- Con fecha de pago el número parte en 0 el día 1 y sube con cada
                     -- pago que se registra, que es como se sigue una meta mensual de
                     -- recaudación. Decisión de Felipe, 01-09-2026.
-                    COALESCE(SUM(COALESCE(monto_facturado,monto_esperado)) FILTER (WHERE date_trunc('month',fecha_pago)=date_trunc('month',CURRENT_DATE) AND estado='PAGADA'),0)::float AS ventas_mes,
+                    COALESCE(SUM(COALESCE(monto_facturado,monto_esperado)) FILTER (WHERE date_trunc('month',fecha_pago)=date_trunc('month',(now() AT TIME ZONE 'America/Santiago')::date) AND estado='PAGADA'),0)::float AS ventas_mes,
                     -- Por cobrar: acá SÍ manda el período, porque es lo que está
                     -- emitido o por emitir del mes corriente y todavía nadie pagó.
-                    COALESCE(SUM(monto_esperado) FILTER (WHERE date_trunc('month',periodo)=date_trunc('month',CURRENT_DATE) AND estado IN ('POR_EMITIR','PENDIENTE_PAGO')),0)::float AS ingresos_esperados,
+                    COALESCE(SUM(monto_esperado) FILTER (WHERE date_trunc('month',periodo)=date_trunc('month',(now() AT TIME ZONE 'America/Santiago')::date) AND estado IN ('POR_EMITIR','PENDIENTE_PAGO')),0)::float AS ingresos_esperados,
                     COUNT(*) FILTER (WHERE estado='PENDIENTE_PAGO')::int AS facturas_pendientes,
-                    COUNT(*) FILTER (WHERE estado='PENDIENTE_PAGO' AND fecha_vencimiento < CURRENT_DATE)::int AS cobros_vencidos,
-                    COALESCE(SUM(COALESCE(monto_facturado,monto_esperado)) FILTER (WHERE fecha_pago::date = CURRENT_DATE AND estado='PAGADA'),0)::float AS cobrado_hoy
+                    COUNT(*) FILTER (WHERE estado='PENDIENTE_PAGO' AND fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date)::int AS cobros_vencidos,
+                    COALESCE(SUM(COALESCE(monto_facturado,monto_esperado)) FILTER (WHERE fecha_pago::date = (now() AT TIME ZONE 'America/Santiago')::date AND estado='PAGADA'),0)::float AS cobrado_hoy
                  FROM cobro_mensual WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid`, [org, desde, hasta]),
             pool.query(
                 // Recaudación de los últimos 6 meses. Agrupa por FECHA DE PAGO por lo
@@ -1373,7 +1379,7 @@ export const metricasDashboard = async (req, res) => {
                  FROM cobro_mensual
                  WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid
                    AND estado='PAGADA' AND fecha_pago IS NOT NULL
-                   AND fecha_pago >= (date_trunc('month',CURRENT_DATE) - INTERVAL '5 months')
+                   AND fecha_pago >= (date_trunc('month',(now() AT TIME ZONE 'America/Santiago')::date) - INTERVAL '5 months')
                  GROUP BY date_trunc('month',fecha_pago) ORDER BY date_trunc('month',fecha_pago)`, [org]),
             pool.query(`SELECT meta_mensual FROM crm_config WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid`, [org]),
             // Conteos de personas + clientes activos (empresas). RF-001, RF-013
@@ -1437,7 +1443,7 @@ export const metricasDashboard = async (req, res) => {
                     COUNT(*) FILTER (WHERE estado='completada'
                                        AND completed_at >= $${soloMias ? 3 : 2}::timestamptz
                                        AND completed_at <= $${soloMias ? 4 : 3}::timestamptz)::int AS completadas,
-                    COUNT(*) FILTER (WHERE estado = ANY($${soloMias ? 5 : 4}) AND vence_at::date = CURRENT_DATE)::int AS vencen_hoy
+                    COUNT(*) FILTER (WHERE estado = ANY($${soloMias ? 5 : 4}) AND (vence_at AT TIME ZONE 'America/Santiago')::date = (now() AT TIME ZONE 'America/Santiago')::date)::int AS vencen_hoy
                  FROM tarea
                  WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND archivada_at IS NULL ${tScope}`,
                 soloMias ? [org, uid, desde, hasta, ESTADOS_ACTIVOS] : [org, desde, hasta, ESTADOS_ACTIVOS]),
@@ -1455,7 +1461,7 @@ export const metricasDashboard = async (req, res) => {
             pool.query(
                 `SELECT
                     COUNT(*) FILTER (WHERE r.estado IN ('agendada','en_curso')
-                                       AND r.inicia_at::date = CURRENT_DATE)::int AS hoy,
+                                       AND (r.inicia_at AT TIME ZONE 'America/Santiago')::date = (now() AT TIME ZONE 'America/Santiago')::date)::int AS hoy,
                     COUNT(*) FILTER (WHERE r.estado='terminada'
                                        AND r.terminada_at >= $2::timestamptz
                                        AND r.terminada_at <= $3::timestamptz)::int AS realizadas
@@ -1543,7 +1549,7 @@ export const metricasDashboard = async (req, res) => {
                         COUNT(p.id)::int AS prospectos,
                         COUNT(p.id) FILTER (WHERE p.estado='activo' OR p.estado_comercial ILIKE '%ganad%')::int AS ganados,
                         (SELECT COUNT(*)::int FROM tarea t WHERE t.responsable_id=u.id AND t.estado='completada'
-                          AND t.completed_at >= date_trunc('month',CURRENT_DATE)) AS tareas_mes
+                          AND t.completed_at >= date_trunc('month',(now() AT TIME ZONE 'America/Santiago')::date)) AS tareas_mes
                  FROM usuario u
                  LEFT JOIN persona p ON (p.creado_por=u.id OR p.ejecutivo_id=u.id) AND p.activo AND p.organizacion_id IS NOT DISTINCT FROM $1::uuid
                  WHERE u.activo AND u.organizacion_id IS NOT DISTINCT FROM $1::uuid
@@ -2244,6 +2250,12 @@ export const crearProyecto = async (req, res) => {
             });
         }
         console.error('❌ Error creando proyecto:', error.message);
+        // Un id con forma válida que no existe (responsable, empresa, AFP…) chocaba
+        // con la clave foránea y respondía 500 sin decir qué faltaba.
+        if (error.code === '23503') {
+          const msg = `Uno de los datos indicados no existe (${error.constraint || 'referencia'}).`;
+          return res.status(400).json({ success: false, message: msg });
+        }
         return res.status(500).json({ success: false, message: 'No se pudo crear el proyecto.' });
     }
 };

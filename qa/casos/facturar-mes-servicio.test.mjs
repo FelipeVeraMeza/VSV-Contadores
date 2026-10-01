@@ -113,7 +113,9 @@ describe('El robot no duplica', () => {
 describe('Factura única y masiva por archivo', () => {
   test('mandan el mes del servicio y el robot lo pasa al cobro', async () => {
     const modal = await leer('components/facturacion/modals/dte/FacturaElectronicaModal.jsx');
-    assert.equal((modal.match(/periodoServicio,\n/g) || []).length >= 2, true, 'falta el mes en la única o en la masiva');
+    // `\r?`: en Windows el archivo tiene finales CRLF y con `\n` a secas la
+    // prueba fallaba aunque el código estuviera bien.
+    assert.equal((modal.match(/periodoServicio,\r?\n/g) || []).length >= 2, true, 'falta el mes en la única o en la masiva');
     assert.match(modal, /Mes del servicio/);
     for (const r of ['factura_manual', 'exenta_manual']) {
       assert.match(await leer(`components/facturacion/scripts/${r}.mjs`), /periodoServicio: datos\.periodoServicio/);

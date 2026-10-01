@@ -53,6 +53,15 @@ const fechaDia = (valor) => valor
   ? new Date(valor).toLocaleDateString('es-CL', { timeZone: 'America/Santiago' }) : '—';
 const mesDe = (valor) => valor
   ? new Date(valor).toLocaleDateString('es-CL', { timeZone: 'America/Santiago', month: 'long', year: 'numeric' }) : '—';
+// «agosto de 2026» → «Agosto de 2026». `capitalize` de CSS ponía «Agosto De 2026».
+const mayuscula = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
+const dias = (n) => `${n} día${n === 1 ? '' : 's'}`;
+// 762114259 / 76.211.425-9 → 76.211.425-9: cada libro lo guarda distinto.
+const formatoRut = (rut) => {
+  const l = String(rut || '').replace(/[^0-9kK]/g, '').toUpperCase();
+  if (l.length < 2) return rut;
+  return `${l.slice(0, -1).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}-${l.slice(-1)}`;
+};
 const diasHasta = (valor) => {
   if (!valor) return null;
   const hoy = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }));
@@ -140,11 +149,13 @@ const DetalleDocumento = ({ documentoId, libro, sessionId, onClose, onDescargarP
   }, [actual, libro, sessionId]);
 
   // Esc cierra: es un panel de consulta, se abre y se cierra mucho.
+  // Solo con el panel abierto: cerrado, cada Esc de la página lo «cerraba».
   useEffect(() => {
+    if (!documentoId) return;
     const alPulsar = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', alPulsar);
     return () => window.removeEventListener('keydown', alPulsar);
-  }, [onClose]);
+  }, [documentoId, onClose]);
 
   const abrir = useCallback((id) => id && setPila(p => [...p, id]), []);
   const volver = () => setPila(p => p.slice(0, -1));
@@ -169,6 +180,10 @@ const DetalleDocumento = ({ documentoId, libro, sessionId, onClose, onDescargarP
       if (Math.abs(ivaEsperado - doc.montoIva) > 1) {
         avisos.push(`El IVA no cuadra con el neto: al 19 % serían ${clp(ivaEsperado)} y el documento dice ${clp(doc.montoIva)}.`);
       }
+    }
+    const anulaciones = (datos.notas || []).filter(n => Number(n.tipo_dte) === 61 && Number(n.cod_ref) === 1);
+    if (anulaciones.length > 1) {
+      avisos.push(`${anulaciones.length} notas de crédito anulan este mismo documento (folios ${anulaciones.map(n => n.folio).join(' y ')}). Al cliente se le acreditó de más: revisa en el SII cuál corresponde.`);
     }
     if (doc.montoTotal === 0 && doc.montoNeto === 0) {
       avisos.push('El documento quedó registrado sin montos. Revisa el PDF en el SII: los totales de esta pantalla no lo están contando.');
@@ -233,9 +248,9 @@ const DetalleDocumento = ({ documentoId, libro, sessionId, onClose, onDescargarP
                     <Building2 size={13} className="text-slate-400 shrink-0" />
                     <span className="truncate">{doc.razonSocial || (esVenta ? 'Cliente sin nombre' : 'Proveedor sin nombre')}</span>
                     {doc.rut && (
-                      <button onClick={() => copiar(doc.rut, 'RUT')} title="Copiar RUT"
+                      <button onClick={() => copiar(formatoRut(doc.rut), 'RUT')} title="Copiar RUT"
                         className="font-mono text-slate-400 hover:text-slate-700 inline-flex items-center gap-1 shrink-0">
-                        {doc.rut} <Copy size={11} />
+                        {formatoRut(doc.rut)} <Copy size={11} />
                       </button>
                     )}
                   </div>
@@ -276,23 +291,30 @@ const DetalleDocumento = ({ documentoId, libro, sessionId, onClose, onDescargarP
                   <Seccion icono={Receipt} titulo="Montos">
                     <Datos>
                       <Dato label="Neto" mono>{clp(doc.montoNeto)}</Dato>
-                      {exento > 0 && <Dato label="Exento" mono>{clp(exento)}</Dato>}
+                      {/* El libro solo guarda neto, IVA y total: lo que sobra puede ser
+                          exento o un impuesto adicional (bebidas, alcoholes,
+                          combustibles). En 58 de 301 compras era impuesto, no exento. */}
+                      {exento > 0 && (
+                        <Dato label={AFECTOS.includes(doc.tipoDte) ? 'Exento u otros impuestos' : 'Exento'} mono>
+                          {clp(exento)}
+                        </Dato>
+                      )}
                       <Dato label="IVA (19 %)" mono>
                         {clp(doc.montoIva)}
                         {ivaEsperado !== null && Math.abs(ivaEsperado - doc.montoIva) <= 1 && (
-                          <span className="ml-2 font-sans text-[11px] text-emerald-700">cuadra con el neto</span>
+                          <span className="ml-2 font-sans text-[0.6875rem] text-emerald-700">cuadra con el neto</span>
                         )}
                       </Dato>
                       <Dato label="Total" mono><span className="font-semibold">{clp(doc.montoTotal)}</span></Dato>
                       {notas.length > 0 && (
                         <Dato label="Vigente tras notas" mono>
                           <span className="font-semibold">{anulaTotal ? clp(0) : clp(saldo)}</span>
-                          {anulaTotal && <span className="ml-2 font-sans text-[11px] text-slate-500">anulada completa</span>}
+                          {anulaTotal && <span className="ml-2 font-sans text-[0.6875rem] text-slate-500">anulada completa</span>}
                         </Dato>
                       )}
                     </Datos>
                     {doc.tipoDte === 61 && (
-                      <p className="mt-2 text-[11px] text-slate-500">Una nota de crédito resta a las {esVenta ? 'ventas' : 'compras'} del período.</p>
+                      <p className="mt-2 text-[0.6875rem] text-slate-500">Una nota de crédito resta a las {esVenta ? 'ventas' : 'compras'} del período.</p>
                     )}
                   </Seccion>
 
@@ -330,7 +352,7 @@ const DetalleDocumento = ({ documentoId, libro, sessionId, onClose, onDescargarP
                         <div className="text-xs text-slate-900">
                           {datos.referencia.motivo || 'Referencia'}: {nombreDte(datos.referencia.tipoDte)} folio {datos.referencia.folio}
                         </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
+                        <div className="text-[0.6875rem] text-slate-500 mt-0.5">
                           {datos.referencia.documento
                             ? `${fechaDoc(datos.referencia.documento.fecha_emision)} · ${clp(datos.referencia.documento.monto_total)} · abrir`
                             : 'El documento referenciado no está en el historial.'}
@@ -350,13 +372,13 @@ const DetalleDocumento = ({ documentoId, libro, sessionId, onClose, onDescargarP
                                 className="w-full grid grid-cols-[1fr_auto] gap-2 px-3 py-2 text-left hover:bg-slate-50">
                                 <span className="text-xs text-slate-900">
                                   {nombreDte(n.tipo_dte)} folio {n.folio}
-                                  <span className="block text-[11px] text-slate-500">
+                                  <span className="block text-[0.6875rem] text-slate-500">
                                     {fechaDoc(n.fecha_emision)} · {({ 1: 'anula el documento', 2: 'corrige texto', 3: 'corrige montos' })[n.cod_ref] || 'referencia'}
                                   </span>
                                 </span>
                                 <span className="text-xs font-mono tabular-nums text-slate-900 self-center">
                                   {Number(n.tipo_dte) === 61 ? '-' : '+'}{clp(n.monto_total).replace('-', '')}
-                                  {Number(n.monto_total) === 0 && <span className="block text-[10px] font-sans text-amber-700">sin monto registrado</span>}
+                                  {Number(n.monto_total) === 0 && <span className="block text-[0.625rem] font-sans text-amber-700">sin monto registrado</span>}
                                 </span>
                               </button>
                             </li>
@@ -374,7 +396,7 @@ const DetalleDocumento = ({ documentoId, libro, sessionId, onClose, onDescargarP
                       ) : (
                         <>
                           <Datos>
-                            <Dato label="Mes de servicio"><span className="capitalize">{mesDe(datos.cobro.periodo)}</span></Dato>
+                            <Dato label="Mes de servicio">{mayuscula(mesDe(datos.cobro.periodo))}</Dato>
                             <Dato label="Estado">
                               <Estado tono={{ PAGADA: 'verde', PENDIENTE_PAGO: 'ambar', ANULADA: 'rojo' }[datos.cobro.estado] || 'gris'}>
                                 {{ PAGADA: 'Pagada', PENDIENTE_PAGO: 'Pendiente de pago', ANULADA: 'Anulada', POR_EMITIR: 'Por emitir' }[datos.cobro.estado] || datos.cobro.estado}
@@ -387,7 +409,7 @@ const DetalleDocumento = ({ documentoId, libro, sessionId, onClose, onDescargarP
                                   const dd = diasHasta(datos.cobro.fecha_vencimiento);
                                   if (dd === null) return null;
                                   return <span className={`ml-2 ${dd < 0 ? 'text-red-600' : 'text-slate-400'}`}>
-                                    {dd < 0 ? `vencida hace ${-dd} días` : dd === 0 ? 'vence hoy' : `en ${dd} días`}
+                                    {dd < 0 ? `vencida hace ${dias(-dd)}` : dd === 0 ? 'vence hoy' : `en ${dias(dd)}`}
                                   </span>;
                                 })()}
                               </Dato>
@@ -423,7 +445,7 @@ const DetalleDocumento = ({ documentoId, libro, sessionId, onClose, onDescargarP
                               <Estado tono={c.estado === 'enviado' ? 'verde' : 'rojo'}>{c.estado === 'enviado' ? 'Enviado' : 'Falló'}</Estado>
                               <span className="text-slate-700 truncate" title={c.correo}>
                                 {c.correo || 'sin correo'}
-                                {c.motivo && <span className="block text-[11px] text-red-600 whitespace-normal">{c.motivo}</span>}
+                                {c.motivo && <span className="block text-[0.6875rem] text-red-600 whitespace-normal">{c.motivo}</span>}
                               </span>
                               <span className="text-slate-400 tabular-nums">{fechaDoc(c.fecha, { conHora: true })}</span>
                             </li>

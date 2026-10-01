@@ -12,9 +12,10 @@ import {
     getMovimientosApi, createMovimientoApi, deleteMovimientoApi,
 } from '@/services/rrhhService';
 import TrabajadorSelect from '@/components/rrhh/TrabajadorSelect';
+import { mesChile } from '@/lib/hoyChile';
 
 const clp = (v) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', minimumFractionDigits: 0 }).format(Number(v) || 0);
-const mesActual = () => new Date().toISOString().slice(0, 7);
+const mesActual = () => mesChile();
 
 // Pill de naturaleza (Haber / Descuento)
 const NatBadge = ({ nat }) => nat === 'DESCUENTO'

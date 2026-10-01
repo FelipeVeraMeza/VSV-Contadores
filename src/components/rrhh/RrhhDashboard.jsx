@@ -10,6 +10,7 @@ import { toast } from '@/components/ui/use-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { useQuery } from '@tanstack/react-query';
 import { getDashboardApi } from '@/services/rrhhService';
+import { mesChile } from '@/lib/hoyChile';
 
 const clp = (v) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', minimumFractionDigits: 0 }).format(Number(v) || 0);
 const clpShort = (v) => {
@@ -108,7 +109,7 @@ const SectionTitle = ({ icon: Icon, children, color = 'text-slate-600', right })
 const RrhhDashboard = ({ empresaId }) => {
     const { user } = useAuth();
     const navigate = useNavigate();
-    const periodo = new Date().toISOString().slice(0, 7);
+    const periodo = mesChile();
 
     const { data: d, isLoading, isError, refetch } = useQuery({
         queryKey: ['rrhh-dashboard', empresaId, periodo],

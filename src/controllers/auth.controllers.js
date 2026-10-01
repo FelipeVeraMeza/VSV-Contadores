@@ -133,3 +133,18 @@ export const loginUser = async (req, res) => {
         res.status(500).json({ message: 'Error interno en la cámara de seguridad del búnker.' });
     }
 };
+// CERRAR SESIÓN · 30-09-2026
+// El botón «Salir» solo limpiaba el navegador: la sesión seguía viva en la base
+// (y con renovación deslizante), así que quien hubiera copiado el id —un equipo
+// compartido, un respaldo del navegador— seguía entrando. Ahora se borra.
+// Responde 204 aunque la sesión ya no exista: cerrar dos veces no es un error.
+export const logoutUser = async (req, res) => {
+    const sessionId = req.header("x-session-id");
+    try {
+        if (sessionId) await pool.query('DELETE FROM sessions WHERE session_id = $1', [sessionId]);
+        return res.status(204).end();
+    } catch (error) {
+        console.error('❌ Error cerrando sesión:', error.message);
+        return res.status(500).json({ message: 'No se pudo cerrar la sesión.' });
+    }
+};

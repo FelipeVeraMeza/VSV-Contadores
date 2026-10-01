@@ -666,7 +666,11 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
 
   const handleDetenerMasivo = async () => {
     try {
-      await apiDTE.detenerMasivo();
+      // fetch no lanza con un 401/500: hay que mirar la respuesta. Antes, con la
+      // sesión vencida, la pantalla decía «Deteniendo» y marcaba el robot como
+      // parado mientras en el servidor seguía emitiendo facturas.
+      const r = await apiDTE.detenerMasivo();
+      if (!r.ok) throw new Error(`el servidor respondió ${r.status}`);
       toast({ 
         title: "🛑 Deteniendo Robot", 
         description: "El robot abortará de forma segura apenas termine su paso actual.",
@@ -677,6 +681,11 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
       setProgresoRobot(prev => ({ ...prev, activo: false }));
     } catch (err) {
       console.error("Error al detener el robot:", err);
+      toast({
+        variant: "destructive", duration: 20000,
+        title: "No se pudo detener el robot",
+        description: `El robot SIGUE emitiendo facturas (${err.message}). Vuelve a intentarlo o recarga la página.`,
+      });
     }
   };
 
@@ -731,10 +740,25 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
 
     setBulkRows(prev => prev.map(r => r.estado === 'pendiente' ? { ...r, estado: "procesando" } : r));
 
-    apiDTE.emitirMasivo(facturasAProcesar).catch(err => {
-        console.error("Error al enviar lote al servidor:", err);
+    // Se mira la respuesta: si el servidor rechaza el lote (cuenta del SII
+    // ocupada, sin credenciales, filas sin precio, demasiados envíos) antes la
+    // pantalla seguía diciendo «Robot iniciado» con las filas en «procesando»
+    // y no se emitía nada.
+    const revertir = (motivo) => {
         setIsBulkSubmitting(false);
-    });
+        setBulkRows(prev => prev.map(r => r.estado === 'procesando' ? { ...r, estado: 'pendiente' } : r));
+        toast({ variant: "destructive", duration: 15000, title: "El lote no se inició", description: motivo });
+    };
+    apiDTE.emitirMasivo(facturasAProcesar)
+      .then(async (res) => {
+        if (res.ok) return;
+        const d = await res.json().catch(() => ({}));
+        revertir(d.error || d.message || `El servidor respondió ${res.status}.`);
+      })
+      .catch(err => {
+        console.error("Error al enviar lote al servidor:", err);
+        revertir('No hay conexión con el servidor.');
+      });
   };
 
 

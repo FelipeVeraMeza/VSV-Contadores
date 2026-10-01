@@ -30,6 +30,7 @@ import {
     listarReunionesApi, crearReunionApi, cancelarReunionApi,
 } from '@/services/reunionesService';
 import { getCatalogosApi, listarPersonasApi } from '@/services/personaService';
+import { conExito } from '@/services/apiClient';
 
 const getUser = () => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } };
 const getSessionId = () => getUser().sessionId;
@@ -280,10 +281,10 @@ const ReunionesPanel = () => {
     const cancelar = async (reunion) => {
         if (!window.confirm(`¿Cancelar «${reunion.titulo}»?\n\nSe avisa a los invitados. La reunión queda en el historial como cancelada.`)) return;
         try {
-            await cancelarReunionApi(getSessionId(), reunion.id);
+            await conExito(cancelarReunionApi(getSessionId(), reunion.id));
             toast({ title: 'Reunión cancelada' });
             cargar();
-        } catch { toast({ variant: 'destructive', title: 'No se pudo cancelar' }); }
+        } catch (e) { toast({ variant: 'destructive', title: 'No se pudo cancelar', description: e.message }); }
     };
 
     // ── LA SALA · el hueco ────────────────────────────────────────────

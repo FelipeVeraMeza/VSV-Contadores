@@ -11,8 +11,9 @@ import { getParametrosApi, upsertParametrosApi, getCatalogosApi, updateAfpApi,
 import { ThemedSelect } from '@/components/ui/ThemedSelect';
 import { BuscadorCuenta } from '@/components/ui/BuscadorCuenta';
 import EmpresaPicker from '@/components/rrhh/EmpresaPicker';
+import { mesChile } from '@/lib/hoyChile';
 
-const mesActual = () => new Date().toISOString().slice(0, 7);
+const mesActual = () => mesChile();
 
 const CUENTAS = [
     { k: 'cuentaSueldos', label: 'Remuneraciones (gasto)' },

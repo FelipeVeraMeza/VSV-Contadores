@@ -3,8 +3,11 @@ import { getUsers, updateUser, deleteUser, createUser, updateOwnProfile } from '
 import { requireSession, requireAdmin } from "../middleware/auth.js";
 import { validateSchema } from "../middleware/validator.middleware.js";
 import { createUserSchema, updateUserSchema, deleteUserSchema } from "../schemas/user.schema.js";
+import { validarUuidParams } from '../middleware/uuid.middleware.js';
 
 const router = Router();
+// Un id que no es UUID salta la ruta (404) en vez de reventar en Postgres (500).
+validarUuidParams(router);
 
 // Rutas públicas (con solo requireSession, sin requireAdmin)
 router.put('/me/:id', requireSession, validateSchema(updateUserSchema), updateOwnProfile);

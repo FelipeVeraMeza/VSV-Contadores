@@ -63,6 +63,8 @@ export function calcularLiquidacion({
 
   // ── 2. Haberes desde novedades ───────────────────────────────────────────
   let movImpTrib = 0;     // imponibles y tributables
+  let movImpNoTrib = 0;   // imponibles que NO pagan impuesto único
+  let movNoImpTrib = 0;   // no imponibles que SÍ pagan impuesto único
   let baseGratExtra = 0;  // imponibles que afectan gratificación
   let movNoImp = 0;       // no imponibles
   const descuentosMov = [];
@@ -73,11 +75,15 @@ export function calcularLiquidacion({
     // HABER
     add('HABER', m.codigo || null, m.descripcion || 'Haber', monto,
       { imponible: !!m.imponible, tributable: !!m.tributable });
+    // Antes un haber imponible pero NO tributable no se sumaba en ninguna
+    // parte: quedaba en el detalle, pero fuera del imponible (AFP, salud) y
+    // fuera del total de haberes — el líquido salía más bajo por ese monto.
     if (m.imponible) {
-      if (m.tributable) movImpTrib += monto;
+      if (m.tributable) movImpTrib += monto; else movImpNoTrib += monto;
       if (m.afectaGratificacion) baseGratExtra += monto;
     } else {
       movNoImp += monto;
+      if (m.tributable) movNoImpTrib += monto;
     }
   }
 
@@ -96,7 +102,7 @@ export function calcularLiquidacion({
   }
 
   // ── 4. Totales imponibles y topes ────────────────────────────────────────
-  const totalImponible = sueldoBase + movImpTrib + gratificacion;
+  const totalImponible = sueldoBase + movImpTrib + movImpNoTrib + gratificacion;
   const topeAfp = round(p.topeAfpUf * p.uf);
   const topeCesantia = round(p.topeCesantiaUf * p.uf);
   const baseAfp = Math.min(totalImponible, topeAfp);
@@ -127,8 +133,13 @@ export function calcularLiquidacion({
   const cotizaciones = descAfp + descSalud + descCesantia;
 
   // ── 6. Base tributable e impuesto único de 2ª categoría ──────────────────
-  const tributableHaberes = sueldoBase + movImpTrib + gratificacion; // imponible+tributable
-  const baseTributable = Math.max(0, tributableHaberes - cotizaciones);
+  const tributableHaberes = sueldoBase + movImpTrib + gratificacion + movNoImpTrib;
+  // Solo las cotizaciones OBLIGATORIAS rebajan la base del impuesto único. En
+  // salud eso es el 7% legal (con su tope): lo que el plan de Isapre cobre por
+  // encima es cotización voluntaria y no se descuenta. Antes se restaba el plan
+  // entero y el impuesto salía más bajo de lo que corresponde.
+  const cotizacionesDeducibles = descAfp + Math.min(descSalud, salud7) + descCesantia;
+  const baseTributable = Math.max(0, tributableHaberes - cotizacionesDeducibles);
   const enUtm = p.utm > 0 ? baseTributable / p.utm : 0;
   let impuesto = 0;
   const tramo = [...impuestoTramos]

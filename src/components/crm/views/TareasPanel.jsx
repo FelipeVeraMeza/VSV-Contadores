@@ -2483,10 +2483,13 @@ const TareasPanel = ({ modo = 'todas' }) => {
                                                 </span>
                                             </span>
                                         ) : <span className="text-slate-300 text-[11px]">—</span>}
+                                        {/* Un punto y no la palabra: la columna mide 64px y
+                                            «COLABORAS» junto al avatar se montaba sobre la
+                                            fecha de vencimiento. */}
                                         {soyColaborador(t) && (
                                             <span title="Colaboras en esta tarea"
-                                                className="shrink-0 text-[9px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1 py-0.5">
-                                                colaboras
+                                                className="shrink-0 w-2 h-2 rounded-full bg-emerald-500">
+                                                <span className="sr-only">colaboras</span>
                                             </span>
                                         )}
                                     </span>}

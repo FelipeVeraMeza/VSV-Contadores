@@ -228,7 +228,10 @@ export default function NotaCreditoDebitoModal({ isOpen, setIsOpen, prefillData 
         dvReceptor: dvReceptor,
         razonSocial: clienteSel.nombre,
         producto: { precio: String(montoAjuste).replace(/[^0-9]/g, '') },
-        referencia: { folio: documentoOriginal.folio, codigo: codigoSii, razon: glosa }
+        // tipo_dte: sin él el robot asumía factura (33). Al anular una exenta (34)
+        // la nota quedaba apuntando a otra serie de folios —el folio 3 existe en
+        // las dos—, y el bloqueo de doble anulación miraba el documento equivocado.
+        referencia: { folio: documentoOriginal.folio, tipo_dte: Number(documentoOriginal.tipo_dte) || 33, codigo: codigoSii, razon: glosa }
       };
 
       toast({

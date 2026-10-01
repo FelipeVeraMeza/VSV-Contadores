@@ -24,7 +24,7 @@
 //   2. QUE NUNCA SE ADIVINE un tipo desconocido
 //   3. que una boleta no se trate como exenta: SÍ lleva IVA
 // ============================================================================
-import { test, describe } from 'node:test';
+import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { pool, cerrar } from '../arnes.mjs';
 
@@ -164,4 +164,6 @@ describe('El estado real en la base', () => {
     });
 });
 
-process.on('beforeExit', () => { cerrar().catch(() => {}); });
+// `after` y no `beforeExit`: con el pool manteniendo conexiones vivas,
+// `beforeExit` no llega hasta que vencen (60 s) y la suite tardaba eso de más.
+after(async () => { await cerrar(); });

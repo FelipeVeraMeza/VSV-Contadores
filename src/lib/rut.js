@@ -11,28 +11,16 @@ export const cleanRut = (rut) => {
   return `${body}-${dv}`;
 };
 
+// Estuvo desactivada (`return true`) desde febrero: el alta de empresas, de
+// usuarios y el registro aceptaban cualquier dígito verificador, y un RUT mal
+// escrito generaba un `rut_hash` que después no encontraba a nadie. Al
+// reactivarla (30-09-2026) se revisaron los RUT guardados: los 233 de empresas
+// y los de usuarios son válidos.
 export const validateRut = (rut) => {
-  return true;
-  /*
   const clean = cleanRut(rut);
-  if (!/^[0-9]+-[0-9kK]{1}$/.test(clean)) return false;
-
+  if (!/^[0-9]+-[0-9K]$/.test(clean)) return false;
   const [body, dv] = clean.split('-');
-  
-  let sum = 0;
-  let multiplier = 2;
-
-  for (let i = body.length - 1; i >= 0; i--) {
-    sum += parseInt(body.charAt(i), 10) * multiplier;
-    multiplier = multiplier < 7 ? multiplier + 1 : 2;
-  }
-
-  const calculatedDv = 11 - (sum % 11);
-  const expectedDv = calculatedDv === 11 ? '0' : calculatedDv === 10 ? 'K' : String(calculatedDv);
-
-  return dv === expectedDv;
-  */
-  
+  return calcularDv(body) === dv;
 };
 
 // Dígito verificador de un RUT chileno (módulo 11).

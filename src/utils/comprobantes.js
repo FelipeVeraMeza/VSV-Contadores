@@ -7,6 +7,7 @@
 // contrapartes. Acá vive el criterio único que usan las dos rutas.
 
 import { pool } from '../database/db.js';
+import { diaDe } from '../lib/hoyChile.js';
 
 export const TIPO_DTE = {
     FACTURA: 33, EXENTA: 34, BOLETA: 39, GUIA: 52,
@@ -137,7 +138,10 @@ export const upsertComprobante = async (client, {
     const refFolioN   = normalizarFolio(refFolio);
     const refTipoDteN = normalizarTipoDte(refTipoDte);
     const tipoDb   = tipoLibro(claseN, tipoDteN, tipoExplicito);
-    const fechaFinal = fecha ? new Date(fecha) : new Date();
+    // `comprobantes.fecha` es date. Con `new Date(fecha)` un documento del SII
+    // (guardado a las 00:00 UTC) quedaba contabilizado el día ANTERIOR: el del
+    // 21-09 de MR. PASTA está en el comprobante como 20-09. Ver diaDe.
+    const fechaFinal = diaDe(fecha) || diaDe();
 
     const clave = [empId, claseN, tipoDteN, folioN, rutN];
 

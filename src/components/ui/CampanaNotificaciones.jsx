@@ -19,6 +19,7 @@ import { useNavigate } from 'react-router-dom';
 import { listarNotificacionesApi, marcarNotificacionesApi } from '@/services/crmService';
 import { avisarTareaAsignada } from '@/components/tareas/avisoTareaAsignada';
 import { API_BASE_URL } from '../../../config.js';
+import { conExito } from '@/services/apiClient';
 
 // Un "tin" corto generado acá mismo: sin archivo externo que cargar ni que
 // pueda faltar al desplegar.
@@ -167,10 +168,12 @@ const CampanaNotificaciones = () => {
     const marcarTodas = async () => {
         setCargando(true);
         try {
-            await marcarNotificacionesApi(getSessionId());
+            // Si el servidor no las marcó, no se pintan como leídas: volverían
+            // a aparecer como nuevas al recargar.
+            await conExito(marcarNotificacionesApi(getSessionId()));
             setAvisos(prev => prev.map(a => ({ ...a, leida: true })));
             setPendientes(0);
-        } catch { /* */ } finally { setCargando(false); }
+        } catch { /* se quedan como estaban */ } finally { setCargando(false); }
     };
 
     const abrir = async (a) => {

@@ -8,9 +8,11 @@ import {
   listarPlantillas, guardarPlantilla, borrarPlantilla, descargarAdjunto,
 } from '../controllers/whatsapp.controllers.js'
 import { requireSession, requireAdmin } from '../middleware/auth.js'
-import { uuidValido } from '../middleware/uuid.middleware.js'
+import { uuidValido, validarUuidParams } from '../middleware/uuid.middleware.js'
 
 const router = Router()
+// Un id que no es UUID salta la ruta (404) en vez de reventar en Postgres (500).
+validarUuidParams(router)
 
 // Todas exigen sesión válida. El alcance (qué sesiones ve cada quien) se
 // resuelve dentro del controlador: Administrador ve las de su organización,

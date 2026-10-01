@@ -17,8 +17,11 @@ import {
 import { requireAdmin } from '../middleware/auth.js';
 import { uuidValido } from '../middleware/uuid.middleware.js';
 import { envioMasivoLimiter } from '../config/security.js';
+import { validarUuidParams } from '../middleware/uuid.middleware.js';
 
 const router = Router();
+// Un id que no es UUID salta la ruta (404) en vez de reventar en Postgres (500).
+validarUuidParams(router);
 
 // Qué datos se pueden insertar en el texto ({{empresa}}, {{plan}}, …).
 router.get('/campos', camposDisponibles);
