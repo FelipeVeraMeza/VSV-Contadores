@@ -91,8 +91,12 @@ describe('Validación de entrada', () => {
       })));
     const limitados = intentos.filter(r => r.estado === 429).length;
     const rechazados = intentos.filter(r => r.estado === 400).length;
-    assert.ok(limitados + rechazados === intentos.length,
-      'alguna petición pasó sin límite ni validación');
+    // 409 = «ya hay un envío en curso». Desde el 02-10-2026 el turno se toma
+    // antes del primer `await`, así que las que llegan JUNTAS con otra se
+    // frenan ahí: es la protección contra el doble envío, no una que se coló.
+    const enCurso = intentos.filter(r => r.estado === 409).length;
+    assert.ok(limitados + rechazados + enCurso === intentos.length,
+      `alguna petición pasó sin límite ni validación: ${intentos.map(r => r.estado).join(', ')}`);
   });
 
   test('mensaje al asistente vacío se rechaza', async () => {
