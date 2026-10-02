@@ -33,14 +33,17 @@ export const verBaja = async (req, res) => {
         return res.status(400).json({ success: false, message: 'El enlace no es válido o está incompleto.' });
     }
     try {
+        // Un correo puede haber salido a varias direcciones de la misma ficha:
+        // el enlace las trae todas (ver tokenBaja).
+        const correos = datos.correos?.length ? datos.correos : [datos.correo];
         const { rows } = await pool.query(
-            `SELECT 1 FROM correo_baja
-              WHERE lower(correo) = lower($1) AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
-            [datos.correo, datos.org]);
+            `SELECT count(*)::int AS n FROM correo_baja
+              WHERE lower(correo) = ANY($1::text[]) AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
+            [correos.map(c => c.toLowerCase()), datos.org]);
         return res.json({
             success: true,
-            correo: ofuscar(datos.correo),
-            yaDeBaja: rows.length > 0,
+            correo: correos.map(ofuscar).join(', '),
+            yaDeBaja: rows[0].n >= correos.length,
         });
     } catch (error) {
         console.error('❌ Error consultando la baja:', error.message);
@@ -54,13 +57,19 @@ export const confirmarBaja = async (req, res) => {
         return res.status(400).json({ success: false, message: 'El enlace no es válido o está incompleto.' });
     }
     try {
-        await pool.query(
-            `INSERT INTO correo_baja (organizacion_id, correo, motivo, origen)
-             VALUES ($1, lower($2), $3, 'enlace')
-             ON CONFLICT (organizacion_id, lower(correo)) DO NOTHING`,
-            [datos.org, datos.correo, String(req.body?.motivo || '').slice(0, 300) || null]);
+        // Todas las direcciones a las que se mandó ese correo. Antes solo la
+        // primera de la ficha: si pulsaba la segunda, se daba de baja a otra
+        // persona y quien lo pidió seguía recibiendo. (02-10-2026)
+        const correos = datos.correos?.length ? datos.correos : [datos.correo];
+        for (const correo of correos) {
+            await pool.query(
+                `INSERT INTO correo_baja (organizacion_id, correo, motivo, origen)
+                 VALUES ($1, lower($2), $3, 'enlace')
+                 ON CONFLICT (organizacion_id, lower(correo)) DO NOTHING`,
+                [datos.org, correo, String(req.body?.motivo || '').slice(0, 300) || null]);
+        }
 
-        console.log(`📭 [BAJA] ${ofuscar(datos.correo)} pidió no recibir más correos.`);
+        console.log(`📭 [BAJA] ${correos.map(ofuscar).join(', ')} pidió no recibir más correos.`);
         return res.json({
             success: true,
             message: 'Listo. No volverás a recibir correos de este tipo.',

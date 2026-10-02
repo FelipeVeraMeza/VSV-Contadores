@@ -21,6 +21,24 @@ import {
 // aparte, una respuesta saldría con otra dirección que un envío de campaña.
 import { perfilDe, armarRemitente } from './correos.controllers.js';
 
+// LA CASILLA ES DE UNA SOLA ORGANIZACIÓN · 02-10-2026
+// IMAP lee UNA casilla (la del .env), y lo descargado se guardaba con la
+// organización de QUIEN APRETÓ «Sincronizar». Alguien de otra firma que lo
+// apretara se bajaba a su cuenta toda la casilla de esta: consultas de clientes,
+// adjuntos, nombres. La casilla le pertenece a la organización que la configuró:
+// `IMAP_ORGANIZACION_ID` si está en el .env, y si no, la que ya tiene correos
+// sincronizados. Sin ninguna de las dos, la primera que sincroniza.
+const duenoDeLaCasilla = async () => {
+    if (process.env.IMAP_ORGANIZACION_ID) return process.env.IMAP_ORGANIZACION_ID;
+    const { rows } = await pool.query(
+        `SELECT organizacion_id FROM correo_recibido GROUP BY organizacion_id ORDER BY count(*) DESC LIMIT 1`);
+    return rows.length ? (rows[0].organizacion_id || null) : undefined;   // undefined = nadie todavía
+};
+
+// Comodines de LIKE escritos por la persona se buscan como texto: «50%» no es
+// «cualquier cosa que empiece con 50».
+const comoTextoLike = (q) => String(q).replace(/[\\%_]/g, (c) => `\\${c}`);
+
 const CORREO_VALIDO = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 const limpiarCuerpo = (cuerpo) =>
@@ -53,7 +71,7 @@ export const listarBandeja = async (req, res) => {
         if (filtro === 'clientes')   cond.push('r.empresa_id IS NOT NULL');
 
         if (q) {
-            args.push(`%${q}%`);
+            args.push(`%${comoTextoLike(q)}%`);
             const i = args.length;
             cond.push(`(r.asunto ILIKE $${i} OR r.de_correo ILIKE $${i}
                         OR r.de_nombre ILIKE $${i} OR r.cuerpo_texto ILIKE $${i}
@@ -113,9 +131,22 @@ export const detalleCorreoRecibido = async (req, res) => {
 
         // Abrirlo lo marca leído. Es lo que espera cualquiera que haya usado un
         // cliente de correo, y evita tener que apretar otro botón.
-        await pool.query('UPDATE correo_recibido SET visto = true WHERE id = $1', [req.params.id]);
+        if (!rows[0].visto) await pool.query('UPDATE correo_recibido SET visto = true WHERE id = $1', [req.params.id]);
 
-        return res.json({ success: true, correo: { ...rows[0], visto: true } });
+        // EL CUERPO SE ENTREGA LISTO PARA MOSTRAR · 02-10-2026
+        // La pantalla pinta `cuerpoHtml || cuerpoTexto` con el mismo componente,
+        // y ese componente decide si es HTML mirando si el texto TIENE ETIQUETAS.
+        // Un correo de solo texto que trajera «<p><img src=x onerror=…>» pasaba
+        // como HTML y se insertaba crudo en la pantalla del contador: código de un
+        // desconocido corriendo con su sesión. El HTML ya se saneaba al guardarlo;
+        // el texto plano no, porque se suponía texto.
+        // Ahora el texto plano se convierte acá a HTML escapado, y el HTML se
+        // vuelve a sanear al leerlo (las filas anteriores al saneo también).
+        const r = rows[0];
+        const cuerpoHtml = r.cuerpo_html
+            ? sanitizarHtmlCorreo(r.cuerpo_html)
+            : (r.cuerpo_texto ? `<p>${escaparValor(r.cuerpo_texto).replace(/\r?\n/g, '<br>')}</p>` : null);
+        return res.json({ success: true, correo: { ...r, cuerpo_html: cuerpoHtml, visto: true } });
     } catch (error) {
         console.error('❌ Error abriendo un correo recibido:', error.message);
         return res.status(500).json({ success: false, message: 'No se pudo abrir el correo.' });
@@ -147,6 +178,10 @@ export const marcarCorreoRecibido = async (req, res) => {
 // la primera sincronización puede tardar minutos y el navegador cortaría por
 // tiempo. El avance se consulta con `progresoBandeja`.
 export const sincronizarBandejaController = async (req, res) => {
+    const dueno = await duenoDeLaCasilla().catch(() => undefined);
+    if (dueno !== undefined && (dueno || null) !== (req.user?.organizacionId || null)) {
+        return res.status(403).json({ success: false, message: 'La casilla de correo configurada no es de tu organización.' });
+    }
     if (!imapConfigurado()) {
         return res.status(503).json({
             success: false,
@@ -175,6 +210,7 @@ export const sincronizarBandejaController = async (req, res) => {
 
 export const progresoBandeja = (_req, res) =>
     res.json({ success: true, ...estadoBandeja, configurada: imapConfigurado() });
+
 
 // ============================================================================
 // ENVIADOS · la lista plana, un correo por fila
@@ -275,7 +311,7 @@ export const detalleEnviado = async (req, res) => {
 // El original va escapado aunque venga de nuestra base: lo escribió un
 // desconocido y acá se está armando HTML con él.
 const citar = (correo) => {
-    const cuando = correo.fecha ? new Date(correo.fecha).toLocaleString('es-CL') : '';
+    const cuando = correo.fecha ? new Date(correo.fecha).toLocaleString('es-CL', { timeZone: 'America/Santiago' }) : '';
     const quien = escaparValor(correo.de_nombre || correo.de_correo || '');
     const cuerpo = correo.cuerpo_html
         ? sanitizarHtmlCorreo(correo.cuerpo_html)
@@ -309,7 +345,10 @@ export const responderCorreoRecibido = async (req, res) => {
         // es la forma más fácil de mandarle a un cliente lo que le contestaste a
         // otro.
         const destino = reenviar ? String(para || '').trim() : original.de_correo;
-        if (!destino || !CORREO_VALIDO.test(destino.split(/[;,\s]+/)[0])) {
+        // TODAS las direcciones, no solo la primera: «a@x.cl, cualquier cosa»
+        // pasaba la revisión y el resto viajaba sin revisar al proveedor.
+        const direcciones = String(destino || '').split(/[;,\s]+/).map(d => d.trim()).filter(Boolean);
+        if (!direcciones.length || direcciones.some(d => !CORREO_VALIDO.test(d)) || direcciones.length > 20) {
             return res.status(400).json({ success: false, message: 'Falta una dirección válida a quién enviar.' });
         }
 
@@ -319,12 +358,23 @@ export const responderCorreoRecibido = async (req, res) => {
         const base = String(asunto || original.asunto || '(sin asunto)').trim();
         const asuntoFinal = new RegExp(`^(re|rv|fwd?):`, 'i').test(base) ? base : prefijo + base;
 
+        const cuerpoLimpio = limpiarCuerpo(cuerpo);
+        // A DÓNDE CONTESTA EL CLIENTE · 02-10-2026
+        // Igual que en las campañas: sale desde el dominio verificado, cuyo buzón
+        // no lee nadie. Sin `Reply-To`, si el cliente contestaba nuestra
+        // respuesta, esa segunda respuesta se perdía. Y la copia oculta de
+        // archivo, si la persona la tiene encendida.
+        const responderA = perfil?.correo_respuesta || null;
+        const destinoCopia = perfil?.correo_copia || perfil?.correo_respuesta || null;
+        const copiaA = perfil?.copia_oculta && destinoCopia ? destinoCopia : null;
         await enviarCorreo({
             from: remitente,
-            to: destino,
+            to: direcciones.join(', '),
+            ...(responderA ? { replyTo: responderA } : {}),
+            ...(copiaA ? { bcc: copiaA } : {}),
             subject: asuntoFinal.slice(0, 300),
             html: `<div style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;line-height:1.6;color:#1f2937;max-width:600px">
-                     ${limpiarCuerpo(cuerpo)}
+                     ${cuerpoLimpio}
                      ${perfil?.firma_texto ? `<div style="margin-top:18px;color:#6b7280;font-size:12px">${escaparValor(perfil.firma_texto).replace(/\n/g, '<br>')}</div>` : ''}
                      ${citar(original)}
                    </div>`,
@@ -343,6 +393,8 @@ export const responderCorreoRecibido = async (req, res) => {
         return res.json({ success: true, destino, asunto: asuntoFinal });
     } catch (error) {
         console.error('❌ Error respondiendo un correo:', error.message);
-        return res.status(500).json({ success: false, message: `No se pudo enviar: ${error.message}` });
+        // El motivo técnico queda en el registro del servidor; a la pantalla
+        // va un mensaje que se entienda.
+        return res.status(500).json({ success: false, message: 'No se pudo enviar la respuesta. Intenta de nuevo en unos minutos.' });
     }
 };

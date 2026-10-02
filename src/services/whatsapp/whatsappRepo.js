@@ -365,6 +365,12 @@ export async function guardarMensaje({
     [conversacionId, direccion, tipo, cuerpo, waMessageId, estado, esIA, enviadoPor]
   )
 
+  // UN MENSAJE REPETIDO NO SE CUENTA DOS VECES · 02-10-2026
+  // WhatsApp vuelve a entregar mensajes al reconectar. El INSERT los descarta
+  // por `wa_message_id`, pero este UPDATE corría igual: cada reconexión sumaba
+  // otra vez los no leídos y movía el chat arriba como si hubiera algo nuevo.
+  if (!rows[0]) return null
+
   // Mantiene el preview del hilo y suma no leídos si es entrante.
   await pool.query(
     `UPDATE whatsapp_conversacion
@@ -379,7 +385,7 @@ export async function guardarMensaje({
   return rows[0] || null // null = era duplicado (mismo wa_message_id)
 }
 
-export async function listarMensajes(conversacionId, limite = 200) {
+export async function listarMensajes(conversacionId, limite = 200, antes = null) {
   const { rows } = await pool.query(
     `SELECT m.id, m.direccion, m.cuerpo, m.estado, m.es_ia, m."timestamp", m.tipo,
             a.id AS adjunto_id, a.tipo AS adjunto_tipo, a.nombre AS adjunto_nombre,
@@ -389,9 +395,10 @@ export async function listarMensajes(conversacionId, limite = 200) {
        LEFT JOIN LATERAL (SELECT * FROM whatsapp_adjunto x WHERE x.mensaje_id = m.id
                            ORDER BY x.created_at LIMIT 1) a ON true
       WHERE m.conversacion_id = $1
+        AND ($3::timestamptz IS NULL OR m."timestamp" < $3::timestamptz)
       ORDER BY m."timestamp" DESC
       LIMIT $2`,
-    [conversacionId, limite]
+    [conversacionId, limite, antes]
   )
   return rows.reverse() // cronológico para pintar el chat
 }
@@ -722,11 +729,13 @@ export async function buscarContactos(organizacionId, q = '', limite = 20) {
      )
      SELECT * FROM c
       WHERE telefono IS NOT NULL AND telefono ~ '[0-9]'
-        AND ($2 = '' OR nombre ILIKE '%' || $2 || '%' OR empresa ILIKE '%' || $2 || '%'
+        AND ($2 = '' OR nombre ILIKE '%' || $4 || '%' OR empresa ILIKE '%' || $4 || '%'
              OR ($3 <> '' AND regexp_replace(telefono, '\\D', '', 'g') LIKE '%' || $3 || '%'))
       ORDER BY (origen = 'persona') DESC, nombre
       LIMIT 200`,
-    [organizacionId, texto, digitos.length >= 4 ? digitos : '']
+    // $4: el texto con los comodines de LIKE escapados, para que «50%» o «a_b»
+    // se busquen como se escribieron.
+    [organizacionId, texto, digitos.length >= 4 ? digitos : '', texto.replace(/[\\%_]/g, (c) => `\\${c}`)]
   )
   // Un mismo número puede venir de la persona y del representante: se muestra una vez.
   const vistos = new Set()
@@ -782,10 +791,28 @@ export async function listarPlantillas(organizacionId) {
     `SELECT COUNT(*)::int n FROM whatsapp_plantilla WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid`,
     [organizacionId])
   if (n === 0) {
-    for (const [i, p] of PLANTILLAS_INICIALES.entries()) {
-      await pool.query(
-        `INSERT INTO whatsapp_plantilla (organizacion_id, nombre, contenido, orden) VALUES ($1, $2, $3, $4)`,
-        [organizacionId, p.nombre, p.contenido, i])
+    // Con candado y volviendo a contar adentro: dos pestañas abriendo el panel a
+    // la vez sembraban las cuatro plantillas DOS veces. (02-10-2026)
+    const cliente = await pool.connect()
+    try {
+      await cliente.query('BEGIN')
+      await cliente.query(`SELECT pg_advisory_xact_lock(hashtext('wa_plantillas:' || COALESCE($1::text, '')))`, [organizacionId])
+      const { rows: [{ n: otra }] } = await cliente.query(
+        `SELECT COUNT(*)::int n FROM whatsapp_plantilla WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid`,
+        [organizacionId])
+      if (otra === 0) {
+        for (const [i, p] of PLANTILLAS_INICIALES.entries()) {
+          await cliente.query(
+            `INSERT INTO whatsapp_plantilla (organizacion_id, nombre, contenido, orden) VALUES ($1, $2, $3, $4)`,
+            [organizacionId, p.nombre, p.contenido, i])
+        }
+      }
+      await cliente.query('COMMIT')
+    } catch (e) {
+      await cliente.query('ROLLBACK').catch(() => {})
+      throw e
+    } finally {
+      cliente.release()
     }
     ;({ rows } = await leer())
   }

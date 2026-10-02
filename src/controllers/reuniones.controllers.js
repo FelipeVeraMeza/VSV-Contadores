@@ -26,6 +26,14 @@ import { registrar } from '../utils/bitacora.js';
 import { notificarA } from '../utils/notificaciones.js';
 import { configVideo, dominioVideo } from '../utils/videoReunion.js';
 import { confirmarReunionAlCliente, avisarCambioAlCliente } from '../utils/confirmacionReunion.js';
+import { instanteDesdeTexto } from '../lib/hoyChile.js';
+import { ES_UUID } from '../middleware/uuid.middleware.js';
+import { juzgarPermisoTarea } from '../utils/permisosTarea.js';
+
+// Una fecha de filtro que no es fecha, o un id que no es UUID, llegaban al SQL y
+// la lista entera respondía 500 (el calendario quedaba en blanco).
+const fechaOk = (v) => !Number.isNaN(new Date(v).getTime());
+const MAX_NOTAS = 20000;
 
 const ESTADOS = ['agendada', 'en_curso', 'terminada', 'cancelada'];
 
@@ -128,10 +136,10 @@ export const listarReuniones = async (req, res) => {
         // entero y necesita las de antes y las de después de hoy en la misma
         // respuesta. Por eso también acepta un rango: sin él, el LIMIT de abajo
         // recortaría meses con muchas reuniones y el calendario mentiría.
-        if (req.query.desde) { params.push(req.query.desde); where.push(`r.inicia_at >= $${params.length}::timestamptz`); }
-        if (req.query.hasta) { params.push(req.query.hasta); where.push(`r.inicia_at <  $${params.length}::timestamptz`); }
-        if (req.query.personaId) { params.push(req.query.personaId); where.push(`r.persona_id = $${params.length}`); }
-        if (req.query.tareaId)   { params.push(req.query.tareaId);   where.push(`r.tarea_id = $${params.length}`); }
+        if (req.query.desde && fechaOk(req.query.desde)) { params.push(req.query.desde); where.push(`r.inicia_at >= $${params.length}::timestamptz`); }
+        if (req.query.hasta && fechaOk(req.query.hasta)) { params.push(req.query.hasta); where.push(`r.inicia_at <  $${params.length}::timestamptz`); }
+        if (req.query.personaId && ES_UUID.test(String(req.query.personaId))) { params.push(req.query.personaId); where.push(`r.persona_id = $${params.length}`); }
+        if (req.query.tareaId && ES_UUID.test(String(req.query.tareaId)))     { params.push(req.query.tareaId);   where.push(`r.tarea_id = $${params.length}`); }
 
         const { rows } = await pool.query(
             `${SELECT_REUNION}
@@ -168,19 +176,48 @@ export const crearReunion = async (req, res) => {
     try {
         const { titulo, descripcion, iniciaAt, duracionMin, participantes,
                 personaId, empresaId, tareaId, ahora } = req.body || {};
-        if (!titulo?.trim()) return res.status(400).json({ success: false, message: 'La reunión necesita un título.' });
+        if (typeof titulo !== 'string' || !titulo.trim()) return res.status(400).json({ success: false, message: 'La reunión necesita un título.' });
 
         const uid = req.user?.usuarioId || null;
+        const org = req.user?.organizacionId || null;
+
+        // LA HORA DEL FORMULARIO ES HORA DE CHILE · 02-10-2026
+        // El datetime-local manda «2026-10-02T15:30», sin zona, y la base (en
+        // UTC) lo guardaba como las 15:30 UTC: la reunión quedaba agendada a las
+        // 12:30 de Chile, y el correo al cliente le decía esa hora.
+        const inicio = ahora ? null : instanteDesdeTexto(iniciaAt, 9);
+        if (inicio && !fechaOk(inicio)) return res.status(400).json({ success: false, message: 'La fecha de la reunión no es válida.' });
+
+        // TODO LO QUE SE ENGANCHA A LA REUNIÓN ES DE TU ORGANIZACIÓN · 02-10-2026
+        // Los invitados, el cliente, la empresa y la tarea entraban tal cual.
+        // Con el id de un usuario de otra firma, ese usuario quedaba como
+        // participante —o sea que VEÍA la reunión— y le llegaba el aviso; con el
+        // de un prospecto ajeno, `confirmarReunionAlCliente` le escribía por
+        // WhatsApp y correo a un cliente de otro despacho.
+        const invitadosPedidos = [...new Set((Array.isArray(participantes) ? participantes : []).filter(Boolean))];
+        const ids = [personaId, empresaId, tareaId, ...invitadosPedidos].filter(Boolean);
+        if (ids.some(x => !ES_UUID.test(String(x)))) {
+            return res.status(400).json({ success: false, message: 'Hay un dato con identificador inválido.' });
+        }
+        const { rows: [ok] } = await pool.query(
+            `SELECT ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM persona WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $5::uuid)) AS persona,
+                    ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM empresa WHERE id = $2 AND organizacion_id IS NOT DISTINCT FROM $5::uuid)) AS empresa,
+                    ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM tarea   WHERE id = $3 AND organizacion_id IS NOT DISTINCT FROM $5::uuid)) AS tarea,
+                    (SELECT COUNT(*)::int FROM usuario WHERE id = ANY($4::uuid[]) AND activo AND organizacion_id IS NOT DISTINCT FROM $5::uuid) AS invitados`,
+            [personaId || null, empresaId || null, tareaId || null, invitadosPedidos, org]);
+        if (!ok.persona || !ok.empresa || !ok.tarea || ok.invitados !== invitadosPedidos.length) {
+            return res.status(400).json({ success: false, message: 'Un invitado, el cliente, la empresa o la tarea no son de tu organización.' });
+        }
         const { rows } = await pool.query(
             `INSERT INTO reunion (organizacion_id, titulo, descripcion, sala, inicia_at, duracion_min,
                                   estado, persona_id, empresa_id, tarea_id, creado_por, iniciada_at)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
             [
-                req.user?.organizacionId || null,
+                org,
                 titulo.trim().slice(0, 200),
-                descripcion?.trim() || null,
+                typeof descripcion === 'string' ? (descripcion.trim().slice(0, 5000) || null) : null,
                 nuevaSala(),
-                ahora ? null : (iniciaAt || null),
+                inicio,
                 Number.isFinite(+duracionMin) ? Math.min(Math.max(+duracionMin, 5), 480) : 30,
                 // Una llamada de "ahora" nace EN CURSO: no tiene sentido que
                 // quien la abre tenga que además pulsar "iniciar".
@@ -194,13 +231,14 @@ export const crearReunion = async (req, res) => {
 
         // El creador siempre queda dentro, como anfitrión. Si no, crearía una
         // reunión que después no ve en su propia lista.
-        const invitados = [...new Set([...(Array.isArray(participantes) ? participantes : []), uid].filter(Boolean))];
-        for (const usuarioId of invitados) {
-            await pool.query(
-                `INSERT INTO reunion_participante (reunion_id, usuario_id, rol)
-                 VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
-                [id, usuarioId, usuarioId === uid ? 'anfitrion' : 'invitado']);
-        }
+        const invitados = [...new Set([...invitadosPedidos, uid].filter(Boolean))];
+        // Un solo INSERT para todos, en vez de uno por invitado.
+        await pool.query(
+            `INSERT INTO reunion_participante (reunion_id, usuario_id, rol)
+             SELECT $1, u, CASE WHEN u = $3 THEN 'anfitrion' ELSE 'invitado' END
+               FROM unnest($2::uuid[]) AS u
+             ON CONFLICT DO NOTHING`,
+            [id, invitados, uid]);
 
         const completa = await reunionCompleta(id);
 
@@ -299,7 +337,12 @@ export const entrarReunion = async (req, res) => {
              DO UPDATE SET entro_at = COALESCE(reunion_participante.entro_at, NOW()), salio_at = NULL`,
             [r.id, uid]);
 
-        const primero = r.estado !== 'en_curso';
+        // UNA REUNIÓN TERMINADA NO SE REABRE AL ENTRAR · 02-10-2026
+        // `primero` era «no está en curso», y una TERMINADA tampoco lo está: quien
+        // volvía a abrir el enlace de una reunión de ayer la pasaba de nuevo a
+        // «en curso» y les mandaba a todos «Empezó la reunión». Se puede entrar a
+        // la sala igual, pero el registro de la reunión no cambia.
+        const primero = r.estado === 'agendada';
         if (primero) {
             await pool.query(
                 `UPDATE reunion SET estado='en_curso', iniciada_at=COALESCE(iniciada_at, NOW()), updated_at=NOW()
@@ -446,16 +489,26 @@ export const quitarParticipante = async (req, res) => {
 export const terminarReunion = async (req, res) => {
     try {
         const { notas } = req.body || {};
+        if (notas !== undefined && notas !== null && (typeof notas !== 'string' || notas.length > MAX_NOTAS)) {
+            return res.status(400).json({ success: false, message: 'La nota tiene que ser texto de hasta 20.000 caracteres.' });
+        }
         const { rows } = await pool.query(
-            `SELECT r.id, r.titulo, r.persona_id, r.creado_por
+            `SELECT r.id, r.titulo, r.persona_id, r.creado_por, r.estado
                FROM reunion r
               WHERE r.id=$1 AND r.organizacion_id IS NOT DISTINCT FROM $2::uuid AND ${puedoVerla(3)}`,
             [req.params.id, req.user?.organizacionId || null, req.user?.usuarioId || null]);
         if (!rows.length) return res.status(404).json({ success: false, message: 'Reunión no encontrada.' });
         const r = rows[0];
+        // Una CANCELADA no se hizo: «terminarla» la convertía en una reunión
+        // realizada en el historial y en el contador del dashboard. Y una ya
+        // terminada conserva su hora de término (antes se reescribía).
+        if (r.estado === 'cancelada') {
+            return res.status(409).json({ success: false, message: 'Esa reunión fue cancelada: no se puede dar por realizada.' });
+        }
 
         await pool.query(
-            `UPDATE reunion SET estado='terminada', terminada_at=NOW(),
+            `UPDATE reunion SET estado='terminada',
+                    terminada_at = CASE WHEN estado = 'terminada' THEN COALESCE(terminada_at, NOW()) ELSE NOW() END,
                     notas = COALESCE($2, notas), updated_at=NOW()
               WHERE id=$1`, [r.id, notas?.trim() || null]);
         await pool.query(
@@ -486,6 +539,9 @@ export const terminarReunion = async (req, res) => {
 export const editarNotas = async (req, res) => {
     try {
         const { notas } = req.body || {};
+        if (notas !== undefined && notas !== null && (typeof notas !== 'string' || notas.length > MAX_NOTAS)) {
+            return res.status(400).json({ success: false, message: 'La nota tiene que ser texto de hasta 20.000 caracteres.' });
+        }
         const uid = req.user?.usuarioId || null;
         const { rows } = await pool.query(
             `UPDATE reunion r SET notas = $4, updated_at = NOW()
@@ -560,11 +616,15 @@ export const eliminarReunion = async (req, res) => {
 export const cancelarReunion = async (req, res) => {
     try {
         const { rows } = await pool.query(
+            // Solo lo que todavía no se hizo. Cancelar una reunión TERMINADA
+            // borraba del historial que se hizo —y le avisaba al cliente que se
+            // había cancelado una reunión a la que ya asistió—. (02-10-2026)
             `UPDATE reunion SET estado='cancelada', updated_at=NOW()
               WHERE id=$1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid AND creado_por = $3
+                AND estado IN ('agendada', 'en_curso')
               RETURNING id, titulo`,
             [req.params.id, req.user?.organizacionId || null, req.user?.usuarioId || null]);
-        if (!rows.length) return res.status(403).json({ success: false, message: 'Solo quien la creó puede cancelarla.' });
+        if (!rows.length) return res.status(403).json({ success: false, message: 'Solo quien la creó puede cancelarla, y solo si todavía no terminó.' });
 
         const { rows: otros } = await pool.query(
             `SELECT usuario_id FROM reunion_participante WHERE reunion_id=$1 AND usuario_id <> $2`,
@@ -604,7 +664,8 @@ export const reagendarReunion = async (req, res) => {
         const { iniciaAt, duracionMin } = req.body || {};
         if (!iniciaAt) return res.status(400).json({ success: false, message: 'Falta la nueva fecha.' });
 
-        const cuando = new Date(iniciaAt);
+        // Hora sin zona del formulario = hora de Chile (ver instanteDesdeTexto).
+        const cuando = new Date(instanteDesdeTexto(iniciaAt, 9));
         if (Number.isNaN(cuando.getTime())) {
             return res.status(400).json({ success: false, message: 'La fecha no es válida.' });
         }

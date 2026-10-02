@@ -34,6 +34,7 @@
 // temario. No se inventa un permiso nuevo para algo que es parte de la reunión.
 // ============================================================================
 import { pool } from '../database/db.js';
+import { juzgarPermisoTarea } from '../utils/permisosTarea.js';
 
 const ESTADOS_CIERRE = ['pendiente', 'completada', 'bloqueada'];
 const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -153,6 +154,11 @@ export const agregarATemario = async (req, res) => {
         if (!await tareaEnOrg(tareaId, req.user?.organizacionId || null)) {
             return res.status(404).json({ success: false, message: 'Esa tarea no existe.' });
         }
+        // Y quien la agrega tiene que poder VERLA: el temario se muestra a todos
+        // los invitados, así que poner ahí una tarea privada ajena era leerle el
+        // título (y los comentarios del cierre) a gente que no debía. (02-10-2026)
+        const corte = await juzgarPermisoTarea(req, tareaId, 'ver');
+        if (corte) return res.status(corte.estado).json({ success: false, message: corte.message });
 
         // Al final del temario. El orden se calcula en el INSERT para que dos
         // personas agregando a la vez no se peleen el mismo número.
@@ -220,6 +226,10 @@ export const anotarEnTemario = async (req, res) => {
         // 1. El comentario, si lo hay, va al historial de la TAREA.
         let comentarioId = null;
         const texto = String(comentario || '').trim();
+        if (texto.length > 10000) {
+            await cliente.query('ROLLBACK');
+            return res.status(400).json({ success: false, message: 'El comentario es demasiado largo (máximo 10.000 caracteres).' });
+        }
         if (texto) {
             const { rows } = await cliente.query(
                 `INSERT INTO tarea_comentario (tarea_id, usuario_id, usuario_nombre, texto)

@@ -31,6 +31,7 @@ import {
     esHtmlCorreo, sanitizarHtmlCorreo, cuerpoVacio, escaparValor,
 } from '../utils/htmlCorreo.js';
 import crypto from 'node:crypto';
+import { montosDeCobro, saldoDeCobro } from '../lib/montosCobro.js';
 
 // Los identificadores de campaña, empresa y plantilla son UUID. Un valor con
 // otra forma hacía que Postgres lanzara «invalid input syntax for type uuid» y
@@ -52,8 +53,14 @@ const SECRETO_BAJA = () => process.env.ENCRYPTION_KEY || 'vsv-fallback-baja';
 const firmar = (texto) =>
     crypto.createHmac('sha256', SECRETO_BAJA()).update(texto).digest('base64url').slice(0, 32);
 
+// UNA FICHA CON VARIOS CORREOS · 02-10-2026
+// El correo sale a todas las direcciones de la ficha juntas («a@x.cl, b@x.cl»)
+// y el enlace de baja se firmaba solo con la PRIMERA: si quien pulsaba era el
+// segundo, daba de baja al primero y él seguía recibiendo. Ahora el token lleva
+// todas las direcciones a las que se mandó ese correo, separadas por coma.
 export const tokenBaja = (correo, org) => {
-    const dato = `${String(correo).toLowerCase()}|${org || ''}`;
+    const correos = (Array.isArray(correo) ? correo : [correo]).map(c => String(c).toLowerCase()).join(',');
+    const dato = `${correos}|${org || ''}`;
     return `${Buffer.from(dato).toString('base64url')}.${firmar(dato)}`;
 };
 
@@ -69,7 +76,10 @@ export const leerTokenBaja = (token) => {
         if (firma.length !== esperada.length) return null;
         if (!crypto.timingSafeEqual(Buffer.from(firma), Buffer.from(esperada))) return null;
         const [correo, org] = dato.split('|');
-        return { correo, org: org || null };
+        // `correo` es la primera (compatibilidad con los enlaces ya enviados);
+        // `correos`, todas las que recibieron ese correo.
+        const correos = String(correo || '').split(',').filter(Boolean);
+        return { correo: correos[0] || '', correos, org: org || null };
     } catch { return null; }
 };
 
@@ -192,7 +202,18 @@ const dia = (v) => v ? new Date(v).toLocaleDateString('es-CL', { day: '2-digit',
 // IVA chileno. Se calcula acá y no se escribe a mano en la plantilla: el total
 // de la cobranza tiene que salir de la misma cuenta siempre, y un «$59.500»
 // tecleado a mano en un correo de cobro es un problema, no un detalle.
-const IVA = 0.19;
+const IVA = 0.19;   // se conserva por si algo externo la importa; el cálculo usa montosCobro
+
+// El cobro impago de la fila, con la forma que entiende src/lib/montosCobro.js.
+const cobroImpago = (e) => ({
+    estado: 'PENDIENTE_PAGO',
+    montoEsperado: e.esperado_impago,
+    montoFacturado: e.monto_impago,
+    montoAnulado: e.anulado_impago,
+    tipoDte: e.tipo_dte_impago ?? 33,
+    montoPagado: e.abonado_impago,
+});
+const montosImpago = (e) => montosDeCobro(cobroImpago(e));
 
 export const CAMPOS = [
     { marca: 'empresa',      etiqueta: 'Razón social',        ejemplo: 'TRANSPORTES CONTE XPRESS SPA', valor: (e) => e.razon_social || '' },
@@ -215,10 +236,21 @@ export const CAMPOS = [
     // cliente. Acá el estado es el de hoy, no el del día en que alguien armó
     // el Excel. Si la empresa no debe nada, las marcas salen VACÍAS y la vista
     // previa lo avisa antes de mandar.
+    //
+    // LOS MONTOS SALEN DE LA MISMA CUENTA QUE EL RESTO DEL SISTEMA · 02-10-2026
+    // Antes era `monto_facturado × 1,19` a secas, y eso mentía en tres casos:
+    //   · nota de crédito: una factura de $50.000 con $20.000 anulados se
+    //     cobraba por $59.500 en vez de $35.700;
+    //   · exenta (34/41): se le sumaba un IVA que la factura no tiene;
+    //   · pago parcial: el correo pedía el total aunque ya hubiera abonado.
+    // Ahora se usa `montosDeCobro` / `saldoDeCobro` (src/lib/montosCobro.js),
+    // que es lo que muestra la cobranza y lo que suma el CRM. {{saldo}} es lo que
+    // falta pagar de verdad, con IVA y descontando abonos.
     { marca: 'factura',      etiqueta: 'N° de factura impaga', ejemplo: '1232',      valor: (e) => e.folio_impago || '' },
-    { marca: 'monto_neto',   etiqueta: 'Monto impago (neto)',  ejemplo: '$50.000',   valor: (e) => e.monto_impago ? pesos(e.monto_impago) : '' },
-    { marca: 'iva',          etiqueta: 'IVA del monto impago', ejemplo: '$9.500',    valor: (e) => e.monto_impago ? pesos(Number(e.monto_impago) * IVA) : '' },
-    { marca: 'monto_total',  etiqueta: 'Total con IVA',        ejemplo: '$59.500',   valor: (e) => e.monto_impago ? pesos(Number(e.monto_impago) * (1 + IVA)) : '' },
+    { marca: 'monto_neto',   etiqueta: 'Monto impago (neto)',  ejemplo: '$50.000',   valor: (e) => (e.folio_impago || e.cobro_impago) ? pesos(montosImpago(e).neto) : '' },
+    { marca: 'iva',          etiqueta: 'IVA del monto impago', ejemplo: '$9.500',    valor: (e) => (e.folio_impago || e.cobro_impago) ? pesos(montosImpago(e).iva) : '' },
+    { marca: 'monto_total',  etiqueta: 'Total con IVA',        ejemplo: '$59.500',   valor: (e) => (e.folio_impago || e.cobro_impago) ? pesos(montosImpago(e).bruto) : '' },
+    { marca: 'saldo',        etiqueta: 'Saldo por pagar',      ejemplo: '$59.500',   valor: (e) => (e.folio_impago || e.cobro_impago) ? pesos(saldoDeCobro(cobroImpago(e)).falta) : '' },
     { marca: 'vencimiento',  etiqueta: 'Vencimiento factura',  ejemplo: '06/09/2026',valor: (e) => dia(e.vence_impago) },
 ];
 
@@ -292,6 +324,10 @@ export const marcasDesconocidas = (...textos) => {
 };
 
 const CORREO_VALIDO = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+// Una planilla de campaña son decenas o cientos de filas, nunca decenas de
+// miles: el tope evita armar en memoria una previa gigante por un archivo
+// equivocado. El proveedor tampoco deja mandar tantos en un día.
+const MAX_FILAS_PLANILLA = 2000;
 
 // ============================================================================
 // DESTINATARIOS DESDE UNA PLANILLA
@@ -418,7 +454,12 @@ export const armarRemitente = (perfil) => {
     if (perfil?.correo_remitente && remitenteValido(perfil.correo_remitente)) {
         // Con el nombre delante, para que el cliente vea quién le escribe y no
         // una dirección suelta.
-        return perfil.nombre ? `${perfil.nombre} <${perfil.correo_remitente}>` : perfil.correo_remitente;
+        //
+        // ENTRE COMILLAS · 02-10-2026. Sin ellas, un nombre con coma («Olivos,
+        // Matías») se lee como DOS remitentes y el proveedor rechaza el correo;
+        // y un salto de línea en el nombre abriría una cabecera nueva.
+        const nombre = String(perfil.nombre || '').replace(/[\r\n]+/g, ' ').replace(/["\\]/g, '').trim();
+        return nombre ? `"${nombre}" <${perfil.correo_remitente.trim()}>` : perfil.correo_remitente.trim();
     }
     return process.env.RESEND_FROM || `Matías Olivos <matias.olivos@${DOMINIO}>`;
 };
@@ -490,6 +531,17 @@ export const guardarPerfilCorreo = async (req, res) => {
         if (firmaImagen && !imagenValida(firmaImagen)) {
             return res.status(400).json({ success: false, message: 'La imagen de la firma no es válida.' });
         }
+        // Un texto que no es texto reventaba en `.trim()` con un 500. Y sin tope,
+        // una firma de varios megas se guardaba y viajaba en CADA correo.
+        if (firmaTexto !== undefined && firmaTexto !== null && typeof firmaTexto !== 'string') {
+            return res.status(400).json({ success: false, message: 'La firma tiene que ser texto.' });
+        }
+        if (typeof firmaTexto === 'string' && firmaTexto.length > 2000) {
+            return res.status(400).json({ success: false, message: 'La firma es demasiado larga (máximo 2.000 caracteres).' });
+        }
+        if (firmaImagen && firmaImagen.length > MAX_FIRMA_IMAGEN) {
+            return res.status(400).json({ success: false, message: 'La imagen de la firma pesa demasiado (máximo ~500 KB).' });
+        }
 
         await pool.query(
             `UPDATE usuario
@@ -524,7 +576,10 @@ const empresasDe = async (ids, organizacionId) => {
         `SELECT e.id, e.razon_social, e.giro, e.email_corporativo, e.nombre_rep,
                 e.rut_encrypted, e.honorario_neto, p.nombre AS plan_nombre,
                 imp.folio AS folio_impago, imp.monto_facturado AS monto_impago,
-                imp.fecha_vencimiento AS vence_impago
+                imp.fecha_vencimiento AS vence_impago,
+                imp.id AS cobro_impago, imp.monto_esperado AS esperado_impago,
+                imp.monto_anulado AS anulado_impago, imp.tipo_dte AS tipo_dte_impago,
+                imp.abonado AS abonado_impago
            FROM empresa e
            LEFT JOIN plan p ON p.id = e.plan_id
            -- LA FACTURA IMPAGA MÁS ANTIGUA, si la hay.
@@ -533,7 +588,9 @@ const empresasDe = async (ids, organizacionId) => {
            -- que deba. Con LEFT, quien no debe nada igual recibe su correo, con
            -- esas marcas vacías; la vista previa lo muestra antes de enviar.
            LEFT JOIN LATERAL (
-               SELECT cm.folio, cm.monto_facturado, cm.fecha_vencimiento
+               SELECT cm.id, cm.folio, cm.monto_facturado, cm.fecha_vencimiento,
+                      cm.monto_esperado, cm.monto_anulado, cm.tipo_dte::text AS tipo_dte,
+                      (SELECT COALESCE(SUM(a.monto), 0) FROM cobro_abono a WHERE a.cobro_id = cm.id) AS abonado
                  FROM cobro_mensual cm
                 WHERE cm.empresa_id = e.id
                   AND cm.estado = 'PENDIENTE_PAGO'
@@ -543,7 +600,9 @@ const empresasDe = async (ids, organizacionId) => {
           WHERE e.id = ANY($1::uuid[])
             AND e.organizacion_id IS NOT DISTINCT FROM $2::uuid
           ORDER BY e.razon_social`,
-        [ids, organizacionId || null]
+        // Solo los que tienen forma de UUID: uno mal formado hacía reventar el
+        // `::uuid[]` y la vista previa entera respondía 500.
+        [ids.filter(x => ES_UUID.test(String(x))), organizacionId || null]
     );
     return rows;
 };
@@ -552,8 +611,13 @@ const empresasDe = async (ids, organizacionId) => {
 // salgan con el mismo formato, y para que el texto que se escribe sea texto y
 // no HTML: si la pantalla mandara HTML, un cliente podría recibir etiquetas
 // crudas o algo peor.
+// Las COMILLAS también · 02-10-2026. `enlaces()` mete la URL dentro de
+// `href="…"`, y la URL sale de este mismo texto escapado. Sin escapar `"`, un
+// enlace como [aquí](https://x.cl/"onmouseover="…) cerraba el atributo y
+// agregaba otro al <a> del correo que sale a nombre de la firma.
 const escapar = (t) => String(t)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 // La imagen de la firma viaja como data URI base64 dentro del propio correo.
 // Se valida que sea eso y no otra cosa: si la pantalla mandara una URL externa
@@ -561,6 +625,8 @@ const escapar = (t) => String(t)
 // ya enviados. Además una URL cualquiera acá sería una forma de meter contenido
 // de terceros en un correo que sale a nombre de la firma.
 const imagenValida = (v) => typeof v === 'string' && /^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(v);
+// ~500 KB de imagen en base64. Va adjunta en cada correo de la campaña.
+const MAX_FIRMA_IMAGEN = 700 * 1024;
 
 // Enlaces con texto: [texto](https://…) se convierte en un <a>. Es el mínimo
 // para poder escribir «revise su estado de cuenta AQUÍ» en vez de pegar una URL
@@ -605,7 +671,7 @@ const cuerpoComoHtml = (cuerpo) => esHtmlCorreo(cuerpo)
     : enlaces(escapar(cuerpo)).split(/\n{2,}/)
         .map(p => `<p style="margin:0 0 14px">${p.replace(/\n/g, '<br>')}</p>`).join('');
 
-const armarHtml = (cuerpo, firma, firmaImagen, urlBaja) => `
+export const armarHtml = (cuerpo, firma, firmaImagen, urlBaja) => `
 <div style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;line-height:1.6;color:#1f2937;max-width:600px">
   ${cuerpoComoHtml(cuerpo)}
   ${(firma || imagenValida(firmaImagen)) ? `
@@ -755,6 +821,9 @@ export const previewCampana = async (req, res) => {
         const enHtml = esHtmlCorreo(cuerpo);
 
         // ---- Camino PLANILLA: los datos vienen del Excel, no del CRM ----
+        if (Array.isArray(filas) && filas.length > MAX_FILAS_PLANILLA) {
+            return res.status(400).json({ success: false, message: `La planilla trae ${filas.length} filas y el máximo es ${MAX_FILAS_PLANILLA}.` });
+        }
         if (Array.isArray(filas) && filas.length) {
             const org = req.user?.organizacionId || null;
             const bajas = await bajasDe(org);
@@ -955,8 +1024,18 @@ export const guardarPlantillaCorreo = async (req, res) => {
         }
         const { nombre, descripcion, asunto, cuerpo: cuerpoCrudo, firma, firmaImagen,
                 compartida, marcasExtra } = req.body || {};
+        // Todo lo que se va a `.trim()` tiene que ser texto: un número o una lista
+        // reventaban con un 500 en vez de decir qué estaba mal. (02-10-2026)
+        for (const v of [nombre, descripcion, asunto, firma]) {
+            if (v !== undefined && v !== null && typeof v !== 'string') {
+                return res.status(400).json({ success: false, message: 'Hay un campo que no es texto.' });
+            }
+        }
         if (!nombre?.trim())  return res.status(400).json({ success: false, message: 'Falta el nombre de la plantilla.' });
         if (!asunto?.trim())  return res.status(400).json({ success: false, message: 'Falta el asunto.' });
+        if (String(cuerpoCrudo || '').length > 200000) {
+            return res.status(400).json({ success: false, message: 'El texto de la plantilla es demasiado largo.' });
+        }
         if (cuerpoVacio(cuerpoCrudo)) return res.status(400).json({ success: false, message: 'Falta el texto.' });
 
         // Se guarda ya saneado: esta plantilla se va a mostrar en la pantalla de
@@ -995,10 +1074,10 @@ export const guardarPlantillaCorreo = async (req, res) => {
         const valores = [
             req.user?.organizacionId || null,
             nombre.trim().slice(0, 120),
-            descripcion?.trim() || null,
+            descripcion?.trim()?.slice(0, 500) || null,
             asunto.trim().slice(0, 300),
             cuerpo.trim(),
-            firma?.trim() || null,
+            firma?.trim()?.slice(0, 2000) || null,
             firmaImagen || null,
             dueño,
         ];
@@ -1079,7 +1158,22 @@ export const estadoCampana = {
     detener: false,
 };
 
-export const progresoCampana = (_req, res) => res.json(estadoCampana);
+// SOLO LA CAMPAÑA DE TU ORGANIZACIÓN · 02-10-2026
+// `estadoCampana` es uno solo para todo el servidor. Antes se devolvía entero a
+// cualquiera: otra organización veía qué empresa se estaba escribiendo ahora, los
+// errores con sus razones sociales y quién lo había lanzado. A quien no es de la
+// organización que está enviando se le muestra «nada en curso».
+const campanaEsMia = (req) =>
+    (estadoCampana.organizacionId || null) === (req.user?.organizacionId || null);
+
+export const progresoCampana = (req, res) => {
+    if (!campanaEsMia(req)) {
+        return res.json({ activo: false, finalizado: false, total: 0, actual: 0, enviados: 0, fallidos: 0, errores: [] });
+    }
+    // `detener` es una bandera interna del bucle; el resto es lo que pinta la barra.
+    const { detener: _interna, ...publico } = estadoCampana;
+    return res.json(publico);
+};
 
 // ============================================================================
 // CAMPAÑAS ZOMBI · se llama al arrancar el servidor
@@ -1133,7 +1227,9 @@ export const cerrarCampanasZombi = async () => {
 // Lo que ya salió, salió: el correo no se puede volver atrás. Esto corta lo que
 // FALTA, que es lo único que todavía se puede evitar.
 export const detenerCampanaController = async (req, res) => {
-    if (!estadoCampana.activo) {
+    // Antes cualquier administrador de CUALQUIER organización podía cortarle
+    // el envío a otra con este botón.
+    if (!estadoCampana.activo || !campanaEsMia(req)) {
         return res.status(409).json({ success: false, message: 'No hay ningún envío en curso.' });
     }
     estadoCampana.detener = true;
@@ -1244,9 +1340,18 @@ export const enviosDeEmpresa = async (req, res) => {
 export const empresasConImpaga = async (req, res) => {
     try {
         const { rows } = await pool.query(
+            // El total es lo que FALTA COBRAR, con IVA y descontando notas de
+            // crédito y abonos — la misma regla que montosCobro.js y que la
+            // columna «falta» del CRM (SQL_FALTA_COBRO). Antes sumaba el neto
+            // facturado a secas: la pantalla decía $50.000 de quien debía $59.500,
+            // y $50.000 de quien ya había abonado la mitad.
             `SELECT e.id, e.razon_social,
                     count(cm.id)::int              AS facturas,
-                    sum(cm.monto_facturado)::float AS total,
+                    sum(GREATEST(0,
+                        ROUND(CASE WHEN cm.monto_facturado IS NULL THEN cm.monto_esperado
+                                   ELSE GREATEST(0, cm.monto_facturado - COALESCE(cm.monto_anulado, 0)) END
+                              * CASE WHEN cm.tipo_dte::text IN ('34', '41') THEN 1 ELSE 1.19 END)
+                        - COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = cm.id), 0)))::float AS total,
                     min(cm.fecha_vencimiento)      AS vence_primera
                FROM empresa e
                JOIN cobro_mensual cm ON cm.empresa_id = e.id AND cm.estado = 'PENDIENTE_PAGO'
@@ -1317,7 +1422,11 @@ export const quitarBaja = async (req, res) => {
 // ----------------------------------------------------------------------------
 // ENVIAR
 // ----------------------------------------------------------------------------
+// Ver el comentario de `reservandoCampana = true` en enviarCampana.
+let reservandoCampana = false;
+
 export const enviarCampana = async (req, res) => {
+    let tomoElTurno = false;
     try {
         const {
             empresaIds, asunto, cuerpo: cuerpoCrudo, firma, firmaImagen, soloPrueba, plantillaId,
@@ -1358,9 +1467,19 @@ export const enviarCampana = async (req, res) => {
         if (!asunto?.trim() || cuerpoVacio(cuerpo)) {
             return res.status(400).json({ success: false, message: 'Falta el asunto o el texto.' });
         }
-        if (estadoCampana.activo) {
+        if (estadoCampana.activo || reservandoCampana) {
             return res.status(409).json({ success: false, message: 'Ya hay un envío en curso. Espera a que termine.' });
         }
+        // EL TURNO SE TOMA ACÁ, ANTES DEL PRIMER `await` · 02-10-2026
+        // `estadoCampana.activo` se encendía recién después de leer bajas,
+        // empresas, la huella y la cuota, y de insertar la campaña: varios
+        // viajes a la base. Dos clics casi juntos pasaban los dos este control
+        // —y también el de «campaña repetida», porque ninguno había insertado
+        // todavía— y la misma campaña salía dos veces a todos los clientes.
+        // Node corre esto en un solo hilo: entre el `if` de arriba y esta línea
+        // no puede colarse otra petición.
+        reservandoCampana = true;
+        tomoElTurno = true;
         const problemaAdjuntos = validarAdjuntos(adjuntos);
         if (problemaAdjuntos) {
             return res.status(400).json({ success: false, message: problemaAdjuntos });
@@ -1412,6 +1531,9 @@ export const enviarCampana = async (req, res) => {
         // dónde salieron. Un `if` por origen dentro del bucle habría significado
         // dos caminos que se van separando con cada arreglo.
         const desdeExcel = Array.isArray(filas) && filas.length > 0;
+        if (desdeExcel && filas.length > MAX_FILAS_PLANILLA) {
+            return res.status(400).json({ success: false, message: `La planilla trae ${filas.length} filas y el máximo es ${MAX_FILAS_PLANILLA}.` });
+        }
         let conCorreo = [];
 
         if (desdeExcel) {
@@ -1492,14 +1614,17 @@ export const enviarCampana = async (req, res) => {
         // sentido impedir trabajar por una suposición nuestra. Lo que sí se
         // evita es que se descubra a mitad de camino.
         const cuota = await cuotaDelDia(org);
-        const gasto = conCorreo.length;
+        // Con copia oculta cada envío son DOS correos para el proveedor (el del
+        // cliente y la copia): así los cuenta `cuotaDelDia` después de enviar, y
+        // así hay que contarlos antes. Si no, el aviso llegaba tarde.
+        const gasto = conCorreo.length * (copiaA ? 2 : 1);
         if (!soloPrueba && gasto > cuota.quedan && !req.body?.confirmarCuota) {
             return res.status(409).json({
                 success: false,
                 excedeCuota: true,
                 cuota,
                 message: `Hoy ya salieron ${cuota.enviados} de ${cuota.limite} correos, así que quedan ${cuota.quedan}. `
-                       + `Esta campaña son ${conCorreo.length}`
+                       + `Esta campaña son ${gasto}${copiaA ? ' (con la copia oculta, cada envío cuenta doble)' : ''}`
                        + `: se pasaría por ${gasto - cuota.quedan}. `
                        + `Los que sobren los va a rechazar el proveedor.`,
             });
@@ -1558,6 +1683,9 @@ export const enviarCampana = async (req, res) => {
             soloPrueba: !!soloPrueba,
             campanaId, detener: false,
         });
+        // Desde acá el turno lo marca `estadoCampana.activo`.
+        reservandoCampana = false;
+        tomoElTurno = false;
 
         res.json({
             success: true,
@@ -1627,7 +1755,7 @@ export const enviarCampana = async (req, res) => {
                             // a la casilla interna y dejaría de recibir pruebas.
                             html: armarHtml(
                                 d.cuerpoFinal, firmaFinal, firmaImgFinal,
-                                soloPrueba ? null : urlBajaPara(d.correos[0], org)
+                                soloPrueba ? null : urlBajaPara(d.correos, org)
                             ),
                             ...(paraEnviar.length ? { attachments: paraEnviar } : {}),
                     };
@@ -1694,6 +1822,13 @@ export const enviarCampana = async (req, res) => {
             if (campanaId) {
                 await pool.query(`UPDATE correo_campana SET estado='fallida', terminada_at=now() WHERE id=$1`,
                     [campanaId]).catch(() => {});
+                // Los que no alcanzaron a salir quedaban en 'pendiente' para
+                // siempre: el registro decía «esperando» de algo que ya no iba a
+                // pasar, y no se podía distinguir a quién reintentarle.
+                await pool.query(
+                    `UPDATE correo_envio SET estado = 'omitido',
+                            motivo = 'El envío se cortó antes de llegar a este destinatario.'
+                      WHERE campana_id = $1 AND estado = 'pendiente'`, [campanaId]).catch(() => {});
             }
             // Que se corte a mitad es JUSTAMENTE lo que hay que avisar: sin esto,
             // el envío moría en silencio y solo se notaba al ver que no llegó nada.
@@ -1710,6 +1845,12 @@ export const enviarCampana = async (req, res) => {
     } catch (error) {
         estadoCampana.activo = false;
         console.error('❌ Error enviando la campaña:', error.message);
-        if (!res.headersSent) res.status(500).json({ success: false, message: error.message });
+        // El detalle va al registro del servidor: el texto de un error de la
+        // base no es algo que mostrarle a quien está enviando.
+        if (!res.headersSent) res.status(500).json({ success: false, message: 'No se pudo iniciar el envío. Revisa el registro del servidor.' });
+    } finally {
+        // Cualquier salida antes de encender `estadoCampana.activo` —una
+        // validación, un 409 por cuota, un error— libera el turno.
+        if (tomoElTurno) reservandoCampana = false;
     }
 };

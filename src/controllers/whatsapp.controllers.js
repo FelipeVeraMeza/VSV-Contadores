@@ -105,8 +105,20 @@ export const crearSesion = async (req, res) => {
       return res.status(403).json({ message: 'Solo un Administrador puede crear sesiones.' })
     }
     const { nombre, empresaId = null } = req.body || {}
-    if (!nombre?.trim()) {
+    if (typeof nombre !== 'string' || !nombre.trim()) {
       return res.status(400).json({ message: 'El nombre de la sesión es obligatorio.' })
+    }
+    // LA EMPRESA TIENE QUE SER DE TU ORGANIZACIÓN · 02-10-2026
+    // Se guardaba cualquier id: un número de WhatsApp quedaba asignado a una
+    // empresa de otra firma, y el Cliente de ESA empresa pasaba a ver —y a
+    // contestar— los chats de esta organización (puedeAcceder lo deja entrar
+    // por empresa). Un id mal formado, además, reventaba con un 500.
+    if (empresaId) {
+      if (!ES_UUID.test(String(empresaId))) return res.status(400).json({ message: 'La empresa indicada no es válida.' })
+      const { rows } = await pool.query(
+        'SELECT 1 FROM empresa WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid',
+        [empresaId, req.user.organizacionId || null])
+      if (!rows.length) return res.status(404).json({ message: 'Esa empresa no existe en tu organización.' })
     }
     const sesion = await repo.crearSesion({
       organizacionId: req.user.organizacionId,
@@ -138,6 +150,12 @@ export const getEstado = async (req, res) => {
 export const iniciar = async (req, res) => {
   const auth = await sesionAutorizada(req, res, req.params.id)
   if (!auth) return
+  // Una sesión ELIMINADA (baja lógica) se conserva por su historial, pero no
+  // se vuelve a conectar: «Conectar» sobre ella levantaba el bot otra vez con
+  // un número que la oficina ya había dado de baja. (02-10-2026)
+  if (auth.sesion && auth.sesion.activo === false) {
+    return res.status(409).json({ message: 'Esa sesión fue eliminada. Crea una nueva para volver a conectar ese número.' })
+  }
   try {
     res.json(await bot.iniciar(req.params.id))
   } catch (e) {
@@ -172,7 +190,9 @@ export const eliminarSesion = async (req, res) => {
 export const setAutoSesion = async (req, res) => {
   const auth = await sesionAutorizada(req, res, req.params.id)
   if (!auth) return
-  const valor = await repo.setAutoIaSesion(req.params.id, req.body?.activo)
+  // Solo un booleano: con `!!`, el texto "false" encendía la IA.
+  if (typeof req.body?.activo !== 'boolean') return res.status(400).json({ message: 'Indica activo: true o false.' })
+  const valor = await repo.setAutoIaSesion(req.params.id, req.body.activo)
   res.json({ autoIa: valor })
 }
 
@@ -212,8 +232,14 @@ export const getConversaciones = async (req, res) => {
 export const getMensajes = async (req, res) => {
   const auth = await conversacionAutorizada(req, res, req.params.convId)
   if (!auth) return
-  const mensajes = await repo.listarMensajes(req.params.convId)
-  await repo.marcarLeido(req.params.convId)
+  // `?antes=<ISO>` trae la página anterior: el chat mostraba los últimos 200
+  // y no había forma de llegar a lo de más atrás.
+  const antes = req.query.antes && !Number.isNaN(new Date(req.query.antes).getTime()) ? req.query.antes : null
+  const mensajes = await repo.listarMensajes(req.params.convId, 200, antes)
+  // La pantalla pregunta cada 3 segundos con el chat abierto. Marcar leído en
+  // cada pregunta era un UPDATE cada 3 s por persona aunque no hubiera nada
+  // nuevo: solo se escribe si de verdad hay mensajes sin leer.
+  if (Number(auth.conv.no_leidos) > 0) await repo.marcarLeido(req.params.convId)
   // Quién es este número en el CRM. Va acá para que el ticket que se abra desde
   // el chat nazca ligado al cliente: antes el panel mandaba `detalle.personaId`
   // y esa propiedad NUNCA venía en la respuesta, así que el vínculo se perdía
@@ -256,9 +282,12 @@ export const enviarMensaje = async (req, res) => {
   const auth = await conversacionAutorizada(req, res, req.params.convId)
   if (!auth) return
   const { texto } = req.body || {}
-  if (!texto?.trim()) {
+  if (typeof texto !== 'string' || !texto.trim()) {
     return res.status(400).json({ message: 'El mensaje está vacío.' })
   }
+  // WhatsApp no acepta mensajes de más de ~65.000 caracteres: el envío fallaba
+  // con un error del protocolo que no decía nada.
+  if (texto.length > MAX_MENSAJE) return res.status(400).json({ message: 'El mensaje es demasiado largo.' })
   try {
     await bot.enviarTexto(auth.conv.sesion_id, auth.conv, texto.trim(), {
       enviadoPor: req.user.usuarioId,
@@ -278,6 +307,8 @@ export const enviarMensaje = async (req, res) => {
 
 // La agenda completa y las plantillas de la oficina no son para un usuario
 // Cliente: él solo ve el chat de su propia empresa.
+const MAX_MENSAJE = 4096
+
 const soloEquipo = (req, res) => {
   if (req.user?.rol === 'Cliente') {
     res.status(403).json({ message: 'No tienes acceso a esta función.' })
@@ -306,7 +337,9 @@ export const iniciarConversacion = async (req, res) => {
   const { telefono, nombre, empresaId, texto } = req.body || {}
   const tel = repo.numeroChileno(telefono)
   if (!tel) return res.status(400).json({ message: 'El número no es válido. Usa un número chileno, por ejemplo 9 1234 5678.' })
-  if (!texto?.trim()) return res.status(400).json({ message: 'Escribe el primer mensaje.' })
+  if (typeof texto !== 'string' || !texto.trim()) return res.status(400).json({ message: 'Escribe el primer mensaje.' })
+  if (texto.length > MAX_MENSAJE) return res.status(400).json({ message: 'El mensaje es demasiado largo.' })
+  if (empresaId && !ES_UUID.test(String(empresaId))) return res.status(400).json({ message: 'La empresa indicada no es válida.' })
   try {
     const existe = await bot.existeEnWhatsapp(req.params.id, tel)
     if (!existe) return res.status(400).json({ message: `El +${tel} no tiene WhatsApp.` })
@@ -332,7 +365,10 @@ export const iniciarConversacion = async (req, res) => {
 export const vincularCliente = async (req, res) => {
   const auth = await conversacionAutorizada(req, res, req.params.convId)
   if (!auth) return
-  const v = await repo.vincularConversacion(req.params.convId, req.body?.empresaId)
+  if (!ES_UUID.test(String(req.body?.empresaId || ''))) {
+    return res.status(404).json({ message: 'La empresa no existe en tu organización.' })
+  }
+  const v = await repo.vincularConversacion(req.params.convId, req.body.empresaId)
   if (!v) return res.status(404).json({ message: 'La empresa no existe en tu organización.' })
   res.json({ empresaId: v.empresa_id, empresaNombre: v.razon_social })
 }
@@ -348,6 +384,7 @@ export const guardarPlantilla = async (req, res) => {
   const contenido = String(req.body?.contenido || '').trim()
   if (!nombre || !contenido) return res.status(400).json({ message: 'La plantilla necesita nombre y texto.' })
   if (nombre.length > 120) return res.status(400).json({ message: 'El nombre es demasiado largo.' })
+  if (contenido.length > MAX_MENSAJE) return res.status(400).json({ message: 'El texto de la plantilla es demasiado largo.' })
   const p = await repo.guardarPlantilla(req.user?.organizacionId || null, { id: req.params.id || null, nombre, contenido })
   if (!p) return res.status(404).json({ message: 'La plantilla no existe.' })
   res.json(p)
@@ -380,7 +417,8 @@ export const descargarAdjunto = async (req, res) => {
 export const setAutoConversacion = async (req, res) => {
   const auth = await conversacionAutorizada(req, res, req.params.convId)
   if (!auth) return
-  const valor = await repo.setAutoIaConversacion(req.params.convId, req.body?.activo)
+  if (typeof req.body?.activo !== 'boolean') return res.status(400).json({ message: 'Indica activo: true o false.' })
+  const valor = await repo.setAutoIaConversacion(req.params.convId, req.body.activo)
   res.json({ autoIa: valor })
 }
 
@@ -401,6 +439,8 @@ const CONTENIDO_MAX = 4000
 
 // GET /api/whatsapp/conocimiento
 export const listarConocimiento = async (req, res) => {
+  // Un sesionId mal formado reventaba la consulta con un 500.
+  if (req.query.sesionId && !ES_UUID.test(String(req.query.sesionId))) return res.json({ conocimiento: [] })
   const filas = await repo.listarConocimiento(req.user.organizacionId, req.query.sesionId || null)
   res.json({ conocimiento: filas })
 }
@@ -409,6 +449,9 @@ export const listarConocimiento = async (req, res) => {
 export const crearConocimiento = async (req, res) => {
   const { seccion, titulo, contenido, orden, sesionId } = req.body || {}
 
+  if ([seccion, titulo, contenido].some(v => v !== undefined && v !== null && typeof v !== 'string')) {
+    return res.status(400).json({ message: 'Sección, título y contenido tienen que ser texto.' })
+  }
   if (!seccion?.trim()) return res.status(400).json({ message: 'La sección es obligatoria.' })
   if (!contenido?.trim()) return res.status(400).json({ message: 'El contenido es obligatorio.' })
   if (seccion.length > SECCIONES_MAX) {

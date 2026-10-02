@@ -372,10 +372,18 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
                         </div>
 
                         <div className="flex-1 overflow-y-auto p-4">
-                            {/* El HTML entrante ya lo saneó el servidor antes de
-                                guardarlo: lo escribió un desconocido. */}
-                            <CuerpoCorreo texto={abierto.cuerpoHtml || abierto.cuerpoTexto}
-                                className="text-xs text-slate-700 leading-relaxed" />
+                            {/* El HTML entrante ya lo saneó el servidor: lo escribió
+                                un desconocido. El TEXTO PLANO se muestra siempre
+                                como texto, nunca por CuerpoCorreo: ese componente
+                                decide si algo es HTML mirando si tiene etiquetas,
+                                y un correo de texto con «<img onerror=…>» pasaba
+                                como HTML y se ejecutaba (02-10-2026). */}
+                            {abierto.cuerpoHtml
+                                ? <CuerpoCorreo texto={abierto.cuerpoHtml}
+                                    className="text-xs text-slate-700 leading-relaxed" />
+                                : <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
+                                    {abierto.cuerpoTexto || '(sin texto)'}
+                                  </p>}
 
                             {abierto.adjuntos?.length > 0 && (
                                 <div className="mt-4 pt-3 border-t border-[#efe8dd]">

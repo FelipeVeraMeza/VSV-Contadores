@@ -294,6 +294,7 @@ async function arrancarSocket(sesionId) {
 
       if (connection === 'open') {
         r.qr = null
+        r.intentos = 0
         // El JID propio trae el número con el que quedó vinculada la sesión.
         const telefono = (sock.user?.id || '').split(':')[0].split('@')[0] || null
         await setEstado(sesionId, 'conectado', telefono)
@@ -327,13 +328,27 @@ async function arrancarSocket(sesionId) {
         }
 
         // Caída temporal (incluye el 515 'restartRequired' tras escanear).
+        //
+        // CON ESPERA CRECIENTE · 02-10-2026. Reconectaba al instante: si la red
+        // del servidor estaba caída, cada intento fallaba enseguida y disparaba
+        // otro, en bucle —consultando la versión de WhatsApp por internet y
+        // escribiendo el estado en la base varias veces por segundo—. Ahora
+        // espera 2 s, 4 s, 8 s… hasta un minuto. El 515 tras escanear el QR
+        // reconecta al toque, que es lo que WhatsApp pide en ese caso.
         await setEstado(sesionId, 'conectando')
-        console.warn(`⚠️ [WA:${sesionId.slice(0, 8)}] Conexión cerrada (${codigo ?? '?'}), reconectando…`)
+        const inmediato = codigo === DisconnectReason.restartRequired
+        r.intentos = inmediato ? 0 : (r.intentos || 0) + 1
+        const espera = inmediato ? 0 : Math.min(60_000, 1000 * 2 ** Math.min(r.intentos, 6))
+        console.warn(`⚠️ [WA:${sesionId.slice(0, 8)}] Conexión cerrada (${codigo ?? '?'}), reconectando en ${Math.round(espera / 1000)} s…`)
         r.arrancando = false
-        arrancarSocket(sesionId).catch((e) => {
-          r.error = e.message
-          setEstado(sesionId, 'desconectado')
-        })
+        setTimeout(() => {
+          // Si mientras tanto alguien la cerró o la volvió a abrir, no se insiste.
+          if (r.sock || r.estado === 'desconectado') return
+          arrancarSocket(sesionId).catch((e) => {
+            r.error = e.message
+            setEstado(sesionId, 'desconectado')
+          })
+        }, espera)
       }
     })
 

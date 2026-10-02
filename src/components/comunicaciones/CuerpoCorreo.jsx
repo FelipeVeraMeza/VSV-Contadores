@@ -41,8 +41,72 @@ export const aHtmlEditor = (texto) => {
         .join('');
 };
 
+// ----------------------------------------------------------------------------
+// SEGUNDA LLAVE · el saneo también acá (02-10-2026)
+// ----------------------------------------------------------------------------
+// «Lo que llega ya pasó por el servidor» resultó no ser cierto en todos los
+// caminos: un correo ENTRANTE de solo texto se guardaba sin sanear (se suponía
+// texto), y un cuerpo de campaña en texto plano lleva insertados valores de una
+// planilla Excel tal cual. En los dos casos, si el texto traía etiquetas, este
+// componente lo tomaba por HTML y lo insertaba crudo: `<img onerror=…>` corría
+// en la pantalla de quien abriera el correo.
+//
+// Así que acá se vuelve a limpiar con la MISMA lista blanca del servidor
+// (src/utils/htmlCorreo.js). Con el parser del navegador, no con expresiones
+// regulares: lo que no está en la lista no existe, se haya escrito como se haya
+// escrito.
+const PERMITIDAS = new Set([
+    'P', 'BR', 'DIV', 'SPAN', 'STRONG', 'B', 'EM', 'I', 'U', 'S', 'STRIKE',
+    'A', 'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'BLOCKQUOTE', 'HR',
+    'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD',
+]);
+const ESTILOS = new Set(['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-align']);
+const SOSPECHOSO = /url\s*\(|expression\s*\(|javascript:|@import/i;
+
+const limpiarElemento = (el) => {
+    for (const hijo of [...el.childNodes]) {
+        if (hijo.nodeType === 8) { hijo.remove(); continue; }            // comentario
+        if (hijo.nodeType !== 1) continue;                               // texto: queda
+        limpiarElemento(hijo);
+        if (!PERMITIDAS.has(hijo.tagName)) {
+            // Lo peligroso se va con su contenido; el resto se «desenvuelve».
+            if (/^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|FORM|INPUT|BUTTON|SELECT|TEXTAREA|LINK|META|NOSCRIPT|SVG|MATH|IMG|VIDEO|AUDIO|BASE|TITLE|HEAD)$/.test(hijo.tagName)) {
+                hijo.remove();
+            } else {
+                hijo.replaceWith(...hijo.childNodes);
+            }
+            continue;
+        }
+        for (const { name, value } of [...hijo.attributes]) {
+            const n = name.toLowerCase();
+            if (n === 'style') {
+                const limpio = value.split(';').map(d => d.trim()).filter(d => {
+                    const i = d.indexOf(':');
+                    return i > 0 && ESTILOS.has(d.slice(0, i).trim().toLowerCase()) && !SOSPECHOSO.test(d.slice(i + 1));
+                }).join('; ');
+                if (limpio) hijo.setAttribute('style', limpio); else hijo.removeAttribute(name);
+            } else if (n === 'href' && hijo.tagName === 'A' && /^(https?:|mailto:)/i.test(value.trim())) {
+                hijo.setAttribute('target', '_blank');
+                hijo.setAttribute('rel', 'noopener noreferrer');
+            } else if (!(n === 'target' || n === 'rel') || hijo.tagName !== 'A') {
+                hijo.removeAttribute(name);
+            }
+        }
+    }
+};
+
+export const sanearHtml = (html) => {
+    if (typeof DOMParser === 'undefined') return '';
+    const doc = new DOMParser().parseFromString(`<div>${String(html || '')}</div>`, 'text/html');
+    const raiz = doc.body.firstElementChild;
+    if (!raiz) return '';
+    limpiarElemento(raiz);
+    return raiz.innerHTML;
+};
+
 const CuerpoCorreo = ({ texto, className = '' }) => {
     const contenido = String(texto || '');
+    const limpio = React.useMemo(() => (HTML.test(contenido) ? sanearHtml(contenido) : ''), [contenido]);
     if (!contenido.trim()) {
         return <p className={`italic text-slate-400 ${className}`}>(no se guardó el texto de este envío)</p>;
     }
@@ -53,7 +117,7 @@ const CuerpoCorreo = ({ texto, className = '' }) => {
         <div
             className={`[&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5
                         [&_a]:text-emerald-700 [&_a]:underline [&_p]:mb-2 ${className}`}
-            dangerouslySetInnerHTML={{ __html: contenido }}
+            dangerouslySetInnerHTML={{ __html: limpio }}
         />
     );
 };
