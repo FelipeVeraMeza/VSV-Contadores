@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { pedir, pool, cerrar, alTerminar, sesionDe } from '../arnes.mjs';
 import {
   CAMPOS, armarHtml, armarRemitente, tokenBaja, leerTokenBaja,
-  progresoCampana, estadoCampana,
+  progresoCampana, estadoCampana, enviarCampana,
 } from '../../src/controllers/correos.controllers.js';
 import * as repo from '../../src/services/whatsapp/whatsappRepo.js';
 import * as cheerio from 'cheerio';
@@ -103,15 +103,30 @@ describe('Correo · campañas', () => {
   });
 
   test('dos envíos simultáneos no pasan los dos', async () => {
-    // Sin destinatarios: el que gane el turno termina en 400 sin mandar nada.
-    const r = await Promise.all([1, 2, 3].map(() => pedir('/correos/campana', {
-      metodo: 'POST', cuerpo: { empresaIds: [], asunto: `${MARCA} carrera`, cuerpo: 'x', soloPrueba: true, correoPrueba: 'qa@ejemplo.cl' } })));
-    const estados = r.map(x => x.estado);
-    if (estados.every(e => e === 429)) {
-      console.log('  ℹ el limitador de envíos ya estaba agotado: no se pudo medir la carrera');
+    // Se llama al controlador dos veces SIN esperar entre una y otra, dentro de
+    // este mismo proceso: así el solapamiento está garantizado. Por HTTP
+    // dependía de que el servidor recibiera las peticiones a la vez, y a veces
+    // las atendía en fila y la prueba no medía nada. Sin destinatarios: el que
+    // gana el turno termina en 400 sin mandar nada.
+    const s = await sesionDe();
+    const req = () => ({
+      user: { usuarioId: s.usuario_id, organizacionId: s.organizacion_id, nombre: 'QA', rol: 'Administrador' },
+      body: { empresaIds: [], asunto: `${MARCA} carrera`, cuerpo: 'x', soloPrueba: true, correoPrueba: 'qa@ejemplo.cl' },
+    });
+    const respuesta = () => {
+      const r = { estado: 200 };
+      r.status = (c) => { r.estado = c; return r; };
+      r.json = () => r;
+      return r;
+    };
+    const [a, b] = [respuesta(), respuesta()];
+    await Promise.all([enviarCampana(req(), a), enviarCampana(req(), b)]);
+    const estados = [a.estado, b.estado].sort();
+    if (estados.includes(503)) {
+      console.log('  ℹ este proceso no tiene vía de correo configurada: no se pudo medir la carrera');
       return;
     }
-    assert.ok(estados.includes(409), `ninguna se frenó por envío en curso: ${estados.join(', ')}`);
+    assert.deepEqual(estados, [400, 409], `respondieron ${estados.join(' y ')}`);
   });
 });
 
