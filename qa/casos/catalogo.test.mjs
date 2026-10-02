@@ -341,12 +341,17 @@ describe('Precio cobrado vs. tramo de facturación', () => {
 
     for (const c of (r.datos.clients || []).slice(0, 40)) {
       if (c.precioSugerido === null || c.precioSugerido === undefined) continue;
+      // La base del tramo es la FACTURACIÓN TOTAL y, si no está cargada, las
+      // ventas: así lo calcula getClientesCRM desde el 30-09-2026. Esta prueba
+      // seguía mirando solo las ventas y fallaba con empresas que tienen las
+      // dos cifras distintas (AMIL SPA: tramo $50.000 por facturación, $40.000
+      // por ventas). El sistema estaba bien; la prueba medía otra regla.
       const { rows } = await pool.query(
         `SELECT t.precio_neto FROM plan_precio_tramo t
            JOIN empresa e ON e.plan_id = t.plan_id
           WHERE e.id = $1 AND t.activo
-            AND e.ventas_mensuales >= t.tramo_min
-            AND e.ventas_mensuales <  t.tramo_max
+            AND COALESCE(e.facturacion_total, e.ventas_mensuales) >= t.tramo_min
+            AND COALESCE(e.facturacion_total, e.ventas_mensuales) <  t.tramo_max
           LIMIT 1`, [c.id]);
       if (!rows.length) continue;
       assert.equal(Number(c.precioSugerido), Number(rows[0].precio_neto),
