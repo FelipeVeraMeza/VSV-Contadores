@@ -455,8 +455,6 @@ async function procesarEntrante(sesionId, msg, jid) {
   }
 
   try {
-    await r.sock?.sendPresenceUpdate('composing', jid)
-
     const [historial, filasConoc, cfg, precios] = await Promise.all([
       repo.historialParaIA(conv.id),
       repo.obtenerConocimiento(sesion.organizacion_id, sesionId),
@@ -465,6 +463,10 @@ async function procesarEntrante(sesionId, msg, jid) {
     ])
 
     if (cfg && cfg.activo === false) return
+    // «Escribiendo…» recién cuando de verdad se va a responder. Antes se
+    // mandaba antes de leer la configuración: con la IA apagada en la
+    // configuración, el cliente veía «escribiendo…» y nunca llegaba nada.
+    await r.sock?.sendPresenceUpdate('composing', jid).catch(() => {})
 
     // El historial ya incluye el mensaje recién guardado: lo sacamos para
     // pasarlo aparte y no duplicar el último turno.

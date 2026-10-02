@@ -53,18 +53,26 @@ export async function usePostgresAuthState(sesionId) {
     state: {
       creds,
       keys: {
+        // UNA CONSULTA PARA TODAS LAS CLAVES · 02-10-2026
+        // Baileys pide decenas de claves de una vez (pre-keys, sesiones de
+        // cada contacto). Eran una consulta por clave: con 40 claves, 40 viajes
+        // a la base en cada mensaje cifrado, y una conexión del pool por cada
+        // una mientras duraban.
         get: async (type, ids) => {
           const data = {}
-          await Promise.all(
-            ids.map(async (id) => {
-              let valor = await leer(`${type}-${id}`)
-              // Baileys espera este tipo concreto, no un objeto plano.
-              if (type === 'app-state-sync-key' && valor) {
-                valor = proto.Message.AppStateSyncKeyData.fromObject(valor)
-              }
-              if (valor) data[id] = valor
-            })
+          if (!ids?.length) return data
+          const { rows } = await pool.query(
+            'SELECT clave, valor FROM whatsapp_credencial WHERE sesion_id = $1 AND clave = ANY($2::text[])',
+            [sesionId, ids.map((id) => `${type}-${id}`)]
           )
+          const prefijo = `${type}-`
+          for (const fila of rows) {
+            let valor = desdeJson(fila.valor)
+            if (type === 'app-state-sync-key' && valor) {
+              valor = proto.Message.AppStateSyncKeyData.fromObject(valor)
+            }
+            if (valor) data[fila.clave.slice(prefijo.length)] = valor
+          }
           return data
         },
         set: async (data) => {

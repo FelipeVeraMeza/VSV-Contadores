@@ -675,6 +675,10 @@ export const reagendarReunion = async (req, res) => {
                 SET inicia_at = $4,
                     duracion_min = COALESCE($5, duracion_min),
                     estado = 'agendada',
+                    -- El recordatorio de 15 minutos antes se marca como enviado
+                    -- en la base. Si ya se había mandado para la hora VIEJA,
+                    -- sin esto la nueva hora quedaba sin recordatorio. (02-10-2026)
+                    recordatorio_at = NULL,
                     updated_at = NOW()
               WHERE id = $1
                 AND organizacion_id IS NOT DISTINCT FROM $2::uuid

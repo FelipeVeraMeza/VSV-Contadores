@@ -1427,6 +1427,20 @@ let reservandoCampana = false;
 
 export const enviarCampana = async (req, res) => {
     let tomoElTurno = false;
+    // EL TURNO SE TOMA LO PRIMERO, ANTES DE CUALQUIER `await` · 02-10-2026
+    // `estadoCampana.activo` se encendía recién después de leer el perfil, las
+    // bajas, las empresas, la huella y la cuota, y de insertar la campaña.
+    // Dos clics casi juntos pasaban los dos el control de «envío en curso»
+    // —y también el de «campaña repetida», porque ninguno había insertado
+    // todavía— y la misma campaña salía dos veces a todos los clientes.
+    // Node atiende esto en un solo hilo: entre este `if` y la reserva no puede
+    // colarse otra petición. Cualquier salida antes de encender
+    // `estadoCampana.activo` libera el turno en el `finally`.
+    if (estadoCampana.activo || reservandoCampana) {
+        return res.status(409).json({ success: false, message: 'Ya hay un envío en curso. Espera a que termine.' });
+    }
+    reservandoCampana = true;
+    tomoElTurno = true;
     try {
         const {
             empresaIds, asunto, cuerpo: cuerpoCrudo, firma, firmaImagen, soloPrueba, plantillaId,
@@ -1467,19 +1481,6 @@ export const enviarCampana = async (req, res) => {
         if (!asunto?.trim() || cuerpoVacio(cuerpo)) {
             return res.status(400).json({ success: false, message: 'Falta el asunto o el texto.' });
         }
-        if (estadoCampana.activo || reservandoCampana) {
-            return res.status(409).json({ success: false, message: 'Ya hay un envío en curso. Espera a que termine.' });
-        }
-        // EL TURNO SE TOMA ACÁ, ANTES DEL PRIMER `await` · 02-10-2026
-        // `estadoCampana.activo` se encendía recién después de leer bajas,
-        // empresas, la huella y la cuota, y de insertar la campaña: varios
-        // viajes a la base. Dos clics casi juntos pasaban los dos este control
-        // —y también el de «campaña repetida», porque ninguno había insertado
-        // todavía— y la misma campaña salía dos veces a todos los clientes.
-        // Node corre esto en un solo hilo: entre el `if` de arriba y esta línea
-        // no puede colarse otra petición.
-        reservandoCampana = true;
-        tomoElTurno = true;
         const problemaAdjuntos = validarAdjuntos(adjuntos);
         if (problemaAdjuntos) {
             return res.status(400).json({ success: false, message: problemaAdjuntos });

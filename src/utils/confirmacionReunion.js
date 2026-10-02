@@ -27,16 +27,29 @@ import * as repo from '../services/whatsapp/whatsappRepo.js';
 // Chile: 9 dígitos móviles. Se arma el JID que espera WhatsApp (56 + número).
 // Devuelve null si no parece un móvil chileno: mandarle un mensaje a un número
 // mal formado no falla ruidosamente, simplemente no llega nunca.
+//
+// SOLO MÓVILES · 02-10-2026. Antes, a un número de 8 dígitos se le anteponía un
+// 9 «por si era un móvil sin el 9». Pero un fijo antiguo de Santiago también
+// tiene 8 dígitos: «2234 5678» se convertía en «9 2234 5678», que es el celular
+// de OTRA persona, y le llegaba el enlace de la reunión del cliente. Y un fijo
+// de 9 dígitos («2 2345 6789») se aceptaba aunque no tiene WhatsApp. Ahora solo
+// pasa un móvil chileno completo: 9 dígitos que empiezan con 9.
 const jidDesdeTelefono = (tel) => {
     const d = String(tel || '').replace(/\D/g, '');
     if (!d) return null;
     let n = d;
-    if (n.startsWith('56')) n = n.slice(2);
-    n = n.replace(/^0+/, '');
-    if (n.length === 8) n = '9' + n;          // fijo antiguo o móvil sin el 9
-    if (n.length !== 9) return null;
+    if (n.startsWith('56') && n.length === 11) n = n.slice(2);
+    if (n.length !== 9 || !n.startsWith('9')) return null;
     return `56${n}@s.whatsapp.net`;
 };
+
+// El correo al cliente es HTML: el título de la reunión, el nombre del
+// contacto y el enlace se escriben dentro de él. Sin escapar, un título como
+// «Revisión <IVA> & otros» rompía el correo, y uno malintencionado metía HTML
+// en un mensaje que sale a nombre de la firma.
+const esc = (t) => String(t ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 // La fecha, escrita como la diría una persona. El servidor corre en hora de
 // Chile (src/config/zonaHoraria.js), así que toLocaleString ya da la hora local.
@@ -76,12 +89,20 @@ const contactoDeLaReunion = async ({ personaId, empresaId }) => {
 
 // La sesión de WhatsApp por la que sale el mensaje: la primera conectada de la
 // organización. Si no hay ninguna, no se manda y se dice por qué.
+//
+// DOS ARREGLOS · 02-10-2026
+//   · `!organizacionId ||` dejaba que una cuenta sin organización mandara la
+//     confirmación desde el WhatsApp de CUALQUIER firma. La organización tiene
+//     que coincidir, también cuando es nula.
+//   · Se miraba `estado` de la BASE, que queda en «conectado» si el proceso se
+//     reinició sin reconectar: se elegía esa sesión muerta aunque hubiera otra
+//     viva, y el aviso fallaba. Ahora manda el estado real del proceso.
 const sesionConectada = async (organizacionId) => {
     try {
         const activas = await repo.listarSesionesActivas();
         return (activas || []).find(s =>
-            s.estado === 'conectado' &&
-            (!organizacionId || String(s.organizacion_id) === String(organizacionId))) || null;
+            bot.estadoDe(s.id).estado === 'conectado' &&
+            String(s.organizacion_id || '') === String(organizacionId || '')) || null;
     } catch { return null; }
 };
 
@@ -106,6 +127,7 @@ const avisar = async (reunion, { organizacionId, enlace, motivo }) => {
 
     const cuando = mayus(cuandoLegible(reunion.iniciaAt));
     const saludo = contacto.nombre ? `Hola ${String(contacto.nombre).split(' ')[0]}` : 'Hola';
+    const enlaceSeguro = /^https?:\/\//i.test(String(enlace || '')) ? enlace : null;
 
     const lineas = [
         `${saludo}, ${r.verbo}:`,
@@ -145,13 +167,13 @@ const avisar = async (reunion, { organizacionId, enlace, motivo }) => {
                 subject: `${r.asunto}${cuando ? ` · ${cuando} h` : ''}`,
                 html: `
                     <div style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;color:#1f2937;line-height:1.6">
-                      <p>${saludo}, ${r.verbo}:</p>
+                      <p>${esc(saludo)}, ${r.verbo}:</p>
                       <table style="border-collapse:collapse;margin:16px 0">
-                        ${cuando ? `<tr><td style="padding:4px 16px 4px 0;color:#6b7280">Cuándo</td><td style="padding:4px 0"><strong${cancelada ? ' style="text-decoration:line-through;color:#9ca3af"' : ''}>${cuando} h</strong></td></tr>` : ''}
+                        ${cuando ? `<tr><td style="padding:4px 16px 4px 0;color:#6b7280">Cuándo</td><td style="padding:4px 0"><strong${cancelada ? ' style="text-decoration:line-through;color:#9ca3af"' : ''}>${esc(cuando)} h</strong></td></tr>` : ''}
                         ${cancelada ? '' : `<tr><td style="padding:4px 16px 4px 0;color:#6b7280">Duración</td><td style="padding:4px 0">${reunion.duracionMin || 30} minutos</td></tr>`}
-                        ${reunion.titulo ? `<tr><td style="padding:4px 16px 4px 0;color:#6b7280">Tema</td><td style="padding:4px 0">${reunion.titulo}</td></tr>` : ''}
+                        ${reunion.titulo ? `<tr><td style="padding:4px 16px 4px 0;color:#6b7280">Tema</td><td style="padding:4px 0">${esc(reunion.titulo)}</td></tr>` : ''}
                       </table>
-                      ${(!cancelada && enlace) ? `<p><a href="${enlace}" style="display:inline-block;background:#059669;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">Entrar a la reunión</a></p>` : ''}
+                      ${(!cancelada && enlaceSeguro) ? `<p><a href="${esc(enlaceSeguro)}" style="display:inline-block;background:#059669;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">Entrar a la reunión</a></p>` : ''}
                       <p style="color:#6b7280;font-size:13px">${cancelada ? 'Si quiere que la reagendemos, responda este correo.' : 'Si no puede asistir, responda este correo y lo reagendamos.'}</p>
                       <p style="color:#6b7280;font-size:13px">VSV Consultores</p>
                     </div>`,
