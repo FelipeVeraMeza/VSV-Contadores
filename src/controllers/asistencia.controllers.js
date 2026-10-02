@@ -41,10 +41,12 @@ export const listAsistencia = async (req, res) => {
     }
     const empresaId = (req.query.empresaId && req.query.empresaId !== 'undefined') ? req.query.empresaId : null;
     const col = empresaId ? 'a.empresa_id' : 'a.organizacion_id';
-    const params = [empresaId || orgId];
-    let filtro = '';
+    // La organización va SIEMPRE: con solo `empresa_id` del query, el id de una
+    // empresa ajena mostraba la asistencia de sus trabajadores.
+    const params = [empresaId || orgId, orgId];
+    let filtro = ' AND a.organizacion_id IS NOT DISTINCT FROM $2::uuid';
     const periodoDate = primerDia(req.query.periodo);
-    if (periodoDate) { params.push(periodoDate); filtro = ' AND a.periodo = $2'; }
+    if (periodoDate) { params.push(periodoDate); filtro += ' AND a.periodo = $3'; }
     const { rows } = await pool.query(
       `SELECT a.*, t.nombres, t.apellido_paterno, t.apellido_materno, e.razon_social AS empresa_nombre
        FROM rem_asistencia_periodo a JOIN rem_trabajador t ON t.id = a.trabajador_id
@@ -73,7 +75,17 @@ export const upsertAsistencia = async (req, res) => {
     const t = await cargarTrabajador(req, b.trabajadorId);
     if (!t) return res.status(404).json({ message: 'Trabajador no encontrado' });
 
-    const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
+    // Los valores fuera de rango se recortaban sin avisar (45 días → 31, «abc»
+    // → 30, -3 → 0): la pantalla decía «guardado» con otro número.
+    const num = (v, d = 0) => (v === undefined || v === null || v === '' ? d : Number(v));
+    const campos = { diasTrabajados: num(b.diasTrabajados, 30), diasAusente: num(b.diasAusente),
+                     atrasosMin: num(b.atrasosMin), horasExtra: num(b.horasExtra) };
+    for (const [k, v] of Object.entries(campos)) {
+      if (!Number.isFinite(v) || v < 0) return res.status(400).json({ message: `El campo ${k} tiene que ser un número mayor o igual a cero.` });
+    }
+    if (campos.diasTrabajados > 31 || campos.diasAusente > 31 || campos.diasTrabajados + campos.diasAusente > 31) {
+      return res.status(400).json({ message: 'Los días trabajados y ausentes no pueden sumar más de 31 en el mes.' });
+    }
     const { rows } = await pool.query(
       `INSERT INTO rem_asistencia_periodo
          (organizacion_id, empresa_id, trabajador_id, periodo, dias_trabajados, dias_ausente, atrasos_min, horas_extra, obs, creado_por)
@@ -84,8 +96,8 @@ export const upsertAsistencia = async (req, res) => {
          obs = EXCLUDED.obs, updated_at = CURRENT_TIMESTAMP
        RETURNING *`,
       [t.organizacion_id, t.empresa_id, t.id, periodoDate,
-       Math.min(31, Math.max(0, num(b.diasTrabajados, 30))), Math.max(0, num(b.diasAusente)),
-       Math.max(0, Math.round(num(b.atrasosMin))), Math.max(0, num(b.horasExtra)), b.obs || null,
+       campos.diasTrabajados, campos.diasAusente,
+       Math.round(campos.atrasosMin), campos.horasExtra, b.obs || null,
        req.user?.usuarioId || null]
     );
     return res.status(200).json({ success: true, asistencia: aFila(rows[0]) });

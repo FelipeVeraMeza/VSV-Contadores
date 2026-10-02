@@ -136,7 +136,7 @@ export const getCompanies = async (req, res) => {
             const rutLimpio = cleanRut(searchTerm);
             const searchHash = generateHash(rutLimpio); 
 
-            const ilikeTerm = `%${searchTerm}%`;
+            const ilikeTerm = `%${String(searchTerm).replace(/[\\%_]/g, c => '\\' + c)}%`;   // «_» o «%» se buscan como texto
             const idxNombre = queryParams.length + 1;
             const idxHash = queryParams.length + 2;
 
@@ -182,7 +182,6 @@ export const getCompanies = async (req, res) => {
         res.status(500).json({ 
             success: false,
             message: 'Error de extracción en el búnker de datos.',
-            details: err.message 
         });
     }
 };
@@ -246,7 +245,20 @@ export const getCompanyById = async (req, res) => {
     }
 };
 
+// TRANSACCIÓN EN UN SOLO CLIENTE · 02-10-2026
+// Antes esta función hacía `pool.query('BEGIN')` y `pool.query('COMMIT')` sobre
+// el POOL: cada consulta puede salir por una conexión distinta, así que el
+// BEGIN, los INSERT/UPDATE y el COMMIT no formaban una transacción (un error a
+// mitad de camino dejaba la mitad guardada), y una conexión podía volver al
+// pool con un BEGIN abierto y arrastrar consultas ajenas. Ahora todo pasa por
+// un cliente propio que se libera al terminar.
 export const createCompany = async (req, res) => {
+    const tx = await pool.connect();
+    try { return await createCompanyEnTx(tx, req, res); }
+    finally { tx.release(); }
+};
+
+const createCompanyEnTx = async (tx, req, res) => {
     const { 
         razonSocial, rut, giro, regimenTributario,
         telefonoCorporativo, emailCorporativo,
@@ -257,7 +269,7 @@ export const createCompany = async (req, res) => {
     } = req.body;
 
     try {
-        await pool.query('BEGIN');
+        await tx.query('BEGIN');
 
         const rutStandard = cleanRut(rut);
         const rutHash = generateHash(rutStandard);
@@ -276,7 +288,7 @@ export const createCompany = async (req, res) => {
             RETURNING id
         `;
 
-        const companyRes = await pool.query(companyQuery, [
+        const companyRes = await tx.query(companyQuery, [
             razonSocial.trim(),
             rutEncrypted,
             rutHash,
@@ -292,26 +304,32 @@ export const createCompany = async (req, res) => {
         
         const newEmpresaId = companyRes.rows[0].id;
 
-        await pool.query(
-            `INSERT INTO empresa_credenciales (empresa_id, sii_rut_encrypted, sii_email_encrypted, sii_password_encrypted) 
-             VALUES ($1, $2, $3, $4)`,
-            [newEmpresaId, encrypt(cleanRut(siiRut)), encrypt(siiEmail), encrypt(siiPassword)]
+        // Las cuatro columnas de credenciales son NOT NULL y `encrypt('')`
+        // devuelve null: faltaba `web_password_encrypted` y cualquier dato vacío
+        // del SII hacía fallar el alta completa con un 500. Lo vacío se guarda
+        // como cadena vacía, igual que en el alta del CRM (clientes.controllers).
+        const cifrarOVacio = (v) => (v && String(v).trim() ? encrypt(String(v).trim()) : '');
+        await tx.query(
+            `INSERT INTO empresa_credenciales
+                (empresa_id, sii_rut_encrypted, sii_email_encrypted, sii_password_encrypted, web_password_encrypted) 
+             VALUES ($1, $2, $3, $4, '')`,
+            [newEmpresaId, cifrarOVacio(siiRut ? cleanRut(siiRut) : ''), cifrarOVacio(siiEmail), cifrarOVacio(siiPassword)]
         );
 
-        await pool.query(
+        await tx.query(
             `INSERT INTO sucursal (empresa_id, direccion, comuna, ciudad, es_casa_matriz) 
              VALUES ($1, $2, $3, $4, TRUE)`,
             [newEmpresaId, direccion, comuna, ciudad]
         );
 
         if (usuarioId) {
-            await pool.query(
+            await tx.query(
                 'INSERT INTO audita (usuario_id, empresa_id) VALUES ($1, $2)', 
                 [usuarioId, newEmpresaId]
             );
         }
 
-        await pool.query('COMMIT');
+        await tx.query('COMMIT');
 
         res.status(201).json({
             id: newEmpresaId,
@@ -321,7 +339,7 @@ export const createCompany = async (req, res) => {
         });
 
     } catch (err) {
-        await pool.query('ROLLBACK');
+        await tx.query('ROLLBACK');
         console.error('❌ Fallo Crítico en Registro:', err.message);
 
         if (err.code === '23505') {
@@ -332,7 +350,20 @@ export const createCompany = async (req, res) => {
     }
 };
 
+// TRANSACCIÓN EN UN SOLO CLIENTE · 02-10-2026
+// Antes esta función hacía `pool.query('BEGIN')` y `pool.query('COMMIT')` sobre
+// el POOL: cada consulta puede salir por una conexión distinta, así que el
+// BEGIN, los INSERT/UPDATE y el COMMIT no formaban una transacción (un error a
+// mitad de camino dejaba la mitad guardada), y una conexión podía volver al
+// pool con un BEGIN abierto y arrastrar consultas ajenas. Ahora todo pasa por
+// un cliente propio que se libera al terminar.
 export const updateCompany = async (req, res) => {
+    const tx = await pool.connect();
+    try { return await updateCompanyEnTx(tx, req, res); }
+    finally { tx.release(); }
+};
+
+const updateCompanyEnTx = async (tx, req, res) => {
     const { id } = req.params;
     const { 
         razonSocial, rut, giro, regimenTributario, 
@@ -343,7 +374,14 @@ export const updateCompany = async (req, res) => {
     } = req.body;
 
     try {
-        await pool.query('BEGIN');
+        // La empresa tiene que ser de la organización de quien edita: con el id
+        // de una empresa ajena se le cambiaban los datos y las claves del SII.
+        const { rows: mia } = await tx.query(
+            'SELECT 1 FROM empresa WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid',
+            [id, req.user?.organizacionId || null]);
+        if (!mia.length) return res.status(404).json({ success: false, message: 'Empresa no encontrada.' });
+
+        await tx.query('BEGIN');
 
         const rutLimpio = cleanRut(rut);
         const rutHash = generateHash(rutLimpio);
@@ -370,7 +408,7 @@ export const updateCompany = async (req, res) => {
             WHERE id = $12
         `;
         
-        await pool.query(updateCompanyQuery, [
+        await tx.query(updateCompanyQuery, [
             razonSocial.trim(), 
             rutEncrypted, 
             rutHash, 
@@ -385,28 +423,23 @@ export const updateCompany = async (req, res) => {
             id
         ]);
 
-        if (siiPassword && siiPassword.trim() !== "") {
-            await pool.query(
-                `UPDATE empresa_credenciales 
-                 SET sii_rut_encrypted = $1,
-                     sii_email_encrypted = $2, 
-                     sii_password_encrypted = $3, 
-                     updated_at = CURRENT_TIMESTAMP 
-                 WHERE empresa_id = $4`,
-                [encrypt(cleanRut(siiRut)), encrypt(siiEmail), encrypt(siiPassword), id]
-            );
-        } else {
-            await pool.query(
-                `UPDATE empresa_credenciales 
-                 SET sii_rut_encrypted = $1,
-                     sii_email_encrypted = $2, 
-                     updated_at = CURRENT_TIMESTAMP 
-                 WHERE empresa_id = $3`,
-                [encrypt(cleanRut(siiRut)), encrypt(siiEmail), id]
-            );
-        }
+        // Un campo de credencial que no viene NO se pisa: antes un RUT o correo
+        // del SII ausente se cifraba como texto vacío y borraba el guardado, y
+        // el robot dejaba de poder entrar al portal de esa empresa.
+        const siiRutNuevo = siiRut && String(siiRut).trim() ? encrypt(cleanRut(siiRut)) : null;
+        const siiEmailNuevo = siiEmail && String(siiEmail).trim() ? encrypt(siiEmail) : null;
+        const siiClaveNueva = siiPassword && String(siiPassword).trim() !== '' ? encrypt(siiPassword) : null;
+        await tx.query(
+            `UPDATE empresa_credenciales 
+             SET sii_rut_encrypted = COALESCE($1, sii_rut_encrypted),
+                 sii_email_encrypted = COALESCE($2, sii_email_encrypted), 
+                 sii_password_encrypted = COALESCE($3, sii_password_encrypted), 
+                 updated_at = CURRENT_TIMESTAMP 
+             WHERE empresa_id = $4`,
+            [siiRutNuevo, siiEmailNuevo, siiClaveNueva, id]
+        );
 
-        await pool.query(
+        await tx.query(
             `UPDATE sucursal 
              SET direccion = $1, comuna = $2, ciudad = $3, 
                  updated_at = CURRENT_TIMESTAMP
@@ -414,7 +447,7 @@ export const updateCompany = async (req, res) => {
             [direccion, comuna, ciudad, id]
         );
 
-        await pool.query('COMMIT');
+        await tx.query('COMMIT');
         
         res.json({ 
             success: true, 
@@ -422,7 +455,7 @@ export const updateCompany = async (req, res) => {
         });
 
     } catch (err) {
-        await pool.query('ROLLBACK');
+        await tx.query('ROLLBACK');
         console.error('❌ Error crítico en updateCompany:', err.message);
         
         if (err.code === '23505') {
@@ -431,47 +464,66 @@ export const updateCompany = async (req, res) => {
             });
         }
         
+        // Sin `details`: es el texto del error de la base.
         res.status(500).json({ 
             message: 'Error de integridad al procesar la actualización.',
-            details: err.message 
         });
     }
 };
 
+// TRANSACCIÓN EN UN SOLO CLIENTE · 02-10-2026
+// Antes esta función hacía `pool.query('BEGIN')` y `pool.query('COMMIT')` sobre
+// el POOL: cada consulta puede salir por una conexión distinta, así que el
+// BEGIN, los INSERT/UPDATE y el COMMIT no formaban una transacción (un error a
+// mitad de camino dejaba la mitad guardada), y una conexión podía volver al
+// pool con un BEGIN abierto y arrastrar consultas ajenas. Ahora todo pasa por
+// un cliente propio que se libera al terminar.
 export const deleteCompany = async (req, res) => {
+    const tx = await pool.connect();
+    try { return await deleteCompanyEnTx(tx, req, res); }
+    finally { tx.release(); }
+};
+
+const deleteCompanyEnTx = async (tx, req, res) => {
     const { id } = req.params;
 
     try {
-        await pool.query('BEGIN');
-        const { rows: previa } = await pool.query('SELECT razon_social FROM empresa WHERE id = $1', [id]);
-        await registrar(req, {
-            modulo: 'empresas', accion: 'eliminar',
-            entidad: 'empresa', entidadId: id,
-            descripcion: `Empresa eliminada: ${previa[0]?.razon_social || id}`,
-        });
-        const result = await pool.query('DELETE FROM empresa WHERE id = $1', [id]);
+        await tx.query('BEGIN');
+        // Solo empresas de la propia organización (antes bastaba el id), y la
+        // bitácora se escribe DESPUÉS de borrar: si el DELETE fallaba quedaba
+        // registrada una eliminación que no ocurrió.
+        const { rows: previa } = await tx.query(
+            'SELECT razon_social FROM empresa WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid',
+            [id, req.user?.organizacionId || null]);
+        const result = previa.length
+            ? await tx.query('DELETE FROM empresa WHERE id = $1', [id])
+            : { rowCount: 0 };
 
         if (result.rowCount === 0) {
-            await pool.query('ROLLBACK');
+            await tx.query('ROLLBACK');
             return res.status(404).json({ 
                 success: false, 
                 message: "El ID de entidad no existe." 
             });
         }
 
-        await pool.query('COMMIT');
+        await tx.query('COMMIT');
+        await registrar(req, {
+            modulo: 'empresas', accion: 'eliminar',
+            entidad: 'empresa', entidadId: id,
+            descripcion: `Empresa eliminada: ${previa[0]?.razon_social || id}`,
+        });
         res.json({ 
             success: true, 
             message: "La empresa ha sido purgada exitosamente." 
         });
 
     } catch (err) {
-        await pool.query('ROLLBACK');
+        await tx.query('ROLLBACK');
         console.error('❌ Error crítico en la purga:', err.message);
         res.status(500).json({ 
             success: false, 
             message: "Fallo al intentar eliminar el registro.",
-            details: err.message 
         });
     }
 };

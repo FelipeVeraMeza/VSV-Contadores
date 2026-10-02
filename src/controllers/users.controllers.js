@@ -11,7 +11,7 @@ export const getUsers = async (req, res) => {
         const search = req.query.search ? req.query.search.trim() : ""; 
         const offset = page * limit;
 
-        const searchTerm = `%${search}%`;
+        const searchTerm = `%${String(search).replace(/[\\%_]/g, c => '\\' + c)}%`;   // «_» o «%» se buscan como texto, no como comodín
         const searchHash = search ? generateHash(cleanRut(search)) : null;
 
         const query = `
@@ -136,11 +136,24 @@ const motivoParaFrenar = async ({ req, objetivo, nuevoRol, nuevoActivo, esBorrad
     return null;
 };
 
+// TRANSACCIÓN EN UN SOLO CLIENTE · 02-10-2026
+// Antes esta función hacía `pool.query('BEGIN')` y `pool.query('COMMIT')` sobre
+// el POOL: cada consulta puede salir por una conexión distinta, así que el
+// BEGIN, los INSERT/UPDATE y el COMMIT no formaban una transacción (un error a
+// mitad de camino dejaba la mitad guardada), y una conexión podía volver al
+// pool con un BEGIN abierto y arrastrar consultas ajenas. Ahora todo pasa por
+// un cliente propio que se libera al terminar.
 export const createUser = async (req, res) => {
+    const tx = await pool.connect();
+    try { return await createUserEnTx(tx, req, res); }
+    finally { tx.release(); }
+};
+
+const createUserEnTx = async (tx, req, res) => {
     const { nombre, rut, clave, email, rol, assignedCompanies, activo } = req.body;
 
     try {
-        await pool.query('BEGIN');
+        await tx.query('BEGIN');
 
         const rutLimpio = cleanRut(rut); 
         const emailLimpio = email.toLowerCase().trim();
@@ -169,7 +182,7 @@ export const createUser = async (req, res) => {
             RETURNING id, nombre, rol, activo
         `;
 
-        const result = await pool.query(userQuery, [
+        const result = await tx.query(userQuery, [
             nombre.trim(),
             rutEncrypted,
             rutHash,
@@ -185,14 +198,14 @@ export const createUser = async (req, res) => {
 
         if (assignedCompanies && Array.isArray(assignedCompanies) && assignedCompanies.length > 0) {
             for (const empresaId of assignedCompanies) {
-                await pool.query(
+                await tx.query(
                     'INSERT INTO audita (usuario_id, empresa_id) VALUES ($1, $2)', 
                     [newUser.id, empresaId]
                 );
             }
         }
 
-        await pool.query('COMMIT');
+        await tx.query('COMMIT');
 
         await registrar(req, {
             modulo: 'usuarios', accion: 'crear',
@@ -208,7 +221,7 @@ export const createUser = async (req, res) => {
         });
 
     } catch (error) {
-        await pool.query('ROLLBACK');
+        await tx.query('ROLLBACK');
         console.error("❌ Error Crítico en createUser:", error.message);
 
         if (error.code === '23505') {
@@ -239,7 +252,20 @@ export const registerPublicUser = (req, res) => {
     return createUser(req, res);
 };
 
+// TRANSACCIÓN EN UN SOLO CLIENTE · 02-10-2026
+// Antes esta función hacía `pool.query('BEGIN')` y `pool.query('COMMIT')` sobre
+// el POOL: cada consulta puede salir por una conexión distinta, así que el
+// BEGIN, los INSERT/UPDATE y el COMMIT no formaban una transacción (un error a
+// mitad de camino dejaba la mitad guardada), y una conexión podía volver al
+// pool con un BEGIN abierto y arrastrar consultas ajenas. Ahora todo pasa por
+// un cliente propio que se libera al terminar.
 export const updateUser = async (req, res) => {
+    const tx = await pool.connect();
+    try { return await updateUserEnTx(tx, req, res); }
+    finally { tx.release(); }
+};
+
+const updateUserEnTx = async (tx, req, res) => {
     const { id } = req.params;
     const { 
         nombre, 
@@ -252,12 +278,12 @@ export const updateUser = async (req, res) => {
     } = req.body;
 
     try {
-        await pool.query('BEGIN');
+        await tx.query('BEGIN');
 
-        const checkUser = await pool.query('SELECT id, rol, activo, organizacion_id FROM usuario WHERE id = $1', [id]);
+        const checkUser = await tx.query('SELECT id, rol, activo, organizacion_id FROM usuario WHERE id = $1', [id]);
         
         if (checkUser.rows.length === 0) {
-            await pool.query('ROLLBACK');
+            await tx.query('ROLLBACK');
             return res.status(404).json({ message: "Usuario no localizado en el registro." });
         }
 
@@ -265,7 +291,7 @@ export const updateUser = async (req, res) => {
             req, objetivo: checkUser.rows[0], nuevoRol: rol, nuevoActivo: activo, esBorrado: false,
         });
         if (frenar) {
-            await pool.query('ROLLBACK');
+            await tx.query('ROLLBACK');
             return res.status(403).json({ success: false, message: frenar });
         }
 
@@ -299,14 +325,14 @@ export const updateUser = async (req, res) => {
             params.push(id);
         }
 
-        await pool.query(query, params);
+        await tx.query(query, params);
 
-        await pool.query('DELETE FROM audita WHERE usuario_id = $1', [id]);
+        await tx.query('DELETE FROM audita WHERE usuario_id = $1', [id]);
         
         if (Array.isArray(assignedCompanies) && assignedCompanies.length > 0) {
             for (const empresaId of assignedCompanies) {
                 if (empresaId) {
-                    await pool.query(
+                    await tx.query(
                         'INSERT INTO audita (usuario_id, empresa_id) VALUES ($1, $2)', 
                         [id, empresaId]
                     );
@@ -314,7 +340,7 @@ export const updateUser = async (req, res) => {
             }
         }
 
-        await pool.query('COMMIT');
+        await tx.query('COMMIT');
 
         await registrar(req, {
             modulo: 'usuarios', accion: 'editar',
@@ -329,7 +355,7 @@ export const updateUser = async (req, res) => {
         });
 
     } catch (error) {
-        await pool.query('ROLLBACK');
+        await tx.query('ROLLBACK');
         console.error("❌ Error en updateUser:", error.message);
 
         if (error.code === '23505') {
@@ -340,7 +366,20 @@ export const updateUser = async (req, res) => {
     }
 };
 
+// TRANSACCIÓN EN UN SOLO CLIENTE · 02-10-2026
+// Antes esta función hacía `pool.query('BEGIN')` y `pool.query('COMMIT')` sobre
+// el POOL: cada consulta puede salir por una conexión distinta, así que el
+// BEGIN, los INSERT/UPDATE y el COMMIT no formaban una transacción (un error a
+// mitad de camino dejaba la mitad guardada), y una conexión podía volver al
+// pool con un BEGIN abierto y arrastrar consultas ajenas. Ahora todo pasa por
+// un cliente propio que se libera al terminar.
 export const updateOwnProfile = async (req, res) => {
+    const tx = await pool.connect();
+    try { return await updateOwnProfileEnTx(tx, req, res); }
+    finally { tx.release(); }
+};
+
+const updateOwnProfileEnTx = async (tx, req, res) => {
     const { id } = req.params;
     const { nombre, rut, email, clave } = req.body;
     const sessionUser = req.user;
@@ -360,23 +399,23 @@ export const updateOwnProfile = async (req, res) => {
             });
         }
 
-        await pool.query('BEGIN');
+        await tx.query('BEGIN');
 
-        const checkUser = await pool.query('SELECT id FROM usuario WHERE id = $1', [id]);
+        const checkUser = await tx.query('SELECT id FROM usuario WHERE id = $1', [id]);
 
         if (checkUser.rows.length === 0) {
-            await pool.query('ROLLBACK');
+            await tx.query('ROLLBACK');
             return res.status(404).json({ success: false, message: "Usuario no encontrado." });
         }
 
         // Validar que email no esté vacío
         if (!email || !email.trim()) {
-            await pool.query('ROLLBACK');
+            await tx.query('ROLLBACK');
             return res.status(400).json({ success: false, message: "El email es requerido." });
         }
 
         if (!nombre || !nombre.trim()) {
-            await pool.query('ROLLBACK');
+            await tx.query('ROLLBACK');
             return res.status(400).json({ success: false, message: "El nombre es requerido." });
         }
 
@@ -411,8 +450,8 @@ export const updateOwnProfile = async (req, res) => {
 
         console.log('📝 Ejecutando query:', query);
 
-        await pool.query(query, params);
-        await pool.query('COMMIT');
+        await tx.query(query, params);
+        await tx.query('COMMIT');
 
         console.log('✅ Perfil actualizado correctamente');
 
@@ -423,7 +462,7 @@ export const updateOwnProfile = async (req, res) => {
 
     } catch (error) {
         try {
-            await pool.query('ROLLBACK');
+            await tx.query('ROLLBACK');
         } catch (rollbackError) {
             console.error("⚠️ Error en ROLLBACK:", rollbackError.message);
         }
@@ -441,21 +480,33 @@ export const updateOwnProfile = async (req, res) => {
         res.status(500).json({
             success: false,
             error: "Error interno al actualizar el perfil.",
-            details: error.message
         });
     }
 };
 
+// TRANSACCIÓN EN UN SOLO CLIENTE · 02-10-2026
+// Antes esta función hacía `pool.query('BEGIN')` y `pool.query('COMMIT')` sobre
+// el POOL: cada consulta puede salir por una conexión distinta, así que el
+// BEGIN, los INSERT/UPDATE y el COMMIT no formaban una transacción (un error a
+// mitad de camino dejaba la mitad guardada), y una conexión podía volver al
+// pool con un BEGIN abierto y arrastrar consultas ajenas. Ahora todo pasa por
+// un cliente propio que se libera al terminar.
 export const deleteUser = async (req, res) => {
+    const tx = await pool.connect();
+    try { return await deleteUserEnTx(tx, req, res); }
+    finally { tx.release(); }
+};
+
+const deleteUserEnTx = async (tx, req, res) => {
     const { id } = req.params;
 
     try {
-        await pool.query('BEGIN');
+        await tx.query('BEGIN');
 
-        const checkUser = await pool.query('SELECT id, rol, nombre, activo, organizacion_id FROM usuario WHERE id = $1', [id]);
+        const checkUser = await tx.query('SELECT id, rol, nombre, activo, organizacion_id FROM usuario WHERE id = $1', [id]);
         
         if (checkUser.rows.length === 0) {
-            await pool.query('ROLLBACK');
+            await tx.query('ROLLBACK');
             return res.status(404).json({ success: false, message: "Usuario no encontrado." });
         }
 
@@ -463,16 +514,16 @@ export const deleteUser = async (req, res) => {
 
         const frenar = await motivoParaFrenar({ req, objetivo: userToDelete, esBorrado: true });
         if (frenar) {
-            await pool.query('ROLLBACK');
+            await tx.query('ROLLBACK');
             return res.status(403).json({ success: false, message: frenar });
         }
 
-        await pool.query('DELETE FROM sessions WHERE usuario_id = $1', [id]);
-        await pool.query('DELETE FROM audita WHERE usuario_id = $1', [id]);
+        await tx.query('DELETE FROM sessions WHERE usuario_id = $1', [id]);
+        await tx.query('DELETE FROM audita WHERE usuario_id = $1', [id]);
 
-        await pool.query('DELETE FROM usuario WHERE id = $1', [id]);
+        await tx.query('DELETE FROM usuario WHERE id = $1', [id]);
 
-        await pool.query('COMMIT');
+        await tx.query('COMMIT');
 
         await registrar(req, {
             modulo: 'usuarios', accion: 'eliminar',
@@ -486,7 +537,7 @@ export const deleteUser = async (req, res) => {
         });
 
     } catch (error) {
-        await pool.query('ROLLBACK');
+        await tx.query('ROLLBACK');
         console.error("❌ Error en deleteUser:", error.message);
         
         return res.status(500).json({ 

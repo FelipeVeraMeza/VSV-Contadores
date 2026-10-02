@@ -13,7 +13,8 @@ import { decrypt } from '../utils/crypto.js';
 import { formatRut } from '../lib/rut.js';
 import { numeroALetras } from '../lib/numeroALetras.js';
 import { enviarCorreo } from '../utils/mailer.js';
-import { esFechaValida } from '../lib/hoyChile.js';
+import { esFechaValida, diaDe } from '../lib/hoyChile.js';
+import { ES_UUID } from '../middleware/uuid.middleware.js';
 
 // Normaliza 'YYYY-MM' o 'YYYY-MM-DD' → primer día del mes 'YYYY-MM-01'.
 const primerDia = (periodo) => {
@@ -25,6 +26,24 @@ const primerDia = (periodo) => {
 // liquidación guardada mostraban lo pedido (45, -3).
 const diasFueraDeRango = (v) => v !== undefined && v !== null && v !== ''
   && (!Number.isFinite(Number(v)) || Number(v) < 0 || Number(v) > 30);
+
+// DÍAS DEL CONTRATO EN EL PERÍODO · 02-10-2026
+// La generación masiva calculaba 30 días para todos: quien entró el 15 cobraba
+// el mes entero, y quien entra en octubre recibía liquidación de septiembre.
+// Base de 30 días (mes comercial): se cuenta desde el día de ingreso (o el 1)
+// hasta el de término (o el 30). `fuera` dice por qué no corresponde liquidar.
+const diaTexto = (v) => (v ? diaDe(v) : null);
+export const diasDelContrato = (t, periodoDate) => {
+  const [y, m] = periodoDate.split('-').map(Number);
+  const ultimo = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  const ing = diaTexto(t.fecha_ingreso);
+  const ter = diaTexto(t.fecha_termino);
+  if (ing && ing > ultimo) return { dias: 0, fuera: `ingresa el ${ing}, después del período` };
+  if (ter && ter < periodoDate) return { dias: 0, fuera: `su contrato terminó el ${ter}, antes del período` };
+  const desde = ing && ing > periodoDate ? Math.min(30, Number(ing.slice(8, 10))) : 1;
+  const hasta = ter && ter < ultimo ? Math.min(30, Number(ter.slice(8, 10))) : 30;
+  return { dias: Math.max(0, hasta - desde + 1), fuera: null };
+};
 
 // Carga el trabajador y verifica que sea de la organización del usuario.
 const cargarTrabajador = async (req, trabajadorId, client = pool) => {
@@ -56,7 +75,9 @@ const armarInsumos = async (trabajador, periodoDate) => {
        FROM rem_haber_descuento_fijo f
        LEFT JOIN rem_concepto c ON c.id = f.concepto_id
        WHERE f.trabajador_id = $1 AND f.activo
-         AND (f.vigencia_desde IS NULL OR f.vigencia_desde <= $2)
+         -- Vigente en ALGÚN día del mes: uno que empieza el 15 se comparaba
+         -- contra el día 1 y no entraba en la liquidación de ese mes.
+         AND (f.vigencia_desde IS NULL OR f.vigencia_desde <= ($2::date + INTERVAL '1 month' - INTERVAL '1 day')::date)
          AND (f.vigencia_hasta IS NULL OR f.vigencia_hasta >= $2)`,
       [trabajador.id, periodoDate]
     ),
@@ -214,12 +235,17 @@ export const previewLiquidacion = async (req, res) => {
     }
     // Los días de licencia médica descuentan del período (30 base − licencia).
     if (diasFueraDeRango(b.diasTrabajados)) return res.status(400).json({ message: 'Los días trabajados van de 0 a 30.' });
-    const diasBase = b.diasTrabajados != null ? Number(b.diasTrabajados) : 30;
+    const contrato = diasDelContrato(t, periodoDate);
+    const diasBase = b.diasTrabajados != null && b.diasTrabajados !== '' ? Number(b.diasTrabajados) : contrato.dias;
     const diasTrabajados = Math.max(0, diasBase - insumos.diasLicencia);
     const resultado = calcularLiquidacion({ trabajador: t, ...insumos, diasTrabajados });
     return res.status(200).json({
       trabajador: { id: t.id, nombre: nombreTrab(t) },
       periodo: periodoDate,
+      // Para que la pantalla proponga los días que corresponden según el
+      // ingreso y el término, y avise si el trabajador no estaba contratado.
+      diasContrato: contrato.dias,
+      fueraDelContrato: contrato.fuera,
       diasLicencia: insumos.diasLicencia,
       diasTrabajados,
       ...resultado,
@@ -260,12 +286,20 @@ const computeAndUpsert = async (t, periodoDate, diasBase = 30) => {
           total_descuentos = EXCLUDED.total_descuentos, liquido_pagar = EXCLUDED.liquido_pagar,
           aportes_patronales = EXCLUDED.aportes_patronales, parametro_snapshot = EXCLUDED.parametro_snapshot,
           calculado_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+       -- Quien llama ya revisó que no esté aprobada ni pagada, pero entre esa
+       -- lectura y este UPSERT alguien pudo aprobarla: no se pisa.
+       WHERE rem_liquidacion.estado NOT IN ('aprobada', 'pagada')
        RETURNING id`,
       [t.organizacion_id, t.empresa_id, t.id, periodoDate, totales.dias_trabajados,
        totales.total_imponible, totales.total_no_imponible, totales.total_haberes, totales.base_tributable,
        totales.total_descuentos, totales.liquido_pagar, totales.aportes_patronales,
        JSON.stringify(insumos.parametro)]
     );
+    if (!cab.rows.length) {
+      const err = new Error('La liquidación fue aprobada mientras se recalculaba; no se modificó.');
+      err.code = 'YA_APROBADA';
+      throw err;
+    }
     const liqId = cab.rows[0].id;
     await client.query('DELETE FROM rem_liquidacion_detalle WHERE liquidacion_id = $1', [liqId]);
     for (const d of detalles) {
@@ -305,10 +339,14 @@ export const guardarLiquidacion = async (req, res) => {
     }
 
     if (diasFueraDeRango(b.diasTrabajados)) return res.status(400).json({ message: 'Los días trabajados van de 0 a 30.' });
-    const { id, totales } = await computeAndUpsert(t, periodoDate, b.diasTrabajados);
+    const contrato = diasDelContrato(t, periodoDate);
+    if (contrato.fuera) return res.status(400).json({ message: `No corresponde liquidar este período: ${contrato.fuera}.` });
+    const dias = b.diasTrabajados != null && b.diasTrabajados !== '' ? b.diasTrabajados : contrato.dias;
+    const { id, totales } = await computeAndUpsert(t, periodoDate, dias);
     return res.status(200).json({ success: true, id, totales });
   } catch (e) {
     if (e.code === 'SIN_PARAMETRO') return res.status(400).json({ message: e.message });
+    if (e.code === 'YA_APROBADA') return res.status(409).json({ message: e.message });
     console.error('❌ guardarLiquidacion:', e.message);
     return res.status(500).json({ message: 'Error al guardar la liquidación' });
   }
@@ -335,6 +373,10 @@ export const generarMasivo = async (req, res) => {
     // Universo de trabajadores: IDs explícitos, o todos los activos del alcance.
     let trabajadores;
     if (Array.isArray(b.trabajadorIds) && b.trabajadorIds.length) {
+      // Un id mal formado llegaba al ::uuid[] y respondía 500.
+      if (!b.trabajadorIds.every(x => ES_UUID.test(String(x)))) {
+        return res.status(400).json({ message: 'Hay trabajadores con un identificador inválido.' });
+      }
       const q = await pool.query(
         `SELECT * FROM rem_trabajador WHERE id = ANY($1::uuid[]) AND organizacion_id IS NOT DISTINCT FROM $2`,
         [b.trabajadorIds, orgId]
@@ -361,16 +403,19 @@ export const generarMasivo = async (req, res) => {
 
     let generadas = 0, omitidas = 0;
     const errores = [];
+    const fueraDeContrato = [];
     for (const t of trabajadores) {
       if (bloqueadas.has(t.id)) { omitidas++; continue; }
+      const contrato = diasDelContrato(t, periodoDate);
+      if (contrato.fuera) { omitidas++; fueraDeContrato.push({ trabajador: nombreTrab(t), motivo: contrato.fuera }); continue; }
       try {
-        await computeAndUpsert(t, periodoDate, 30);
+        await computeAndUpsert(t, periodoDate, contrato.dias);
         generadas++;
       } catch (e) {
         errores.push({ trabajador: nombreTrab(t), motivo: e.message });
       }
     }
-    return res.status(200).json({ success: true, total: trabajadores.length, generadas, omitidas, errores });
+    return res.status(200).json({ success: true, total: trabajadores.length, generadas, omitidas, errores, fueraDeContrato });
   } catch (e) {
     console.error('❌ generarMasivo:', e.message);
     return res.status(500).json({ message: 'Error en la generación masiva' });
@@ -391,10 +436,12 @@ export const listLiquidaciones = async (req, res) => {
       }
     }
     const col = empresaId ? 'l.empresa_id' : 'l.organizacion_id';
-    const params = [empresaId || orgId];
-    let filtro = '';
+    // La organización va siempre: con solo el `empresaId` del query se veían
+    // los datos de los trabajadores de una empresa ajena.
+    const params = [empresaId || orgId, orgId];
+    let filtro = ' AND l.organizacion_id IS NOT DISTINCT FROM $2::uuid';
     const periodoDate = primerDia(req.query.periodo);
-    if (periodoDate) { params.push(periodoDate); filtro = ' AND l.periodo = $2'; }
+    if (periodoDate) { params.push(periodoDate); filtro += ' AND l.periodo = $3'; }
 
     const { rows } = await pool.query(
       `SELECT l.id, l.periodo, l.estado, l.liquido_pagar, l.total_haberes, l.total_descuentos,
@@ -441,7 +488,7 @@ export const cambiarEstadoLiquidacion = async (req, res) => {
     if (!TRANSICIONES[nuevo] && !['borrador', 'revisada', 'aprobada', 'pagada', 'anulada'].includes(nuevo)) {
       return res.status(400).json({ message: 'Estado inválido' });
     }
-    const { rows } = await pool.query('SELECT id, estado, organizacion_id FROM rem_liquidacion WHERE id = $1', [id]);
+    const { rows } = await pool.query('SELECT id, estado, organizacion_id, empresa_id, periodo FROM rem_liquidacion WHERE id = $1', [id]);
     const l = rows[0];
     if (!l || (l.organizacion_id || null) !== (req.user?.organizacionId || null)) {
       return res.status(404).json({ message: 'Liquidación no encontrada' });
@@ -452,6 +499,25 @@ export const cambiarEstadoLiquidacion = async (req, res) => {
     const permitidas = TRANSICIONES[l.estado] || [];
     if (!permitidas.includes(nuevo)) {
       return res.status(409).json({ message: `No se puede pasar de "${l.estado}" a "${nuevo}".` });
+    }
+
+    // PERÍODO CENTRALIZADO · 02-10-2026
+    // La centralización suma las liquidaciones aprobadas y pagadas en UN
+    // comprobante. Reabrir o anular una de ellas después (o aprobar una nueva)
+    // dejaba el comprobante con montos que ya no corresponden, sin aviso. Pagar
+    // una aprobada no cambia lo centralizado, así que esa sí se permite.
+    const contaba = ['aprobada', 'pagada'].includes(l.estado);
+    const contara = ['aprobada', 'pagada'].includes(nuevo);
+    if (contaba !== contara) {
+      const { rows: cen } = await pool.query(
+        'SELECT numero_comprobante FROM rem_centralizacion WHERE empresa_id = $1 AND periodo = $2',
+        [l.empresa_id, l.periodo]);
+      if (cen.length) {
+        return res.status(409).json({
+          message: `El período ya está centralizado (comprobante N° ${cen[0].numero_comprobante}). `
+                 + 'Reversa la centralización antes de cambiar esta liquidación.',
+        });
+      }
     }
 
     // Al aprobar se registra quién y cuándo; al reabrir (→borrador) se limpia.
@@ -833,7 +899,10 @@ export const enviarLiquidacion = async (req, res) => {
     const d = await cargarPayslip(req.params.id, req.user?.organizacionId || null);
     if (!d) return res.status(404).json({ message: 'Liquidación no encontrada' });
     // Email destino: el del cuerpo (override) o el del trabajador.
-    let destino = req.body?.email;
+    let destino = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+    if (destino && !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(destino)) {
+      return res.status(400).json({ message: 'El correo indicado no es válido.' });
+    }
     if (!destino) {
       const t = await pool.query(
         'SELECT t.email FROM rem_liquidacion l JOIN rem_trabajador t ON t.id = l.trabajador_id WHERE l.id = $1',
@@ -890,16 +959,28 @@ export const createFijo = async (req, res) => {
     const t = await cargarTrabajador(req, b.trabajadorId);
     if (!t) return res.status(404).json({ message: 'Trabajador no encontrado' });
     if (!b.conceptoId) return res.status(400).json({ message: 'Selecciona un concepto' });
+    if (!ES_UUID.test(String(b.conceptoId))) return res.status(400).json({ message: 'Concepto no válido' });
+    // Igual que en las novedades del mes: el signo lo pone el concepto. Un monto
+    // negativo invertía su efecto todos los meses, y «abc» se guardaba como $0.
+    const monto = Number(b.monto);
+    if (!Number.isFinite(monto) || monto <= 0) return res.status(400).json({ message: 'El monto tiene que ser un número mayor que cero.' });
+    for (const f of [b.vigenciaDesde, b.vigenciaHasta]) {
+      if (f && !esFechaValida(String(f).slice(0, 10))) return res.status(400).json({ message: 'Fecha de vigencia inválida.' });
+    }
+    if (b.vigenciaDesde && b.vigenciaHasta && String(b.vigenciaHasta).slice(0, 10) < String(b.vigenciaDesde).slice(0, 10)) {
+      return res.status(400).json({ message: 'La vigencia termina antes de empezar.' });
+    }
 
     const c = await pool.query('SELECT codigo FROM rem_concepto WHERE id = $1', [b.conceptoId]);
-    const codigo = c.rows[0]?.codigo || null;
+    if (!c.rows.length) return res.status(400).json({ message: 'Concepto no encontrado' });
+    const codigo = c.rows[0].codigo || null;
 
     const { rows } = await pool.query(
       `INSERT INTO rem_haber_descuento_fijo
          (organizacion_id, empresa_id, trabajador_id, concepto_id, codigo, monto, glosa, vigencia_desde, vigencia_hasta, creado_por)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
       [t.organizacion_id, t.empresa_id, t.id, b.conceptoId, codigo,
-       Number(b.monto) || 0, b.glosa || null, b.vigenciaDesde || null, b.vigenciaHasta || null, req.user?.usuarioId || null]
+       monto, b.glosa || null, b.vigenciaDesde || null, b.vigenciaHasta || null, req.user?.usuarioId || null]
     );
     return res.status(201).json({ success: true, id: rows[0].id });
   } catch (e) {
@@ -944,10 +1025,12 @@ export const listLicencias = async (req, res) => {
     }
     const empresaId = (req.query.empresaId && req.query.empresaId !== 'undefined') ? req.query.empresaId : null;
     const col = empresaId ? 'l.empresa_id' : 'l.organizacion_id';
-    const params = [empresaId || orgId];
-    let filtro = '';
+    // La organización va siempre: con solo el `empresaId` del query se veían
+    // los datos de los trabajadores de una empresa ajena.
+    const params = [empresaId || orgId, orgId];
+    let filtro = ' AND l.organizacion_id IS NOT DISTINCT FROM $2::uuid';
     const periodoDate = primerDia(req.query.periodo);
-    if (periodoDate) { params.push(periodoDate); filtro = ' AND l.periodo = $2'; }
+    if (periodoDate) { params.push(periodoDate); filtro += ' AND l.periodo = $3'; }
     const { rows } = await pool.query(
       `SELECT l.*, t.nombres, t.apellido_paterno, t.apellido_materno, e.razon_social AS empresa_nombre
        FROM rem_licencia_medica l JOIN rem_trabajador t ON t.id = l.trabajador_id
@@ -981,13 +1064,25 @@ export const createLicencia = async (req, res) => {
     if (!t) return res.status(404).json({ message: 'Trabajador no encontrado' });
     const dias = Number(b.dias);
     if (!(dias > 0)) return res.status(400).json({ message: 'Indica los días de licencia' });
+    // Una licencia se registra por período (mes): más de 31 días no cabe, y los
+    // días con decimales no existen en una licencia.
+    if (!Number.isInteger(dias) || dias > 31) return res.status(400).json({ message: 'Los días de licencia van de 1 a 31 por período.' });
     for (const f of [b.fechaInicio, b.fechaFin]) {
       if (f && !esFechaValida(String(f).slice(0, 10))) return res.status(400).json({ message: 'Fecha inválida.' });
     }
     if (b.fechaInicio && b.fechaFin && String(b.fechaFin).slice(0, 10) < String(b.fechaInicio).slice(0, 10)) {
       return res.status(400).json({ message: 'La licencia termina antes de empezar.' });
     }
-    const tipo = TIPOS_LICENCIA.includes(b.tipo) ? b.tipo : 'comun';
+    if (b.fechaInicio && b.fechaFin) {
+      const corridos = Math.round((Date.parse(`${String(b.fechaFin).slice(0, 10)}T12:00:00Z`)
+                                 - Date.parse(`${String(b.fechaInicio).slice(0, 10)}T12:00:00Z`)) / 86400000) + 1;
+      if (dias > corridos) return res.status(400).json({ message: `Entre esas fechas hay ${corridos} día(s), no ${dias}.` });
+    }
+    // Un tipo inventado se guardaba como «común» sin avisar.
+    if (b.tipo && !TIPOS_LICENCIA.includes(b.tipo)) {
+      return res.status(400).json({ message: `Tipo de licencia no válido. Debe ser: ${TIPOS_LICENCIA.join(', ')}.` });
+    }
+    const tipo = b.tipo || 'comun';
 
     const { rows } = await pool.query(
       `INSERT INTO rem_licencia_medica

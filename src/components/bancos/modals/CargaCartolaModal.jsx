@@ -27,6 +27,26 @@ const CargaCartolaModal = ({ isOpen, setIsOpen, onCartolaCargada, isUploading })
         }
     };
 
+    // La fecha de la cartola llega de varias formas: «15-09-2026», «15/09/2026»,
+    // ya en «2026-09-15», o como número de serie de Excel (46280) si la celda
+    // tiene formato de fecha. Antes solo se daba vuelta la que traía guiones: una
+    // ya en AAAA-MM-DD quedaba al revés y una con barras o serie iba tal cual, y
+    // el servidor rechazaba la cartola entera.
+    const fechaCartola = (v) => {
+        if (typeof v === 'number' && Number.isFinite(v)) {
+            return new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000).toISOString().slice(0, 10);
+        }
+        const t = String(v).trim();
+        let m = t.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+        if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+        m = t.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})/);
+        if (m) {
+            const anio = m[3].length === 2 ? `20${m[3]}` : m[3];
+            return `${anio}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+        }
+        return t;
+    };
+
     const handleUpload = () => {
     if (!file) {
         toast({ variant: "destructive", title: "Error", description: "Selecciona el archivo Excel/CSV." });
@@ -82,11 +102,7 @@ const CargaCartolaModal = ({ isOpen, setIsOpen, onCartolaCargada, isUploading })
                 const fechaVal = filaRaw[columnMap['FECHA']];
                 if (!fechaVal || String(fechaVal).trim() === '' || String(fechaVal).includes('Desde')) continue;
 
-                let fechaISO = String(fechaVal).trim();
-                if (fechaISO.includes('-')) {
-                    const partes = fechaISO.split('-');
-                    if (partes.length === 3) fechaISO = `${partes[2]}-${partes[1]}-${partes[0]}`;
-                }
+                const fechaISO = fechaCartola(fechaVal);
 
                 const parseMonto = (val) => {
                     if (!val) return 0;

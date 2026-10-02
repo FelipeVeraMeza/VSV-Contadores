@@ -1079,7 +1079,20 @@ export const estadoCampana = {
     detener: false,
 };
 
-export const progresoCampana = (_req, res) => res.json(estadoCampana);
+// El estado vive en memoria y es UNO para todo el servidor. Sin este corte, el
+// administrador de otra organización veía el progreso ajeno —con los correos y
+// las empresas de los errores— y podía detenerlo.
+const campanaEsMia = (req) =>
+    (estadoCampana.organizacionId || null) === (req.user?.organizacionId || null);
+
+export const progresoCampana = (req, res) => {
+    if (estadoCampana.organizacionId !== null && estadoCampana.organizacionId !== undefined && !campanaEsMia(req)) {
+        // Para esta organización no hay nada corriendo.
+        return res.json({ activo: false, total: 0, actual: 0, enviados: 0, fallidos: 0,
+                          empresaActual: null, finalizado: false, errores: [], ocupado: estadoCampana.activo });
+    }
+    return res.json(estadoCampana);
+};
 
 // ============================================================================
 // CAMPAÑAS ZOMBI · se llama al arrancar el servidor
@@ -1133,7 +1146,7 @@ export const cerrarCampanasZombi = async () => {
 // Lo que ya salió, salió: el correo no se puede volver atrás. Esto corta lo que
 // FALTA, que es lo único que todavía se puede evitar.
 export const detenerCampanaController = async (req, res) => {
-    if (!estadoCampana.activo) {
+    if (!estadoCampana.activo || !campanaEsMia(req)) {
         return res.status(409).json({ success: false, message: 'No hay ningún envío en curso.' });
     }
     estadoCampana.detener = true;

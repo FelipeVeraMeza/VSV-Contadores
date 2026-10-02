@@ -53,7 +53,7 @@ export const listarBandeja = async (req, res) => {
         if (filtro === 'clientes')   cond.push('r.empresa_id IS NOT NULL');
 
         if (q) {
-            args.push(`%${q}%`);
+            args.push(`%${q.replace(/[\\%_]/g, c => '\\' + c)}%`);   // «%» y «_» como texto, no comodín
             const i = args.length;
             cond.push(`(r.asunto ILIKE $${i} OR r.de_correo ILIKE $${i}
                         OR r.de_nombre ILIKE $${i} OR r.cuerpo_texto ILIKE $${i}
@@ -211,7 +211,7 @@ export const listarEnviados = async (req, res) => {
         if (filtro === 'fallidos') cond.push("e.estado <> 'enviado'");
 
         if (q) {
-            args.push(`%${q}%`);
+            args.push(`%${q.replace(/[\\%_]/g, c => '\\' + c)}%`);   // «%» y «_» como texto, no comodín
             const i = args.length;
             cond.push(`(e.destinatario ILIKE $${i} OR e.razon_social ILIKE $${i}
                         OR e.asunto_final ILIKE $${i} OR e.cuerpo_final ILIKE $${i})`);

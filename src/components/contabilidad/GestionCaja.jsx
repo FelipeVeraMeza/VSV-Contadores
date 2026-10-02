@@ -223,8 +223,18 @@ const GestionCaja = ({ empresaId, rango, tipo }) => {
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || 'Error al registrar');
-      const monto = objetivo.reduce((s, c) => s + c.saldo, 0);
-      toast({ title: `✅ ${objetivo.length} ${esRecaudacion ? 'cobrad' : 'pagad'}${objetivo.length !== 1 ? 'os' : 'o'}`, description: formatCLP(monto) });
+      // El servidor dice cuántos registró de verdad: si omitió alguno, se avisa
+      // en vez de dar por cobrados todos los seleccionados.
+      const n = Array.isArray(d.creados) ? d.creados.length : objetivo.length;
+      const monto = Array.isArray(d.creados)
+        ? d.creados.reduce((s, m) => s + (Number(m.monto) || 0), 0)
+        : objetivo.reduce((s, c) => s + c.saldo, 0);
+      const omitidos = Array.isArray(d.omitidos) ? d.omitidos.length : 0;
+      toast({
+        variant: omitidos ? 'destructive' : undefined,
+        title: `${omitidos ? '⚠️' : '✅'} ${n} ${esRecaudacion ? 'cobrad' : 'pagad'}${n !== 1 ? 'os' : 'o'}`,
+        description: omitidos ? `${formatCLP(monto)} · ${omitidos} no se pudieron registrar` : formatCLP(monto),
+      });
       setSeleccion(new Set());
       refrescar();
     } catch (e) {

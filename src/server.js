@@ -80,6 +80,15 @@ app.use(helmet());
 app.use(compression()); 
 app.use(morgan('dev'));
 app.use(express.json({ limit: '10mb' }));
+// Express 5 deja `req.body` en undefined cuando la petición no trae JSON (un PUT
+// o DELETE sin cuerpo, o con otro Content-Type). Los 60 `const { … } = req.body`
+// de los controladores reventaban ahí con un 500. Un objeto vacío los deja
+// llegar a su propia validación, que responde 400. Las subidas con multer
+// reemplazan este objeto con el suyo, así que no les afecta.
+app.use((req, _res, next) => {
+  if (req.body === undefined) req.body = {};
+  next();
+});
 app.use(cors(corsOptions));
 
 // --- Ruta de Health Check ---
@@ -533,9 +542,15 @@ app.use((err, req, res, next) => {
     });
   }
 
-  res.status(err.statusCode || 500).json({
+  // Un 4xx (JSON mal formado, por ejemplo) explica qué corregir; un 5xx es un
+  // error nuestro y su texto suele ser el de Postgres («invalid input syntax for
+  // type uuid…», nombres de restricciones): queda en el registro de arriba y al
+  // navegador va un mensaje genérico, como en el resto de los controladores.
+  const codigo = err.statusCode || err.status || 500;
+  res.status(codigo).json({
     status: 'error',
-    message: err.message || 'Error interno del servidor',
+    success: false,
+    message: codigo < 500 && err.message ? err.message : 'Error interno del servidor',
     ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
   });
 });

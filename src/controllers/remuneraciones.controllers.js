@@ -13,7 +13,7 @@
 import { pool } from '../database/db.js';
 import { encrypt, decrypt, generateHash } from '../utils/crypto.js';
 import { cleanRut, formatRut, validateRut } from '../lib/rut.js';
-import { esFechaValida } from '../lib/hoyChile.js';
+import { esFechaValida, mesChile } from '../lib/hoyChile.js';
 import { empresaPermitida, empresasVisibles } from '../utils/scope.js';
 
 const esAdmin = (req) => req.user?.rol === 'Administrador';
@@ -132,7 +132,7 @@ export const getDashboard = async (req, res) => {
   try {
     const orgId = req.user?.organizacionId || null;
     const empresaId = (req.query.empresaId && req.query.empresaId !== 'undefined') ? req.query.empresaId : null;
-    const periodoDate = primerDia(req.query.periodo) || primerDia(new Date().toISOString());
+    const periodoDate = primerDia(req.query.periodo) || primerDia(mesChile()); // el mes de Chile: toISOString es UTC y el último día desde las 21 h ya era el mes siguiente
     // Con empresa: vista de una empresa. Sin empresa: consolidado de toda la organización.
     if (empresaId) {
       const empresa = await empresaPermitida(req, empresaId);
@@ -241,7 +241,7 @@ export const getDashboard = async (req, res) => {
 // GET /rrhh/parametros?periodo=YYYY-MM → el del período exacto o el último ≤.
 export const getParametros = async (req, res) => {
   try {
-    const periodoDate = primerDia(req.query.periodo) || primerDia(new Date().toISOString());
+    const periodoDate = primerDia(req.query.periodo) || primerDia(mesChile()); // el mes de Chile: toISOString es UTC y el último día desde las 21 h ya era el mes siguiente
     const exacto = await pool.query('SELECT * FROM rem_parametro_previsional WHERE periodo = $1', [periodoDate]);
     if (exacto.rows[0]) {
       return res.status(200).json({ parametro: exacto.rows[0], esDelPeriodo: true });
@@ -265,17 +265,36 @@ export const upsertParametros = async (req, res) => {
     const b = req.body || {};
     const periodoDate = primerDia(b.periodo);
     if (!periodoDate) return res.status(400).json({ message: 'Período inválido (use YYYY-MM)' });
+    // Un indicador negativo, o una tasa sobre 100 %, se guardaba tal cual y
+    // descuadraba todas las liquidaciones del período. «abc» se volvía NULL.
+    const montos = { uf: b.uf, utm: b.utm, uta: b.uta, sueldoMinimo: b.sueldoMinimo,
+                     topeImponibleAfpUf: b.topeImponibleAfpUf, topeImponibleCesantiaUf: b.topeImponibleCesantiaUf };
+    const tasas = { tasaSis: b.tasaSis, tasaCesantiaTrabajador: b.tasaCesantiaTrabajador,
+                    tasaCesantiaEmpleadorIndef: b.tasaCesantiaEmpleadorIndef, tasaCesantiaEmpleadorPlazo: b.tasaCesantiaEmpleadorPlazo };
+    for (const [k, v] of Object.entries({ ...montos, ...tasas })) {
+      if (v === '' || v == null) continue;
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0) return res.status(400).json({ message: `El indicador ${k} tiene que ser un número mayor o igual a cero.` });
+      if (k in tasas && n > 100) return res.status(400).json({ message: `La tasa ${k} es un porcentaje: no puede pasar de 100.` });
+    }
     const { rows } = await pool.query(
       `INSERT INTO rem_parametro_previsional
          (periodo, uf, utm, uta, sueldo_minimo, tope_imponible_afp_uf, tope_imponible_cesantia_uf,
           tasa_sis, tasa_cesantia_trabajador, tasa_cesantia_empleador_indef, tasa_cesantia_empleador_plazo)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+       -- Un campo vacío NO borra el valor ya guardado: antes un formulario a
+       -- medio llenar dejaba la UF del período en NULL.
        ON CONFLICT (periodo) DO UPDATE SET
-         uf = EXCLUDED.uf, utm = EXCLUDED.utm, uta = EXCLUDED.uta, sueldo_minimo = EXCLUDED.sueldo_minimo,
-         tope_imponible_afp_uf = EXCLUDED.tope_imponible_afp_uf, tope_imponible_cesantia_uf = EXCLUDED.tope_imponible_cesantia_uf,
-         tasa_sis = EXCLUDED.tasa_sis, tasa_cesantia_trabajador = EXCLUDED.tasa_cesantia_trabajador,
-         tasa_cesantia_empleador_indef = EXCLUDED.tasa_cesantia_empleador_indef,
-         tasa_cesantia_empleador_plazo = EXCLUDED.tasa_cesantia_empleador_plazo
+         uf = COALESCE(EXCLUDED.uf, rem_parametro_previsional.uf),
+         utm = COALESCE(EXCLUDED.utm, rem_parametro_previsional.utm),
+         uta = COALESCE(EXCLUDED.uta, rem_parametro_previsional.uta),
+         sueldo_minimo = COALESCE(EXCLUDED.sueldo_minimo, rem_parametro_previsional.sueldo_minimo),
+         tope_imponible_afp_uf = COALESCE(EXCLUDED.tope_imponible_afp_uf, rem_parametro_previsional.tope_imponible_afp_uf),
+         tope_imponible_cesantia_uf = COALESCE(EXCLUDED.tope_imponible_cesantia_uf, rem_parametro_previsional.tope_imponible_cesantia_uf),
+         tasa_sis = COALESCE(EXCLUDED.tasa_sis, rem_parametro_previsional.tasa_sis),
+         tasa_cesantia_trabajador = COALESCE(EXCLUDED.tasa_cesantia_trabajador, rem_parametro_previsional.tasa_cesantia_trabajador),
+         tasa_cesantia_empleador_indef = COALESCE(EXCLUDED.tasa_cesantia_empleador_indef, rem_parametro_previsional.tasa_cesantia_empleador_indef),
+         tasa_cesantia_empleador_plazo = COALESCE(EXCLUDED.tasa_cesantia_empleador_plazo, rem_parametro_previsional.tasa_cesantia_empleador_plazo)
        RETURNING *`,
       [periodoDate, numOrNull(b.uf), numOrNull(b.utm), numOrNull(b.uta), numOrNull(b.sueldoMinimo),
        numOrNull(b.topeImponibleAfpUf), numOrNull(b.topeImponibleCesantiaUf), numOrNull(b.tasaSis),
@@ -293,7 +312,7 @@ export const updateAfpComision = async (req, res) => {
   try {
     const { id } = req.params;
     const tasa = numOrNull(req.body?.tasaComision);
-    if (tasa == null) return res.status(400).json({ message: 'Comisión inválida' });
+    if (tasa == null || tasa < 0 || tasa > 100) return res.status(400).json({ message: 'Comisión inválida' });
     const { rowCount } = await pool.query('UPDATE rem_afp SET tasa_comision = $1 WHERE id = $2', [tasa, id]);
     if (!rowCount) return res.status(404).json({ message: 'AFP no encontrada' });
     return res.status(200).json({ success: true });
@@ -718,6 +737,19 @@ export const deleteTrabajador = async (req, res) => {
     const t = rows[0];
     if (!t || (t.organizacion_id || null) !== (req.user?.organizacionId || null)) {
       return res.status(404).json({ message: 'Trabajador no encontrado' });
+    }
+    // Las liquidaciones y finiquitos cuelgan del trabajador con ON DELETE
+    // CASCADE: borrarlo se llevaba también las liquidaciones PAGADAS, que son
+    // registro laboral y contable. Con historial, se desactiva en vez de borrar.
+    const { rows: [h] } = await pool.query(
+      `SELECT (SELECT COUNT(*) FROM rem_liquidacion WHERE trabajador_id = $1 AND estado <> 'borrador')::int AS liq,
+              (SELECT COUNT(*) FROM rem_finiquito   WHERE trabajador_id = $1 AND estado <> 'borrador')::int AS fin`,
+      [id]);
+    if (h.liq > 0 || h.fin > 0) {
+      return res.status(409).json({
+        message: `El trabajador tiene ${h.liq} liquidación(es) y ${h.fin} finiquito(s) emitidos: no se puede eliminar. `
+               + 'Déjalo inactivo para conservar su historial.',
+      });
     }
     await pool.query('DELETE FROM rem_trabajador WHERE id = $1', [id]);
     return res.status(200).json({ success: true });

@@ -26,6 +26,8 @@ import { registrar } from '../utils/bitacora.js';
 import { notificarA } from '../utils/notificaciones.js';
 import { configVideo, dominioVideo } from '../utils/videoReunion.js';
 import { confirmarReunionAlCliente, avisarCambioAlCliente } from '../utils/confirmacionReunion.js';
+import { ES_UUID } from '../middleware/uuid.middleware.js';
+import { instanteChile } from '../lib/hoyChile.js';
 
 const ESTADOS = ['agendada', 'en_curso', 'terminada', 'cancelada'];
 
@@ -164,11 +166,55 @@ export const obtenerReunion = async (req, res) => {
 // ------------------------------------------------------------
 // CREAR · agendada o "ahora"
 // ------------------------------------------------------------
+// LA HORA DEL FORMULARIO ES HORA DE CHILE · 02-10-2026
+// El campo datetime-local de la pantalla manda «2026-10-05T15:30», sin zona. Se
+// pasaba tal cual a Postgres, y la sesión de la base está en UTC: la reunión
+// quedaba a las 15:30 UTC, es decir 12:30 o 11:30 en Chile. Un texto sin zona
+// se lee como hora de Chile; uno con zona (toISOString) se respeta.
+const instanteDeFormulario = (v) => {
+    const m = String(v).match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/);
+    if (m) return instanteChile(m[1], Number(m[2]), Number(m[3]));
+    return new Date(v);
+};
+
 export const crearReunion = async (req, res) => {
     try {
         const { titulo, descripcion, iniciaAt, duracionMin, participantes,
                 personaId, empresaId, tareaId, ahora } = req.body || {};
-        if (!titulo?.trim()) return res.status(400).json({ success: false, message: 'La reunión necesita un título.' });
+        if (typeof titulo !== 'string' || !titulo.trim()) return res.status(400).json({ success: false, message: 'La reunión necesita un título.' });
+
+        // VALIDAR ANTES DE CREAR · 02-10-2026
+        // Una fecha que no es fecha, o un participante con id inválido, reventaba
+        // DESPUÉS del INSERT: la reunión quedaba creada sin participantes y la
+        // pantalla decía «no se pudo crear». Y nada miraba de qué organización
+        // eran los participantes, el cliente, la empresa o la tarea: al cliente
+        // de otra organización le llegaba el WhatsApp y el correo de confirmación.
+        const org = req.user?.organizacionId || null;
+        let inicio = null;
+        if (!ahora) {
+            if (!iniciaAt) return res.status(400).json({ success: false, message: 'Indica cuándo es la reunión.' });
+            const t = instanteDeFormulario(iniciaAt);
+            if (!t || Number.isNaN(t.getTime())) return res.status(400).json({ success: false, message: 'La fecha de la reunión no es válida.' });
+            inicio = t;
+            if (t.getTime() < Date.now() - 5 * 60 * 1000) {
+                return res.status(400).json({ success: false, message: 'La fecha de la reunión ya pasó.' });
+            }
+        }
+        const lista = Array.isArray(participantes) ? participantes.filter(Boolean).map(String) : [];
+        for (const [mensaje, tabla, ids] of [
+            ['Uno de los participantes no es de tu organización.', 'usuario', lista],
+            ['El cliente indicado no existe.', 'persona', personaId ? [String(personaId)] : []],
+            ['La empresa indicada no existe.', 'empresa', empresaId ? [String(empresaId)] : []],
+            ['La tarea indicada no existe.', 'tarea', tareaId ? [String(tareaId)] : []],
+        ]) {
+            if (!ids.length) continue;
+            if (!ids.every(x => ES_UUID.test(x))) return res.status(400).json({ success: false, message: mensaje });
+            const { rows: [r] } = await pool.query(
+                `SELECT COUNT(*)::int AS n FROM ${tabla}
+                  WHERE id = ANY($1::uuid[]) AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
+                [[...new Set(ids)], org]);
+            if (r.n !== new Set(ids).size) return res.status(400).json({ success: false, message: mensaje });
+        }
 
         const uid = req.user?.usuarioId || null;
         const { rows } = await pool.query(
@@ -180,7 +226,7 @@ export const crearReunion = async (req, res) => {
                 titulo.trim().slice(0, 200),
                 descripcion?.trim() || null,
                 nuevaSala(),
-                ahora ? null : (iniciaAt || null),
+                ahora ? null : inicio,
                 Number.isFinite(+duracionMin) ? Math.min(Math.max(+duracionMin, 5), 480) : 30,
                 // Una llamada de "ahora" nace EN CURSO: no tiene sentido que
                 // quien la abre tenga que además pulsar "iniciar".
@@ -194,7 +240,7 @@ export const crearReunion = async (req, res) => {
 
         // El creador siempre queda dentro, como anfitrión. Si no, crearía una
         // reunión que después no ve en su propia lista.
-        const invitados = [...new Set([...(Array.isArray(participantes) ? participantes : []), uid].filter(Boolean))];
+        const invitados = [...new Set([...lista, uid].filter(Boolean))];
         for (const usuarioId of invitados) {
             await pool.query(
                 `INSERT INTO reunion_participante (reunion_id, usuario_id, rol)
@@ -365,6 +411,7 @@ export const agregarParticipante = async (req, res) => {
     try {
         const { usuarioId } = req.body || {};
         if (!usuarioId) return res.status(400).json({ success: false, message: 'Falta a quién invitar.' });
+        if (!ES_UUID.test(String(usuarioId))) return res.status(404).json({ success: false, message: 'Esa persona no existe en tu organización.' });
 
         const org = req.user?.organizacionId || null;
         const { rows } = await pool.query(
@@ -604,9 +651,14 @@ export const reagendarReunion = async (req, res) => {
         const { iniciaAt, duracionMin } = req.body || {};
         if (!iniciaAt) return res.status(400).json({ success: false, message: 'Falta la nueva fecha.' });
 
-        const cuando = new Date(iniciaAt);
-        if (Number.isNaN(cuando.getTime())) {
+        const cuando = instanteDeFormulario(iniciaAt);
+        if (!cuando || Number.isNaN(cuando.getTime())) {
             return res.status(400).json({ success: false, message: 'La fecha no es válida.' });
+        }
+        // Reagendar al pasado dejaba una reunión «agendada» que ya ocurrió: el
+        // recordatorio nunca salía y quedaba pendiente para siempre.
+        if (cuando.getTime() < Date.now() - 5 * 60 * 1000) {
+            return res.status(400).json({ success: false, message: 'La nueva fecha ya pasó.' });
         }
 
         const { rows } = await pool.query(

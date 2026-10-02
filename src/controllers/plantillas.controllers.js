@@ -21,7 +21,9 @@
 import { pool } from '../database/db.js';
 import { registrar } from '../utils/bitacora.js';
 import { notificarA } from '../utils/notificaciones.js';
-import { tareaEnOrg, tareaCompleta, PRIORIDADES } from './crm.controllers.js';
+import { tareaEnOrg, tareaCompleta, PRIORIDADES, referenciaAjena } from './crm.controllers.js';
+import { ES_UUID } from '../middleware/uuid.middleware.js';
+import { hoyChile, instanteChile, sumarDias } from '../lib/hoyChile.js';
 
 const mapPlantilla = (p) => ({
     id: p.id,
@@ -76,10 +78,9 @@ const setPasos = async (plantillaId, pasos) => {
 // precisión que nadie pidió y que hace ver tareas vencidas a media tarde.
 const desdeDias = (d) => {
     if (!Number.isInteger(d)) return null;
-    const f = new Date();
-    f.setDate(f.getDate() + d);
-    f.setHours(18, 0, 0, 0);
-    return f.toISOString();
+    // Las 18:00 de CHILE: con setHours eran las 18:00 del servidor (UTC en
+    // Railway), es decir las 14 o 15 h de acá.
+    return instanteChile(sumarDias(hoyChile(), d), 18, 0)?.toISOString() ?? null;
 };
 
 // ----------------------------------------------------------------------------
@@ -115,6 +116,11 @@ export const crearPlantilla = async (req, res) => {
         const { nombre, descripcion, titulo, detalle, prioridad, diasPlazo,
                 proyectoId, responsableId, visibilidad, pasos, desdeTareaId } = req.body;
         const org = req.user?.organizacionId || null;
+        // La plantilla guarda proyecto y responsable, y al usarla se copian a
+        // cada tarea: tienen que ser de la propia organización (ver usarPlantilla).
+        const invalido = [proyectoId, responsableId, desdeTareaId].some(v => v && !ES_UUID.test(String(v)));
+        const ajena = invalido ? 'Uno de los datos indicados no es válido.' : await referenciaAjena(org, { proyectoId, responsableId });
+        if (ajena) return res.status(400).json({ success: false, message: ajena });
 
         // "Guardar como plantilla" desde una tarea real, con sus subtareas. Es
         // el camino natural: la primera vez se arma la tarea a mano y recién
@@ -194,6 +200,10 @@ export const actualizarPlantilla = async (req, res) => {
         const { nombre, descripcion, titulo, detalle, prioridad, diasPlazo,
                 proyectoId, responsableId, visibilidad, pasos } = req.body;
         const dias = Number.isInteger(diasPlazo) && diasPlazo >= 0 ? diasPlazo : null;
+        const invalido = [proyectoId, responsableId].some(v => v && !ES_UUID.test(String(v)));
+        const ajena = invalido ? 'Uno de los datos indicados no es válido.'
+            : await referenciaAjena(req.user?.organizacionId || null, { proyectoId, responsableId });
+        if (ajena) return res.status(400).json({ success: false, message: ajena });
 
         const { rows } = await pool.query(
             `UPDATE tarea_plantilla SET
@@ -274,6 +284,19 @@ export const usarPlantilla = async (req, res) => {
 
         const { titulo, venceAt, responsableId, proyectoId, prioridad, visibilidad,
                 personaId, empresaId } = req.body || {};
+
+        // Lo mismo que crearTarea: ids con forma de UUID, de la propia
+        // organización, y una fecha que sea fecha. Sin esto, un id inválido
+        // reventaba DESPUÉS de crear la tarea madre (quedaba sin sus pasos) y uno
+        // de otra organización dejaba la tarea y sus avisos colgando de él.
+        for (const v of [responsableId, proyectoId, personaId, empresaId]) {
+            if (v && !ES_UUID.test(String(v))) return res.status(400).json({ success: false, message: 'Uno de los datos indicados no es válido.' });
+        }
+        if (venceAt && Number.isNaN(new Date(venceAt).getTime())) {
+            return res.status(400).json({ success: false, message: 'La fecha de entrega no es válida.' });
+        }
+        const ajena = await referenciaAjena(org, { proyectoId, personaId, empresaId, responsableId });
+        if (ajena) return res.status(400).json({ success: false, message: ajena });
 
         // `!== undefined` y no `||`: mandar responsable en blanco a propósito
         // tiene que poder dejar la tarea sin responsable, y con `||` se colaría
