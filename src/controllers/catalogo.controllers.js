@@ -190,6 +190,15 @@ export const actualizarPlan = async (req, res) => {
         if (Object.hasOwn(req.body, 'nombre')) {
             const n = String(req.body.nombre || '').trim();
             if (!n) return res.status(400).json({ success: false, message: 'El plan necesita un nombre.' });
+            // Lo mismo que al crear: el largo de la columna y el nombre repetido.
+            // Al RENOMBRAR no se miraba ninguno de los dos — un nombre largo
+            // reventaba con un 500, y uno repetido dejaba dos «GO» en cada
+            // desplegable, sin forma de saber cuál es cuál. (02-10-2026)
+            if (n.length > 100) return res.status(400).json({ success: false, message: 'El nombre es muy largo.' });
+            const { rows: repe } = await pool.query(
+                `SELECT 1 FROM plan WHERE LOWER(nombre) = LOWER($1) AND id <> $2
+                  AND organizacion_id IS NOT DISTINCT FROM $3::uuid`, [n, id, org]);
+            if (repe.length) return res.status(409).json({ success: false, message: `Ya existe un plan «${n}».` });
             sets.push(`nombre = $${vals.push(n)}`);
         }
         if (Object.hasOwn(req.body, 'precioBase')) {
@@ -342,6 +351,7 @@ export const crearServicio = async (req, res) => {
     try {
         const nombre = String(req.body?.nombre || '').trim();
         if (!nombre) return res.status(400).json({ success: false, message: 'El servicio necesita un nombre.' });
+        if (nombre.length > 150) return res.status(400).json({ success: false, message: 'El nombre es muy largo.' });
 
         const org = req.user?.organizacionId || null;
         const { rows: repe } = await pool.query(
@@ -356,6 +366,7 @@ export const crearServicio = async (req, res) => {
             .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60);
 
         const categoria = CATEGORIAS.includes(req.body?.categoria) ? req.body.categoria : 'Soporte';
+        if (!slug) return res.status(400).json({ success: false, message: 'El nombre del servicio no sirve para identificarlo: usa letras o números.' });
 
         const { rows } = await pool.query(
             `INSERT INTO servicio (nombre, slug, categoria, descripcion, es_critico, activo, organizacion_id)
@@ -370,6 +381,11 @@ export const crearServicio = async (req, res) => {
         });
         return res.status(201).json({ success: true, servicio: rows[0] });
     } catch (error) {
+        // El slug sale del nombre: dos nombres distintos pueden dar el mismo
+        // («Renta 2026» y «renta-2026»). Es un choque, no una falla.
+        if (error.code === '23505') {
+            return res.status(409).json({ success: false, message: 'Ya existe un servicio con un nombre equivalente.' });
+        }
         console.error('❌ Error creando el servicio:', error.message);
         return res.status(500).json({ success: false, message: 'No se pudo crear el servicio.' });
     }
@@ -389,6 +405,11 @@ export const actualizarServicio = async (req, res) => {
         if (Object.hasOwn(req.body, 'nombre')) {
             const n = String(req.body.nombre || '').trim();
             if (!n) return res.status(400).json({ success: false, message: 'El servicio necesita un nombre.' });
+            if (n.length > 150) return res.status(400).json({ success: false, message: 'El nombre es muy largo.' });
+            const { rows: repe } = await pool.query(
+                `SELECT 1 FROM servicio WHERE LOWER(nombre) = LOWER($1) AND id <> $2
+                  AND organizacion_id IS NOT DISTINCT FROM $3::uuid`, [n, id, org]);
+            if (repe.length) return res.status(409).json({ success: false, message: `Ya existe «${n}».` });
             sets.push(`nombre = $${vals.push(n)}`);
         }
         if (Object.hasOwn(req.body, 'categoria')) {

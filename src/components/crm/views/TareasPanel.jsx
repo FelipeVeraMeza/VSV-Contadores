@@ -1230,7 +1230,16 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                         <span className="text-[9px] text-slate-400 uppercase block mb-0.5">Entrega</span>
                         <input
                             type="datetime-local"
-                            value={data.venceAt ? new Date(data.venceAt).toISOString().slice(0, 16) : ''}
+                            // Hora LOCAL, no `toISOString()`: eso es UTC, y una
+                            // tarea para las 18:00 se mostraba como «21:00».
+                            // El servidor lee la hora sin zona como hora de
+                            // Chile, así que ida y vuelta calzan. (02-10-2026)
+                            value={(() => {
+                                if (!data.venceAt) return '';
+                                const f = new Date(data.venceAt);
+                                if (Number.isNaN(f.getTime())) return '';
+                                return new Date(f.getTime() - f.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+                            })()}
                             onChange={(e) => guardarCampo('venceAt', e.target.value || null)}
                             className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg px-2 py-1 text-xs text-slate-700 outline-none focus:border-emerald-500"
                         />

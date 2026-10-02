@@ -2,6 +2,8 @@ import { pool } from '../database/db.js';
 import { registrar } from '../utils/bitacora.js';
 import { notificar, notificarA, misNotificaciones, contarPendientes, contarNotificaciones, marcarLeidas } from '../utils/notificaciones.js';
 import { abrirCanal } from '../utils/avisosEnVivo.js';
+import { hoyChile, instanteChile, sumarDias, esFechaValida, instanteDesdeTexto } from '../lib/hoyChile.js';
+import { juzgarPermisoTarea } from '../utils/permisosTarea.js';
 
 // ============================================================
 // CRM · Tareas / actividades y métricas del dashboard
@@ -193,8 +195,8 @@ export const listarTareas = async (req, res) => {
         if (estado && ESTADOS.includes(estado)) { params.push(estado); where.push(`t.estado = $${params.length}`); }
         if (tipo && TIPOS.includes(tipo)) { params.push(tipo); where.push(`t.tipo = $${params.length}`); }
         if (personaId && ES_UUID.test(String(personaId))) { params.push(personaId); where.push(`t.persona_id = $${params.length}`); }
-        if (desde) { params.push(desde); where.push(`t.vence_at >= $${params.length}::timestamptz`); }
-        if (hasta) { params.push(hasta); where.push(`t.vence_at <= $${params.length}::timestamptz`); }
+        if (desde && fechaFiltroValida(desde)) { params.push(desde); where.push(`t.vence_at >= $${params.length}::timestamptz`); }
+        if (hasta && fechaFiltroValida(hasta)) { params.push(hasta); where.push(`t.vence_at <= $${params.length}::timestamptz`); }
 
         // ------------------------------------------------------------------
         // BUSCAR Y FILTRAR EN EL SERVIDOR · RF-TA-11, RF-TA-12, RNF-TA-02
@@ -363,11 +365,22 @@ const mapTarea = (t) => ({
 });
 
 // Colaboradores: reemplaza la lista de una tarea.
+//
+// Eran un DELETE de todos y un INSERT por persona: entre el borrado y el último
+// INSERT la tarea quedaba sin colaboradores, y si uno fallaba se perdían los
+// que venían después. Ahora se quita solo a quien sobra y se suma a quien
+// falta, en dos sentencias fijas sea cual sea el largo de la lista.
 const setColaboradores = async (tareaId, ids) => {
     if (!Array.isArray(ids)) return;
-    await pool.query(`DELETE FROM tarea_colaborador WHERE tarea_id = $1`, [tareaId]);
-    for (const uid of [...new Set(ids.filter(Boolean))]) {
-        await pool.query(`INSERT INTO tarea_colaborador (tarea_id, usuario_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [tareaId, uid]);
+    const unicos = [...new Set(ids.filter(Boolean))];
+    await pool.query(
+        `DELETE FROM tarea_colaborador WHERE tarea_id = $1 AND NOT (usuario_id = ANY($2::uuid[]))`,
+        [tareaId, unicos]);
+    if (unicos.length) {
+        await pool.query(
+            `INSERT INTO tarea_colaborador (tarea_id, usuario_id)
+             SELECT $1, u FROM unnest($2::uuid[]) AS u
+             ON CONFLICT DO NOTHING`, [tareaId, unicos]);
     }
 };
 
@@ -432,13 +445,52 @@ const revisarDatosTarea = ({ titulo, venceAt, proyectoId, parentId, personaId, e
     return null;
 };
 
+// ---------------------------------------------------------------------------
+// LO QUE SE VINCULA A UNA TAREA TIENE QUE SER DE TU ORGANIZACIÓN · 02-10-2026
+// ---------------------------------------------------------------------------
+// `revisarDatosTarea` mira que los ids tengan forma de UUID, pero no DE QUIÉN
+// son. Mandando a mano el id de un cliente, un proyecto o un usuario de otro
+// despacho, la tarea quedaba enganchada a él: la lista mostraba el nombre del
+// prospecto ajeno (`persona_nombre`), el del proyecto ajeno, y `notificarA` le
+// mandaba el aviso —con el título de la tarea— a un usuario de otra firma.
+//
+// Una sola consulta para todo: es lo que se paga en cada alta y cada edición.
+// Devuelve el mensaje del primer problema, o null.
+export const referenciasAjenas = async (org, { empresaId, personaId, proyectoId, responsableId, colaboradores } = {}) => {
+    const colabs = [...new Set((Array.isArray(colaboradores) ? colaboradores : []).filter(Boolean))];
+    if (!empresaId && !personaId && !proyectoId && !responsableId && !colabs.length) return null;
+    const { rows: [r] } = await pool.query(
+        `SELECT
+            ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM empresa  WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $6::uuid)) AS empresa,
+            ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM persona  WHERE id = $2 AND organizacion_id IS NOT DISTINCT FROM $6::uuid)) AS persona,
+            ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM proyecto WHERE id = $3 AND organizacion_id IS NOT DISTINCT FROM $6::uuid)) AS proyecto,
+            ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM usuario  WHERE id = $4 AND organizacion_id IS NOT DISTINCT FROM $6::uuid)) AS responsable,
+            (SELECT COUNT(*)::int FROM usuario WHERE id = ANY($5::uuid[]) AND organizacion_id IS NOT DISTINCT FROM $6::uuid) AS colaboradores`,
+        [empresaId || null, personaId || null, proyectoId || null, responsableId || null, colabs, org || null]);
+    if (!r.empresa) return 'La empresa indicada no existe o no es de tu organización.';
+    if (!r.persona) return 'El cliente indicado no existe o no es de tu organización.';
+    if (!r.proyecto) return 'El proyecto indicado no existe o no es de tu organización.';
+    if (!r.responsable) return 'El responsable indicado no existe o no es de tu organización.';
+    if (r.colaboradores !== colabs.length) return 'Hay un colaborador que no es de tu organización.';
+    return null;
+};
+
+// Una fecha de filtro que no es fecha no puede llegar al SQL: Postgres la
+// rechaza con «invalid input syntax» y la lista entera respondía 500.
+const fechaFiltroValida = (v) => !Number.isNaN(new Date(v).getTime());
+
 export const crearTarea = async (req, res) => {
     try {
+        // La hora sin zona del formulario es hora de Chile (ver instanteDesdeTexto).
+        if (Object.hasOwn(req.body || {}, 'venceAt')) req.body.venceAt = instanteDesdeTexto(req.body.venceAt);
         const { titulo, descripcion, tipo, prioridad, personaId, empresaId, responsableId, venceAt, origen,
             proyectoId, parentId, colaboradores, estado, visibilidad } = req.body;
         if (!titulo?.trim()) return res.status(400).json({ success: false, message: 'El título es obligatorio.' });
         const problema = revisarDatosTarea(req.body);
         if (problema) return res.status(400).json({ success: false, message: problema });
+        const ajena = await referenciasAjenas(req.user?.organizacionId || null,
+            { empresaId, personaId, proyectoId, responsableId, colaboradores });
+        if (ajena) return res.status(400).json({ success: false, message: ajena });
 
         // Una subtarea pertenece al mismo proyecto que su tarea principal, y no
         // puede colgar de otra subtarea de segundo nivel: dos niveles es el tope.
@@ -570,6 +622,8 @@ export const crearTarea = async (req, res) => {
 // ------------------------------------------------------------
 export const actualizarTarea = async (req, res) => {
     try {
+        // La hora sin zona del formulario es hora de Chile (ver instanteDesdeTexto).
+        if (Object.hasOwn(req.body || {}, 'venceAt')) req.body.venceAt = instanteDesdeTexto(req.body.venceAt);
         const { id } = req.params;
         const org = req.user?.organizacionId || null;
         // Debe pertenecer a la organización del usuario.
@@ -588,7 +642,26 @@ export const actualizarTarea = async (req, res) => {
         // con un 500 y el mensaje «No se pudo actualizar», sin decir qué corregir.
         const problema = revisarDatosTarea(req.body);
         if (problema) return res.status(400).json({ success: false, message: problema });
-        const completedAt = estado === 'completada' ? 'NOW()' : (estado ? 'NULL' : 'completed_at');
+        // Solo se revisa lo que viene: un null a propósito (desvincular) no es ajeno.
+        const ajena = await referenciasAjenas(org, { empresaId, personaId, proyectoId, responsableId, colaboradores });
+        if (ajena) return res.status(400).json({ success: false, message: ajena });
+
+        // LA FECHA DE CIERRE · 02-10-2026
+        // Antes: `completada` → NOW(), cualquier otro valor de `estado` → NULL.
+        // Dos huecos:
+        //   · un estado que no existe («hecha») no cambiaba el estado —el
+        //     COALESCE lo ignoraba— pero SÍ borraba completed_at: la tarea
+        //     seguía completada y perdía la fecha en que se cerró.
+        //   · la ficha manda la tarea entera al guardar, con `estado:
+        //     'completada'` incluido. Corregir el título de una tarea cerrada
+        //     hace un mes le reescribía la fecha de cierre a hoy, y el «tareas
+        //     del mes» la contaba otra vez.
+        // Ahora la fecha se pone solo al PASAR a completada, y se borra solo al
+        // salir de ese estado hacia uno válido.
+        const estadoValido = ESTADOS.includes(estado) ? estado : null;
+        const completedAt = estadoValido === 'completada'
+            ? `CASE WHEN estado = 'completada' AND completed_at IS NOT NULL THEN completed_at ELSE NOW() END`
+            : (estadoValido ? 'NULL' : 'completed_at');
         // La descripción necesita poder BORRARSE, no solo cambiarse: con COALESCE
         // nunca se podía dejar en blanco. Vale para tareas y subtareas por igual.
         const tocaDescripcion = Object.hasOwn(req.body, 'descripcion');
@@ -654,7 +727,29 @@ export const actualizarTarea = async (req, res) => {
                     message: 'No se puede: esa tarea es una subtarea de esta.',
                 });
             }
+            // 4. Lo que la tarea arrastra TAMBIÉN cuenta. El tope de arriba solo
+            //    miraba dónde cae la tarea, no lo que cuelga de ella: una madre
+            //    con hijas movida debajo de una subtarea dejaba a sus hijas en el
+            //    cuarto nivel, que ninguna pantalla dibuja y que `puedeVerTarea`
+            //    no alcanza (solo sube dos saltos).
+            const nivelMadre = madre[0].parent_id ? 2 : 1;          // nivel que tendrá la tarea movida
+            const { rows: [prof] } = await pool.query(
+                `SELECT CASE
+                          WHEN EXISTS (SELECT 1 FROM tarea h JOIN tarea n ON n.parent_id = h.id WHERE h.parent_id = $1) THEN 2
+                          WHEN EXISTS (SELECT 1 FROM tarea h WHERE h.parent_id = $1) THEN 1
+                          ELSE 0 END AS bajo`, [id]);
+            if (nivelMadre + prof.bajo > 2) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'No cabe: esta tarea tiene subtareas y quedarían más allá del tercer nivel. Muévela más arriba.',
+                });
+            }
         }
+        // LA FECHA DE ENTREGA SE PUEDE QUITAR · 02-10-2026
+        // Con COALESCE, mandar `venceAt: null` dejaba la fecha donde estaba: una
+        // tarea a la que se le puso fecha por error ya no podía volver a «sin
+        // fecha». Mismo patrón que la descripción.
+        const tocaVence = Object.hasOwn(req.body, 'venceAt');
         // `proyecto_id` NO USA COALESCE, a diferencia del resto (11-09-2026).
         //
         // Con COALESCE era imposible SACAR una tarea de su proyecto: mandar
@@ -673,7 +768,7 @@ export const actualizarTarea = async (req, res) => {
                 prioridad = COALESCE($6, prioridad),
                 estado = COALESCE($7, estado),
                 responsable_id = COALESCE($8, responsable_id),
-                vence_at = COALESCE($9, vence_at),
+                vence_at = CASE WHEN $19::boolean THEN $9::timestamptz ELSE vence_at END,
                 proyecto_id = CASE WHEN $18::boolean THEN $10::uuid ELSE proyecto_id END,
                 visibilidad = COALESCE($11, visibilidad),
                 persona_id = CASE WHEN $12::boolean THEN $13::uuid ELSE persona_id END,
@@ -686,13 +781,14 @@ export const actualizarTarea = async (req, res) => {
                 tocaDescripcion, descripcion?.trim() || null,
                 (tipo && TIPOS.includes(tipo)) ? tipo : null,
                 (prioridad && PRIORIDADES.includes(prioridad)) ? prioridad : null,
-                (estado && ESTADOS.includes(estado)) ? estado : null,
+                estadoValido,
                 responsableId || null, venceAt || null, proyectoId || null,
                 ['proyecto', 'privada'].includes(visibilidad) ? visibilidad : null,
                 tocaPersona, personaId || null,
                 tocaEmpresa, empresaId || null,
                 tocaParent, parentId || null,
                 Object.hasOwn(req.body, 'proyectoId'),
+                tocaVence,
             ]
         );
         if (Array.isArray(colaboradores)) await setColaboradores(id, colaboradores);
@@ -1062,8 +1158,11 @@ export const listarNotificaciones = async (req, res) => {
         // no podía llegar a los otros 259 de ninguna forma, y el contador
         // quedaba clavado en «9+» para siempre.
         const soloPendientes = req.query.pendientes === '1';
-        const limite = parseInt(req.query.limite, 10) || 30;
-        const desplazamiento = parseInt(req.query.desde, 10) || 0;
+        // Los mismos topes que aplica `misNotificaciones`: si acá quedaran sin
+        // acotar, `hayMas` se calcularía con un desplazamiento distinto del que
+        // de verdad se usó (?desde=-50 decía «hay más» para siempre).
+        const limite = Math.min(Math.max(parseInt(req.query.limite, 10) || 30, 1), 100);
+        const desplazamiento = Math.max(parseInt(req.query.desde, 10) || 0, 0);
 
         const [lista, pendientes, total] = await Promise.all([
             misNotificaciones(uid, { soloPendientes, limite, desplazamiento }),
@@ -1201,7 +1300,12 @@ export const resumenInicio = async (req, res) => {
                     COUNT(*) FILTER (WHERE ${activa})::int AS activas,
                     COUNT(*) FILTER (WHERE ${activa} AND ${ATRASADA})::int AS vencidas,
                     COUNT(*) FILTER (WHERE ${activa} AND (t.vence_at AT TIME ZONE 'America/Santiago')::date = (now() AT TIME ZONE 'America/Santiago')::date)::int AS vencen_hoy,
-                    COUNT(*) FILTER (WHERE ${activa} AND (t.vence_at AT TIME ZONE 'America/Santiago')::date >= (now() AT TIME ZONE 'America/Santiago')::date
+                    -- «Próximas» empieza MAÑANA. Con >= hoy la tarjeta sumaba
+                    -- también las de hoy, que ya cuenta «Vencen hoy»: las dos
+                    -- tarjetas contaban la misma tarea y la lista de abajo
+                    -- (que sí las separa) mostraba menos de lo que decía la
+                    -- tarjeta.
+                    COUNT(*) FILTER (WHERE ${activa} AND (t.vence_at AT TIME ZONE 'America/Santiago')::date > (now() AT TIME ZONE 'America/Santiago')::date
                         AND (t.vence_at AT TIME ZONE 'America/Santiago')::date <= (now() AT TIME ZONE 'America/Santiago')::date + ${DIAS_PROXIMAS})::int AS proximas,
                     COUNT(*) FILTER (WHERE t.estado = 'completada'
                         AND t.completed_at >= NOW() - INTERVAL '${DIAS_RECIENTES} days')::int AS recientes,
@@ -1287,18 +1391,36 @@ export const resumenInicio = async (req, res) => {
 //   conteos de prospectos/activos y de tareas.
 // ------------------------------------------------------------
 // Rango [desde, hasta] del filtro de período (hoy/semana/mes/año/personalizado).
+//
+// TODO EN HORA DE CHILE · 02-10-2026
+// Antes `setHours(0)` y `new Date(año, mes, 1)` cortaban en la zona del
+// SERVIDOR, que en Railway es UTC: «hoy» empezaba a las 20:00 o 21:00 del día
+// anterior en Chile y «este mes» incluía lo cobrado la última noche del mes
+// pasado. Y un `desde` que no era fecha hacía `toISOString()` lanzar un
+// RangeError: la pantalla entera del dashboard respondía 500.
 const rangoPeriodo = (periodo, desde, hasta) => {
-    const now = new Date();
-    const fin = new Date(now);
+    const fin = new Date();
+    const hoy = hoyChile();                       // AAAA-MM-DD en Chile
+    const dia = (v) => {                          // acepta 'AAAA-MM-DD' o un instante
+        if (!v) return null;
+        if (esFechaValida(String(v))) return instanteChile(String(v));
+        const d = new Date(v);
+        return Number.isNaN(d.getTime()) ? null : d;
+    };
     let ini;
     switch (periodo) {
-        case 'hoy': ini = new Date(now); ini.setHours(0, 0, 0, 0); break;
-        case 'semana': ini = new Date(now); ini.setDate(ini.getDate() - 7); break;
-        case 'anio': ini = new Date(now.getFullYear(), 0, 1); break;
-        case 'custom':
-            ini = desde ? new Date(desde) : new Date(now.getFullYear(), now.getMonth(), 1);
-            return { desde: ini.toISOString(), hasta: (hasta ? new Date(hasta) : fin).toISOString(), label: 'personalizado' };
-        default: ini = new Date(now.getFullYear(), now.getMonth(), 1); // mes
+        case 'hoy': ini = instanteChile(hoy); break;
+        case 'semana': ini = new Date(fin.getTime() - 7 * 86400000); break;
+        case 'anio': ini = instanteChile(`${hoy.slice(0, 4)}-01-01`); break;
+        case 'custom': {
+            ini = dia(desde) || instanteChile(`${hoy.slice(0, 7)}-01`);
+            // Un `hasta` de solo día incluye ese día completo, no solo su medianoche.
+            let h = fin;
+            if (hasta && esFechaValida(String(hasta))) h = new Date(instanteChile(sumarDias(String(hasta), 1)).getTime() - 1);
+            else if (dia(hasta)) h = dia(hasta);
+            return { desde: ini.toISOString(), hasta: h.toISOString(), label: 'personalizado' };
+        }
+        default: ini = instanteChile(`${hoy.slice(0, 7)}-01`); // mes
     }
     return { desde: ini.toISOString(), hasta: fin.toISOString(), label: periodo || 'mes' };
 };
@@ -1311,7 +1433,9 @@ export const metricasDashboard = async (req, res) => {
         // entre su cartera ("mias") y la del equipo (RF-008).
         const soloMias = !esAdmin(req) || req.query.scope === 'mias';
         const { periodo = 'mes', desde: qDesde, hasta: qHasta } = req.query;
-        const seguimientoDias = Math.max(1, parseInt(req.query.seguimientoDias, 10) || 15);
+        // Con tope: «sin contacto en 99999999 días» no es una pregunta, y un
+        // número así revienta el `::interval` de la consulta.
+        const seguimientoDias = Math.min(Math.max(1, parseInt(req.query.seguimientoDias, 10) || 15), 3650);
         const { desde, hasta, label } = rangoPeriodo(periodo, qDesde, qHasta);
 
         // Fragmentos de alcance (cartera propia salvo admin en modo equipo).
@@ -1525,19 +1649,27 @@ export const metricasDashboard = async (req, res) => {
                 `(SELECT 'prospecto_nuevo' AS tipo, COALESCE(NULLIF(TRIM(nombre||' '||COALESCE(apellidos,'')),''),'(sin nombre)') AS titulo, created_at AS fecha
                   FROM persona WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid ORDER BY created_at DESC LIMIT 8)
                  UNION ALL
-                 (SELECT 'tarea_creada', titulo, created_at
-                  FROM tarea WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid ORDER BY created_at DESC LIMIT 8)
+                 -- Las tareas PRIVADAS no salen en el feed salvo para quien
+                 -- está metido en ellas (o un administrador). Antes el feed
+                 -- de la organización mostraba sus títulos a todo el equipo,
+                 -- que es justo lo que «privada» promete evitar.
+                 (SELECT 'tarea_creada', t.titulo, t.created_at
+                  FROM tarea t WHERE t.organizacion_id IS NOT DISTINCT FROM $1::uuid
+                    AND (t.visibilidad <> 'privada' OR $3::boolean OR ${visibleDirecto('t', 2)})
+                  ORDER BY t.created_at DESC LIMIT 8)
                  UNION ALL
                  (SELECT 'reunion_creada', titulo, created_at
                   FROM reunion WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid ORDER BY created_at DESC LIMIT 8)
                  UNION ALL
-                 (SELECT 'tarea_completada', titulo, completed_at
-                  FROM tarea WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND estado='completada' AND completed_at IS NOT NULL ORDER BY completed_at DESC LIMIT 8)
+                 (SELECT 'tarea_completada', t.titulo, t.completed_at
+                  FROM tarea t WHERE t.organizacion_id IS NOT DISTINCT FROM $1::uuid AND t.estado='completada' AND t.completed_at IS NOT NULL
+                    AND (t.visibilidad <> 'privada' OR $3::boolean OR ${visibleDirecto('t', 2)})
+                  ORDER BY t.completed_at DESC LIMIT 8)
                  UNION ALL
                  (SELECT 'cobro_registrado', e.razon_social, cm.fecha_pago
                   FROM cobro_mensual cm JOIN empresa e ON e.id=cm.empresa_id
                   WHERE cm.organizacion_id IS NOT DISTINCT FROM $1::uuid AND cm.estado='PAGADA' AND cm.fecha_pago IS NOT NULL ORDER BY cm.fecha_pago DESC LIMIT 8)
-                 ORDER BY fecha DESC NULLS LAST LIMIT 12`, [org]),
+                 ORDER BY fecha DESC NULLS LAST LIMIT 12`, [org, uid, esAdmin(req)]),
             // Ranking de vendedores (solo admin). RF-016
             esAdmin(req) ? pool.query(
                 // «Ganados» con la misma definición que el embudo y la conversión
@@ -1681,9 +1813,14 @@ export const obtenerTarea = async (req, res) => {
                                   WHERE tcol.tarea_id = t.id), '[]') AS colaboradores
                  FROM tarea t LEFT JOIN usuario u ON u.id = t.responsable_id
                  WHERE t.parent_id = $1
+                   -- Una subtarea PRIVADA no se hereda por ver la madre (ver
+                   -- puedeVerTarea): solo la ven quienes están metidos en
+                   -- ella, o un administrador. Antes la ficha de la madre la
+                   -- listaba igual, con título y descripción.
+                   AND (t.visibilidad <> 'privada' OR $3::boolean OR ${visibleDirecto('t', 2)})
                  ORDER BY t.estado = 'completada' ASC,
                           t.orden ASC NULLS LAST,
-                          t.created_at ASC`, [id]),
+                          t.created_at ASC`, [id, req.user?.usuarioId || null, esAdmin(req)]),
             pool.query(
                 `SELECT id, usuario_id, usuario_nombre, texto, created_at
                  FROM tarea_comentario WHERE tarea_id = $1 ORDER BY created_at ASC`, [id]),
@@ -1734,7 +1871,13 @@ export const agregarComentario = async (req, res) => {
     try {
         const { id } = req.params;
         const { texto } = req.body;
-        if (!texto?.trim()) return res.status(400).json({ success: false, message: 'El comentario no puede estar vacío.' });
+        if (typeof texto !== 'string' || !texto.trim()) return res.status(400).json({ success: false, message: 'El comentario no puede estar vacío.' });
+        // Sin tope, un texto pegado de varios megas viajaba entero a la base y
+        // después a cada pantalla que abre la tarea, y al aviso de cada
+        // involucrado. 10.000 caracteres son unas cuatro páginas.
+        if (texto.trim().length > 10000) {
+            return res.status(400).json({ success: false, message: 'El comentario es demasiado largo (máximo 10.000 caracteres).' });
+        }
         if (!await tareaEnOrg(id, req.user?.organizacionId || null)) return res.status(404).json({ success: false, message: 'Tarea no encontrada.' });
 
         // GUARDA CONTRA EL COMENTARIO REPETIDO.
@@ -1826,11 +1969,19 @@ export const eliminarComentario = async (req, res) => {
     try {
         const { comentarioId } = req.params;
         const org = req.user?.organizacionId || null;
-        const r = await pool.query(
-            `DELETE FROM tarea_comentario tc USING tarea t
-             WHERE tc.id = $1 AND tc.tarea_id = t.id AND t.organizacion_id IS NOT DISTINCT FROM $2::uuid
-             RETURNING tc.id`, [comentarioId, org]);
-        if (r.rows.length === 0) return res.status(404).json({ success: false, message: 'Comentario no encontrado.' });
+        // EL COMENTARIO ES DE QUIEN LO ESCRIBIÓ · 02-10-2026
+        // Bastaba con ser de la organización: cualquiera borraba lo que había
+        // dicho otro, y los comentarios son el registro de quién dijo qué en
+        // una tarea. Ahora lo borra su autor o un administrador; a los demás se
+        // les dice por qué no, en vez de un 404 que haría creer que no existe.
+        const { rows: [c] } = await pool.query(
+            `SELECT tc.usuario_id FROM tarea_comentario tc JOIN tarea t ON t.id = tc.tarea_id
+              WHERE tc.id = $1 AND t.organizacion_id IS NOT DISTINCT FROM $2::uuid`, [comentarioId, org]);
+        if (!c) return res.status(404).json({ success: false, message: 'Comentario no encontrado.' });
+        if (!esAdmin(req) && c.usuario_id !== (req.user?.usuarioId || null)) {
+            return res.status(403).json({ success: false, message: 'Solo puedes eliminar tus propios comentarios.' });
+        }
+        await pool.query(`DELETE FROM tarea_comentario WHERE id = $1`, [comentarioId]);
         return res.json({ success: true });
     } catch (error) {
         console.error('❌ Error eliminando comentario:', error.message);
@@ -1874,7 +2025,14 @@ export const subirAdjunto = async (req, res) => {
     try {
         const { id } = req.params;
         const { nombre, mime, dataBase64 } = req.body;
-        if (!nombre?.trim() || !dataBase64) return res.status(400).json({ success: false, message: 'Falta el archivo.' });
+        // Un nombre o un tipo que no son texto reventaban en `.trim()` / `.slice()`
+        // con un 500. Se exige texto y se responde qué falta.
+        if (typeof nombre !== 'string' || !nombre.trim() || typeof dataBase64 !== 'string' || !dataBase64) {
+            return res.status(400).json({ success: false, message: 'Falta el archivo.' });
+        }
+        if (mime !== undefined && mime !== null && typeof mime !== 'string') {
+            return res.status(400).json({ success: false, message: 'El tipo de archivo no es válido.' });
+        }
         if (!await tareaEnOrg(id, req.user?.organizacionId || null)) return res.status(404).json({ success: false, message: 'Tarea no encontrada.' });
 
         // Acepta "data:...;base64,XXXX" o el base64 pelado.
@@ -1922,13 +2080,25 @@ export const descargarAdjunto = async (req, res) => {
         const { adjuntoId } = req.params;
         const org = req.user?.organizacionId || null;
         const { rows } = await pool.query(
-            `SELECT a.nombre, a.mime, a.contenido
+            `SELECT a.tarea_id, a.nombre, a.mime, a.contenido
              FROM tarea_adjunto a JOIN tarea t ON t.id = a.tarea_id
              WHERE a.id = $1 AND t.organizacion_id IS NOT DISTINCT FROM $2::uuid`, [adjuntoId, org]);
         if (rows.length === 0) return res.status(404).json({ success: false, message: 'Archivo no encontrado.' });
         const a = rows[0];
+        // El archivo es parte de la tarea: quien no puede ver la tarea no puede
+        // bajar sus archivos. Antes bastaba el id del adjunto, también para los
+        // de una tarea PRIVADA ajena. Mismo juicio que la ruta de la tarea.
+        const corte = await juzgarPermisoTarea(req, a.tarea_id, 'ver');
+        if (corte) return res.status(corte.estado).json({ success: false, message: corte.message });
         res.setHeader('Content-Type', a.mime || 'application/octet-stream');
-        res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(a.nombre)}"`);
+        // NOMBRE CON TILDES Y ESPACIOS · 02-10-2026
+        // `filename="${encodeURIComponent(...)}"` hacía que el navegador
+        // guardara el archivo literalmente como «Informe%20a%C3%B1o.pdf»: dentro
+        // de comillas no se decodifica. Lo correcto es `filename*` (RFC 5987),
+        // con un `filename` en ASCII de respaldo para navegadores viejos.
+        const ascii = String(a.nombre).normalize('NFD').replace(/[^\x20-\x7e]/g, '').replace(/["\\]/g, '_') || 'archivo';
+        res.setHeader('Content-Disposition',
+            `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(a.nombre)}`);
         return res.send(a.contenido); // Buffer → binario
     } catch (error) {
         console.error('❌ Error descargando adjunto:', error.message);
@@ -1941,11 +2111,14 @@ export const eliminarAdjunto = async (req, res) => {
     try {
         const { adjuntoId } = req.params;
         const org = req.user?.organizacionId || null;
-        const r = await pool.query(
-            `DELETE FROM tarea_adjunto a USING tarea t
-             WHERE a.id = $1 AND a.tarea_id = t.id AND t.organizacion_id IS NOT DISTINCT FROM $2::uuid
-             RETURNING a.id`, [adjuntoId, org]);
-        if (r.rows.length === 0) return res.status(404).json({ success: false, message: 'Archivo no encontrado.' });
+        const { rows: [a] } = await pool.query(
+            `SELECT a.tarea_id FROM tarea_adjunto a JOIN tarea t ON t.id = a.tarea_id
+              WHERE a.id = $1 AND t.organizacion_id IS NOT DISTINCT FROM $2::uuid`, [adjuntoId, org]);
+        if (!a) return res.status(404).json({ success: false, message: 'Archivo no encontrado.' });
+        // Borrar un archivo es editar la tarea: el mismo permiso que subirlo.
+        const corte = await juzgarPermisoTarea(req, a.tarea_id, 'editar');
+        if (corte) return res.status(corte.estado).json({ success: false, message: corte.message });
+        await pool.query(`DELETE FROM tarea_adjunto WHERE id = $1`, [adjuntoId]);
         return res.json({ success: true });
     } catch (error) {
         console.error('❌ Error eliminando adjunto:', error.message);
@@ -2143,15 +2316,23 @@ export const arbolDelProyecto = async (req, res) => {
         // `proyecto_id` en todos los niveles: así una subtarea aparece una sola
         // vez, colgando de su madre, y no también suelta en la lista de arriba.
         const { rows } = await pool.query(
+            // Las PRIVADAS se podan, con todo lo que cuelga de ellas, salvo para
+            // quien está metido en ellas o un administrador. Ser integrante del
+            // proyecto da acceso a lo que es «del proyecto», no a lo privado:
+            // es la misma regla de `puedeVerTarea`, que la lista ya cumplía y
+            // el árbol no. El tope de 3 en `nivel` corta un ciclo si alguna
+            // vez se cuela uno, en vez de dejar la consulta girando.
             `WITH RECURSIVE arbol AS (
                 SELECT t.id, t.parent_id, 0 AS nivel
                   FROM tarea t
                  WHERE t.proyecto_id = $1 AND t.parent_id IS NULL
                    AND t.archivada_at IS NULL
+                   AND (t.visibilidad <> 'privada' OR $3::boolean OR ${visibleDirecto('t', 2)})
                 UNION ALL
                 SELECT h.id, h.parent_id, a.nivel + 1
                   FROM tarea h JOIN arbol a ON h.parent_id = a.id
-                 WHERE h.archivada_at IS NULL
+                 WHERE h.archivada_at IS NULL AND a.nivel < 3
+                   AND (h.visibilidad <> 'privada' OR $3::boolean OR ${visibleDirecto('h', 2)})
              )
              SELECT t.*, a.nivel,
                     r.nombre AS responsable_nombre,
@@ -2169,7 +2350,7 @@ export const arbolDelProyecto = async (req, res) => {
                        t.estado = 'completada' ASC,
                        t.orden ASC NULLS LAST,
                        t.created_at ASC`,
-            [id]);
+            [id, uid, esAdmin(req)]);
 
         // Se arma el árbol en memoria. Vienen ordenadas por nivel, así que
         // cuando llega una hija su madre ya está puesta.
@@ -2206,9 +2387,22 @@ export const crearProyecto = async (req, res) => {
         if (!nombre?.trim()) return res.status(400).json({ success: false, message: 'El nombre es obligatorio.' });
 
         const desde = fechaONull(fechaInicio), hasta = fechaONull(fechaTermino);
+        if ((desde && !esFechaValida(desde.slice(0, 10))) || (hasta && !esFechaValida(hasta.slice(0, 10)))) {
+            return res.status(400).json({ success: false, message: 'Una de las fechas no es válida.' });
+        }
         if (desde && hasta && hasta < desde) {
             return res.status(400).json({ success: false, message: 'La fecha de término no puede ser anterior al inicio.' });
         }
+        // El responsable y los integrantes tienen que ser de TU organización.
+        // `agregarIntegrante` ya lo exigía; crear el proyecto con la lista
+        // puesta era la puerta de atrás: se le daba acceso a alguien de otra
+        // firma sin pasar por ese control.
+        const ids = [...new Set([responsableId, ...(Array.isArray(integrantes) ? integrantes : [])].filter(Boolean))];
+        if (ids.some(x => !ES_UUID.test(String(x)))) {
+            return res.status(400).json({ success: false, message: 'Hay una persona con identificador inválido.' });
+        }
+        const ajena = await referenciasAjenas(req.user?.organizacionId || null, { colaboradores: ids });
+        if (ajena) return res.status(400).json({ success: false, message: 'Hay una persona que no es de tu organización.' });
 
         const { rows } = await pool.query(
             `INSERT INTO proyecto (organizacion_id, nombre, descripcion, color, creado_por,
@@ -2266,16 +2460,38 @@ export const actualizarProyecto = async (req, res) => {
         const org = req.user?.organizacionId || null;
         const { nombre, descripcion, color, estado, responsableId, fechaInicio, fechaTermino } = req.body;
 
+        // QUIÉN PUEDE TOCAR EL PROYECTO · 02-10-2026
+        // Bastaba ser de la organización: alguien que ni siquiera ve el
+        // proyecto (no es integrante) podía renombrarlo, archivarlo o cambiarle
+        // el responsable mandando su id. Ahora hay que pertenecer a él, la misma
+        // condición que para verlo.
+        const miRol = await miRolEnProyecto(id, req.user?.usuarioId, org);
+        if (!miRol) return res.status(404).json({ success: false, message: 'Proyecto no encontrado.' });
+
         // Las fechas necesitan poder BORRARSE, no solo cambiarse: por eso van con
         // una bandera de "vino en el body" en vez del COALESCE de los demás
         // campos, que nunca deja volver a null.
         const tocaInicio = Object.hasOwn(req.body, 'fechaInicio');
         const tocaTermino = Object.hasOwn(req.body, 'fechaTermino');
+        // Y la descripción, por lo mismo: con COALESCE no se podía dejar en blanco.
+        const tocaDescripcion = Object.hasOwn(req.body, 'descripcion');
+        for (const f of [tocaInicio && fechaONull(fechaInicio), tocaTermino && fechaONull(fechaTermino)]) {
+            if (f && !esFechaValida(String(f).slice(0, 10))) {
+                return res.status(400).json({ success: false, message: 'Una de las fechas no es válida.' });
+            }
+        }
+        if (responsableId) {
+            if (!ES_UUID.test(String(responsableId))) {
+                return res.status(400).json({ success: false, message: 'El responsable indicado no es válido.' });
+            }
+            const ajena = await referenciasAjenas(org, { responsableId });
+            if (ajena) return res.status(400).json({ success: false, message: ajena });
+        }
 
         const r = await pool.query(
             `UPDATE proyecto SET
                 nombre         = COALESCE($2, nombre),
-                descripcion    = COALESCE($3, descripcion),
+                descripcion    = CASE WHEN $12::boolean THEN $3 ELSE descripcion END,
                 color          = COALESCE($4, color),
                 estado         = COALESCE($5, estado),
                 responsable_id = COALESCE($6, responsable_id),
@@ -2290,9 +2506,19 @@ export const actualizarProyecto = async (req, res) => {
              responsableId || null,
              tocaInicio, tocaInicio ? fechaONull(fechaInicio) : null,
              tocaTermino, tocaTermino ? fechaONull(fechaTermino) : null,
-             org]
+             org, tocaDescripcion]
         );
         if (r.rows.length === 0) return res.status(404).json({ success: false, message: 'Proyecto no encontrado.' });
+        // El responsable nuevo entra como responsable del proyecto. Sin esto
+        // quedaba a cargo de un proyecto que no podía ver —el filtro de
+        // integrantes lo dejaba fuera de su propia lista—.
+        if (responsableId) {
+            await pool.query(
+                `INSERT INTO proyecto_integrante (proyecto_id, usuario_id, rol, agregado_por)
+                 VALUES ($1,$2,'responsable',$3)
+                 ON CONFLICT (proyecto_id, usuario_id) DO UPDATE SET rol = 'responsable'`,
+                [id, responsableId, req.user?.usuarioId || null]);
+        }
         return res.json({ success: true, proyecto: await proyectoCompleto(id, req.user?.usuarioId) });
     } catch (error) {
         // La restricción de fechas coherentes llega hasta acá si el cliente la saltó.
@@ -2423,9 +2649,22 @@ export const eliminarProyecto = async (req, res) => {
     try {
         const { id } = req.params;
         const org = req.user?.organizacionId || null;
+        // Borrar un proyecto saca de él a todas sus tareas y a todos sus
+        // integrantes: es la decisión más grande que se puede tomar sobre él.
+        // Antes la podía tomar cualquiera de la organización, incluso alguien
+        // que no lo veía. Ahora solo su responsable.
+        const miRol = await miRolEnProyecto(id, req.user?.usuarioId, org);
+        if (!miRol) return res.status(404).json({ success: false, message: 'Proyecto no encontrado.' });
+        if (miRol !== 'responsable') {
+            return res.status(403).json({ success: false, message: 'Solo el responsable del proyecto puede eliminarlo.' });
+        }
         // Las tareas del proyecto quedan sin proyecto (proyecto_id → NULL por la FK).
-        const r = await pool.query(`DELETE FROM proyecto WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid RETURNING id`, [id, org]);
+        const r = await pool.query(`DELETE FROM proyecto WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid RETURNING id, nombre`, [id, org]);
         if (r.rows.length === 0) return res.status(404).json({ success: false, message: 'Proyecto no encontrado.' });
+        await registrar(req, {
+            modulo: 'tareas', accion: 'eliminar', entidad: 'proyecto', entidadId: id,
+            descripcion: `Eliminó el proyecto «${r.rows[0].nombre}»`,
+        });
         return res.json({ success: true });
     } catch (error) {
         console.error('❌ Error eliminando proyecto:', error.message);
@@ -2464,6 +2703,11 @@ export const ordenarSubtareas = async (req, res) => {
 
         if (!Array.isArray(orden) || !orden.length) {
             return res.status(400).json({ success: false, message: 'Falta el orden de las subtareas.' });
+        }
+        // Un id que no es UUID reventaba el `::uuid[]` de abajo con un 500, y uno
+        // repetido haría que la cuenta de «propias» no calce por otra razón.
+        if (orden.some(x => !ES_UUID.test(String(x))) || new Set(orden).size !== orden.length) {
+            return res.status(400).json({ success: false, message: 'La lista de subtareas trae ids inválidos o repetidos.' });
         }
         if (!await tareaEnOrg(id, org)) {
             return res.status(404).json({ success: false, message: 'Tarea no encontrada.' });

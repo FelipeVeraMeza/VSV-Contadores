@@ -23,6 +23,8 @@ import { encrypt, decrypt, generateHash } from '../utils/crypto.js';
 import { cleanRut } from '../lib/rut.js';
 import { registrar } from '../utils/bitacora.js';
 import { esFechaValida } from '../lib/hoyChile.js';
+import { empresaPermitida, empresasVisibles } from '../utils/scope.js';
+import { ES_UUID } from '../middleware/uuid.middleware.js';
 
 const ROLES = ['contacto', 'pagador', 'contador', 'representante', 'otro'];
 const MEDIOS = ['transferencia', 'efectivo', 'cheque', 'tarjeta', 'otro'];
@@ -30,19 +32,30 @@ const MEDIOS = ['transferencia', 'efectivo', 'cheque', 'tarjeta', 'otro'];
 /** Descifra sin tumbar la respuesta si un dato viejo no se puede leer. */
 const verRut = (v) => { try { return v ? decrypt(v) : null; } catch { return null; } };
 
-/** La empresa es de mi organización. Sin esto se verían contactos ajenos. */
-const empresaEsMia = async (empresaId, organizacionId) => {
-    const { rows } = await pool.query(
-        `SELECT 1 FROM empresa WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
-        [empresaId, organizacionId]);
-    return rows.length > 0;
+/** La empresa es de mi organización. Sin esto se verían contactos ajenos.
+ *
+ *  Y además una de MIS empresas, si solo veo las asignadas (rol Cliente o quien
+ *  entra «desde cero»): antes se miraba solo la organización, así que la lista
+ *  del CRM venía recortada pero los contactos, las facturas y las tareas de
+ *  cualquier empresa de la firma se podían pedir por id. (02-10-2026)
+ *  El segundo argumento se conserva para no tocar las llamadas. */
+const empresaEsMia = async (empresaId, _organizacionId, req) =>
+    !!(await empresaPermitida(req, empresaId));
+
+// Texto opcional: null/undefined/'' → null. `.trim()` sobre un número o un
+// objeto reventaba con un 500; lo que no es texto se rechaza antes (`noEsTexto`).
+const textoOpcional = (v, max = 255) => {
+    if (v === undefined || v === null) return null;
+    const t = String(v).trim();
+    return t ? t.slice(0, max) : null;
 };
+const noEsTexto = (...vs) => vs.some(v => v !== undefined && v !== null && typeof v !== 'string' && typeof v !== 'number');
 
 // ---------------------------------------------------------------
 export const listarContactos = async (req, res) => {
     try {
         const { empresaId } = req.params;
-        if (!await empresaEsMia(empresaId, req.user?.organizacionId)) {
+        if (!await empresaEsMia(empresaId, req.user?.organizacionId, req)) {
             return res.status(404).json({ success: false, message: 'Empresa no encontrada.' });
         }
 
@@ -77,10 +90,13 @@ const correoInvalido = (v) => {
 export const crearContacto = async (req, res) => {
     try {
         const { empresaId } = req.params;
-        if (!await empresaEsMia(empresaId, req.user?.organizacionId)) {
+        if (!await empresaEsMia(empresaId, req.user?.organizacionId, req)) {
             return res.status(404).json({ success: false, message: 'Empresa no encontrada.' });
         }
 
+        if (noEsTexto(req.body?.nombre, req.body?.email, req.body?.telefono, req.body?.nota, req.body?.rut)) {
+            return res.status(400).json({ success: false, message: 'Hay un dato que no es texto.' });
+        }
         const nombre = String(req.body?.nombre || '').trim();
         if (!nombre) return res.status(400).json({ success: false, message: 'La persona necesita un nombre.' });
         if (nombre.length > 200) return res.status(400).json({ success: false, message: 'El nombre es muy largo.' });
@@ -96,8 +112,8 @@ export const crearContacto = async (req, res) => {
              RETURNING id, nombre, rol, externo, email, telefono, nota, activo`,
             [empresaId, nombre, rol, req.body?.externo === true,
              limpio ? encrypt(limpio) : null, limpio ? generateHash(limpio) : null,
-             req.body?.email?.trim() || null, req.body?.telefono?.trim() || null,
-             req.body?.nota?.trim() || null]);
+             textoOpcional(req.body?.email), textoOpcional(req.body?.telefono, 50),
+             textoOpcional(req.body?.nota, 2000)]);
 
         await registrar(req, {
             modulo: 'crm', accion: 'crear', entidad: 'contacto', entidadId: rows[0].id,
@@ -114,15 +130,21 @@ export const actualizarContacto = async (req, res) => {
     try {
         const { contactoId } = req.params;
         const { rows: mio } = await pool.query(
-            `SELECT c.id FROM empresa_contacto c JOIN empresa e ON e.id = c.empresa_id
+            `SELECT c.id, c.empresa_id FROM empresa_contacto c JOIN empresa e ON e.id = c.empresa_id
               WHERE c.id = $1 AND e.organizacion_id IS NOT DISTINCT FROM $2::uuid`,
             [contactoId, req.user?.organizacionId || null]);
-        if (!mio.length) return res.status(404).json({ success: false, message: 'Contacto no encontrado.' });
+        if (!mio.length || !await empresaEsMia(mio[0].empresa_id, null, req)) {
+            return res.status(404).json({ success: false, message: 'Contacto no encontrado.' });
+        }
+        if (noEsTexto(req.body?.nombre, req.body?.email, req.body?.telefono, req.body?.nota, req.body?.rut)) {
+            return res.status(400).json({ success: false, message: 'Hay un dato que no es texto.' });
+        }
 
         const sets = [], vals = [];
         if (Object.hasOwn(req.body, 'nombre')) {
             const n = String(req.body.nombre || '').trim();
             if (!n) return res.status(400).json({ success: false, message: 'La persona necesita un nombre.' });
+            if (n.length > 200) return res.status(400).json({ success: false, message: 'El nombre es muy largo.' });
             sets.push(`nombre = $${vals.push(n)}`);
         }
         if (Object.hasOwn(req.body, 'rol')) {
@@ -135,9 +157,9 @@ export const actualizarContacto = async (req, res) => {
         if (Object.hasOwn(req.body, 'email') && correoInvalido(req.body.email)) {
             return res.status(400).json({ success: false, message: 'El correo no es válido.' });
         }
-        if (Object.hasOwn(req.body, 'email')) sets.push(`email = $${vals.push(req.body.email?.trim() || null)}`);
-        if (Object.hasOwn(req.body, 'telefono')) sets.push(`telefono = $${vals.push(req.body.telefono?.trim() || null)}`);
-        if (Object.hasOwn(req.body, 'nota')) sets.push(`nota = $${vals.push(req.body.nota?.trim() || null)}`);
+        if (Object.hasOwn(req.body, 'email')) sets.push(`email = $${vals.push(textoOpcional(req.body.email))}`);
+        if (Object.hasOwn(req.body, 'telefono')) sets.push(`telefono = $${vals.push(textoOpcional(req.body.telefono, 50))}`);
+        if (Object.hasOwn(req.body, 'nota')) sets.push(`nota = $${vals.push(textoOpcional(req.body.nota, 2000))}`);
         // Se desactiva en vez de borrarse cuando ya pagó algo: ver eliminarContacto.
         if (Object.hasOwn(req.body, 'activo')) sets.push(`activo = $${vals.push(req.body.activo !== false)}`);
         if (Object.hasOwn(req.body, 'rut')) {
@@ -170,10 +192,12 @@ export const eliminarContacto = async (req, res) => {
     try {
         const { contactoId } = req.params;
         const { rows: mio } = await pool.query(
-            `SELECT c.id, c.nombre FROM empresa_contacto c JOIN empresa e ON e.id = c.empresa_id
+            `SELECT c.id, c.nombre, c.empresa_id FROM empresa_contacto c JOIN empresa e ON e.id = c.empresa_id
               WHERE c.id = $1 AND e.organizacion_id IS NOT DISTINCT FROM $2::uuid`,
             [contactoId, req.user?.organizacionId || null]);
-        if (!mio.length) return res.status(404).json({ success: false, message: 'Contacto no encontrado.' });
+        if (!mio.length || !await empresaEsMia(mio[0].empresa_id, null, req)) {
+            return res.status(404).json({ success: false, message: 'Contacto no encontrado.' });
+        }
 
         const { rows: [u] } = await pool.query(
             `SELECT COUNT(*)::int AS n FROM cobro_mensual WHERE pagado_por_contacto_id = $1`,
@@ -218,7 +242,30 @@ export const registrarPago = async (req, res) => {
                FROM cobro_mensual c JOIN empresa e ON e.id = c.empresa_id
               WHERE c.id = $1 AND e.organizacion_id IS NOT DISTINCT FROM $2::uuid`,
             [cobroId, req.user?.organizacionId || null]);
-        if (!cobro.length) return res.status(404).json({ success: false, message: 'Cobro no encontrado.' });
+        if (!cobro.length || !await empresaEsMia(cobro[0].empresa_id, null, req)) {
+            return res.status(404).json({ success: false, message: 'Cobro no encontrado.' });
+        }
+
+        // NO TODO COBRO SE PUEDE MARCAR PAGADO · 02-10-2026
+        // Esto escribía PAGADA sobre cualquier estado:
+        //   · ANULADA — la factura se dio de baja con una nota de crédito; un
+        //     «pago» sobre ella es plata que no corresponde a ningún documento.
+        //   · POR_EMITIR — todavía no hay factura. Marcarlo pagado lo saca de la
+        //     facturación del mes: el cliente pagó y la factura no se emite nunca.
+        // Un cobro ya PAGADO sí se acepta: es corregir quién pagó o el medio,
+        // y su fecha de pago se conserva salvo que se mande otra.
+        const PAGABLES = ['PENDIENTE_PAGO', 'PENDIENTE_RECIBO', 'PAGADA'];
+        if (!PAGABLES.includes(cobro[0].estado)) {
+            return res.status(409).json({
+                success: false,
+                message: cobro[0].estado === 'ANULADA'
+                    ? 'Esa factura está anulada por una nota de crédito: no se le puede registrar un pago.'
+                    : 'Ese cobro todavía no tiene factura emitida. Emítela antes de registrar el pago.',
+            });
+        }
+        if (req.body?.contactoId && !ES_UUID.test(String(req.body.contactoId))) {
+            return res.status(400).json({ success: false, message: 'Esa persona no es contacto de esta empresa.' });
+        }
 
         const medio = MEDIOS.includes(req.body?.medioPago) ? req.body.medioPago : null;
         if (req.body?.medioPago && !medio) {
@@ -247,6 +294,9 @@ export const registrarPago = async (req, res) => {
         // Un día suelto se guarda a mediodía de Chile; si viene con hora, tal cual.
         const fp = req.body?.fechaPago;
         const soloDia = typeof fp === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(fp);
+        // Sin fecha nueva, un cobro que ya estaba pagado conserva la suya: corregir
+        // el pagador no puede mover el día en que entró la plata.
+        const conservar = !fp && cobro[0].estado === 'PAGADA';
         const fecha = !fp ? new Date()
             : soloDia ? (esFechaValida(fp) ? new Date(`${fp}T12:00:00-04:00`) : new Date(NaN))
             : new Date(fp);
@@ -256,12 +306,13 @@ export const registrarPago = async (req, res) => {
 
         const { rows } = await pool.query(
             `UPDATE cobro_mensual
-                SET estado = 'PAGADA', fecha_pago = $1,
+                SET estado = 'PAGADA',
+                    fecha_pago = CASE WHEN $6::boolean THEN COALESCE(fecha_pago, $1) ELSE $1 END,
                     pagado_por_contacto_id = $2, pagado_por_nombre = $3, medio_pago = $4,
                     updated_at = NOW()
               WHERE id = $5
               RETURNING id, folio, fecha_pago, pagado_por_nombre, medio_pago`,
-            [fecha, contactoId, nombre, medio, cobroId]);
+            [fecha, contactoId, nombre, medio, cobroId, conservar]);
 
         await registrar(req, {
             modulo: 'cobros', accion: 'editar', entidad: 'cobro', entidadId: cobroId,
@@ -287,7 +338,7 @@ export const registrarPago = async (req, res) => {
 export const ultimasFacturas = async (req, res) => {
     try {
         const { empresaId } = req.params;
-        if (!await empresaEsMia(empresaId, req.user?.organizacionId)) {
+        if (!await empresaEsMia(empresaId, req.user?.organizacionId, req)) {
             return res.status(404).json({ success: false, message: 'Empresa no encontrada.' });
         }
         const limite = Math.min(Math.max(parseInt(req.query.limite, 10) || 3, 1), 12);
@@ -339,6 +390,9 @@ export const buscarEmpresas = async (req, res) => {
     try {
         const q = String(req.query.q || '').trim();
         if (q.length < 2) return res.json({ success: true, empresas: [] });
+        // Quien solo ve sus empresas asignadas solo puede buscar entre ellas.
+        // `null` = sin recorte por usuario. (02-10-2026)
+        const visibles = await empresasVisibles(req);
 
         const { rows } = await pool.query(
             `SELECT id, razon_social, rut_encrypted, activo
@@ -346,11 +400,12 @@ export const buscarEmpresas = async (req, res) => {
               WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid
                 AND es_principal = false
                 AND razon_social ILIKE $2
+                AND ($3::uuid[] IS NULL OR id = ANY($3::uuid[]))
               ORDER BY activo DESC, razon_social
               LIMIT 8`,
             // Se escapan los comodines de LIKE para que un guion bajo o un %
             // escritos por el usuario se busquen como texto y no como patrón.
-            [req.user?.organizacionId || null, `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`]);
+            [req.user?.organizacionId || null, `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`, visibles]);
 
         return res.json({
             success: true,
@@ -391,7 +446,7 @@ export const buscarEmpresas = async (req, res) => {
 export const tareasDeEmpresa = async (req, res) => {
     try {
         const { empresaId } = req.params;
-        if (!await empresaEsMia(empresaId, req.user?.organizacionId)) {
+        if (!await empresaEsMia(empresaId, req.user?.organizacionId, req)) {
             return res.status(404).json({ success: false, message: 'Empresa no encontrada.' });
         }
         const limite = Math.min(Math.max(parseInt(req.query.limite, 10) || 8, 1), 50);
@@ -408,6 +463,12 @@ export const tareasDeEmpresa = async (req, res) => {
               WHERE t.empresa_id = $1
                 AND t.archivada_at IS NULL
                 AND t.parent_id IS NULL
+                -- Las PRIVADAS solo para quien está metido en ellas o un
+                -- administrador: la ficha del cliente mostraba sus títulos a
+                -- cualquiera que la abriera. (02-10-2026)
+                AND (t.visibilidad <> 'privada' OR $3::boolean
+                     OR t.responsable_id = $4 OR t.creado_por = $4
+                     OR EXISTS (SELECT 1 FROM tarea_colaborador tc WHERE tc.tarea_id = t.id AND tc.usuario_id = $4))
               -- Lo que está vivo primero, y dentro de eso lo más urgente: una
               -- tarea vencida tiene que saltar a la vista antes que una recién
               -- creada. Las cerradas van al final, como referencia.
@@ -415,7 +476,7 @@ export const tareasDeEmpresa = async (req, res) => {
                        t.vence_at ASC NULLS LAST,
                        t.created_at DESC
               LIMIT $2`,
-            [empresaId, limite]);
+            [empresaId, limite, req.user?.rol === 'Administrador', req.user?.usuarioId || null]);
 
         // El conteo va aparte del listado: el listado está limitado y la ficha
         // necesita decir «3 de 12», no «3».
@@ -424,9 +485,12 @@ export const tareasDeEmpresa = async (req, res) => {
                     COUNT(*) FILTER (WHERE estado NOT IN ('completada','cancelada')) AS abiertas,
                     COUNT(*) FILTER (WHERE estado NOT IN ('completada','cancelada')
                                        AND vence_at IS NOT NULL AND vence_at < NOW()) AS vencidas
-               FROM tarea
-              WHERE empresa_id = $1 AND archivada_at IS NULL AND parent_id IS NULL`,
-            [empresaId]);
+               FROM tarea t
+              WHERE empresa_id = $1 AND archivada_at IS NULL AND parent_id IS NULL
+                AND (t.visibilidad <> 'privada' OR $2::boolean
+                     OR t.responsable_id = $3 OR t.creado_por = $3
+                     OR EXISTS (SELECT 1 FROM tarea_colaborador tc WHERE tc.tarea_id = t.id AND tc.usuario_id = $3))`,
+            [empresaId, req.user?.rol === 'Administrador', req.user?.usuarioId || null]);
 
         return res.json({
             success: true,

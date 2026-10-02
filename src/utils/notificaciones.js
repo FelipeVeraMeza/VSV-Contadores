@@ -167,7 +167,11 @@ export const notificar = async ({ para, actor, tipo, titulo, descripcion = null,
 /** Avisa a varias personas de una vez, sin repetir ni incluir al que actúa. */
 export const notificarA = async (personas, datos) => {
     const unicas = [...new Set((personas || []).filter(Boolean))];
-    for (const para of unicas) await notificar({ ...datos, para });
+    // En paralelo: una tarea con diez colaboradores eran diez viajes en fila a
+    // la base (más el empuje en vivo de cada uno) antes de responder la
+    // petición que creó la tarea. `notificar` nunca lanza, así que no hay un
+    // fallo que pueda arrastrar a los demás.
+    await Promise.all(unicas.map(para => notificar({ ...datos, para })));
 };
 
 /**
@@ -181,11 +185,15 @@ export const notificarA = async (personas, datos) => {
  * Ahora `desplazamiento` deja seguir bajando, y el tope duro sube a 100 por
  * pedido para que la primera carga siga siendo liviana pero se pueda avanzar.
  */
+// `(await seguro(...)) ?? []` y no `seguro(...) || []`: `seguro` devuelve una
+// PROMESA, y una promesa siempre es verdadera, así que el respaldo nunca se
+// usaba. Si la base fallaba, llegaba `null` y el controlador reventaba al
+// leer `lista.length` — la campana entera respondía 500. (02-10-2026)
 export const misNotificaciones = async (
     usuarioId,
     { soloPendientes = false, limite = 30, desplazamiento = 0 } = {}
 ) =>
-    seguro(async () => {
+    (await seguro(async () => {
         // El límite se acota acá y no en el controlador para que ninguna ruta
         // pueda pedir «todas» y traerse miles de filas a memoria.
         const tope = Math.min(Math.max(parseInt(limite, 10) || 30, 1), 100);
@@ -199,28 +207,28 @@ export const misNotificaciones = async (
             [usuarioId, tope, salto]
         );
         return rows;
-    }) || [];
+    })) ?? [];
 
 /** Cuántos avisos tiene en total, para saber si quedan más abajo. */
 export const contarNotificaciones = async (usuarioId, { soloPendientes = false } = {}) =>
-    seguro(async () => {
+    (await seguro(async () => {
         const { rows } = await pool.query(
             `SELECT COUNT(*)::int n FROM notificacion
               WHERE usuario_id = $1 ${soloPendientes ? 'AND leida_at IS NULL' : ''}`,
             [usuarioId]
         );
         return rows[0]?.n || 0;
-    }) || 0;
+    })) ?? 0;
 
-export const contarPendientes = async (usuarioId) => seguro(async () => {
+export const contarPendientes = async (usuarioId) => (await seguro(async () => {
     const { rows } = await pool.query(
         `SELECT COUNT(*)::int n FROM notificacion WHERE usuario_id = $1 AND leida_at IS NULL`,
         [usuarioId]);
     return rows[0].n;
-}) ?? 0;
+})) ?? 0;
 
 /** Marca una, o todas si no se indica cuál. */
-export const marcarLeidas = async (usuarioId, notificacionId = null) => seguro(async () => {
+export const marcarLeidas = async (usuarioId, notificacionId = null) => (await seguro(async () => {
     const { rows } = await pool.query(
         `UPDATE notificacion SET leida_at = NOW()
           WHERE usuario_id = $1 AND leida_at IS NULL
@@ -228,4 +236,4 @@ export const marcarLeidas = async (usuarioId, notificacionId = null) => seguro(a
           RETURNING id`,
         [usuarioId, notificacionId]);
     return rows.length;
-}) ?? 0;
+})) ?? 0;

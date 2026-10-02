@@ -104,7 +104,10 @@ app.use('/api/users', apiLimiter, userRoutes);
 app.use('/api/companies', apiLimiter, companyRoutes);
 app.use('/api/dashboard', apiLimiter, dashboardRoutes);
 app.use('/api/clientes', apiLimiter, requireSession, requireModulo('crm'), clientesRoutes);
-app.use('/api/personas', apiLimiter, personasRoutes);
+// Los prospectos son parte del CRM: van con el mismo recorte de módulo que
+// /api/clientes y /api/crm. Sin él, a quien se le quitó el CRM igual podía
+// listar, editar y borrar prospectos llamando a la API directo. (02-10-2026)
+app.use('/api/personas', apiLimiter, requireSession, requireModulo('crm'), personasRoutes);
 // El canal de avisos en vivo necesita marcarse ANTES de requireSession, porque
 // éste corre acá arriba y no dentro del router. Lo abre `EventSource`, que no
 // puede mandar cabeceras, así que su sesión viaja en la URL — y solo la suya.

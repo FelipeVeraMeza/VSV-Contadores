@@ -134,6 +134,10 @@ const partirNombre = (v) => {
 
 const CORREO_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+// Los valores del enum `origen_persona`. Lo que no esté acá caía tal cual en el
+// INSERT y Postgres rechazaba TODAS las filas con «invalid input value for enum».
+const ORIGENES = ['manual', 'whatsapp', 'correo', 'web', 'import', 'integracion'];
+
 // --- Límites ----------------------------------------------------------------
 // Una planilla de prospección de verdad tiene cientos de filas, no cientos de
 // miles. El tope existe para que un archivo equivocado —o una hoja con 50.000
@@ -274,7 +278,11 @@ export const previsualizarImportacion = async (req, res) => {
                    JOIN persona p ON p.id = pt.persona_id
                   WHERE RIGHT(pt.telefono_norm, 8) = ANY($1)
                     AND p.activo
-                    AND ($2::uuid IS NULL OR p.organizacion_id = $2)`,
+                    -- IS NOT DISTINCT FROM y no «$2 IS NULL OR …»: con esa forma,
+                    -- una cuenta sin organización comparaba contra los prospectos
+                    -- de TODAS las firmas y la vista previa mostraba sus nombres
+                    -- en «ejemplosExistentes». (02-10-2026)
+                    AND p.organizacion_id IS NOT DISTINCT FROM $2::uuid`,
                 [claves, organizacionId]
             );
             yaExisten = rows.length;
@@ -313,7 +321,8 @@ export const previsualizarImportacion = async (req, res) => {
 export const importarProspectos = async (req, res) => {
     const client = await pool.connect();
     try {
-        const { filas = [], mapa = {}, omitirExistentes = true, origen = 'import' } = req.body;
+        const { filas = [], mapa = {}, omitirExistentes = true } = req.body;
+        const origen = ORIGENES.includes(req.body?.origen) ? req.body.origen : 'import';
         const problema = problemaCon(filas, mapa);
         if (problema) return res.status(400).json({ success: false, message: problema });
 
@@ -336,7 +345,11 @@ export const importarProspectos = async (req, res) => {
                    JOIN persona p ON p.id = pt.persona_id
                   WHERE RIGHT(pt.telefono_norm, 8) = ANY($1)
                     AND p.activo
-                    AND ($2::uuid IS NULL OR p.organizacion_id = $2)`,
+                    -- IS NOT DISTINCT FROM y no «$2 IS NULL OR …»: con esa forma,
+                    -- una cuenta sin organización comparaba contra los prospectos
+                    -- de TODAS las firmas y la vista previa mostraba sus nombres
+                    -- en «ejemplosExistentes». (02-10-2026)
+                    AND p.organizacion_id IS NOT DISTINCT FROM $2::uuid`,
                 [claves, organizacionId]
             );
             for (const r of rows) existentes.add(r.clave);
@@ -353,6 +366,17 @@ export const importarProspectos = async (req, res) => {
             // Ya estaba en la base
             if (p.clave && existentes.has(p.clave) && omitirExistentes) { resultado.omitidos++; continue; }
 
+            // UN SAVEPOINT POR FILA · 02-10-2026
+            //
+            // Todo va en una transacción y cada fila tenía su try/catch, pero en
+            // Postgres un error deja la transacción ABORTADA: desde ahí cada
+            // consulta responde «current transaction is aborted», el resto de
+            // las filas fallaba en cadena, y el COMMIT del final en realidad
+            // hacía ROLLBACK — sin lanzar. La respuesta decía «40 prospectos
+            // importados» y en la base no quedaba ninguno.
+            //
+            // Con un SAVEPOINT, una fila mala se deshace sola y las demás siguen.
+            await client.query('SAVEPOINT fila');
             try {
                 const { rows } = await client.query(
                     `INSERT INTO persona
@@ -393,16 +417,23 @@ export const importarProspectos = async (req, res) => {
                     );
                 }
 
+                await client.query('RELEASE SAVEPOINT fila');
                 if (p.clave) enEstaTanda.add(p.clave);
                 resultado.creados++;
             } catch (err) {
+                await client.query('ROLLBACK TO SAVEPOINT fila');
                 resultado.fallidos++;
                 // Se guarda la fila y el motivo: sin eso, "fallaron 3" no sirve.
                 if (resultado.errores.length < 10) {
                     resultado.errores.push({
                         fila: i + 2,   // +2: encabezado + base 1, como lo ve Excel
                         quien: [p.nombre, p.apellidos].filter(Boolean).join(' ') || p.telefonos[0] || 'sin datos',
-                        motivo: err.message,
+                        // Un motivo para personas, no el texto crudo de Postgres
+                        // (que además expone nombres de columnas y restricciones).
+                        motivo: err.code === '22001' ? 'Un dato es más largo de lo permitido.'
+                              : err.code === '23505' ? 'Ya existe un registro con esos datos.'
+                              : err.code === '22007' || err.code === '22008' ? 'Una fecha no es válida.'
+                              : 'No se pudo guardar esta fila.',
                     });
                 }
             }

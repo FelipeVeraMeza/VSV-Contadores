@@ -118,40 +118,61 @@ export const permisosSobreTarea = async (usuario, tareaId) => {
 // dar 404, no un error de servidor.
 const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * El mismo juicio que el middleware, para usarlo dentro de un controlador
+ * cuando el id de la tarea no viene en la URL (un adjunto, un vínculo).
+ * Devuelve null si puede seguir, o `{ estado, message }` para cortar.
+ */
+export const juzgarPermisoTarea = async (req, tareaId, accion) => {
+    const p = await permisosSobreTarea(req.user, tareaId);
+    if (!p.existe) return { estado: 404, message: p.motivo };
+
+    const permitido = accion === 'eliminar' ? p.puedeEliminar
+                    : accion === 'editar'   ? p.puedeEditar
+                    : p.puedeVer;
+    if (permitido) return null;
+
+    // Otra organización no es un permiso de tarea: es multi-tenant, y se
+    // corta en los dos modos. Se responde 404 para no delatar que existe.
+    if (p.motivo === 'Esa tarea pertenece a otra organización.') {
+        return { estado: 404, message: 'La tarea no existe.' };
+    }
+    if (modoEstricto()) {
+        return { estado: 403, message: p.motivo || 'No tienes permiso sobre esa tarea.' };
+    }
+
+    // Permisivo: se anota y se deja pasar.
+    await registrar(req, {
+        modulo: 'tareas', accion: 'permiso_habria_bloqueado',
+        entidad: 'tarea', entidadId: tareaId,
+        // El motivo puede venir vacío. Sin este guardia la bitácora guarda
+        // «...: null», que parece información y no lo es: quien la lea
+        // después no sabe si el motivo faltaba o si «null» era el motivo.
+        descripcion: `Habría bloqueado "${accion}" sobre «${p.titulo}»`
+                   + (p.motivo ? `: ${p.motivo}` : ''),
+        resultado: 'parcial',
+        detalle: { accion, motivo: p.motivo, modo: 'permisivo' },
+    });
+    return null;
+};
+
 export const exigirPermisoTarea = (accion) => async (req, res, next) => {
     try {
         if (!ES_UUID.test(String(req.params.id || ''))) {
             return res.status(404).json({ success: false, message: 'La tarea no existe.' });
         }
-        const p = await permisosSobreTarea(req.user, req.params.id);
-
-        if (!p.existe) return res.status(404).json({ success: false, message: p.motivo });
-
-        const permitido = accion === 'eliminar' ? p.puedeEliminar
-                        : accion === 'editar'   ? p.puedeEditar
-                        : p.puedeVer;
-
-        if (permitido) return next();
-
-        if (modoEstricto()) {
-            return res.status(403).json({ success: false, message: p.motivo || 'No tienes permiso sobre esa tarea.' });
-        }
-
-        // Permisivo: se anota y se deja pasar.
-        await registrar(req, {
-            modulo: 'tareas', accion: 'permiso_habria_bloqueado',
-            entidad: 'tarea', entidadId: req.params.id,
-            // El motivo puede venir vacío. Sin este guardia la bitácora guarda
-            // «...: null», que parece información y no lo es: quien la lea
-            // después no sabe si el motivo faltaba o si «null» era el motivo.
-            descripcion: `Habría bloqueado "${accion}" sobre «${p.titulo}»`
-                       + (p.motivo ? `: ${p.motivo}` : ''),
-            resultado: 'parcial',
-            detalle: { accion, motivo: p.motivo, modo: 'permisivo' },
-        });
+        const corte = await juzgarPermisoTarea(req, req.params.id, accion);
+        if (corte) return res.status(corte.estado).json({ success: false, message: corte.message });
         next();
     } catch (err) {
         console.warn('⚠️ Error evaluando permisos de tarea:', err.message);
-        next(); // ante la duda no se bloquea el trabajo
+        // EN MODO ESTRICTO NO SE FALLA ABIERTO · 02-10-2026
+        // «Ante la duda no se bloquea» tiene sentido mientras el candado está en
+        // prueba. Una vez activado, un error de la base que dejara pasar todo
+        // convertiría cualquier corte de conexión en acceso libre.
+        if (modoEstricto()) {
+            return res.status(503).json({ success: false, message: 'No se pudieron comprobar los permisos. Intenta de nuevo.' });
+        }
+        next(); // permisivo: ante la duda no se bloquea el trabajo
     }
 };

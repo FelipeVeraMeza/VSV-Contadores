@@ -21,7 +21,9 @@
 import { pool } from '../database/db.js';
 import { registrar } from '../utils/bitacora.js';
 import { notificarA } from '../utils/notificaciones.js';
-import { tareaEnOrg, tareaCompleta, PRIORIDADES } from './crm.controllers.js';
+import { tareaEnOrg, tareaCompleta, PRIORIDADES, referenciasAjenas } from './crm.controllers.js';
+import { hoyChile, instanteChile, sumarDias, instanteDesdeTexto } from '../lib/hoyChile.js';
+import { ES_UUID } from '../middleware/uuid.middleware.js';
 
 const mapPlantilla = (p) => ({
     id: p.id,
@@ -55,31 +57,61 @@ const mapPlantilla = (p) => ({
 
 // Guarda los pasos de una plantilla. Se reemplazan enteros: reconciliar paso a
 // paso no aporta nada acá y complica el guardado.
+//
+// Va en UNA transacción (02-10-2026): era un DELETE y un INSERT por paso, sueltos.
+// Si fallaba el paso 5 de 18, la plantilla quedaba con 4 pasos y sin aviso.
+// Ahora se guardan todos o ninguno, y en una sola sentencia.
 const setPasos = async (plantillaId, pasos) => {
-    await pool.query(`DELETE FROM tarea_plantilla_item WHERE plantilla_id = $1`, [plantillaId]);
-    if (!Array.isArray(pasos) || pasos.length === 0) return;
-    let orden = 0;
-    for (const paso of pasos) {
-        const titulo = (typeof paso === 'string' ? paso : paso?.titulo || '').trim();
+    const filas = [];
+    for (const paso of (Array.isArray(pasos) ? pasos : [])) {
+        const titulo = String(typeof paso === 'string' ? paso : paso?.titulo || '').trim();
         if (!titulo) continue;   // un paso sin nombre no se puede mostrar
         const dias = Number.isInteger(paso?.diasPlazo) && paso.diasPlazo >= 0 ? paso.diasPlazo : null;
-        await pool.query(
-            `INSERT INTO tarea_plantilla_item (plantilla_id, titulo, detalle, dias_plazo, orden)
-             VALUES ($1,$2,$3,$4,$5)`,
-            [plantillaId, titulo.slice(0, 200), paso?.detalle?.trim() || null, dias, orden++]
-        );
+        const detalle = typeof paso?.detalle === 'string' ? (paso.detalle.trim() || null) : null;
+        filas.push({ titulo: titulo.slice(0, 200), detalle, dias, orden: filas.length });
+    }
+    const cliente = await pool.connect();
+    try {
+        await cliente.query('BEGIN');
+        await cliente.query(`DELETE FROM tarea_plantilla_item WHERE plantilla_id = $1`, [plantillaId]);
+        if (filas.length) {
+            await cliente.query(
+                `INSERT INTO tarea_plantilla_item (plantilla_id, titulo, detalle, dias_plazo, orden)
+                 SELECT $1, x.titulo, x.detalle, x.dias, x.orden
+                   FROM jsonb_to_recordset($2::jsonb) AS x(titulo text, detalle text, dias int, orden int)`,
+                [plantillaId, JSON.stringify(filas)]);
+        }
+        await cliente.query('COMMIT');
+    } catch (e) {
+        await cliente.query('ROLLBACK').catch(() => {});
+        throw e;
+    } finally {
+        cliente.release();
     }
 };
 
 // Fecha a partir de un plazo en días. Se fija a las 18:00 —fin de la jornada—
 // en vez de la hora exacta en que se usó: "vence el jueves a las 14:37" es una
 // precisión que nadie pidió y que hace ver tareas vencidas a media tarde.
+//
+// EN HORA DE CHILE · 02-10-2026. `setHours(18)` fijaba las 18:00 de la zona del
+// SERVIDOR: en Railway (UTC) eso son las 14:00 o 15:00 de Chile, así que las
+// tareas creadas desde plantilla vencían a media tarde — y el día se contaba
+// desde la fecha UTC, que después de las 21:00 ya es mañana.
 const desdeDias = (d) => {
     if (!Number.isInteger(d)) return null;
-    const f = new Date();
-    f.setDate(f.getDate() + d);
-    f.setHours(18, 0, 0, 0);
-    return f.toISOString();
+    return instanteChile(sumarDias(hoyChile(), d), 18, 0).toISOString();
+};
+
+// Los ids que una plantilla guarda o recibe: con forma de UUID y de TU
+// organización. Antes se guardaban tal cual: un proyecto o responsable de otra
+// firma quedaba en la plantilla y en cada tarea que se creaba con ella, y el
+// aviso de asignación le llegaba a un usuario de otro despacho.
+const problemaDeReferencias = async (org, refs) => {
+    for (const [campo, v] of Object.entries(refs)) {
+        if (v && !ES_UUID.test(String(v))) return `El ${campo} indicado no es válido.`;
+    }
+    return referenciasAjenas(org, refs);
 };
 
 // ----------------------------------------------------------------------------
@@ -120,7 +152,7 @@ export const crearPlantilla = async (req, res) => {
         // el camino natural: la primera vez se arma la tarea a mano y recién
         // ahí se ve que va a repetirse.
         if (desdeTareaId) {
-            if (!await tareaEnOrg(desdeTareaId, org)) {
+            if (!ES_UUID.test(String(desdeTareaId)) || !await tareaEnOrg(desdeTareaId, org)) {
                 return res.status(404).json({ success: false, message: 'Tarea no encontrada.' });
             }
             const { rows: t } = await pool.query(`SELECT * FROM tarea WHERE id = $1`, [desdeTareaId]);
@@ -154,7 +186,9 @@ export const crearPlantilla = async (req, res) => {
             return res.status(201).json({ success: true, plantillaId: ins[0].id, pasos: subs.length });
         }
 
-        if (!nombre?.trim()) return res.status(400).json({ success: false, message: 'Falta el nombre de la plantilla.' });
+        if (typeof nombre !== 'string' || !nombre.trim()) return res.status(400).json({ success: false, message: 'Falta el nombre de la plantilla.' });
+        const ajena = await problemaDeReferencias(org, { proyectoId, responsableId });
+        if (ajena) return res.status(400).json({ success: false, message: ajena });
 
         const dias = Number.isInteger(diasPlazo) && diasPlazo >= 0 ? diasPlazo : null;
         const { rows } = await pool.query(
@@ -193,27 +227,42 @@ export const actualizarPlantilla = async (req, res) => {
         const { id } = req.params;
         const { nombre, descripcion, titulo, detalle, prioridad, diasPlazo,
                 proyectoId, responsableId, visibilidad, pasos } = req.body;
+        const org = req.user?.organizacionId || null;
         const dias = Number.isInteger(diasPlazo) && diasPlazo >= 0 ? diasPlazo : null;
+        const ajena = await problemaDeReferencias(org, { proyectoId, responsableId });
+        if (ajena) return res.status(400).json({ success: false, message: ajena });
 
+        // ACTUALIZACIÓN PARCIAL · 02-10-2026
+        // Seis columnas se escribían SIEMPRE, vinieran o no: un guardado que
+        // solo mandaba el nombre (renombrar desde la lista) dejaba en NULL la
+        // descripción, el título, el detalle, el plazo, el proyecto y el
+        // responsable de la plantilla — el comentario de `pasos` más abajo ya
+        // advertía de esto, pero solo se había cuidado para los pasos. Ahora
+        // cada campo se toca solo si viene en el cuerpo; mandarlo vacío a
+        // propósito sí lo borra.
+        const viene = (k) => Object.hasOwn(req.body, k);
+        const txt = (v, max) => (typeof v === 'string' ? (v.trim().slice(0, max) || null) : null);
         const { rows } = await pool.query(
             `UPDATE tarea_plantilla SET
                 nombre         = COALESCE($3, nombre),
-                descripcion    = $4,
-                titulo         = $5,
-                detalle        = $6,
+                descripcion    = CASE WHEN $12::boolean THEN $4 ELSE descripcion END,
+                titulo         = CASE WHEN $13::boolean THEN $5 ELSE titulo END,
+                detalle        = CASE WHEN $14::boolean THEN $6 ELSE detalle END,
                 prioridad      = COALESCE($7, prioridad),
-                dias_plazo     = $8,
-                proyecto_id    = $9,
-                responsable_id = $10,
+                dias_plazo     = CASE WHEN $15::boolean THEN $8::int ELSE dias_plazo END,
+                proyecto_id    = CASE WHEN $16::boolean THEN $9::uuid ELSE proyecto_id END,
+                responsable_id = CASE WHEN $17::boolean THEN $10::uuid ELSE responsable_id END,
                 visibilidad    = COALESCE($11, visibilidad)
               WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid
               RETURNING id`,
-            [id, req.user?.organizacionId || null,
-             nombre?.trim()?.slice(0, 120) || null, descripcion?.trim() || null,
-             titulo?.trim()?.slice(0, 200) || null, detalle?.trim() || null,
+            [id, org,
+             txt(nombre, 120), txt(descripcion, 2000),
+             txt(titulo, 200), txt(detalle, 10000),
              PRIORIDADES.includes(prioridad) ? prioridad : null, dias,
              proyectoId || null, responsableId || null,
-             visibilidad === 'privada' || visibilidad === 'proyecto' ? visibilidad : null]
+             visibilidad === 'privada' || visibilidad === 'proyecto' ? visibilidad : null,
+             viene('descripcion'), viene('titulo'), viene('detalle'), viene('diasPlazo'),
+             viene('proyectoId'), viene('responsableId')]
         );
         if (rows.length === 0) return res.status(404).json({ success: false, message: 'Plantilla no encontrada.' });
 
@@ -278,7 +327,8 @@ export const usarPlantilla = async (req, res) => {
         // `!== undefined` y no `||`: mandar responsable en blanco a propósito
         // tiene que poder dejar la tarea sin responsable, y con `||` se colaría
         // el de la plantilla.
-        const vence = venceAt !== undefined ? (venceAt || null) : desdeDias(p.dias_plazo);
+        // La hora sin zona del formulario es hora de Chile (ver instanteDesdeTexto).
+        const vence = venceAt !== undefined ? instanteDesdeTexto(venceAt) : desdeDias(p.dias_plazo);
         const proyFinal = proyectoId !== undefined ? (proyectoId || null) : p.proyecto_id;
         const respFinal = responsableId !== undefined
             ? (responsableId || null)
@@ -301,7 +351,30 @@ export const usarPlantilla = async (req, res) => {
         const persFinal = personaId || null;
         const empFinal  = empresaId || null;
 
-        const { rows: ins } = await pool.query(
+        // Lo que llega del formulario y lo que guarda la plantilla, revisado
+        // igual que al crear una tarea a mano. Antes una fecha que no es fecha
+        // reventaba con un 500, y un cliente o responsable de otra firma
+        // quedaba enganchado a la tarea y a sus 18 subtareas.
+        if (vence && Number.isNaN(new Date(vence).getTime())) {
+            return res.status(400).json({ success: false, message: 'La fecha de entrega no es una fecha válida.' });
+        }
+        const ajena = await problemaDeReferencias(org,
+            { proyectoId: proyFinal, responsableId: respFinal, personaId: persFinal, empresaId: empFinal });
+        if (ajena) return res.status(400).json({ success: false, message: ajena });
+        if (titulo !== undefined && titulo !== null && typeof titulo !== 'string') {
+            return res.status(400).json({ success: false, message: 'El título tiene que ser texto.' });
+        }
+
+        // TODO O NADA · 02-10-2026
+        // La madre y cada subtarea eran INSERT sueltos: si fallaba la subtarea 7
+        // de 18, quedaba creada una tarea con 6 pasos, la persona veía el error,
+        // volvía a apretar y terminaba con dos. Ahora va en una transacción, y
+        // las subtareas salen de UN solo INSERT en vez de uno por paso.
+        const tx = await pool.connect();
+        let tareaId;
+        try {
+        await tx.query('BEGIN');
+        const { rows: ins } = await tx.query(
             `INSERT INTO tarea
                 (organizacion_id, titulo, descripcion, tipo, prioridad, estado,
                  responsable_id, vence_at, origen, creado_por, proyecto_id, visibilidad,
@@ -319,12 +392,12 @@ export const usarPlantilla = async (req, res) => {
             //
             // Las plantillas anteriores al arreglo tienen `titulo` en NULL y caen
             // acá: conviene abrirlas y darles un título propio.
-            [org, (titulo?.trim() || p.titulo || p.nombre).slice(0, 200), p.detalle,
+            [org, ((typeof titulo === 'string' && titulo.trim()) || p.titulo || p.nombre).slice(0, 200), p.detalle,
              PRIORIDADES.includes(prioridad) ? prioridad : (p.prioridad || 'media'),
              respFinal, vence, req.user?.usuarioId || null, proyFinal, visFinal,
              persFinal, empFinal]
         );
-        const tareaId = ins[0].id;
+        tareaId = ins[0].id;
 
         // Las subtareas heredan proyecto, visibilidad Y CLIENTE de la principal
         // —la misma regla que al crearlas a mano— y usan su propio plazo si la
@@ -334,24 +407,34 @@ export const usarPlantilla = async (req, res) => {
         // todos del MISMO cliente: sin heredarlo, la madre quedaba ligada y las
         // subtareas sueltas, y al buscar «todo lo de este cliente» aparecía una
         // sola fila de dieciocho.
-        for (const paso of pasos) {
-            await pool.query(
+        if (pasos.length) {
+            const filas = pasos.map((paso, i) => ({
+                titulo: paso.titulo, detalle: paso.detalle, orden: (i + 1) * 10,
+                vence: Number.isInteger(paso.dias_plazo) ? desdeDias(paso.dias_plazo) : vence,
+            }));
+            await tx.query(
                 `INSERT INTO tarea
                     (organizacion_id, titulo, descripcion, tipo, prioridad, estado,
                      responsable_id, vence_at, origen, creado_por, proyecto_id, parent_id, visibilidad,
-                     persona_id, empresa_id)
-                 VALUES ($1,$2,$3,'tarea',$4,'pendiente',$5,$6,'manual',$7,$8,$9,$10,$11,$12)`,
-                [org, paso.titulo, paso.detalle, p.prioridad || 'media', respFinal,
-                 Number.isInteger(paso.dias_plazo) ? desdeDias(paso.dias_plazo) : vence,
-                 req.user?.usuarioId || null, proyFinal, tareaId, visFinal,
-                 persFinal, empFinal]
-            );
+                     persona_id, empresa_id, orden)
+                 SELECT $1, x.titulo, x.detalle, 'tarea', $2, 'pendiente',
+                        $3, x.vence::timestamptz, 'manual', $4, $5, $6, $7, $8, $9, x.orden
+                   FROM jsonb_to_recordset($10::jsonb) AS x(titulo text, detalle text, vence text, orden int)`,
+                [org, p.prioridad || 'media', respFinal, req.user?.usuarioId || null,
+                 proyFinal, tareaId, visFinal, persFinal, empFinal, JSON.stringify(filas)]);
         }
 
         // Para saber cuáles sirven de verdad: una plantilla que nadie usa en
         // seis meses es ruido en la lista y conviene poder verlo.
-        await pool.query(
+        await tx.query(
             `UPDATE tarea_plantilla SET veces_usada = veces_usada + 1, usada_at = NOW() WHERE id = $1`, [id]);
+        await tx.query('COMMIT');
+        } catch (e) {
+            await tx.query('ROLLBACK').catch(() => {});
+            throw e;
+        } finally {
+            tx.release();
+        }
 
         const full = await tareaCompleta(tareaId);
         await notificarA([full.responsableId], {

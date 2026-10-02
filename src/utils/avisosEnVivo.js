@@ -65,7 +65,10 @@ export const abrirCanal = (usuarioId, req, res) => {
         try { res.write(': latido\n\n'); } catch { cerrar(); }
     }, LATIDO_MS);
 
+    let cerrada = false;
     const cerrar = () => {
+        if (cerrada) return;
+        cerrada = true;
         clearInterval(latido);
         const suyas = conexiones.get(usuarioId);
         if (suyas) {
@@ -75,8 +78,15 @@ export const abrirCanal = (usuarioId, req, res) => {
         try { res.end(); } catch { /* ya estaba cerrada */ }
     };
 
+    // Se escucha también la RESPUESTA. En Node 16+ el `close` de la petición
+    // puede dispararse cuando se terminó de leer su cuerpo y no cuando se
+    // corta el socket; el de la respuesta es el que avisa de verdad que el
+    // navegador se fue. Sin él, una conexión muerta seguía en el mapa con su
+    // latido corriendo. `cerrar` es idempotente, así que oír los dos no duele.
     req.on('close', cerrar);
     req.on('error', cerrar);
+    res.on('close', cerrar);
+    res.on('error', cerrar);
     return cerrar;
 };
 

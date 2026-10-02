@@ -3,6 +3,8 @@ import { decrypt, encrypt, generateHash } from '../utils/crypto.js';
 import { cleanRut } from '../lib/rut.js';
 import { registrar } from '../utils/bitacora.js';
 import { ES_UUID } from '../middleware/uuid.middleware.js';
+import { empresaPermitida } from '../utils/scope.js';
+import { esFechaValida } from '../lib/hoyChile.js';
 
 // RUT chileno con dígito verificador (módulo 11)
 const validarRutDV = (rut) => {
@@ -48,20 +50,17 @@ const decryptData = (encryptedValue) => {
 // Verlo y poder tocarlo son permisos distintos. Este candado va en TODA
 // operación que reciba un empresaId desde afuera.
 // ============================================================================
-const empresaEsDeLaOrganizacion = async (empresaId, organizacionId) => {
-    if (!empresaId) return false;
-    const { rows } = await pool.query(
-        `SELECT 1 FROM empresa WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
-        [empresaId, organizacionId]
-    );
-    return rows.length > 0;
-};
-
-/** Corta con 404 si la empresa no es de quien pide. 404 y no 403: no se delata
- *  que el cliente existe en otra organización. Devuelve true si hay que cortar. */
-const cortaPorOrganizacion = async (req, res) => {
-    const permitido = await empresaEsDeLaOrganizacion(
-        req.params?.empresaId, req.user?.organizacionId || null);
+//
+// Y NO SOLO LA ORGANIZACIÓN · 02-10-2026
+// Este candado miraba únicamente la organización. Pero dentro de una misma
+// firma hay quien solo ve las empresas que le asignaron —el rol Cliente y quien
+// entra «desde cero» (`ve_solo_empresas_asignadas`)—, y para ellos la lista ya
+// venía recortada… mientras que editar, cambiar el plan, borrar notas o dar de
+// baja un servicio seguía abierto a cualquier empresa de la firma con solo
+// conocer su id. Ahora se usa el portero común (`empresaPermitida`, en
+// utils/scope.js), que aplica los dos recortes en un solo lugar.
+const cortaPorOrganizacion = async (req, res, empresaId = req.params?.empresaId) => {
+    const permitido = await empresaPermitida(req, empresaId);
     if (!permitido) {
         res.status(404).json({ success: false, message: 'Cliente no encontrado.' });
         return true;
@@ -140,11 +139,14 @@ export const getClientesCRM = async (req, res) => {
         const empresaParams = [];
         const whereClauses = [];
 
-        // Filtro de organización — SIEMPRE (ningún dueño ve datos de otro)
-        if (organizacionId) {
-            empresaParams.push(organizacionId);
-            whereClauses.push(`e.organizacion_id = $${empresaParams.length}`);
-        }
+        // Filtro de organización — SIEMPRE (ningún dueño ve datos de otro).
+        //
+        // Antes iba dentro de un `if (organizacionId)`: una cuenta SIN
+        // organización se saltaba el filtro y recibía las empresas de todas
+        // las firmas. Con IS NOT DISTINCT FROM, «sin organización» ve solo lo
+        // que tampoco tiene organización, igual que en el resto del sistema.
+        empresaParams.push(organizacionId);
+        whereClauses.push(`e.organizacion_id IS NOT DISTINCT FROM $${empresaParams.length}::uuid`);
 
         // Por defecto, solo la cartera vigente (las empresas del Excel de trabajo).
         //
@@ -345,7 +347,17 @@ export const getClientesCRM = async (req, res) => {
         const empresaIds = clientesResult.rows.map(r => r.id);
         const empty = { rows: [] };
 
-        const serviciosResult = empresaIds.length === 0 ? empty : await pool.query(`
+        // LAS OCHO CONSULTAS DE ABAJO VAN EN PARALELO · 02-10-2026
+        // Se hacían una detrás de otra aunque ninguna depende de las demás (solo
+        // de `empresaIds`, que ya está). Abrir el CRM esperaba la suma de las
+        // ocho; ahora espera la más lenta. Los dos respaldos de esquema viejo
+        // (columnas de ticket, tablas aún no migradas) se conservan tal cual.
+        const conIds = (sql) => (empresaIds.length === 0 ? Promise.resolve(empty) : pool.query(sql, [empresaIds]));
+        const [
+            serviciosResult, repsResult, planesContratadosResult, notasResult,
+            planesResult, serviciosDisponiblesResult, preciosResult, planHistorialResult,
+        ] = await Promise.all([
+            conIds(`
             SELECT
                 es.id,
                 es.empresa_id,
@@ -360,105 +372,85 @@ export const getClientesCRM = async (req, res) => {
             FROM empresa_servicio es
             JOIN servicio s ON es.servicio_id = s.id
             WHERE es.empresa_id = ANY($1)
-            ORDER BY es.empresa_id
-        `, [empresaIds]);
+            ORDER BY es.empresa_id`),
 
-        // Representantes legales · pueden ser varios por empresa. El principal va
-        // primero, que es el que se muestra cuando solo cabe uno.
-        const repsResult = empresaIds.length === 0 ? empty : await pool.query(`
+            // Representantes legales · pueden ser varios por empresa. El principal va
+            // primero, que es el que se muestra cuando solo cabe uno.
+            conIds(`
             SELECT id, empresa_id, nombre, rut_encrypted, email, telefono, principal
               FROM empresa_representante
              WHERE empresa_id = ANY($1)
-             ORDER BY empresa_id, principal DESC, orden ASC
-        `, [empresaIds]);
+             ORDER BY empresa_id, principal DESC, orden ASC`),
 
-        // Planes contratados · el negocio vende más de uno a la vez.
-        const planesContratadosResult = empresaIds.length === 0 ? empty : await pool.query(`
+            // Planes contratados · el negocio vende más de uno a la vez.
+            conIds(`
             SELECT ep.id, ep.empresa_id, ep.plan_id, pl.nombre, pl.precio_base,
                    ep.precio_pactado, ep.principal, ep.fecha_inicio, ep.fecha_termino
               FROM empresa_plan ep
               JOIN plan pl ON pl.id = ep.plan_id
              WHERE ep.empresa_id = ANY($1) AND ep.fecha_termino IS NULL
-             ORDER BY ep.empresa_id, ep.principal DESC, pl.nombre ASC
-        `, [empresaIds]);
+             ORDER BY ep.empresa_id, ep.principal DESC, pl.nombre ASC`),
 
-        let notasResult = empty;
-        if (empresaIds.length > 0) {
-            try {
-                notasResult = await pool.query(`
+            conIds(`
                     SELECT
                         id, empresa_id, texto, tipo_mensaje, usuario_nombre, leido,
                         prioridad, responsable_nombre, fecha_vencimiento, updated_at,
                         created_at
                     FROM bitacora_gestion
                     WHERE empresa_id = ANY($1)
-                    ORDER BY created_at DESC
-                `, [empresaIds]);
-            } catch (err) {
+                    ORDER BY created_at DESC`).catch((err) => {
                 if (err.code !== '42703') throw err; // columnas de ticket aún no migradas → query base
-                notasResult = await pool.query(`
+                return conIds(`
                     SELECT id, empresa_id, texto, tipo_mensaje, usuario_nombre, leido, created_at
                     FROM bitacora_gestion
                     WHERE empresa_id = ANY($1)
-                    ORDER BY created_at DESC
-                `, [empresaIds]);
-            }
-        }
+                    ORDER BY created_at DESC`);
+            }),
 
-        // Catálogo de planes disponibles (para el selector en la ficha)
-        // Los planes de cobro son de cada firma: cuánto cobra SIMPLE PYME no es
-        // asunto de otra organización.
-        const planesResult = await pool.query(`
+            // Catálogo de planes disponibles (para el selector en la ficha)
+            // Los planes de cobro son de cada firma: cuánto cobra SIMPLE PYME no es
+            // asunto de otra organización.
+            pool.query(`
             SELECT id, nombre, precio_base
             FROM plan
             WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid
-            ORDER BY precio_base ASC, nombre ASC
-        `, [organizacionId]);
+            ORDER BY precio_base ASC, nombre ASC`, [organizacionId]),
 
-        // Catálogo de servicios disponibles (para sumar servicios contratados)
-        const serviciosDisponiblesResult = await pool.query(`
+            // Catálogo de servicios disponibles (para sumar servicios contratados)
+            pool.query(`
             SELECT id, nombre, categoria, es_critico
             FROM servicio
             WHERE activo = TRUE
               AND organizacion_id IS NOT DISTINCT FROM $1::uuid
-            ORDER BY nombre ASC
-        `, [organizacionId]);
+            ORDER BY nombre ASC`, [organizacionId]),
 
-        // Matriz de precios Plan × Tramo (si la tabla existe)
-        let preciosResult = { rows: [] };
-        try {
+            // Matriz de precios Plan × Tramo (si la tabla existe).
             // Los tramos cuelgan del plan, así que basta con acotar el plan: son
             // los precios que cobra la firma y no los ve otra organización.
-            preciosResult = await pool.query(`
+            pool.query(`
                 SELECT p.nombre AS plan, ppt.tramo_orden, ppt.tramo_min, ppt.tramo_max, ppt.precio_neto, ppt.rrhh_gratis
                 FROM plan_precio_tramo ppt JOIN plan p ON p.id = ppt.plan_id
                 WHERE ppt.activo
                   AND p.organizacion_id IS NOT DISTINCT FROM $1::uuid
-                ORDER BY p.nombre, ppt.tramo_orden
-            `, [organizacionId]);
-        } catch (err) {
-            if (err.code !== '42P01') throw err; // tabla no existe aún → degradar
-        }
+                ORDER BY p.nombre, ppt.tramo_orden`, [organizacionId]).catch((err) => {
+                if (err.code !== '42P01') throw err; // tabla no existe aún → degradar
+                return empty;
+            }),
 
-        // Historial de cambios de plan por empresa.
-        // Si la migración aún no se corrió (tabla inexistente), degradamos a vacío
-        // en lugar de romper toda la carga del CRM.
-        let planHistorialResult = { rows: [] };
-        try {
-            planHistorialResult = empresaIds.length === 0 ? { rows: [] } : await pool.query(`
+            // Historial de cambios de plan por empresa.
+            // Si la migración aún no se corrió (tabla inexistente), degradamos a vacío
+            // en lugar de romper toda la carga del CRM.
+            conIds(`
                 SELECT empresa_id, plan_anterior_nombre, plan_nuevo_nombre,
                        usuario_nombre, motivo, created_at
                 FROM empresa_plan_historial
                 WHERE empresa_id = ANY($1)
-                ORDER BY created_at DESC
-            `, [empresaIds]);
-        } catch (err) {
-            if (err.code === '42P01') { // undefined_table
+                ORDER BY created_at DESC`).catch((err) => {
+                if (err.code !== '42P01') throw err; // undefined_table
                 console.warn('⚠️ Tabla empresa_plan_historial no existe aún. Ejecuta la migración 2026-06-10_crm_ficha_planes_bitacora.sql');
-            } else {
-                throw err;
-            }
-        }
+                return empty;
+            }),
+        ]);
 
         // Representantes y planes, agrupados por empresa. El RUT se descifra acá,
         // en el servidor, igual que el resto: nunca viaja cifrado al navegador.
@@ -932,7 +924,13 @@ export const updateClienteCRM = async (req, res) => {
                   WHERE nombre = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid
                   LIMIT 1`,
                 [plan, req.user?.organizacionId || null]);
-            if (planResult.rows[0]?.id) { sets.push(`plan_id = $${i++}`); vals.push(planResult.rows[0].id); }
+            // Un plan que no existe se IGNORABA y la respuesta decía «Datos
+            // actualizados»: la ficha mostraba el plan nuevo y la base seguía
+            // con el viejo. Ahora se dice. (02-10-2026)
+            if (!planResult.rows[0]?.id) {
+                return res.status(400).json({ success: false, message: `El plan «${plan}» no existe en tu catálogo.` });
+            }
+            sets.push(`plan_id = $${i++}`); vals.push(planResult.rows[0].id);
         }
 
         // DAR DE BAJA / REACTIVAR QUEDA REGISTRADO · 30-09-2026
@@ -944,6 +942,16 @@ export const updateClienteCRM = async (req, res) => {
         if (b.activo !== undefined) {
             const { rows: [prev] } = await pool.query('SELECT activo, razon_social FROM empresa WHERE id = $1', [empresaId]);
             activoAntes = prev ? { activo: prev.activo !== false, razonSocial: prev.razon_social } : null;
+        }
+
+        // NADA QUE GUARDAR · 02-10-2026
+        // Un pedido sin ningún campo reconocido no tocaba la empresa, pero igual
+        // dejaba en la auditoría «Datos del cliente actualizados» y respondía
+        // «actualizados correctamente». La auditoría tiene que decir lo que pasó.
+        const tocaDireccion = direccion !== undefined || comuna !== undefined || ciudad !== undefined;
+        const tocaClaves = claveWeb !== undefined || claveSII !== undefined;
+        if (sets.length === 0 && !tocaDireccion && !tocaClaves) {
+            return res.status(400).json({ success: false, message: 'No había ningún dato para cambiar.' });
         }
 
         // TODO O NADA · 30-09-2026
@@ -1047,6 +1055,12 @@ export const updateClienteCRM = async (req, res) => {
 
         return res.json({ success: true, message: 'Datos de empresa actualizados correctamente.', updatedAt });
     } catch (error) {
+        // Cambiar el RUT por uno que ya tiene otra empresa de la organización
+        // choca con el índice único: es un dato repetido, no una falla del
+        // servidor, y la persona tiene que saber cuál es.
+        if (error.code === '23505') {
+            return res.status(409).json({ success: false, code: 'DUPLICADO', message: 'Ya existe otro cliente con ese RUT en tu organización.' });
+        }
         console.error('❌ Error updating cliente:', error.message);
         return res.status(500).json({
             success: false,
@@ -1056,23 +1070,30 @@ export const updateClienteCRM = async (req, res) => {
 };
 
 const TIPOS_BITACORA = ['conversacion', 'ticket', 'cambio_plan', 'servicio', 'sistema'];
+// Las que escribe el SISTEMA, no una persona: el cambio de plan deja aquí el
+// rastro de quién lo cambió, de qué a qué y con qué monto quedó el cobro. Se
+// podían editar y borrar como cualquier nota, y con eso desaparecía el único
+// registro visible del cambio. Tampoco se pueden crear a mano: una nota
+// «cambio_plan» escrita por alguien pasaría por rastro del sistema.
+const TIPOS_AUTOMATICOS = ['cambio_plan', 'sistema'];
+const MAX_NOTA = 10000;
+// Una fecha de vencimiento que no es fecha llegaba hasta Postgres y la nota
+// entera fallaba con un 500. Vacío = sin fecha.
+const vencimientoInvalido = (v) => v !== undefined && v !== null && v !== '' && !esFechaValida(String(v).slice(0, 10));
 
 const PRIORIDADES = ['Alta', 'Media', 'Baja'];
 
 // Aislamiento multi-tenant de la bitácora: la empresa / nota debe pertenecer
 // a la organización del usuario. Si no, se responde 404 (no se delata su existencia).
-const empresaEnOrg = async (empresaId, org) => {
+// La nota no dice de quién es: se sube hasta su empresa y se pasa por el mismo
+// portero que el resto (organización + empresas asignadas). Devuelve la nota
+// (con su tipo) o null.
+const notaPermitida = async (req, notaId) => {
     const { rows } = await pool.query(
-        `SELECT id FROM empresa WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
-        [empresaId, org]);
-    return rows.length > 0;
-};
-const notaEnOrg = async (notaId, org) => {
-    const { rows } = await pool.query(
-        `SELECT b.id FROM bitacora_gestion b JOIN empresa e ON e.id = b.empresa_id
-         WHERE b.id = $1 AND e.organizacion_id IS NOT DISTINCT FROM $2::uuid`,
-        [notaId, org]);
-    return rows.length > 0;
+        `SELECT id, empresa_id, tipo_mensaje FROM bitacora_gestion WHERE id = $1`, [notaId]);
+    const nota = rows[0];
+    if (!nota || !await empresaPermitida(req, nota.empresa_id)) return null;
+    return nota;
 };
 
 const mapNota = (nota) => ({
@@ -1094,15 +1115,14 @@ export const addNotaCRM = async (req, res) => {
         if (await cortaPorOrganizacion(req, res)) return;
         const { empresaId } = req.params;
         const { texto, tipo, prioridad, responsable, fechaVencimiento } = req.body;
-        if (!texto || !texto.trim()) return res.status(400).json({ success: false, message: 'La nota no puede estar vacía.' });
-        if (!await empresaEnOrg(empresaId, req.user?.organizacionId || null)) {
-            return res.status(404).json({ success: false, message: 'Cliente no encontrado.' });
-        }
+        if (typeof texto !== 'string' || !texto.trim()) return res.status(400).json({ success: false, message: 'La nota no puede estar vacía.' });
+        if (texto.trim().length > MAX_NOTA) return res.status(400).json({ success: false, message: 'La nota es demasiado larga (máximo 10.000 caracteres).' });
+        if (vencimientoInvalido(fechaVencimiento)) return res.status(400).json({ success: false, message: 'La fecha de vencimiento no es válida.' });
 
-        const tipoMensaje = TIPOS_BITACORA.includes(tipo) ? tipo : 'conversacion';
+        const tipoMensaje = TIPOS_BITACORA.includes(tipo) && !TIPOS_AUTOMATICOS.includes(tipo) ? tipo : 'conversacion';
         const esTicket = tipoMensaje === 'ticket';
         const prio = esTicket && PRIORIDADES.includes(prioridad) ? prioridad : null;
-        const resp = esTicket && responsable?.trim() ? responsable.trim() : null;
+        const resp = esTicket && typeof responsable === 'string' && responsable.trim() ? responsable.trim().slice(0, 150) : null;
         const venc = esTicket && fechaVencimiento ? fechaVencimiento : null;
 
         let result;
@@ -1139,16 +1159,20 @@ export const editarNotaCRM = async (req, res) => {
     try {
         const { notaId } = req.params;
         const { texto, prioridad, responsable, fechaVencimiento } = req.body;
-        if (!texto || !texto.trim()) return res.status(400).json({ success: false, message: 'La nota no puede estar vacía.' });
-        if (!await notaEnOrg(notaId, req.user?.organizacionId || null)) {
-            return res.status(404).json({ success: false, message: 'Nota no encontrada.' });
+        if (typeof texto !== 'string' || !texto.trim()) return res.status(400).json({ success: false, message: 'La nota no puede estar vacía.' });
+        if (texto.trim().length > MAX_NOTA) return res.status(400).json({ success: false, message: 'La nota es demasiado larga (máximo 10.000 caracteres).' });
+        if (vencimientoInvalido(fechaVencimiento)) return res.status(400).json({ success: false, message: 'La fecha de vencimiento no es válida.' });
+        const nota = await notaPermitida(req, notaId);
+        if (!nota) return res.status(404).json({ success: false, message: 'Nota no encontrada.' });
+        if (TIPOS_AUTOMATICOS.includes(nota.tipo_mensaje)) {
+            return res.status(409).json({ success: false, message: 'Es un registro automático del sistema y no se puede editar.' });
         }
 
         const sets = ['texto = $1'];
         const vals = [texto.trim()];
         let i = 2;
         if (prioridad !== undefined) { sets.push(`prioridad = $${i++}`); vals.push(PRIORIDADES.includes(prioridad) ? prioridad : null); }
-        if (responsable !== undefined) { sets.push(`responsable_nombre = $${i++}`); vals.push(responsable?.trim() || null); }
+        if (responsable !== undefined) { sets.push(`responsable_nombre = $${i++}`); vals.push(typeof responsable === 'string' ? (responsable.trim().slice(0, 150) || null) : null); }
         if (fechaVencimiento !== undefined) { sets.push(`fecha_vencimiento = $${i++}`); vals.push(fechaVencimiento || null); }
 
         const returning = `RETURNING id, empresa_id, texto, tipo_mensaje, usuario_nombre, leido, prioridad, responsable_nombre, fecha_vencimiento, updated_at, created_at`;
@@ -1180,8 +1204,10 @@ export const editarNotaCRM = async (req, res) => {
 export const eliminarNotaCRM = async (req, res) => {
     try {
         const { notaId } = req.params;
-        if (!await notaEnOrg(notaId, req.user?.organizacionId || null)) {
-            return res.status(404).json({ success: false, message: 'Nota no encontrada.' });
+        const nota = await notaPermitida(req, notaId);
+        if (!nota) return res.status(404).json({ success: false, message: 'Nota no encontrada.' });
+        if (TIPOS_AUTOMATICOS.includes(nota.tipo_mensaje)) {
+            return res.status(409).json({ success: false, message: 'Es un registro automático del sistema y no se puede eliminar.' });
         }
         const result = await pool.query(`DELETE FROM bitacora_gestion WHERE id = $1 RETURNING id`, [notaId]);
         if (result.rows.length === 0) return res.status(404).json({ success: false, message: 'Nota no encontrada.' });
@@ -1197,7 +1223,7 @@ export const toggleTicketCRM = async (req, res) => {
     try {
         const { notaId } = req.params;
         const { resuelto } = req.body;
-        if (!await notaEnOrg(notaId, req.user?.organizacionId || null)) {
+        if (!await notaPermitida(req, notaId)) {
             return res.status(404).json({ success: false, message: 'Ticket no encontrado.' });
         }
         const result = await pool.query(
@@ -1402,9 +1428,17 @@ export const addServicioCRM = async (req, res) => {
         const { servicioId, precioPactado, periodicidad, primeraFacturacion } = req.body;
         if (!servicioId) return res.status(400).json({ success: false, message: 'Debe indicar el servicio.' });
         if (!ES_UUID.test(String(servicioId))) return res.status(404).json({ success: false, message: 'Servicio no encontrado.' });
-        // La empresa debe ser de la organización del usuario.
-        if (!await empresaEnOrg(empresaId, req.user?.organizacionId || null)) {
-            return res.status(404).json({ success: false, message: 'Cliente no encontrado.' });
+        // EL SERVICIO TAMBIÉN TIENE QUE SER DE TU ORGANIZACIÓN · 02-10-2026
+        // El catálogo es de cada firma (ver catalogo.controllers.js), pero acá
+        // se aceptaba cualquier servicio_id: se podía contratar a un cliente
+        // propio un servicio del catálogo de otra firma, y su nombre aparecía
+        // después en la ficha.
+        const { rows: srvOk } = await pool.query(
+            `SELECT 1 FROM servicio WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
+            [servicioId, req.user?.organizacionId || null]);
+        if (!srvOk.length) return res.status(404).json({ success: false, message: 'Servicio no encontrado.' });
+        if (primeraFacturacion && !esFechaValida(String(primeraFacturacion).slice(0, 10))) {
+            return res.status(400).json({ success: false, message: 'La fecha de primera facturación no es válida.' });
         }
 
         // Evita duplicar un servicio ya activo
@@ -1463,6 +1497,18 @@ export const addServicioCRM = async (req, res) => {
     }
 };
 
+// El id de un servicio contratado no dice de qué empresa es: se sube hasta ella
+// y se pasa por el mismo portero que el resto. Devuelve true si cortó.
+const cortaPorServicio = async (req, res, empresaServicioId) => {
+    const { rows } = await pool.query(
+        `SELECT empresa_id FROM empresa_servicio WHERE id = $1`, [empresaServicioId]);
+    if (!rows.length || !await empresaPermitida(req, rows[0].empresa_id)) {
+        res.status(404).json({ success: false, message: 'Servicio no encontrado.' });
+        return true;
+    }
+    return false;
+};
+
 // ----------------------------------------------------------------------------
 // MODIFICAR UN SERVICIO YA CONTRATADO
 // ----------------------------------------------------------------------------
@@ -1503,12 +1549,16 @@ export const actualizarServicioCRM = async (req, res) => {
             campos.push(`periodicidad = $${args.length}`);
         }
         if (primeraFacturacion !== undefined) {
+            if (primeraFacturacion && !esFechaValida(String(primeraFacturacion).slice(0, 10))) {
+                return res.status(400).json({ success: false, message: 'La fecha de primera facturación no es válida.' });
+            }
             args.push(primeraFacturacion || null);
             campos.push(`primera_facturacion = $${args.length}`);
         }
         if (campos.length === 0) {
             return res.status(400).json({ success: false, message: 'Nada que modificar.' });
         }
+        if (await cortaPorServicio(req, res, empresaServicioId)) return;
 
         // El id del servicio no dice de quién es: el candado de organización se
         // pone subiendo hasta la empresa, igual que en dar de baja.
@@ -1562,6 +1612,7 @@ export const actualizarServicioCRM = async (req, res) => {
 export const removeServicioCRM = async (req, res) => {
     try {
         const { empresaServicioId } = req.params;
+        if (await cortaPorServicio(req, res, empresaServicioId)) return;
         // Suspende el servicio (el trigger registra fecha_termino). No se borra para conservar historial.
         // El id del servicio no dice de quién es: se comprueba subiendo hasta la
         // empresa y de ahí a la organización.
@@ -1585,6 +1636,7 @@ export const removeServicioCRM = async (req, res) => {
 export const reactivarServicioCRM = async (req, res) => {
     try {
         const { empresaServicioId } = req.params;
+        if (await cortaPorServicio(req, res, empresaServicioId)) return;
 
         // Evita reactivar si ya hay otro servicio activo del mismo tipo.
         // El JOIN con empresa es el candado de organización: si el servicio es de
@@ -1675,6 +1727,28 @@ export const crearEmpresaCRM = async (req, res) => {
         const rutHash = generateHash(rutStandard);
         // El nombre es opcional: si no viene, usamos el RUT como identificador provisional
         const nombreFinal = razonSocial?.trim() || rutStandard;
+
+        // LO QUE SE ENGANCHA AL CLIENTE NUEVO ES DE TU ORGANIZACIÓN · 02-10-2026
+        // El plan suelto ya se acotaba cuando venía vacío (se busca el FREE de
+        // la firma), pero los que venían en la lista entraban tal cual: con el
+        // id de un plan de otra firma, `precio_mensual` se calculaba sumando SU
+        // precio — el precio de otro tenant entrando a la factura. Lo mismo con
+        // los servicios y el responsable.
+        const org = req.user?.organizacionId || null;
+        const planIds = [...new Set([...planesEntrada.map(p => p.planId), planId].filter(Boolean))];
+        const servIds = [...new Set((Array.isArray(servicios) ? servicios : []).map(x => x?.servicioId).filter(Boolean))];
+        const todos = [...planIds, ...servIds, ...(responsableId ? [responsableId] : [])];
+        if (todos.some(x => !ES_UUID.test(String(x)))) {
+            return res.status(400).json({ success: false, message: 'Hay un plan, servicio o responsable con identificador inválido.' });
+        }
+        const { rows: [ref] } = await client.query(
+            `SELECT (SELECT COUNT(*)::int FROM plan     WHERE id = ANY($1::uuid[]) AND organizacion_id IS NOT DISTINCT FROM $4::uuid) AS planes,
+                    (SELECT COUNT(*)::int FROM servicio WHERE id = ANY($2::uuid[]) AND organizacion_id IS NOT DISTINCT FROM $4::uuid) AS servicios,
+                    ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM usuario WHERE id = $3 AND activo AND organizacion_id IS NOT DISTINCT FROM $4::uuid)) AS responsable`,
+            [planIds, servIds, responsableId || null, org]);
+        if (ref.planes !== planIds.length) return res.status(400).json({ success: false, message: 'Uno de los planes no existe en tu catálogo.' });
+        if (ref.servicios !== servIds.length) return res.status(400).json({ success: false, message: 'Uno de los servicios no existe en tu catálogo.' });
+        if (!ref.responsable) return res.status(400).json({ success: false, message: 'Ese responsable no existe o no es de tu organización.' });
 
         await client.query('BEGIN');
 
@@ -1913,6 +1987,15 @@ export const crearEmpresaCRM = async (req, res) => {
 export const eliminarEmpresaCRM = async (req, res) => {
     const client = await pool.connect();
     try {
+        // BORRAR UN CLIENTE ES DEL ADMINISTRADOR · 02-10-2026
+        // Es definitivo y se lleva su bitácora, servicios, credenciales,
+        // sucursal y asignaciones. Lo podía hacer cualquier rol con acceso al
+        // CRM —incluido un Cliente externo sobre su propia empresa—, y no hay
+        // forma de deshacerlo. Darlo de baja (activo = false) sigue abierto a
+        // todos: eso sí se revierte.
+        if (req.user?.rol !== 'Administrador') {
+            return res.status(403).json({ success: false, message: 'Solo un administrador puede eliminar un cliente. Si dejó de serlo, dalo de baja.' });
+        }
         if (await cortaPorOrganizacion(req, res)) return;
         const { empresaId } = req.params;
 
@@ -1933,18 +2016,20 @@ export const eliminarEmpresaCRM = async (req, res) => {
         await client.query('DELETE FROM persona_empresa WHERE empresa_id = $1', [empresaId]);
         await client.query('DELETE FROM audita WHERE empresa_id = $1', [empresaId]);
 
-        // Se registra ANTES de borrar: `empresa_auditoria` tiene ON DELETE CASCADE
-        // contra empresa, así que su historial se va junto con ella. La bitácora
-        // del sistema no depende de la empresa y sobrevive al borrado.
+        await client.query('DELETE FROM empresa WHERE id = $1', [empresaId]);
+
+        await client.query('COMMIT');
+
+        // Se registra DESPUÉS del COMMIT, en la bitácora del sistema (que no
+        // depende de la empresa y sobrevive al borrado). Antes se escribía
+        // antes del DELETE y fuera de la transacción: si el borrado fallaba por
+        // una factura asociada, la bitácora decía «Empresa eliminada» de una
+        // empresa que seguía ahí.
         await registrar(req, {
             modulo: 'empresas', accion: 'eliminar',
             entidad: 'empresa', entidadId: empresaId,
             descripcion: `Empresa eliminada: ${existe.rows[0]?.razon_social || empresaId}`,
         });
-
-        await client.query('DELETE FROM empresa WHERE id = $1', [empresaId]);
-
-        await client.query('COMMIT');
         return res.json({ success: true, message: `Cliente "${existe.rows[0].razon_social}" eliminado.` });
     } catch (error) {
         await client.query('ROLLBACK');
@@ -2017,6 +2102,14 @@ export const getCredencialesCliente = async (req, res) => {
     try {
         const { id } = req.params;
         const org = req.user?.organizacionId || null;
+
+        // Además de la organización, el recorte por usuario: un Cliente o
+        // alguien que entra «desde cero» solo ve las claves de las empresas que
+        // tiene asignadas. Antes cualquiera de la firma podía pedir la clave
+        // del SII de cualquier empresa conociendo su id. (02-10-2026)
+        if (!await empresaPermitida(req, id)) {
+            return res.status(404).json({ success: false, message: 'Esa empresa no existe.' });
+        }
 
         // El filtro por organización va en la consulta, no en un `if` previo:
         // así una empresa de otro despacho simplemente no existe para esta

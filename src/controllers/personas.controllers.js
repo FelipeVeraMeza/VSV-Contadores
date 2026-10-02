@@ -1,6 +1,8 @@
 import { pool } from '../database/db.js';
 import { encrypt, decrypt, generateHash } from '../utils/crypto.js';
 import { cleanRut } from '../lib/rut.js';
+import { ES_UUID } from '../middleware/uuid.middleware.js';
+import { instanteDesdeTexto } from '../lib/hoyChile.js';
 
 // ============================================================
 // VALIDACIONES
@@ -57,6 +59,41 @@ const cargarPersonaPermitida = async (req, personaId, ejecutor = pool) => {
 };
 
 const NO_ENCONTRADO = { success: false, message: 'Cliente no encontrado.' };
+
+// Una fecha opcional que no es fecha llegaba hasta Postgres y la ficha entera
+// respondía 500 («No se pudo crear el cliente»). Vacío = sin fecha.
+const fechaInvalida = (v) => v !== undefined && v !== null && v !== '' && Number.isNaN(new Date(v).getTime());
+
+// LO QUE SE ENGANCHA AL PROSPECTO ES DE TU ORGANIZACIÓN · 02-10-2026
+// El ejecutivo, la empresa y los servicios de interés entraban tal cual: con el
+// id de un usuario de otra firma, el prospecto quedaba en SU cartera; con el de
+// una empresa ajena, la ficha mostraba su razón social. Devuelve el mensaje del
+// problema, o null.
+const referenciasAjenasPersona = async (org, { ejecutivoId, empresaId, serviciosInteres }) => {
+    const servicios = [...new Set((Array.isArray(serviciosInteres) ? serviciosInteres : []).filter(Boolean))];
+    const ids = [ejecutivoId, empresaId, ...servicios].filter(Boolean);
+    if (!ids.length) return null;
+    if (ids.some(x => !ES_UUID.test(String(x)))) return 'Hay un dato con identificador inválido.';
+    const { rows: [r] } = await pool.query(
+        `SELECT ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM usuario WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $4::uuid)) AS ejecutivo,
+                ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM empresa WHERE id = $2 AND organizacion_id IS NOT DISTINCT FROM $4::uuid)) AS empresa,
+                (SELECT COUNT(*)::int FROM servicio WHERE id = ANY($3::uuid[]) AND organizacion_id IS NOT DISTINCT FROM $4::uuid) AS servicios`,
+        [ejecutivoId || null, empresaId || null, servicios, org || null]);
+    if (!r.ejecutivo) return 'El ejecutivo indicado no es de tu organización.';
+    if (!r.empresa) return 'La empresa indicada no es de tu organización.';
+    if (r.servicios !== servicios.length) return 'Uno de los servicios no es de tu catálogo.';
+    return null;
+};
+
+// La acción se identifica sola (accionId en la URL): hay que subir hasta su
+// prospecto y pasar por el mismo control que la ficha. Devuelve la acción o null.
+const accionPermitida = async (req, accionId, ejecutor = pool) => {
+    const { rows } = await ejecutor.query(
+        `SELECT id, persona_id FROM persona_accion WHERE id = $1`, [accionId]);
+    const a = rows[0];
+    if (!a || !await cargarPersonaPermitida(req, a.persona_id, ejecutor)) return null;
+    return a;
+};
 
 // Upsert de etiquetas (por nombre) y vínculo con la persona
 const setEtiquetas = async (client, personaId, etiquetas) => {
@@ -175,6 +212,8 @@ const campoDemasiadoLargo = (b = {}) => {
 export const crearPersona = async (req, res) => {
     const client = await pool.connect();
     try {
+        // Próximo contacto sin zona = hora de Chile (ver instanteDesdeTexto).
+        if (req.body && Object.hasOwn(req.body, 'proximoContacto')) req.body.proximoContacto = instanteDesdeTexto(req.body.proximoContacto, 9);
         const {
             nombre, segundoNombre, apellidos, fechaNacimiento, rut,
             telefonos = [], correos = [],
@@ -209,6 +248,11 @@ export const crearPersona = async (req, res) => {
         }
 
         const organizacionId = req.user?.organizacionId || null;
+        if (fechaInvalida(fechaNacimiento) || fechaInvalida(proximoContacto)) {
+            return res.status(400).json({ success: false, message: 'Una de las fechas no es válida.' });
+        }
+        const ajena = await referenciasAjenasPersona(organizacionId, { ejecutivoId, empresaId, serviciosInteres });
+        if (ajena) return res.status(400).json({ success: false, message: ajena });
 
         // Detección de duplicados dentro de la organización (salvo que el usuario fuerce)
         const duplicados = await buscarCoincidencias({ rut, correos: mails, telefonos: tels, nombre, apellidos }, null, organizacionId);
@@ -367,7 +411,8 @@ export const listarPersonas = async (req, res) => {
             where.push(`p.estado = $${params.length}`);
         }
         // "Mi cartera": filtra por el ejecutivo indicado
-        if (ejecutivo) {
+        // Si no es UUID no filtra (en vez de reventar con un 500).
+        if (ejecutivo && ES_UUID.test(String(ejecutivo))) {
             params.push(ejecutivo);
             where.push(`p.ejecutivo_id = $${params.length}`);
         }
@@ -500,10 +545,16 @@ export const obtenerPersona = async (req, res) => {
                    LEFT JOIN proyecto pr ON pr.id = t.proyecto_id
                    LEFT JOIN usuario  u  ON u.id  = t.responsable_id
                   WHERE t.persona_id = $1 AND t.archivada_at IS NULL
+                    -- Las PRIVADAS solo para quien está metido en ellas o un
+                    -- administrador (02-10-2026): la ficha del prospecto las
+                    -- listaba a cualquiera que la abriera.
+                    AND (t.visibilidad <> 'privada' OR $2::boolean
+                         OR t.responsable_id = $3 OR t.creado_por = $3
+                         OR EXISTS (SELECT 1 FROM tarea_colaborador tc WHERE tc.tarea_id = t.id AND tc.usuario_id = $3))
                   ORDER BY t.estado = 'completada' ASC,
                            t.vence_at ASC NULLS LAST,
                            t.created_at DESC
-                  LIMIT 20`, [id]),
+                  LIMIT 20`, [id, esAdmin(req), req.user?.usuarioId || null]),
         ]);
 
         return res.json({
@@ -564,6 +615,7 @@ export const obtenerPersona = async (req, res) => {
 export const actualizarPersona = async (req, res) => {
     const client = await pool.connect();
     try {
+        if (req.body && Object.hasOwn(req.body, 'proximoContacto')) req.body.proximoContacto = instanteDesdeTexto(req.body.proximoContacto, 9);
         const { id } = req.params;
         const {
             nombre, segundoNombre, apellidos, fechaNacimiento, rut,
@@ -579,6 +631,24 @@ export const actualizarPersona = async (req, res) => {
         if (rut?.trim() && !validarRutDV(rut)) {
             return res.status(400).json({ success: false, message: 'El RUT no es válido (dígito verificador).' });
         }
+        // LAS MISMAS REGLAS QUE AL CREAR · 02-10-2026
+        // Al dar de alta se validaba cada correo y cada teléfono; al editar no,
+        // así que «juan@», «123» o un correo con espacios entraban por la ficha
+        // y después la campaña de correo o el WhatsApp fallaban con ese contacto.
+        if (Array.isArray(correos)) {
+            const malo = correos.map(c => String(c || '').trim()).filter(Boolean).find(c => !validarCorreo(c));
+            if (malo) return res.status(400).json({ success: false, message: `Correo inválido: ${malo}` });
+        }
+        if (Array.isArray(telefonos)) {
+            const malo = telefonos.map(t => String(t || '').trim()).filter(Boolean).find(t => !validarTelefono(t));
+            if (malo) return res.status(400).json({ success: false, message: `Teléfono inválido (mínimo 8 dígitos): ${malo}` });
+        }
+        if (fechaInvalida(fechaNacimiento) || fechaInvalida(proximoContacto)) {
+            return res.status(400).json({ success: false, message: 'Una de las fechas no es válida.' });
+        }
+        const ajena = await referenciasAjenasPersona(req.user?.organizacionId || null,
+            { ejecutivoId, serviciosInteres: serviciosInteres });
+        if (ajena) return res.status(400).json({ success: false, message: ajena });
 
         await client.query('BEGIN');
 
@@ -650,6 +720,13 @@ export const actualizarPersona = async (req, res) => {
         return res.json({ success: true, message: 'Cliente actualizado.' });
     } catch (error) {
         await client.query('ROLLBACK');
+        // Mismo trato que al crear: el RUT es único dentro de la organización.
+        if (error.code === '23505') {
+            return res.status(409).json({
+                success: false,
+                message: 'Ese RUT ya está registrado en tu organización (puede pertenecer a la cartera de otro usuario).'
+            });
+        }
         console.error('❌ Error actualizando persona:', error.message);
         // Un id con forma válida que no existe (responsable, empresa, AFP…) chocaba
         // con la clave foránea y respondía 500 sin decir qué faltaba.
@@ -1068,7 +1145,7 @@ export const fusionarPersona = async (req, res) => {
     try {
         const { id } = req.params;            // objetivo (se conserva)
         const { duplicadoId } = req.body;     // se absorbe y elimina
-        if (!duplicadoId || duplicadoId === id) {
+        if (!duplicadoId || duplicadoId === id || !ES_UUID.test(String(duplicadoId))) {
             return res.status(400).json({ success: false, message: 'Indica un duplicado distinto para fusionar.' });
         }
         // Ambas fichas deben ser del usuario: no se absorbe la cartera ajena.
@@ -1080,6 +1157,25 @@ export const fusionarPersona = async (req, res) => {
         await client.query(`UPDATE persona_telefono SET persona_id = $1 WHERE persona_id = $2`, [id, duplicadoId]);
         await client.query(`UPDATE persona_correo  SET persona_id = $1 WHERE persona_id = $2`, [id, duplicadoId]);
         await client.query(`UPDATE nota            SET persona_id = $1 WHERE persona_id = $2`, [id, duplicadoId]);
+        // LO QUE FALTABA MOVER · 02-10-2026
+        // La agenda de acciones y el historial de estados tienen ON DELETE
+        // CASCADE: al borrar el duplicado se iban con él. Las tareas y las
+        // reuniones quedaban con persona_id = NULL (SET NULL), desligadas del
+        // cliente. Fusionar tiene que juntar, no perder la mitad.
+        await client.query(`UPDATE persona_accion  SET persona_id = $1 WHERE persona_id = $2`, [id, duplicadoId]);
+        await client.query(`UPDATE persona_estado_historial SET persona_id = $1 WHERE persona_id = $2`, [id, duplicadoId]);
+        await client.query(`UPDATE tarea           SET persona_id = $1 WHERE persona_id = $2`, [id, duplicadoId]);
+        await client.query(`UPDATE reunion         SET persona_id = $1 WHERE persona_id = $2`, [id, duplicadoId]);
+        await client.query(`UPDATE rem_trabajador  SET persona_id = $1 WHERE persona_id = $2`, [id, duplicadoId]);
+        // Un solo teléfono y un solo correo principal: el duplicado traía los suyos.
+        await client.query(
+            `UPDATE persona_telefono SET principal = (id = (SELECT id FROM persona_telefono WHERE persona_id = $1
+                                                            ORDER BY principal DESC, id LIMIT 1))
+              WHERE persona_id = $1`, [id]);
+        await client.query(
+            `UPDATE persona_correo SET principal = (id = (SELECT id FROM persona_correo WHERE persona_id = $1
+                                                          ORDER BY principal DESC, id LIMIT 1))
+              WHERE persona_id = $1`, [id]);
         // persona_empresa puede chocar por PK (persona_id, empresa_id): mover solo las que no existan
         await client.query(
             `UPDATE persona_empresa pe SET persona_id = $1
@@ -1098,6 +1194,8 @@ export const fusionarPersona = async (req, res) => {
             [id, `Fusionado con un registro duplicado.`, req.user?.usuarioId || null, req.user?.nombre || null]
         );
         await client.query(`DELETE FROM persona WHERE id = $1`, [duplicadoId]);
+        // La próxima acción del prospecto sale de su agenda, que ahora suma la del duplicado.
+        await sincronizarProxima(client, id);
         await client.query('COMMIT');
         return res.json({ success: true, message: 'Registros fusionados.' });
     } catch (error) {
@@ -1134,6 +1232,10 @@ const sincronizarProxima = async (client, personaId) => {
 export const listarAcciones = async (req, res) => {
     try {
         const { id } = req.params;
+        // SIN NINGÚN CONTROL HASTA EL 02-10-2026: cualquiera con sesión, de
+        // cualquier organización, leía la agenda de cualquier prospecto
+        // pasando su id. Ahora, el mismo control que la ficha.
+        if (!await cargarPersonaPermitida(req, id)) return res.status(404).json(NO_ENCONTRADO);
         const { rows } = await pool.query(
             `SELECT a.id, a.tipo, a.titulo, a.fecha_hora AS "fechaHora", a.nota, a.estado,
                     a.completed_at AS "completedAt", u.nombre AS "creadoPor"
@@ -1152,15 +1254,23 @@ export const crearAccion = async (req, res) => {
     const client = await pool.connect();
     try {
         const { id } = req.params;
-        const { tipo = 'llamar', titulo, fechaHora, nota } = req.body;
+        const { tipo = 'llamar', titulo, nota } = req.body;
+        // El datetime-local de la agenda manda la hora sin zona: es hora de Chile.
+        // Sin esto «llamar a las 10:00» quedaba agendado a las 07:00. (02-10-2026)
+        const fechaHora = instanteDesdeTexto(req.body.fechaHora, 9);
         const tipoOk = TIPOS_ACCION.includes(tipo) ? tipo : 'otro';
         if (!titulo?.trim() && !fechaHora && !nota?.trim()) {
             return res.status(400).json({ success: false, message: 'La acción necesita al menos un título, una fecha o una nota.' });
         }
-        const p = await client.query(
-            `SELECT id FROM persona WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
-            [id, req.user?.organizacionId || null]);
-        if (!p.rows.length) return res.status(404).json({ success: false, message: 'Prospecto no encontrado.' });
+        // El mismo control que la ficha («cuaderno propio»): antes bastaba con
+        // ser de la organización, así que se le agendaban acciones a
+        // prospectos de la cartera de otro, que uno ni siquiera ve.
+        if (!await cargarPersonaPermitida(req, id, client)) {
+            return res.status(404).json({ success: false, message: 'Prospecto no encontrado.' });
+        }
+        if (fechaInvalida(fechaHora)) {
+            return res.status(400).json({ success: false, message: 'La fecha de la acción no es válida.' });
+        }
 
         await client.query('BEGIN');
         const { rows } = await client.query(
@@ -1183,6 +1293,11 @@ export const completarAccion = async (req, res) => {
     try {
         const { accionId } = req.params;
         const nuevo = req.body?.estado === 'pendiente' ? 'pendiente' : 'completada';
+        // Sin control hasta el 02-10-2026: completaba o reabría acciones de
+        // cualquier prospecto, de cualquier organización.
+        if (!await accionPermitida(req, accionId, client)) {
+            return res.status(404).json({ success: false, message: 'Acción no encontrada.' });
+        }
         await client.query('BEGIN');
         const { rows } = await client.query(
             // LOS DOS ::text SON OBLIGATORIOS.
@@ -1219,6 +1334,11 @@ export const eliminarAccion = async (req, res) => {
     const client = await pool.connect();
     try {
         const { accionId } = req.params;
+        // Sin control hasta el 02-10-2026: borraba acciones ajenas, de
+        // cualquier organización, con solo su id.
+        if (!await accionPermitida(req, accionId, client)) {
+            return res.status(404).json({ success: false, message: 'Acción no encontrada.' });
+        }
         await client.query('BEGIN');
         const { rows } = await client.query(`DELETE FROM persona_accion WHERE id = $1 RETURNING persona_id`, [accionId]);
         if (rows.length) await sincronizarProxima(client, rows[0].persona_id);
@@ -1243,16 +1363,31 @@ export const crearServicioCRM = async (req, res) => {
             .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
         if (!slug) return res.status(400).json({ success: false, message: 'Nombre de servicio inválido.' });
 
-        const dup = await pool.query(`SELECT id, nombre FROM servicio WHERE slug = $1`, [slug]);
+        // Se busca el repetido SOLO en el catálogo propio. Antes miraba todos
+        // los catálogos: si otra firma tenía un servicio con ese nombre, se
+        // devolvía el SUYO —id y nombre— y quedaba enganchado al prospecto.
+        // También se compara por nombre, porque el catálogo arma el slug con
+        // «_» y este formulario con «-»: «Renta anual» daba dos servicios.
+        const org = req.user?.organizacionId || null;
+        const dup = await pool.query(
+            `SELECT id, nombre FROM servicio
+              WHERE organizacion_id IS NOT DISTINCT FROM $3::uuid
+                AND (slug = $1 OR LOWER(nombre) = LOWER($2) OR slug = REPLACE($1, '-', '_'))
+              LIMIT 1`, [slug, nombre, org]);
         if (dup.rows.length) return res.json({ success: true, servicio: dup.rows[0], yaExistia: true });
 
         const { rows } = await pool.query(
             `INSERT INTO servicio (id, nombre, slug, es_critico, categoria, activo, organizacion_id)
              VALUES (gen_random_uuid(), $1, $2, false, $3, true, $4)
              RETURNING id, nombre`,
-            [nombre, slug, categoria, req.user?.organizacionId || null]);
+            [nombre.slice(0, 150), slug, categoria, org]);
         return res.status(201).json({ success: true, servicio: rows[0] });
     } catch (e) {
+        // El slug es único en la tabla: si choca con el de otra firma, no se
+        // delata cuál; se pide otro nombre.
+        if (e.code === '23505') {
+            return res.status(409).json({ success: false, message: 'Ya existe un servicio con ese nombre. Prueba con otro.' });
+        }
         console.error('❌ crearServicioCRM:', e.message);
         return res.status(500).json({ success: false, message: 'No se pudo crear el servicio.' });
     }

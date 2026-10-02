@@ -22,6 +22,8 @@
 import { pool } from '../database/db.js';
 import { tareaEnOrg } from './crm.controllers.js';
 import { registrar } from '../utils/bitacora.js';
+import { ES_UUID } from '../middleware/uuid.middleware.js';
+import { juzgarPermisoTarea } from '../utils/permisosTarea.js';
 
 const TIPOS = ['duplica', 'bloquea', 'relacionada'];
 
@@ -95,6 +97,10 @@ export const crearVinculo = async (req, res) => {
         if (!destinoId) {
             return res.status(400).json({ success: false, message: 'Falta la tarea con la que vincular.' });
         }
+        // Un id que no es UUID reventaba en `tareaEnOrg` (Postgres) con un 500.
+        if (!ES_UUID.test(String(destinoId))) {
+            return res.status(400).json({ success: false, message: 'Esa tarea no existe o no es de tu organización.' });
+        }
         if (!TIPOS.includes(tipo)) {
             return res.status(400).json({
                 success: false,
@@ -117,6 +123,21 @@ export const crearVinculo = async (req, res) => {
                 success: false,
                 message: 'Esa tarea no existe o no es de tu organización.',
             });
+        }
+        // Y tiene que poder VERLA: el título del destino aparece en la ficha de
+        // esta tarea, así que enlazar una privada ajena era leerle el título.
+        const corte = await juzgarPermisoTarea(req, destinoId, 'ver');
+        if (corte) return res.status(corte.estado === 404 ? 400 : corte.estado).json({ success: false, message: corte.message });
+
+        // EL MISMO VÍNCULO AL REVÉS · 'duplica' y 'relacionada' son simétricos
+        // en la práctica: «A duplica a B» y «B duplica a A» dicen lo mismo, y
+        // con los dos la ficha mostraba la misma relación dos veces. 'bloquea'
+        // no: que A bloquee a B no es lo mismo que B bloquee a A.
+        if (tipo !== 'bloquea') {
+            const { rows: rev } = await pool.query(
+                `SELECT id FROM tarea_vinculo WHERE origen_id = $1 AND destino_id = $2 AND tipo = $3`,
+                [destinoId, id, tipo]);
+            if (rev.length) return res.json({ success: true, yaExistia: true, message: 'Ese vínculo ya estaba creado.' });
         }
 
         const { rows } = await pool.query(
@@ -150,6 +171,13 @@ export const eliminarVinculo = async (req, res) => {
     try {
         const { vinculoId } = req.params;
         const org = req.user?.organizacionId || null;
+
+        // Quitar un vínculo es editar la tarea de origen: el mismo permiso.
+        const { rows: [v] } = await pool.query(`SELECT origen_id FROM tarea_vinculo WHERE id = $1`, [vinculoId]);
+        if (v) {
+            const corte = await juzgarPermisoTarea(req, v.origen_id, 'editar');
+            if (corte) return res.status(corte.estado).json({ success: false, message: corte.message });
+        }
 
         // El filtro por organización va en el DELETE y no en una consulta previa:
         // comprobar y después borrar deja una rendija entre las dos operaciones.
