@@ -3,6 +3,26 @@ import { Search, Filter, ChevronDown, ChevronUp, Users, AlertTriangle, FileText,
 import { FilterChip } from '../ui/CrmUI';
 import { toast } from '@/components/ui/use-toast';
 import { estadoF29, nombreMesF29 } from '@/lib/f29Periodo';
+import { numeroParaWhatsapp } from '@/lib/whatsapp';
+
+// wa.me exige el número con código de país. Antes se armaba con
+// `numero.replace(/\D/g, '')`: «9 1234 5678» abría wa.me/912345678, un chat con
+// un número que no existe. Se normaliza con la misma función que el facturador.
+const enlaceWa = (tel) => {
+    const n = numeroParaWhatsapp(tel);
+    return n ? `https://wa.me/${n}` : null;
+};
+
+// ¿Ya pasó el día de vencimiento? Una fecha de vencimiento es un DÍA: vence al
+// terminar ese día, no a su medianoche. Con `vence < ahora` la factura salía
+// «vencida» todo el día en que vencía, mientras el servidor (que compara
+// `fecha_vencimiento < hoy`) la daba por en plazo hasta el día siguiente.
+const yaVencio = (fecha) => {
+    if (!fecha) return false;
+    const fin = new Date(fecha);
+    fin.setHours(23, 59, 59, 999);
+    return fin < new Date();
+};
 
 // Copiar sin salir de la lista. Es de lo que más se usa —el correo y el RUT— y
 // hasta ahora obligaba a abrir la ficha y seleccionar el texto a mano.
@@ -212,7 +232,10 @@ const CrmTableList = ({
     // Estado del COBRO del mes pasado. El badge lleva el nombre del mes: sin eso
     // parecía contradecir a la factura recién emitida del mes en curso.
     const MES_PASADO = (() => {
-        const d = new Date(); d.setMonth(d.getMonth() - 1);
+        // `setDate(1)` ANTES de restar el mes: el 31 de octubre menos un mes es
+        // el «31 de septiembre», que JavaScript corre al 1 de octubre, y la
+        // columna decía «Octubre: pagada» refiriéndose a septiembre.
+        const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
         const m = d.toLocaleDateString('es-CL', { month: 'long' });
         return m.charAt(0).toUpperCase() + m.slice(1);
     })();
@@ -220,7 +243,7 @@ const CrmTableList = ({
     const cobroStyle = (client) => {
         const estado = client.cobroMesPasado;
         const vence = client.vencimientoMesPasado ? new Date(client.vencimientoMesPasado) : null;
-        const vencido = vence && vence < new Date();
+        const vencido = vence && yaVencio(client.vencimientoMesPasado);
 
         if (!estado || estado === 'POR_EMITIR') {
             // Un cliente dado de alta DESPUÉS de ese mes no "dejó de facturarse":
@@ -548,9 +571,14 @@ const CrmTableList = ({
                             <UserPlus size={12} /> Asignar responsable
                         </button>
                     )}
+                    {/* Borrar un cliente es solo del administrador (el servidor
+                        lo exige desde el 02-10-2026): a los demás no se les
+                        ofrece un botón que siempre fallaría. */}
+                    {esAdminMaster && (
                     <button onClick={bulkDelete} className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-white bg-red-500 hover:bg-red-600 px-2.5 py-1 rounded-lg transition-colors">
                         <Trash2 size={12} /> Eliminar
                     </button>
+                    )}
                     <button onClick={clearSel} className="ml-auto flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900 transition-colors">
                         <X size={12} /> Limpiar
                     </button>
@@ -672,7 +700,7 @@ const CrmTableList = ({
                                     y el correo es justamente el dato con el que salen los
                                     recordatorios de pago: había que abrir la ficha para verlo. */}
                                 {whatsapp && whatsapp !== 'SIN_DATO' && whatsapp !== 'Sin Registro' && (
-                                    <a href={`https://wa.me/${whatsapp.replace(/\D/g,'')}`} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-[10px] font-bold text-[#199b4d] hover:text-[#147a3d] transition-colors" onClick={(e) => e.stopPropagation()}>
+                                    <a href={enlaceWa(whatsapp) || undefined} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-[10px] font-bold text-[#199b4d] hover:text-[#147a3d] transition-colors" onClick={(e) => e.stopPropagation()}>
                                         <MessageSquare size={12} className="shrink-0" /> {whatsapp}
                                     </a>
                                 )}
@@ -873,7 +901,7 @@ Abre la ficha para revisarlo: el precio no se cambia solo.`}
                       {(whatsapp && whatsapp !== 'SIN_DATO' && whatsapp !== 'Sin Registro') || (correo && correo !== 'SIN_DATO') ? (
                         <div className="flex items-center gap-3 flex-wrap">
                           {whatsapp && whatsapp !== 'SIN_DATO' && whatsapp !== 'Sin Registro' && (
-                            <a href={`https://wa.me/${whatsapp.replace(/\D/g, '')}`} target="_blank" rel="noreferrer"
+                            <a href={enlaceWa(whatsapp) || undefined} target="_blank" rel="noreferrer"
                                onClick={(e) => e.stopPropagation()}
                                className="flex items-center gap-1.5 text-[10px] font-bold text-[#199b4d]">
                               <MessageSquare size={12} className="shrink-0" /> {whatsapp}

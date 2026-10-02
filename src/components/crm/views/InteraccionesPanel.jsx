@@ -76,6 +76,16 @@ const InteraccionesPanel = () => {
 
     return (
         <div className="flex-1 min-h-0 flex flex-col gap-4 h-full">
+            {/* ESTA PANTALLA TODAVÍA NO GUARDA NADA · 02-10-2026
+                Es la maqueta de la Fase 0: los clientes que muestra son de
+                ejemplo y lo que se registraba quedaba solo en la pantalla —se
+                perdía al recargar, firmado siempre como «Felipe»—. Está en el
+                menú, así que alguien podía creer que registró una llamada. Hasta
+                que tenga su tabla, lo dice y no deja registrar. */}
+            <div className="flex items-start gap-2 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex-shrink-0">
+                <span className="font-black uppercase tracking-widest text-[9px] mt-0.5">En construcción</span>
+                <span>Lo que ves son <b>datos de ejemplo</b> y esta pantalla todavía no guarda nada. Las llamadas, reuniones y notas reales se registran en la ficha del cliente o del prospecto.</span>
+            </div>
             {/* TOOLBAR */}
             <div className="flex flex-col lg:flex-row lg:items-center gap-3 flex-shrink-0">
                 <div className="relative flex-1">
@@ -88,9 +98,9 @@ const InteraccionesPanel = () => {
                     />
                 </div>
                 <div className="flex gap-2">
-                    <button onClick={() => abrirForm('llamada')} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-700 text-[10px] font-black uppercase tracking-widest hover:bg-amber-500/25"><Phone size={13} /> Llamada</button>
-                    <button onClick={() => abrirForm('reunion')} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-purple-500/15 border border-purple-500/30 text-purple-700 text-[10px] font-black uppercase tracking-widest hover:bg-purple-500/25"><Calendar size={13} /> Reunión</button>
-                    <button onClick={() => abrirForm('nota')} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-50 border border-[#efe8dd] text-slate-600 text-[10px] font-black uppercase tracking-widest hover:bg-slate-100"><StickyNote size={13} /> Nota</button>
+                    <button disabled title="Todavía no se guarda: regístralo en la ficha" onClick={() => abrirForm('llamada')} className="disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-700 text-[10px] font-black uppercase tracking-widest hover:bg-amber-500/25"><Phone size={13} /> Llamada</button>
+                    <button disabled title="Todavía no se guarda: regístralo en la ficha" onClick={() => abrirForm('reunion')} className="disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 px-3 py-2 rounded-xl bg-purple-500/15 border border-purple-500/30 text-purple-700 text-[10px] font-black uppercase tracking-widest hover:bg-purple-500/25"><Calendar size={13} /> Reunión</button>
+                    <button disabled title="Todavía no se guarda: regístralo en la ficha" onClick={() => abrirForm('nota')} className="disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-50 border border-[#efe8dd] text-slate-600 text-[10px] font-black uppercase tracking-widest hover:bg-slate-100"><StickyNote size={13} /> Nota</button>
                 </div>
             </div>
 

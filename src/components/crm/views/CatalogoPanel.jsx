@@ -47,7 +47,12 @@ const Tramos = ({ plan, onGuardado }) => {
     const [guardando, setGuardando] = useState(false);
     const [sucio, setSucio] = useState(false);
 
-    useEffect(() => { setFilas(plan.tramos || []); setSucio(false); }, [plan.tramos]);
+    // Al recargar el catálogo (por ejemplo, porque se renombró OTRO plan) llega
+    // una lista nueva de tramos. Si acá había cambios sin guardar, se pisaban en
+    // silencio. Solo se refresca lo que no se está editando. (02-10-2026)
+    const sucioRef = React.useRef(false);
+    sucioRef.current = sucio;
+    useEffect(() => { if (!sucioRef.current) setFilas(plan.tramos || []); }, [plan.tramos]);
 
     const set = (i, campo, valor) => {
         setFilas(prev => prev.map((f, j) => j === i ? { ...f, [campo]: valor } : f));

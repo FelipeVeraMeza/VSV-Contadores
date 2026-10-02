@@ -181,7 +181,12 @@ const CrearClienteModal = ({ onClose, onCreated, empresaId = null }) => {
                         titulo: accion.titulo.trim() || null,
                         fechaHora: accion.fechaHora || null,
                     }));
-                } catch { /* acción opcional */ }
+                } catch (e) {
+                    // Es opcional, pero si se pidió y no quedó hay que decirlo: si no,
+                    // el prospecto queda creado sin la llamada que uno cree agendada.
+                    toast({ variant: 'destructive', title: 'El prospecto se creó, pero la acción no se agendó',
+                            description: e.message || 'Agéndala desde su ficha.' });
+                }
             }
             toast({ title: 'Prospecto creado', description: 'Queda en la lista de prospectos.' });
             if (onCreated) onCreated(data.persona);

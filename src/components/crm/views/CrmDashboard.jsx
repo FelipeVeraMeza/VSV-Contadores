@@ -274,7 +274,9 @@ const CrmDashboard = ({ onCrear }) => {
     useEffect(() => { cargar(); }, [cargar]);
     // Actualización en tiempo real sin recargar (RNF-004): refresco cada 30 s.
     useEffect(() => {
-        const id = setInterval(() => cargar(true), 30000);
+        // Con la pestaña oculta no se pregunta: nadie está mirando, y cada
+        // vuelta son dos consultas pesadas (métricas + tareas) cada 30 s.
+        const id = setInterval(() => { if (!document.hidden) cargar(true); }, 30000);
         return () => clearInterval(id);
     }, [cargar]);
 
@@ -367,6 +369,12 @@ const CrmDashboard = ({ onCrear }) => {
         return q ? completadas.filter(t => (t.titulo || '').toLowerCase().includes(q)) : completadas;
     }, [completadas, busqCompl]);
     const guardarMeta = async () => {
+        // Un campo vacío daba 0 y BORRABA la meta sin avisar: la barra de avance
+        // quedaba en 0% hasta que alguien se diera cuenta.
+        if (!String(metaInput).replace(/\D/g, '')) {
+            toast({ variant: 'destructive', title: 'Escribe un monto', description: 'La meta mensual no puede quedar vacía.' });
+            return;
+        }
         const v = Number(String(metaInput).replace(/\D/g, ''));
         try {
             const r = await guardarMetaCrmApi(getSessionId(), v); const d = await r.json();

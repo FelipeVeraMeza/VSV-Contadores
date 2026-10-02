@@ -15,11 +15,19 @@ const getSessionId = () => {
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
 // Devuelve el primer valor no vacío de la fila cuyo encabezado coincide con algún candidato
+// Primero la columna que se llama EXACTAMENTE así; recién después la que lo
+// contiene. Antes ganaba la primera que lo contuviera, en el orden de la hoja:
+// «TELEFONO 2» antes que «TELEFONO» se leía como el teléfono principal. (02-10-2026)
 const pick = (row, candidatos) => {
     const keys = Object.keys(row);
+    const valor = (k) => (k && row[k] != null && String(row[k]).trim() !== '') ? String(row[k]).trim() : '';
     for (const cand of candidatos) {
-        const k = keys.find(key => norm(key) === cand || norm(key).includes(cand));
-        if (k && row[k] != null && String(row[k]).trim() !== '') return String(row[k]).trim();
+        const v = valor(keys.find(key => norm(key) === cand));
+        if (v) return v;
+    }
+    for (const cand of candidatos) {
+        const v = valor(keys.find(key => norm(key).includes(cand)));
+        if (v) return v;
     }
     return '';
 };
@@ -39,7 +47,9 @@ const parseFechaCL = (str) => {
         d = +d; mo = +mo; y = +y < 100 ? 2000 + +y : +y;
         if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
             const dt = new Date(y, mo - 1, d);
-            if (!isNaN(dt)) return dt;
+            // 31/02 no revienta: Date lo corre al 3 de marzo. Se descarta, porque
+            // una fecha inventada agenda el contacto el día equivocado.
+            if (!isNaN(dt) && dt.getMonth() === mo - 1 && dt.getDate() === d) return dt;
         }
     }
     // Serial de Excel (días desde 1899-12-30)
@@ -102,7 +112,11 @@ const mapRow = (row) => {
         observaciones: observaciones || null,
         proximoContacto: aISO(contactarDate),
         origen: 'import',
-        forzar: true,
+        // SIN forzar · 02-10-2026. Con `forzar: true` el servidor se saltaba
+        // la detección de duplicados (teléfono, correo, RUT): importar dos veces
+        // la misma planilla duplicaba a todos los prospectos. Los repetidos
+        // ahora vuelven como «ya existían» y no se crean.
+        forzar: false,
         _fecha: parseFechaCL(cuandoLlego),
         _fechaTxt: cuandoLlego,
         _necesita: necesita,
@@ -134,8 +148,9 @@ const CrmImportProspectosModal = ({ onClose, onImported }) => {
         const corteDate = corteStr ? new Date(corteStr + 'T00:00:00') : null;
         let fueraRango = 0, sinFecha = 0, sinDato = 0;
         const enRango = [];
-        json.forEach(r => {
-            const m = mapRow(r);
+        json.forEach((r, i) => {
+            // La fila de Excel (encabezado + base 1), antes de filtrar nada.
+            const m = { ...mapRow(r), _fila: i + 2 };
             // Descarta filas sin ningún dato aprovechable (ni nombre, ni teléfono, ni correo)
             if (!m.nombre && m.telefonos.length === 0 && m.correos.length === 0) { sinDato++; return; }
             // El filtro por fecha solo aplica si el usuario fijó un corte.
@@ -188,7 +203,7 @@ const CrmImportProspectosModal = ({ onClose, onImported }) => {
         setImporting(true);
         setProgress(0);
         const sessionId = getSessionId();
-        let creados = 0;
+        let creados = 0, repetidos = 0;
         const errores = [];
         for (let i = 0; i < enRango.length; i++) {
             const m = enRango[i];
@@ -208,13 +223,14 @@ const CrmImportProspectosModal = ({ onClose, onImported }) => {
                 const response = await crearPersonaApi(sessionId, payload);
                 const data = await response.json();
                 if (data.success) creados++;
-                else errores.push({ fila: i + 1, nombre: m.nombre || m.telefonos[0] || 's/dato', motivo: data.message || 'Error' });
+                else if (response.status === 409 && data.duplicados) repetidos++;
+                else errores.push({ fila: m._fila, nombre: m.nombre || m.telefonos[0] || 's/dato', motivo: data.message || 'Error' });
             } catch (err) {
-                errores.push({ fila: i + 1, nombre: m.nombre || 's/dato', motivo: err.message });
+                errores.push({ fila: m._fila, nombre: m.nombre || 's/dato', motivo: err.message });
             }
             setProgress(Math.round(((i + 1) / enRango.length) * 100));
         }
-        setResult({ creados, errores });
+        setResult({ creados, repetidos, errores });
         setImporting(false);
         if (creados > 0 && onImported) onImported();
     };
@@ -340,6 +356,9 @@ const CrmImportProspectosModal = ({ onClose, onImported }) => {
                     {result && (
                         <div className="bg-slate-50 border border-[#efe8dd] rounded-xl p-4 space-y-2">
                             <div className="flex items-center gap-2 text-emerald-600 text-xs font-bold"><CheckCircle2 size={16} /> {result.creados} prospecto(s) creado(s)</div>
+                            {result.repetidos > 0 && (
+                                <div className="text-[11px] text-slate-500">{result.repetidos} ya existían (mismo teléfono, correo o RUT): no se volvieron a crear.</div>
+                            )}
                             {result.errores.length > 0 && (
                                 <div>
                                     <div className="flex items-center gap-2 text-red-500 text-xs font-bold mb-1"><AlertTriangle size={16} /> {result.errores.length} con error</div>

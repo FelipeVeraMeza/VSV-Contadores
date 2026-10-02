@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useAuth } from '../../hooks/useAuth.jsx';
 import { getCrmDataApi } from '../../services/crmService.js';
 
@@ -48,7 +48,7 @@ const FALLBACK_RISK = [
 // no como filtro en memoria porque son conjuntos distintos en la base: las de
 // fuera de cartera ni siquiera se descargaban.
 export const useBunkerData = (enCartera = '') => {
-  const { user, selectedCompany } = useAuth();
+  const { user } = useAuth();
   
   const [clients, setClients] = useState([]);
   const [planes, setPlanes] = useState([]);
@@ -60,6 +60,12 @@ export const useBunkerData = (enCartera = '') => {
   const [risk, setRisk] = useState([]);
   const [chartsSample, setChartsSample] = useState(false);
   const [loading, setLoading] = useState(true);
+  // La rueda de carga va SOLO la primera vez. CRM.jsx reemplaza la pantalla
+  // entera por ella mientras `loading` es verdadero, así que encenderla en cada
+  // refresco (después de guardar un cliente, registrar pagos, asignar
+  // responsables…) desmontaba la lista: se perdían la selección, el orden y la
+  // posición, y la pantalla parpadeaba. Los refrescos siguientes van por debajo.
+  const yaCargo = useRef(false);
 
   const loadAll = useCallback(async () => {
     if (!user?.sessionId) {
@@ -72,11 +78,13 @@ export const useBunkerData = (enCartera = '') => {
       return;
     }
 
-    setLoading(true);
+    if (!yaCargo.current) setLoading(true);
 
     try {
-      const empresaId = selectedCompany?.id ?? selectedCompany?.empresaId ?? null;
-      const response = await getCrmDataApi(user.sessionId, empresaId, enCartera);
+      // Sin empresa: la lista del CRM es la cartera completa y el servidor no
+      // mira `x-company-id`. Mandarla hacía depender la carga de la empresa del
+      // encabezado, y cambiar de empresa recargaba los 110 clientes para nada.
+      const response = await getCrmDataApi(user.sessionId, null, enCartera);
       const payload = await response.json();
 
       if (!response.ok || payload?.success === false) {
@@ -97,6 +105,7 @@ export const useBunkerData = (enCartera = '') => {
       setCompliance(payload?.compliance?.length > 0 ? payload.compliance : FALLBACK_COMPLIANCE);
       setRisk(payload?.risk?.length > 0 ? payload.risk : FALLBACK_RISK);
       setChartsSample(!hayGraficosReales);
+      yaCargo.current = true;
 
     } catch (error) {
       console.error("Error en el Búnker:", error.message);
@@ -110,7 +119,7 @@ export const useBunkerData = (enCartera = '') => {
     } finally {
       setLoading(false);
     }
-  }, [user?.sessionId, selectedCompany?.id, selectedCompany?.empresaId, enCartera]);
+  }, [user?.sessionId, enCartera]);
 
   // Carga inicial y cuando cambia la sesión o la empresa seleccionada
   useEffect(() => {

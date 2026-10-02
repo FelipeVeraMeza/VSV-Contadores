@@ -695,21 +695,35 @@ export const actualizarPersona = async (req, res) => {
                 vals);
         }
 
-        // Reemplazar teléfonos / correos si vienen
+        // Reemplazar teléfonos / correos si vienen.
+        //
+        // CONSERVANDO EL TIPO · 02-10-2026. La ficha manda la lista de números
+        // como texto, sin el `tipo` (móvil, fijo, trabajo…). Se borraban todos y
+        // se volvían a insertar sin él: cada vez que alguien guardaba la ficha,
+        // a todos se les volvía a poner el tipo por defecto. Ahora el que
+        // sigue en la lista conserva el suyo; los nuevos nacen con el de siempre.
         if (Array.isArray(telefonos)) {
+            const { rows: antes } = await client.query(
+                `SELECT telefono_norm, tipo FROM persona_telefono WHERE persona_id = $1`, [id]);
+            const tipoDe = new Map(antes.map(r => [r.telefono_norm, r.tipo]));
             await client.query(`DELETE FROM persona_telefono WHERE persona_id = $1`, [id]);
             const tels = telefonos.map(t => String(t || '').trim()).filter(Boolean);
             for (let i = 0; i < tels.length; i++) {
-                await client.query(`INSERT INTO persona_telefono (persona_id, telefono, telefono_norm, principal) VALUES ($1,$2,$3,$4)`,
-                    [id, tels[i], normalizarTelefono(tels[i]), i === 0]);
+                const norm = normalizarTelefono(tels[i]);
+                await client.query(`INSERT INTO persona_telefono (persona_id, telefono, telefono_norm, principal, tipo) VALUES ($1,$2,$3,$4,$5)`,
+                    [id, tels[i], norm, i === 0, tipoDe.get(norm) ?? 'movil']);
             }
         }
         if (Array.isArray(correos)) {
+            const { rows: antes } = await client.query(
+                `SELECT correo_norm, tipo FROM persona_correo WHERE persona_id = $1`, [id]);
+            const tipoDe = new Map(antes.map(r => [r.correo_norm, r.tipo]));
             await client.query(`DELETE FROM persona_correo WHERE persona_id = $1`, [id]);
             const mails = correos.map(c => String(c || '').trim()).filter(Boolean);
             for (let i = 0; i < mails.length; i++) {
-                await client.query(`INSERT INTO persona_correo (persona_id, correo, correo_norm, principal) VALUES ($1,$2,$3,$4)`,
-                    [id, mails[i], mails[i].toLowerCase(), i === 0]);
+                const norm = mails[i].toLowerCase();
+                await client.query(`INSERT INTO persona_correo (persona_id, correo, correo_norm, principal, tipo) VALUES ($1,$2,$3,$4,$5)`,
+                    [id, mails[i], norm, i === 0, tipoDe.get(norm) ?? 'personal']);
             }
         }
 

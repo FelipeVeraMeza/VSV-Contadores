@@ -107,8 +107,18 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
     // ---- Agenda de acciones del prospecto (#5/#6/#7) ----
     const [acciones, setAcciones] = useState([]);
     const [nuevaAccion, setNuevaAccion] = useState({ tipo: 'llamar', fechaHora: '', titulo: '' });
+    // La respuesta se descarta si mientras tanto se abrió OTRO prospecto: con la
+    // red lenta, la agenda del anterior llegaba después y quedaba pintada en la
+    // ficha del nuevo.
+    const personaActual = React.useRef(personaId);
+    personaActual.current = personaId;
     const cargarAcciones = async () => {
-        try { const r = await listarAccionesApi(getSessionId(), personaId); const d = await r.json(); if (d.success) setAcciones(d.acciones || []); } catch { /* */ }
+        const pedidoPara = personaId;
+        try {
+            const r = await listarAccionesApi(getSessionId(), pedidoPara);
+            const d = await r.json();
+            if (d.success && personaActual.current === pedidoPara) setAcciones(d.acciones || []);
+        } catch { /* */ }
     };
     useEffect(() => { if (personaId) cargarAcciones(); }, [personaId]);
     const addAccion = async () => {
@@ -123,11 +133,20 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
     const toggleAccion = async (a) => {
         const nuevo = a.estado === 'completada' ? 'pendiente' : 'completada';
         setAcciones(prev => prev.map(x => x.id === a.id ? { ...x, estado: nuevo } : x));
-        try { await conExito(completarAccionApi(getSessionId(), a.id, nuevo)); cargarAcciones(); cargar(); } catch { cargarAcciones(); }
+        try { await conExito(completarAccionApi(getSessionId(), a.id, nuevo)); cargarAcciones(); cargar(); }
+        catch (e) {
+            // Antes se recargaba en silencio: el tilde desaparecía sin decir por qué.
+            toast({ variant: 'destructive', title: 'No se pudo actualizar la acción', description: e.message });
+            cargarAcciones();
+        }
     };
     const delAccion = async (a) => {
         setAcciones(prev => prev.filter(x => x.id !== a.id));
-        try { await conExito(eliminarAccionApi(getSessionId(), a.id)); cargar(); } catch { cargarAcciones(); }
+        try { await conExito(eliminarAccionApi(getSessionId(), a.id)); cargar(); }
+        catch (e) {
+            toast({ variant: 'destructive', title: 'No se pudo eliminar la acción', description: e.message });
+            cargarAcciones();
+        }
     };
 
     const set = (k) => (e) => setForm(prev => ({ ...prev, [k]: e.target.value }));
@@ -164,15 +183,26 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
 
     // Guardado al vuelo de un campo del resumen (Estado del cliente / Acción),
     // sin abrir el modo edición. Actualiza el formulario y persiste el todo.
+    //
+    // SOLO EL CAMPO QUE CAMBIÓ · 02-10-2026
+    // Mandaba el formulario ENTERO (`construirPayload`). Con la ficha en modo
+    // edición, eso guardaba de paso lo que la persona estaba escribiendo sin
+    // haber apretado «Guardar»; y siempre reenviaba la lista de teléfonos y
+    // correos, que el servidor borra y vuelve a insertar sin su `tipo`: cada
+    // cambio rápido de estado le borraba el tipo a todos los teléfonos. El
+    // servidor ya actualiza solo lo que llega.
     const guardarRapido = async (campo, valor) => {
+        const previo = form[campo];
         setForm(prev => ({ ...prev, [campo]: valor }));
         try {
-            const res = await actualizarPersonaApi(getSessionId(), personaId, construirPayload({ [campo]: valor }));
+            const res = await actualizarPersonaApi(getSessionId(), personaId, { [campo]: valor });
             const payload = await res.json();
             if (!payload.success) throw new Error(payload.message);
             setData(prev => ({ ...prev, [campo]: valor }));
             if (onChanged) onChanged();
         } catch (e) {
+            // La pantalla no puede quedar mostrando un valor que no se guardó.
+            setForm(prev => ({ ...prev, [campo]: previo }));
             toast({ variant: 'destructive', title: 'Error', description: e.message });
         }
     };
@@ -275,8 +305,10 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
         const nuevos = serviciosSel.includes(id) ? serviciosSel.filter(x => x !== id) : [...serviciosSel, id];
         setServiciosSel(nuevos);
         try {
+            // Solo los servicios: el formulario entero reescribía teléfonos y
+            // correos (ver guardarRapido).
             const res = await actualizarPersonaApi(getSessionId(), personaId,
-                construirPayload({ serviciosInteres: nuevos }));
+                { serviciosInteres: nuevos });
             const payload = await res.json();
             if (!payload.success) throw new Error(payload.message);
             if (onChanged) onChanged();

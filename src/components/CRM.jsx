@@ -316,19 +316,31 @@ const CRM = () => {
   const handleBulkDelete = async (clientsArr) => {
     const user = JSON.parse(localStorage.getItem('user') || '{}');
     if (!user.sessionId) return;
-    let ok = 0, fail = 0;
+    // Solo se sacan de la lista las que DE VERDAD se borraron, y los fallos se
+    // explican con el motivo del servidor. Antes desaparecían todas —también
+    // las que fallaron— y el aviso decía siempre «tienen registros asociados»,
+    // aunque el motivo fuera otro (por ejemplo, no ser administrador).
+    let ok = 0;
+    const borradas = new Set();
+    const motivos = new Map();
     for (const c of clientsArr) {
       try {
         const res = await eliminarEmpresaApi(user.sessionId, c.id);
         const payload = await res.json();
-        if (payload.success) ok++; else fail++;
-      } catch { fail++; }
+        if (payload.success) { ok++; borradas.add(c.id); }
+        else motivos.set(payload.message || 'No se pudo eliminar.', (motivos.get(payload.message || 'No se pudo eliminar.') || 0) + 1);
+      } catch { motivos.set('Error de conexión.', (motivos.get('Error de conexión.') || 0) + 1); }
     }
-    const ids = new Set(clientsArr.map(c => c.id));
-    setClients(prev => prev.filter(c => !ids.has(c.id)));
-    soltarSiEsLaSeleccionada([...ids]);
+    setClients(prev => prev.filter(c => !borradas.has(c.id)));
+    soltarSiEsLaSeleccionada([...borradas]);
     setSelectedClient(null);
-    toast({ title: "Eliminación masiva", description: `${ok} eliminados${fail ? `, ${fail} no se pudieron (tienen registros asociados)` : ''}.` });
+    const fallas = [...motivos.entries()].map(([m, n]) => `${n}: ${m}`).join(' · ');
+    toast({
+      variant: motivos.size ? 'destructive' : undefined,
+      title: "Eliminación masiva",
+      description: `${ok} eliminado(s)${fallas ? `. No se eliminaron — ${fallas}` : '.'}`,
+      ...(motivos.size ? { duration: 12000 } : {}),
+    });
     refresh();
   };
 
@@ -410,13 +422,17 @@ const CRM = () => {
 
     // Los que fallan se juntan y se nombran: antes se tragaban en silencio y el
     // aviso decía «Pagos registrados» aunque a alguno no se le hubiera marcado.
+    // El total del aviso final se suma con la MISMA cuenta que se confirmó
+    // (con IVA, `debeDe`). El servidor devuelve el neto de los cobros marcados:
+    // mostrar ese número decía «$100.000» después de pedir confirmar «$119.000»,
+    // y parecía que se había pagado menos de lo aceptado.
     let ok = 0, marcados = 0, total = 0;
     const fallidos = [];
     for (const c of conDeuda) {
       try {
         const r = await registrarPagoClienteApi(user.sessionId, c.id);
         const d = await r.json();
-        if (d.success) { ok++; marcados += d.marcados || 0; total += Number(d.total) || 0; }
+        if (d.success) { ok++; marcados += d.marcados || 0; total += debeDe(c); }
         else fallidos.push(c.razon_social || c.razonSocial || c.id);
       } catch { fallidos.push(c.razon_social || c.razonSocial || c.id); }
     }
@@ -442,7 +458,9 @@ const CRM = () => {
       // parte (INTER PACKING, 30-09-2026: el correo nunca se guardó).
       const d = await res.json().catch(() => ({}));
       if (!res.ok || !d.success) throw new Error(d.message || `El servidor respondió ${res.status}.`);
-      setClients(clients.map(c => c.id === updatedClient.id ? updatedClient : c));
+      // Forma funcional: con la lista que haya AHORA, no la de cuando se abrió
+      // la ficha (un refresco en el medio quedaba pisado por la copia vieja).
+      setClients(prev => prev.map(c => c.id === updatedClient.id ? { ...c, ...updatedClient } : c));
       if(selectedClient?.id === updatedClient.id) setSelectedClient(updatedClient);
       toast({ title: "Cliente actualizado", description: "Los cambios se guardaron correctamente." });
       refresh(); // trae lo que recalculó el servidor (score, estados, servicios)

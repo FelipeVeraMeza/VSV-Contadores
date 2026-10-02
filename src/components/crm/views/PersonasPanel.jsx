@@ -10,6 +10,7 @@ import {
 } from '@/services/personaService';
 import { toast } from '@/components/ui/use-toast';
 import PlantillaRapida from '@/components/crm/PlantillaRapida';
+import { numeroParaWhatsapp } from '@/lib/whatsapp';
 import PersonaDetailDrawer from '../modals/PersonaDetailDrawer';
 import ConvertirClienteModal from '../modals/ConvertirClienteModal';
 import ImportarProspectosModal from '../modals/ImportarProspectosModal';
@@ -100,12 +101,13 @@ const correo1 = (p) => (p.correos || [])[0] || '';
 // wa.me quiere el número con código de país y sin signos. Los teléfonos chilenos
 // se cargan de mil formas ("+56 9 1234 5678", "912345678", "56912345678"); se
 // normaliza acá para que el enlace no falle según cómo lo escribió cada uno.
+//
+// Con la función común (src/lib/whatsapp.js). La versión de acá dejaba pasar un
+// fijo de 9 dígitos SIN el 56 («223456789») y cualquier largo raro tal cual: el
+// enlace abría un chat con un número que no existe. (02-10-2026)
 const enlaceWhatsapp = (tel) => {
-    let n = soloDigitos(tel);
-    if (n.length === 8) n = `569${n}`;          // 12345678
-    else if (n.length === 9 && n.startsWith('9')) n = `56${n}`;   // 912345678
-    else if (n.length === 11 && n.startsWith('56')) n = n;        // 56912345678
-    return `https://wa.me/${n}`;
+    const n = numeroParaWhatsapp(tel);
+    return n ? `https://wa.me/${n}` : null;
 };
 
 // El <input type="datetime-local"> quiere "aaaa-mm-ddThh:mm" en hora LOCAL.
@@ -155,7 +157,8 @@ const PanelProspecto = ({ persona, datos, onNota, onAccion, onCompletarAccion,
         if (!t || guardando) return;
         setGuardando(true);
         setNota('');
-        try { await onNota(t); } finally { setGuardando(false); }
+        // Si no se guardó, el texto vuelve al campo: antes se perdía lo escrito.
+        try { const ok = await onNota(t); if (ok === false) setNota(t); } finally { setGuardando(false); }
     };
 
     return (
@@ -207,8 +210,10 @@ const PanelProspecto = ({ persona, datos, onNota, onAccion, onCompletarAccion,
                     </div>
                 )}
                 <div className="flex flex-wrap gap-1">
+                    {/* La clave es el texto: `tipo` se repite («prospectar» tres
+                        veces) y con claves repetidas React confunde los botones. */}
                     {ACCIONES_RAPIDAS.map(a => (
-                        <button key={a.tipo} onClick={() => onAccion(a)}
+                        <button key={a.label} onClick={() => onAccion(a)}
                             title={`Agendar «${a.label}» para este prospecto`}
                             className="text-[9px] font-bold px-2 py-1 rounded-lg bg-white border border-[#efe8dd] text-slate-600 hover:border-emerald-500/60 hover:text-emerald-700 transition-colors">
                             + {a.label}
@@ -353,8 +358,10 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                     notas: [d.nota || { texto, fecha: new Date().toLocaleString('es-CL') }, ...(prev[p.id]?.notas || [])],
                 },
             }));
+            return true;
         } catch (e) {
             toast({ variant: 'destructive', title: 'No se pudo anotar', description: e.message });
+            return false;
         }
     };
 
@@ -386,8 +393,21 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                 acciones: (prev[p.id]?.acciones || []).map(x => x.id === a.id ? { ...x, estado: 'completada' } : x),
             },
         }));
-        try { await conExito(completarAccionApi(getSessionId(), a.id)); }
-        catch { toast({ variant: 'destructive', title: 'No se pudo marcar como hecha' }); }
+        try {
+            await conExito(completarAccionApi(getSessionId(), a.id));
+            // La «próxima acción» de la fila sale de la agenda: se recarga.
+            cargar();
+        } catch (e) {
+            // Se deshace lo pintado: la acción sigue pendiente.
+            setPanel(prev => ({
+                ...prev,
+                [p.id]: {
+                    ...prev[p.id],
+                    acciones: (prev[p.id]?.acciones || []).map(x => x.id === a.id ? { ...x, estado: a.estado } : x),
+                },
+            }));
+            toast({ variant: 'destructive', title: 'No se pudo marcar como hecha', description: e.message });
+        }
     };
 
     // Al inactivar o marcar perdido se pide un motivo (queda en el historial)
@@ -672,7 +692,10 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                                                         viñeta con las plantillas de Comunicaciones, que
                                                         era lo que faltaba del ticket. «Abrir en blanco»
                                                         sigue estando dentro, primero de la lista. */}
-                                                    {tel1(p) && (
+                                                    {/* Solo si el número sirve para WhatsApp:
+                                                        con uno que no, el enlace abriría un chat
+                                                        inexistente (y `PlantillaRapida` espera texto). */}
+                                                    {enlaceWhatsapp(tel1(p)) && (
                                                         <PlantillaRapida via="whatsapp" persona={p}
                                                             destino={enlaceWhatsapp(tel1(p))}
                                                             titulo={`WhatsApp a ${tel1(p)} — con plantillas`} />

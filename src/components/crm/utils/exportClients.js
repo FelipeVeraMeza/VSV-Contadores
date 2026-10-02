@@ -52,5 +52,7 @@ export const exportClientsToCSV = (clients = []) => {
     a.href = url;
     a.download = nombreArchivo('csv');
     a.click();
-    URL.revokeObjectURL(url);
+    // Se libera DESPUÉS: revocado en la misma vuelta, algunos navegadores
+    // (Firefox, Safari) cancelan la descarga antes de empezarla.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 };

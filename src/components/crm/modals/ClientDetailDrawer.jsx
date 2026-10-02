@@ -14,6 +14,7 @@ import TareasDelCliente from './TareasDelCliente';
 import ContactosEmpresa from './ContactosEmpresa';
 import { useAuth } from '@/hooks/useAuth';
 import { estadoF29 as leerF29, nombreMesF29 } from '@/lib/f29Periodo';
+import { numeroParaWhatsapp } from '@/lib/whatsapp';
 
 const getSessionId = () => {
     try { return JSON.parse(localStorage.getItem('user') || '{}').sessionId; }
@@ -164,6 +165,11 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
         setConfirmPlan(false);
         setNewServicioId('');
         setNewServicioPrecio('');
+        // Estos dos también: si no, al pasar de un cliente a otro el formulario
+        // de «agregar servicio» seguía con la periodicidad y la fecha de
+        // primera facturación que se habían elegido para el anterior.
+        setNewServicioPeriod('mensual');
+        setNewServicioPrimera('');
     }, [client]);
 
     const handleInputChange = (e) => {
@@ -267,6 +273,9 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
     };
 
     const handleDeleteNote = async (nota) => {
+        // Borrar una nota no tiene vuelta atrás: con un clic suelto sobre el
+        // ícono se perdía la conversación entera sin aviso.
+        if (!window.confirm('¿Eliminar esta nota de la bitácora? No se puede deshacer.')) return;
         try {
             const response = await eliminarNotaApi(getSessionId(), nota.id);
             const payload = await response.json();
@@ -481,12 +490,21 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
     const telRaw = formData.telefono_corporativo || formData.telefono || '';
     const wsRaw = formData.whatsapp || '';
     const whatsapp = wsRaw.length > 5 ? wsRaw : (telRaw.length > 5 ? telRaw : 'Sin Registro');
-    const telParaLink = String(wsRaw || telRaw || '').replace(/\D/g, '');
+    // Con código de país, con la función común: «9 1234 5678» sin el 56 abría
+    // wa.me/912345678, un chat inexistente. null = el número no sirve.
+    const telParaLink = numeroParaWhatsapp(wsRaw || telRaw) || '';
     const correoLink = correo && correo !== 'Sin Registro' ? correo : '';
-    const copiar = (texto, label) => {
+    const copiar = async (texto, label) => {
         if (!texto || texto === 'Sin Registro' || texto === 'Sin RUT') return;
-        navigator.clipboard?.writeText(String(texto));
-        toast({ title: 'Copiado', description: `${label} copiado al portapapeles`, duration: 1500 });
+        // Se espera a que el navegador confirme: sin portapapeles disponible
+        // (http, permisos) se avisaba «Copiado» y no se había copiado nada.
+        try {
+            if (!navigator.clipboard?.writeText) throw new Error('sin portapapeles');
+            await navigator.clipboard.writeText(String(texto));
+            toast({ title: 'Copiado', description: `${label} copiado al portapapeles`, duration: 1500 });
+        } catch {
+            toast({ variant: 'destructive', title: 'No se pudo copiar', description: `Copia el ${label.toLowerCase()} a mano.` });
+        }
     };
 
     // LAS CLAVES SE PIDEN AL ABRIR LA FICHA (11-09-2026).
@@ -1517,12 +1535,17 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
                                                     {nota.resuelto ? <><CheckCircle2 size={10} /> Resuelto</> : <><RotateCcw size={10} /> Abierto</>}
                                                 </button>
                                             )}
+                                            {/* Las notas que escribe el SISTEMA (cambio de plan) son el
+                                                rastro de quién cambió qué: el servidor no deja editarlas
+                                                ni borrarlas, así que no se ofrecen los botones. */}
+                                            {!['cambio_plan', 'sistema'].includes(nota.tipo) && (<>
                                             <button onClick={() => startEditNote(nota)} title="Editar nota" className="p-1 text-slate-400 hover:text-blue-600 transition-colors">
                                                 <Edit size={11} />
                                             </button>
                                             <button onClick={() => handleDeleteNote(nota)} title="Eliminar nota" className="p-1 text-slate-400 hover:text-red-500 transition-colors">
                                                 <Trash2 size={11} />
                                             </button>
+                                            </>)}
                                         </div>
                                     </div>
 

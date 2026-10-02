@@ -14,18 +14,34 @@ const getSessionId = () => {
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
 // Busca en una fila (objeto keyed por encabezado) el primer valor cuyo encabezado coincide con algún candidato
-const pick = (row, candidatos) => {
-    const keys = Object.keys(row);
+// PRIMERO LA COINCIDENCIA EXACTA · 02-10-2026
+// Se tomaba la primera columna cuyo nombre CONTUVIERA la palabra, en el orden de
+// la planilla. Con «RUT REPRESENTANTE» antes que «RUT», el RUT de la empresa
+// salía del representante; con «Nombre representante» antes que «Razón social»,
+// la empresa se creaba con el nombre de una persona. Ahora gana la columna que
+// se llama exactamente así, y para los datos de la EMPRESA se descartan las
+// columnas que hablan del representante.
+const DEL_REPRESENTANTE = /rep(resentante)?|represent/;
+const pick = (row, candidatos, { sinRepresentante = false } = {}) => {
+    const keys = Object.keys(row).filter(k => !sinRepresentante || !DEL_REPRESENTANTE.test(norm(k)));
+    const valor = (k) => (k && row[k] != null && String(row[k]).trim() !== '') ? String(row[k]).trim() : '';
     for (const cand of candidatos) {
-        const k = keys.find(key => norm(key) === cand || norm(key).includes(cand));
-        if (k && row[k] != null && String(row[k]).trim() !== '') return String(row[k]).trim();
+        const v = valor(keys.find(key => norm(key) === cand));
+        if (v) return v;
+    }
+    for (const cand of candidatos) {
+        const v = valor(keys.find(key => norm(key).includes(cand)));
+        if (v) return v;
     }
     return '';
 };
 
-const mapRow = (row) => ({
-    rut: pick(row, ['rut', 'r.u.t']),
-    razonSocial: pick(row, ['razon social', 'razon', 'nombre', 'razonsocial']),
+const mapRow = (row, i) => ({
+    // La fila tal como la ve Excel (+2: encabezado y base 1), guardada ANTES de
+    // filtrar las vacías: si no, los errores apuntaban a otra fila.
+    fila: i + 2,
+    rut: pick(row, ['rut', 'r.u.t'], { sinRepresentante: true }),
+    razonSocial: pick(row, ['razon social', 'razonsocial', 'razon', 'nombre'], { sinRepresentante: true }),
     giro: pick(row, ['giro', 'actividad']),
     correo: pick(row, ['correo', 'email', 'e-mail']),
     telefono: pick(row, ['telefono', 'fono', 'celular']),
@@ -74,13 +90,14 @@ const CrmImportModal = ({ onClose, onImported }) => {
         for (let i = 0; i < rows.length; i++) {
             const r = rows[i];
             try {
-                const response = await crearEmpresaApi(sessionId, r);
+                const { fila: _fila, ...datos } = r;
+                const response = await crearEmpresaApi(sessionId, datos);
                 const payload = await response.json();
                 if (payload.success) creados++;
                 else if (payload.code === 'DUPLICADO') duplicados++;
-                else errores.push({ fila: i + 2, rut: r.rut, motivo: payload.message || 'Error' });
+                else errores.push({ fila: r.fila, rut: r.rut, motivo: payload.message || 'Error' });
             } catch (err) {
-                errores.push({ fila: i + 2, rut: r.rut, motivo: err.message });
+                errores.push({ fila: r.fila, rut: r.rut, motivo: err.message });
             }
             setProgress(Math.round(((i + 1) / rows.length) * 100));
         }

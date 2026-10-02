@@ -53,18 +53,28 @@ const ContactosEmpresa = ({ empresaId }) => {
     const [nuevo, setNuevo] = useState(null);   // null = el formulario está cerrado
     const [guardando, setGuardando] = useState(false);
 
+    // La respuesta solo se usa si sigue abierta la MISMA empresa: con la red
+    // lenta, pasar rápido de una ficha a otra pintaba en la nueva los contactos
+    // de la anterior (y «quién pagó» es justo el dato que no puede cruzarse).
+    const empresaActual = React.useRef(empresaId);
+    empresaActual.current = empresaId;
     const cargar = useCallback(async () => {
-        if (!empresaId) return;
+        if (!empresaId) { setCargando(false); return; }
         setError(null);
         try {
             const r = await contactosApi(getSessionId(), empresaId);
             const d = await r.json();
+            if (empresaActual.current !== empresaId) return;
             if (!d.success) throw new Error(d.message || 'No se pudieron cargar.');
             setContactos(d.contactos || []);
             if (d.roles?.length) setRoles(d.roles);
-        } catch (e) { setError(e.message); }
-        finally { setCargando(false); }
+        } catch (e) { if (empresaActual.current === empresaId) setError(e.message); }
+        finally { if (empresaActual.current === empresaId) setCargando(false); }
     }, [empresaId]);
+
+    // Al cambiar de empresa se vacía al tiro, en vez de mostrar la anterior
+    // mientras llega la nueva.
+    useEffect(() => { setContactos([]); setNuevo(null); setCargando(true); }, [empresaId]);
 
     useEffect(() => { cargar(); }, [cargar]);
 
