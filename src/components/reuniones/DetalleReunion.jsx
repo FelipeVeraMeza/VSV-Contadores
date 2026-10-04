@@ -38,16 +38,25 @@ const hora = (d) => d ? new Date(d).toLocaleTimeString('es-CL', { hour: '2-digit
 
 const DetalleReunion = ({ reunion, usuarios, onCerrar, onCambio, onEntrar }) => {
     const yo = getUser().id;
-    const soyQuienConvoco = reunion.creadoPor === yo;
-    const viva = reunion.estado === 'agendada' || reunion.estado === 'en_curso';
-
     const [r, setR] = useState(reunion);
+    // De `r` y no de la prop: la prop es la foto de cuando se abrió el panel, y
+    // después de reagendar o de que alguien la termine el estado cambia.
+    const soyQuienConvoco = r.creadoPor === yo;
+    const viva = r.estado === 'agendada' || r.estado === 'en_curso';
     const [notas, setNotas] = useState(reunion.notas || '');
     const [guardando, setGuardando] = useState(false);
     const [copiado, setCopiado] = useState(false);
     const [ocupado, setOcupado] = useState(null);   // id del usuario que se está agregando/quitando
 
     const refrescar = (nueva) => { if (nueva) setR(nueva); onCambio?.(); };
+
+    // La nota se escribe apurada y se cierra con un clic fuera del recuadro:
+    // antes ese clic la tiraba sin preguntar.
+    const cerrar = () => {
+        if (notas !== (r.notas || '')
+            && !window.confirm('La nota tiene cambios sin guardar. ¿Cerrar igual y perderlos?')) return;
+        onCerrar();
+    };
 
     // Copiar al portapapeles. `navigator.clipboard` solo existe en HTTPS o en
     // localhost; en cualquier otro caso hay que caer al truco viejo del textarea
@@ -122,13 +131,21 @@ const DetalleReunion = ({ reunion, usuarios, onCerrar, onCambio, onEntrar }) => 
         const texto = window.prompt(
             `Nueva fecha y hora para «${r.titulo}»\n\nFormato: AAAA-MM-DD HH:MM`, sugerido);
         if (!texto) return;
-        const nueva = new Date(texto.trim().replace(' ', 'T'));
-        if (Number.isNaN(nueva.getTime())) {
-            toast({ variant: 'destructive', title: 'Fecha no válida', description: 'Usa el formato AAAA-MM-DD HH:MM' });
+        // SE MANDA EL TEXTO TAL CUAL, SIN ZONA, y el servidor lo lee como hora
+        // de Chile (instanteDesdeTexto). Antes se convertía acá con `new Date`:
+        //   · escribiendo solo el día («2026-10-05»), JavaScript lo toma como
+        //     medianoche UTC y la reunión quedaba el día ANTERIOR a las 21:00;
+        //   · en un navegador fuera de Chile, la hora se corría según su zona.
+        const m = texto.trim().match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})$/);
+        const valida = m && !Number.isNaN(new Date(+m[1], +m[2] - 1, +m[3]).getTime())
+            && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31 && +m[4] <= 23 && +m[5] <= 59;
+        if (!valida) {
+            toast({ variant: 'destructive', title: 'Fecha no válida', description: 'Usa el formato AAAA-MM-DD HH:MM, con la hora incluida.' });
             return;
         }
+        const iniciaAt = `${m[1]}-${m[2]}-${m[3]}T${m[4].padStart(2, '0')}:${m[5]}`;
         try {
-            const res = await reagendarReunionApi(getSessionId(), r.id, { iniciaAt: nueva.toISOString() });
+            const res = await reagendarReunionApi(getSessionId(), r.id, { iniciaAt });
             const d = await res.json();
             if (!d.success) throw new Error(d.message);
             refrescar(d.reunion);
@@ -160,7 +177,7 @@ const DetalleReunion = ({ reunion, usuarios, onCerrar, onCambio, onEntrar }) => 
     const porInvitar = (usuarios || []).filter(u => !yaInvitado.has(u.id));
 
     return (
-        <div className="fixed inset-0 z-[130] bg-black/50 flex items-center justify-center p-4" onClick={onCerrar}>
+        <div className="fixed inset-0 z-[130] bg-black/50 flex items-center justify-center p-4" onClick={cerrar}>
             <div className="w-full max-w-lg bg-white rounded-2xl border border-[#efe8dd] shadow-2xl max-h-[90vh] flex flex-col"
                 onClick={(e) => e.stopPropagation()}>
 
@@ -180,7 +197,7 @@ const DetalleReunion = ({ reunion, usuarios, onCerrar, onCambio, onEntrar }) => 
                             <Video size={13} /> Entrar
                         </button>
                     )}
-                    <button onClick={onCerrar} className="text-slate-400 hover:text-red-500 shrink-0 pt-1"><X size={18} /></button>
+                    <button onClick={cerrar} className="text-slate-400 hover:text-red-500 shrink-0 pt-1"><X size={18} /></button>
                 </div>
 
                 <div className="px-5 pb-1 flex-1 min-h-0 overflow-y-auto space-y-5">
@@ -290,11 +307,15 @@ const DetalleReunion = ({ reunion, usuarios, onCerrar, onCambio, onEntrar }) => 
                     <div className="px-5 py-3 shrink-0 border-t border-[#efe8dd] flex items-center gap-2">
                         {viva ? (
                             <>
-                                <button onClick={reagendar}
-                                    title="Mover a otra fecha, conservando invitados y notas"
-                                    className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 hover:text-emerald-700">
-                                    <CalendarClock size={13} /> Reagendar
-                                </button>
+                                {/* Una reunión EN CURSO no se mueve (el servidor lo
+                                    rechaza): el botón solo prometía algo imposible. */}
+                                {r.estado === 'agendada' && (
+                                    <button onClick={reagendar}
+                                        title="Mover a otra fecha, conservando invitados y notas"
+                                        className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 hover:text-emerald-700">
+                                        <CalendarClock size={13} /> Reagendar
+                                    </button>
+                                )}
                                 <button onClick={cancelar}
                                     className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 hover:text-amber-700">
                                     <CalendarX2 size={13} /> Cancelar la reunión

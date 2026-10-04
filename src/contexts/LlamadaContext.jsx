@@ -268,6 +268,11 @@ export const LlamadaProvider = ({ children }) => {
     // convocó — al invitado que se va antes no le corresponde cerrar nada.
     const colgar = useCallback(async () => {
         const actual = llamadaRef.current?.reunion;
+        // Jitsi avisa el colgado DOS veces (`readyToClose` y
+        // `videoConferenceLeft`), seguidas. La ref se actualizaba recién tras el
+        // redibujo, así que la segunda veía la reunión todavía viva: dos
+        // salidas registradas y la lista leída dos veces. Se suelta acá mismo.
+        llamadaRef.current = null;
         setLlamada(null);
         setModo('dock');
         posRef.current = null;

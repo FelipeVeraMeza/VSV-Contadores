@@ -255,6 +255,10 @@ const WhatsappPanel = () => {
     const [showEditarPlantillas, setShowEditarPlantillas] = useState(false);
     const esCliente = user.rol === 'Cliente';
     const [enviando, setEnviando] = useState(false);
+    // Un borrador POR CHAT. Antes el cuadro de texto era uno solo para todos:
+    // lo que se escribía para un cliente seguía ahí al abrir otro chat, y un
+    // Enter se lo mandaba al cliente equivocado.
+    const borradores = useRef({});
 
     const mensajesRef = useRef(null);
     const sesion = sesiones.find(s => s.id === sesionId) || null;
@@ -317,6 +321,15 @@ const WhatsappPanel = () => {
     // Al cambiar de número, limpia el chat abierto
     useEffect(() => { setConvId(null); setDetalle(null); }, [sesionId]);
 
+    // Al cambiar de chat, cada uno recupera su propio borrador.
+    const abrirConv = (id) => {
+        if (id === convId) return;
+        if (convId) borradores.current[convId] = input;
+        setInput(borradores.current[id] || '');
+        setShowPlantillas(false);
+        setConvId(id);
+    };
+
     // ----- Polling: mensajes de la conversación abierta -----
     useEffect(() => {
         if (!authSid || !convId) { setDetalle(null); return; }
@@ -347,8 +360,11 @@ const WhatsappPanel = () => {
 
     const handleConectar = useCallback(async () => {
         setConectando(true);
-        try { await iniciarSesionApi(authSid, sesionId); }
-        catch { /* el polling refleja el resultado */ }
+        // El sondeo refleja el QR, pero NO un rechazo: si el servidor decía que
+        // no (sin permiso, número de otra organización), el botón volvía a su
+        // lugar sin explicar nada.
+        try { await conExito(iniciarSesionApi(authSid, sesionId)); }
+        catch (e) { toast({ variant: 'destructive', title: 'No se pudo conectar', description: e.message }); }
         finally { setConectando(false); }
     }, [authSid, sesionId]);
 
@@ -373,17 +389,28 @@ const WhatsappPanel = () => {
         setSesionId(prev => (prev === sesion.id ? null : prev));
     };
 
+    // El chat abierto AHORA, para lo que vuelve después de un `await`: si en
+    // ese rato se cambió de conversación, la respuesta es de la anterior.
+    const convActual = useRef(convId);
+    convActual.current = convId;
+
     const handleSend = async () => {
         const texto = input.trim();
-        if (!texto || !convId || enviando) return;
+        const destino = convId;
+        if (!texto || !destino || enviando) return;
         setEnviando(true);
         setInput('');
+        delete borradores.current[destino];
         try {
-            await conExito(enviarMensajeApi(authSid, convId, texto));
-            const r = await getMensajesApi(authSid, convId);
-            if (r.ok) setDetalle(await r.json());
+            await conExito(enviarMensajeApi(authSid, destino, texto));
+            const r = await getMensajesApi(authSid, destino);
+            // Sin este control, los mensajes del chat anterior se pintaban
+            // encima del que se acababa de abrir.
+            if (r.ok && convActual.current === destino) setDetalle(await r.json());
         } catch (e) {
-            setInput(texto);
+            // El texto vuelve a SU chat, no al que esté abierto ahora.
+            if (convActual.current === destino) setInput(texto);
+            else borradores.current[destino] = texto;
             toast({ variant: 'destructive', title: 'El mensaje no se envió', description: e.message });
         }
         finally { setEnviando(false); }
@@ -399,15 +426,24 @@ const WhatsappPanel = () => {
         const nuevo = !sesion.autoIa;
         setSesiones(prev => prev.map(s => s.id === sesion.id ? { ...s, autoIa: nuevo } : s));
         try { await conExito(setAutoSesionApi(authSid, sesion.id, nuevo)); }
-        catch { setSesiones(prev => prev.map(s => s.id === sesion.id ? { ...s, autoIa: !nuevo } : s)); }
+        catch (e) {
+            setSesiones(prev => prev.map(s => s.id === sesion.id ? { ...s, autoIa: !nuevo } : s));
+            toast({ variant: 'destructive', title: 'No se cambió la IA', description: e.message });
+        }
     };
 
     const toggleAutoConv = async () => {
         if (!detalle) return;
         const nuevo = !detalle.autoIa;
+        const destino = convId;
         setDetalle(prev => ({ ...prev, autoIa: nuevo }));
-        try { await conExito(setAutoConversacionApi(authSid, convId, nuevo)); }
-        catch { setDetalle(prev => ({ ...prev, autoIa: !nuevo })); }
+        try { await conExito(setAutoConversacionApi(authSid, destino, nuevo)); }
+        catch (e) {
+            // Se revierte solo si sigue abierto el mismo chat: si no, se le
+            // cambiaba el interruptor a otra conversación.
+            if (convActual.current === destino) setDetalle(prev => ({ ...prev, autoIa: !nuevo }));
+            toast({ variant: 'destructive', title: 'No se cambió la IA del chat', description: e.message });
+        }
     };
 
     // ----- Estados vacíos -----
@@ -502,7 +538,7 @@ const WhatsappPanel = () => {
                             {convsFiltradas.map(c => (
                                 <button
                                     key={c.id}
-                                    onClick={() => setConvId(c.id)}
+                                    onClick={() => abrirConv(c.id)}
                                     className={`w-full text-left p-3 rounded-xl border transition-all flex items-center gap-3 ${c.id === convId ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-white border-[#efe8dd] hover:bg-slate-100'}`}
                                 >
                                     <div className="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-500/20 to-blue-500/20 border border-[#efe8dd] flex items-center justify-center text-emerald-400 shrink-0">
@@ -630,7 +666,11 @@ const WhatsappPanel = () => {
                     </div>
 
                     {/* ===== COLUMNA 3: ACCIONES RÁPIDAS ===== */}
-                    {detalle && <AccionesRapidas detalle={detalle} authSid={authSid} />}
+                    {/* `key` por chat: el formulario a medio llenar («Llamar a
+                        Juan», «WhatsApp: +56 9…») se quedaba al cambiar de
+                        conversación y la tarea se creaba ligada al cliente del
+                        chat nuevo con el título y el teléfono del anterior. */}
+                    {detalle && <AccionesRapidas key={convId} detalle={detalle} authSid={authSid} />}
                 </div>
             )}
 
@@ -638,7 +678,7 @@ const WhatsappPanel = () => {
             {showNuevoChat && sesion && (
                 <NuevoChatModal authSid={authSid} sesionId={sesion.id} plantillas={plantillas}
                     onClose={() => setShowNuevoChat(false)}
-                    onCreado={(id) => { setShowNuevoChat(false); setConvId(id); }} />
+                    onCreado={(id) => { setShowNuevoChat(false); abrirConv(id); }} />
             )}
             {showVincular && convId && (
                 <VincularClienteModal authSid={authSid} convId={convId}

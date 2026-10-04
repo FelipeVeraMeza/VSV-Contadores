@@ -95,6 +95,10 @@ const SalaJitsi = ({ sala, dominio, jwt, titulo, nombreUsuario, correoUsuario, o
 
     useEffect(() => {
         let vivo = true;
+        // Sala nueva, entrada nueva: si quedaba en `true` de la anterior, el
+        // aviso «¿No carga la sala?» nunca salía aunque esta no abriera.
+        entro.current = false;
+        setAtascado(false);
         const { titulo: tit, nombreUsuario: nom, correoUsuario: correo } = datos.current;
 
         cargarScript(DOMINIO)

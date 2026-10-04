@@ -83,14 +83,17 @@ const CrearReunionModal = ({ onClose, onCreada, usuarios, ahoraPorDefecto, fecha
     useEffect(() => {
         const q = busca.trim();
         if (q.length < 3) { setResultados([]); return; }
+        // `vivo`: una búsqueda lenta que vuelve después de la siguiente pisaba
+        // los resultados con los de un texto que ya no está escrito.
+        let vivo = true;
         const t = setTimeout(async () => {
             try {
                 const r = await listarPersonasApi(getSessionId(), { q });
                 const d = await r.json();
-                if (d.success) setResultados((d.personas || []).slice(0, 6));
+                if (vivo && d.success) setResultados((d.personas || []).slice(0, 6));
             } catch { /* sin resultados, se sigue sin cliente */ }
         }, 300);
-        return () => clearTimeout(t);
+        return () => { vivo = false; clearTimeout(t); };
     }, [busca]);
 
     const toggle = (id) => setForm(p => ({
@@ -247,7 +250,12 @@ const ReunionesPanel = () => {
     const { llamada, modo, entrar, ampliar, registrarHueco, cambios } = useLlamada();
     const enSala = llamada && modo === 'dock';
 
+    // Cada lectura lleva su número y solo vale la última. Pasando rápido de
+    // «Próximas» a «Historial», la respuesta lenta de la primera llegaba
+    // después y el Historial mostraba las próximas.
+    const pedido = React.useRef(0);
     const cargar = useCallback(async () => {
+        const n = ++pedido.current;
         setLoading(true);
         try {
             // El calendario pide OTRA cosa que las listas: un mes entero, con las
@@ -263,8 +271,16 @@ const ReunionesPanel = () => {
                 : { cuando };
             const r = await listarReunionesApi(getSessionId(), params);
             const d = await r.json();
-            if (d.success) setReuniones(d.reuniones || []);
-        } catch { /* se queda con lo que había */ } finally { setLoading(false); }
+            if (n !== pedido.current) return;
+            if (!d.success) throw new Error(d.message || 'No se pudieron leer las reuniones.');
+            setReuniones(d.reuniones || []);
+        } catch (e) {
+            if (n !== pedido.current) return;
+            // Antes el error se tragaba y quedaba la lista de la PESTAÑA
+            // ANTERIOR bajo el rótulo de la nueva, sin ningún aviso.
+            setReuniones([]);
+            toast({ variant: 'destructive', title: 'No se pudieron cargar las reuniones', description: e.message });
+        } finally { if (n === pedido.current) setLoading(false); }
     }, [cuando]);
     // `cambios` en las dependencias: al colgar —desde acá o desde la ventanita
     // flotante, estando en otro módulo— la reunión cambia de estado, y la lista

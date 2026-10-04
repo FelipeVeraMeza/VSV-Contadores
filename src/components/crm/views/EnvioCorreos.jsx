@@ -263,6 +263,13 @@ const EnvioCorreos = () => {
     };
 
     const [enviando, setEnviando] = useState(false);
+    // Si hay que preguntarle al servidor cómo va. NO es lo mismo que `enviando`:
+    // mientras la petición todavía viaja (con adjuntos puede tardar varios
+    // segundos en subir), el estado del servidor sigue siendo el de la campaña
+    // ANTERIOR. Sondear en ese rato leía su «finalizado», anunciaba «Envío
+    // terminado» con los números viejos y vaciaba el formulario con el envío
+    // nuevo recién empezando.
+    const [siguiendo, setSiguiendo] = useState(false);
     const [progreso, setProgreso] = useState(null);
     const [deteniendo, setDeteniendo] = useState(false);
     // Cuánto queda del tope diario del proveedor. Se refresca con cada vista
@@ -303,16 +310,27 @@ const EnvioCorreos = () => {
     const [confirmarTodas, setConfirmarTodas] = useState(false);
 
     const MAX_ADJ = 7 * 1024 * 1024;
+    // EL TOPE ES ENTRE TODOS, NO POR ARCHIVO. Todo el envío viaja en una sola
+    // petición JSON y el servidor la corta a los 10 MB; en base64 eso son ~7 MB
+    // de archivos. Se prometían 15 MB entre todos: dos PDF de 4 MB se aceptaban
+    // acá y fallaban al apretar «Enviar» con un mensaje que hablaba de otra cosa.
+    const MAX_ADJ_TOTAL = 7 * 1024 * 1024;
     const kb = (n) => n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`;
 
     const agregarAdjunto = async (e) => {
         const files = [...(e.target.files || [])];
         if (adjRef.current) adjRef.current.value = '';
+        let total = adjuntos.reduce((s, a) => s + (a.tamano || 0), 0);
         for (const f of files) {
             if (f.size > MAX_ADJ) {
                 toast({ variant: 'destructive', title: 'Archivo muy grande', description: `«${f.name}» pesa ${kb(f.size)} y el máximo es 7 MB.` });
                 continue;
             }
+            if (total + f.size > MAX_ADJ_TOTAL) {
+                toast({ variant: 'destructive', title: 'Demasiados adjuntos', description: `Con «${f.name}» los adjuntos sumarían ${kb(total + f.size)} y el máximo entre todos es 7 MB.` });
+                continue;
+            }
+            total += f.size;
             const dataBase64 = await new Promise((res, rej) => {
                 const fr = new FileReader();
                 fr.onload = () => res(fr.result);
@@ -371,8 +389,11 @@ const EnvioCorreos = () => {
         setCuerpo(aHtmlEditor(p.cuerpo || ''));
         // La firma de la plantilla solo pisa la propia si trae una. Una plantilla
         // compartida por otra persona NO debería cambiarte la firma sin avisar.
-        if (p.firma) setFirma(p.firma);
-        if (p.firmaImagen) setFirmaImagen(p.firmaImagen);
+        // Si NO trae, se vuelve a la del perfil: antes se quedaba la de la
+        // plantilla anterior, y al pasar de una con firma a otra sin firma el
+        // correo salía firmado por quien había escrito la primera.
+        setFirma(p.firma || perfil?.firmaTexto || '');
+        setFirmaImagen(p.firmaImagen || perfil?.firmaImagen || null);
         toast({ title: `Plantilla «${p.nombre}»`, description: 'Puedes editar el texto antes de enviar.' });
     };
 
@@ -508,20 +529,37 @@ const EnvioCorreos = () => {
             try {
                 const r = await progresoCampanaApi(getSessionId());
                 const d = await r.json();
-                if (d.activo) { setProgreso(d); setEnviando(true); }
+                if (d.activo) { setProgreso(d); setEnviando(true); setSiguiendo(true); }
             } catch { /* se muestra la pantalla normal */ }
         })();
     }, []);
 
     // ---- avance en vivo ----
     useEffect(() => {
-        if (!enviando) return;
+        if (!siguiendo) return;
         const id = setInterval(async () => {
             try {
                 const r = await progresoCampanaApi(getSessionId());
                 const d = await r.json();
                 setProgreso(d);
+                // NI ACTIVO NI TERMINADO: el servidor ya no sabe nada de este
+                // envío. Pasa cuando se reinicia a la mitad (cada deploy lo hace):
+                // el avance vive en memoria y se borra. Antes la pantalla se
+                // quedaba en «Enviando…» para siempre, con el botón bloqueado y
+                // sin forma de salir más que recargando.
+                if (!d.activo && !d.finalizado) {
+                    setSiguiendo(false);
+                    setEnviando(false);
+                    toast({
+                        variant: 'destructive',
+                        title: 'Se perdió el seguimiento del envío',
+                        description: 'El servidor se reinició a la mitad. Revisa «Enviados» para ver qué alcanzó a salir antes de volver a mandar.',
+                        duration: 15000,
+                    });
+                    return;
+                }
                 if (!d.activo && d.finalizado) {
+                    setSiguiendo(false);
                     setEnviando(false);
                     // El contador cambió: hay que releerlo. Vale también para la
                     // prueba, que gasta cuota aunque sea un solo correo.
@@ -564,7 +602,7 @@ const EnvioCorreos = () => {
         // `modo` va en las dependencias porque el vaciado lo consulta: sin él, el
         // efecto se quedaría con el valor que tenía al empezar a enviar y la
         // planilla no se soltaría si se cambió de pestaña mientras tanto.
-    }, [enviando, modo]);
+    }, [siguiendo, modo]);
 
     // ---- lista filtrada ----
     const lista = useMemo(() => {
@@ -636,25 +674,49 @@ const EnvioCorreos = () => {
         [modo, filasAEnviar, colCorreo, seleccion]);
 
     // ---- vista previa ----
+    // RESPUESTAS FUERA DE ORDEN.
+    // Cada pedido lleva su número y solo se acepta la respuesta del último. Con
+    // 130 empresas una previa puede tardar más que el respiro de 700 ms: la
+    // vieja llegaba DESPUÉS que la nueva y dejaba en pantalla —y en el «¿Enviar
+    // a N?»— el correo que ya no era.
+    const pedidoPrevia = useRef(0);
+    // Si la previa en pantalla corresponde a lo que está escrito AHORA. Entre
+    // que se tipea y que vuelve la respuesta no corresponde, y enviar en ese
+    // rato confirmaba con los números y el texto de antes.
+    const [previaAlDia, setPreviaAlDia] = useState(false);
+
     const verPrevia = useCallback(async () => {
         if (!elegidos || !asunto.trim() || !conTexto(cuerpo)) return;
+        const n = ++pedidoPrevia.current;
         setCargandoPrevia(true);
         try {
             const r = await previewCampanaApi(getSessionId(), { ...destinos, asunto, cuerpo });
             const d = await r.json();
+            if (n !== pedidoPrevia.current) return;
             if (!d.success) throw new Error(d.message);
             setPrevia(d);
+            setPreviaAlDia(true);
             if (d.cuota) setCuota(d.cuota);
             setIndicePrevia(0);
         } catch (e) {
+            if (n !== pedidoPrevia.current) return;
             toast({ variant: 'destructive', title: 'No se pudo calcular', description: e.message });
-        } finally { setCargandoPrevia(false); }
+        } finally {
+            if (n === pedidoPrevia.current) setCargandoPrevia(false);
+        }
     }, [destinos, elegidos, asunto, cuerpo]);
 
     // La previa se recalcula sola al cambiar el texto, con un respiro para no
     // pedirla en cada tecla.
+    //
+    // `conTexto` y no `.trim()`: el editor vacío es «<p><br></p>», que pasa el
+    // trim. Al borrar el texto la previa anterior quedaba viva en pantalla.
     useEffect(() => {
-        if (!elegidos || !asunto.trim() || !cuerpo.trim()) { setPrevia(null); return; }
+        // Lo que esté en vuelo ya no corresponde.
+        pedidoPrevia.current++;
+        setPreviaAlDia(false);
+        setCargandoPrevia(false);
+        if (!elegidos || !asunto.trim() || !conTexto(cuerpo)) { setPrevia(null); return; }
         const t = setTimeout(verPrevia, 700);
         return () => clearTimeout(t);
     }, [verPrevia, elegidos, asunto, cuerpo]);
@@ -707,6 +769,8 @@ const EnvioCorreos = () => {
                 d = await r.json();
             }
             if (!d.success) throw new Error(d.message);
+            // Recién ahora el estado del servidor es el de ESTE envío.
+            setSiguiendo(true);
             toast({ title: soloPrueba ? '🧪 Prueba en camino' : '📧 Envío iniciado', description: d.mensaje, duration: 9000 });
         } catch (e) {
             setEnviando(false);
@@ -714,7 +778,7 @@ const EnvioCorreos = () => {
         }
     };
 
-    const listo = elegidos > 0 && asunto.trim() && conTexto(cuerpo) && previa?.total > 0;
+    const listo = elegidos > 0 && asunto.trim() && conTexto(cuerpo) && previa?.total > 0 && previaAlDia;
     const actual = previa?.destinatarios?.[indicePrevia];
 
     // Los datos que se pueden insertar. Con una planilla abierta son SUS
@@ -1183,7 +1247,7 @@ const EnvioCorreos = () => {
                                     <Settings2 size={12} />
                                 </button>
                             </span>
-                            <button onClick={guardarPlantilla} disabled={guardando || !asunto.trim() || !cuerpo.trim()}
+                            <button onClick={guardarPlantilla} disabled={guardando || !asunto.trim() || !conTexto(cuerpo)}
                                 title="Guardar lo que escribiste para reusarlo"
                                 className="text-[9px] font-black uppercase tracking-widest text-emerald-600 hover:text-emerald-700 disabled:opacity-40 flex items-center gap-1">
                                 {guardando ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} />}

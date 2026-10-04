@@ -61,18 +61,26 @@ const Enviados = () => {
     const [abierto, setAbierto] = useState(null);
     const [cargandoUno, setCargandoUno] = useState(false);
 
+    // Solo vale la respuesta del último pedido. Sin esto, escribiendo en el
+    // buscador o cambiando de filtro con un «Ver más» en vuelo, una respuesta
+    // vieja pisaba la lista —o se le PEGABA al final una página de otro filtro:
+    // fallidos mezclados en «Pruebas»—.
+    const pedido = React.useRef(0);
     const cargar = useCallback(async (p = 0) => {
+        const n = ++pedido.current;
         setCargando(true);
         try {
             const r = await enviadosApi(getSessionId(), { q: busqueda, filtro, pagina: p });
             const d = await r.json();
+            if (n !== pedido.current) return;
             if (!d.success) throw new Error(d.message);
             setLista(prev => p === 0 ? (d.enviados || []) : [...prev, ...(d.enviados || [])]);
             setHayMas(!!d.hayMas);
             setPagina(p);
         } catch (e) {
+            if (n !== pedido.current) return;
             toast({ variant: 'destructive', title: 'No se pudo cargar', description: e.message });
-        } finally { setCargando(false); }
+        } finally { if (n === pedido.current) setCargando(false); }
     }, [busqueda, filtro]);
 
     // No se pide en cada tecla: se espera a que la persona termine de escribir.
@@ -82,18 +90,24 @@ const Enviados = () => {
         return () => clearTimeout(t);
     }, [cargar, busqueda, porCampana]);
 
+    // Lo mismo al abrir: dos clics seguidos y la respuesta lenta del primero
+    // mostraba ESE correo con el segundo marcado en la lista.
+    const pedidoUno = React.useRef(0);
     const abrir = async (e) => {
+        const n = ++pedidoUno.current;
         setCargandoUno(true);
         setAbierto({ id: e.id });
         try {
             const r = await enviadoApi(getSessionId(), e.id);
             const d = await r.json();
+            if (n !== pedidoUno.current) return;
             if (!d.success) throw new Error(d.message);
             setAbierto(d.envio);
         } catch (err) {
+            if (n !== pedidoUno.current) return;
             setAbierto(null);
             toast({ variant: 'destructive', title: 'No se pudo abrir', description: err.message });
-        } finally { setCargandoUno(false); }
+        } finally { if (n === pedidoUno.current) setCargandoUno(false); }
     };
 
     // ---- la vista de siempre, por campaña ----

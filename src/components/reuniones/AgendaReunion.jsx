@@ -206,6 +206,9 @@ const AgendaReunion = ({ reunionId, editable = true }) => {
         if (!buscando) return;
         clearTimeout(temporizador.current);
         if (texto.trim().length < 2) { setResultados([]); return; }
+        // El respiro ordena las PETICIONES, no las respuestas: una lenta podía
+        // volver después de la siguiente y dejar resultados de otro texto.
+        let vivo = true;
         temporizador.current = setTimeout(async () => {
             try {
                 // El parámetro se llama `ambito`, NO `alcance`: el servidor lee
@@ -213,11 +216,12 @@ const AgendaReunion = ({ reunionId, editable = true }) => {
                 // ignora en silencio y devuelve otro conjunto de tareas.
                 const r = await listarTareasApi(getSessionId(), { q: texto.trim(), limite: 8, ambito: 'todas' });
                 const d = await r.json();
+                if (!vivo) return;
                 const yaEstan = new Set(agenda.map(a => a.tareaId));
                 setResultados((d.tareas || []).filter(t => !yaEstan.has(t.id)));
-            } catch { setResultados([]); }
+            } catch { if (vivo) setResultados([]); }
         }, 250);
-        return () => clearTimeout(temporizador.current);
+        return () => { vivo = false; clearTimeout(temporizador.current); };
     }, [texto, buscando, agenda]);
 
     const agregar = async (tareaId) => {
@@ -240,7 +244,9 @@ const AgendaReunion = ({ reunionId, editable = true }) => {
 
     const quitar = async (tareaId) => {
         setAgenda(prev => prev.filter(i => i.tareaId !== tareaId));
-        try { await quitarDelTemarioApi(getSessionId(), reunionId, tareaId); await cargar(); }
+        // conExito: sin él un rechazo del servidor no se avisaba; la fila volvía
+        // a aparecer al recargar sin que nadie supiera por qué.
+        try { await conExito(quitarDelTemarioApi(getSessionId(), reunionId, tareaId)); await cargar(); }
         catch (e) { setError(e.message); await cargar(); }
     };
 

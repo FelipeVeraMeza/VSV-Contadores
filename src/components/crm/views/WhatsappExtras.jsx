@@ -65,8 +65,11 @@ const ListaContactos = ({ res, buscando, onElegir, soloConEmpresa = false }) => 
         <div className="flex-1 min-h-0 overflow-y-auto space-y-1 mt-2 max-h-72">
             {buscando && <p className="text-[10px] text-slate-400 flex items-center gap-1 py-2"><Loader2 size={12} className="animate-spin" /> Buscando…</p>}
             {!buscando && lista.length === 0 && <p className="text-[10px] text-slate-400 italic py-2">Sin resultados en el CRM.</p>}
-            {lista.map(c => (
-                <button key={`${c.origen}-${c.telefono}`} onClick={() => onElegir(c)}
+            {/* El índice va en la llave: la misma persona puede estar en dos
+                empresas con el mismo teléfono, y con llaves repetidas React
+                mezcla las filas y el clic puede caer en la equivocada. */}
+            {lista.map((c, i) => (
+                <button key={`${c.origen}-${c.telefono}-${c.empresaId || ''}-${i}`} onClick={() => onElegir(c)}
                     className="w-full text-left px-3 py-2 rounded-xl border border-[#efe8dd] hover:bg-emerald-500/10 hover:border-emerald-500/30 transition-colors">
                     <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-slate-900 truncate">{c.nombre}</span>
@@ -178,13 +181,17 @@ export const VincularClienteModal = ({ authSid, convId, onClose, onVinculado }) 
     const [q, setQ] = useState('');
     const [error, setError] = useState(null);
     const { res, buscando } = useContactos(authSid, q);
+    const [vinculando, setVinculando] = useState(false);
     const elegir = async (c) => {
+        if (vinculando) return;
+        setVinculando(true);
         try {
             const r = await vincularClienteWaApi(authSid, convId, c.empresaId);
             const d = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(d.message || 'No se pudo vincular.');
             onVinculado(d);
         } catch (e) { setError(e.message); }
+        finally { setVinculando(false); }
     };
     return (
         <Modal titulo="Vincular a un cliente" onClose={onClose}>
@@ -278,6 +285,7 @@ export const AdjuntoWa = ({ a, authSid, saliente }) => {
     const [error, setError] = useState(null);
     const [cargando, setCargando] = useState(false);
     const urlRef = useRef(null);
+    const montado = useRef(true);
 
     const cargar = async () => {
         if (urlRef.current) return urlRef.current;
@@ -288,7 +296,11 @@ export const AdjuntoWa = ({ a, authSid, saliente }) => {
                 const d = await r.json().catch(() => ({}));
                 throw new Error(d.message || 'No se pudo abrir el archivo.');
             }
-            const u = URL.createObjectURL(await r.blob());
+            const blob = await r.blob();
+            // Si el mensaje ya no está en pantalla no se crea la URL: nadie la
+            // revocaría y el archivo quedaría retenido en memoria.
+            if (!montado.current) return null;
+            const u = URL.createObjectURL(blob);
             urlRef.current = u;
             setUrl(u);
             return u;
@@ -298,8 +310,15 @@ export const AdjuntoWa = ({ a, authSid, saliente }) => {
 
     // Fotos y audios se cargan solos; los documentos, al pedirlos.
     useEffect(() => {
+        montado.current = true;
         if (a.disponible && (a.tipo === 'imagen' || a.tipo === 'audio')) cargar();
-        return () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); };
+        // Además de revocarla hay que OLVIDARLA: `cargar` devuelve la guardada,
+        // y una URL revocada pinta una imagen rota (pasaba al remontar).
+        return () => {
+            montado.current = false;
+            if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+            urlRef.current = null;
+        };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [a.id]);
 
