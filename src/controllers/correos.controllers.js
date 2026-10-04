@@ -703,7 +703,10 @@ export const armarHtml = (cuerpo, firma, firmaImagen, urlBaja) => `
 // La carpeta `tmp/` ya existe y el servidor la limpia periódicamente; igual se
 // borran acá al terminar, para no dejar documentos de clientes dando vueltas.
 const MAX_ADJUNTO = 7 * 1024 * 1024;      // 7 MB, igual que los de tareas
-const MAX_ADJUNTOS_TOTAL = 15 * 1024 * 1024;
+// Entre todos: la campaña viaja en UNA petición JSON y express la corta a los
+// 10 MB (server.js). En base64 eso deja ~7 MB de archivos; los 15 MB que se
+// prometían nunca llegaban hasta acá: express respondía 413 antes.
+const MAX_ADJUNTOS_TOTAL = 7 * 1024 * 1024;
 
 export const validarAdjuntos = (adjuntos) => {
     if (!Array.isArray(adjuntos) || adjuntos.length === 0) return null;
@@ -715,7 +718,7 @@ export const validarAdjuntos = (adjuntos) => {
         if (bytes > MAX_ADJUNTO) return `«${a.nombre}» pesa más de 7 MB.`;
         total += bytes;
     }
-    if (total > MAX_ADJUNTOS_TOTAL) return 'Los adjuntos suman más de 15 MB entre todos.';
+    if (total > MAX_ADJUNTOS_TOTAL) return 'Los adjuntos suman más de 7 MB entre todos.';
     return null;
 };
 

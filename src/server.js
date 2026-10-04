@@ -532,7 +532,9 @@ app.use((err, req, res, next) => {
     return res.status(413).json({
       status: 'error',
       success: false,
-      message: 'El archivo es demasiado grande para enviarlo. El máximo por archivo es 7 MB.',
+      // Vale para un archivo de tarea y para los adjuntos de una campaña,
+      // que viajan juntos en la misma petición: el tope es por envío.
+      message: 'Lo que intentas enviar es demasiado grande. El máximo es 7 MB de archivos por envío.',
     });
   }
 
