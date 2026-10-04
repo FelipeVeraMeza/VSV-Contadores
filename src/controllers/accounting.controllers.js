@@ -232,8 +232,20 @@ export const eliminarComprobante = async (req, res) => {
     // Igual que con las cuentas: el comprobante se pide por id, así que la
     // comprobación va contra la empresa a la que pertenece.
     let duenio;
-    try { ({ rows: [duenio] } = await pool.query('SELECT empresa_id FROM comprobantes WHERE id = $1', [id])); }
+    try { ({ rows: [duenio] } = await pool.query('SELECT empresa_id, clase FROM comprobantes WHERE id = $1', [id])); }
     catch { return res.status(404).json({ message: 'Comprobante no encontrado' }); }
+    // ASIENTOS QUE NACEN DE OTRO MÓDULO · 02-10-2026
+    // El de un movimiento de caja quedaba borrado mientras el movimiento seguía
+    // en Recaudaciones/Pagos (la FK lo deja en NULL): la caja mostraba el pago y
+    // el balance ya no. El de la centralización de remuneraciones se llevaba,
+    // por CASCADE, el registro de que el período estaba centralizado. Se
+    // eliminan desde su módulo, que deshace las dos cosas juntas.
+    if (duenio?.clase === 'caja') {
+        return res.status(409).json({ message: 'Este asiento lo generó un movimiento de caja. Elimínalo desde Recaudaciones/Pagos.' });
+    }
+    if (duenio?.clase === 'remuneraciones') {
+        return res.status(409).json({ message: 'Este asiento es la centralización de remuneraciones. Reviértela desde Remuneraciones.' });
+    }
     if (duenio?.empresa_id) {
         const motivo = await puedeVerEmpresa(req, duenio.empresa_id);
         if (motivo) return sinAcceso(res, motivo);
@@ -935,7 +947,7 @@ export const getJournalEntries = async (req, res) => {
         const params = [empresaId];
         let where = 'c.empresa_id = $1::uuid';
         if (filtro) {
-            params.push(`%${filtro}%`);
+            params.push(`%${String(filtro).replace(/[\\%_]/g, c => '\\' + c)}%`);   // «50%» o «_» se buscan como texto
             where += ` AND (c.glosa ILIKE $${params.length}
                         OR c.numero_comprobante::text ILIKE $${params.length}
                         OR c.folio::text ILIKE $${params.length})`;

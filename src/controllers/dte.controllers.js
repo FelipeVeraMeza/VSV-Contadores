@@ -15,6 +15,7 @@ import { registrar } from '../utils/bitacora.js';
 import { ultimoProceso } from '../utils/procesoEnCurso.js';
 import { claveDeCuenta, cuentaOcupada, tomarCuenta, soltarCuenta, motivoOcupada } from '../utils/candadoSii.js';
 import { pool } from '../database/db.js';
+import { diaDe } from '../lib/hoyChile.js';
 
 // Robots para Factura Exenta (DTE 34)
 import { emitirExentaPuppeteer } from '../components/facturacion/scripts/exenta_manual.mjs';
@@ -603,7 +604,9 @@ export const emitirNotaController = async (req, res) => {
                   ORDER BY fecha_emision LIMIT 1`,
                 [String(datos.referencia.folio).replace(/\D/g, '') || null, tipoRef]);
             if (previas.length) {
-                const f = new Date(previas[0].fecha_emision).toLocaleDateString('es-CL');
+                // La fecha del SII se guarda a medianoche UTC: formateada en hora
+                // de Chile salía el día anterior. diaDe la toma tal cual.
+                const f = (diaDe(previas[0].fecha_emision) || '').split('-').reverse().join('-');
                 return res.status(409).json({
                     ok: false,
                     error: `El folio ${datos.referencia.folio} ya fue anulado con la nota de crédito `

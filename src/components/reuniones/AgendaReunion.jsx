@@ -240,7 +240,9 @@ const AgendaReunion = ({ reunionId, editable = true }) => {
 
     const quitar = async (tareaId) => {
         setAgenda(prev => prev.filter(i => i.tareaId !== tareaId));
-        try { await quitarDelTemarioApi(getSessionId(), reunionId, tareaId); await cargar(); }
+        // Si el servidor lo rechaza (no eres quien convocó, la reunión terminó),
+        // el punto volvía a aparecer sin explicación: ahora se dice por qué.
+        try { await conExito(quitarDelTemarioApi(getSessionId(), reunionId, tareaId)); await cargar(); }
         catch (e) { setError(e.message); await cargar(); }
     };
 

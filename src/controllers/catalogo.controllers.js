@@ -147,7 +147,9 @@ export const crearPlan = async (req, res) => {
     try {
         const nombre = String(req.body?.nombre || '').trim();
         if (!nombre) return res.status(400).json({ success: false, message: 'El plan necesita un nombre.' });
-        if (nombre.length > 100) return res.status(400).json({ success: false, message: 'El nombre es muy largo.' });
+        // La columna es VARCHAR(50) (y el historial de planes también): con el
+        // tope en 100, un nombre de 51 a 100 caracteres reventaba con un 500.
+        if (nombre.length > 50) return res.status(400).json({ success: false, message: 'El nombre del plan no puede pasar de 50 caracteres.' });
 
         const precio = num(req.body?.precioBase) ?? 0;
         if (noEsNumero(precio)) return res.status(400).json({ success: false, message: 'El precio tiene que ser un número.' });
@@ -190,11 +192,10 @@ export const actualizarPlan = async (req, res) => {
         if (Object.hasOwn(req.body, 'nombre')) {
             const n = String(req.body.nombre || '').trim();
             if (!n) return res.status(400).json({ success: false, message: 'El plan necesita un nombre.' });
-            // Lo mismo que al crear: el largo de la columna y el nombre repetido.
-            // Al RENOMBRAR no se miraba ninguno de los dos — un nombre largo
-            // reventaba con un 500, y uno repetido dejaba dos «GO» en cada
-            // desplegable, sin forma de saber cuál es cuál. (02-10-2026)
-            if (n.length > 100) return res.status(400).json({ success: false, message: 'El nombre es muy largo.' });
+            // Las mismas reglas que al crear: al renombrar no se miraban, y un
+            // nombre ya usado chocaba con el índice único (500) o, con otra
+            // mayúscula, dejaba dos planes que se confunden en los desplegables.
+            if (n.length > 50) return res.status(400).json({ success: false, message: 'El nombre del plan no puede pasar de 50 caracteres.' });
             const { rows: repe } = await pool.query(
                 `SELECT 1 FROM plan WHERE LOWER(nombre) = LOWER($1) AND id <> $2
                   AND organizacion_id IS NOT DISTINCT FROM $3::uuid`, [n, id, org]);
@@ -365,14 +366,31 @@ export const crearServicio = async (req, res) => {
             .normalize('NFD').replace(/[̀-ͯ]/g, '')
             .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60);
 
-        const categoria = CATEGORIAS.includes(req.body?.categoria) ? req.body.categoria : 'Soporte';
+        // Al editar se rechazaba; al crear, una categoría inventada quedaba
+        // como «Soporte» sin avisar.
+        if (req.body?.categoria && !CATEGORIAS.includes(req.body.categoria)) {
+            return res.status(400).json({ success: false, message: `Categoría no válida. Debe ser una de: ${CATEGORIAS.join(', ')}.` });
+        }
+        const categoria = req.body?.categoria || 'Soporte';
         if (!slug) return res.status(400).json({ success: false, message: 'El nombre del servicio no sirve para identificarlo: usa letras o números.' });
+
+        // El slug es único por organización: dos nombres que solo difieren en
+        // tildes o signos («Renta» y «Renta!») daban el mismo slug y el alta
+        // reventaba con un 500. Se le agrega un número al segundo.
+        let slugFinal = slug || 'servicio';
+        for (let i = 2; ; i++) {
+            const { rows: ocupado } = await pool.query(
+                `SELECT 1 FROM servicio WHERE slug = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
+                [slugFinal, org]);
+            if (!ocupado.length) break;
+            slugFinal = `${slug.slice(0, 55)}_${i}`;
+        }
 
         const { rows } = await pool.query(
             `INSERT INTO servicio (nombre, slug, categoria, descripcion, es_critico, activo, organizacion_id)
              VALUES ($1,$2,$3::categoria_servicio,$4,$5,true,$6)
              RETURNING id, nombre, slug, categoria::text AS categoria, descripcion, es_critico, activo`,
-            [nombre, slug, categoria, req.body?.descripcion?.trim() || null,
+            [nombre, slugFinal, categoria, req.body?.descripcion?.trim() || null,
              req.body?.esCritico === true, org]);
 
         await registrar(req, {

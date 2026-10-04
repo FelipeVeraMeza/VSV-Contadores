@@ -433,10 +433,10 @@ const revisarDatosTarea = ({ titulo, venceAt, proyectoId, parentId, personaId, e
         return `El título no puede pasar de ${MAX_TITULO} caracteres (tiene ${titulo.trim().length}).`;
     if (venceAt && Number.isNaN(new Date(venceAt).getTime()))
         return 'La fecha de entrega no es una fecha válida.';
-    for (const [campo, valor] of [['proyecto', proyectoId], ['tarea principal', parentId],
-                                  ['cliente', personaId], ['empresa', empresaId], ['responsable', responsableId]]) {
+    for (const [campo, valor] of [['El proyecto', proyectoId], ['La tarea principal', parentId],
+                                  ['El cliente', personaId], ['La empresa', empresaId], ['El responsable', responsableId]]) {
         if (valor && !ES_UUID.test(String(valor)))
-            return `El ${campo} indicado no es válido.`;
+            return `${campo} ${campo.startsWith('La') ? 'indicada' : 'indicado'} no es válid${campo.startsWith('La') ? 'a' : 'o'}.`;
     }
     if (colaboradores !== undefined && colaboradores !== null) {
         if (!Array.isArray(colaboradores)) return 'Los colaboradores deben venir como lista.';
@@ -475,6 +475,30 @@ export const referenciasAjenas = async (org, { empresaId, personaId, proyectoId,
     return null;
 };
 
+// REFERENCIAS DE OTRA ORGANIZACIÓN · 02-10-2026
+// revisarDatosTarea mira la FORMA de los ids; la clave foránea, que existan.
+// Ninguna miraba DE QUIÉN son: con el id de un proyecto, cliente, empresa o
+// usuario de otra organización la tarea quedaba colgada de él —aparecía en la
+// ficha de esa empresa ajena y le llegaba el aviso a un usuario ajeno—.
+export const referenciaAjena = async (org, { proyectoId, personaId, empresaId, responsableId, colaboradores }) => {
+    const pruebas = [
+        ['El proyecto indicado no existe.', 'proyecto', proyectoId ? [proyectoId] : []],
+        ['El cliente indicado no existe.', 'persona', personaId ? [personaId] : []],
+        ['La empresa indicada no existe.', 'empresa', empresaId ? [empresaId] : []],
+        ['El responsable indicado no existe.', 'usuario', responsableId ? [responsableId] : []],
+        ['Uno de los colaboradores no existe.', 'usuario', Array.isArray(colaboradores) ? colaboradores.filter(Boolean) : []],
+    ];
+    for (const [mensaje, tabla, ids] of pruebas) {
+        if (!ids.length) continue;
+        const { rows: [r] } = await pool.query(
+            `SELECT COUNT(*)::int AS n FROM ${tabla}
+              WHERE id = ANY($1::uuid[]) AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
+            [[...new Set(ids.map(String))], org]);
+        if (r.n !== new Set(ids.map(String)).size) return mensaje;
+    }
+    return null;
+};
+
 // Una fecha de filtro que no es fecha no puede llegar al SQL: Postgres la
 // rechaza con «invalid input syntax» y la lista entera respondía 500.
 const fechaFiltroValida = (v) => !Number.isNaN(new Date(v).getTime());
@@ -486,7 +510,8 @@ export const crearTarea = async (req, res) => {
         const { titulo, descripcion, tipo, prioridad, personaId, empresaId, responsableId, venceAt, origen,
             proyectoId, parentId, colaboradores, estado, visibilidad } = req.body;
         if (!titulo?.trim()) return res.status(400).json({ success: false, message: 'El título es obligatorio.' });
-        const problema = revisarDatosTarea(req.body);
+        const problema = revisarDatosTarea(req.body)
+            || await referenciaAjena(req.user?.organizacionId || null, req.body);
         if (problema) return res.status(400).json({ success: false, message: problema });
         const ajena = await referenciasAjenas(req.user?.organizacionId || null,
             { empresaId, personaId, proyectoId, responsableId, colaboradores });
@@ -640,7 +665,7 @@ export const actualizarTarea = async (req, res) => {
         // Las mismas comprobaciones que al crear: un título más largo que la
         // columna, una fecha que no es fecha o un id que no es UUID reventaban
         // con un 500 y el mensaje «No se pudo actualizar», sin decir qué corregir.
-        const problema = revisarDatosTarea(req.body);
+        const problema = revisarDatosTarea(req.body) || await referenciaAjena(org, req.body);
         if (problema) return res.status(400).json({ success: false, message: problema });
         // Solo se revisa lo que viene: un null a propósito (desvincular) no es ajeno.
         const ajena = await referenciasAjenas(org, { empresaId, personaId, proyectoId, responsableId, colaboradores });
@@ -1484,13 +1509,13 @@ export const metricasDashboard = async (req, res) => {
                     -- Con fecha de pago el número parte en 0 el día 1 y sube con cada
                     -- pago que se registra, que es como se sigue una meta mensual de
                     -- recaudación. Decisión de Felipe, 01-09-2026.
-                    COALESCE(SUM(COALESCE(monto_facturado,monto_esperado)) FILTER (WHERE date_trunc('month',fecha_pago)=date_trunc('month',(now() AT TIME ZONE 'America/Santiago')::date) AND estado='PAGADA'),0)::float AS ventas_mes,
+                    COALESCE(SUM(COALESCE(monto_facturado,monto_esperado)) FILTER (WHERE date_trunc('month',fecha_pago AT TIME ZONE 'America/Santiago')=date_trunc('month',(now() AT TIME ZONE 'America/Santiago')::date) AND estado='PAGADA'),0)::float AS ventas_mes,
                     -- Por cobrar: acá SÍ manda el período, porque es lo que está
                     -- emitido o por emitir del mes corriente y todavía nadie pagó.
                     COALESCE(SUM(monto_esperado) FILTER (WHERE date_trunc('month',periodo)=date_trunc('month',(now() AT TIME ZONE 'America/Santiago')::date) AND estado IN ('POR_EMITIR','PENDIENTE_PAGO')),0)::float AS ingresos_esperados,
                     COUNT(*) FILTER (WHERE estado='PENDIENTE_PAGO')::int AS facturas_pendientes,
                     COUNT(*) FILTER (WHERE estado='PENDIENTE_PAGO' AND fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date)::int AS cobros_vencidos,
-                    COALESCE(SUM(COALESCE(monto_facturado,monto_esperado)) FILTER (WHERE fecha_pago::date = (now() AT TIME ZONE 'America/Santiago')::date AND estado='PAGADA'),0)::float AS cobrado_hoy
+                    COALESCE(SUM(COALESCE(monto_facturado,monto_esperado)) FILTER (WHERE (fecha_pago AT TIME ZONE 'America/Santiago')::date = (now() AT TIME ZONE 'America/Santiago')::date AND estado='PAGADA'),0)::float AS cobrado_hoy
                  FROM cobro_mensual WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid`, [org, desde, hasta]),
             pool.query(
                 // Recaudación de los últimos 6 meses. Agrupa por FECHA DE PAGO por lo
@@ -1498,13 +1523,15 @@ export const metricasDashboard = async (req, res) => {
                 // corrida un mes respecto de la plata que efectivamente entró, y la
                 // última siempre aparecía hundida porque a ese período todavía le
                 // faltaba casi toda la cobranza.
-                `SELECT to_char(date_trunc('month',fecha_pago),'YYYY-MM') AS mes,
+                // El mes del pago es el de CHILE: la sesión de Postgres está en
+                // UTC y un pago marcado el 30 a las 22 h caía en el mes siguiente.
+                `SELECT to_char(date_trunc('month',fecha_pago AT TIME ZONE 'America/Santiago'),'YYYY-MM') AS mes,
                         COALESCE(SUM(COALESCE(monto_facturado,monto_esperado)),0)::float AS recaudado
                  FROM cobro_mensual
                  WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid
                    AND estado='PAGADA' AND fecha_pago IS NOT NULL
-                   AND fecha_pago >= (date_trunc('month',(now() AT TIME ZONE 'America/Santiago')::date) - INTERVAL '5 months')
-                 GROUP BY date_trunc('month',fecha_pago) ORDER BY date_trunc('month',fecha_pago)`, [org]),
+                   AND (fecha_pago AT TIME ZONE 'America/Santiago') >= (date_trunc('month',(now() AT TIME ZONE 'America/Santiago')::date) - INTERVAL '5 months')
+                 GROUP BY 1 ORDER BY 1`, [org]),
             pool.query(`SELECT meta_mensual FROM crm_config WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid`, [org]),
             // Conteos de personas + clientes activos (empresas). RF-001, RF-013
             //
@@ -2099,6 +2126,7 @@ export const descargarAdjunto = async (req, res) => {
         const ascii = String(a.nombre).normalize('NFD').replace(/[^\x20-\x7e]/g, '').replace(/["\\]/g, '_') || 'archivo';
         res.setHeader('Content-Disposition',
             `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(a.nombre)}`);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
         return res.send(a.contenido); // Buffer → binario
     } catch (error) {
         console.error('❌ Error descargando adjunto:', error.message);
@@ -2563,6 +2591,7 @@ export const agregarIntegrante = async (req, res) => {
             return res.status(403).json({ success: false, message: 'Solo el responsable del proyecto puede agregar integrantes.' });
         }
         if (!usuarioId) return res.status(400).json({ success: false, message: 'Falta indicar a quién agregar.' });
+        if (!ES_UUID.test(String(usuarioId))) return res.status(404).json({ success: false, message: 'Esa persona no pertenece a tu organización.' });
 
         // No se puede invitar a alguien de otra organización: sería una fuga por
         // la puerta de atrás, dándole acceso a datos de una firma que no es suya.
@@ -2571,6 +2600,22 @@ export const agregarIntegrante = async (req, res) => {
               AND organizacion_id IS NOT DISTINCT FROM $2::uuid`, [usuarioId, org]);
         if (!destino.length) {
             return res.status(404).json({ success: false, message: 'Esa persona no pertenece a tu organización.' });
+        }
+
+        // Volver a «agregar» como integrante a quien ya es responsable le BAJA el
+        // rol (ON CONFLICT … SET rol). Si era el único responsable, el proyecto
+        // quedaba huérfano: lo mismo que quitarIntegrante ya impide.
+        if (rol !== 'responsable') {
+            const { rows: [r] } = await pool.query(
+                `SELECT COUNT(*) FILTER (WHERE rol = 'responsable')::int AS responsables,
+                        BOOL_OR(usuario_id = $2 AND rol = 'responsable') AS es_responsable
+                   FROM proyecto_integrante WHERE proyecto_id = $1`, [id, usuarioId]);
+            if (r?.es_responsable && r.responsables <= 1) {
+                return res.status(409).json({
+                    success: false,
+                    message: 'Es el único responsable del proyecto. Nombra a otro antes de cambiarle el rol.',
+                });
+            }
         }
 
         await pool.query(

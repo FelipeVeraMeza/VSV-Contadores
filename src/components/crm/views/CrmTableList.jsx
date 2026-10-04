@@ -189,7 +189,7 @@ const CrmTableList = ({
         // parecer deuda una factura de ayer con plazo hasta el día 5.
         // faltaVencida / faltaEnPlazo vienen del servidor con IVA y sin lo ya
         // abonado; los netos quedan de respaldo por si el servidor es viejo.
-        const vencida = client.faltaVencida ?? Number(client.deudaVencida) ?? 0;
+        const vencida = client.faltaVencida ?? (Number(client.deudaVencida) || 0);
         const enPlazo = client.faltaEnPlazo ?? Math.max(0, (Number(client.deudaTotal) || 0) - (Number(client.deudaVencida) || 0));
         const meses = Number(client.mesesVencidos) || 0;
         const fmt = (n) => `$${Math.round(n).toLocaleString('es-CL')}`;

@@ -7,7 +7,7 @@ import { registrar } from '../utils/bitacora.js';
 // Neto, IVA, total y saldo de un cobro. La MISMA regla que usa la pantalla:
 // copiada acá, el mes sumaría una cosa y la fila mostraría otra.
 import { montosDeCobro, saldoDeCobro } from '../lib/montosCobro.js';
-import { esFechaValida } from '../lib/hoyChile.js';
+import { esFechaValida, hoyChile, mesChile, diaDe } from '../lib/hoyChile.js';
 
 // ============================================================================
 // CICLO DE COBRO MENSUAL (honorarios del despacho a sus clientes)
@@ -74,8 +74,9 @@ const periodoSql = (periodo) => {
 export const periodoFacturable = (periodo) => {
     const p = periodoSql(periodo);
     if (!p) return null;
-    const hoy = new Date();
-    const actual = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-01`;
+    // El mes en curso es el de Chile: en Railway (UTC) el último día del mes
+    // desde las 21 h ya era «el mes siguiente» y dejaba facturarlo antes de tiempo.
+    const actual = `${mesChile()}-01`;
     return p > actual ? false : p;
 };
 
@@ -205,9 +206,12 @@ export const listarCobros = async (req, res) => {
             params
         );
 
-        const hoy = new Date();
+        // «Vencido» es lo mismo que en el filtro de vencidos (SQL): la fecha de
+        // vencimiento ya pasó en Chile. Comparar el Date de la columna contra
+        // `new Date()` lo daba por vencido EL MISMO DÍA del vencimiento.
+        const hoy = hoyChile();
         const cobros = rows.map(r => {
-            const vence = r.fecha_vencimiento ? new Date(r.fecha_vencimiento) : null;
+            const vence = r.fecha_vencimiento ? diaDe(r.fecha_vencimiento) : null;
             const facturado = r.monto_facturado === null ? null : parseFloat(r.monto_facturado);
             const anulado = parseFloat(r.monto_anulado) || 0;
             return {
@@ -490,15 +494,15 @@ export const resumenCobros = async (req, res) => {
             return acc;
         }, { neto: 0, iva: 0, bruto: 0, emitidoBruto: 0, pagado: 0, falta: 0, abonado: 0, conPagoParcial: 0 });
 
-        const hoy = new Date();
-        const diaDelMes = hoy.getDate();
+        // Día y mes de Chile, no del servidor (UTC en Railway).
+        const diaDelMes = Number(hoyChile().slice(8, 10));
         const porEmitir = parseInt(r.por_emitir) || 0;
         // Cuántos días faltan para la fecha de facturación (0 = ya toca)
         const diasParaFacturar = diaDelMes >= DIA_AVISO_FACTURACION ? 0 : DIA_AVISO_FACTURACION - diaDelMes;
 
         return res.json({
             success: true,
-            periodo: per || new Date(hoy.getFullYear(), hoy.getMonth(), 1).toISOString().slice(0, 10),
+            periodo: per || `${mesChile()}-01`,
             total: parseInt(r.total) || 0,
             porEmitir,
             // Los que de verdad se emitirían (sin los $0 ni los que están en mora)
@@ -760,13 +764,16 @@ const FORMAS_PAGO = ['credito', 'debito'];
 //
 // El tope es el día 9 INCLUSIVE: «no debe poder ponerse si uno se encuentra en
 // el 9no día» — estando en el día 9 ya no se puede. Hasta el 8 sí.
-const revisarFechaFacturacion = (fecha, hoy = new Date()) => {
+// `hoy` es 'AAAA-MM-DD' de Chile: con la hora del servidor (UTC) el día 8 a las
+// 21 h ya contaba como día 9 y bloqueaba la fecha del mes anterior antes de tiempo.
+const revisarFechaFacturacion = (fecha, hoyArg = hoyChile()) => {
     if (!fecha) return null;                       // vaciarla siempre se puede
-    const f = new Date(`${fecha}T00:00:00`);
-    if (Number.isNaN(f.getTime())) return 'La fecha de facturación no es válida.';
+    const hoy = typeof hoyArg === 'string' ? hoyArg
+        : hoyArg.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+    if (!esFechaValida(String(fecha).slice(0, 10))) return 'La fecha de facturación no es válida.';
 
-    const mesDe = (d) => d.getFullYear() * 12 + d.getMonth();
-    const mesesAtras = mesDe(hoy) - mesDe(f);
+    const mesDe = (t) => Number(t.slice(0, 4)) * 12 + Number(t.slice(5, 7)) - 1;
+    const mesesAtras = mesDe(hoy) - mesDe(String(fecha).slice(0, 10));
 
     if (mesesAtras < 0) {
         return 'La fecha de facturación no puede ser de un mes futuro.';
@@ -774,7 +781,7 @@ const revisarFechaFacturacion = (fecha, hoy = new Date()) => {
     if (mesesAtras >= 2) {
         return 'La fecha de facturación no puede ser de más de un mes atrás.';
     }
-    if (mesesAtras === 1 && hoy.getDate() >= 9) {
+    if (mesesAtras === 1 && Number(hoy.slice(8, 10)) >= 9) {
         return 'Ya es día 9 o más: no se puede facturar con fecha del mes anterior. '
              + 'Usa una fecha de este mes.';
     }
@@ -1101,13 +1108,12 @@ export const registrarAbono = async (req, res) => {
 
         // La fecha puede ser anterior —el pago se carga después— pero no futura:
         // un pago que todavía no ocurrió no es un pago.
-        const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
         const fechaTexto = String(fecha || '').slice(0, 10);
         if (fechaTexto && !esFechaValida(fechaTexto)) {
             return res.status(400).json({ success: false, message: 'La fecha del pago no es válida.' });
         }
         const fechaPago = fechaTexto || null;
-        if (fechaPago && new Date(`${fechaPago}T00:00:00`) > hoy) {
+        if (fechaPago && fechaPago > hoyChile()) {
             return res.status(400).json({ success: false, message: 'La fecha del pago no puede ser futura.' });
         }
 
@@ -1116,7 +1122,7 @@ export const registrarAbono = async (req, res) => {
              VALUES ($1, $2, COALESCE($3::date, (now() AT TIME ZONE 'America/Santiago')::date), $4, $5, $6, $7)
              RETURNING id, monto, fecha`,
             [cobro.id, limpio, fechaPago, (medioPago || '').slice(0, 30) || null,
-             (nota || '').slice(0, 500) || null, req.user?.id || null, req.user?.nombre || null]);
+             (nota || '').slice(0, 500) || null, req.user?.usuarioId || null, req.user?.nombre || null]);
 
         const estadoFinal = await ajustarEstadoPorAbonos(cobro.id);
         const saldo = saldoDeCobro({ ...(await cobroConAbonos(cobro.id, organizacionId)), estado: estadoFinal });
@@ -1188,8 +1194,18 @@ export const eliminarAbono = async (req, res) => {
 export const emitirCobro = async (req, res) => {
     try {
         const { id } = req.params;
-        const { folio, montoFacturado, tipoDte } = req.body;
+        const { folio, montoFacturado, tipoDte } = req.body || {};
         const organizacionId = req.user?.organizacionId || null;
+
+        // Un monto que no es número («abc») llegaba a Postgres y respondía 500; uno
+        // negativo quedaba guardado como lo facturado.
+        if (montoFacturado !== undefined && montoFacturado !== null && montoFacturado !== ''
+            && !(Number.isFinite(Number(montoFacturado)) && Number(montoFacturado) >= 0)) {
+            return res.status(400).json({ success: false, message: 'El monto facturado no es válido.' });
+        }
+        if (folio !== undefined && folio !== null && folio !== '' && !/^\d{1,10}$/.test(String(folio).trim())) {
+            return res.status(400).json({ success: false, message: 'El folio debe ser un número.' });
+        }
 
         const { rows } = await pool.query(
             `UPDATE cobro_mensual
@@ -1607,7 +1623,7 @@ export const facturarCobrosMasivo = async (req, res) => {
             return res.status(409).json({ success: false, message: 'El facturador masivo ya está en ejecución. Espera a que termine.' });
         }
         const organizacionId = req.user?.organizacionId || null;
-        const mesNombre = new Date().toLocaleDateString('es-CL', { month: 'long', year: 'numeric' });
+        const mesNombre = new Date().toLocaleDateString('es-CL', { month: 'long', year: 'numeric', timeZone: 'America/Santiago' });
 
         // Lista revisada desde el frontend (preview editable); si no viene, se arma
         // sola desde la BD (compatibilidad).

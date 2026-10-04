@@ -71,7 +71,10 @@ const GestionLiquidaciones = ({ empresaId, onAddLiquidation }) => {
             const d = await r.json(); if (!r.ok) throw new Error(d?.message); return d;
         },
         onSuccess: (d) => {
-            const extra = d.omitidas ? ` · ${d.omitidas} omitida(s) (aprobadas/pagadas)` : '';
+            const fuera = d.fueraDeContrato?.length || 0;
+            const aprobadas = (d.omitidas || 0) - fuera;
+            const extra = (aprobadas > 0 ? ` · ${aprobadas} omitida(s) (aprobadas/pagadas)` : '')
+                        + (fuera > 0 ? ` · ${fuera} sin contrato vigente en el período (${d.fueraDeContrato.map(x => x.trabajador).join(', ')})` : '');
             const err = d.errores?.length ? ` · ${d.errores.length} con error` : '';
             toast({ title: 'Generación masiva lista', description: `${d.generadas} liquidación(es) generada(s)${extra}${err}.` });
             invalidar();

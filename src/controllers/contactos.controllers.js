@@ -20,9 +20,9 @@
 // =====================================================================
 import { pool } from '../database/db.js';
 import { encrypt, decrypt, generateHash } from '../utils/crypto.js';
-import { cleanRut } from '../lib/rut.js';
+import { cleanRut, validateRut } from '../lib/rut.js';
 import { registrar } from '../utils/bitacora.js';
-import { esFechaValida } from '../lib/hoyChile.js';
+import { esFechaValida, hoyChile } from '../lib/hoyChile.js';
 import { empresaPermitida, empresasVisibles } from '../utils/scope.js';
 import { ES_UUID } from '../middleware/uuid.middleware.js';
 
@@ -87,6 +87,15 @@ const correoInvalido = (v) => {
     return t !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t);
 };
 
+// RUT de un contacto: opcional, pero si viene tiene que ser válido. Uno mal
+// escrito generaba un `rut_hash` que después no encontraba a nadie.
+// Devuelve { error } o { limpio } (null si vino vacío).
+const rutContacto = (v) => {
+    if (v === undefined || v === null || String(v).trim() === '') return { limpio: null };
+    if (!validateRut(String(v))) return { error: 'El RUT no es válido (revisa el dígito verificador).' };
+    return { limpio: cleanRut(String(v)) };
+};
+
 export const crearContacto = async (req, res) => {
     try {
         const { empresaId } = req.params;
@@ -102,8 +111,16 @@ export const crearContacto = async (req, res) => {
         if (nombre.length > 200) return res.status(400).json({ success: false, message: 'El nombre es muy largo.' });
         if (correoInvalido(req.body?.email)) return res.status(400).json({ success: false, message: 'El correo no es válido.' });
 
-        const rol = ROLES.includes(req.body?.rol) ? req.body.rol : 'contacto';
-        const limpio = req.body?.rut ? cleanRut(req.body.rut) : null;
+        // Un rol inventado se guardaba como «contacto» sin avisar (al editar sí se
+        // rechazaba). Sin rol sigue siendo «contacto»; con uno inválido, 400.
+        const rolPedido = req.body?.rol;
+        if (rolPedido !== undefined && rolPedido !== null && rolPedido !== '' && !ROLES.includes(rolPedido)) {
+            return res.status(400).json({ success: false, message: `Rol no válido. Debe ser: ${ROLES.join(', ')}.` });
+        }
+        const rol = rolPedido || 'contacto';
+        const rut = rutContacto(req.body?.rut);
+        if (rut.error) return res.status(400).json({ success: false, message: rut.error });
+        const limpio = rut.limpio;
 
         const { rows } = await pool.query(
             `INSERT INTO empresa_contacto
@@ -140,32 +157,35 @@ export const actualizarContacto = async (req, res) => {
             return res.status(400).json({ success: false, message: 'Hay un dato que no es texto.' });
         }
 
+        // Sin cuerpo JSON `req.body` es undefined y Object.hasOwn reventaba con 500.
+        const body = req.body || {};
         const sets = [], vals = [];
-        if (Object.hasOwn(req.body, 'nombre')) {
-            const n = String(req.body.nombre || '').trim();
+        if (Object.hasOwn(body, 'nombre')) {
+            const n = String(body.nombre || '').trim();
             if (!n) return res.status(400).json({ success: false, message: 'La persona necesita un nombre.' });
             if (n.length > 200) return res.status(400).json({ success: false, message: 'El nombre es muy largo.' });
             sets.push(`nombre = $${vals.push(n)}`);
         }
-        if (Object.hasOwn(req.body, 'rol')) {
-            if (!ROLES.includes(req.body.rol)) {
+        if (Object.hasOwn(body, 'rol')) {
+            if (!ROLES.includes(body.rol)) {
                 return res.status(400).json({ success: false, message: `Rol no válido. Debe ser: ${ROLES.join(', ')}.` });
             }
-            sets.push(`rol = $${vals.push(req.body.rol)}`);
+            sets.push(`rol = $${vals.push(body.rol)}`);
         }
-        if (Object.hasOwn(req.body, 'externo')) sets.push(`externo = $${vals.push(req.body.externo === true)}`);
-        if (Object.hasOwn(req.body, 'email') && correoInvalido(req.body.email)) {
+        if (Object.hasOwn(body, 'externo')) sets.push(`externo = $${vals.push(body.externo === true)}`);
+        if (Object.hasOwn(body, 'email') && correoInvalido(body.email)) {
             return res.status(400).json({ success: false, message: 'El correo no es válido.' });
         }
         if (Object.hasOwn(req.body, 'email')) sets.push(`email = $${vals.push(textoOpcional(req.body.email))}`);
         if (Object.hasOwn(req.body, 'telefono')) sets.push(`telefono = $${vals.push(textoOpcional(req.body.telefono, 50))}`);
         if (Object.hasOwn(req.body, 'nota')) sets.push(`nota = $${vals.push(textoOpcional(req.body.nota, 2000))}`);
         // Se desactiva en vez de borrarse cuando ya pagó algo: ver eliminarContacto.
-        if (Object.hasOwn(req.body, 'activo')) sets.push(`activo = $${vals.push(req.body.activo !== false)}`);
-        if (Object.hasOwn(req.body, 'rut')) {
-            const limpio = req.body.rut ? cleanRut(req.body.rut) : null;
-            sets.push(`rut_encrypted = $${vals.push(limpio ? encrypt(limpio) : null)}`);
-            sets.push(`rut_hash = $${vals.push(limpio ? generateHash(limpio) : null)}`);
+        if (Object.hasOwn(body, 'activo')) sets.push(`activo = $${vals.push(body.activo !== false)}`);
+        if (Object.hasOwn(body, 'rut')) {
+            const rut = rutContacto(body.rut);
+            if (rut.error) return res.status(400).json({ success: false, message: rut.error });
+            sets.push(`rut_encrypted = $${vals.push(rut.limpio ? encrypt(rut.limpio) : null)}`);
+            sets.push(`rut_hash = $${vals.push(rut.limpio ? generateHash(rut.limpio) : null)}`);
         }
         if (!sets.length) return res.status(400).json({ success: false, message: 'No hay nada que cambiar.' });
 
@@ -278,6 +298,9 @@ export const registrarPago = async (req, res) => {
         let contactoId = req.body?.contactoId || null;
         let nombre = String(req.body?.pagadoPor || '').trim() || null;
 
+        if (contactoId && !ES_UUID.test(String(contactoId))) {
+            return res.status(400).json({ success: false, message: 'Esa persona no es contacto de esta empresa.' });
+        }
         if (contactoId) {
             const { rows: c } = await pool.query(
                 `SELECT nombre FROM empresa_contacto WHERE id = $1 AND empresa_id = $2`,
@@ -302,6 +325,10 @@ export const registrarPago = async (req, res) => {
             : new Date(fp);
         if (Number.isNaN(fecha.getTime())) {
             return res.status(400).json({ success: false, message: 'La fecha de pago no es válida.' });
+        }
+        // Igual que en los abonos: un pago que todavía no ocurrió no es un pago.
+        if (fecha.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }) > hoyChile()) {
+            return res.status(400).json({ success: false, message: 'La fecha de pago no puede ser futura.' });
         }
 
         const { rows } = await pool.query(

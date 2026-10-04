@@ -35,6 +35,10 @@ const movimientoFueraDeAlcance = async (req, id) => {
 
 // Registrar recaudación (cobro a cliente) o pago (a proveedor)
 const TIPOS_CAJA = ['recaudacion', 'pago'];
+// Los mismos de la pantalla (GestionCaja). El medio decide la cuenta del asiento
+// (efectivo → Caja, el resto → Banco): uno inventado quedaba guardado tal cual.
+const MEDIOS_CAJA = ['efectivo', 'transferencia', 'cheque', 'tarjeta', 'otro'];
+const medioInvalido = (m) => m !== undefined && m !== null && m !== '' && !MEDIOS_CAJA.includes(m);
 
 export const crearMovimientoCaja = async (req, res) => {
   const { empresaId, tipo, fecha, rut, nombre, folio_asociado, monto, medio_pago, glosa } = req.body;
@@ -52,6 +56,7 @@ export const crearMovimientoCaja = async (req, res) => {
   // Ver diaDe: `new Date(fecha)` guardaba el día ANTERIOR en la columna date.
   const fechaFinal = diaDe(fecha);
   if (!fechaFinal) return res.status(400).json({ ok: false, error: 'La fecha no es válida.' });
+  if (medioInvalido(medio_pago)) return res.status(400).json({ ok: false, error: 'El medio de pago no es válido.' });
   const motivo = await puedeVerEmpresa(req, empId);
   if (motivo) return sinAcceso(res, motivo);
   if (!empId && veSoloAsignadas(req)) {
@@ -108,11 +113,15 @@ export const crearMovimientosCajaLote = async (req, res) => {
   try {
     await client.query('BEGIN');
     const creados = [];
-    for (const mv of movimientos) {
-      if (!(Number(mv.monto) > 0)) continue;
+    // Las filas que no se pueden registrar se cuentan y se devuelven: antes se
+    // saltaban en silencio y la pantalla decía «listo» con menos movimientos.
+    const omitidos = [];
+    for (const [i, mv] of movimientos.entries()) {
+      if (!(Number(mv?.monto) > 0)) { omitidos.push({ fila: i + 1, motivo: 'monto' }); continue; }
+      if (medioInvalido(mv.medio_pago)) { omitidos.push({ fila: i + 1, motivo: 'medio de pago' }); continue; }
       const medio = mv.medio_pago || 'transferencia';
       const fechaFinal = diaDe(mv.fecha);
-      if (!fechaFinal) continue;   // fecha imposible: no se inventa una
+      if (!fechaFinal) { omitidos.push({ fila: i + 1, motivo: 'fecha' }); continue; }   // fecha imposible: no se inventa una
       const { rows: [m] } = await client.query(
         `INSERT INTO movimientos_caja
            (id, empresa_id, tipo, fecha, rut, nombre, folio_asociado, monto, medio_pago, glosa, creado_por, organizacion_id)
@@ -131,7 +140,7 @@ export const crearMovimientosCajaLote = async (req, res) => {
       creados.push({ ...m, comprobante_id: compId });
     }
     await client.query('COMMIT');
-    return res.json({ ok: true, creados });
+    return res.json({ ok: true, creados, omitidos });
   } catch (error) {
     await client.query('ROLLBACK');
     console.error('❌ Error registrando caja (lote):', error.message);
@@ -168,6 +177,10 @@ export const listarMovimientosCaja = async (req, res) => {
     }
   }
   if (tipo) cond.push(`tipo = $${params.push(tipo)}`);
+  // Una fecha imposible llegaba a Postgres y respondía 500.
+  if ((desde && !diaDe(String(desde))) || (hasta && !diaDe(String(hasta)))) {
+    return res.status(400).json({ ok: false, error: 'El rango de fechas no es válido.' });
+  }
   if (desde && hasta) cond.push(`fecha::date BETWEEN $${params.push(desde)} AND $${params.push(hasta)}`);
 
   try {
@@ -191,8 +204,16 @@ export const editarMovimientoCaja = async (req, res) => {
 
   const campos = [];
   const params = [];
+  // Al crear se exige monto > 0 y un medio conocido; al editar se aceptaba 0
+  // (asiento en cero) y un monto negativo o «abc» se ignoraba sin avisar.
+  if (medio_pago !== undefined && !MEDIOS_CAJA.includes(medio_pago)) {
+    return res.status(400).json({ ok: false, error: 'El medio de pago no es válido.' });
+  }
+  if (monto !== undefined && !(Number(monto) > 0)) {
+    return res.status(400).json({ ok: false, error: 'El monto tiene que ser mayor que cero.' });
+  }
   if (medio_pago !== undefined) campos.push(`medio_pago = $${params.push(medio_pago)}`);
-  if (monto !== undefined && Number(monto) >= 0) campos.push(`monto = $${params.push(Number(monto))}`);
+  if (monto !== undefined) campos.push(`monto = $${params.push(Number(monto))}`);
   if (fecha !== undefined && fecha) {
     const dia = diaDe(fecha);
     if (!dia) return res.status(400).json({ ok: false, error: 'La fecha no es válida.' });

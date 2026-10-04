@@ -139,6 +139,13 @@ const armarFiniquito = async (req, b) => {
   const ingreso = t.fecha_ingreso instanceof Date ? t.fecha_ingreso.toISOString().slice(0, 10) : String(t.fecha_ingreso || '').slice(0, 10);
   if (ingreso && fechaTermino < ingreso) return { error: 400, msg: `La fecha de término es anterior al ingreso (${ingreso}).` };
 
+  // «Descuentos» negativos SUMABAN al total y «otros haberes» negativos lo
+  // restaban: el signo lo pone el campo. Un texto se tomaba como $0 sin avisar.
+  for (const [campo, v] of [['otros haberes', b.otrosHaberes], ['descuentos', b.descuentos]]) {
+    if (v === undefined || v === null || v === '') continue;
+    if (!Number.isFinite(Number(v)) || Number(v) < 0) return { error: 400, msg: `El campo ${campo} tiene que ser un número mayor o igual a cero.` };
+  }
+
   const param = (await pool.query('SELECT uf FROM rem_parametro_previsional WHERE periodo <= $1 ORDER BY periodo DESC LIMIT 1', [primerDia(fechaTermino)])).rows[0];
   const uf = param?.uf || 0;
 
@@ -172,6 +179,31 @@ export const guardarFiniquito = async (req, res) => {
     const r = await armarFiniquito(req, b);
     if (r.error) return res.status(r.error).json({ message: r.msg || 'Trabajador no encontrado' });
     const c = r.calc;
+
+    // UN FINIQUITO POR TRABAJADOR · 02-10-2026
+    // Cada «Guardar» insertaba otro borrador: recalcular dejaba dos o tres
+    // finiquitos del mismo trabajador con totales distintos, y no había cómo
+    // saber cuál valía. Ahora el borrador se reemplaza, y si ya hay uno aprobado
+    // o pagado no se crea otro.
+    const { rows: previos } = await pool.query(
+      `SELECT id, estado FROM rem_finiquito WHERE trabajador_id = $1 AND estado <> 'anulado'
+        ORDER BY created_at DESC`, [r.t.id]);
+    const cerrado = previos.find(p => p.estado !== 'borrador');
+    if (cerrado) {
+      return res.status(409).json({ message: `Este trabajador ya tiene un finiquito ${cerrado.estado}.` });
+    }
+    if (previos.length) {
+      await pool.query(
+        `UPDATE rem_finiquito SET fecha_termino = $2, causal = $3, dio_aviso = $4,
+                meses_servicio = $5, anos_servicio = $6, dias_vac_pendientes = $7, vac_proporcional = $8,
+                indem_anos = $9, indem_aviso = $10, otros_haberes = $11, descuentos = $12, total = $13,
+                snapshot = $14, creado_por = COALESCE($15, creado_por), updated_at = NOW()
+          WHERE id = $1`,
+        [previos[0].id, r.fechaTermino, b.causal, !!b.dioAviso,
+         c.mesesServicio, c.anosServicio, c.diasVacPendientes, c.vacProporcional, c.indemAnos, c.indemAviso,
+         c.otrosHaberes, c.descuentos, c.total, JSON.stringify(c), req.user?.usuarioId || null]);
+      return res.status(200).json({ success: true, id: previos[0].id, total: c.total, reemplazado: true });
+    }
     const { rows } = await pool.query(
       `INSERT INTO rem_finiquito
          (organizacion_id, empresa_id, trabajador_id, fecha_termino, causal, dio_aviso,

@@ -6,6 +6,8 @@ import util from 'util';
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { validateRut } from '../lib/rut.js';
+import { esFechaValida } from '../lib/hoyChile.js';
 
 const execPromise = util.promisify(exec);
 const __filename = fileURLToPath(import.meta.url);
@@ -131,7 +133,20 @@ export const getMovimientosBancarios = async (req, res) => {
     }
 };
 // 3. CONECTAR ROBOT (BCI)
+//
+// UN ROBOT A LA VEZ · 02-10-2026
+// El robot escribe siempre el MISMO archivo (cartolas_bci.json). Dos conexiones
+// a la vez —dos empresas— se pisaban el archivo y la cartola de una podía
+// terminar guardada en la otra. Y si una corrida fallaba después de escribirlo,
+// el archivo quedaba ahí y la siguiente (de otra empresa) lo leía como propio.
+let robotBancoOcupado = false;
+
 export const connectBank = async (req, res) => {
+    if (robotBancoOcupado) {
+        return res.status(409).json({ message: 'Ya hay una sincronización bancaria en curso. Espera a que termine.' });
+    }
+    robotBancoOcupado = true;
+    const jsonResultPath = path.resolve(__dirname, '../components/bancos/scripts/cartolas_bci.json');
     try {
         let { empresaId } = req.query;
         const { banco, rut, clave } = req.body;
@@ -153,13 +168,17 @@ export const connectBank = async (req, res) => {
         if (!rut || !clave) {
             return res.status(400).json({ message: "Se requieren credenciales (RUT y Clave) para iniciar el robot." });
         }
+        if (typeof rut !== 'string' || !validateRut(rut)) {
+            return res.status(400).json({ message: 'El RUT no es válido.' });
+        }
 
         // ==========================================
         // FASE 1: PREPARAR Y EJECUTAR EL INDEX.MJS
         // ==========================================
         // Nota: Corregí "scrpits" a "scripts" en la ruta, cámbialo si tu carpeta realmente tiene el typo
         const scriptPath = path.resolve(__dirname, '../components/bancos/scripts/index.mjs');
-        const jsonResultPath = path.resolve(__dirname, '../components/bancos/scripts/cartolas_bci.json');
+        // Lo que haya quedado de una corrida anterior no es de esta empresa.
+        await fs.unlink(jsonResultPath).catch(() => {});
 
         // Separamos el RUT y el DV para inyectarlos (ej: 12345678-9)
         const rutLimpio = rut.replace(/[^0-9kK]/gi, '');
@@ -258,7 +277,12 @@ export const connectBank = async (req, res) => {
         
     } catch (error) {
         console.error("❌ [ORQUESTADOR] Error en la ejecución:", error);
-        res.status(500).json({ message: "Falló la ejecución del script externo.", detalle: error.message });
+        // Sin `detalle`: el mensaje de exec trae la salida del robot, que puede
+        // incluir datos de la sesión bancaria. Queda en el registro de arriba.
+        res.status(500).json({ message: "Falló la ejecución del script externo." });
+    } finally {
+        await fs.unlink(jsonResultPath).catch(() => {});
+        robotBancoOcupado = false;
     }
 };
 export const uploadCartola = async (req, res) => {
@@ -281,8 +305,18 @@ export const uploadCartola = async (req, res) => {
         console.log("\n📥 [BACKEND] === RECIBIENDO PETICIÓN DE EXCEL ===");
         console.log("🏢 Empresa ID:", empresaId ? empresaId : "NULL (Modo Global)");
         
-        if (!movimientos || movimientos.length === 0) {
+        if (!Array.isArray(movimientos) || movimientos.length === 0) {
             return res.status(400).json({ message: "No se detectaron movimientos válidos." });
+        }
+        // Una sola fila con fecha imposible tumbaba el INSERT de toda la cartola
+        // con un 500. Se avisa cuáles son en vez de perder el archivo entero.
+        const malas = movimientos
+            .map((m, i) => (esFechaValida(String(m?.fecha ?? '')) ? null : i + 1))
+            .filter(Boolean);
+        if (malas.length) {
+            return res.status(400).json({
+                message: `Hay ${malas.length} fila(s) con fecha inválida (filas ${malas.slice(0, 10).join(', ')}${malas.length > 10 ? '…' : ''}). Se esperaba AAAA-MM-DD.`,
+            });
         }
 
         // 1. OBTENER MOVIMIENTOS YA EXISTENTES EN LA BASE DE DATOS
