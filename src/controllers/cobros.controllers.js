@@ -4,6 +4,9 @@ import { cleanRut } from '../lib/rut.js';
 // Robot masivo del SII (el mismo de Emisión de DTE → Factura Electrónica).
 import { emitirLotePuppeteer, estadoRobot } from '../components/facturacion/scripts/factura_masiva.mjs';
 import { registrar } from '../utils/bitacora.js';
+import { credencialesDelSistema, puedeUsarCuentaDelSistema } from '../utils/credencialesFacturacion.js';
+import { claveDeCuenta, cuentaOcupada, tomarCuenta, soltarCuenta, motivoOcupada } from '../utils/candadoSii.js';
+import { reservarLote33, liberarLote33, progresoLoteController } from './dte.controllers.js';
 // Neto, IVA, total y saldo de un cobro. La MISMA regla que usa la pantalla:
 // copiada acá, el mes sumaría una cosa y la fila mostraría otra.
 import { montosDeCobro, saldoDeCobro } from '../lib/montosCobro.js';
@@ -1618,11 +1621,20 @@ export const previsualizarFacturacion = async (req, res) => {
 };
 
 export const facturarCobrosMasivo = async (req, res) => {
+    let claveSii = null;
+    let reservado = false;
     try {
         if (estadoRobot.activo) {
             return res.status(409).json({ success: false, message: 'El facturador masivo ya está en ejecución. Espera a que termine.' });
         }
         const organizacionId = req.user?.organizacionId || null;
+        // LA CUENTA DEL SII DEL SISTEMA, SOLO PARA SU ORGANIZACIÓN · 03-10-2026
+        // El robot se lanzaba sin credenciales y tomaba las del `.env`: el
+        // administrador de CUALQUIER organización emitía el lote con el RUT de la
+        // firma dueña. Es la misma regla que Facturación (dte.controllers.js).
+        if (!await puedeUsarCuentaDelSistema(organizacionId)) {
+            return res.status(403).json({ success: false, message: 'Tu organización no puede facturar con la cuenta del SII del sistema.' });
+        }
         const mesNombre = new Date().toLocaleDateString('es-CL', { month: 'long', year: 'numeric', timeZone: 'America/Santiago' });
 
         // Lista revisada desde el frontend (preview editable); si no viene, se arma
@@ -1750,6 +1762,24 @@ export const facturarCobrosMasivo = async (req, res) => {
             .filter(c => !enviados.has(c.id) && !morosos.has(c.empresa_id))
             .map(c => c.razon_social);
 
+        // EL CANDADO DE LA CUENTA Y DEL ROBOT · 03-10-2026
+        // Este camino no tomaba el candado de la cuenta del SII: una factura
+        // manual con la misma cuenta a la vez abría dos sesiones y el SII botaba
+        // las dos a mitad de camino. Y el robot quedaba sin dueño: su avance (RUT
+        // y razón social de cada cliente) lo veía cualquier organización.
+        claveSii = claveDeCuenta(credencialesDelSistema());
+        const usoSii = cuentaOcupada(claveSii);
+        if (usoSii) {
+            claveSii = null;
+            return res.status(409).json({ success: false, message: `No se puede facturar ahora: ${motivoOcupada(usoSii)}. Espera a que termine.` });
+        }
+        if (!reservarLote33(req)) {
+            claveSii = null;
+            return res.status(409).json({ success: false, message: 'El facturador masivo ya está en ejecución. Espera a que termine.' });
+        }
+        reservado = true;
+        tomarCuenta(claveSii, `lote de cobros (${facturas.length})`, req.user?.nombre || null);
+
         // ────────────────────────────────────────────────────────────────────
         // QUIÉN LANZÓ LA FACTURACIÓN MASIVA
         // ────────────────────────────────────────────────────────────────────
@@ -1858,22 +1888,31 @@ export const facturarCobrosMasivo = async (req, res) => {
             }
         };
 
-        emitirLotePuppeteer(facturas)
+        const clave = claveSii;
+        claveSii = null;      // desde acá lo suelta el robot al terminar, no el catch
+        reservado = false;
+        emitirLotePuppeteer(facturas, credencialesDelSistema())
             .then(() => cerrarLote(true))
             .catch(async err => {
                 console.error('❌ Error en facturación masiva de cobros:', err);
                 estadoRobot.activo = false;
                 // Aunque el lote falle a medias, lo ya emitido debe quedar vinculado.
                 await cerrarLote(false, err);
-            });
+            })
+            .finally(() => { soltarCuenta(clave); liberarLote33(); });
     } catch (err) {
+        if (claveSii) soltarCuenta(claveSii);
+        if (reservado) liberarLote33();
         console.error('❌ Error en facturarCobrosMasivo:', err.message);
         if (!res.headersSent) res.status(500).json({ success: false, message: 'Error al iniciar la facturación masiva.' });
     }
 };
 
-// Progreso en vivo del robot masivo (para la barra en Cobro del Mes).
-export const progresoFacturacion = (req, res) => res.status(200).json(estadoRobot);
+// Progreso en vivo del robot masivo (para la barra en Cobro del Mes): solo para
+// la organización que lo lanzó (ver dte.controllers.js, progresoLoteController).
+// (Se llama al momento y no se asigna: dte.controllers importa de este archivo
+// y este de aquel; al cargar, uno de los dos todavía no existe.)
+export const progresoFacturacion = (req, res) => progresoLoteController(req, res);
 
 // Vincula los folios recién emitidos con sus cobros POR_EMITIR, pasándolos a
 // PENDIENTE_PAGO.

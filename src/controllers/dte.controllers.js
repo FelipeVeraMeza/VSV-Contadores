@@ -6,20 +6,22 @@ import { crear_cliente } from '../controllers/clientes.controllers.js';
 // 🤖 IMPORTACIÓN DE ROBOTS PUPPETEER
 // ==========================================
 // Robots para Factura Electrónica (DTE 33)
-import { emitirFacturaPuppeteer } from '../components/facturacion/scripts/factura_manual.mjs';
-import { emitirLotePuppeteer, estadoRobot } from '../components/facturacion/scripts/factura_masiva.mjs';
+import { emitirFacturaPuppeteer, estadoFacturaManual } from '../components/facturacion/scripts/factura_manual.mjs';
+import { emitirLotePuppeteer, estadoRobot, detenerRobot } from '../components/facturacion/scripts/factura_masiva.mjs';
 import { reenviarCorreoIndividual, reenviarCorreosMasivo } from '../components/facturacion/scripts/revisar para envios/mensajes_facturador_masivo.mjs';
 import { obtenerDestinatariosRecordatorio, enviarRecordatoriosPago, estadoRecordatorio } from '../components/facturacion/scripts/revisar para envios/recordatorio_pago.mjs';
-import { credencialesParaFacturar, describirCredenciales } from '../utils/credencialesFacturacion.js';
+import { credencialesParaFacturar, describirCredenciales, puedeUsarCuentaDelSistema } from '../utils/credencialesFacturacion.js';
 import { registrar } from '../utils/bitacora.js';
 import { ultimoProceso } from '../utils/procesoEnCurso.js';
 import { claveDeCuenta, cuentaOcupada, tomarCuenta, soltarCuenta, motivoOcupada } from '../utils/candadoSii.js';
 import { pool } from '../database/db.js';
 import { diaDe } from '../lib/hoyChile.js';
+import { empresaPermitida } from '../utils/scope.js';
+import { ES_UUID } from '../middleware/uuid.middleware.js';
 
 // Robots para Factura Exenta (DTE 34)
 import { emitirExentaPuppeteer } from '../components/facturacion/scripts/exenta_manual.mjs';
-import { emitirLoteExentaPuppeteer, estadoRobotExenta } from '../components/facturacion/scripts/exenta_masiva.mjs';
+import { emitirLoteExentaPuppeteer, estadoRobotExenta, detenerRobotExenta } from '../components/facturacion/scripts/exenta_masiva.mjs';
 
 // Robot para Notas (DTE 61 y 56)
 import { emitirNotaCDPuppeteer } from '../components/facturacion/scripts/nota_credito_debito.mjs';
@@ -31,8 +33,20 @@ import { sincronizarAnulaciones } from './cobros.controllers.js';
 // Credenciales del SII con las que se va a emitir: las del usuario que apretó el
 // botón si las tiene cargadas en su perfil, y si no las del sistema. Queda
 // escrito en el log con cuál salió, que hasta ahora era imposible de saber.
+// LO QUE VE EL NAVEGADOR CUANDO ALGO FALLA · 03-10-2026
+// Los errores del robot («el SII rechazó el RUT», «no se encontró el folio») le
+// sirven a quien factura y se dejan pasar. Los de Postgres (traen nombres de
+// tablas y restricciones) y los que llevan rutas del servidor no: van al
+// registro y al navegador sale un texto genérico.
+const mensajeSeguro = (error) => {
+    const m = String(error?.message || '');
+    const deLaBase = typeof error?.code === 'string' && /^[0-9A-Z]{5}$/.test(error.code);
+    const conRutas = /[A-Za-z]:\\|\/(home|app|usr|src|node_modules)\//.test(m);
+    return (!m || deLaBase || conRutas) ? 'Error interno. Revisa el registro del servidor.' : m;
+};
+
 const credencialesDe = async (req) => {
-    const resuelto = await credencialesParaFacturar(req.user?.usuarioId, req.user?.nombre);
+    const resuelto = await credencialesParaFacturar(req.user?.usuarioId, req.user?.nombre, req.user?.organizacionId || null);
     console.log(describirCredenciales(resuelto, req.user?.nombre));
     return resuelto.credenciales;
 };
@@ -62,12 +76,109 @@ export const estadoReenvio = {
     iniciado: null, terminado: null,
 };
 
+// ============================================================================
+// DE QUÉ ORGANIZACIÓN ES CADA ROBOT · 03-10-2026
+// ----------------------------------------------------------------------------
+// El avance de los robots vive en memoria y es UNO para todo el servidor. Las
+// rutas lo devolvían entero a cualquiera con el módulo de facturación: otra
+// organización veía los RUT y razones sociales del lote ajeno, y su botón
+// «Detener» le cortaba el lote a la otra a mitad de camino. Y como el candado
+// del SII es por cuenta, dos organizaciones (cuentas distintas) podían lanzar
+// un lote a la vez y los dos escribían el mismo `estadoRobot`.
+//
+// Se anota quién lanzó cada robot: solo esa organización ve su avance y puede
+// detenerlo, y un lote no arranca mientras otro corre.
+// ============================================================================
+const orgDe = (req) => req.user?.organizacionId || null;
+const duenoRobot = { lote33: undefined, lote34: undefined, manual33: undefined };
+const loteCorriendo = { lote33: false, lote34: false };
+const robotEsMio = (robot, req) => duenoRobot[robot] === undefined || duenoRobot[robot] === orgDe(req);
+
+// Lo que ve quien no lanzó el robot: el mismo formato, en reposo. `ocupado`
+// avisa que el robot está tomado sin decir por quién ni con qué.
+const enReposo = (estado) => ({
+    ...Object.fromEntries(Object.entries(estado).map(([k, v]) => [k,
+        Array.isArray(v) ? [] : typeof v === 'number' ? 0 : typeof v === 'boolean' ? false
+            : typeof v === 'string' ? '' : null])),
+    ocupado: estado.activo === true,
+});
+
+// El otro camino que lanza el MISMO robot de lotes: «Facturar» en Cobro del Mes
+// (cobros.controllers.js). Reserva el robot a nombre de la organización, o
+// devuelve false si ya hay un lote corriendo.
+export const reservarLote33 = (req) => {
+    if (loteCorriendo.lote33 || estadoRobot.activo) return false;
+    loteCorriendo.lote33 = true;
+    duenoRobot.lote33 = orgDe(req);
+    return true;
+};
+export const liberarLote33 = () => { loteCorriendo.lote33 = false; };
+
+export const progresoLoteController = (req, res) =>
+    res.json(robotEsMio('lote33', req) ? estadoRobot : enReposo(estadoRobot));
+export const progresoLoteExentaController = (req, res) =>
+    res.json(robotEsMio('lote34', req) ? estadoRobotExenta : enReposo(estadoRobotExenta));
+export const progresoManualController = (req, res) =>
+    res.json(robotEsMio('manual33', req) ? estadoFacturaManual : enReposo(estadoFacturaManual));
+
+export const detenerLoteController = (req, res) => {
+    if (!robotEsMio('lote33', req)) return res.status(409).json({ ok: false, message: 'No hay un lote de tu organización en curso.' });
+    detenerRobot();
+    return res.json({ ok: true, message: 'Orden de detención enviada (DTE 33).' });
+};
+export const detenerLoteExentaController = (req, res) => {
+    if (!robotEsMio('lote34', req)) return res.status(409).json({ ok: false, message: 'No hay un lote de tu organización en curso.' });
+    detenerRobotExenta();
+    return res.json({ ok: true, message: 'Orden de detención enviada (DTE 34).' });
+};
+
+// ============================================================================
+// LA EMPRESA A LA QUE SE FACTURA ES DE TU ORGANIZACIÓN · 03-10-2026
+// ----------------------------------------------------------------------------
+// Los robots guardan el documento y crean el cobro con el `empresa_id` que
+// manda la pantalla, tal cual. Con el id de una empresa de otra organización
+// la factura quedaba en el historial de ESA empresa y el cobro en su cartera.
+// «EXTERNO» y «SIN_ID» son válidos: el robot busca o crea la empresa por RUT
+// dentro de la organización de quien factura.
+// ============================================================================
+const SIN_EMPRESA = ['EXTERNO', 'SIN_ID'];
+const empresaAjena = async (req, empresaId) => {
+    if (empresaId === undefined || empresaId === null || empresaId === '' || SIN_EMPRESA.includes(empresaId)) return false;
+    return !await empresaPermitida(req, empresaId);
+};
+// Para un lote: una sola consulta con todas las empresas distintas.
+const empresasAjenasDelLote = async (req, facturas) => {
+    const ids = [...new Set(facturas.map(f => f?.empresa_id)
+        .filter(id => id !== undefined && id !== null && id !== '' && !SIN_EMPRESA.includes(id)))];
+    if (!ids.length) return [];
+    const malas = ids.filter(id => !ES_UUID.test(String(id)));
+    const buenas = ids.filter(id => ES_UUID.test(String(id)));
+    const { rows } = await pool.query(
+        `SELECT id::text FROM empresa WHERE id = ANY($1::uuid[]) AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
+        [buenas, orgDe(req)]);
+    const propias = new Set(rows.map(r => r.id));
+    return [...malas, ...buenas.filter(id => !propias.has(id))];
+};
+
+// El reenvío de correos y la descarga de PDF entran al SII con la cuenta del
+// SISTEMA y buscan el folio en SUS emitidos. Desde otra organización eso era
+// bajar —o hacer que se le mandara a cualquier correo— una factura ajena.
+export const soloLaDuenaDeLaCuenta = async (req, res) => {
+    if (await puedeUsarCuentaDelSistema(orgDe(req))) return true;
+    res.status(403).json({ ok: false, error: 'Tu organización no puede usar la cuenta del SII del sistema para esto.' });
+    return false;
+};
+
 /**
  * Resuelve las credenciales del que factura y toma el candado de ESA cuenta.
  * Devuelve null (y ya respondió 409) si la cuenta está ocupada.
  */
 const tomarSiiPara = async (req, res, etiqueta) => {
     const credenciales = await credencialesDe(req);
+    if (!credenciales) {
+        res.status(400).json({ ok: false, error: 'No tienes una cuenta del SII para facturar. Carga tu RUT y clave del SII en Mi Perfil.' });
+        return null;
+    }
     const clave = claveDeCuenta(credenciales);
 
     const uso = cuentaOcupada(clave);
@@ -91,9 +202,13 @@ export const emitirManualController = async (req, res) => {
         if (!empresaId) {
             return res.status(400).json({ ok: false, error: "Falta el ID de la empresa emisora." });
         }
+        if (await empresaAjena(req, empresaId)) {
+            return res.status(403).json({ ok: false, error: 'Esa empresa no es de tu organización.' });
+        }
 
         const sii = await tomarSiiPara(req, res, 'factura afecta (33)');
         if (!sii) return;
+        duenoRobot.manual33 = orgDe(req);
 
         console.log("🤖 Iniciando Robot para FACTURA AFECTA (33)...");
         try {
@@ -114,7 +229,7 @@ export const emitirManualController = async (req, res) => {
 
     } catch(error) {
         console.error("❌ Error en emitirManualController:", error);
-        return res.status(500).json({ ok: false, error: error.message });
+        return res.status(500).json({ ok: false, error: mensajeSeguro(error) });
     }
 };
 
@@ -141,11 +256,20 @@ export const emitirMasivoController = async (req, res) => {
                      + 'No se emitió nada: corrige el precio o quítalas del lote.',
             });
         }
+        if (loteCorriendo.lote33 || estadoRobot.activo) {
+            return res.status(409).json({ ok: false, error: 'Ya hay un lote de facturas afectas en curso. Espera a que termine.' });
+        }
+        const ajenas = await empresasAjenasDelLote(req, facturas);
+        if (ajenas.length) {
+            return res.status(403).json({ ok: false, error: `${ajenas.length} fila(s) apuntan a una empresa que no es de tu organización. No se emitió nada.` });
+        }
 
         // Se resuelve ANTES de responder: después de `res.json` ya no hay a quién
         // avisarle si la cuenta está ocupada o si no tiene credenciales.
         const sii = await tomarSiiPara(req, res, `lote de ${facturas.length} factura(s) afecta(s)`);
         if (!sii) return;
+        duenoRobot.lote33 = orgDe(req);
+        loteCorriendo.lote33 = true;
 
         console.log(`[INFO] Lote MASIVO AFECTO (33): ${facturas.length} registros. Iniciando...`);
         await registrar(req, {
@@ -163,10 +287,11 @@ export const emitirMasivoController = async (req, res) => {
             })
             // El lote corre en segundo plano: la cuenta se suelta cuando TERMINA,
             // no cuando se le responde al navegador.
-            .finally(() => soltarCuenta(sii.clave));
+            .finally(() => { soltarCuenta(sii.clave); loteCorriendo.lote33 = false; });
 
     } catch (error) {
-        if (!res.headersSent) res.status(500).json({ ok: false, error: error.message });
+        loteCorriendo.lote33 = false;
+        if (!res.headersSent) res.status(500).json({ ok: false, error: mensajeSeguro(error) });
     }
 };
 
@@ -179,6 +304,7 @@ export const reenviarCorreoController = async (req, res) => {
         if (!folio) {
             return res.status(400).json({ ok: false, error: "Falta el número de folio." });
         }
+        if (!await soloLaDuenaDeLaCuenta(req, res)) return;
         // No reenviar mientras el facturador masivo está usando el SII (misma cuenta).
         if (estadoRobot.activo) {
             return res.status(409).json({ ok: false, error: "El facturador masivo está en ejecución. Espera a que termine para reenviar correos." });
@@ -205,7 +331,7 @@ export const reenviarCorreoController = async (req, res) => {
     } catch (error) {
         correoEnCurso = false;
         console.error("❌ Error en reenviarCorreoController:", error);
-        if (!res.headersSent) res.status(500).json({ ok: false, error: error.message });
+        if (!res.headersSent) res.status(500).json({ ok: false, error: mensajeSeguro(error) });
     }
 };
 
@@ -247,6 +373,8 @@ export const getCorreosLogController = async (req, res) => {
                            COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = c.id), 0) AS pagado
                       FROM cobro_mensual c
                      WHERE TRIM(c.folio) = TRIM(cf.folio)
+                       -- El folio solo no basta: cada firma tiene su serie.
+                       AND c.organizacion_id IS NOT DISTINCT FROM $1::uuid
                      ORDER BY c.periodo DESC
                      LIMIT 1
                ) cm ON true
@@ -317,6 +445,7 @@ export const getCorreosLogController = async (req, res) => {
                            COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = c.id), 0) AS pagado
                       FROM cobro_mensual c
                      WHERE TRIM(c.folio) = de.folio::text
+                       AND c.organizacion_id IS NOT DISTINCT FROM $1::uuid
                      ORDER BY c.periodo DESC LIMIT 1
                ) cm ON true
               WHERE de.tipo_dte IN (33, 34)
@@ -327,7 +456,8 @@ export const getCorreosLogController = async (req, res) => {
                           WHERE c2.estado = 'PENDIENTE_PAGO'
                             AND c2.organizacion_id IS NOT DISTINCT FROM $1::uuid))
                 AND NOT EXISTS (
-                    SELECT 1 FROM correos_facturas cf2 WHERE TRIM(cf2.folio) = de.folio::text)
+                    SELECT 1 FROM correos_facturas cf2 WHERE TRIM(cf2.folio) = de.folio::text
+                       AND cf2.organizacion_id IS NOT DISTINCT FROM $1::uuid)
               ORDER BY de.fecha_emision DESC
               LIMIT 200`,
             [req.user?.organizacionId || null, req.query.periodo || null]
@@ -338,7 +468,7 @@ export const getCorreosLogController = async (req, res) => {
         res.json({ ok: true, correos });
     } catch (e) {
         console.error("❌ Error leyendo correos_facturas:", e.message);
-        res.json({ ok: true, correos: [], error: e.message });
+        res.json({ ok: true, correos: [], error: mensajeSeguro(e) });
     }
 };
 
@@ -349,6 +479,7 @@ export const reenviarCorreosMasivoController = async (req, res) => {
         if (!Array.isArray(items) || items.length === 0) {
             return res.status(400).json({ ok: false, error: "No hay correos seleccionados." });
         }
+        if (!await soloLaDuenaDeLaCuenta(req, res)) return;
         if (estadoRobot.activo) {
             return res.status(409).json({ ok: false, error: "El facturador masivo está en ejecución. Espera a que termine." });
         }
@@ -386,7 +517,7 @@ export const reenviarCorreosMasivoController = async (req, res) => {
     } catch (error) {
         correoEnCurso = false;
         console.error("❌ Error en reenviarCorreosMasivoController:", error);
-        if (!res.headersSent) res.status(500).json({ ok: false, error: error.message });
+        if (!res.headersSent) res.status(500).json({ ok: false, error: mensajeSeguro(error) });
     }
 };
 
@@ -420,7 +551,7 @@ export const previewRecordatoriosController = async (req, res) => {
         });
     } catch (error) {
         console.error("❌ Error en previewRecordatoriosController:", error.message);
-        res.status(500).json({ ok: false, error: error.message });
+        res.status(500).json({ ok: false, error: mensajeSeguro(error) });
     }
 };
 
@@ -460,7 +591,7 @@ export const enviarRecordatoriosController = async (req, res) => {
     } catch (error) {
         correoEnCurso = false;
         console.error("❌ Error en enviarRecordatoriosController:", error.message);
-        if (!res.headersSent) res.status(500).json({ ok: false, error: error.message });
+        if (!res.headersSent) res.status(500).json({ ok: false, error: mensajeSeguro(error) });
     }
 };
 
@@ -509,6 +640,9 @@ export const emitirExentaManualController = async (req, res) => {
         if (!empresaId) {
             return res.status(400).json({ ok: false, error: "Falta el ID de la empresa emisora." });
         }
+        if (await empresaAjena(req, empresaId)) {
+            return res.status(403).json({ ok: false, error: 'Esa empresa no es de tu organización.' });
+        }
 
         const sii = await tomarSiiPara(req, res, 'factura exenta (34)');
         if (!sii) return;
@@ -530,7 +664,7 @@ export const emitirExentaManualController = async (req, res) => {
 
     } catch(error) {
         console.error("❌ Error en emitirExentaManualController:", error);
-        return res.status(500).json({ ok: false, error: error.message });
+        return res.status(500).json({ ok: false, error: mensajeSeguro(error) });
     }
 };
 
@@ -549,8 +683,18 @@ export const emitirExentaMasivaController = async (req, res) => {
             });
         }
 
+        if (loteCorriendo.lote34 || estadoRobotExenta.activo) {
+            return res.status(409).json({ ok: false, error: 'Ya hay un lote de facturas exentas en curso. Espera a que termine.' });
+        }
+        const ajenas = await empresasAjenasDelLote(req, facturas);
+        if (ajenas.length) {
+            return res.status(403).json({ ok: false, error: `${ajenas.length} fila(s) apuntan a una empresa que no es de tu organización. No se emitió nada.` });
+        }
+
         const sii = await tomarSiiPara(req, res, `lote de ${facturas.length} factura(s) exenta(s)`);
         if (!sii) return;
+        duenoRobot.lote34 = orgDe(req);
+        loteCorriendo.lote34 = true;
 
         console.log(`[INFO] Lote MASIVO EXENTO (34): ${facturas.length} registros. Iniciando...`);
         await registrar(req, {
@@ -561,11 +705,16 @@ export const emitirExentaMasivaController = async (req, res) => {
         res.status(200).json({ ok: true, mensaje: "Lote recibido (34). Procesando en segundo plano." });
 
         emitirLoteExentaPuppeteer(facturas, sii.credenciales)
-            .catch(error => { console.error(`\n❌ Error en proceso masivo (34):`, error); })
-            .finally(() => soltarCuenta(sii.clave));
+            .catch(error => {
+                console.error(`\n❌ Error en proceso masivo (34):`, error);
+                // Igual que el lote 33: si el motor revienta, no queda «activo» para siempre.
+                estadoRobotExenta.activo = false;
+            })
+            .finally(() => { soltarCuenta(sii.clave); loteCorriendo.lote34 = false; });
 
     } catch (error) {
-        if (!res.headersSent) res.status(500).json({ ok: false, error: error.message });
+        loteCorriendo.lote34 = false;
+        if (!res.headersSent) res.status(500).json({ ok: false, error: mensajeSeguro(error) });
     }
 };
 
@@ -587,8 +736,11 @@ export const emitirNotaController = async (req, res) => {
             console.error("❌ Petición rechazada: Falta el RUT o el Folio.");
             return res.status(400).json({ 
                 ok: false, 
-                error: "Faltan datos. Se requiere al menos RUT del cliente y Folio a afectar." 
+                error: "Faltan datos. Se requiere al menos RUT del cliente y Folio a afectar."
             });
+        }
+        if (await empresaAjena(req, datos.empresa_id)) {
+            return res.status(403).json({ ok: false, error: 'Esa empresa no es de tu organización.' });
         }
 
         // UNA FACTURA SE ANULA UNA SOLA VEZ · 30-09-2026
@@ -597,12 +749,18 @@ export const emitirNotaController = async (req, res) => {
         // emitía lo que se le pidiera. Se revisa ANTES de abrir el SII.
         if (Number(datos.tipo_documento) === 61 && String(datos.referencia?.codigo) === '1') {
             const tipoRef = Number(datos.referencia?.tipo_dte) || 33;
+            // Solo las notas de ESTA organización: la serie de folios es de cada
+            // firma, y la nota que anuló el 1472 de otra no dice nada del nuestro.
             const { rows: previas } = await pool.query(
-                `SELECT folio, fecha_emision FROM documentos_emitidos
-                  WHERE tipo_dte = 61 AND cod_ref = 1
-                    AND folio_ref = $1 AND tipo_dte_ref = $2
-                  ORDER BY fecha_emision LIMIT 1`,
-                [String(datos.referencia.folio).replace(/\D/g, '') || null, tipoRef]);
+                `SELECT d.folio, d.fecha_emision FROM documentos_emitidos d
+                   LEFT JOIN empresa e ON e.id = d.empresa_id
+                  WHERE d.tipo_dte = 61 AND d.cod_ref = 1
+                    AND d.folio_ref = $1 AND d.tipo_dte_ref = $2
+                    -- Una nota sin empresa no se sabe de quién es: cuenta (mejor
+                    -- frenar de más que acreditar dos veces).
+                    AND (d.empresa_id IS NULL OR e.organizacion_id IS NOT DISTINCT FROM $3::uuid)
+                  ORDER BY d.fecha_emision LIMIT 1`,
+                [String(datos.referencia.folio).replace(/\D/g, '') || null, tipoRef, orgDe(req)]);
             if (previas.length) {
                 // La fecha del SII se guarda a medianoche UTC: formateada en hora
                 // de Chile salía el día anterior. diaDe la toma tal cual.
@@ -621,7 +779,7 @@ export const emitirNotaController = async (req, res) => {
 
         console.log(`🚀 Iniciando motor Puppeteer en modo directo...`);
         try {
-        const resultado = await emitirNotaCDPuppeteer(datos, sii.credenciales);
+        const resultado = await emitirNotaCDPuppeteer({ ...datos, organizacion_id: orgDe(req) }, sii.credenciales);
         await registrar(req, {
             modulo: 'facturacion', accion: 'emitir_nota',
             entidad: 'documento', entidadId: resultado?.folio || null,
@@ -648,7 +806,7 @@ export const emitirNotaController = async (req, res) => {
 
     } catch (error) {
         console.error("❌ Error en emitirNotaController:", error.message);
-        return res.status(500).json({ ok: false, error: error.message });
+        return res.status(500).json({ ok: false, error: mensajeSeguro(error) });
     }
 };
 
@@ -778,7 +936,7 @@ export const emitirDTE = async (req, res) => {
     });
 
   } catch (error) {
-    return res.status(500).json({ ok: false, error: error.message });
+    return res.status(500).json({ ok: false, error: mensajeSeguro(error) });
   }
 };
 
@@ -787,13 +945,13 @@ export const getDtesEmitidos = async (req, res) => {
         const result = await siiBase.getDtes(req.body);
         if (result.ok) res.json(result); else res.status(500).json(result);
     } catch (error) {
-        res.status(500).json({ ok: false, error: error.message });
+        res.status(500).json({ ok: false, error: mensajeSeguro(error) });
     }
 };
 
 export const testConnection = async (req, res) => {
     try { res.json(await siiBase.testConexion()); } 
-    catch (error) { res.status(500).json({ ok: false, error: error.message }); }
+    catch (error) { res.status(500).json({ ok: false, error: mensajeSeguro(error) }); }
 }
 
 export const loginDTE = async (req, res) => {
@@ -819,26 +977,26 @@ export const getSessionData = async (req, res) => {
 
 export const verificarSesion = async (req, res) => {
     try { res.json(await siiBase.verificarSesion()); } 
-    catch (error) { res.status(500).json({ ok: false, error: error.message }); }
+    catch (error) { res.status(500).json({ ok: false, error: mensajeSeguro(error) }); }
 };
 
 export const cerrarSesion = async (req, res) => {
     try { res.json(await siiBase.cerrarSesion()); } 
-    catch (error) { res.status(500).json({ ok: false, error: error.message }); }
+    catch (error) { res.status(500).json({ ok: false, error: mensajeSeguro(error) }); }
 };
 
 export const obtenerPDF = async (req, res) => {
      try {
           const result = await siiBase.obtenerPDF(req.body);
           if (result.ok) res.json(result); else res.status(500).json(result);
-     } catch (error) { res.status(500).json({ ok: false, error: error.message }); }
+     } catch (error) { res.status(500).json({ ok: false, error: mensajeSeguro(error) }); }
 }
 
 export const emitirBoletaHonorarios = async (req, res) => {
      try {
           const result = await siiBase.emitirBoletaHonorarios(req.body);
           if(result.ok) res.json(result); else res.status(500).json(result);
-     } catch(error) { res.status(500).json({ ok: false, error: error.message }); }
+     } catch(error) { res.status(500).json({ ok: false, error: mensajeSeguro(error) }); }
 }
 
 // `getHistorialController` se quitó el 30-09-2026: usaba un cliente `supabase`
@@ -890,14 +1048,26 @@ export const facturasSinCobro = async (req, res) => {
                LEFT JOIN empresa e ON e.id = d.empresa_id
               WHERE d.tipo_dte IN (33, 34)
                 AND d.fecha_emision >= (now() AT TIME ZONE 'America/Santiago')::date - ($1 || ' months')::interval
+                -- SOLO LAS DE TU ORGANIZACIÓN · 03-10-2026
+                -- Antes el listado (y su total en pesos) traía las facturas de
+                -- todas las firmas, con razón social y correo del cliente ajeno.
+                -- Y como el folio se cruzaba solo, el cobro de otra firma con el
+                -- mismo número escondía una factura propia sin cobro.
+                AND (d.empresa_id IS NULL OR e.organizacion_id IS NOT DISTINCT FROM $2::uuid)
                 AND NOT EXISTS (SELECT 1 FROM cobro_mensual c
-                                 WHERE TRIM(c.folio) = d.folio::text)
+                                 WHERE TRIM(c.folio) = d.folio::text
+                                   AND c.organizacion_id IS NOT DISTINCT FROM $2::uuid)
                 -- Una anulada con nota de crédito no se persigue, con razón.
+                -- Antes bastaba CUALQUIER nota con ese folio de referencia, aunque
+                -- anulara una exenta o fuera de otra firma.
                 AND NOT EXISTS (SELECT 1 FROM documentos_emitidos nc
+                                  LEFT JOIN empresa ne ON ne.id = nc.empresa_id
                                  WHERE nc.tipo_dte = 61
-                                   AND nc.folio_ref::text = d.folio::text)
+                                   AND nc.folio_ref::text = d.folio::text
+                                   AND (nc.tipo_dte_ref IS NULL OR nc.tipo_dte_ref = d.tipo_dte)
+                                   AND (nc.empresa_id IS NULL OR ne.organizacion_id IS NOT DISTINCT FROM $2::uuid))
               ORDER BY d.fecha_emision DESC`,
-            [String(meses)]
+            [String(meses), orgDe(req)]
         );
 
         const total = rows.reduce((a, r) => a + Number(r.montoTotal || 0), 0);

@@ -12,6 +12,9 @@ const CredencialesSII = ({ embedded = false }) => {
 
   const [form, setForm] = useState({ dteRut: '', dteDv: '', dtePass: '', pfxPass: '', ciudad: 'Santiago' });
   const [tieneCredenciales, setTieneCredenciales] = useState(false);
+  // El servidor ya no devuelve las claves (03-10-2026): solo si hay una guardada.
+  // Con una guardada, dejar el campo vacío la conserva.
+  const [guardadas, setGuardadas] = useState({ pass: false, pfx: false });
   // La cuenta cuyo RUT es el `DTE_RUT` del sistema es la que factura hoy para
   // toda la oficina. No se le ofrece el formulario para no romper eso sin querer.
   const [esCuentaDelSistema, setEsCuentaDelSistema] = useState(false);
@@ -28,9 +31,10 @@ const CredencialesSII = ({ embedded = false }) => {
       const data = await res.json();
       if (data?.success) {
         setForm({
-          dteRut: data.dteRut || '', dteDv: data.dteDv || '', dtePass: data.dtePass || '',
-          pfxPass: data.pfxPass || '', ciudad: data.ciudad || 'Santiago'
+          dteRut: data.dteRut || '', dteDv: data.dteDv || '', dtePass: '',
+          pfxPass: '', ciudad: data.ciudad || 'Santiago'
         });
+        setGuardadas({ pass: !!data.tienePass, pfx: !!data.tienePfx });
         setTieneCredenciales(!!data.tieneCredenciales);
         setEsCuentaDelSistema(!!data.esCuentaDelSistema);
       }
@@ -47,7 +51,7 @@ const CredencialesSII = ({ embedded = false }) => {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!form.dteRut.trim() || !form.dteDv.trim() || !form.dtePass.trim()) {
+    if (!form.dteRut.trim() || !form.dteDv.trim() || (!form.dtePass.trim() && !guardadas.pass)) {
       toast({ variant: 'destructive', title: 'Faltan datos', description: 'RUT, dígito verificador y clave tributaria son obligatorios.' });
       return;
     }
@@ -58,6 +62,8 @@ const CredencialesSII = ({ embedded = false }) => {
       if (data?.success) {
         toast({ title: '✅ Credenciales guardadas', description: 'Se guardaron encriptadas correctamente.' });
         setTieneCredenciales(true);
+        setGuardadas(g => ({ pass: g.pass || !!form.dtePass.trim(), pfx: g.pfx || !!form.pfxPass.trim() }));
+        setForm(f => ({ ...f, dtePass: '', pfxPass: '' }));
       } else {
         toast({ variant: 'destructive', title: 'Error', description: data?.message || 'No se pudo guardar.' });
       }
@@ -144,7 +150,8 @@ const CredencialesSII = ({ embedded = false }) => {
               <div className="relative">
                 <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                 <input
-                  name="dtePass" type={showPass ? 'text' : 'password'} value={form.dtePass} onChange={handleChange} placeholder="••••••••"
+                  name="dtePass" type={showPass ? 'text' : 'password'} value={form.dtePass} onChange={handleChange}
+                  placeholder={guardadas.pass ? 'Guardada · déjala vacía para conservarla' : '••••••••'}
                   className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-[#efe8dd] rounded-xl text-sm text-slate-900 placeholder-gray-600 focus:outline-none focus:border-emerald-500/60 transition-all"
                 />
                 <button type="button" onClick={() => setShowPass(!showPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-900 transition-colors">
@@ -159,7 +166,8 @@ const CredencialesSII = ({ embedded = false }) => {
               <div className="relative">
                 <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                 <input
-                  name="pfxPass" type={showPfx ? 'text' : 'password'} value={form.pfxPass} onChange={handleChange} placeholder="••••••••"
+                  name="pfxPass" type={showPfx ? 'text' : 'password'} value={form.pfxPass} onChange={handleChange}
+                  placeholder={guardadas.pfx ? 'Guardada · déjala vacía para conservarla' : '••••••••'}
                   className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-[#efe8dd] rounded-xl text-sm text-slate-900 placeholder-gray-600 focus:outline-none focus:border-emerald-500/60 transition-all"
                 />
                 <button type="button" onClick={() => setShowPfx(!showPfx)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-900 transition-colors">

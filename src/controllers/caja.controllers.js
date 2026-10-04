@@ -2,7 +2,7 @@ import { pool } from '../database/db.js';
 // La lógica de movimientos + asiento vive en utils/caja.js porque también la usa
 // el interruptor "pago recibido" al contabilizar un documento, y ambas entradas
 // deben generar exactamente el mismo movimiento y el mismo asiento.
-import { crearAsientoCaja, borrarAsientoCaja } from '../utils/caja.js';
+import { crearAsientoCaja, borrarAsientoCaja, medioInvalido, MEDIOS_CAJA } from '../utils/caja.js';
 import { empresaPermitida, empresasVisibles, veSoloAsignadas } from '../utils/scope.js';
 import { diaDe } from '../lib/hoyChile.js';
 
@@ -35,10 +35,6 @@ const movimientoFueraDeAlcance = async (req, id) => {
 
 // Registrar recaudación (cobro a cliente) o pago (a proveedor)
 const TIPOS_CAJA = ['recaudacion', 'pago'];
-// Los mismos de la pantalla (GestionCaja). El medio decide la cuenta del asiento
-// (efectivo → Caja, el resto → Banco): uno inventado quedaba guardado tal cual.
-const MEDIOS_CAJA = ['efectivo', 'transferencia', 'cheque', 'tarjeta', 'otro'];
-const medioInvalido = (m) => m !== undefined && m !== null && m !== '' && !MEDIOS_CAJA.includes(m);
 
 export const crearMovimientoCaja = async (req, res) => {
   const { empresaId, tipo, fecha, rut, nombre, folio_asociado, monto, medio_pago, glosa } = req.body;

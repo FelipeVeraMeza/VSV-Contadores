@@ -81,6 +81,32 @@ export const loginLimiter = rateLimit({
   message: { message: 'Demasiados intentos fallidos. Espera 15 minutos antes de volver a intentar.' }
 });
 
+// TOPE POR IP, SIN IMPORTAR EL USUARIO · 03-10-2026
+// El de arriba es por IP + usuario: desde una IP se podían probar 10 claves
+// contra CADA RUT, y RUTs hay de sobra (rociar «Vsv2026!» sobre mil cuentas).
+// Este cuenta los fallidos de la IP entera. 60 deja trabajar a una oficina que
+// sale por una sola IP aunque varios se equivoquen.
+export const loginIpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(req.ip),
+  message: { message: 'Demasiados intentos fallidos desde esta conexión. Espera 15 minutos.' }
+});
+
+// El registro es público y crea una cuenta activa: sin tope, un script crea
+// miles. Cinco por hora por IP alcanza para quien se registra de verdad.
+export const registroLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(req.ip),
+  message: { message: 'Demasiados registros desde esta conexión. Intenta más tarde.' }
+});
+
 // ============================================================================
 // LÍMITE PROPIO PARA LAS ACCIONES QUE SALEN AL MUNDO
 // ----------------------------------------------------------------------------

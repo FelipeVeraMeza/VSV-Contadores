@@ -17,6 +17,9 @@
 // completan.
 // ============================================================================
 import { obtenerCredencialGlobal } from '../controllers/credenciales.controllers.js';
+import { pool } from '../database/db.js';
+import { generateHash } from './crypto.js';
+import { cleanRut } from '../lib/rut.js';
 
 export const credencialesDelSistema = () => ({
     DTE_RUT: process.env.DTE_RUT || '',
@@ -28,6 +31,40 @@ export const credencialesDelSistema = () => ({
 
 const completas = (c) => !!(c && c.DTE_RUT && c.DTE_DV && c.DTE_PASS);
 
+// ============================================================================
+// LA CUENTA DEL SISTEMA ES DE UNA ORGANIZACIÓN · 03-10-2026
+// ----------------------------------------------------------------------------
+// La cuenta del `.env` es la de una persona de UNA firma. Prestársela a
+// cualquiera que no cargó las suyas tenía sentido con una sola firma; con dos,
+// un usuario de la otra emitía documentos tributarios REALES con el RUT de esta,
+// y bajaba o reenviaba sus facturas.
+//
+// La organización dueña sale de `DTE_ORGANIZACION_ID` si está, y si no, de la
+// empresa del CRM con el RUT de la cuenta (hoy la persona titular está cargada
+// como cliente de su firma). Si no se puede saber, no se presta a nadie: mejor
+// pedir credenciales que facturar a nombre ajeno.
+// ============================================================================
+let orgDelSistema;   // undefined = todavía no calculada
+export const organizacionDelSistema = async () => {
+    if (process.env.DTE_ORGANIZACION_ID) return process.env.DTE_ORGANIZACION_ID;
+    if (orgDelSistema !== undefined) return orgDelSistema;
+    const { DTE_RUT, DTE_DV } = credencialesDelSistema();
+    if (!DTE_RUT || !DTE_DV) return (orgDelSistema = null);
+    const formas = [...new Set([`${DTE_RUT}-${DTE_DV}`, cleanRut(`${DTE_RUT}-${DTE_DV}`)])].map(generateHash);
+    // Un error de la base NO se guarda: se vuelve a intentar en la próxima.
+    const { rows } = await pool.query(
+        `SELECT DISTINCT organizacion_id::text AS org FROM empresa
+          WHERE rut_hash = ANY($1::text[]) AND organizacion_id IS NOT NULL`, [formas]);
+    orgDelSistema = rows.length === 1 ? rows[0].org : null;
+    if (!orgDelSistema) console.warn('⚠️  No se pudo saber de qué organización es la cuenta del SII del sistema: no se prestará. Define DTE_ORGANIZACION_ID.');
+    return orgDelSistema;
+};
+
+export const puedeUsarCuentaDelSistema = async (organizacionId) => {
+    const dueña = await organizacionDelSistema();
+    return !!dueña && dueña === (organizacionId || null);
+};
+
 /**
  * Credenciales para el robot, según quién esté facturando.
  *
@@ -35,11 +72,16 @@ const completas = (c) => !!(c && c.DTE_RUT && c.DTE_DV && c.DTE_PASS);
  * las del sistema. `origen` sirve para dejarlo escrito en el log y saber después
  * con qué cuenta salió cada documento.
  */
-export const credencialesParaFacturar = async (usuarioId, nombreUsuario = null) => {
+export const credencialesParaFacturar = async (usuarioId, nombreUsuario = null, organizacionId = null) => {
     const sistema = credencialesDelSistema();
+    // Las del sistema, solo para la organización dueña de esa cuenta. Si no,
+    // `credenciales: null` y quien llama le pide al usuario cargar las suyas.
+    const delSistema = async (motivo) => (await puedeUsarCuentaDelSistema(organizacionId)
+        ? { credenciales: sistema, origen: 'sistema', motivo }
+        : { credenciales: null, origen: 'ninguna', motivo });
 
     if (!usuarioId) {
-        return { credenciales: sistema, origen: 'sistema', motivo: 'no se identificó al usuario' };
+        return delSistema('no se identificó al usuario');
     }
 
     let propias = null;
@@ -50,11 +92,7 @@ export const credencialesParaFacturar = async (usuarioId, nombreUsuario = null) 
     }
 
     if (!completas(propias)) {
-        return {
-            credenciales: sistema,
-            origen: 'sistema',
-            motivo: propias ? 'las suyas están incompletas' : 'no tiene credenciales cargadas',
-        };
+        return delSistema(propias ? 'las suyas están incompletas' : 'no tiene credenciales cargadas');
     }
 
     // La clave del certificado puede faltar aunque el resto esté: se completa
@@ -72,6 +110,7 @@ export const credencialesParaFacturar = async (usuarioId, nombreUsuario = null) 
 /** Una línea para el log, sin exponer claves. */
 export const describirCredenciales = ({ credenciales, origen, motivo }, nombreUsuario) => {
     const quien = nombreUsuario || 'usuario desconocido';
+    if (!credenciales) return `🔒 ${quien} no tiene cuenta del SII propia y su organización no es la dueña de la del sistema — ${motivo}.`;
     const rut = `${credenciales.DTE_RUT}-${credenciales.DTE_DV}`;
     return origen === 'usuario'
         ? `🔑 Facturando como ${quien} con SU cuenta del SII (${rut}).`

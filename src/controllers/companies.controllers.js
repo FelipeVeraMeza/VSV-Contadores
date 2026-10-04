@@ -2,7 +2,7 @@ import { pool } from "../database/db.js";
 import { encrypt, decrypt, generateHash } from "../utils/crypto.js";
 import { cleanRut } from "../lib/rut.js";
 import { registrar } from '../utils/bitacora.js';
-import { veSoloAsignadas } from '../utils/scope.js';
+import { veSoloAsignadas, empresaPermitida } from '../utils/scope.js';
 
 export const getAssignedCompanies = async (req, res) => {
     try {
@@ -102,8 +102,29 @@ export const listCompaniesLista = async (req, res) => {
 
 export const getCompanies = async (req, res) => {
     try {
-        const { usuarioId, search, page = 0, limit = 10 } = req.query;
-        const offset = parseInt(page) * parseInt(limit);
+        const { search } = req.query;
+        // Un `limit` o `page` que no es número daba NaN → 500. Y sin tope, una
+        // sola llamada bajaba la cartera entera con los RUT descifrados.
+        // 1000: GestionUsuarios pide todas de una vez para el selector de asignación.
+        const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 1000);
+        const page = Math.max(parseInt(req.query.page, 10) || 0, 0);
+        const offset = page * limit;
+
+        // QUIÉN VE QUÉ · 03-10-2026
+        // 1. El filtro de organización solo se ponía si el usuario TENÍA una: una
+        //    cuenta sin organización —las que crea el registro público— recibía
+        //    las empresas de TODAS, con su RUT.
+        // 2. `usuarioId` lo elegía el navegador: quien solo ve lo asignado no lo
+        //    mandaba y recibía la organización entera, o mandaba el id de otro.
+        // Ahora la organización va siempre, y el recorte por asignación lo
+        // decide el servidor.
+        const yo = req.user || {};
+        let usuarioId = null;
+        if (veSoloAsignadas(req)) {
+            usuarioId = yo.usuarioId || '00000000-0000-0000-0000-000000000000';
+        } else if (req.query.usuarioId && req.query.usuarioId !== 'undefined' && req.query.usuarioId !== 'null') {
+            usuarioId = String(req.query.usuarioId);   // mirar las de un usuario: la organización va igual abajo
+        }
 
         let queryParams = [];
         let whereClauses = [];
@@ -118,18 +139,17 @@ export const getCompanies = async (req, res) => {
             LEFT JOIN sucursal s ON e.id = s.empresa_id AND s.es_casa_matriz = TRUE
         `;
 
-        if (usuarioId && usuarioId !== 'undefined' && usuarioId !== 'null') {
+        if (usuarioId) {
+            if (!/^[0-9a-f-]{36}$/i.test(usuarioId)) return res.status(400).json({ success: false, message: 'Usuario no válido.' });
             query += ` JOIN audita a ON a.empresa_id = e.id `;
             whereClauses.push(`a.usuario_id = $${queryParams.length + 1}`);
             queryParams.push(usuarioId);
         }
 
-        // Filtro de organización (aislamiento entre dueños)
+        // Filtro de organización (aislamiento entre dueños): SIEMPRE.
         const organizacionId = req.user?.organizacionId || null;
-        if (organizacionId) {
-            whereClauses.push(`e.organizacion_id = $${queryParams.length + 1}`);
-            queryParams.push(organizacionId);
-        }
+        whereClauses.push(`e.organizacion_id IS NOT DISTINCT FROM $${queryParams.length + 1}::uuid`);
+        queryParams.push(organizacionId);
 
         if (search && search.trim() !== '') {
             const searchTerm = search.trim();
@@ -150,7 +170,7 @@ export const getCompanies = async (req, res) => {
         }
 
         query += ` ORDER BY e.razon_social ASC LIMIT $${queryParams.length + 1} OFFSET $${queryParams.length + 2}`;
-        queryParams.push(parseInt(limit));
+        queryParams.push(limit);
         queryParams.push(offset);
 
         const { rows } = await pool.query(query, queryParams);
@@ -173,7 +193,7 @@ export const getCompanies = async (req, res) => {
 
         return res.json({
             companies,
-            nextPage: hasNextPage ? parseInt(page) + 1 : null,
+            nextPage: hasNextPage ? page + 1 : null,
             totalCount
         });
 
@@ -190,8 +210,19 @@ export const getCompanyById = async (req, res) => {
     try {
         const { id } = req.params;
 
+        // LA FICHA, CON CLAVE DEL SII, SOLO A QUIEN LE TOCA · 03-10-2026
+        // No se miraba de quién era la empresa: un administrador de otra
+        // organización —o uno que solo ve lo asignado— leía la ficha completa de
+        // cualquiera, con la clave del SII DESCIFRADA. Mismo portero que el resto.
+        if (!await empresaPermitida(req, id)) {
+            return res.status(404).json({
+                success: false,
+                message: "La entidad solicitada no existe en los registros maestros."
+            });
+        }
+
         const query = `
-            SELECT 
+            SELECT
                 e.id, e.razon_social, e.rut_encrypted, e.giro, e.regimen_tributario,
                 e.telefono_corporativo, e.email_corporativo, e.nombre_rep, e.rut_rep_encrypted,
                 e.activo,

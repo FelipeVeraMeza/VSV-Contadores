@@ -78,6 +78,12 @@ const __dirname = path.dirname(__filename);
 // --- Middlewares Globales ---
 app.use(helmet()); 
 app.use(compression()); 
+// EL REGISTRO NO GUARDA SESIONES · 03-10-2026
+// El canal de avisos en vivo lleva la sesión en la URL (`?sesion=…`, EventSource
+// no manda cabeceras) y morgan escribía la URL completa: los registros de Railway
+// quedaban con el token de cada usuario, y con él se entra como esa persona.
+// Se escribe la URL con ese valor tapado; el resto del formato es el de 'dev'.
+morgan.token('url', (req) => String(req.originalUrl || req.url).replace(/([?&]sesion=)[^&]*/gi, '$1***'));
 app.use(morgan('dev'));
 app.use(express.json({ limit: '10mb' }));
 // Express 5 deja `req.body` en undefined cuando la petición no trae JSON (un PUT
@@ -146,7 +152,9 @@ app.use('/api/renta', apiLimiter, requireSession, requireModulo('operacion_renta
 app.use('/api/bancos', apiLimiter, bancoRoutes);
 app.use('/api/dte', apiLimiter, requireSession, requireModulo('facturacion'), dteRoutes);
 app.use("/api/dte-consulta", apiLimiter, dteConsultaRoutes);
-app.use("/api/caja", apiLimiter, cajaRoutes);
+// Recaudaciones y pagos son parte de Contabilidad (solo GestionCaja los usa) y
+// cada movimiento escribe un asiento: el mismo candado de módulo (03-10-2026).
+app.use("/api/caja", apiLimiter, requireSession, requireModulo('contabilidad'), cajaRoutes);
 app.use('/api/credenciales', apiLimiter, credencialesRoutes);
 app.use('/api/cobros', apiLimiter, requireSession, requireModulo('facturacion'), cobrosRoutes);
 app.use('/api/whatsapp', apiLimiter, whatsappRoutes);

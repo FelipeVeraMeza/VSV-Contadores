@@ -49,9 +49,13 @@ const LiquidacionDetalleModal = ({ isOpen, setIsOpen, liquidacionId, empresaId }
 
     const imprimirPDF = () => {
         if (!liq) return;
-        const fila = (d) => `<tr><td>${d.codigo ? d.codigo + ' · ' : ''}${d.descripcion}</td><td style="text-align:right">${clp(d.monto)}</td></tr>`;
+        // Escapado (03-10-2026): nombre, cargo y glosas los escribe una persona, y
+        // esta ventana es del mismo origen que la aplicación: un `<img onerror>` en
+        // la ficha corría código con la sesión de quien imprimía.
+        const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const fila = (d) => `<tr><td>${d.codigo ? esc(d.codigo) + ' · ' : ''}${esc(d.descripcion)}</td><td style="text-align:right">${clp(d.monto)}</td></tr>`;
         const periodoTxt = new Date(liq.periodo).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' });
-        const html = `<!doctype html><html><head><meta charset="utf-8"><title>Liquidación ${liq.empleado} ${periodoTxt}</title>
+        const html = `<!doctype html><html><head><meta charset="utf-8"><title>Liquidación ${esc(liq.empleado)} ${periodoTxt}</title>
         <style>
           body{font-family:Arial,Helvetica,sans-serif;color:#111;max-width:720px;margin:24px auto;padding:0 16px;font-size:13px}
           h1{font-size:18px;margin:0 0 2px} .sub{color:#555;margin:0 0 16px}
@@ -63,7 +67,7 @@ const LiquidacionDetalleModal = ({ isOpen, setIsOpen, liquidacionId, empresaId }
           .meta{font-size:11px;color:#666;margin-top:16px}
         </style></head><body>
           <h1>Liquidación de Sueldo</h1>
-          <p class="sub">${liq.empleado} — ${liq.cargo || ''} · Período ${periodoTxt} · ${liq.totales.dias_trabajados} días · <b>${liq.estado.toUpperCase()}</b></p>
+          <p class="sub">${esc(liq.empleado)} — ${esc(liq.cargo)} · Período ${periodoTxt} · ${esc(liq.totales.dias_trabajados)} días · <b>${esc(String(liq.estado).toUpperCase())}</b></p>
           <div class="cols">
             <div class="col"><h3>Haberes</h3><table>${haberes.map(fila).join('')}<tr class="tot"><td>Total haberes</td><td style="text-align:right">${clp(liq.totales.total_haberes)}</td></tr></table></div>
             <div class="col"><h3>Descuentos</h3><table>${descuentos.map(fila).join('')}<tr class="tot"><td>Total descuentos</td><td style="text-align:right">-${clp(liq.totales.total_descuentos)}</td></tr></table></div>

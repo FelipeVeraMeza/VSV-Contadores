@@ -24,7 +24,10 @@ import { validarUuidParams } from '../middleware/uuid.middleware.js';
 const router = Router();
 // Un id que no es UUID salta la ruta (404) en vez de reventar en Postgres (500).
 validarUuidParams(router);
-const upload = multer({ storage: multer.memoryStorage() });
+// Con tope (03-10-2026): sin `limits`, multer guarda en MEMORIA el archivo que
+// llegue, del tamaño que sea; uno de unos GB tumbaba el servidor (y el endpoint
+// ni siquiera está terminado). Una planilla de claves no pasa de unos cientos de KB.
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 
 router.use(requireSession);
 

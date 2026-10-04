@@ -6,8 +6,10 @@ import { registrar } from '../utils/bitacora.js';
 
 export const getUsers = async (req, res) => {
     try {
-        const limit = parseInt(req.query.limit) || 10;
-        const page = parseInt(req.query.page) || 0;
+        // Con tope y sin negativos: `limit=-1` o `page=-5` llegaban a Postgres
+        // («LIMIT must not be negative» → 500) (03-10-2026).
+        const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 500);
+        const page = Math.max(parseInt(req.query.page, 10) || 0, 0);
         const search = req.query.search ? req.query.search.trim() : ""; 
         const offset = page * limit;
 
@@ -149,8 +151,30 @@ export const createUser = async (req, res) => {
     finally { tx.release(); }
 };
 
+// LAS EMPRESAS QUE SE ASIGNAN SON DE TU ORGANIZACIÓN · 03-10-2026
+// `audita` aceptaba cualquier id: un administrador podía colgarle a su usuario
+// empresas de otra organización. Devuelve los ids ajenos (vacío si todo bien).
+const empresasAjenas = async (ejecutor, req, ids) => {
+    const lista = [...new Set((Array.isArray(ids) ? ids : []).filter(Boolean).map(String))];
+    if (!lista.length) return [];
+    const { rows } = await ejecutor.query(
+        `SELECT id::text FROM empresa WHERE id = ANY($1::uuid[]) AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
+        [lista, req.user?.organizacionId || null]);
+    const propias = new Set(rows.map(r => r.id));
+    return lista.filter(id => !propias.has(id));
+};
+
 const createUserEnTx = async (tx, req, res) => {
     const { nombre, rut, clave, email, rol, assignedCompanies, activo } = req.body;
+
+    // El esquema deja la clave opcional (lo comparte con la edición): sin clave
+    // bcrypt lanzaba y era 500, y con '' se creaba una cuenta de clave vacía.
+    if (typeof clave !== 'string' || clave.trim().length < 8) {
+        return res.status(400).json({ success: false, message: 'La clave debe tener al menos 8 caracteres.' });
+    }
+    if ((await empresasAjenas(tx, req, assignedCompanies)).length) {
+        return res.status(400).json({ success: false, message: 'Hay empresas asignadas que no son de tu organización.' });
+    }
 
     try {
         await tx.query('BEGIN');
@@ -267,15 +291,20 @@ export const updateUser = async (req, res) => {
 
 const updateUserEnTx = async (tx, req, res) => {
     const { id } = req.params;
-    const { 
-        nombre, 
-        rut, 
-        email, 
-        rol, 
-        clave, 
-        activo, 
-        assignedCompanies = []
+    const {
+        nombre,
+        rut,
+        email,
+        rol,
+        clave,
+        activo,
+        assignedCompanies
     } = req.body;
+    const viene = (k) => Object.hasOwn(req.body || {}, k) && req.body[k] !== undefined;
+
+    if (viene('assignedCompanies') && (await empresasAjenas(tx, req, assignedCompanies)).length) {
+        return res.status(400).json({ success: false, message: 'Hay empresas asignadas que no son de tu organización.' });
+    }
 
     try {
         await tx.query('BEGIN');
@@ -295,48 +324,46 @@ const updateUserEnTx = async (tx, req, res) => {
             return res.status(403).json({ success: false, message: frenar });
         }
 
-        const rutLimpio = cleanRut(rut);
-        const emailLimpio = email.toLowerCase().trim();
-
-        const rutEncrypted = encrypt(rutLimpio);
-        const rutHash = generateHash(rutLimpio);
-        const emailEncrypted = encrypt(emailLimpio);
-        const emailHash = generateHash(emailLimpio);
-
-        let query = `
-            UPDATE usuario 
-            SET nombre = $1, 
-                rut_encrypted = $2, 
-                rut_hash = $3, 
-                email_encrypted = $4, 
-                email_hash = $5, 
-                rol = $6, 
-                activo = $7
-        `;
-        let params = [nombre, rutEncrypted, rutHash, emailEncrypted, emailHash, rol, activo];
-
-        if (clave && clave.trim().length >= 8) {
-            const saltRounds = 10;
-            const hashedPassword = await bcrypt.hash(clave, saltRounds);
-            query += `, clave = $8 WHERE id = $9`;
-            params.push(hashedPassword, id);
-        } else {
-            query += ` WHERE id = $8`;
-            params.push(id);
+        // SOLO LO QUE VIENE · 03-10-2026
+        // El esquema de edición es parcial, pero acá se escribían SIEMPRE todos
+        // los campos: sin `rut` el RUT quedaba vacío (y el usuario ya no podía
+        // entrar con él), sin `email` reventaba en `.toLowerCase()` (500), sin
+        // `activo` quedaba NULL, y sin `assignedCompanies` se le borraban todas
+        // sus empresas. Ahora se arma el UPDATE con lo enviado.
+        const sets = [];
+        const params = [];
+        const poner = (col, val) => { params.push(val); sets.push(`${col} = $${params.length}`); };
+        if (viene('nombre')) poner('nombre', String(nombre).trim());
+        if (viene('rut')) {
+            const rutLimpio = cleanRut(rut);
+            poner('rut_encrypted', encrypt(rutLimpio));
+            poner('rut_hash', generateHash(rutLimpio));
         }
+        if (viene('email')) {
+            const emailLimpio = String(email).toLowerCase().trim();
+            poner('email_encrypted', encrypt(emailLimpio));
+            poner('email_hash', generateHash(emailLimpio));
+        }
+        if (viene('rol')) poner('rol', rol);
+        if (viene('activo')) poner('activo', activo === true);
+        const cambiaClave = typeof clave === 'string' && clave.trim().length >= 8;
+        if (cambiaClave) poner('clave', await bcrypt.hash(clave, 10));
 
-        await tx.query(query, params);
+        if (sets.length) {
+            params.push(id);
+            await tx.query(`UPDATE usuario SET ${sets.join(', ')} WHERE id = $${params.length}`, params);
+        }
+        // Una clave nueva puesta por un administrador es, casi siempre, porque la
+        // anterior se perdió o se filtró: las sesiones abiertas con ella se cierran.
+        if (cambiaClave) await tx.query('DELETE FROM sessions WHERE usuario_id = $1', [id]);
 
-        await tx.query('DELETE FROM audita WHERE usuario_id = $1', [id]);
-        
-        if (Array.isArray(assignedCompanies) && assignedCompanies.length > 0) {
-            for (const empresaId of assignedCompanies) {
-                if (empresaId) {
-                    await tx.query(
-                        'INSERT INTO audita (usuario_id, empresa_id) VALUES ($1, $2)', 
-                        [id, empresaId]
-                    );
-                }
+        if (viene('assignedCompanies')) {
+            await tx.query('DELETE FROM audita WHERE usuario_id = $1', [id]);
+            for (const empresaId of new Set((Array.isArray(assignedCompanies) ? assignedCompanies : []).filter(Boolean))) {
+                await tx.query(
+                    'INSERT INTO audita (usuario_id, empresa_id) VALUES ($1, $2)',
+                    [id, empresaId]
+                );
             }
         }
 
@@ -385,10 +412,8 @@ const updateOwnProfileEnTx = async (tx, req, res) => {
     const sessionUser = req.user;
 
     try {
-        console.log('🔧 updateOwnProfile - Iniciando');
-        console.log('  ID esperado:', sessionUser.usuarioId);
-        console.log('  ID recibido:', id);
-        console.log('  Datos:', { nombre, email, tieneRut: !!rut, tieneClave: !!clave });
+        // Sin registro de los datos: se escribían el nombre y el correo de cada
+        // persona que editaba su perfil en el log del servidor (03-10-2026).
 
         // Validación: solo puedes actualizar tu propio perfil
         if (sessionUser.usuarioId !== id) {
@@ -448,9 +473,13 @@ const updateOwnProfileEnTx = async (tx, req, res) => {
         query += ` WHERE id = $${paramIndex}`;
         params.push(id);
 
-        console.log('📝 Ejecutando query:', query);
 
         await tx.query(query, params);
+        // Con clave nueva se cierran las OTRAS sesiones (otro equipo, un
+        // navegador olvidado); la actual sigue (03-10-2026).
+        if (clave && clave.trim().length >= 8) {
+            await tx.query('DELETE FROM sessions WHERE usuario_id = $1 AND session_id <> $2', [id, sessionUser.sessionId || '']);
+        }
         await tx.query('COMMIT');
 
         console.log('✅ Perfil actualizado correctamente');

@@ -19,6 +19,7 @@
 // ============================================================================
 import { pool } from '../database/db.js';
 import { siguienteNumeroComprobante } from '../utils/comprobantes.js';
+import { empresaPermitida } from '../utils/scope.js';
 
 const primerDia = (periodo) => {
   const m = String(periodo || '').match(/^(\d{4})-(\d{2})/);
@@ -35,13 +36,9 @@ const nombrePeriodo = (periodoDate) => {
 };
 const round = (v) => Math.round(Number(v) || 0);
 
-const empresaEnOrg = async (req, empresaId) => {
-  if (!empresaId) return null;
-  const { rows } = await pool.query('SELECT id, organizacion_id FROM empresa WHERE id = $1', [empresaId]);
-  const e = rows[0];
-  if (!e || (e.organizacion_id || null) !== (req.user?.organizacionId || null)) return null;
-  return e;
-};
+// Organización Y asignación (03-10-2026): centralizar escribe un asiento en la
+// contabilidad de la empresa, y antes bastaba con que fuera de la organización.
+const empresaEnOrg = async (req, empresaId) => (empresaId ? empresaPermitida(req, empresaId) : null);
 
 // Agrega el detalle de las liquidaciones aprobadas del período y arma el asiento.
 const construirAsiento = async (empresaId, periodoDate) => {
@@ -194,6 +191,11 @@ export const centralizarPeriodo = async (req, res) => {
     return res.status(200).json({ success: true, numero, comprobanteId: comp.id, totalDebe: asiento.totalDebe });
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
+    // Dos clics seguidos pasan los dos el chequeo de arriba y el segundo choca
+    // con el índice único (empresa, período): es «ya centralizado», no un 500.
+    if (e.code === '23505') {
+      return res.status(409).json({ message: 'Este período ya está centralizado. Reviértelo primero si necesitas rehacerlo.' });
+    }
     console.error('❌ centralizarPeriodo:', e.message);
     return res.status(500).json({ message: 'Error al centralizar el período' });
   } finally {
@@ -213,6 +215,14 @@ export const reversarCentralizacion = async (req, res) => {
 
     const ya = await centralizacionExistente(empresaId, periodoDate);
     if (!ya) return res.status(404).json({ message: 'Este período no está centralizado.' });
+    // UN ASIENTO APROBADO QUEDA FIRME · 03-10-2026
+    // Es la regla de Contabilidad (revisarComprobante): aprobado es el punto en
+    // que el asiento ya no se toca. Reversar lo borraba igual, aprobación
+    // incluida, sin dejar rastro de quién la había dado.
+    const { rows: [comp] } = await pool.query('SELECT estado, numero_comprobante FROM comprobantes WHERE id = $1', [ya.comprobante_id]);
+    if (comp?.estado === 'Aprobado') {
+      return res.status(409).json({ message: `El comprobante N° ${comp.numero_comprobante} de esta centralización ya fue aprobado en Contabilidad: no se puede reversar.` });
+    }
 
     await client.query('BEGIN');
     // Borrar el comprobante arrastra su detalle y la fila de rem_centralizacion (FK ON DELETE CASCADE).

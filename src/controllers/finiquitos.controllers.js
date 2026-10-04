@@ -11,25 +11,33 @@ import { calcularFiniquito, CAUSALES, mesesEntre } from '../services/finiquito.s
 import { decrypt } from '../utils/crypto.js';
 import { formatRut } from '../lib/rut.js';
 import { esFechaValida } from '../lib/hoyChile.js';
+import { empresaPermitida, veSoloAsignadas } from '../utils/scope.js';
+import { ES_UUID } from '../middleware/uuid.middleware.js';
 
 const primerDia = (d) => { const m = String(d || '').match(/^(\d{4})-(\d{2})/); return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${m[1]}-${m[2]}-01` : null; }; // mes 01–12
 const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const nombreTrab = (t) => [t.nombres, t.apellido_paterno, t.apellido_materno].filter(Boolean).join(' ').trim();
 
-const cargarTrabajador = async (req, id) => {
-  const { rows } = await pool.query('SELECT * FROM rem_trabajador WHERE id = $1', [id]);
-  const t = rows[0];
-  if (!t || (t.organizacion_id || null) !== (req.user?.organizacionId || null)) return null;
-  return t;
+// EL MISMO PORTERO QUE LIQUIDACIONES · 03-10-2026
+// Se comparaba SOLO la organización: quien ve únicamente sus empresas asignadas
+// abría la ficha, las vacaciones, los finiquitos y la asistencia de cualquier
+// trabajador de la oficina. `empresaPermitida` mira organización y asignación
+// (y un id que no es uuid ya no da 500).
+const deMiAlcance = async (req, fila) => {
+  if (!fila || (fila.organizacion_id || null) !== (req.user?.organizacionId || null)) return false;
+  return !fila.empresa_id || !!(await empresaPermitida(req, fila.empresa_id));
 };
 
-const empresaEnOrg = async (req, empresaId) => {
-  if (!empresaId) return null;
-  const { rows } = await pool.query('SELECT organizacion_id FROM empresa WHERE id = $1', [empresaId]);
-  const e = rows[0];
-  if (!e || (e.organizacion_id || null) !== (req.user?.organizacionId || null)) return null;
-  return e;
+const cargarTrabajador = async (req, id) => {
+  if (!ES_UUID.test(String(id ?? ''))) return null;
+  const { rows } = await pool.query('SELECT * FROM rem_trabajador WHERE id = $1', [id]);
+  const t = rows[0];
+  return (await deMiAlcance(req, t)) ? t : null;
 };
+
+const empresaEnOrg = async (req, empresaId) => (empresaId ? empresaPermitida(req, empresaId) : null);
+// Sin empresa = la organización entera: no para quien solo ve lo asignado.
+const consolidadoVedado = (req, empresaId) => !empresaId && veSoloAsignadas(req);
 
 // Devengado/tomadas/saldo de un trabajador a una fecha de corte.
 const infoVacaciones = (t, consumo, ajuste, corte) => {
@@ -52,6 +60,7 @@ export const getVacaciones = async (req, res) => {
     const orgId = req.user?.organizacionId || null;
     const empresaId = (req.query.empresaId && req.query.empresaId !== 'undefined') ? req.query.empresaId : null;
     if (empresaId && !(await empresaEnOrg(req, empresaId))) return res.status(404).json({ message: 'Empresa no encontrada en tu organización' });
+    if (consolidadoVedado(req, empresaId)) return res.status(200).json([]);
     const col = empresaId ? 't.empresa_id' : 't.organizacion_id';
     const val = empresaId || orgId;
     const { rows } = await pool.query(
@@ -226,6 +235,7 @@ export const listFiniquitos = async (req, res) => {
     const orgId = req.user?.organizacionId || null;
     const empresaId = (req.query.empresaId && req.query.empresaId !== 'undefined') ? req.query.empresaId : null;
     if (empresaId && !(await empresaEnOrg(req, empresaId))) return res.status(404).json({ message: 'Empresa no encontrada' });
+    if (consolidadoVedado(req, empresaId)) return res.status(200).json([]);
     const col = empresaId ? 'f.empresa_id' : 'f.organizacion_id';
     const val = empresaId || orgId;
     const { rows } = await pool.query(
@@ -257,7 +267,7 @@ export const getFiniquito = async (req, res) => {
       [req.params.id]
     );
     const f = rows[0];
-    if (!f || (f.organizacion_id || null) !== (req.user?.organizacionId || null)) return res.status(404).json({ message: 'Finiquito no encontrado' });
+    if (!await deMiAlcance(req, f)) return res.status(404).json({ message: 'Finiquito no encontrado' });
     const rutClaro = decrypt(f.rut_encrypted);
     return res.status(200).json({
       id: f.id, estado: f.estado, fechaTermino: f.fecha_termino, causal: f.causal,

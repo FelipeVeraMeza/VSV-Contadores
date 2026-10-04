@@ -833,6 +833,13 @@ export const updateClienteCRM = async (req, res) => {
             }
         }
 
+        // El logo, igual que al crear (crearEmpresaCRM): solo una imagen embebida
+        // de tamaño de logo. LogoUploader manda un PNG de 400 px (03-10-2026).
+        if (typeof b.logo === 'string' && b.logo.trim()
+            && (!/^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(b.logo.trim()) || b.logo.length > 700_000)) {
+            return res.status(400).json({ success: false, message: 'El logo tiene que ser una imagen PNG, JPG, GIF o WEBP de menos de 500 KB.' });
+        }
+
         const sets = [];
         const vals = [];
         let i = 1;
@@ -1718,6 +1725,15 @@ export const crearEmpresaCRM = async (req, res) => {
             // pantalla vieja, y no se rompe mientras convive con la nueva.
             representantes, planes, servicios, responsableId,
         } = req.body;
+
+        // EL LOGO ES UNA IMAGEN · 03-10-2026
+        // Se guardaba cualquier texto (hasta los 10 MB del body) en una columna
+        // que viaja con cada ficha. Solo una imagen embebida, y de un tamaño que
+        // un logo de verdad no pasa. SVG no: puede llevar código adentro.
+        const logo = typeof req.body.logo === 'string' ? req.body.logo.trim() : '';
+        if (logo && (!/^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(logo) || logo.length > 700_000)) {
+            return res.status(400).json({ success: false, message: 'El logo tiene que ser una imagen PNG, JPG, GIF o WEBP de menos de 500 KB.' });
+        }
 
         // Un representante sin nombre no se puede mostrar en ninguna parte.
         const repsEntrada = (Array.isArray(representantes) ? representantes : [])

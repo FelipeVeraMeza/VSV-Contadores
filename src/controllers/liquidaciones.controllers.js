@@ -15,6 +15,7 @@ import { numeroALetras } from '../lib/numeroALetras.js';
 import { enviarCorreo } from '../utils/mailer.js';
 import { esFechaValida, diaDe } from '../lib/hoyChile.js';
 import { ES_UUID } from '../middleware/uuid.middleware.js';
+import { empresaPermitida, veSoloAsignadas } from '../utils/scope.js';
 
 // Normaliza 'YYYY-MM' o 'YYYY-MM-DD' → primer día del mes 'YYYY-MM-01'.
 const primerDia = (periodo) => {
@@ -45,11 +46,58 @@ export const diasDelContrato = (t, periodoDate) => {
   return { dias: Math.max(0, hasta - desde + 1), fuera: null };
 };
 
-// Carga el trabajador y verifica que sea de la organización del usuario.
+// EL MISMO PORTERO QUE EL RESTO DEL SISTEMA · 03-10-2026
+// Todo este archivo comparaba SOLO la organización. Quien ve únicamente sus
+// empresas asignadas (el que entra al equipo desde cero) abría, editaba,
+// aprobaba, borraba y mandaba por correo las liquidaciones de cualquier
+// empresa de la oficina, y el consolidado le mostraba la planilla completa.
+// `empresaPermitida` mira organización Y asignación, como en Contabilidad.
+const deMiAlcance = async (req, fila) => {
+  if (!fila || (fila.organizacion_id || null) !== (req.user?.organizacionId || null)) return false;
+  return !fila.empresa_id || !!(await empresaPermitida(req, fila.empresa_id));
+};
+// Sin empresa elegida el alcance es la organización entera: eso no es para quien
+// solo ve lo asignado. Devuelve el motivo, o null si puede seguir.
+const consolidadoNoPermitido = (req, empresaId) =>
+  (!empresaId && veSoloAsignadas(req)) ? 'Elige una de tus empresas.' : null;
+
+// El concepto (haber o descuento) tiene que ser del catálogo común o de la
+// propia organización, y estar activo: con el id de un concepto propio de otra
+// firma, la novedad usaba su código y su naturaleza. Devuelve su código, o
+// undefined si no sirve.
+const codigoDeConcepto = async (req, conceptoId) => {
+  if (!ES_UUID.test(String(conceptoId ?? ''))) return undefined;
+  const { rows } = await pool.query(
+    `SELECT codigo FROM rem_concepto
+      WHERE id = $1 AND activo
+        AND (organizacion_id IS NULL OR organizacion_id IS NOT DISTINCT FROM $2::uuid)`,
+    [conceptoId, req.user?.organizacionId || null]);
+  return rows.length ? (rows[0].codigo || null) : undefined;
+};
+
+// UN PERÍODO LIQUIDADO NO SE TOCA DE COSTADO · 03-10-2026
+// Agregar o borrar una novedad (o una licencia) de un mes cuya liquidación ya
+// está aprobada o pagada no la recalcula: el cambio quedaba guardado, la
+// pantalla decía «listo» y el trabajador cobraba lo de antes. Hay que reabrir
+// la liquidación primero. Devuelve el mensaje, o null.
+const periodoCerrado = async (trabajadorId, periodo) => {
+  const { rows } = await pool.query(
+    `SELECT estado FROM rem_liquidacion
+      WHERE trabajador_id = $1 AND periodo = $2 AND estado IN ('aprobada','pagada') LIMIT 1`,
+    [trabajadorId, periodo]);
+  return rows.length
+    ? `La liquidación de ese mes ya está ${rows[0].estado}: reábrela antes de cambiar sus novedades.`
+    : null;
+};
+
+// Carga el trabajador y verifica que sea del alcance del usuario.
 const cargarTrabajador = async (req, trabajadorId, client = pool) => {
+  // Un id que no es uuid llegaba a Postgres y respondía 500 (novedades, fijos,
+  // licencias, certificado…). Es «no encontrado».
+  if (!ES_UUID.test(String(trabajadorId ?? ''))) return null;
   const { rows } = await client.query('SELECT * FROM rem_trabajador WHERE id = $1', [trabajadorId]);
   const t = rows[0];
-  if (!t || (t.organizacion_id || null) !== (req.user?.organizacionId || null)) return null;
+  if (!await deMiAlcance(req, t)) return null;
   return t;
 };
 
@@ -174,10 +222,13 @@ export const createMovimiento = async (req, res) => {
     }
 
     let codigo = b.codigo || null;
-    if (b.conceptoId && !codigo) {
-      const c = await pool.query('SELECT codigo FROM rem_concepto WHERE id = $1', [b.conceptoId]);
-      codigo = c.rows[0]?.codigo || null;
+    if (b.conceptoId) {
+      const delConcepto = await codigoDeConcepto(req, b.conceptoId);
+      if (delConcepto === undefined) return res.status(400).json({ message: 'Concepto no válido.' });
+      codigo = codigo || delConcepto;
     }
+    const cerrado = await periodoCerrado(t.id, periodoDate);
+    if (cerrado) return res.status(409).json({ message: cerrado });
 
     const { rows } = await pool.query(
       `INSERT INTO rem_movimiento_periodo
@@ -203,12 +254,14 @@ export const deleteMovimiento = async (req, res) => {
   try {
     const { id } = req.params;
     const { rows } = await pool.query(
-      `SELECT m.id FROM rem_movimiento_periodo m
+      `SELECT m.id, m.periodo, m.trabajador_id, t.organizacion_id, t.empresa_id FROM rem_movimiento_periodo m
        JOIN rem_trabajador t ON t.id = m.trabajador_id
-       WHERE m.id = $1 AND t.organizacion_id IS NOT DISTINCT FROM $2`,
-      [id, req.user?.organizacionId || null]
+       WHERE m.id = $1`,
+      [id]
     );
-    if (!rows.length) return res.status(404).json({ message: 'Novedad no encontrada' });
+    if (!await deMiAlcance(req, rows[0])) return res.status(404).json({ message: 'Novedad no encontrada' });
+    const cerrado = await periodoCerrado(rows[0].trabajador_id, rows[0].periodo);
+    if (cerrado) return res.status(409).json({ message: cerrado });
     await pool.query('DELETE FROM rem_movimiento_periodo WHERE id = $1', [id]);
     return res.status(200).json({ success: true });
   } catch (e) {
@@ -363,12 +416,10 @@ export const generarMasivo = async (req, res) => {
     if (!periodoDate) return res.status(400).json({ message: 'Período inválido (use YYYY-MM)' });
 
     const empresaId = (b.empresaId && b.empresaId !== 'undefined') ? b.empresaId : null;
-    if (empresaId) {
-      const emp = await pool.query('SELECT organizacion_id FROM empresa WHERE id = $1', [empresaId]);
-      if (!emp.rows[0] || (emp.rows[0].organizacion_id || null) !== orgId) {
-        return res.status(404).json({ message: 'Empresa no encontrada en tu organización' });
-      }
+    if (empresaId && !await empresaPermitida(req, empresaId)) {
+      return res.status(404).json({ message: 'Empresa no encontrada en tu organización' });
     }
+    if (consolidadoNoPermitido(req, empresaId)) return res.status(400).json({ message: consolidadoNoPermitido(req, empresaId) });
 
     // Universo de trabajadores: IDs explícitos, o todos los activos del alcance.
     let trabajadores;
@@ -377,9 +428,12 @@ export const generarMasivo = async (req, res) => {
       if (!b.trabajadorIds.every(x => ES_UUID.test(String(x)))) {
         return res.status(400).json({ message: 'Hay trabajadores con un identificador inválido.' });
       }
+      // Con una empresa elegida, solo SUS trabajadores: antes un id de otra
+      // empresa de la organización se liquidaba igual, dentro del lote de esta.
       const q = await pool.query(
-        `SELECT * FROM rem_trabajador WHERE id = ANY($1::uuid[]) AND organizacion_id IS NOT DISTINCT FROM $2`,
-        [b.trabajadorIds, orgId]
+        `SELECT * FROM rem_trabajador WHERE id = ANY($1::uuid[]) AND organizacion_id IS NOT DISTINCT FROM $2
+            AND ($3::uuid IS NULL OR empresa_id = $3::uuid)`,
+        [b.trabajadorIds, orgId, empresaId]
       );
       trabajadores = q.rows;
     } else {
@@ -429,12 +483,10 @@ export const listLiquidaciones = async (req, res) => {
   try {
     const orgId = req.user?.organizacionId || null;
     const empresaId = (req.query.empresaId && req.query.empresaId !== 'undefined') ? req.query.empresaId : null;
-    if (empresaId) {
-      const emp = await pool.query('SELECT organizacion_id FROM empresa WHERE id = $1', [empresaId]);
-      if (!emp.rows[0] || (emp.rows[0].organizacion_id || null) !== orgId) {
-        return res.status(404).json({ message: 'Empresa no encontrada en tu organización' });
-      }
+    if (empresaId && !await empresaPermitida(req, empresaId)) {
+      return res.status(404).json({ message: 'Empresa no encontrada en tu organización' });
     }
+    if (consolidadoNoPermitido(req, empresaId)) return res.status(200).json([]);
     const col = empresaId ? 'l.empresa_id' : 'l.organizacion_id';
     // La organización va siempre: con solo el `empresaId` del query se veían
     // los datos de los trabajadores de una empresa ajena.
@@ -490,7 +542,7 @@ export const cambiarEstadoLiquidacion = async (req, res) => {
     }
     const { rows } = await pool.query('SELECT id, estado, organizacion_id, empresa_id, periodo FROM rem_liquidacion WHERE id = $1', [id]);
     const l = rows[0];
-    if (!l || (l.organizacion_id || null) !== (req.user?.organizacionId || null)) {
+    if (!await deMiAlcance(req, l)) {
       return res.status(404).json({ message: 'Liquidación no encontrada' });
     }
     if (l.estado === nuevo) {
@@ -550,9 +602,9 @@ export const cambiarEstadoLiquidacion = async (req, res) => {
 export const deleteLiquidacion = async (req, res) => {
   try {
     const { id } = req.params;
-    const { rows } = await pool.query('SELECT id, estado, organizacion_id FROM rem_liquidacion WHERE id = $1', [id]);
+    const { rows } = await pool.query('SELECT id, estado, organizacion_id, empresa_id FROM rem_liquidacion WHERE id = $1', [id]);
     const l = rows[0];
-    if (!l || (l.organizacion_id || null) !== (req.user?.organizacionId || null)) {
+    if (!await deMiAlcance(req, l)) {
       return res.status(404).json({ message: 'Liquidación no encontrada' });
     }
     if (['aprobada', 'pagada'].includes(l.estado)) {
@@ -575,12 +627,10 @@ export const libroRemuneraciones = async (req, res) => {
     const empresaId = (req.query.empresaId && req.query.empresaId !== 'undefined') ? req.query.empresaId : null;
     const periodoDate = primerDia(req.query.periodo);
     if (!periodoDate) return res.status(400).json({ message: 'Período requerido (YYYY-MM)' });
-    if (empresaId) {
-      const emp = await pool.query('SELECT organizacion_id FROM empresa WHERE id = $1', [empresaId]);
-      if (!emp.rows[0] || (emp.rows[0].organizacion_id || null) !== orgId) {
-        return res.status(404).json({ message: 'Empresa no encontrada en tu organización' });
-      }
+    if (empresaId && !await empresaPermitida(req, empresaId)) {
+      return res.status(404).json({ message: 'Empresa no encontrada en tu organización' });
     }
+    if (consolidadoNoPermitido(req, empresaId)) return res.status(400).json({ message: consolidadoNoPermitido(req, empresaId) });
     const col = empresaId ? 'empresa_id' : 'organizacion_id';
     const val = empresaId || orgId;
 
@@ -667,12 +717,10 @@ export const marcarPeriodoPagado = async (req, res) => {
     const empresaId = (req.query.empresaId && req.query.empresaId !== 'undefined') ? req.query.empresaId : null;
     const periodoDate = primerDia(req.query.periodo);
     if (!periodoDate) return res.status(400).json({ message: 'Período requerido (YYYY-MM)' });
-    if (empresaId) {
-      const emp = await pool.query('SELECT organizacion_id FROM empresa WHERE id = $1', [empresaId]);
-      if (!emp.rows[0] || (emp.rows[0].organizacion_id || null) !== orgId) {
-        return res.status(404).json({ message: 'Empresa no encontrada en tu organización' });
-      }
+    if (empresaId && !await empresaPermitida(req, empresaId)) {
+      return res.status(404).json({ message: 'Empresa no encontrada en tu organización' });
     }
+    if (consolidadoNoPermitido(req, empresaId)) return res.status(400).json({ message: consolidadoNoPermitido(req, empresaId) });
     const col = empresaId ? 'empresa_id' : 'organizacion_id';
     const val = empresaId || orgId;
     const { rowCount } = await pool.query(
@@ -697,7 +745,7 @@ export const getLiquidacion = async (req, res) => {
       [id]
     );
     const l = rows[0];
-    if (!l || (l.organizacion_id || null) !== (req.user?.organizacionId || null)) {
+    if (!await deMiAlcance(req, l)) {
       return res.status(404).json({ message: 'Liquidación no encontrada' });
     }
     const det = await pool.query(
@@ -744,7 +792,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<':
 // se había quedado con los mismos errores de ortografía.
 
 // Carga todos los datos que necesita una liquidación imprimible.
-const cargarPayslip = async (id, orgId) => {
+const cargarPayslip = async (req, id) => {
   const { rows } = await pool.query(
     `SELECT l.*, t.nombres, t.apellido_paterno, t.apellido_materno, t.cargo, t.rut_encrypted,
             t.cargas_normales, t.cargas_maternales, t.cargas_invalidas,
@@ -760,7 +808,7 @@ const cargarPayslip = async (id, orgId) => {
     [id]
   );
   const l = rows[0];
-  if (!l || (l.organizacion_id || null) !== (orgId || null)) return null;
+  if (!await deMiAlcance(req, l)) return null;
   const det = await pool.query(
     'SELECT codigo, descripcion, naturaleza, imponible, monto FROM rem_liquidacion_detalle WHERE liquidacion_id = $1 ORDER BY orden',
     [id]
@@ -884,7 +932,7 @@ const payslipHtml = (d) => {
 // Devuelve el HTML imprimible de una liquidación (el front lo abre e imprime → PDF).
 export const getPayslip = async (req, res) => {
   try {
-    const d = await cargarPayslip(req.params.id, req.user?.organizacionId || null);
+    const d = await cargarPayslip(req, req.params.id);
     if (!d) return res.status(404).json({ message: 'Liquidación no encontrada' });
     return res.status(200).json({ html: payslipHtml(d), empleado: d.empleado, periodo: d.periodoTexto });
   } catch (e) {
@@ -896,7 +944,7 @@ export const getPayslip = async (req, res) => {
 // Envía la liquidación por correo al trabajador (o a un destinatario indicado).
 export const enviarLiquidacion = async (req, res) => {
   try {
-    const d = await cargarPayslip(req.params.id, req.user?.organizacionId || null);
+    const d = await cargarPayslip(req, req.params.id);
     if (!d) return res.status(404).json({ message: 'Liquidación no encontrada' });
     // Email destino: el del cuerpo (override) o el del trabajador.
     let destino = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
@@ -971,9 +1019,8 @@ export const createFijo = async (req, res) => {
       return res.status(400).json({ message: 'La vigencia termina antes de empezar.' });
     }
 
-    const c = await pool.query('SELECT codigo FROM rem_concepto WHERE id = $1', [b.conceptoId]);
-    if (!c.rows.length) return res.status(400).json({ message: 'Concepto no encontrado' });
-    const codigo = c.rows[0].codigo || null;
+    const codigo = await codigoDeConcepto(req, b.conceptoId);
+    if (codigo === undefined) return res.status(400).json({ message: 'Concepto no encontrado' });
 
     const { rows } = await pool.query(
       `INSERT INTO rem_haber_descuento_fijo
@@ -992,11 +1039,11 @@ export const createFijo = async (req, res) => {
 export const deleteFijo = async (req, res) => {
   try {
     const { rows } = await pool.query(
-      `SELECT f.id FROM rem_haber_descuento_fijo f JOIN rem_trabajador t ON t.id = f.trabajador_id
-       WHERE f.id = $1 AND t.organizacion_id IS NOT DISTINCT FROM $2`,
-      [req.params.id, req.user?.organizacionId || null]
+      `SELECT f.id, t.organizacion_id, t.empresa_id FROM rem_haber_descuento_fijo f JOIN rem_trabajador t ON t.id = f.trabajador_id
+       WHERE f.id = $1`,
+      [req.params.id]
     );
-    if (!rows.length) return res.status(404).json({ message: 'Concepto no encontrado' });
+    if (!await deMiAlcance(req, rows[0])) return res.status(404).json({ message: 'Concepto no encontrado' });
     await pool.query('DELETE FROM rem_haber_descuento_fijo WHERE id = $1', [req.params.id]);
     return res.status(200).json({ success: true });
   } catch (e) {
@@ -1024,6 +1071,11 @@ export const listLicencias = async (req, res) => {
       return res.status(200).json(rows.map(aLicencia));
     }
     const empresaId = (req.query.empresaId && req.query.empresaId !== 'undefined') ? req.query.empresaId : null;
+    // Licencias médicas: datos de salud. El mismo portero que las liquidaciones.
+    if (empresaId && !await empresaPermitida(req, empresaId)) {
+      return res.status(404).json({ message: 'Empresa no encontrada en tu organización' });
+    }
+    if (consolidadoNoPermitido(req, empresaId)) return res.status(200).json([]);
     const col = empresaId ? 'l.empresa_id' : 'l.organizacion_id';
     // La organización va siempre: con solo el `empresaId` del query se veían
     // los datos de los trabajadores de una empresa ajena.
@@ -1083,6 +1135,8 @@ export const createLicencia = async (req, res) => {
       return res.status(400).json({ message: `Tipo de licencia no válido. Debe ser: ${TIPOS_LICENCIA.join(', ')}.` });
     }
     const tipo = b.tipo || 'comun';
+    const cerrado = await periodoCerrado(t.id, periodoDate);
+    if (cerrado) return res.status(409).json({ message: cerrado });
 
     const { rows } = await pool.query(
       `INSERT INTO rem_licencia_medica
@@ -1101,11 +1155,14 @@ export const createLicencia = async (req, res) => {
 export const deleteLicencia = async (req, res) => {
   try {
     const { rows } = await pool.query(
-      `SELECT l.id FROM rem_licencia_medica l JOIN rem_trabajador t ON t.id = l.trabajador_id
-       WHERE l.id = $1 AND t.organizacion_id IS NOT DISTINCT FROM $2`,
-      [req.params.id, req.user?.organizacionId || null]
+      `SELECT l.id, l.periodo, l.trabajador_id, t.organizacion_id, t.empresa_id FROM rem_licencia_medica l
+         JOIN rem_trabajador t ON t.id = l.trabajador_id
+       WHERE l.id = $1`,
+      [req.params.id]
     );
-    if (!rows.length) return res.status(404).json({ message: 'Licencia no encontrada' });
+    if (!await deMiAlcance(req, rows[0])) return res.status(404).json({ message: 'Licencia no encontrada' });
+    const cerrado = await periodoCerrado(rows[0].trabajador_id, rows[0].periodo);
+    if (cerrado) return res.status(409).json({ message: cerrado });
     await pool.query('DELETE FROM rem_licencia_medica WHERE id = $1', [req.params.id]);
     return res.status(200).json({ success: true });
   } catch (e) {

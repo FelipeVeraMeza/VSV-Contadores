@@ -6,18 +6,29 @@
 // Multi-tenant: todo verifica organizacion_id del usuario. Solo admin.
 // ============================================================================
 import { pool } from '../database/db.js';
+import { empresaPermitida, veSoloAsignadas } from '../utils/scope.js';
+import { ES_UUID } from '../middleware/uuid.middleware.js';
 
 const primerDia = (periodo) => {
   const m = String(periodo || '').match(/^(\d{4})-(\d{2})/);
   return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${m[1]}-${m[2]}-01` : null; // mes 01–12
 };
 
+// EL MISMO PORTERO QUE LIQUIDACIONES · 03-10-2026
+// Se comparaba SOLO la organización: quien ve únicamente sus empresas asignadas
+// abría la ficha, las vacaciones, los finiquitos y la asistencia de cualquier
+// trabajador de la oficina. `empresaPermitida` mira organización y asignación
+// (y un id que no es uuid ya no da 500).
+const deMiAlcance = async (req, fila) => {
+  if (!fila || (fila.organizacion_id || null) !== (req.user?.organizacionId || null)) return false;
+  return !fila.empresa_id || !!(await empresaPermitida(req, fila.empresa_id));
+};
+
 const cargarTrabajador = async (req, trabajadorId) => {
-  if (!trabajadorId) return null;
+  if (!ES_UUID.test(String(trabajadorId ?? ''))) return null;
   const { rows } = await pool.query('SELECT * FROM rem_trabajador WHERE id = $1', [trabajadorId]);
   const t = rows[0];
-  if (!t || (t.organizacion_id || null) !== (req.user?.organizacionId || null)) return null;
-  return t;
+  return (await deMiAlcance(req, t)) ? t : null;
 };
 
 const aFila = (r) => ({
@@ -40,6 +51,10 @@ export const listAsistencia = async (req, res) => {
       return res.status(200).json(rows.map(aFila));
     }
     const empresaId = (req.query.empresaId && req.query.empresaId !== 'undefined') ? req.query.empresaId : null;
+    if (empresaId && !await empresaPermitida(req, empresaId)) {
+      return res.status(404).json({ message: 'Empresa no encontrada en tu organización' });
+    }
+    if (!empresaId && veSoloAsignadas(req)) return res.status(200).json([]);
     const col = empresaId ? 'a.empresa_id' : 'a.organizacion_id';
     // La organización va SIEMPRE: con solo `empresa_id` del query, el id de una
     // empresa ajena mostraba la asistencia de sus trabajadores.
@@ -110,11 +125,11 @@ export const upsertAsistencia = async (req, res) => {
 export const deleteAsistencia = async (req, res) => {
   try {
     const { rows } = await pool.query(
-      `SELECT a.id FROM rem_asistencia_periodo a JOIN rem_trabajador t ON t.id = a.trabajador_id
-       WHERE a.id = $1 AND t.organizacion_id IS NOT DISTINCT FROM $2`,
-      [req.params.id, req.user?.organizacionId || null]
+      `SELECT a.id, t.organizacion_id, t.empresa_id FROM rem_asistencia_periodo a JOIN rem_trabajador t ON t.id = a.trabajador_id
+       WHERE a.id = $1`,
+      [req.params.id]
     );
-    if (!rows.length) return res.status(404).json({ message: 'Registro no encontrado' });
+    if (!await deMiAlcance(req, rows[0])) return res.status(404).json({ message: 'Registro no encontrado' });
     await pool.query('DELETE FROM rem_asistencia_periodo WHERE id = $1', [req.params.id]);
     return res.status(200).json({ success: true });
   } catch (e) {

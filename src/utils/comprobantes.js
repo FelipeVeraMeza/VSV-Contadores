@@ -256,15 +256,31 @@ export const eliminarComprobanteDeDocumento = async (client, {
  * mismo emisor/receptor, tipo afectable y anteriores o iguales a la fecha de la
  * nota. Alimenta el selector "¿a qué documento pertenece?".
  */
-export const buscarDocumentosAfectables = async ({ empresaId, clase, rut, fecha }) => {
+export const buscarDocumentosAfectables = async ({ empresaId, clase, rut, fecha, organizacionId = null }) => {
     const empId = empresaId ?? null;
+    // Sin empresa no se puede contabilizar (guardarComprobante lo rechaza), así
+    // que tampoco hay nota que vincular.
+    if (!empId) return [];
     const rutN = normalizarRut(rut);
     const esVenta = normalizarClase(clase) === 'venta';
+
+    // EL LIBRO DE LA FIRMA · 03-10-2026
+    // La tabla se elegía por «hay empresa o no», y con empresa siempre caía en
+    // las tablas _empresa. Pero la firma (empresa principal) lleva su libro en
+    // las tablas base —ver dteConsulta.controllers.js—: al contabilizar una nota
+    // de crédito de la firma, el selector salía vacío con 1.405 ventas y 54
+    // compras cargadas. En su libro de ventas, además, `empresa_id` es el
+    // CLIENTE facturado, así que se acota por organización y no por empresa.
+    const { rows: [emp] } = await pool.query('SELECT es_principal FROM empresa WHERE id = $1', [empId]);
+    const libroFirma = emp?.es_principal === true;
     const tabla = esVenta
-        ? (empId === null ? 'documentos_emitidos' : 'documentos_emitidos_empresa')
-        : (empId === null ? 'documentos_recibidos' : 'documentos_recibidos_empresa');
+        ? (libroFirma ? 'documentos_emitidos' : 'documentos_emitidos_empresa')
+        : (libroFirma ? 'documentos_recibidos' : 'documentos_recibidos_empresa');
     const colRut   = esVenta ? 'rut_cliente' : 'rut_proveedor';
     const colRazon = esVenta ? 'razon_social_cliente' : 'razon_social_proveedor';
+    const [condEmpresa, idEmpresa] = (libroFirma && esVenta)
+        ? ['empresa_id IN (SELECT id FROM empresa WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid)', organizacionId]
+        : ['empresa_id = $1::uuid', empId];
 
     // El RUT viene sin guion en las tablas de documentos y con guion en la
     // forma canónica, así que se compara sobre la versión desnuda.
@@ -274,13 +290,13 @@ export const buscarDocumentosAfectables = async ({ empresaId, clase, rut, fecha 
         `SELECT id, folio, tipo_dte, ${colRazon} AS razon_social,
                 monto_neto, monto_iva, monto_total, fecha_emision
            FROM ${tabla}
-          WHERE empresa_id IS NOT DISTINCT FROM $1
+          WHERE ${condEmpresa}
             AND tipo_dte IN (33, 34, 39, 110)
             AND ($2::text IS NULL OR replace(replace(${colRut}, '.', ''), '-', '') = $2)
             AND ($3::timestamptz IS NULL OR fecha_emision <= $3)
           ORDER BY fecha_emision DESC, folio DESC
           LIMIT 50`,
-        [empId, rutDesnudo, fecha || null]
+        [idEmpresa || null, rutDesnudo, fecha || null]
     );
     return rows;
 };

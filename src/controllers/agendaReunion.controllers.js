@@ -220,6 +220,13 @@ export const anotarEnTemario = async (req, res) => {
         if (estadoAlCierre != null && !ESTADOS_CIERRE.includes(estadoAlCierre)) {
             return res.status(400).json({ success: false, message: 'Ese estado no existe.' });
         }
+        // El comentario se escribe en el historial de la TAREA. Agregarla al
+        // temario exige poder verla, pero anotar no: cualquier invitado dejaba
+        // comentarios en una tarea privada que no puede ver (03-10-2026).
+        if (String(comentario || '').trim()) {
+            const corte = await juzgarPermisoTarea(req, tareaId, 'ver');
+            if (corte) return res.status(corte.estado).json({ success: false, message: corte.message });
+        }
 
         await cliente.query('BEGIN');
 

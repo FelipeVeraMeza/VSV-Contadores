@@ -22,6 +22,13 @@ export const CTA_PROVEEDORES = '2116-01'; // FACTURAS POR PAGAR (proveedores)
 // El medio de pago decide la cuenta de dinero: efectivo → Caja, resto → Banco
 export const cuentaDinero = (medio) => (medio === 'efectivo' ? CTA_CAJA : CTA_BANCO);
 
+// Los medios de la pantalla (GestionCaja). El medio decide la cuenta del asiento
+// (efectivo → Caja, el resto → Banco): uno inventado quedaba guardado tal cual.
+// Uno solo para las dos entradas: Recaudaciones/Pagos y «pago recibido» al
+// contabilizar un documento (03-10-2026: esa segunda no validaba nada).
+export const MEDIOS_CAJA = ['efectivo', 'transferencia', 'cheque', 'tarjeta', 'otro'];
+export const medioInvalido = (m) => m !== undefined && m !== null && m !== '' && !MEDIOS_CAJA.includes(m);
+
 /**
  * Asiento contable de un movimiento de caja. Devuelve el id del comprobante.
  *   Recaudación (cobro): Debe Banco/Caja · Haber Deudores Clientes
