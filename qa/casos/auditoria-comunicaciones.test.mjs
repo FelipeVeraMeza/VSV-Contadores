@@ -155,8 +155,10 @@ describe('WhatsApp', () => {
     if (sesionId) return;
     const s = await sesionDe();
     const { rows: [x] } = await pool.query(
-      `INSERT INTO whatsapp_sesion (organizacion_id, nombre, activo, estado) VALUES ($1, $2, true, 'desconectado') RETURNING id`,
-      [s.organizacion_id, MARCA]);
+      // Con dueño: desde el 05-10-2026 cada WhatsApp es de quien lo vinculó, y
+      // una sesión sin dueño no la puede tocar nadie (respondería 403).
+      `INSERT INTO whatsapp_sesion (organizacion_id, nombre, activo, estado, creado_por) VALUES ($1, $2, true, 'desconectado', $3) RETURNING id`,
+      [s.organizacion_id, MARCA, s.usuario_id]);
     sesionId = x.id;
     const { rows: [c] } = await pool.query(
       `INSERT INTO whatsapp_conversacion (sesion_id, jid, telefono) VALUES ($1, '56900000000@s.whatsapp.net', '56900000000') RETURNING id`,

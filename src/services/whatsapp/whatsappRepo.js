@@ -3,6 +3,9 @@
 // El motor (whatsappBot) y los controladores no escriben SQL.
 // ===============================================================
 import { pool } from '../../database/db.js'
+import { cleanRut, validateRut } from '../../lib/rut.js'
+import { encrypt, generateHash } from '../../utils/crypto.js'
+import { hoyChile, sumarDias, instanteChile } from '../../lib/hoyChile.js'
 
 // ----------------------------------------------------------------
 // CACHÉ DE LO QUE LA IA RELEE EN CADA MENSAJE
@@ -71,7 +74,7 @@ export function limpiarCacheIA(prefijo = null) {
 // resolvemos su empresa real desde la BD.
 export async function resolverScope(user) {
   if (user.rol === 'Administrador') {
-    return { rol: 'Administrador', organizacionId: user.organizacionId, empresaId: null }
+    return { rol: 'Administrador', organizacionId: user.organizacionId, empresaId: null, usuarioId: user.usuarioId || null }
   }
   const { rows } = await pool.query(
     'SELECT empresa_id, organizacion_id FROM usuario WHERE id = $1 AND activo = true',
@@ -86,12 +89,22 @@ export async function resolverScope(user) {
 }
 
 // ¿Este usuario puede tocar esta sesión?
-//   Administrador -> cualquier sesión de SU organización
+//   Administrador -> solo la sesión que ÉL vinculó (y de su organización)
 //   Cliente       -> solo la sesión de SU empresa
+//
+// CADA WHATSAPP ES DE SU DUEÑO · 05-10-2026
+// Antes un Administrador veía todas las sesiones de la organización. En VSV
+// los tres del equipo son Administradores, así que cuando Mati vinculó su
+// número, Felipe y Víctor pasaron a ver —y a poder contestar— sus chats. Un
+// WhatsApp es de una persona, no de la oficina: el dueño es quien lo creó
+// (`creado_por`). Pedido de Felipe: «cada usuario debería tener su wsp».
 export async function puedeAcceder(scope, sesionId) {
   const s = await obtenerSesion(sesionId)
   if (!s) return false
-  if (scope.rol === 'Administrador') return s.organizacion_id === scope.organizacionId
+  if (scope.rol === 'Administrador') {
+    return s.organizacion_id === scope.organizacionId
+      && !!scope.usuarioId && s.creado_por === scope.usuarioId
+  }
   return !!scope.empresaId && s.empresa_id === scope.empresaId
 }
 
@@ -101,13 +114,15 @@ export async function puedeAcceder(scope, sesionId) {
 
 export async function listarSesiones(scope) {
   if (scope.rol === 'Administrador') {
+    // Solo las propias: ver puedeAcceder.
+    if (!scope.usuarioId) return []
     const { rows } = await pool.query(
       `SELECT s.*, e.razon_social AS empresa_nombre
          FROM whatsapp_sesion s
          LEFT JOIN empresa e ON e.id = s.empresa_id
-        WHERE s.organizacion_id = $1 AND s.activo = true
+        WHERE s.organizacion_id = $1 AND s.creado_por = $2 AND s.activo = true
         ORDER BY s.created_at`,
-      [scope.organizacionId]
+      [scope.organizacionId, scope.usuarioId]
     )
     return rows
   }
@@ -631,8 +646,6 @@ export async function crearTareaDeTraspaso({ sesion, conv, motivo, ultimos = [] 
       LIMIT 1`,
     [sesion.organizacion_id, marca]
   )
-  if (abiertas.length) return { creada: false, tareaId: abiertas[0].id }
-
   const quien = conv.nombre_contacto || 'contacto de WhatsApp'
   const tel = conv.telefono && !String(conv.jid || '').endsWith('@lid') ? conv.telefono : null
   const titulo = `Llamar a ${quien}: ${motivo}`.slice(0, 200)
@@ -644,6 +657,19 @@ export async function crearTareaDeTraspaso({ sesion, conv, motivo, ultimos = [] 
     marca,
   ].filter((l) => l !== '').join('\n')
 
+  // LA TAREA ABIERTA SE ACTUALIZA, NO SE CONGELA · 05-10-2026
+  // La IA a veces pasa el caso al ofrecer el cierre, ANTES de que el cliente
+  // mande su nombre, RUT y correo. Como hay una sola tarea por chat, esos datos
+  // llegaban después y no quedaban en ningún lado. Ahora cada nuevo traspaso
+  // reescribe la tarea abierta con los últimos mensajes y el motivo más reciente
+  // («cerrar venta: …»), y quien llama ve la conversación al día.
+  if (abiertas.length) {
+    await cliente.query(
+      'UPDATE tarea SET titulo = $2, descripcion = $3, updated_at = NOW() WHERE id = $1',
+      [abiertas[0].id, titulo, descripcion])
+    return { creada: false, actualizada: true, tareaId: abiertas[0].id }
+  }
+
   const { rows } = await cliente.query(
     `INSERT INTO tarea
         (organizacion_id, empresa_id, titulo, descripcion, tipo, prioridad, estado,
@@ -654,6 +680,223 @@ export async function crearTareaDeTraspaso({ sesion, conv, motivo, ultimos = [] 
     [sesion.organizacion_id, conv.empresa_id || null, titulo, descripcion, sesion.creado_por || null]
   )
   return { creada: true, tareaId: rows[0].id, responsableId: sesion.creado_por || null, titulo }
+}
+
+// ----------------------------------------------------------------
+// UN NÚMERO NUEVO QUE ESCRIBE ES UN PROSPECTO · 05-10-2026
+// ----------------------------------------------------------------
+// La regla de Felipe: «cuando llega un contacto nuevo es un prospecto; cuando se
+// concreta una venta es un cliente». Hasta hoy el chat quedaba suelto y lo único
+// que ofrecía el panel era «Vincular a un cliente»: saltaba el paso del
+// prospecto, y nadie lo seguía en el CRM.
+//
+// Se crea solo cuando:
+//   · el número es de verdad (un @lid sin teléfono no identifica a nadie);
+//   · la sesión es de la oficina (una sesión de una empresa cliente no le
+//     genera prospectos a VSV);
+//   · el número NO está ya en el CRM, ni como persona (en cualquier estado:
+//     un «perdido» que vuelve a escribir se retoma desde su ficha, no se
+//     duplica) ni como empresa (la conversación ya quedó ligada a ella).
+// Queda en la cartera del dueño del número y con contacto para hoy, para que
+// aparezca en «A quién contactar». Pasar a cliente sigue siendo a mano, con
+// «Convertir», cuando se cierra la venta.
+//
+// Se compara por los últimos 8 dígitos, igual que clienteDelTelefono en el
+// controlador: el CRM guarda los números de mil formas.
+// `cliente` permite correrla dentro de una transacción (las pruebas la revierten).
+export async function asegurarProspectoDesdeWhatsapp({ sesion, conv, nombre = null, telefono }, cliente = pool) {
+  const digitos = String(telefono || '').replace(/\D/g, '')
+  if (!sesion || sesion.empresa_id || conv?.empresa_id || digitos.length < 8) return { creado: false }
+
+  const { rows: existe } = await cliente.query(
+    `SELECT p.id FROM persona_telefono pt
+       JOIN persona p ON p.id = pt.persona_id
+      WHERE p.activo AND p.organizacion_id IS NOT DISTINCT FROM $1::uuid
+        AND RIGHT(REGEXP_REPLACE(pt.telefono_norm, '\\D', '', 'g'), 8) = RIGHT($2, 8)
+      LIMIT 1`,
+    [sesion.organizacion_id, digitos])
+  if (existe.length) return { creado: false, personaId: existe[0].id }
+
+  const limpio = String(nombre || '').trim().slice(0, 100) || null
+  const { rows: [p] } = await cliente.query(
+    `INSERT INTO persona (nombre, estado, origen, ejecutivo_id, organizacion_id, creado_por,
+                          proximo_contacto, observaciones, fecha_ultimo_contacto)
+     VALUES ($1, 'prospecto', 'whatsapp', $2, $3, $2, NOW(), $4, NOW())
+     RETURNING id`,
+    [limpio, sesion.creado_por || null, sesion.organizacion_id,
+     `Escribió por primera vez al WhatsApp «${sesion.nombre || 'de la oficina'}».`])
+  await cliente.query(
+    `INSERT INTO persona_telefono (persona_id, telefono, telefono_norm, principal) VALUES ($1, $2, $2, true)`,
+    [p.id, digitos])
+  await cliente.query(
+    `INSERT INTO persona_estado_historial (persona_id, estado_anterior, estado_nuevo, motivo, usuario_id, usuario_nombre)
+     VALUES ($1, NULL, 'prospecto', 'Llegó por WhatsApp', NULL, 'WhatsApp')`,
+    [p.id])
+  return { creado: true, personaId: p.id }
+}
+
+// QUÉ BUSCA EL CLIENTE, EN SU FICHA · 05-10-2026
+// La IA marca el servicio ([[SERVICIO: …]]) y se suma a «Qué necesita» de la
+// persona con ese teléfono. Se agrega, no se pisa: lo que haya escrito alguien
+// del equipo se conserva, y un servicio que ya está no se repite.
+export async function anotarNecesidadDesdeWhatsapp({ sesion, telefono, servicios = [] }, cliente = pool) {
+  const digitos = String(telefono || '').replace(/\D/g, '')
+  const nuevos = servicios.map((s) => String(s || '').trim()).filter(Boolean)
+  if (!sesion || digitos.length < 8 || !nuevos.length) return { anotado: false }
+  const { rows: [p] } = await cliente.query(
+    `SELECT p.id, p.necesidad FROM persona_telefono pt
+       JOIN persona p ON p.id = pt.persona_id
+      WHERE p.activo AND p.organizacion_id IS NOT DISTINCT FROM $1::uuid
+        AND RIGHT(REGEXP_REPLACE(pt.telefono_norm, '\\D', '', 'g'), 8) = RIGHT($2, 8)
+      LIMIT 1`,
+    [sesion.organizacion_id, digitos])
+  if (!p) return { anotado: false }
+  const actual = String(p.necesidad || '').trim()
+  const faltan = nuevos.filter((s) => !actual.toLowerCase().includes(s.toLowerCase()))
+  if (!faltan.length) return { anotado: false, personaId: p.id }
+  const texto = [actual, ...faltan].filter(Boolean).join(', ').slice(0, 500)
+  await cliente.query('UPDATE persona SET necesidad = $2, updated_at = NOW() WHERE id = $1', [p.id, texto])
+  return { anotado: true, personaId: p.id, necesidad: texto }
+}
+
+// ----------------------------------------------------------------
+// LA VENTA QUEDA ESCRITA EN LA FICHA · 05-10-2026
+// ----------------------------------------------------------------
+// Lo que la IA consigue en el chat se guarda en el prospecto, para que el
+// ejecutivo que llama no empiece de cero:
+//   · datos para el contrato (nombre, RUT, correo), validados: un RUT con el
+//     dígito malo o un correo sin @ no se guardan. Nunca se pisa lo que ya
+//     estaba: el RUT solo si no tenía; el nombre solo si no tenía o era el de
+//     WhatsApp (una palabra); el correo se agrega si no estaba.
+//   · la etapa del embudo, SOLO HACIA ADELANTE y nunca a Ganado ni Perdido:
+//     eso lo decide una persona.
+//   · si se dio un precio, seguimiento para el día hábil siguiente a las 10,
+//     para que aparezca en «A quién contactar» si el cliente no responde.
+const ORDEN_ETAPA = ['Por contactar', 'En conversación', 'Reunión', 'Propuesta enviada']
+
+const correoValido = (c) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(c || '').trim())
+
+// El día hábil siguiente (lunes a viernes) a las 10:00 de Chile.
+const proximoHabil = () => {
+  let dia = hoyChile()
+  do { dia = sumarDias(dia, 1) } while ([0, 6].includes(new Date(`${dia}T12:00:00Z`).getUTCDay()))
+  return instanteChile(dia, 10, 0)
+}
+
+export async function registrarVentaDesdeWhatsapp(
+  { sesion, telefono, servicios = [], cotizado = false, datos = {} }, cliente = pool) {
+  const digitos = String(telefono || '').replace(/\D/g, '')
+  if (!sesion || digitos.length < 8) return { personaId: null, cambios: [] }
+  const { rows: [p] } = await cliente.query(
+    `SELECT p.id, p.nombre, p.apellidos, p.rut_hash, p.estado, p.estado_comercial, p.proximo_contacto
+       FROM persona_telefono pt JOIN persona p ON p.id = pt.persona_id
+      WHERE p.activo AND p.organizacion_id IS NOT DISTINCT FROM $1::uuid
+        AND RIGHT(REGEXP_REPLACE(pt.telefono_norm, '\\D', '', 'g'), 8) = RIGHT($2, 8)
+      LIMIT 1`,
+    [sesion.organizacion_id, digitos])
+  if (!p) return { personaId: null, cambios: [] }
+  const cambios = []
+
+  if (servicios.length) {
+    const r = await anotarNecesidadDesdeWhatsapp({ sesion, telefono: digitos, servicios }, cliente)
+    if (r.anotado) cambios.push('necesidad')
+  }
+
+  // Nombre: el de WhatsApp suele ser una palabra («Felipe💻»). Uno completo lo reemplaza.
+  const nombre = String(datos.nombre || '').replace(/\s+/g, ' ').trim()
+  const actual = `${p.nombre || ''} ${p.apellidos || ''}`.trim()
+  if (nombre.includes(' ') && nombre.length <= 100 && (!actual || !actual.includes(' '))) {
+    await cliente.query('UPDATE persona SET nombre = $2, apellidos = NULL WHERE id = $1', [p.id, nombre])
+    cambios.push('nombre')
+  }
+
+  if (datos.rut && !p.rut_hash && validateRut(datos.rut)) {
+    const limpio = cleanRut(datos.rut)
+    try {
+      await cliente.query('SAVEPOINT rut_wa')
+      await cliente.query('UPDATE persona SET rut_encrypted = $2, rut_hash = $3 WHERE id = $1',
+        [p.id, encrypt(limpio), generateHash(limpio)])
+      await cliente.query('RELEASE SAVEPOINT rut_wa')
+      cambios.push('rut')
+    } catch (e) {
+      // Otro registro de la oficina ya tiene ese RUT: no se fuerza, lo resuelve una persona.
+      await cliente.query('ROLLBACK TO SAVEPOINT rut_wa')
+      if (e.code !== '23505') throw e
+    }
+  }
+
+  if (datos.correo && correoValido(datos.correo)) {
+    const correo = String(datos.correo).trim()
+    const { rowCount } = await cliente.query(
+      `INSERT INTO persona_correo (persona_id, correo, correo_norm, principal)
+       SELECT $1::uuid, $2::text, LOWER($2::text), NOT EXISTS (SELECT 1 FROM persona_correo WHERE persona_id = $1::uuid)
+        WHERE NOT EXISTS (SELECT 1 FROM persona_correo WHERE persona_id = $1::uuid AND correo_norm = LOWER($2::text))`,
+      [p.id, correo])
+    if (rowCount) cambios.push('correo')
+  }
+
+  // Etapa: solo avanza, y solo para quien está en carrera.
+  if (['prospecto', 'activo'].includes(p.estado)) {
+    const meta = cotizado ? 'Propuesta enviada' : (servicios.length || Object.keys(datos).length ? 'En conversación' : null)
+    const iActual = ORDEN_ETAPA.indexOf(p.estado_comercial || 'Por contactar')
+    const iMeta = ORDEN_ETAPA.indexOf(meta)
+    // Una etapa fuera de la lista (Ganado, Perdido, En pausa) la puso una persona: no se toca.
+    if (meta && iActual >= 0 && iMeta > iActual) {
+      await cliente.query('UPDATE persona SET estado_comercial = $2 WHERE id = $1', [p.id, meta])
+      cambios.push('etapa')
+    }
+  }
+
+  if (cotizado) {
+    const cuando = proximoHabil()
+    if (cuando && (!p.proximo_contacto || new Date(p.proximo_contacto) < cuando)) {
+      await cliente.query('UPDATE persona SET proximo_contacto = $2 WHERE id = $1', [p.id, cuando.toISOString()])
+      cambios.push('seguimiento')
+    }
+  }
+
+  if (cambios.length) {
+    await cliente.query('UPDATE persona SET fecha_ultimo_contacto = NOW(), updated_at = NOW() WHERE id = $1', [p.id])
+  }
+  return { personaId: p.id, cambios }
+}
+
+// LO QUE LA IA SABE DE QUIEN LE ESCRIBE · 05-10-2026
+// Sin esto la IA le vendía contabilidad a un cliente que ya la tiene, o le
+// volvía a pedir el correo a quien ya lo había dado. Se agrega al conocimiento
+// de cada respuesta como «Este contacto».
+export async function contextoContacto({ sesion, conv, telefono }, cliente = pool) {
+  const lineas = ['## Este contacto']
+  if (conv?.empresa_id) {
+    const { rows: [e] } = await cliente.query('SELECT razon_social FROM empresa WHERE id = $1', [conv.empresa_id])
+    lineas.push(`Es CLIENTE de la oficina${e?.razon_social ? ` (${e.razon_social})` : ''}. Atiéndelo; no le vendas lo que ya tiene.`)
+    return lineas.join('\n')
+  }
+  const digitos = String(telefono || '').replace(/\D/g, '')
+  if (!sesion || digitos.length < 8) {
+    lineas.push('No se sabe su número: trátalo como un contacto nuevo.')
+    return lineas.join('\n')
+  }
+  const { rows: [p] } = await cliente.query(
+    `SELECT p.id, TRIM(CONCAT_WS(' ', p.nombre, p.apellidos)) AS nombre, p.estado, p.necesidad,
+            p.estado_comercial, p.rut_hash IS NOT NULL AS tiene_rut,
+            EXISTS (SELECT 1 FROM persona_correo pc WHERE pc.persona_id = p.id) AS tiene_correo,
+            EXISTS (SELECT 1 FROM persona_empresa pe WHERE pe.persona_id = p.id) AS tiene_empresa
+       FROM persona_telefono pt JOIN persona p ON p.id = pt.persona_id
+      WHERE p.activo AND p.organizacion_id IS NOT DISTINCT FROM $1::uuid
+        AND RIGHT(REGEXP_REPLACE(pt.telefono_norm, '\\D', '', 'g'), 8) = RIGHT($2, 8)
+      LIMIT 1`,
+    [sesion.organizacion_id, digitos])
+  if (!p) { lineas.push('Contacto nuevo: todavía no está en el CRM.'); return lineas.join('\n') }
+  if (p.estado === 'activo' || p.tiene_empresa) lineas.push('Es CLIENTE de la oficina. Atiéndelo; no le vendas lo que ya tiene.')
+  else if (p.estado === 'perdido') lineas.push('Fue prospecto y no contrató. Volvió a escribir: trátalo con interés, sin reprocharle nada.')
+  else lineas.push('Es PROSPECTO: todavía no contrata.')
+  if (p.nombre) lineas.push(`Nombre: ${p.nombre}.`)
+  if (p.necesidad) lineas.push(`Ya preguntó por: ${p.necesidad}.`)
+  if (p.estado_comercial) lineas.push(`Etapa: ${p.estado_comercial}.`)
+  const tiene = [p.tiene_rut && 'RUT', p.tiene_correo && 'correo'].filter(Boolean)
+  if (tiene.length) lineas.push(`Ya tenemos su ${tiene.join(' y ')}: no se los vuelvas a pedir.`)
+  return lineas.join('\n')
 }
 
 // Los últimos mensajes de la conversación, en orden, para dar contexto a quien llame.
@@ -731,7 +974,11 @@ export async function buscarContactos(organizacionId, q = '', limite = 20) {
       WHERE telefono IS NOT NULL AND telefono ~ '[0-9]'
         AND ($2 = '' OR nombre ILIKE '%' || $4 || '%' OR empresa ILIKE '%' || $4 || '%'
              OR ($3 <> '' AND regexp_replace(telefono, '\\D', '', 'g') LIKE '%' || $3 || '%'))
-      ORDER BY (origen = 'persona') DESC, nombre
+      -- Primero quien tiene nombre, después quien es cliente (tiene empresa).
+      -- Antes era «personas primero, por nombre», y un nombre vacío se ordena
+      -- antes que la «A»: la lista abría con veinte filas en blanco, que eran
+      -- prospectos importados con solo el teléfono. (05-10-2026)
+      ORDER BY (COALESCE(TRIM(nombre), '') = ''), (empresa_id IS NULL), (origen = 'persona') DESC, nombre
       LIMIT 200`,
     // $4: el texto con los comodines de LIKE escapados, para que «50%» o «a_b»
     // se busquen como se escribieron.

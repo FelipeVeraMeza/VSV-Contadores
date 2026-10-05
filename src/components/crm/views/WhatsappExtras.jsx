@@ -1,6 +1,6 @@
 import { conExito } from '@/services/apiClient';
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, X, Loader2, Send, Building2, Plus, Trash2, Pencil, Check, Paperclip, Download } from 'lucide-react';
+import { Search, X, Loader2, Send, Building2, Plus, Trash2, Pencil, Check, Paperclip, Download, Phone } from 'lucide-react';
 import {
     buscarContactosWaApi, iniciarConversacionApi, vincularClienteWaApi,
     guardarPlantillaWaApi, borrarPlantillaWaApi, descargarAdjuntoWaApi,
@@ -57,7 +57,16 @@ const useContactos = (authSid, q) => {
     return { res, buscando };
 };
 
-const ORIGEN = { persona: 'Persona', empresa: 'Empresa', representante: 'Rep. legal' };
+// Una persona sin empresa es un prospecto: «Persona» no le decía nada a nadie.
+const ORIGEN = { persona: 'Contacto', empresa: 'Empresa', representante: 'Rep. legal' };
+const etiquetaOrigen = (c) => (c.origen === 'persona' && !c.empresaId) ? 'Prospecto' : (ORIGEN[c.origen] || c.origen);
+const ESTILO_ORIGEN = {
+    Empresa: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    'Rep. legal': 'bg-blue-50 text-blue-700 border-blue-200',
+    Contacto: 'bg-slate-50 text-slate-600 border-slate-200',
+    Prospecto: 'bg-amber-50 text-amber-700 border-amber-200',
+};
+const inicial = (t) => (String(t || '').trim()[0] || '#').toUpperCase();
 
 const ListaContactos = ({ res, buscando, onElegir, soloConEmpresa = false }) => {
     const lista = soloConEmpresa ? res.filter(c => c.empresaId) : res;
@@ -68,19 +77,36 @@ const ListaContactos = ({ res, buscando, onElegir, soloConEmpresa = false }) => 
             {/* El índice va en la llave: la misma persona puede estar en dos
                 empresas con el mismo teléfono, y con llaves repetidas React
                 mezcla las filas y el clic puede caer en la equivocada. */}
-            {lista.map((c, i) => (
+            {lista.map((c, i) => {
+                const nombre = String(c.nombre || '').trim();
+                const tipo = etiquetaOrigen(c);
+                return (
                 <button key={`${c.origen}-${c.telefono}-${c.empresaId || ''}-${i}`} onClick={() => onElegir(c)}
-                    className="w-full text-left px-3 py-2 rounded-xl border border-[#efe8dd] hover:bg-emerald-500/10 hover:border-emerald-500/30 transition-colors">
-                    <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-slate-900 truncate">{c.nombre}</span>
-                        <span className="text-[9px] text-slate-400 shrink-0">{ORIGEN[c.origen] || c.origen}</span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500">
-                        <span className="truncate flex items-center gap-1">{c.empresa && c.empresa !== c.nombre && <><Building2 size={9} /> {c.empresa}</>}</span>
-                        <span className="shrink-0 tabular-nums">{legible(c.telefono)}</span>
-                    </div>
+                    className="w-full text-left px-3 py-2 rounded-xl border border-[#efe8dd] hover:bg-emerald-500/10 hover:border-emerald-500/30 transition-colors flex items-center gap-3">
+                    {/* La inicial, o el ícono del teléfono si no hay nombre: una
+                        fila sin nombre se veía como una caja vacía. */}
+                    <span className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-[11px] font-black ${nombre ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}`}>
+                        {nombre ? inicial(nombre) : <Phone size={13} />}
+                    </span>
+                    <span className="flex-1 min-w-0">
+                        <span className="flex items-center justify-between gap-2">
+                            {nombre
+                                ? <span className="text-xs font-bold text-slate-900 truncate">{nombre}</span>
+                                : <span className="text-xs font-bold text-slate-900 tabular-nums">{legible(c.telefono)}</span>}
+                            <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${ESTILO_ORIGEN[tipo] || ESTILO_ORIGEN.Contacto}`}>{tipo}</span>
+                        </span>
+                        <span className="flex items-center justify-between gap-2 text-[10px] text-slate-500">
+                            <span className="truncate flex items-center gap-1">
+                                {c.empresa && c.empresa !== nombre
+                                    ? <><Building2 size={9} /> {c.empresa}</>
+                                    : !nombre && <span className="italic text-slate-400">sin nombre en el CRM</span>}
+                            </span>
+                            {nombre && <span className="shrink-0 tabular-nums">{legible(c.telefono)}</span>}
+                        </span>
+                    </span>
                 </button>
-            ))}
+                );
+            })}
         </div>
     );
 };

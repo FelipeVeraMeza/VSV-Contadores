@@ -3,8 +3,10 @@ import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import {
     Search, Send, Sparkles, CheckCheck, ChevronDown, MessageCircle, Phone,
     User, Loader2, QrCode, Bot, Plus, Building2, X, Trash2,
-    ClipboardList, CalendarDays, AlertTriangle, Zap
+    ClipboardList, CalendarDays, AlertTriangle, Zap, UserPlus
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { crearPersonaApi } from '@/services/personaService';
 import { Button } from '@/components/ui/button';
 import {
     getSesionesApi, crearSesionApi, iniciarSesionApi, eliminarSesionApi, setAutoSesionApi,
@@ -17,9 +19,18 @@ import { toast } from '@/components/ui/use-toast';
 
 // ===============================================================
 // MÓDULO WHATSAPP — multi-sesión, persistido en Postgres.
-// Administrador: ve todas las sesiones de su organización.
+// Administrador: ve solo los números que ÉL vinculó (cada WhatsApp es de su
+//                dueño; antes veía todos los de la organización · 05-10-2026).
 // Cliente:       ve solo la de su empresa.
 // ===============================================================
+
+// Qué es la persona detrás del número, en el encabezado del chat.
+const ESTADO_PERSONA = {
+    prospecto: { label: 'Prospecto', estilo: 'border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100' },
+    activo:    { label: 'Cliente',   estilo: 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' },
+    inactivo:  { label: 'Inactivo',  estilo: 'border-slate-300 bg-slate-50 text-slate-600 hover:bg-slate-100' },
+    perdido:   { label: 'Perdido · volvió a escribir', estilo: 'border-red-300 bg-red-50 text-red-600 hover:bg-red-100' },
+};
 
 const getUser = () => {
     try { return JSON.parse(localStorage.getItem('user') || '{}'); }
@@ -253,7 +264,40 @@ const WhatsappPanel = () => {
     const [showNuevoChat, setShowNuevoChat] = useState(false);
     const [showVincular, setShowVincular] = useState(false);
     const [showEditarPlantillas, setShowEditarPlantillas] = useState(false);
+    const [creandoProspecto, setCreandoProspecto] = useState(false);
+    const navigate = useNavigate();
     const esCliente = user.rol === 'Cliente';
+
+    // Para los chats que llegaron antes de que el bot creara prospectos solo, o
+    // cuando el número llegó oculto (@lid) y el bot no pudo saber cuál era.
+    // El sondeo de cada 3 s trae el prospecto al encabezado apenas se crea.
+    const crearProspecto = async () => {
+        const tel = String(detalle?.telefono || '').replace(/\D/g, '');
+        if (tel.length < 8) {
+            toast({ variant: 'destructive', title: 'Sin número', description: 'WhatsApp no informó el número de este contacto: créalo a mano en Prospectos.' });
+            return;
+        }
+        setCreandoProspecto(true);
+        try {
+            // El nombre de WhatsApp sirve si es un nombre: si es el mismo número, mejor sin nombre.
+            const nombre = detalle?.nombre && detalle.nombre.replace(/\D/g, '') !== tel ? detalle.nombre : undefined;
+            const h = new Date();
+            const hoy = `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}-${String(h.getDate()).padStart(2, '0')}`;
+            const r = await crearPersonaApi(authSid, { nombre, telefonos: [tel], origen: 'whatsapp', proximoContacto: hoy });
+            const d = await r.json().catch(() => ({}));
+            if (r.status === 409) {
+                toast({ title: 'Ya estaba en el CRM', description: 'Ese número ya es de una persona registrada.' });
+            } else if (!r.ok || !d.success) {
+                throw new Error(d.message || 'No se pudo crear el prospecto.');
+            } else {
+                toast({ title: 'Prospecto creado', description: 'Quedó en tu cartera, con contacto para hoy.' });
+            }
+        } catch (e) {
+            toast({ variant: 'destructive', title: 'No se pudo crear', description: e.message });
+        } finally {
+            setCreandoProspecto(false);
+        }
+    };
     const [enviando, setEnviando] = useState(false);
     // Un borrador POR CHAT. Antes el cuadro de texto era uno solo para todos:
     // lo que se escribía para un cliente seguía ahí al abrir otro chat, y un
@@ -582,12 +626,33 @@ const WhatsappPanel = () => {
                                     <div className="min-w-0 flex-1">
                                         <h3 className="font-black text-slate-900 text-sm truncate">{detalle.nombre}</h3>
                                         <span className="text-[10px] text-slate-500 flex items-center gap-1"><Phone size={10} /> {detalle.telefono}</span>
+                                        {/* QUÉ ES ESTE NÚMERO PARA LA OFICINA · 05-10-2026
+                                            Un contacto nuevo es PROSPECTO; recién al cerrar la
+                                            venta pasa a CLIENTE. Antes lo único que ofrecía el
+                                            encabezado era «Vincular a un cliente»: se saltaba el
+                                            prospecto. Ahora el bot crea el prospecto solo, y
+                                            vincular a un cliente queda como opción secundaria. */}
                                         {detalle.empresaNombre ? (
-                                            <span className="text-[10px] text-blue-500 flex items-center gap-1 truncate"><Building2 size={10} /> {detalle.empresaNombre}</span>
+                                            <span className="text-[10px] text-blue-500 flex items-center gap-1 truncate"><Building2 size={10} /> Cliente · {detalle.empresaNombre}</span>
                                         ) : !esCliente && (
-                                            <button onClick={() => setShowVincular(true)} className="text-[10px] text-amber-600 hover:text-amber-700 flex items-center gap-1">
-                                                <Building2 size={10} /> Vincular a un cliente
-                                            </button>
+                                            <span className="text-[10px] flex items-center gap-2 flex-wrap">
+                                                {detalle.personaId ? (
+                                                    <button onClick={() => navigate('/CRM?sub=prospectos')}
+                                                        title="Abrir Prospectos en el CRM"
+                                                        className={`font-bold px-1.5 py-0.5 rounded border flex items-center gap-1 ${ESTADO_PERSONA[detalle.personaEstado]?.estilo || ESTADO_PERSONA.prospecto.estilo}`}>
+                                                        <UserPlus size={10} /> {ESTADO_PERSONA[detalle.personaEstado]?.label || 'Prospecto'}
+                                                        {detalle.personaNombre ? ` · ${detalle.personaNombre}` : ''}
+                                                    </button>
+                                                ) : (
+                                                    <button onClick={crearProspecto} disabled={creandoProspecto}
+                                                        className="font-bold px-1.5 py-0.5 rounded border border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100 flex items-center gap-1 disabled:opacity-50">
+                                                        {creandoProspecto ? <Loader2 size={10} className="animate-spin" /> : <UserPlus size={10} />} Crear prospecto
+                                                    </button>
+                                                )}
+                                                <button onClick={() => setShowVincular(true)} className="text-slate-400 hover:text-slate-600 flex items-center gap-1">
+                                                    <Building2 size={10} /> ¿Ya es cliente? Vincular
+                                                </button>
+                                            </span>
                                         )}
                                     </div>
                                     <button

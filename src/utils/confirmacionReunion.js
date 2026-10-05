@@ -97,11 +97,19 @@ const contactoDeLaReunion = async ({ personaId, empresaId }) => {
 //   · Se miraba `estado` de la BASE, que queda en «conectado» si el proceso se
 //     reinició sin reconectar: se elegía esa sesión muerta aunque hubiera otra
 //     viva, y el aviso fallaba. Ahora manda el estado real del proceso.
-const sesionConectada = async (organizacionId) => {
+//
+// EL WHATSAPP DE QUIEN AGENDÓ · 05-10-2026
+// Cada WhatsApp es de una persona (ver puedeAcceder en whatsappRepo.js). Elegir
+// «la primera conectada de la organización» mandaba la confirmación de una
+// reunión de Felipe desde el número de Mati. Ahora sale por el de quien creó la
+// reunión; si no tiene uno conectado, no sale por WhatsApp (sí por correo).
+const sesionConectada = async (organizacionId, duenoId) => {
+    if (!duenoId) return null;
     try {
         const activas = await repo.listarSesionesActivas();
         return (activas || []).find(s =>
             bot.estadoDe(s.id).estado === 'conectado' &&
+            String(s.creado_por || '') === String(duenoId) &&
             String(s.organizacion_id || '') === String(organizacionId || '')) || null;
     } catch { return null; }
 };
@@ -147,7 +155,7 @@ const avisar = async (reunion, { organizacionId, enlace, motivo }) => {
     // --- WhatsApp ---
     const jid = jidDesdeTelefono(contacto.telefono);
     if (jid) {
-        const sesion = await sesionConectada(organizacionId);
+        const sesion = await sesionConectada(organizacionId, reunion.creadoPor);
         if (sesion) {
             try {
                 const conv = await repo.obtenerOCrearConversacion(sesion.id, jid, contacto.nombre || null);
@@ -155,7 +163,7 @@ const avisar = async (reunion, { organizacionId, enlace, motivo }) => {
                 salida.whatsapp = true;
             } catch (e) { salida.motivo = `WhatsApp: ${e.message}`; }
         } else {
-            salida.motivo = 'no hay una sesión de WhatsApp conectada';
+            salida.motivo = 'quien agendó la reunión no tiene su WhatsApp conectado';
         }
     }
 

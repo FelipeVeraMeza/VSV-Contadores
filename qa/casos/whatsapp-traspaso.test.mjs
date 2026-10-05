@@ -22,7 +22,41 @@ describe('La marca de traspaso', () => {
     assert.equal(r.texto, 'Alguien del equipo lo va a contactar.');
   });
   test('sin marca no hay traspaso', () => {
-    assert.deepEqual(extraerTraspaso('Sí, lo hacemos.'), { texto: 'Sí, lo hacemos.', motivo: null });
+    assert.deepEqual(extraerTraspaso('Sí, lo hacemos.'), { texto: 'Sí, lo hacemos.', motivo: null, servicios: [], cotizado: false, datos: {} });
+  });
+  // 05-10-2026: «¿cuáles son los valores?» se contestaba preguntando cuánto
+  // factura, sin saber si buscaba contabilidad u oficina virtual.
+  test('la marca de SERVICIO se lee, se suma a la de PASAR y el cliente no la ve', () => {
+    const r = extraerTraspaso('Se cotiza según el caso, lo llama un contador.\n[[SERVICIO: Creación de Empresa]]\n[[PASAR: cotizar creación de empresa]]');
+    assert.deepEqual(r.servicios, ['Creación de Empresa']);
+    assert.equal(r.motivo, 'cotizar creación de empresa');
+    assert.equal(r.texto, 'Se cotiza según el caso, lo llama un contador.');
+  });
+  test('las marcas COTIZADO y DATOS se leen y el cliente no las ve', () => {
+    const r = extraerTraspaso('Listo, un ejecutivo le envía el contrato.\n[[COTIZADO]]\n[[DATOS: nombre=Juan Pérez Soto; rut=76.123.456-7; correo=juan@correo.cl; clave=1234]]');
+    assert.equal(r.cotizado, true);
+    assert.deepEqual(r.datos, { nombre: 'Juan Pérez Soto', rut: '76.123.456-7', correo: 'juan@correo.cl' },
+      'solo se aceptan nombre, rut y correo: una «clave» nunca se guarda');
+    assert.equal(r.texto, 'Listo, un ejecutivo le envía el contrato.');
+  });
+  test('al modelo de respaldo NO se le manda thinkingBudget (los 3.5 responden 400)', async () => {
+    const { aceptaSinRazonar, MODELO_RESPALDO, MODELO_POR_DEFECTO } = await import('../../src/services/whatsapp/ia.js');
+    assert.equal(aceptaSinRazonar(MODELO_POR_DEFECTO), true);
+    assert.equal(aceptaSinRazonar(MODELO_RESPALDO), false, `${MODELO_RESPALDO} rechaza thinkingBudget: el respaldo fallaría siempre`);
+  });
+  test('las instrucciones no dejan inventar medios de pago', () => {
+    assert.match(INSTRUCCIONES, /NO conoces los medios de pago/);
+  });
+  test('las instrucciones prohíben pedir claves y prometer «contratado»', () => {
+    assert.match(INSTRUCCIONES, /NUNCA pidas claves/);
+    assert.match(INSTRUCCIONES, /NUNCA digas que quedó contratado/);
+    assert.match(INSTRUCCIONES, /\[\[COTIZADO\]\]/);
+    assert.match(INSTRUCCIONES, /\[\[DATOS:/);
+  });
+  test('las instrucciones piden el SERVICIO antes que la facturación', () => {
+    assert.match(INSTRUCCIONES, /1 · DESCUBRIR QUÉ NECESITA/);
+    assert.match(INSTRUCCIONES, /\[\[SERVICIO:/);
+    assert.match(INSTRUCCIONES, /NO preguntes la facturación/);
   });
   test('una marca vacía igual crea la tarea, con motivo genérico', () => {
     assert.equal(extraerTraspaso('Lo contactamos. [[PASAR: ]]').motivo, 'lo pidió el cliente');
@@ -80,6 +114,24 @@ describe('La tarea de llamada', () => {
       const b = await crearTareaDeTraspaso({ sesion: s, conv, motivo: 'otra vez', ultimos }, c);
       assert.equal(b.creada, false, 'se apiló una segunda tarea para la misma conversación');
       assert.equal(b.tareaId, a.tareaId);
+    });
+  });
+
+  // 05-10-2026: la IA pasaba el caso al ofrecer el cierre, y el nombre, RUT y
+  // correo que el cliente mandaba después no quedaban en la tarea.
+  test('la tarea abierta se ACTUALIZA con los mensajes que llegan después', async () => {
+    await enTransaccion(async (c) => {
+      const { rows: [s] } = await c.query(`SELECT * FROM whatsapp_sesion WHERE creado_por IS NOT NULL LIMIT 1`);
+      const { rows: [conv] } = await c.query(
+        `INSERT INTO whatsapp_conversacion (sesion_id, jid, telefono, nombre_contacto)
+         VALUES ($1, '56900000001@s.whatsapp.net', '56900000001', 'QA cierre') RETURNING *`, [s.id]);
+      const a = await crearTareaDeTraspaso({ sesion: s, conv, motivo: 'cerrar venta: Oficina Virtual',
+        ultimos: [{ direccion: 'in', cuerpo: 'si' }] }, c);
+      const b = await crearTareaDeTraspaso({ sesion: s, conv, motivo: 'cerrar venta: Oficina Virtual',
+        ultimos: [{ direccion: 'in', cuerpo: 'si' }, { direccion: 'in', cuerpo: 'Juan Pérez, RUT 76.123.456-7, juan@correo.cl' }] }, c);
+      assert.equal(b.tareaId, a.tareaId);
+      const { rows: [t] } = await c.query('SELECT descripcion FROM tarea WHERE id = $1', [a.tareaId]);
+      assert.match(t.descripcion, /juan@correo\.cl/, 'los datos para el contrato no llegaron a la tarea');
     });
   });
 });

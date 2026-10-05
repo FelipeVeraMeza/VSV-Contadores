@@ -4,6 +4,18 @@ import { CONOCIMIENTO, INSTRUCCIONES } from './conocimiento.js'
 // Modelo por defecto. Se puede sobreescribir por organización desde
 // whatsapp_ia_config.modelo. Los flash-lite entran en la capa gratis.
 export const MODELO_POR_DEFECTO = 'gemini-3.1-flash-lite'
+// Otro modelo de la capa gratis, con capacidad aparte: se usa cuando el
+// principal responde «high demand» (ver responder). Se cambia con
+// GEMINI_MODELO_RESPALDO en el .env.
+//
+// Elegido el 05-10-2026 probando los casos difíciles de venta: 2.5-flash-lite
+// y 2.5-flash INVENTABAN medios de pago («transferencia o Webpay») y tuteaban;
+// 3.5-flash-lite respetó las tres reglas y respondió en menos de 2 s.
+export const MODELO_RESPALDO = 'gemini-3.5-flash-lite'
+
+// Los modelos 3.5 rechazan con un 400 «invalid argument» el thinkingBudget: 0
+// que sí aceptan los 2.5 y 3.1. A esos se les pide sin esa opción.
+export const aceptaSinRazonar = (m) => /^gemini-(2.5|3.1)-/.test(String(m || ''))
 
 // El cliente de Gemini se construye de forma perezosa (lazy): así el servidor
 // puede arrancar aunque no exista GEMINI_API_KEY. La key solo hace falta cuando
@@ -72,11 +84,41 @@ export function construirConocimiento(filas = [], precios = '') {
 // [[PASAR: motivo]]. El bot la quita antes de enviar (el cliente nunca la ve) y
 // con el motivo crea la tarea de llamada. Cualquier otro [[...]] también se
 // borra: un corchete doble que se escape al cliente no tiene arreglo.
+//
+// MARCA DE SERVICIO · 05-10-2026
+// [[SERVICIO: Oficina Virtual]] = qué busca el cliente. Se anota en «Qué
+// necesita» del prospecto, para que quien lo llame no tenga que preguntarlo de
+// nuevo. Se devuelve en `servicios` (puede haber más de una).
+//
+// MARCAS DE VENTA · 05-10-2026
+// [[COTIZADO]]  → la IA dio un precio: el prospecto pasa a «Propuesta enviada»
+//                 y queda con seguimiento para el día hábil siguiente.
+// [[DATOS: nombre=…; rut=…; correo=…]] → lo que el cliente entregó para el
+//                 contrato. Se valida en el repositorio antes de guardar.
 export function extraerTraspaso(texto = '') {
-  const m = String(texto).match(/\[\[\s*PASAR\s*:\s*([^\]]*?)\s*\]\]/i)
-  const limpio = String(texto).replace(/\[\[[^\]]*\]\]/g, '').replace(/[ \t]+\n/g, '\n').trim()
-  if (!m) return { texto: limpio, motivo: null }
-  return { texto: limpio, motivo: (m[1] || '').trim() || 'lo pidió el cliente' }
+  const s = String(texto)
+  const m = s.match(/\[\[\s*PASAR\s*:\s*([^\]]*?)\s*\]\]/i)
+  const servicios = [...s.matchAll(/\[\[\s*SERVICIO\s*:\s*([^\]]*?)\s*\]\]/gi)]
+    .map((x) => (x[1] || '').trim().slice(0, 80)).filter(Boolean)
+  const cotizado = /\[\[\s*COTIZADO\s*\]\]/i.test(s)
+  const datos = {}
+  for (const x of s.matchAll(/\[\[\s*DATOS\s*:\s*([^\]]*?)\s*\]\]/gi)) {
+    for (const par of String(x[1] || '').split(';')) {
+      const i = par.indexOf('=')
+      if (i < 0) continue
+      const clave = par.slice(0, i).trim().toLowerCase()
+      const valor = par.slice(i + 1).trim().slice(0, 120)
+      if (['nombre', 'rut', 'correo'].includes(clave) && valor) datos[clave] = valor
+    }
+  }
+  const limpio = s.replace(/\[\[[^\]]*\]\]/g, '').replace(/[ \t]+\n/g, '\n').trim()
+  return {
+    texto: limpio,
+    motivo: m ? ((m[1] || '').trim() || 'lo pidió el cliente') : null,
+    servicios,
+    cotizado,
+    datos,
+  }
 }
 
 /**
@@ -115,17 +157,34 @@ export async function responder({
   const esSaturacion = (e) =>
     /\b(503|429)\b|UNAVAILABLE|high demand|overloaded|RESOURCE_EXHAUSTED/i.test(String(e?.message))
 
-  const res = await conReintento(() => cliente().models.generateContent({
-    model: modelo,
+  const pedir = (m) => cliente().models.generateContent({
+    model: m,
     contents,
     config: {
       systemInstruction: `${instrucciones}\n\n${conocimiento}`,
       maxOutputTokens: 1024,
       // Contestar con lo que ya está en el conocimiento no requiere razonar:
       // pensar solo suma latencia y costo por token.
-      thinkingConfig: { thinkingBudget: 0 },
+      ...(aceptaSinRazonar(m) ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
     },
-  }), esSaturacion)
+  })
+
+  // MODELO DE RESPALDO · 05-10-2026
+  // El reintento sobre el MISMO modelo no alcanzaba: el 05-10, con el número de
+  // ventas recién conectado, 2 de 2 «Hola» reales y 2 de 11 mensajes de prueba
+  // terminaron en «Disculpe, no puedo responderle». Cuando el principal está
+  // saturado se le pide al de respaldo ENSEGUIDA (tiene su propia capacidad), y
+  // solo si los dos fallan se espera y se reintenta el principal.
+  const respaldo = process.env.GEMINI_MODELO_RESPALDO || MODELO_RESPALDO
+  const res = await pedir(modelo).catch(async (e) => {
+    if (!esSaturacion(e) || !respaldo || respaldo === modelo) return conReintento(() => pedir(modelo), esSaturacion)
+    console.warn(`[IA] ${modelo} saturado; respondo con ${respaldo}.`)
+    return pedir(respaldo).catch(async (e2) => {
+      if (!esSaturacion(e2)) throw e2
+      await new Promise((r) => setTimeout(r, ESPERA_REINTENTO_MS))
+      return pedir(modelo)
+    })
+  })
 
   const texto = res.text?.trim()
 

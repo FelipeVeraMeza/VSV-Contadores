@@ -425,11 +425,25 @@ async function procesarEntrante(sesionId, msg, jid) {
   // null = ya lo teníamos (mismo wa_message_id): no procesar dos veces.
   if (!guardado) return
 
+  const sesion = await repo.obtenerSesion(sesionId)
+  // El número de verdad del contacto (null si llegó oculto como @lid).
+  const telUtil = telefono || (jid.endsWith('@s.whatsapp.net') ? jid.split('@')[0].split(':')[0] : null)
+
+  // Número nuevo que escribe = prospecto (ver asegurarProspectoDesdeWhatsapp).
+  // Va ANTES de la puerta de la IA: el prospecto existe aunque la IA esté
+  // apagada. Si falla, el chat sigue: perder el alta es menos grave que
+  // perder el mensaje.
+  try {
+    const p = await repo.asegurarProspectoDesdeWhatsapp({ sesion, conv, nombre, telefono: telUtil })
+    if (p.creado) console.log(`🌱 [WA:${String(sesionId).slice(0, 8)}] Prospecto nuevo desde WhatsApp.`)
+  } catch (e) {
+    console.error('[WA] No se pudo crear el prospecto:', e.message)
+  }
+
   // PUERTA ÚNICA para toda respuesta automática. Si la IA está apagada (a nivel
   // de número o de este chat), el bot no envía NADA — ni el aviso de "solo
   // texto" ni una respuesta de IA. Así, al desactivar la IA, el humano toma el
   // control de verdad y el cliente no recibe mensajes automáticos inesperados.
-  const sesion = await repo.obtenerSesion(sesionId)
   if (!sesion || !iaDisponible() || !sesion.auto_ia || !conv.auto_ia) return
 
   // Mensaje que no es texto (solo con IA on).
@@ -455,11 +469,13 @@ async function procesarEntrante(sesionId, msg, jid) {
   }
 
   try {
-    const [historial, filasConoc, cfg, precios] = await Promise.all([
+    const [historial, filasConoc, cfg, precios, contacto] = await Promise.all([
       repo.historialParaIA(conv.id),
       repo.obtenerConocimiento(sesion.organizacion_id, sesionId),
       repo.obtenerIaConfig(sesion.organizacion_id),
       repo.textoPreciosPlanes(sesion.organizacion_id).catch(() => ''),
+      // Quién es: cliente, prospecto o nuevo, y qué datos ya tenemos.
+      repo.contextoContacto({ sesion, conv, telefono: telUtil }).catch(() => ''),
     ])
 
     if (cfg && cfg.activo === false) return
@@ -475,13 +491,23 @@ async function procesarEntrante(sesionId, msg, jid) {
     const respuesta = await responder({
       historial,
       mensaje: texto,
-      conocimiento: construirConocimiento(filasConoc, precios),
+      // «Este contacto» va PRIMERO: al final de un texto largo el modelo lo
+      // pasaba por alto y le cotizaba la contabilidad a un cliente que ya la tiene.
+      conocimiento: [contacto, construirConocimiento(filasConoc, precios)].filter(Boolean).join('\n\n'),
       instrucciones: cfg?.instrucciones || undefined,
       modelo: cfg?.modelo || MODELO_POR_DEFECTO,
     })
 
-    const { texto: paraEnviar, motivo } = extraerTraspaso(respuesta)
+    const { texto: paraEnviar, motivo, servicios, cotizado, datos } = extraerTraspaso(respuesta)
     await enviarTexto(sesionId, conv, paraEnviar, { esIA: true })
+    // Lo que avanzó la venta queda en la ficha del prospecto: qué necesita,
+    // datos del contrato, etapa y seguimiento. Va ANTES del traspaso, para que
+    // quien reciba la tarea ya vea la ficha al día. Si falla, la respuesta ya
+    // salió: al cliente no le pasa nada.
+    if (servicios.length || cotizado || Object.keys(datos).length) {
+      await repo.registrarVentaDesdeWhatsapp({ sesion, telefono: telUtil, servicios, cotizado, datos })
+        .catch((e) => console.error('[WA] No se pudo registrar el avance de la venta:', e.message))
+    }
     if (motivo) await pasarAPersona(sesion, conv, motivo)
   } catch (e) {
     // Que falle la IA no puede romper el chat ni tumbar el proceso.

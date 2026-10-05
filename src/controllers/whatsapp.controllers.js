@@ -17,10 +17,10 @@ import { ES_UUID } from '../middleware/uuid.middleware.js'
 // identificar y corto para tolerar cómo esté escrito.
 const clienteDelTelefono = async (telefono, org) => {
   const digitos = String(telefono || '').replace(/\D/g, '')
-  if (digitos.length < 8) return { personaId: null, personaNombre: null, empresaId: null }
+  if (digitos.length < 8) return { personaId: null, personaNombre: null, personaEstado: null, empresaId: null }
   try {
     const { rows } = await pool.query(
-      `SELECT p.id, TRIM(CONCAT_WS(' ', p.nombre, p.apellidos)) AS nombre,
+      `SELECT p.id, TRIM(CONCAT_WS(' ', p.nombre, p.apellidos)) AS nombre, p.estado,
               (SELECT pe.empresa_id FROM persona_empresa pe WHERE pe.persona_id = p.id LIMIT 1) AS empresa_id
          FROM persona_telefono pt
          JOIN persona p ON p.id = pt.persona_id
@@ -28,12 +28,12 @@ const clienteDelTelefono = async (telefono, org) => {
           AND RIGHT(REGEXP_REPLACE(pt.telefono_norm, '\\D', '', 'g'), 8) = RIGHT($1, 8)
         LIMIT 1`,
       [digitos, org || null])
-    if (!rows.length) return { personaId: null, personaNombre: null, empresaId: null }
-    return { personaId: rows[0].id, personaNombre: rows[0].nombre || null, empresaId: rows[0].empresa_id || null }
+    if (!rows.length) return { personaId: null, personaNombre: null, personaEstado: null, empresaId: null }
+    return { personaId: rows[0].id, personaNombre: rows[0].nombre || null, personaEstado: rows[0].estado || null, empresaId: rows[0].empresa_id || null }
   } catch (e) {
     // Que no se pueda identificar al cliente no debe dejar sin chat a nadie.
     console.warn('⚠️ No se pudo cruzar el teléfono con el CRM:', e.message)
-    return { personaId: null, personaNombre: null, empresaId: null }
+    return { personaId: null, personaNombre: null, personaEstado: null, empresaId: null }
   }
 }
 
@@ -247,7 +247,7 @@ export const getMensajes = async (req, res) => {
   const tel = telefonoVisible(auth.conv)
   const cliente = tel
     ? await clienteDelTelefono(tel, req.user?.organizacionId)
-    : { personaId: null, personaNombre: null, empresaId: null }
+    : { personaId: null, personaNombre: null, personaEstado: null, empresaId: null }
   res.json({
     id: auth.conv.id,
     nombre: auth.conv.nombre_contacto || tel || 'Contacto de WhatsApp',
@@ -255,6 +255,8 @@ export const getMensajes = async (req, res) => {
     autoIa: auth.conv.auto_ia,
     personaId: cliente.personaId,
     personaNombre: cliente.personaNombre,
+    // prospecto | activo | inactivo | perdido: el encabezado del chat dice qué es.
+    personaEstado: cliente.personaEstado,
     empresaId: auth.conv.empresa_id || cliente.empresaId,
     // Para mostrar en el encabezado del chat a qué cliente está ligado, o
     // ofrecer «Vincular a cliente» si no lo está.
@@ -444,6 +446,10 @@ const CONTENIDO_MAX = 4000
 export const listarConocimiento = async (req, res) => {
   // Un sesionId mal formado reventaba la consulta con un 500.
   if (req.query.sesionId && !ES_UUID.test(String(req.query.sesionId))) return res.json({ conocimiento: [] })
+  // El conocimiento de un número es de su dueño, igual que sus chats.
+  if (req.query.sesionId && !(await repo.puedeAcceder(await repo.resolverScope(req.user), req.query.sesionId))) {
+    return res.json({ conocimiento: [] })
+  }
   const filas = await repo.listarConocimiento(req.user.organizacionId, req.query.sesionId || null)
   res.json({ conocimiento: filas })
 }
@@ -476,12 +482,10 @@ export const crearConocimiento = async (req, res) => {
     })
   }
 
-  // Un sesionId de otra organización convertiría el conocimiento en ajeno.
-  if (sesionId) {
-    const sesion = await repo.obtenerSesion(sesionId)
-    if (!sesion || sesion.organizacion_id !== req.user.organizacionId) {
-      return res.status(404).json({ message: 'La sesión no existe.' })
-    }
+  // Un sesionId ajeno —de otra organización, o de otro usuario de la misma—
+  // convertiría el conocimiento en ajeno. Cada número es de su dueño.
+  if (sesionId && !(await repo.puedeAcceder(await repo.resolverScope(req.user), sesionId))) {
+    return res.status(404).json({ message: 'La sesión no existe.' })
   }
 
   const fila = await repo.crearConocimiento(req.user.organizacionId, {
