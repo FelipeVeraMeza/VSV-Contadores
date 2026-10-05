@@ -124,8 +124,12 @@ const DetalleModal = ({ id, onClose }) => {
         if (!f) return;
         const nf = (v) => new Intl.NumberFormat('es-CL').format(Math.round(Number(v) || 0));
         const fch = (d) => String(d || '').slice(0, 10).split('-').reverse().join('/');
-        const row = (l, v) => `<tr><td>${l}</td><td class="n">${nf(v)}</td></tr>`;
-        const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Finiquito ${f.empleado}</title>
+        // Todo lo que escribió una persona va ESCAPADO (03-10-2026): el nombre, el RUT
+        // y la empresa entraban crudos a una ventana de este mismo origen; un nombre
+        // como `<img src=x onerror=…>` corría código con la sesión de quien imprimía.
+        const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const row = (l, v) => `<tr><td>${esc(l)}</td><td class="n">${nf(v)}</td></tr>`;
+        const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Finiquito ${esc(f.empleado)}</title>
         <style>
           @page{size:A4;margin:16mm}
           *{box-sizing:border-box} body{font-family:'Times New Roman',Georgia,serif;color:#111;max-width:720px;margin:0 auto;padding:24px;font-size:13px;line-height:1.7}
@@ -141,10 +145,10 @@ const DetalleModal = ({ id, onClose }) => {
           .pie{margin-top:28px;font-size:11px;color:#666;text-align:center}
         </style></head><body>
           <h1>Finiquito de Contrato de Trabajo</h1>
-          <p>En Chile, con fecha <b>${fch(f.fechaTermino)}</b>, entre <b>${f.empresa || ''}</b>, en adelante
-          "el empleador", y don(ña) <b>${f.empleado}</b>, cédula de identidad N° <b>${f.rut}</b>, en adelante
+          <p>En Chile, con fecha <b>${fch(f.fechaTermino)}</b>, entre <b>${esc(f.empresa)}</b>, en adelante
+          "el empleador", y don(ña) <b>${esc(f.empleado)}</b>, cédula de identidad N° <b>${esc(f.rut)}</b>, en adelante
           "el trabajador", se deja constancia del <b>término de la relación laboral</b> que los vinculaba
-          (ingreso el ${fch(f.fechaIngreso)}), por la causal legal: <b>${f.causalLabel}</b>.</p>
+          (ingreso el ${fch(f.fechaIngreso)}), por la causal legal: <b>${esc(f.causalLabel)}</b>.</p>
           <p>El empleador paga al trabajador las siguientes sumas por los conceptos que se indican:</p>
           <table>
             <thead><tr><th>Concepto</th><th class="n">Monto</th></tr></thead>

@@ -24,7 +24,8 @@ const NuevaLiquidacionModal = ({ isOpen, setIsOpen, empresaId }) => {
 
     const [trabajadorId, setTrabajadorId] = useState('');
     const [periodo, setPeriodo] = useState(mesActual());
-    const [dias, setDias] = useState(30);
+    // Vacío = los días que corresponden según el ingreso y el término (servidor).
+    const [dias, setDias] = useState('');
     const [preview, setPreview] = useState(null);
     const [calculando, setCalculando] = useState(false);
     const [guardando, setGuardando] = useState(false);
@@ -54,7 +55,7 @@ const NuevaLiquidacionModal = ({ isOpen, setIsOpen, empresaId }) => {
         if (!trabajadorId || !periodo) { setPreview(null); return; }
         setCalculando(true);
         try {
-            const r = await previewLiquidacionApi(sid, { trabajadorId, periodo, diasTrabajados: Number(dias) || 30 });
+            const r = await previewLiquidacionApi(sid, { trabajadorId, periodo, diasTrabajados: dias === '' ? undefined : Number(dias) });
             const data = await r.json();
             if (!r.ok) { setPreview(null); toast({ title: 'No se pudo calcular', description: data?.message, variant: 'destructive' }); }
             else setPreview(data);
@@ -68,7 +69,10 @@ const NuevaLiquidacionModal = ({ isOpen, setIsOpen, empresaId }) => {
         if (!nuevoConcepto || !nuevoMonto) { toast({ title: 'Falta concepto o monto', variant: 'destructive' }); return; }
         const r = await createMovimientoApi(sid, { trabajadorId, periodo, conceptoId: nuevoConcepto, monto: Number(nuevoMonto) });
         if (r.ok) { setNuevoConcepto(''); setNuevoMonto(''); await refetchNovedades(); }
-        else toast({ title: 'No se pudo agregar la novedad', variant: 'destructive' });
+        else {
+            const d = await r.json().catch(() => null);
+            toast({ title: 'No se pudo agregar la novedad', description: d?.message, variant: 'destructive' });
+        }
     };
     const quitarNovedad = async (id) => {
         const r = await deleteMovimientoApi(sid, id);
@@ -79,7 +83,7 @@ const NuevaLiquidacionModal = ({ isOpen, setIsOpen, empresaId }) => {
         if (!trabajadorId) { toast({ title: 'Selecciona un trabajador', variant: 'destructive' }); return; }
         setGuardando(true);
         try {
-            const r = await guardarLiquidacionApi(sid, { trabajadorId, periodo, diasTrabajados: Number(dias) || 30 });
+            const r = await guardarLiquidacionApi(sid, { trabajadorId, periodo, diasTrabajados: dias === '' ? undefined : Number(dias) });
             const data = await r.json();
             if (!r.ok) { toast({ title: 'No se pudo guardar', description: data?.message, variant: 'destructive' }); return; }
             toast({ title: 'Liquidación guardada', description: `Líquido: ${clp(data?.totales?.liquido_pagar)}` });
@@ -89,7 +93,7 @@ const NuevaLiquidacionModal = ({ isOpen, setIsOpen, empresaId }) => {
     };
 
     const cerrar = () => {
-        setTrabajadorId(''); setPeriodo(mesActual()); setDias(30); setPreview(null);
+        setTrabajadorId(''); setPeriodo(mesActual()); setDias(''); setPreview(null);
         setNuevoConcepto(''); setNuevoMonto('');
         setIsOpen(false);
     };
@@ -117,7 +121,10 @@ const NuevaLiquidacionModal = ({ isOpen, setIsOpen, empresaId }) => {
                             </div>
                             <div className="grid grid-cols-2 gap-3">
                                 <div><Label>Período</Label><Input type="month" value={periodo} onChange={e => setPeriodo(e.target.value)} /></div>
-                                <div><Label>Días trabajados</Label><Input type="number" min="0" max="30" value={dias} onChange={e => setDias(e.target.value)} /></div>
+                                <div><Label>Días trabajados</Label><Input type="number" min="0" max="30" value={dias} placeholder={String(preview?.diasContrato ?? 30)} onChange={e => setDias(e.target.value)} />
+                                    {preview?.fueraDelContrato && <p className="text-[11px] text-red-600 mt-1">No corresponde liquidar: {preview.fueraDelContrato}.</p>}
+                                    {!preview?.fueraDelContrato && dias === '' && preview?.diasContrato != null && preview.diasContrato < 30 && <p className="text-[11px] text-slate-500 mt-1">{preview.diasContrato} días según la fecha de ingreso o término.</p>}
+                                </div>
                             </div>
                         </div>
 

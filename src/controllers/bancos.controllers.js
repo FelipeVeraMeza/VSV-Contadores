@@ -6,6 +6,8 @@ import util from 'util';
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { validateRut } from '../lib/rut.js';
+import { esFechaValida } from '../lib/hoyChile.js';
 
 const execPromise = util.promisify(exec);
 const __filename = fileURLToPath(import.meta.url);
@@ -35,19 +37,63 @@ const movimientosExistentes = async (empresaId) => (await pool.query(
 
 // Inserta en tandas: una cartola puede traer cientos de filas y Postgres admite
 // hasta 65.535 parámetros por consulta.
+//
+// TODA LA CARTOLA O NADA · 03-10-2026
+// Las tandas iban sueltas: si la segunda fallaba, la primera ya estaba guardada
+// y la pantalla decía «error». Al reintentar, el anti-duplicados descartaba las
+// de la primera tanda y la cartola quedaba bien… pero solo si alguien
+// reintentaba; si no, quedaba media. Ahora es una transacción.
 const insertarMovimientos = async (filas) => {
     const CAMPOS = ['empresa_id', 'banco', 'fecha', 'oficina', 'descripcion', 'documento', 'cargo', 'abono', 'saldo'];
-    for (let i = 0; i < filas.length; i += 500) {
-        const tanda = filas.slice(i, i + 500);
-        const valores = [];
-        const marcas = tanda.map((f, k) => {
-            CAMPOS.forEach(c => valores.push(f[c] ?? null));
-            return `(${CAMPOS.map((_, j) => `$${k * CAMPOS.length + j + 1}`).join(', ')})`;
-        });
-        await pool.query(
-            `INSERT INTO movimientos_bancarios (${CAMPOS.join(', ')}) VALUES ${marcas.join(', ')}`, valores);
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        for (let i = 0; i < filas.length; i += 500) {
+            const tanda = filas.slice(i, i + 500);
+            const valores = [];
+            const marcas = tanda.map((f, k) => {
+                CAMPOS.forEach(c => valores.push(f[c] ?? null));
+                return `(${CAMPOS.map((_, j) => `$${k * CAMPOS.length + j + 1}`).join(', ')})`;
+            });
+            await client.query(
+                `INSERT INTO movimientos_bancarios (${CAMPOS.join(', ')}) VALUES ${marcas.join(', ')}`, valores);
+        }
+        await client.query('COMMIT');
+    } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw e;
+    } finally {
+        client.release();
     }
 };
+
+// LA HUELLA DE UN MOVIMIENTO, para el anti-duplicados. Antes cada fila nueva se
+// comparaba contra TODAS las guardadas (filas × existentes) y dos filas iguales
+// dentro del mismo archivo entraban las dos. Con un Set es una búsqueda por fila,
+// y cada fila aceptada pasa a ser «existente» para las siguientes.
+const huella = (m) => [m.fecha, m.descripcion, Number(m.cargo) || 0, Number(m.abono) || 0, Number(m.saldo) || 0].join('|');
+const separarNuevos = (existentes, candidatos) => {
+    const vistas = new Set(existentes.map(huella));
+    const nuevos = [];
+    let duplicados = 0;
+    for (const m of candidatos) {
+        const h = huella(m);
+        if (vistas.has(h)) { duplicados++; continue; }
+        vistas.add(h);
+        nuevos.push(m);
+    }
+    return { nuevos, duplicados };
+};
+
+// Un monto de cartola: número finito y no negativo (cargo y abono van en
+// columnas separadas, el signo lo da la columna). El saldo sí puede ser negativo
+// (cuenta sobregirada).
+const montoValido = (v, { permiteNegativo = false } = {}) => {
+    if (v === undefined || v === null || v === '') return true;
+    const n = Number(v);
+    return Number.isFinite(n) && (permiteNegativo || n >= 0);
+};
+const MAX_FILAS_CARTOLA = 20000;
 
 // =============================================================================
 // EL PORTERO — el mismo criterio que Contabilidad y Remuneraciones
@@ -131,21 +177,38 @@ export const getMovimientosBancarios = async (req, res) => {
     }
 };
 // 3. CONECTAR ROBOT (BCI)
+//
+// UN ROBOT A LA VEZ · 02-10-2026
+// El robot escribe siempre el MISMO archivo (cartolas_bci.json). Dos conexiones
+// a la vez —dos empresas— se pisaban el archivo y la cartola de una podía
+// terminar guardada en la otra. Y si una corrida fallaba después de escribirlo,
+// el archivo quedaba ahí y la siguiente (de otra empresa) lo leía como propio.
+let robotBancoOcupado = false;
+
 export const connectBank = async (req, res) => {
+    if (robotBancoOcupado) {
+        return res.status(409).json({ message: 'Ya hay una sincronización bancaria en curso. Espera a que termine.' });
+    }
+    robotBancoOcupado = true;
+    const jsonResultPath = path.resolve(__dirname, '../components/bancos/scripts/cartolas_bci.json');
     try {
         let { empresaId } = req.query;
         const { banco, rut, clave } = req.body;
 
         // Limpiamos el ID para aceptar el Modo Global (Admin)
-        if (empresaId === 'null' || empresaId === 'undefined' || empresaId === '') {
+        if (empresaId === 'null' || empresaId === 'undefined' || empresaId === '' || empresaId === 'ALL') {
             empresaId = null;
         }
         // Este endpoint ESCRIBE movimientos bancarios. Sin la comprobación, con el
         // id a mano se podía cargar una cartola en la cuenta de otra empresa.
         const motivoConn = await puedeVerEmpresa(req, empresaId);
         if (motivoConn) return sinAcceso(res, motivoConn);
-        if (!empresaId && veSoloAsignadas(req)) {
-            return sinAcceso(res, 'Selecciona una de tus empresas antes de conectar el banco.');
+        // SIN EMPRESA NO SE GUARDA · 03-10-2026
+        // Con «Todas» (o sin empresa) los movimientos quedaban con empresa_id
+        // NULL: la vista global los filtra por las empresas de la organización,
+        // así que no se veían en ningún lado y no eran de nadie.
+        if (!empresaId || empresaId === 'ALL') {
+            return res.status(400).json({ message: 'Selecciona la empresa dueña de la cuenta antes de conectar el banco.' });
         }
 
         console.log(`\n🤖 [ORQUESTADOR] Preparando ejecución de script para: ${banco || 'BCI'}`);
@@ -153,13 +216,17 @@ export const connectBank = async (req, res) => {
         if (!rut || !clave) {
             return res.status(400).json({ message: "Se requieren credenciales (RUT y Clave) para iniciar el robot." });
         }
+        if (typeof rut !== 'string' || !validateRut(rut)) {
+            return res.status(400).json({ message: 'El RUT no es válido.' });
+        }
 
         // ==========================================
         // FASE 1: PREPARAR Y EJECUTAR EL INDEX.MJS
         // ==========================================
         // Nota: Corregí "scrpits" a "scripts" en la ruta, cámbialo si tu carpeta realmente tiene el typo
         const scriptPath = path.resolve(__dirname, '../components/bancos/scripts/index.mjs');
-        const jsonResultPath = path.resolve(__dirname, '../components/bancos/scripts/cartolas_bci.json');
+        // Lo que haya quedado de una corrida anterior no es de esta empresa.
+        await fs.unlink(jsonResultPath).catch(() => {});
 
         // Separamos el RUT y el DV para inyectarlos (ej: 12345678-9)
         const rutLimpio = rut.replace(/[^0-9kK]/gi, '');
@@ -199,11 +266,15 @@ export const connectBank = async (req, res) => {
 
         const batch = [];
         let totalExtraidos = 0;
+        let fechasMalas = 0;
 
         for (const mes in movimientosPorMes) {
             movimientosPorMes[mes].forEach(m => {
                 if (m.fecha && !m.fecha.includes("Desde") && !m.fecha.includes("AAAA")) {
                     const [d, mon, a] = m.fecha.split('-');
+                    // Una fecha que el robot leyó mal tumbaba el INSERT de TODA
+                    // la sincronización (500). Se salta esa fila y se avisa.
+                    if (!esFechaValida(`${a}-${mon}-${d}`)) { fechasMalas++; return; }
                     batch.push({
                         empresa_id: empresaId,
                         banco: (banco || 'BCI').toUpperCase(), 
@@ -229,22 +300,7 @@ export const connectBank = async (req, res) => {
         // ==========================================
         console.log(`🔍 [ORQUESTADOR] Filtrando duplicados...`);
         const existentes = await movimientosExistentes(empresaId);
-
-        const movimientosNuevos = [];
-        let duplicadosEncontrados = 0;
-
-        for (const m of batch) {
-            const yaExiste = existentes.some(ext => 
-                ext.fecha === m.fecha && 
-                ext.descripcion === m.descripcion &&
-                parseFloat(ext.cargo) === m.cargo &&
-                parseFloat(ext.abono) === m.abono &&
-                parseFloat(ext.saldo) === m.saldo
-            );
-
-            if (yaExiste) duplicadosEncontrados++;
-            else movimientosNuevos.push(m);
-        }
+        const { nuevos: movimientosNuevos, duplicados: duplicadosEncontrados } = separarNuevos(existentes, batch);
 
         if (movimientosNuevos.length > 0) await insertarMovimientos(movimientosNuevos);
 
@@ -252,13 +308,19 @@ export const connectBank = async (req, res) => {
         await fs.unlink(jsonResultPath).catch(() => {});
 
         console.log(`✅ [ORQUESTADOR] Proceso completado. Nuevos: ${movimientosNuevos.length} | Repetidos: ${duplicadosEncontrados}`);
-        res.status(200).json({ 
-            message: `Sincronización exitosa. Se guardaron ${movimientosNuevos.length} nuevos y se ignoraron ${duplicadosEncontrados} repetidos.` 
+        res.status(200).json({
+            message: `Sincronización exitosa. Se guardaron ${movimientosNuevos.length} nuevos y se ignoraron ${duplicadosEncontrados} repetidos.`
+                + (fechasMalas ? ` ${fechasMalas} fila(s) con fecha ilegible no se guardaron.` : ''),
         });
         
     } catch (error) {
         console.error("❌ [ORQUESTADOR] Error en la ejecución:", error);
-        res.status(500).json({ message: "Falló la ejecución del script externo.", detalle: error.message });
+        // Sin `detalle`: el mensaje de exec trae la salida del robot, que puede
+        // incluir datos de la sesión bancaria. Queda en el registro de arriba.
+        res.status(500).json({ message: "Falló la ejecución del script externo." });
+    } finally {
+        await fs.unlink(jsonResultPath).catch(() => {});
+        robotBancoOcupado = false;
     }
 };
 export const uploadCartola = async (req, res) => {
@@ -266,7 +328,7 @@ export const uploadCartola = async (req, res) => {
         let empresaId = req.query.empresaId || req.body.empresaId;
         const { movimientos } = req.body;
 
-        if (empresaId === 'null' || empresaId === 'undefined' || empresaId === '') {
+        if (empresaId === 'null' || empresaId === 'undefined' || empresaId === '' || empresaId === 'ALL') {
             empresaId = null;
         }
 
@@ -274,15 +336,40 @@ export const uploadCartola = async (req, res) => {
         // empresa se comprueba antes de tocar nada.
         const motivoCartola = await puedeVerEmpresa(req, empresaId);
         if (motivoCartola) return sinAcceso(res, motivoCartola);
-        if (!empresaId && veSoloAsignadas(req)) {
-            return sinAcceso(res, 'Selecciona una de tus empresas antes de subir la cartola.');
+        // Igual que al conectar: sin empresa los movimientos quedaban huérfanos.
+        if (!empresaId || empresaId === 'ALL') {
+            return res.status(400).json({ message: 'Selecciona la empresa dueña de la cuenta antes de subir la cartola.' });
         }
 
         console.log("\n📥 [BACKEND] === RECIBIENDO PETICIÓN DE EXCEL ===");
         console.log("🏢 Empresa ID:", empresaId ? empresaId : "NULL (Modo Global)");
         
-        if (!movimientos || movimientos.length === 0) {
+        if (!Array.isArray(movimientos) || movimientos.length === 0) {
             return res.status(400).json({ message: "No se detectaron movimientos válidos." });
+        }
+        // Una sola fila con fecha imposible tumbaba el INSERT de toda la cartola
+        // con un 500. Se avisa cuáles son en vez de perder el archivo entero.
+        const malas = movimientos
+            .map((m, i) => (esFechaValida(String(m?.fecha ?? '')) ? null : i + 1))
+            .filter(Boolean);
+        if (malas.length) {
+            return res.status(400).json({
+                message: `Hay ${malas.length} fila(s) con fecha inválida (filas ${malas.slice(0, 10).join(', ')}${malas.length > 10 ? '…' : ''}). Se esperaba AAAA-MM-DD.`,
+            });
+        }
+        // MONTOS QUE NO SON MONTOS · 03-10-2026
+        // `parseFloat(x) || 0` convertía en 0 lo ilegible (la fila se guardaba
+        // como un movimiento de $0) y aceptaba cargos negativos e Infinity.
+        if (movimientos.length > MAX_FILAS_CARTOLA) {
+            return res.status(400).json({ message: `La cartola trae ${movimientos.length} filas; el máximo por carga es ${MAX_FILAS_CARTOLA}.` });
+        }
+        const montosMalos = movimientos
+            .map((m, i) => (montoValido(m?.cargo) && montoValido(m?.abono) && montoValido(m?.saldo, { permiteNegativo: true }) ? null : i + 1))
+            .filter(Boolean);
+        if (montosMalos.length) {
+            return res.status(400).json({
+                message: `Hay ${montosMalos.length} fila(s) con montos inválidos (filas ${montosMalos.slice(0, 10).join(', ')}${montosMalos.length > 10 ? '…' : ''}).`,
+            });
         }
 
         // 1. OBTENER MOVIMIENTOS YA EXISTENTES EN LA BASE DE DATOS
@@ -290,41 +377,18 @@ export const uploadCartola = async (req, res) => {
         const existentes = await movimientosExistentes(empresaId);
 
         // 2. FILTRO INTELIGENTE: Separar Nuevos de Duplicados
-        const movimientosNuevos = [];
-        let duplicadosEncontrados = 0;
-
-        for (const m of movimientos) {
-            const cargoNum = parseFloat(m.cargo) || 0;
-            const abonoNum = parseFloat(m.abono) || 0;
-            const saldoNum = parseFloat(m.saldo) || 0;
-            const descripcionLimpia = m.descripcion || 'Sin descripción';
-            
-            // "Huella dactilar": ¿Existe ya este movimiento en la BD?
-            const yaExiste = existentes.some(ext => 
-                ext.fecha === m.fecha && 
-                ext.descripcion === descripcionLimpia &&
-                parseFloat(ext.cargo) === cargoNum &&
-                parseFloat(ext.abono) === abonoNum &&
-                parseFloat(ext.saldo) === saldoNum
-            );
-
-            if (yaExiste) {
-                duplicadosEncontrados++; // Lo ignoramos y sumamos al contador
-            } else {
-                // Es nuevo, lo empaquetamos para subir
-                movimientosNuevos.push({
-                    empresa_id: empresaId, 
-                    banco: m.banco || 'BCI',
-                    fecha: m.fecha,
-                    oficina: m.oficina || '',
-                    descripcion: descripcionLimpia,
-                    documento: m.documento || '0',
-                    cargo: cargoNum,
-                    abono: abonoNum,
-                    saldo: saldoNum
-                });
-            }
-        }
+        const candidatos = movimientos.map(m => ({
+            empresa_id: empresaId,
+            banco: String(m.banco || 'BCI').slice(0, 50),
+            fecha: m.fecha,
+            oficina: String(m.oficina || '').slice(0, 100),
+            descripcion: String(m.descripcion || 'Sin descripción').slice(0, 500),
+            documento: String(m.documento || '0').slice(0, 50),
+            cargo: Number(m.cargo) || 0,
+            abono: Number(m.abono) || 0,
+            saldo: Number(m.saldo) || 0,
+        }));
+        const { nuevos: movimientosNuevos, duplicados: duplicadosEncontrados } = separarNuevos(existentes, candidatos);
 
         console.log(`📊 Resumen del Excel: ${movimientos.length} filas leídas.`);
         console.log(`⚠️  Repetidos bloqueados: ${duplicadosEncontrados}`);

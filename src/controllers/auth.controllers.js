@@ -54,27 +54,37 @@ const buscarUsuario = async (identificador) => {
     return null;
 };
 
+// Un hash bcrypt válido que no corresponde a ninguna clave: se compara contra él
+// cuando el usuario no existe, para que esa respuesta tarde lo mismo que una
+// clave equivocada.
+const HASH_SEÑUELO = bcrypt.hashSync(crypto.randomUUID(), 10);
+
 export const loginUser = async (req, res) => {
     const { identificador, email, clave } = req.body;
 
     try {
+        // EL LOGIN NO DICE QUIÉN EXISTE · 03-10-2026
+        // 1. «Cuenta suspendida» salía ANTES de mirar la clave: con solo un RUT
+        //    se sabía si tenía cuenta y si estaba suspendida.
+        // 2. Si el usuario no existía se respondía al instante, y si existía
+        //    después de bcrypt (~70 ms): el tiempo decía lo mismo.
+        // 3. Sin clave (o un usuario sin clave guardada) bcrypt lanzaba y era 500.
+        // Ahora siempre se compara una clave, y el estado de la cuenta se dice
+        // solo a quien la demostró.
         const user = await buscarUsuario(identificador ?? email);
+        const claveTexto = typeof clave === 'string' ? clave : '';
+        const hash = user?.clave || HASH_SEÑUELO;
+        const realMatch = await bcrypt.compare(claveTexto, hash).catch(() => false);
 
-        if (!user) {
+        if (!user || !user.clave || !claveTexto || !realMatch) {
             return res.status(401).json({ message: 'Credenciales inválidas' });
         }
 
         if (!user.activo) {
-            return res.status(403).json({ 
+            return res.status(403).json({
                 success: false,
-                message: 'Cuenta suspendida por seguridad. Contacte al administrador.' 
+                message: 'Cuenta suspendida por seguridad. Contacte al administrador.'
             });
-        }
-        
-        const realMatch = await bcrypt.compare(clave, user.clave);
-
-        if (!realMatch) {
-            return res.status(401).json({ message: 'Credenciales inválidas' });
         }
 
         const companyResult = await pool.query(

@@ -375,6 +375,9 @@ export const vincularCliente = async (req, res) => {
 
 // Plantillas · GET/POST /api/whatsapp/plantillas · PUT/DELETE /api/whatsapp/plantillas/:id
 export const listarPlantillas = async (req, res) => {
+  // Guardar y borrar ya eran «solo equipo»; LEERLAS no: un Cliente veía las
+  // plantillas internas de la oficina (03-10-2026).
+  if (!soloEquipo(req, res)) return
   try { res.json(await repo.listarPlantillas(req.user?.organizacionId || null)) }
   catch (e) { res.status(500).json({ message: 'No se pudieron cargar las plantillas.' }) }
 }

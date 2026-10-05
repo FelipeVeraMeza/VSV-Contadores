@@ -14,6 +14,7 @@
 // quinto que alguien agregue mañana sin cubrir. Con una función común, quien
 // agregue un camino nuevo la llama y ya.
 // ============================================================================
+import { diaDe } from '../lib/hoyChile.js';
 
 /**
  * Se asegura de que la factura recién emitida tenga un cobro que la persiga.
@@ -57,9 +58,18 @@ export const mesDeServicio = (valor) => {
 
 // El día 5 del mes siguiente a la emisión, como texto 'YYYY-MM-DD' (sin horas:
 // un Date viaja con zona horaria y puede correrse un día).
+//
+// El MES de la emisión es el de Chile (diaDe): con getMonth() mandaba la zona del
+// servidor, y en Railway (UTC) una factura emitida el 30-09 a las 22 h quedaba
+// con período octubre y vencimiento el 5 de noviembre.
+const mesDeEmision = (emision) => {
+    const [a, m] = diaDe(emision).split('-').map(Number);
+    return { a, m };
+};
 const vencimientoDeEmision = (emision) => {
-    const d = new Date(emision.getFullYear(), emision.getMonth() + 1, 5);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-05`;
+    const { a, m } = mesDeEmision(emision);
+    const sig = m === 12 ? { a: a + 1, m: 1 } : { a, m: m + 1 };
+    return `${sig.a}-${String(sig.m).padStart(2, '0')}-05`;
 };
 
 export async function asegurarCobroDeFactura(cliente, {
@@ -161,7 +171,7 @@ export async function asegurarCobroDeFactura(cliente, {
         // emisión. El vencimiento, el día 5 del mes siguiente a la EMISIÓN: la
         // misma regla del ciclo mensual, para que se persiga igual que las demás.
         const periodo = servicio
-            || `${emision.getFullYear()}-${String(emision.getMonth() + 1).padStart(2, '0')}-01`;
+            || (({ a, m }) => `${a}-${String(m).padStart(2, '0')}-01`)(mesDeEmision(emision));
         const vencimiento = vence;
 
         // Una empresa puede tener varios cobros del mismo mes: el del plan más

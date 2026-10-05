@@ -67,12 +67,17 @@ export const getCredencialGlobal = async (req, res) => {
         const dtePass = r.dte_pass_encrypted ? decrypt(r.dte_pass_encrypted) : '';
         const pfxPass = r.pfx_pass_encrypted ? decrypt(r.pfx_pass_encrypted) : '';
 
+        // LAS CLAVES NO VUELVEN AL NAVEGADOR · 03-10-2026
+        // Se devolvían en texto plano para rellenar el formulario: cualquiera con
+        // la sesión abierta (un equipo prestado, una extensión del navegador, un
+        // XSS) las leía. Guardar ya conserva la clave si el campo llega vacío
+        // (COALESCE más abajo), así que basta decir SI hay una guardada.
         return res.json({
             success: true,
             dteRut: dteRut || '',
             dteDv: r.dte_dv || '',
-            dtePass: dtePass || '',
-            pfxPass: pfxPass || '',
+            tienePass: !!dtePass,
+            tienePfx: !!pfxPass,
             ciudad: r.ciudad || 'Santiago',
             tieneCredenciales: !!(dteRut && dtePass),
             // La pantalla lo usa para no invitar a cambiar las credenciales con

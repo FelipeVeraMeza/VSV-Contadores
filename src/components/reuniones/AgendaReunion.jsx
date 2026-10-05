@@ -244,8 +244,8 @@ const AgendaReunion = ({ reunionId, editable = true }) => {
 
     const quitar = async (tareaId) => {
         setAgenda(prev => prev.filter(i => i.tareaId !== tareaId));
-        // conExito: sin él un rechazo del servidor no se avisaba; la fila volvía
-        // a aparecer al recargar sin que nadie supiera por qué.
+        // Si el servidor lo rechaza (no eres quien convocó, la reunión terminó),
+        // el punto volvía a aparecer sin explicación: ahora se dice por qué.
         try { await conExito(quitarDelTemarioApi(getSessionId(), reunionId, tareaId)); await cargar(); }
         catch (e) { setError(e.message); await cargar(); }
     };

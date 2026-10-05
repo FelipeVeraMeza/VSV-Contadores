@@ -15,6 +15,16 @@ const router = Router();
 // Un id que no es UUID salta la ruta (404) en vez de reventar en Postgres (500).
 validarUuidParams(router);
 
+// SIN ORGANIZACIÓN NO HAY COBROS · 03-10-2026
+// Las consultas del controlador filtran con `($1::uuid IS NULL OR organizacion_id
+// = $1)`: con NULL ven TODAS las organizaciones. Es a propósito para el barrido
+// automático (sincronizarAnulaciones(null) recorre todas), pero por HTTP un
+// usuario sin organización —las cuentas del registro público— no tiene nada que
+// hacer acá. Se corta en la puerta para no tocar el SQL que comparte el barrido.
+router.use(requireSession, (req, res, next) => (req.user?.organizacionId
+    ? next()
+    : res.status(403).json({ success: false, message: 'Tu cuenta no pertenece a ninguna organización.' })));
+
 // Ciclo de cobro mensual (solo administradores: es la facturación del despacho)
 router.use(requireSession, requireAdmin);
 

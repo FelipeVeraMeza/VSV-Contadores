@@ -21,7 +21,7 @@
 import { pool } from '../database/db.js';
 import { registrar } from '../utils/bitacora.js';
 import { notificarA } from '../utils/notificaciones.js';
-import { tareaEnOrg, tareaCompleta, PRIORIDADES, referenciasAjenas } from './crm.controllers.js';
+import { tareaEnOrg, tareaCompleta, PRIORIDADES, referenciasAjenas, referenciaAjena } from './crm.controllers.js';
 import { hoyChile, instanteChile, sumarDias, instanteDesdeTexto } from '../lib/hoyChile.js';
 import { ES_UUID } from '../middleware/uuid.middleware.js';
 
@@ -100,7 +100,7 @@ const setPasos = async (plantillaId, pasos) => {
 // desde la fecha UTC, que después de las 21:00 ya es mañana.
 const desdeDias = (d) => {
     if (!Number.isInteger(d)) return null;
-    return instanteChile(sumarDias(hoyChile(), d), 18, 0).toISOString();
+    return instanteChile(sumarDias(hoyChile(), d), 18, 0)?.toISOString() ?? null;
 };
 
 // Los ids que una plantilla guarda o recibe: con forma de UUID y de TU
@@ -147,6 +147,11 @@ export const crearPlantilla = async (req, res) => {
         const { nombre, descripcion, titulo, detalle, prioridad, diasPlazo,
                 proyectoId, responsableId, visibilidad, pasos, desdeTareaId } = req.body;
         const org = req.user?.organizacionId || null;
+        // La plantilla guarda proyecto y responsable, y al usarla se copian a
+        // cada tarea: tienen que ser de la propia organización (ver usarPlantilla).
+        const invalido = [proyectoId, responsableId, desdeTareaId].some(v => v && !ES_UUID.test(String(v)));
+        const ajenaPedida = invalido ? 'Uno de los datos indicados no es válido.' : await referenciaAjena(org, { proyectoId, responsableId });
+        if (ajenaPedida) return res.status(400).json({ success: false, message: ajenaPedida });
 
         // "Guardar como plantilla" desde una tarea real, con sus subtareas. Es
         // el camino natural: la primera vez se arma la tarea a mano y recién
@@ -323,6 +328,19 @@ export const usarPlantilla = async (req, res) => {
 
         const { titulo, venceAt, responsableId, proyectoId, prioridad, visibilidad,
                 personaId, empresaId } = req.body || {};
+
+        // Lo mismo que crearTarea: ids con forma de UUID, de la propia
+        // organización, y una fecha que sea fecha. Sin esto, un id inválido
+        // reventaba DESPUÉS de crear la tarea madre (quedaba sin sus pasos) y uno
+        // de otra organización dejaba la tarea y sus avisos colgando de él.
+        for (const v of [responsableId, proyectoId, personaId, empresaId]) {
+            if (v && !ES_UUID.test(String(v))) return res.status(400).json({ success: false, message: 'Uno de los datos indicados no es válido.' });
+        }
+        if (venceAt && Number.isNaN(new Date(venceAt).getTime())) {
+            return res.status(400).json({ success: false, message: 'La fecha de entrega no es válida.' });
+        }
+        const ajenaPedida = await referenciaAjena(org, { proyectoId, personaId, empresaId, responsableId });
+        if (ajenaPedida) return res.status(400).json({ success: false, message: ajenaPedida });
 
         // `!== undefined` y no `||`: mandar responsable en blanco a propósito
         // tiene que poder dejar la tarea sin responsable, y con `||` se colaría

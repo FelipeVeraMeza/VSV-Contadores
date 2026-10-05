@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 import PDFDocument from 'pdfkit';
 import { decrypt } from '../utils/crypto.js';
 import { clienteSinEmpresa, empresaPermitida, empresasVisibles, empresaEsValida, veSoloAsignadas } from '../utils/scope.js';
-import { registrarMovimientoCaja } from '../utils/caja.js';
+import { registrarMovimientoCaja, medioInvalido } from '../utils/caja.js';
 import { registrar } from '../utils/bitacora.js';
 import {
     upsertComprobante, construirGlosa, buscarDocumentosAfectables,
@@ -38,6 +38,21 @@ export const getAccountingMetrics = async (req, res) => {
     if (!empresaId || empresaId === 'undefined') {
         return res.status(400).json({ message: "ID de entidad no válido para el búnker" });
     }
+    // EL PORTERO TAMBIÉN ACÁ · 03-10-2026
+    // Era el único endpoint del módulo sin `puedeVerEmpresa`: con el id de
+    // cualquier empresa —de otra organización incluso— devolvía su activo, su
+    // pasivo y su patrimonio. Y «Todas» ('ALL') reventaba con un 500 al
+    // convertir el texto a uuid; ahora es el consolidado, acotado igual que el
+    // balance.
+    if (clienteSinEmpresa(req, empresaId)) {
+        return res.json({ totalActivos: 0, totalPasivos: 0, patrimonio: 0, asientosMes: 0, asientosTotal: 0,
+                          variacion: null, status: 'Sin asientos', sinDatos: true });
+    }
+    const negado = await puedeVerEmpresa(req, empresaId);
+    if (negado) return sinAcceso(res, negado);
+    const empId = empresaEsValida(empresaId) ? empresaId : null;
+    const { sql: empCond, params: empParams } = condicionEmpresaComprobante(
+        empId, req.user?.organizacionId, empId ? null : await empresasVisibles(req));
 
     // LOS TOTALES SALEN DEL LIBRO MAYOR, NO DE LITERALES (10-09-2026).
     //
@@ -53,17 +68,23 @@ export const getAccountingMetrics = async (req, res) => {
     // Si no hay asientos, los totales son 0 y `sinDatos` lo dice: cero es la
     // verdad cuando no hay contabilidad cargada.
     try {
+        // SALDOS, NO SOLO UN LADO · 03-10-2026
+        // El activo sumaba solo el DEBE de la clase 1 y el pasivo solo el HABER
+        // de la clase 2: cobrar una factura (abono a Clientes) no bajaba el
+        // activo, y pagar a un proveedor no bajaba el pasivo. El panel crecía
+        // con cada movimiento. El saldo es debe − haber (activo) y haber − debe
+        // (pasivo), lo mismo que usa el balance.
         const { rows } = await pool.query(
             `SELECT
-                COALESCE(SUM(d.debe)  FILTER (WHERE LEFT(d.cuenta_codigo,1) = '1'), 0)::float8 AS activos,
-                COALESCE(SUM(d.haber) FILTER (WHERE LEFT(d.cuenta_codigo,1) = '2'), 0)::float8 AS pasivos,
+                COALESCE(SUM(d.debe - d.haber) FILTER (WHERE LEFT(d.cuenta_codigo,1) = '1'), 0)::float8 AS activos,
+                COALESCE(SUM(d.haber - d.debe) FILTER (WHERE LEFT(d.cuenta_codigo,1) = '2'), 0)::float8 AS pasivos,
                 COUNT(DISTINCT c.id) FILTER (
                     WHERE c.fecha >= date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date))::int AS asientos_mes,
                 COUNT(DISTINCT c.id)::int AS asientos_total
                FROM comprobantes c
                LEFT JOIN comprobantes_detalle d ON d.comprobante_id = c.id
-              WHERE c.empresa_id = $1::uuid`,
-            [empresaId]);
+              WHERE ${empCond}`,
+            empParams);
 
         const m = rows[0] || {};
         const activos = Number(m.activos || 0);
@@ -141,6 +162,14 @@ export const crearCuenta = async (req, res) => {
     if (!codigo || !descripcion || !tipo_cuenta) {
         return res.status(400).json({ message: "codigo, descripcion y tipo_cuenta son requeridos" });
     }
+    // UNA CUENTA NUEVA ES DE UNA EMPRESA · 03-10-2026
+    // Sin empresa («Todas») la cuenta nacía con empresa_id NULL: entraba al plan
+    // BASE, que comparten todas las empresas de TODAS las organizaciones, y
+    // además editable. Un administrador de otra firma podía agregar, renombrar o
+    // borrar cuentas en el plan de esta. El plan base se mantiene por migración.
+    if (!empresaEsValida(empresaId)) {
+        return res.status(400).json({ message: 'Elige la empresa a la que pertenece la cuenta. El plan base es compartido y no se modifica desde aquí.' });
+    }
     const motivo = await puedeVerEmpresa(req, empresaId);
     if (motivo) return sinAcceso(res, motivo);
     try {
@@ -185,7 +214,8 @@ const cuentaFueraDeAlcance = async (req, cuentaId) => {
     if (!rows.length) return null;
     const empresaId = rows[0].empresa_id;
     if (!empresaId) {                                  // cuenta base compartida
-        return veSoloAsignadas(req) ? 'Esa cuenta no es de tus empresas.' : null;
+        // Es de todas las organizaciones: ninguna la cambia por su cuenta.
+        return 'Esa cuenta es del plan base compartido y no se modifica desde aquí.';
     }
     return await puedeVerEmpresa(req, empresaId);
 };
@@ -232,8 +262,20 @@ export const eliminarComprobante = async (req, res) => {
     // Igual que con las cuentas: el comprobante se pide por id, así que la
     // comprobación va contra la empresa a la que pertenece.
     let duenio;
-    try { ({ rows: [duenio] } = await pool.query('SELECT empresa_id FROM comprobantes WHERE id = $1', [id])); }
+    try { ({ rows: [duenio] } = await pool.query('SELECT empresa_id, clase FROM comprobantes WHERE id = $1', [id])); }
     catch { return res.status(404).json({ message: 'Comprobante no encontrado' }); }
+    // ASIENTOS QUE NACEN DE OTRO MÓDULO · 02-10-2026
+    // El de un movimiento de caja quedaba borrado mientras el movimiento seguía
+    // en Recaudaciones/Pagos (la FK lo deja en NULL): la caja mostraba el pago y
+    // el balance ya no. El de la centralización de remuneraciones se llevaba,
+    // por CASCADE, el registro de que el período estaba centralizado. Se
+    // eliminan desde su módulo, que deshace las dos cosas juntas.
+    if (duenio?.clase === 'caja') {
+        return res.status(409).json({ message: 'Este asiento lo generó un movimiento de caja. Elimínalo desde Recaudaciones/Pagos.' });
+    }
+    if (duenio?.clase === 'remuneraciones') {
+        return res.status(409).json({ message: 'Este asiento es la centralización de remuneraciones. Reviértela desde Remuneraciones.' });
+    }
     if (duenio?.empresa_id) {
         const motivo = await puedeVerEmpresa(req, duenio.empresa_id);
         if (motivo) return sinAcceso(res, motivo);
@@ -477,6 +519,19 @@ export const guardarComprobante = async (req, res) => {
         });
     }
 
+    // EL PAGO SE VALIDA ANTES, COMO EN RECAUDACIONES · 03-10-2026
+    // Esto se revisaba DENTRO de la transacción con un throw: el usuario veía un
+    // 500 «Error al guardar el comprobante» sin saber que el problema era el
+    // pago. Y no se validaba el medio (uno inventado iba a la cuenta Banco) ni
+    // la fecha (una imposible se guardaba en silencio como HOY).
+    if (pago && Number(pago.monto) > 0) {
+        if (claseFinal !== 'venta' && claseFinal !== 'compra') {
+            return res.status(400).json({ message: 'Solo una venta o una compra se puede marcar como pagada.' });
+        }
+        if (medioInvalido(pago.medio)) return res.status(400).json({ message: 'El medio de pago no es válido.' });
+        if (pago.fecha && !diaDe(pago.fecha)) return res.status(400).json({ message: 'La fecha del pago no es válida.' });
+    }
+
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
@@ -548,8 +603,11 @@ export const getDocumentosAfectables = async (req, res) => {
     const motivo = await puedeVerEmpresa(req, empresaId);
     if (motivo) return sinAcceso(res, motivo);
     if (!empId && veSoloAsignadas(req)) return res.json({ documentos: [] });
+    if (fecha && !diaDe(fecha)) return res.status(400).json({ message: 'La fecha no es válida.' });
     try {
-        const documentos = await buscarDocumentosAfectables({ empresaId: empId, clase, rut, fecha });
+        const documentos = await buscarDocumentosAfectables({
+            empresaId: empId, clase, rut, fecha, organizacionId: req.user?.organizacionId || null,
+        });
         res.json({ documentos });
     } catch (error) {
         console.error("❌ Error buscando documentos afectables:", error.message);
@@ -633,16 +691,27 @@ export const getComprobantes = async (req, res) => {
 // Clasifica por el primer dígito del código de cuenta:
 //   1 = Activo · 2/3 = Pasivo+Patrimonio · 4 = Gasto · 5 = Ingreso
 // ========================================================
+// UN PERÍODO QUE NO ES PERÍODO · 03-10-2026
+// Una fecha imposible en el rango llegaba a Postgres y el balance respondía 500;
+// un mes «9» (sin el cero) armaba «2026-9», que no calza con ningún asiento, y el
+// balance salía VACÍO como si no hubiera movimientos. Devuelve el motivo o null.
+const periodoInvalido = ({ mes, anio, desde, hasta } = {}) => {
+    if ((desde && !diaDe(desde)) || (hasta && !diaDe(hasta))) return 'El rango de fechas no es válido.';
+    if (mes && !/^(0?[1-9]|1[0-2])$/.test(String(mes))) return 'El mes no es válido.';
+    if (anio && !/^\d{4}$/.test(String(anio))) return 'El año no es válido.';
+    return null;
+};
+
 // Calcula el balance (8 columnas) desde los comprobantes. Reutilizable por JSON y PDF.
 const calcularBalanceData = async (empId, { mes, anio, desde, hasta } = {}, organizacionId = null, visibles = null) => {
     const { sql: empCond, params } = condicionEmpresaComprobante(empId, organizacionId, visibles);
     let fechaCond = '';
     if (desde && hasta) {
         fechaCond = `AND c.fecha::date BETWEEN $${params.length + 1} AND $${params.length + 2}`;
-        params.push(desde, hasta);
+        params.push(diaDe(desde), diaDe(hasta));
     } else if (mes && anio) {
         fechaCond = `AND to_char(c.fecha, 'YYYY-MM') = $${params.length + 1}`;
-        params.push(`${anio}-${mes}`);
+        params.push(`${anio}-${String(mes).padStart(2, '0')}`);
     } else if (anio) {
         fechaCond = `AND to_char(c.fecha, 'YYYY') = $${params.length + 1}`;
         params.push(String(anio));
@@ -715,6 +784,8 @@ export const getBalance = async (req, res) => {
     }
     const motivo = await puedeVerEmpresa(req, empresaId);
     if (motivo) return sinAcceso(res, motivo);
+    const malPeriodo = periodoInvalido({ mes, anio, desde, hasta });
+    if (malPeriodo) return res.status(400).json({ ok: false, message: malPeriodo });
     const empId = (!empresaId || empresaId === 'ALL' || empresaId === 'undefined' || empresaId === 'null') ? null : empresaId;
 
     try {
@@ -762,6 +833,8 @@ export const getBalancePdf = async (req, res) => {
     }
     const motivoPdf = await puedeVerEmpresa(req, empresaId);
     if (motivoPdf) return sinAcceso(res, motivoPdf);
+    const malPeriodoPdf = periodoInvalido({ mes, anio, desde, hasta });
+    if (malPeriodoPdf) return res.status(400).json({ message: malPeriodoPdf });
     const empId = (!empresaId || empresaId === 'ALL' || empresaId === 'undefined' || empresaId === 'null') ? null : empresaId;
 
     try {
@@ -929,13 +1002,23 @@ export const getJournalEntries = async (req, res) => {
     //
     // El `search` y la paginación tampoco funcionaban —se recibían y se
     // ignoraban—, así que buscar cualquier cosa devolvía los mismos dos.
+    // EL PORTERO, Y «TODAS» · 03-10-2026
+    // Tampoco pasaba por `puedeVerEmpresa`: con el id de cualquier empresa
+    // entregaba su libro diario completo. Y 'ALL' o una página que no es número
+    // reventaban con 500 (texto a uuid, OFFSET NaN).
+    const negado = await puedeVerEmpresa(req, empresaId);
+    if (negado) return sinAcceso(res, negado);
+    const empId = empresaEsValida(empresaId) ? empresaId : null;
+    const pagina = Math.max(parseInt(page, 10) || 0, 0);
     const TAM = 50;
     try {
         const filtro = String(search || '').trim();
-        const params = [empresaId];
-        let where = 'c.empresa_id = $1::uuid';
+        const { sql: empCond, params: empParams } = condicionEmpresaComprobante(
+            empId, req.user?.organizacionId, empId ? null : await empresasVisibles(req));
+        const params = [...empParams];
+        let where = empCond;
         if (filtro) {
-            params.push(`%${filtro}%`);
+            params.push(`%${String(filtro).replace(/[\\%_]/g, c => '\\' + c)}%`);   // «50%» o «_» se buscan como texto
             where += ` AND (c.glosa ILIKE $${params.length}
                         OR c.numero_comprobante::text ILIKE $${params.length}
                         OR c.folio::text ILIKE $${params.length})`;
@@ -944,7 +1027,7 @@ export const getJournalEntries = async (req, res) => {
         const { rows: tot } = await pool.query(
             `SELECT COUNT(*)::int AS n FROM comprobantes c WHERE ${where}`, params);
 
-        params.push(TAM, Number(page) * TAM);
+        params.push(TAM, pagina * TAM);
         const { rows } = await pool.query(
             `SELECT c.id, c.fecha, c.glosa, c.numero_comprobante, c.estado,
                     c.contabilizado_por,
@@ -969,7 +1052,7 @@ export const getJournalEntries = async (req, res) => {
                 usuario: r.contabilizado_por,
             })),
             total: tot[0]?.n || 0,
-            page: Number(page),
+            page: pagina,
         });
     } catch (error) {
         console.error('❌ Error en libro diario:', error.message);

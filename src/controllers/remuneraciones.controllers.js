@@ -13,8 +13,23 @@
 import { pool } from '../database/db.js';
 import { encrypt, decrypt, generateHash } from '../utils/crypto.js';
 import { cleanRut, formatRut, validateRut } from '../lib/rut.js';
-import { esFechaValida } from '../lib/hoyChile.js';
+import { esFechaValida, mesChile } from '../lib/hoyChile.js';
 import { empresaPermitida, empresasVisibles } from '../utils/scope.js';
+import { organizacionDelSistema } from '../utils/credencialesFacturacion.js';
+
+// LAS TABLAS DE TODOS · 03-10-2026
+// Los indicadores previsionales (UF, UTM, topes, tasas) y la comisión de cada
+// AFP son UNA tabla para todas las organizaciones: lo que cambia un
+// administrador cambia la liquidación de los trabajadores de todas las firmas.
+// Los mantiene la organización dueña de la plataforma (la misma de la cuenta del
+// SII del sistema, ver utils/credencialesFacturacion.js); las demás los leen.
+const puedeEditarTablasGlobales = async (req) => {
+  const duena = await organizacionDelSistema();
+  return !!duena && duena === (req.user?.organizacionId || null);
+};
+const soloLaPlataforma = (res) => res.status(403).json({
+  message: 'Los indicadores previsionales y las comisiones de AFP son comunes a todas las organizaciones: los actualiza la administración de la plataforma.',
+});
 
 const esAdmin = (req) => req.user?.rol === 'Administrador';
 
@@ -30,6 +45,16 @@ const esAdmin = (req) => req.user?.rol === 'Administrador';
 // Ahora vive en `utils/scope.js` y la comparten Contabilidad y Remuneraciones,
 // para que la regla no vuelva a existir en dos versiones distintas.
 // (El import está arriba, junto a los demás.)
+
+// ¿Puede este usuario ver/tocar a este trabajador? · 03-10-2026
+// La ficha, la edición y el borrado comparaban SOLO la organización: quien ve
+// únicamente sus empresas asignadas abría el RUT, el sueldo y la cuenta bancaria
+// de cualquier trabajador de la oficina con el id a mano. El listado ya
+// respetaba el recorte; la ficha no. Ahora pasa por el mismo portero.
+const trabajadorPermitido = async (req, t) => {
+  if (!t || (t.organizacion_id || null) !== (req.user?.organizacionId || null)) return false;
+  return !t.empresa_id || !!(await empresaPermitida(req, t.empresa_id));
+};
 
 // Normaliza un valor contra una lista de opciones permitidas (o null).
 const enumOrNull = (val, permitidos) => {
@@ -132,14 +157,20 @@ export const getDashboard = async (req, res) => {
   try {
     const orgId = req.user?.organizacionId || null;
     const empresaId = (req.query.empresaId && req.query.empresaId !== 'undefined') ? req.query.empresaId : null;
-    const periodoDate = primerDia(req.query.periodo) || primerDia(new Date().toISOString());
+    const periodoDate = primerDia(req.query.periodo) || primerDia(mesChile()); // el mes de Chile: toISOString es UTC y el último día desde las 21 h ya era el mes siguiente
     // Con empresa: vista de una empresa. Sin empresa: consolidado de toda la organización.
     if (empresaId) {
       const empresa = await empresaPermitida(req, empresaId);
       if (!empresa) return res.status(404).json({ message: 'Empresa no encontrada en tu organización' });
     }
-    const col = empresaId ? 'empresa_id' : 'organizacion_id';
-    const val = empresaId || orgId;
+    // El consolidado, para quien solo ve sus empresas asignadas, son ESAS
+    // empresas: antes era la organización entera, o sea la planilla, el líquido
+    // y la actividad de los trabajadores de toda la oficina (03-10-2026).
+    const visibles = empresaId ? null : await empresasVisibles(req);
+    const col = empresaId || visibles ? 'empresa_id' : 'organizacion_id';
+    const val = empresaId || visibles || orgId;
+    // La condición se arma abajo en cinco consultas: «= $1», o «= ANY($1)» con una lista.
+    const igual = visibles ? '= ANY($1::uuid[])' : '=$1';
 
     const [trab, liqEstado, cot, evol, act] = await Promise.all([
       pool.query(
@@ -150,38 +181,38 @@ export const getDashboard = async (req, res) => {
            count(*) FILTER (WHERE salud_id IS NULL AND estado_contrato='activo')::int AS sin_salud,
            count(*) FILTER (WHERE tipo_pago='transferencia' AND (numero_cuenta IS NULL OR numero_cuenta='') AND estado_contrato='activo')::int AS sin_cuenta,
            count(*) FILTER (WHERE date_trunc('month',fecha_termino)=date_trunc('month',$2::date))::int AS contratos_vencen
-         FROM rem_trabajador WHERE ${col}=$1`,
+         FROM rem_trabajador WHERE ${col}${igual}`,
         [val, periodoDate]
       ),
       pool.query(
         `SELECT estado, count(*)::int n, COALESCE(SUM(liquido_pagar),0) liquido,
                 COALESCE(SUM(total_haberes),0) haberes, COALESCE(SUM(total_descuentos),0) descuentos
-         FROM rem_liquidacion WHERE ${col}=$1 AND periodo=$2 GROUP BY estado`,
+         FROM rem_liquidacion WHERE ${col}${igual} AND periodo=$2 GROUP BY estado`,
         [val, periodoDate]
       ),
       pool.query(
         `SELECT COALESCE(SUM(d.monto),0) cotizaciones
          FROM rem_liquidacion_detalle d JOIN rem_liquidacion l ON l.id=d.liquidacion_id
-         WHERE l.${col}=$1 AND l.periodo=$2 AND d.naturaleza='DESCUENTO' AND d.codigo IN ('200','201','202','AFC')`,
+         WHERE l.${col}${igual} AND l.periodo=$2 AND d.naturaleza='DESCUENTO' AND d.codigo IN ('200','201','202','AFC')`,
         [val, periodoDate]
       ),
       pool.query(
         `SELECT to_char(periodo,'YYYY-MM') mes, COALESCE(SUM(liquido_pagar),0) liquido
          FROM rem_liquidacion
-         WHERE ${col}=$1 AND periodo > (date_trunc('month',$2::date) - interval '11 months') AND periodo <= date_trunc('month',$2::date)
+         WHERE ${col}${igual} AND periodo > (date_trunc('month',$2::date) - interval '11 months') AND periodo <= date_trunc('month',$2::date)
          GROUP BY periodo ORDER BY periodo`,
         [val, periodoDate]
       ),
       pool.query(
         `(SELECT 'trabajador' tipo, TRIM(COALESCE(nombres,'')||' '||COALESCE(apellido_paterno,'')) texto, COALESCE(cargo,'') detalle, created_at fecha
-            FROM rem_trabajador WHERE ${col}=$1 ORDER BY created_at DESC LIMIT 5)
+            FROM rem_trabajador WHERE ${col}${igual} ORDER BY created_at DESC LIMIT 5)
          UNION ALL
          (SELECT 'centralizacion' tipo, 'Centralización N° '||numero_comprobante texto, to_char(periodo,'MM/YYYY') detalle, created_at fecha
-            FROM rem_centralizacion WHERE ${col}=$1 ORDER BY created_at DESC LIMIT 5)
+            FROM rem_centralizacion WHERE ${col}${igual} ORDER BY created_at DESC LIMIT 5)
          UNION ALL
          (SELECT 'liquidacion' tipo, 'Liquidación de '||TRIM(t.nombres||' '||COALESCE(t.apellido_paterno,''))||' — '||l.estado texto, to_char(l.periodo,'MM/YYYY') detalle, l.updated_at fecha
             FROM rem_liquidacion l JOIN rem_trabajador t ON t.id=l.trabajador_id
-            WHERE l.${col}=$1 AND l.estado IN ('aprobada','pagada') ORDER BY l.updated_at DESC LIMIT 5)
+            WHERE l.${col}${igual} AND l.estado IN ('aprobada','pagada') ORDER BY l.updated_at DESC LIMIT 5)
          ORDER BY fecha DESC LIMIT 8`,
         [val]
       ),
@@ -241,7 +272,7 @@ export const getDashboard = async (req, res) => {
 // GET /rrhh/parametros?periodo=YYYY-MM → el del período exacto o el último ≤.
 export const getParametros = async (req, res) => {
   try {
-    const periodoDate = primerDia(req.query.periodo) || primerDia(new Date().toISOString());
+    const periodoDate = primerDia(req.query.periodo) || primerDia(mesChile()); // el mes de Chile: toISOString es UTC y el último día desde las 21 h ya era el mes siguiente
     const exacto = await pool.query('SELECT * FROM rem_parametro_previsional WHERE periodo = $1', [periodoDate]);
     if (exacto.rows[0]) {
       return res.status(200).json({ parametro: exacto.rows[0], esDelPeriodo: true });
@@ -262,20 +293,40 @@ export const getParametros = async (req, res) => {
 // PUT /rrhh/parametros → upsert de los indicadores de un período.
 export const upsertParametros = async (req, res) => {
   try {
+    if (!await puedeEditarTablasGlobales(req)) return soloLaPlataforma(res);
     const b = req.body || {};
     const periodoDate = primerDia(b.periodo);
     if (!periodoDate) return res.status(400).json({ message: 'Período inválido (use YYYY-MM)' });
+    // Un indicador negativo, o una tasa sobre 100 %, se guardaba tal cual y
+    // descuadraba todas las liquidaciones del período. «abc» se volvía NULL.
+    const montos = { uf: b.uf, utm: b.utm, uta: b.uta, sueldoMinimo: b.sueldoMinimo,
+                     topeImponibleAfpUf: b.topeImponibleAfpUf, topeImponibleCesantiaUf: b.topeImponibleCesantiaUf };
+    const tasas = { tasaSis: b.tasaSis, tasaCesantiaTrabajador: b.tasaCesantiaTrabajador,
+                    tasaCesantiaEmpleadorIndef: b.tasaCesantiaEmpleadorIndef, tasaCesantiaEmpleadorPlazo: b.tasaCesantiaEmpleadorPlazo };
+    for (const [k, v] of Object.entries({ ...montos, ...tasas })) {
+      if (v === '' || v == null) continue;
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0) return res.status(400).json({ message: `El indicador ${k} tiene que ser un número mayor o igual a cero.` });
+      if (k in tasas && n > 100) return res.status(400).json({ message: `La tasa ${k} es un porcentaje: no puede pasar de 100.` });
+    }
     const { rows } = await pool.query(
       `INSERT INTO rem_parametro_previsional
          (periodo, uf, utm, uta, sueldo_minimo, tope_imponible_afp_uf, tope_imponible_cesantia_uf,
           tasa_sis, tasa_cesantia_trabajador, tasa_cesantia_empleador_indef, tasa_cesantia_empleador_plazo)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+       -- Un campo vacío NO borra el valor ya guardado: antes un formulario a
+       -- medio llenar dejaba la UF del período en NULL.
        ON CONFLICT (periodo) DO UPDATE SET
-         uf = EXCLUDED.uf, utm = EXCLUDED.utm, uta = EXCLUDED.uta, sueldo_minimo = EXCLUDED.sueldo_minimo,
-         tope_imponible_afp_uf = EXCLUDED.tope_imponible_afp_uf, tope_imponible_cesantia_uf = EXCLUDED.tope_imponible_cesantia_uf,
-         tasa_sis = EXCLUDED.tasa_sis, tasa_cesantia_trabajador = EXCLUDED.tasa_cesantia_trabajador,
-         tasa_cesantia_empleador_indef = EXCLUDED.tasa_cesantia_empleador_indef,
-         tasa_cesantia_empleador_plazo = EXCLUDED.tasa_cesantia_empleador_plazo
+         uf = COALESCE(EXCLUDED.uf, rem_parametro_previsional.uf),
+         utm = COALESCE(EXCLUDED.utm, rem_parametro_previsional.utm),
+         uta = COALESCE(EXCLUDED.uta, rem_parametro_previsional.uta),
+         sueldo_minimo = COALESCE(EXCLUDED.sueldo_minimo, rem_parametro_previsional.sueldo_minimo),
+         tope_imponible_afp_uf = COALESCE(EXCLUDED.tope_imponible_afp_uf, rem_parametro_previsional.tope_imponible_afp_uf),
+         tope_imponible_cesantia_uf = COALESCE(EXCLUDED.tope_imponible_cesantia_uf, rem_parametro_previsional.tope_imponible_cesantia_uf),
+         tasa_sis = COALESCE(EXCLUDED.tasa_sis, rem_parametro_previsional.tasa_sis),
+         tasa_cesantia_trabajador = COALESCE(EXCLUDED.tasa_cesantia_trabajador, rem_parametro_previsional.tasa_cesantia_trabajador),
+         tasa_cesantia_empleador_indef = COALESCE(EXCLUDED.tasa_cesantia_empleador_indef, rem_parametro_previsional.tasa_cesantia_empleador_indef),
+         tasa_cesantia_empleador_plazo = COALESCE(EXCLUDED.tasa_cesantia_empleador_plazo, rem_parametro_previsional.tasa_cesantia_empleador_plazo)
        RETURNING *`,
       [periodoDate, numOrNull(b.uf), numOrNull(b.utm), numOrNull(b.uta), numOrNull(b.sueldoMinimo),
        numOrNull(b.topeImponibleAfpUf), numOrNull(b.topeImponibleCesantiaUf), numOrNull(b.tasaSis),
@@ -291,9 +342,10 @@ export const upsertParametros = async (req, res) => {
 // PUT /rrhh/afp/:id → actualiza la comisión de administración de una AFP.
 export const updateAfpComision = async (req, res) => {
   try {
+    if (!await puedeEditarTablasGlobales(req)) return soloLaPlataforma(res);
     const { id } = req.params;
     const tasa = numOrNull(req.body?.tasaComision);
-    if (tasa == null) return res.status(400).json({ message: 'Comisión inválida' });
+    if (tasa == null || tasa < 0 || tasa > 100) return res.status(400).json({ message: 'Comisión inválida' });
     const { rowCount } = await pool.query('UPDATE rem_afp SET tasa_comision = $1 WHERE id = $2', [tasa, id]);
     if (!rowCount) return res.status(404).json({ message: 'AFP no encontrada' });
     return res.status(200).json({ success: true });
@@ -325,6 +377,14 @@ export const updateConfigEmpresa = async (req, res) => {
     const { empresaId } = { empresaId: b.empresaId || req.query.empresaId };
     const empresa = await empresaPermitida(req, empresaId);
     if (!empresa) return res.status(404).json({ message: 'Empresa no encontrada en tu organización' });
+    // La tasa de la mutual es un porcentaje que entra en el costo de cada
+    // liquidación: «abc» se guardaba como 0 sin avisar, y −5 o 900 tal cual.
+    if (b.tasaMutual !== undefined && b.tasaMutual !== null && b.tasaMutual !== '') {
+      const t = Number(b.tasaMutual);
+      if (!Number.isFinite(t) || t < 0 || t > 100) {
+        return res.status(400).json({ message: 'La tasa de la mutual es un porcentaje entre 0 y 100.' });
+      }
+    }
 
     // Merge parcial: se guarda por secciones (Mutual, Mapeo, Empresa…), así que
     // solo se pisan los campos ENVIADOS; el resto conserva su valor actual.
@@ -379,8 +439,16 @@ export const getPlanCuentas = async (req, res) => {
     const { empresaId } = req.query;
     const empresa = await empresaPermitida(req, empresaId);
     if (!empresa) return res.status(404).json({ message: 'Empresa no encontrada en tu organización' });
+    // CON EL PLAN COMPARTIDO · 03-10-2026
+    // Solo se traían las cuentas PROPIAS de la empresa. El plan vive casi
+    // entero en las cuentas compartidas (empresa_id NULL, ver
+    // qa/casos/plan-cuentas-compartido): para 231 de 232 empresas el mapeo de
+    // cuentas de remuneraciones salía vacío y no se podía centralizar. Mismo
+    // criterio que Contabilidad: las propias más las compartidas.
     const { rows } = await pool.query(
-      'SELECT codigo, descripcion, tipo_cuenta FROM plan_cuentas WHERE empresa_id = $1 ORDER BY codigo',
+      `SELECT codigo, descripcion, tipo_cuenta FROM plan_cuentas
+        WHERE empresa_id = $1 OR empresa_id IS NULL
+        ORDER BY codigo`,
       [empresaId]
     );
     return res.status(200).json(rows);
@@ -470,7 +538,7 @@ export const getTrabajador = async (req, res) => {
     const { id } = req.params;
     const { rows } = await pool.query('SELECT * FROM rem_trabajador WHERE id = $1', [id]);
     const t = rows[0];
-    if (!t || (t.organizacion_id || null) !== (req.user?.organizacionId || null)) {
+    if (!await trabajadorPermitido(req, t)) {
       return res.status(404).json({ message: 'Trabajador no encontrado' });
     }
     // Reemplaza el RUT cifrado por el legible antes de responder.
@@ -529,6 +597,15 @@ export const createTrabajador = async (req, res) => {
     }
     const problema = problemaTrabajador(b);
     if (problema) return res.status(400).json({ message: problema });
+    // La persona del CRM a la que se liga la ficha tiene que ser de la misma
+    // organización: con un id ajeno el trabajador quedaba enganchado a un
+    // prospecto de otra firma (y un id que no es uuid daba 500).
+    if (b.personaId) {
+      const { rows: p } = await pool.query(
+        `SELECT 1 FROM persona WHERE id::text = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
+        [String(b.personaId), empresa.organizacion_id || null]);
+      if (!p.length) return res.status(400).json({ message: 'La persona indicada no existe en tu organización.' });
+    }
 
     const rutClaro = cleanRut(b.rut);
     const rutHash = generateHash(rutClaro);
@@ -640,14 +717,17 @@ export const updateTrabajador = async (req, res) => {
     const { id } = req.params;
     const b = req.body || {};
 
+    // UNA SOLA LIBERACIÓN · 03-10-2026
+    // Estas salidas tempranas hacían `client.release()` y después el `finally`
+    // lo liberaba OTRA vez: pg lanza «Release called on client which has already
+    // been released», ya con la respuesta enviada. Lo libera solo el finally.
     const { rows: existRows } = await client.query('SELECT * FROM rem_trabajador WHERE id = $1', [id]);
     const actual = existRows[0];
-    if (!actual || (actual.organizacion_id || null) !== (req.user?.organizacionId || null)) {
-      client.release();
+    if (!await trabajadorPermitido(req, actual)) {
       return res.status(404).json({ message: 'Trabajador no encontrado' });
     }
     const problema = problemaTrabajador(b, actual);
-    if (problema) { client.release(); return res.status(400).json({ message: problema }); }
+    if (problema) return res.status(400).json({ message: problema });
 
     const sets = [];
     const vals = [];
@@ -666,7 +746,6 @@ export const updateTrabajador = async (req, res) => {
     }
 
     if (!sets.length) {
-      client.release();
       return res.status(200).json({ success: true, message: 'Sin cambios', cambios: 0 });
     }
 
@@ -712,12 +791,25 @@ export const deleteTrabajador = async (req, res) => {
   try {
     const { id } = req.params;
     const { rows } = await pool.query(
-      'SELECT id, organizacion_id FROM rem_trabajador WHERE id = $1',
+      'SELECT id, organizacion_id, empresa_id FROM rem_trabajador WHERE id = $1',
       [id]
     );
     const t = rows[0];
-    if (!t || (t.organizacion_id || null) !== (req.user?.organizacionId || null)) {
+    if (!await trabajadorPermitido(req, t)) {
       return res.status(404).json({ message: 'Trabajador no encontrado' });
+    }
+    // Las liquidaciones y finiquitos cuelgan del trabajador con ON DELETE
+    // CASCADE: borrarlo se llevaba también las liquidaciones PAGADAS, que son
+    // registro laboral y contable. Con historial, se desactiva en vez de borrar.
+    const { rows: [h] } = await pool.query(
+      `SELECT (SELECT COUNT(*) FROM rem_liquidacion WHERE trabajador_id = $1 AND estado <> 'borrador')::int AS liq,
+              (SELECT COUNT(*) FROM rem_finiquito   WHERE trabajador_id = $1 AND estado <> 'borrador')::int AS fin`,
+      [id]);
+    if (h.liq > 0 || h.fin > 0) {
+      return res.status(409).json({
+        message: `El trabajador tiene ${h.liq} liquidación(es) y ${h.fin} finiquito(s) emitidos: no se puede eliminar. `
+               + 'Déjalo inactivo para conservar su historial.',
+      });
     }
     await pool.query('DELETE FROM rem_trabajador WHERE id = $1', [id]);
     return res.status(200).json({ success: true });

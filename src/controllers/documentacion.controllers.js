@@ -28,6 +28,7 @@
 // =====================================================================
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { organizacionDelSistema } from '../utils/credencialesFacturacion.js';
 
 // Los documentos que se publican, con su nombre para el menú. Agregar uno es
 // agregar una línea acá: el archivo tiene que existir en docs/.
@@ -125,12 +126,17 @@ const PorId = new Map(DOCUMENTOS.map(d => [d.id, d]));
 // La carpeta docs/ vive en la raíz del proyecto, dos niveles sobre este archivo.
 const CARPETA = path.resolve(process.cwd(), 'docs');
 
-/** Un rol Cliente no ve documentación interna del despacho. */
-const puedeVer = (req) => req.user?.rol !== 'Cliente';
+/**
+ * Un rol Cliente no ve documentación interna del despacho. Y es documentación
+ * de ESTE despacho —casos de clientes con nombre, cómo opera, qué falla—: un
+ * usuario de otra organización tampoco (03-10-2026; antes bastaba no ser Cliente).
+ */
+const puedeVer = async (req) => req.user?.rol !== 'Cliente'
+    && (await organizacionDelSistema()) === (req.user?.organizacionId || null);
 
 // ---------------------------------------------------------------
 export const listarDocumentos = async (req, res) => {
-    if (!puedeVer(req)) {
+    if (!await puedeVer(req)) {
         return res.status(403).json({ success: false, message: 'No tienes acceso a la documentación interna.' });
     }
     return res.json({
@@ -140,7 +146,7 @@ export const listarDocumentos = async (req, res) => {
 };
 
 export const obtenerDocumento = async (req, res) => {
-    if (!puedeVer(req)) {
+    if (!await puedeVer(req)) {
         return res.status(403).json({ success: false, message: 'No tienes acceso a la documentación interna.' });
     }
 

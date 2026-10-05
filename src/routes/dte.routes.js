@@ -20,14 +20,12 @@ import {
     emitirExentaManualController,
     emitirExentaMasivaController,
     emitirNotaController, // <-- NUEVO CONTROLADOR INTEGRADO
+    // Avance y «Detener» de los robots: solo para la organización que los lanzó.
+    progresoLoteController, progresoLoteExentaController, progresoManualController,
+    detenerLoteController, detenerLoteExentaController,
+    soloLaDuenaDeLaCuenta,
 } from "../controllers/dte.controllers.js";
 
-// ==========================================
-// 🛑 BOTONES DE PÁNICO (TRACKERS)
-// ==========================================
-import { estadoRobot, detenerRobot } from '../components/facturacion/scripts/factura_masiva.mjs';
-import { estadoRobotExenta, detenerRobotExenta } from '../components/facturacion/scripts/exenta_masiva.mjs';
-import { estadoFacturaManual } from '../components/facturacion/scripts/factura_manual.mjs';
 import { buscarYDescargarPdf, estadoDescarga } from '../components/facturacion/scripts/buscar_pdf_folio.mjs';
 import { requireSession, requireAdmin, requireModulo } from '../middleware/auth.js';
 import { envioMasivoLimiter } from '../config/security.js';
@@ -74,10 +72,10 @@ const soloAdmin = [requireAdmin];
 // ==========================================
 dteRoutes.post('/emitir-manual', emitirManualController);
 dteRoutes.post('/emitir-masivo', envioMasivoLimiter, emitirMasivoController);
-dteRoutes.get('/progreso-masivo', (req, res) => res.json(estadoRobot));
+dteRoutes.get('/progreso-masivo', progresoLoteController);
 // Avance de la factura INDIVIDUAL. Emitir una tarda entre 30 y 90 segundos y
 // hasta ahora la pantalla no podia decir en que paso iba.
-dteRoutes.get('/progreso-manual', (req, res) => res.json(estadoFacturaManual));
+dteRoutes.get('/progreso-manual', progresoManualController);
 
 // ============================================================================
 // DESCARGAR EL PDF DE UN FOLIO  ·  se va a buscar al SII en el momento
@@ -92,7 +90,10 @@ dteRoutes.get('/pdf/:folio', soloAdmin, async (req, res) => {
     // ?ver=1 abre el navegador a la vista para poder mirar qué hace el robot.
     // Solo tiene sentido con el servidor corriendo en el propio computador.
     const verNavegador = req.query.ver === '1';
+    if (!/^\d{1,10}$/.test(String(folio))) return res.status(400).json({ ok: false, error: 'Folio inválido.' });
     try {
+        // Se busca con la cuenta del SII del sistema: solo para su organización.
+        if (!await soloLaDuenaDeLaCuenta(req, res)) return;
         const { contenido, nombre } = await buscarYDescargarPdf(folio, tipo, { verNavegador });
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', `attachment; filename="${nombre}"`);
@@ -107,10 +108,7 @@ dteRoutes.get('/pdf/:folio', soloAdmin, async (req, res) => {
 
 // En qué va la descarga (la pantalla lo consulta mientras espera).
 dteRoutes.get('/pdf-progreso', soloAdmin, (req, res) => res.json(estadoDescarga));
-dteRoutes.post('/detener-masivo', (req, res) => {
-    detenerRobot();
-    res.json({ ok: true, message: "Orden de detención enviada (DTE 33)." });
-});
+dteRoutes.post('/detener-masivo', detenerLoteController);
 
 // 📧 Reenviar manualmente el correo de una factura (por folio)
 dteRoutes.post('/reenviar-correo', reenviarCorreoController);
@@ -137,11 +135,8 @@ dteRoutes.get('/recordatorios/progreso', soloAdmin, getProgresoRecordatoriosCont
 // ==========================================
 dteRoutes.post('/emitir-exenta-manual', emitirExentaManualController);
 dteRoutes.post('/emitir-masivo-exenta', envioMasivoLimiter, emitirExentaMasivaController);
-dteRoutes.get('/progreso-masivo-exenta', (req, res) => res.json(estadoRobotExenta));
-dteRoutes.post('/detener-robot-exenta', (req, res) => {
-    detenerRobotExenta();
-    res.json({ ok: true, message: "Orden de detención enviada (DTE 34)." });
-});
+dteRoutes.get('/progreso-masivo-exenta', progresoLoteExentaController);
+dteRoutes.post('/detener-robot-exenta', detenerLoteExentaController);
 
 // ==========================================
 // 🔄 RUTAS DE PUPPETEER: DTE 61 / 56 (NOTAS C/D)

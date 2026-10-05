@@ -81,6 +81,16 @@ function explicarFallo(error) {
   return { status: 503, message: 'El asistente no está disponible en este momento.' };
 }
 
+// EL HILO ES DE QUIEN PREGUNTA · 03-10-2026
+// Sin `conversacionId` se mandaba 'default', el MISMO id para todos los
+// usuarios: si VSV AI guarda el historial por ese id, uno veía el contexto de
+// lo que preguntó otro (montos, clientes). El id viaja con el usuario delante,
+// y lo que manda la pantalla se recorta a algo que sirva de id.
+const hiloDe = (req, id) => {
+  const propio = String(typeof id === 'string' && id.trim() ? id : 'default').replace(/[^\w-]/g, '').slice(0, 80) || 'default';
+  return `${req.user?.usuarioId || 'anon'}:${propio}`;
+};
+
 // ── POST /api/asistente/chat ────────────────────────────────────────────────
 export const conversar = async (req, res) => {
   if (!VSV_AI_URL) {
@@ -103,7 +113,7 @@ export const conversar = async (req, res) => {
   try {
     const r = await llamarAsistente('/api/chat', {
       metodo: 'POST',
-      cuerpo: { mensaje: mensaje.trim(), conversacion_id: conversacionId || 'default' },
+      cuerpo: { mensaje: mensaje.trim(), conversacion_id: hiloDe(req, conversacionId) },
       req,
     });
 
@@ -135,7 +145,7 @@ export const olvidarConversacion = async (req, res) => {
   if (!VSV_AI_URL) return res.json({ ok: true });   // nada que olvidar
 
   try {
-    await llamarAsistente(`/api/chat/${encodeURIComponent(req.params.conversacionId)}`, {
+    await llamarAsistente(`/api/chat/${encodeURIComponent(hiloDe(req, req.params.conversacionId))}`, {
       metodo: 'DELETE',
       req,
       tiempoLimite: TIEMPO_LIMITE_SALUD_MS,

@@ -6,6 +6,8 @@ import {
     normalizarClase, normalizarRut, normalizarFolio, tipoLibro, esNota, TIPO_DTE_LABEL,
 } from '../utils/comprobantes.js';
 import { empresaPermitida, empresasVisibles, veSoloAsignadas } from '../utils/scope.js';
+import { diaDe } from '../lib/hoyChile.js';
+import { ES_UUID } from '../middleware/uuid.middleware.js';
 
 /**
  * Si el RUT no existe en `empresa`, lo crea como empresa nueva.
@@ -118,6 +120,27 @@ const rechazoDeAlcance = async (req, empId) => {
     return 'Debes seleccionar una empresa para ver sus documentos.';
 };
 
+// ESCRIBIR TAMBIÉN PASA POR EL PORTERO · 02-10-2026
+// Leer el historial ya exigía rechazoDeAlcance; crear, editar, eliminar y
+// descontabilizar NO: con el id de un documento (o de una empresa) bastaba
+// para borrar la factura de otra empresa —de otra organización incluso— y su
+// asiento. Ahora se exige el mismo alcance que para leer y, además, que el
+// documento sea de esa empresa (libro de la empresa) o de un cliente de la
+// organización (libro de la firma).
+const condicionDeDocumento = (libroFirma) => (libroFirma
+    ? `d.id = $1 AND (d.empresa_id IS NULL OR EXISTS (
+            SELECT 1 FROM empresa e WHERE e.id = d.empresa_id
+               AND e.organizacion_id IS NOT DISTINCT FROM $2::uuid))`
+    : `d.id = $1 AND d.empresa_id = $2::uuid`);
+const paramsDeDocumento = (libroFirma, id, req, empId) => (libroFirma
+    ? [id, req.user?.organizacionId || null]
+    : [id, empId]);
+const alcanceDeEscritura = async (req, empId) => {
+    if (empId && !ES_UUID.test(String(empId))) return 'No tienes acceso a los documentos de esa empresa.';
+    if (!empId && req.user?.rol !== 'Administrador') return 'Debes seleccionar una empresa.';
+    return rechazoDeAlcance(req, empId);
+};
+
 // ========================================================
 // 0. CREAR MOVIMIENTO MANUAL
 // ========================================================
@@ -126,8 +149,28 @@ export const crearMovimientoManual = async (req, res) => {
             lineas = [], ref_folio, ref_tipo_dte, ref_razon } = req.body;
     const usuario = req.user || {};
 
-    if (!folio || !lineas.length) {
+    if (!folio || !Array.isArray(lineas) || !lineas.length) {
         return res.status(400).json({ ok: false, error: 'folio y lineas son requeridos' });
+    }
+    // LAS MISMAS REGLAS QUE guardarComprobante · 02-10-2026
+    // Este es el otro camino que escribe asientos y no validaba nada: un asiento
+    // descuadrado, con montos negativos o con debe y haber en la misma línea se
+    // guardaba igual y descuadraba el balance de la empresa.
+    let sumaDebe = 0, sumaHaber = 0;
+    for (const [i, l] of lineas.entries()) {
+        const d = l?.debe === '' || l?.debe == null ? 0 : Number(l.debe);
+        const h = l?.haber === '' || l?.haber == null ? 0 : Number(l.haber);
+        if (!Number.isFinite(d) || !Number.isFinite(h)) return res.status(400).json({ ok: false, error: `La línea ${i + 1} tiene un monto que no es un número.` });
+        if (d < 0 || h < 0) return res.status(400).json({ ok: false, error: `La línea ${i + 1} tiene un monto negativo.` });
+        if (d > 0 && h > 0) return res.status(400).json({ ok: false, error: `La línea ${i + 1} tiene debe y haber a la vez.` });
+        if ((d > 0 || h > 0) && !String(l?.cuenta || l?.numero_cuenta || l?.cuenta_codigo || '').trim()) {
+            return res.status(400).json({ ok: false, error: `La línea ${i + 1} no tiene cuenta.` });
+        }
+        sumaDebe += d; sumaHaber += h;
+    }
+    if (sumaDebe <= 0) return res.status(400).json({ ok: false, error: 'El asiento está en cero.' });
+    if (Math.abs(sumaDebe - sumaHaber) > 1) {   // la misma tolerancia de $1 que guardarComprobante
+        return res.status(400).json({ ok: false, error: `El asiento no cuadra: debe ${Math.round(sumaDebe)} y haber ${Math.round(sumaHaber)}.` });
     }
 
     const tipoDteMap = { '33':33, '34':34, '61':61, '56':56, '39':39, 'HON':39, 'OTRO':99 };
@@ -166,6 +209,9 @@ export const crearMovimientoManual = async (req, res) => {
             error: 'Elige una empresa antes de registrar el movimiento. Sin empresa el asiento queda sin dueño.',
         });
     }
+    const rechazo = await alcanceDeEscritura(req, empId);
+    if (rechazo) return res.status(403).json({ ok: false, error: rechazo });
+    if (fecha && !diaDe(fecha)) return res.status(400).json({ ok: false, error: 'La fecha no es válida.' });
 
     const client = await pool.connect();
     try {
@@ -232,9 +278,13 @@ export const eliminarMovimiento = async (req, res) => {
     const { tipo_movimiento, empresa_id } = req.query;
     const empId = (!empresa_id || empresa_id === 'ALL' || empresa_id === 'null') ? null : empresa_id;
 
+    const rechazo = await alcanceDeEscritura(req, empId);
+    if (rechazo) return res.status(403).json({ ok: false, error: rechazo });
+
     const esVenta = tipo_movimiento === 'ventas';
     // El libro de la firma vive en las tablas base; el de las demás empresas en _empresa.
-    const tabla = tablaDocumentos(esVenta, await esLibroDeLaFirma(empId));
+    const libroFirma = await esLibroDeLaFirma(empId);
+    const tabla = tablaDocumentos(esVenta, libroFirma);
     const colRut = esVenta ? 'rut_cliente' : 'rut_proveedor';
 
     const client = await pool.connect();
@@ -247,8 +297,13 @@ export const eliminarMovimiento = async (req, res) => {
         // coincidiera, así que eliminar una compra se llevaba también la venta
         // del mismo folio y la del año anterior.
         const { rows: [doc] } = await client.query(
-            `SELECT folio, tipo_dte, ${colRut} AS rut FROM ${tabla} WHERE id = $1`, [id]
+            `SELECT folio, tipo_dte, ${colRut} AS rut FROM ${tabla} d WHERE ${condicionDeDocumento(libroFirma)}`,
+            paramsDeDocumento(libroFirma, id, req, empId)
         );
+        if (!doc) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ ok: false, error: 'Documento no encontrado.' });
+        }
 
         const { rowCount } = await client.query(`DELETE FROM ${tabla} WHERE id = $1`, [id]);
 
@@ -287,8 +342,12 @@ export const descontabilizarMovimiento = async (req, res) => {
     const { tipo_movimiento, empresa_id } = req.query;
     const empId = (!empresa_id || empresa_id === 'ALL' || empresa_id === 'null') ? null : empresa_id;
 
+    const rechazo = await alcanceDeEscritura(req, empId);
+    if (rechazo) return res.status(403).json({ ok: false, error: rechazo });
+
     const esVenta = tipo_movimiento === 'ventas';
-    const tabla = tablaDocumentos(esVenta, await esLibroDeLaFirma(empId));
+    const libroFirma = await esLibroDeLaFirma(empId);
+    const tabla = tablaDocumentos(esVenta, libroFirma);
     const colRut = esVenta ? 'rut_cliente' : 'rut_proveedor';
 
     const client = await pool.connect();
@@ -296,7 +355,8 @@ export const descontabilizarMovimiento = async (req, res) => {
         await client.query('BEGIN');
 
         const { rows: [doc] } = await client.query(
-            `SELECT folio, tipo_dte, ${colRut} AS rut FROM ${tabla} WHERE id = $1`, [id]
+            `SELECT folio, tipo_dte, ${colRut} AS rut FROM ${tabla} d WHERE ${condicionDeDocumento(libroFirma)}`,
+            paramsDeDocumento(libroFirma, id, req, empId)
         );
         if (!doc) {
             await client.query('ROLLBACK');
@@ -341,14 +401,28 @@ export const editarMovimiento = async (req, res) => {
 
     const tipoDteMap = { '33':33, '34':34, '61':61, '56':56, '39':39, 'HON':39, 'OTRO':99 };
     const tipo_dte = tipoDteMap[tipo_documento] ?? (parseInt(tipo_documento) || 33);
-    const fecha_emision = fecha ? new Date(fecha) : null;
+    // El documento guarda el día a medianoche UTC (como el SII); el comprobante,
+    // una columna date. `new Date(fecha)` iba a las dos y en la date quedaba el
+    // día ANTERIOR (ver diaDe). Una fecha imposible respondía 500.
+    const dia = fecha ? diaDe(fecha) : null;
+    if (fecha && !dia) return res.status(400).json({ ok: false, error: 'La fecha no es válida.' });
+    const fecha_emision = dia ? new Date(`${dia}T00:00:00Z`) : null;
+    for (const v of [monto_neto, monto_iva, monto_total]) {
+        if (v !== undefined && v !== null && v !== '' && !Number.isFinite(Number(v))) {
+            return res.status(400).json({ ok: false, error: 'Los montos tienen que ser números.' });
+        }
+    }
     const neto  = Number(monto_neto)  || 0;
     const iva   = Number(monto_iva)   || 0;
     const total = Number(monto_total) || (neto + iva);
 
+    const rechazo = await alcanceDeEscritura(req, empId);
+    if (rechazo) return res.status(403).json({ ok: false, error: rechazo });
+
     const esVenta = tipo_movimiento === 'ventas';
     // El libro de la firma vive en las tablas base; el de las demás empresas en _empresa.
-    const tabla = tablaDocumentos(esVenta, await esLibroDeLaFirma(empId));
+    const libroFirma = await esLibroDeLaFirma(empId);
+    const tabla = tablaDocumentos(esVenta, libroFirma);
     const colRut   = esVenta ? 'rut_cliente' : 'rut_proveedor';
     const colRazon = esVenta ? 'razon_social_cliente' : 'razon_social_proveedor';
 
@@ -359,7 +433,8 @@ export const editarMovimiento = async (req, res) => {
         // Identidad anterior completa: si cambia el folio, el tipo o el RUT, hay
         // que reubicar el comprobante por la clave entera, no solo por el folio.
         const { rows: [old] } = await client.query(
-            `SELECT folio, tipo_dte, ${colRut} AS rut FROM ${tabla} WHERE id = $1`, [id]
+            `SELECT folio, tipo_dte, ${colRut} AS rut FROM ${tabla} d WHERE ${condicionDeDocumento(libroFirma)}`,
+            paramsDeDocumento(libroFirma, id, req, empId)
         );
         if (!old) {
             await client.query('ROLLBACK');
@@ -385,7 +460,7 @@ export const editarMovimiento = async (req, res) => {
                 AND tipo_dte        IS NOT DISTINCT FROM $9
                 AND folio           IS NOT DISTINCT FROM $10
                 AND rut_contraparte IS NOT DISTINCT FROM $11`,
-            [glosa, fecha_emision,
+            [glosa, dia,
              tipo_dte, normalizarFolio(folio), normalizarRut(rut), tipoLibro(clase, tipo_dte),
              empId, clase, old.tipo_dte, normalizarFolio(old.folio), normalizarRut(old.rut)]
         );

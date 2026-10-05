@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "@/components/ui/use-toast";
 import { ArrowDownUp, Search, CheckCircle2, Loader2, FileText, ChevronRight, User, Hash } from "lucide-react";
 import { cleanRut } from "@/lib/rut.js";
+import { diaDe } from "@/lib/hoyChile";
 import { useAuth } from "@/hooks/useAuth.jsx";
 
 // Servicios
@@ -378,7 +379,7 @@ export default function NotaCreditoDebitoModal({ isOpen, setIsOpen, prefillData 
                                                     <div className="overflow-hidden">
                                                         <span className={`text-xs font-black ${documentoOriginal?.id === doc.id ? theme.textClass : 'text-slate-600'} uppercase tracking-wider`}>#{doc.folio}</span>
                                                         <p className="text-[11px] font-black uppercase text-slate-700 mt-1 truncate">{NOMBRES_DTE[doc.tipo_dte] || `DTE ${doc.tipo_dte}`}</p>
-                                                        <p className="text-[10px] font-mono text-slate-400 mt-0.5">{new Date(doc.fecha_emision).toLocaleDateString('es-CL')}</p>
+                                                        <p className="text-[10px] font-mono text-slate-400 mt-0.5">{doc.fecha_emision ? (diaDe(doc.fecha_emision) || '').split('-').reverse().join('-') : '—'}</p>
                                                     </div>
                                                 </div>
                                             </td>

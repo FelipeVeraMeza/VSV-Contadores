@@ -11,25 +11,33 @@ import { calcularFiniquito, CAUSALES, mesesEntre } from '../services/finiquito.s
 import { decrypt } from '../utils/crypto.js';
 import { formatRut } from '../lib/rut.js';
 import { esFechaValida } from '../lib/hoyChile.js';
+import { empresaPermitida, veSoloAsignadas } from '../utils/scope.js';
+import { ES_UUID } from '../middleware/uuid.middleware.js';
 
 const primerDia = (d) => { const m = String(d || '').match(/^(\d{4})-(\d{2})/); return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${m[1]}-${m[2]}-01` : null; }; // mes 01–12
 const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const nombreTrab = (t) => [t.nombres, t.apellido_paterno, t.apellido_materno].filter(Boolean).join(' ').trim();
 
-const cargarTrabajador = async (req, id) => {
-  const { rows } = await pool.query('SELECT * FROM rem_trabajador WHERE id = $1', [id]);
-  const t = rows[0];
-  if (!t || (t.organizacion_id || null) !== (req.user?.organizacionId || null)) return null;
-  return t;
+// EL MISMO PORTERO QUE LIQUIDACIONES · 03-10-2026
+// Se comparaba SOLO la organización: quien ve únicamente sus empresas asignadas
+// abría la ficha, las vacaciones, los finiquitos y la asistencia de cualquier
+// trabajador de la oficina. `empresaPermitida` mira organización y asignación
+// (y un id que no es uuid ya no da 500).
+const deMiAlcance = async (req, fila) => {
+  if (!fila || (fila.organizacion_id || null) !== (req.user?.organizacionId || null)) return false;
+  return !fila.empresa_id || !!(await empresaPermitida(req, fila.empresa_id));
 };
 
-const empresaEnOrg = async (req, empresaId) => {
-  if (!empresaId) return null;
-  const { rows } = await pool.query('SELECT organizacion_id FROM empresa WHERE id = $1', [empresaId]);
-  const e = rows[0];
-  if (!e || (e.organizacion_id || null) !== (req.user?.organizacionId || null)) return null;
-  return e;
+const cargarTrabajador = async (req, id) => {
+  if (!ES_UUID.test(String(id ?? ''))) return null;
+  const { rows } = await pool.query('SELECT * FROM rem_trabajador WHERE id = $1', [id]);
+  const t = rows[0];
+  return (await deMiAlcance(req, t)) ? t : null;
 };
+
+const empresaEnOrg = async (req, empresaId) => (empresaId ? empresaPermitida(req, empresaId) : null);
+// Sin empresa = la organización entera: no para quien solo ve lo asignado.
+const consolidadoVedado = (req, empresaId) => !empresaId && veSoloAsignadas(req);
 
 // Devengado/tomadas/saldo de un trabajador a una fecha de corte.
 const infoVacaciones = (t, consumo, ajuste, corte) => {
@@ -52,6 +60,7 @@ export const getVacaciones = async (req, res) => {
     const orgId = req.user?.organizacionId || null;
     const empresaId = (req.query.empresaId && req.query.empresaId !== 'undefined') ? req.query.empresaId : null;
     if (empresaId && !(await empresaEnOrg(req, empresaId))) return res.status(404).json({ message: 'Empresa no encontrada en tu organización' });
+    if (consolidadoVedado(req, empresaId)) return res.status(200).json([]);
     const col = empresaId ? 't.empresa_id' : 't.organizacion_id';
     const val = empresaId || orgId;
     const { rows } = await pool.query(
@@ -139,6 +148,13 @@ const armarFiniquito = async (req, b) => {
   const ingreso = t.fecha_ingreso instanceof Date ? t.fecha_ingreso.toISOString().slice(0, 10) : String(t.fecha_ingreso || '').slice(0, 10);
   if (ingreso && fechaTermino < ingreso) return { error: 400, msg: `La fecha de término es anterior al ingreso (${ingreso}).` };
 
+  // «Descuentos» negativos SUMABAN al total y «otros haberes» negativos lo
+  // restaban: el signo lo pone el campo. Un texto se tomaba como $0 sin avisar.
+  for (const [campo, v] of [['otros haberes', b.otrosHaberes], ['descuentos', b.descuentos]]) {
+    if (v === undefined || v === null || v === '') continue;
+    if (!Number.isFinite(Number(v)) || Number(v) < 0) return { error: 400, msg: `El campo ${campo} tiene que ser un número mayor o igual a cero.` };
+  }
+
   const param = (await pool.query('SELECT uf FROM rem_parametro_previsional WHERE periodo <= $1 ORDER BY periodo DESC LIMIT 1', [primerDia(fechaTermino)])).rows[0];
   const uf = param?.uf || 0;
 
@@ -172,6 +188,31 @@ export const guardarFiniquito = async (req, res) => {
     const r = await armarFiniquito(req, b);
     if (r.error) return res.status(r.error).json({ message: r.msg || 'Trabajador no encontrado' });
     const c = r.calc;
+
+    // UN FINIQUITO POR TRABAJADOR · 02-10-2026
+    // Cada «Guardar» insertaba otro borrador: recalcular dejaba dos o tres
+    // finiquitos del mismo trabajador con totales distintos, y no había cómo
+    // saber cuál valía. Ahora el borrador se reemplaza, y si ya hay uno aprobado
+    // o pagado no se crea otro.
+    const { rows: previos } = await pool.query(
+      `SELECT id, estado FROM rem_finiquito WHERE trabajador_id = $1 AND estado <> 'anulado'
+        ORDER BY created_at DESC`, [r.t.id]);
+    const cerrado = previos.find(p => p.estado !== 'borrador');
+    if (cerrado) {
+      return res.status(409).json({ message: `Este trabajador ya tiene un finiquito ${cerrado.estado}.` });
+    }
+    if (previos.length) {
+      await pool.query(
+        `UPDATE rem_finiquito SET fecha_termino = $2, causal = $3, dio_aviso = $4,
+                meses_servicio = $5, anos_servicio = $6, dias_vac_pendientes = $7, vac_proporcional = $8,
+                indem_anos = $9, indem_aviso = $10, otros_haberes = $11, descuentos = $12, total = $13,
+                snapshot = $14, creado_por = COALESCE($15, creado_por), updated_at = NOW()
+          WHERE id = $1`,
+        [previos[0].id, r.fechaTermino, b.causal, !!b.dioAviso,
+         c.mesesServicio, c.anosServicio, c.diasVacPendientes, c.vacProporcional, c.indemAnos, c.indemAviso,
+         c.otrosHaberes, c.descuentos, c.total, JSON.stringify(c), req.user?.usuarioId || null]);
+      return res.status(200).json({ success: true, id: previos[0].id, total: c.total, reemplazado: true });
+    }
     const { rows } = await pool.query(
       `INSERT INTO rem_finiquito
          (organizacion_id, empresa_id, trabajador_id, fecha_termino, causal, dio_aviso,
@@ -194,6 +235,7 @@ export const listFiniquitos = async (req, res) => {
     const orgId = req.user?.organizacionId || null;
     const empresaId = (req.query.empresaId && req.query.empresaId !== 'undefined') ? req.query.empresaId : null;
     if (empresaId && !(await empresaEnOrg(req, empresaId))) return res.status(404).json({ message: 'Empresa no encontrada' });
+    if (consolidadoVedado(req, empresaId)) return res.status(200).json([]);
     const col = empresaId ? 'f.empresa_id' : 'f.organizacion_id';
     const val = empresaId || orgId;
     const { rows } = await pool.query(
@@ -225,7 +267,7 @@ export const getFiniquito = async (req, res) => {
       [req.params.id]
     );
     const f = rows[0];
-    if (!f || (f.organizacion_id || null) !== (req.user?.organizacionId || null)) return res.status(404).json({ message: 'Finiquito no encontrado' });
+    if (!await deMiAlcance(req, f)) return res.status(404).json({ message: 'Finiquito no encontrado' });
     const rutClaro = decrypt(f.rut_encrypted);
     return res.status(200).json({
       id: f.id, estado: f.estado, fechaTermino: f.fecha_termino, causal: f.causal,

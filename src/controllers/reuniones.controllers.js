@@ -187,6 +187,12 @@ export const crearReunion = async (req, res) => {
         // 12:30 de Chile, y el correo al cliente le decía esa hora.
         const inicio = ahora ? null : instanteDesdeTexto(iniciaAt, 9);
         if (inicio && !fechaOk(inicio)) return res.status(400).json({ success: false, message: 'La fecha de la reunión no es válida.' });
+        // Una agendada sin fecha, o con una que ya pasó, no sirve de nada (5 min
+        // de margen para quien la arma justo a la hora).
+        if (!ahora && !inicio) return res.status(400).json({ success: false, message: 'Indica cuándo es la reunión.' });
+        if (inicio && new Date(inicio).getTime() < Date.now() - 5 * 60 * 1000) {
+            return res.status(400).json({ success: false, message: 'La fecha de la reunión ya pasó.' });
+        }
 
         // TODO LO QUE SE ENGANCHA A LA REUNIÓN ES DE TU ORGANIZACIÓN · 02-10-2026
         // Los invitados, el cliente, la empresa y la tarea entraban tal cual.
@@ -408,6 +414,7 @@ export const agregarParticipante = async (req, res) => {
     try {
         const { usuarioId } = req.body || {};
         if (!usuarioId) return res.status(400).json({ success: false, message: 'Falta a quién invitar.' });
+        if (!ES_UUID.test(String(usuarioId))) return res.status(404).json({ success: false, message: 'Esa persona no existe en tu organización.' });
 
         const org = req.user?.organizacionId || null;
         const { rows } = await pool.query(
@@ -668,6 +675,11 @@ export const reagendarReunion = async (req, res) => {
         const cuando = new Date(instanteDesdeTexto(iniciaAt, 9));
         if (Number.isNaN(cuando.getTime())) {
             return res.status(400).json({ success: false, message: 'La fecha no es válida.' });
+        }
+        // Reagendar al pasado dejaba una reunión «agendada» que ya ocurrió: el
+        // recordatorio nunca salía y quedaba pendiente para siempre.
+        if (cuando.getTime() < Date.now() - 5 * 60 * 1000) {
+            return res.status(400).json({ success: false, message: 'La nueva fecha ya pasó.' });
         }
 
         const { rows } = await pool.query(

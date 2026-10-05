@@ -2,7 +2,24 @@ import { pool } from '../database/db.js';
 import { encrypt, decrypt, generateHash } from '../utils/crypto.js';
 import { cleanRut } from '../lib/rut.js';
 import { ES_UUID } from '../middleware/uuid.middleware.js';
-import { instanteDesdeTexto } from '../lib/hoyChile.js';
+import { instanteDesdeTexto, esFechaValida } from '../lib/hoyChile.js';
+// FECHAS Y DUEÑO DE UN PROSPECTO · 02-10-2026
+// Una fecha imposible (nacimiento, próximo contacto) llegaba a Postgres con la
+// transacción abierta y respondía 500. Y el ejecutivo se aceptaba de cualquier
+// organización: el prospecto quedaba a nombre de un usuario ajeno y fuera de
+// la cartera de todos los de la propia. Devuelve el problema o null.
+const revisarFechasYEjecutivo = async (req, { fechaNacimiento, proximoContacto, ejecutivoId }) => {
+    if (fechaNacimiento && !esFechaValida(String(fechaNacimiento).slice(0, 10))) return 'La fecha de nacimiento no es válida.';
+    if (proximoContacto && Number.isNaN(new Date(proximoContacto).getTime())) return 'La fecha de próximo contacto no es válida.';
+    if (ejecutivoId) {
+        if (!ES_UUID.test(String(ejecutivoId))) return 'El ejecutivo indicado no existe.';
+        const { rows } = await pool.query(
+            `SELECT 1 FROM usuario WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
+            [ejecutivoId, req.user?.organizacionId || null]);
+        if (!rows.length) return 'El ejecutivo indicado no existe.';
+    }
+    return null;
+};
 
 // ============================================================
 // VALIDACIONES
@@ -233,7 +250,8 @@ export const crearPersona = async (req, res) => {
         if (!nombre?.trim() && !rut?.trim() && tels.length === 0 && mails.length === 0) {
             return res.status(400).json({ success: false, message: 'Debes ingresar al menos un dato: nombre, teléfono, correo o RUT.' });
         }
-        const largo = campoDemasiadoLargo(req.body);
+        const largo = campoDemasiadoLargo(req.body)
+            || await revisarFechasYEjecutivo(req, { fechaNacimiento, proximoContacto, ejecutivoId });
         if (largo) return res.status(400).json({ success: false, message: largo });
 
         // Validaciones de formato
@@ -623,7 +641,8 @@ export const actualizarPersona = async (req, res) => {
             etiquetas, serviciosInteres, proximoContacto, consentimiento,
             necesidad, estadoComercial, accionSiguiente
         } = req.body;
-        const largo = campoDemasiadoLargo(req.body);
+        const largo = campoDemasiadoLargo(req.body)
+            || await revisarFechasYEjecutivo(req, { fechaNacimiento, proximoContacto, ejecutivoId });
         if (largo) return res.status(400).json({ success: false, message: largo });
 
         if (!await cargarPersonaPermitida(req, id)) return res.status(404).json(NO_ENCONTRADO);

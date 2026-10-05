@@ -311,10 +311,15 @@ export async function emitirNotaCDPuppeteer(datos, credSii = credencialesDelSist
                 // 1. Intentamos sacar el ID buscando la factura original que acabamos de afectar.
                 //    Hay que filtrar por tipo_dte: los folios de nota de crédito son una serie
                 //    aparte que arranca en 1 y choca con los folios de factura.
+                //    Y por organización (03-10-2026): cada firma tiene su propia
+                //    serie de folios, así que el 1472 de otra firma también existe.
                 const busquedaOriginal = await client.query(
-                    `SELECT empresa_id FROM documentos_emitidos
-                      WHERE folio = $1 AND tipo_dte = $2 LIMIT 1`,
-                    [datos.referencia.folio, Number(datos.referencia.tipo_dte) || 33]
+                    `SELECT d.empresa_id FROM documentos_emitidos d
+                       JOIN empresa e ON e.id = d.empresa_id
+                      WHERE d.folio = $1 AND d.tipo_dte = $2
+                        AND e.organizacion_id IS NOT DISTINCT FROM $3::uuid
+                      LIMIT 1`,
+                    [datos.referencia.folio, Number(datos.referencia.tipo_dte) || 33, datos.organizacion_id || null]
                 );
                 
                 if (busquedaOriginal.rows.length > 0) {
@@ -331,7 +336,9 @@ export async function emitirNotaCDPuppeteer(datos, credSii = credencialesDelSist
                     const rutHash = crypto.createHash('sha256')
                         .update(`${rutLimpio.slice(0, -1)}-${rutLimpio.slice(-1)}`).digest('hex');
                     const porRut = await client.query(
-                        `SELECT id FROM empresa WHERE rut_hash = $1 ORDER BY activo DESC NULLS LAST LIMIT 1`, [rutHash]);
+                        `SELECT id FROM empresa
+                          WHERE rut_hash = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid
+                          ORDER BY activo DESC NULLS LAST LIMIT 1`, [rutHash, datos.organizacion_id || null]);
                     if (porRut.rows.length > 0) {
                         empresaIdFinal = porRut.rows[0].id;
                         console.log(`✅ Empresa ID recuperada por el RUT del receptor: ${empresaIdFinal}`);

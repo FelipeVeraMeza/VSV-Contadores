@@ -634,7 +634,6 @@ export const getClientesCRM = async (req, res) => {
                 responsableId: cliente.responsable_id || null,
                 responsableNombre: cliente.responsable_nombre || null,
                 type: cliente.tipo_cliente || 'Empresa',
-                activo: cliente.activo !== false, // null/undefined → se considera activo
                 esNuevo: cliente.es_nuevo === true, // onboarding (inicio de actividades / verificación)
                 ultimaModificacion: cliente.updated_at ? new Date(cliente.updated_at).toLocaleString('es-CL') : null,
 
@@ -832,6 +831,13 @@ export const updateClienteCRM = async (req, res) => {
             if (n !== null && n < 0) {
                 return res.status(400).json({ success: false, message: `El campo ${key} no puede ser negativo.` });
             }
+        }
+
+        // El logo, igual que al crear (crearEmpresaCRM): solo una imagen embebida
+        // de tamaño de logo. LogoUploader manda un PNG de 400 px (03-10-2026).
+        if (typeof b.logo === 'string' && b.logo.trim()
+            && (!/^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(b.logo.trim()) || b.logo.length > 700_000)) {
+            return res.status(400).json({ success: false, message: 'El logo tiene que ser una imagen PNG, JPG, GIF o WEBP de menos de 500 KB.' });
         }
 
         const sets = [];
@@ -1421,6 +1427,21 @@ export const representanteExistente = async (req, res) => {
 // etiquetas, vive en src/lib/periodicidades.js; acá solo se valida.
 const PERIODICIDADES = ['mensual', 'bimensual', 'trimestral', 'cuatrimestral', 'semestral', 'anual', 'una_vez'];
 
+// PRECIO EN PESOS · 02-10-2026
+// Quitar todo lo que no es dígito convertía «-45.000» en 45.000 y
+// «45.000,50» (copiado de una planilla) en 4.500.050. Se corta en la coma
+// decimal y se rechaza el signo, igual que en los pagos parciales.
+// Devuelve { valor } (null si vino vacío) o { error }.
+const precioPesos = (v) => {
+    if (v === undefined || v === null || String(v).trim() === '') return { valor: null };
+    if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? { valor: Math.round(v) } : { error: 'El precio no es válido.' };
+    const t = String(v).trim();
+    if (/-/.test(t)) return { error: 'El precio no puede ser negativo.' };
+    const entero = t.split(',')[0].replace(/[^\d]/g, '');
+    if (!entero) return { error: 'El precio no es válido.' };
+    return { valor: parseInt(entero, 10) };
+};
+
 export const addServicioCRM = async (req, res) => {
     try {
         if (await cortaPorOrganizacion(req, res)) return;
@@ -1451,23 +1472,32 @@ export const addServicioCRM = async (req, res) => {
         }
 
         // El peso chileno no usa decimales y el frontend envía el precio con
-        // punto de miles ("45.000"). Se toman solo los dígitos → 45000.
-        const soloDigitos = (precioPactado === undefined || precioPactado === null || String(precioPactado).trim() === '')
-            ? null
-            : parseInt(String(precioPactado).replace(/[^\d]/g, ''), 10);
-        const parsedPrecio = Number.isNaN(soloDigitos) ? null : soloDigitos;
-        const per = PERIODICIDADES.includes(periodicidad) ? periodicidad : 'mensual';
-        const primera = primeraFacturacion || null;
+        // punto de miles ("45.000"). Ver precioPesos.
+        const precio = precioPesos(precioPactado);
+        if (precio.error) return res.status(400).json({ success: false, message: precio.error });
+        const parsedPrecio = precio.valor;
+        // Al editar ya se rechazaba; al agregar, una periodicidad inventada
+        // quedaba como «mensual» sin avisar.
+        if (periodicidad && !PERIODICIDADES.includes(periodicidad)) {
+            return res.status(400).json({ success: false, message: 'Periodicidad no válida.' });
+        }
+        const per = periodicidad || 'mensual';
+        if (primeraFacturacion && !esFechaValida(String(primeraFacturacion).slice(0, 10))) {
+            return res.status(400).json({ success: false, message: 'La fecha de primera facturación no es válida.' });
+        }
+        const primera = primeraFacturacion ? String(primeraFacturacion).slice(0, 10) : null;
 
         const result = await pool.query(
             `INSERT INTO empresa_servicio (empresa_id, servicio_id, estado, precio_pactado, periodicidad, primera_facturacion, fecha_inicio)
              VALUES ($1, $2, 'Activo', $3, $4, $5, NOW())
              RETURNING id`,
-            [empresaId, servicioId, isNaN(parsedPrecio) ? null : parsedPrecio, per, primera]
+            [empresaId, servicioId, parsedPrecio, per, primera]
         );
 
         const srv = await pool.query(
-            `SELECT es.id, s.nombre, s.categoria, es.estado, es.precio_pactado, es.periodicidad, es.primera_facturacion
+            // La fecha va como texto, igual que al editar (ver actualizarServicioCRM).
+            `SELECT es.id, s.nombre, s.categoria, es.estado, es.precio_pactado, es.periodicidad,
+                    to_char(es.primera_facturacion, 'YYYY-MM-DD') AS primera_facturacion
              FROM empresa_servicio es JOIN servicio s ON es.servicio_id = s.id
              WHERE es.id = $1`,
             [result.rows[0].id]
@@ -1535,10 +1565,9 @@ export const actualizarServicioCRM = async (req, res) => {
         if (precioPactado !== undefined) {
             // Mismo criterio que al agregar: el peso chileno no usa decimales y
             // la pantalla manda "45.000" con punto de miles.
-            const soloDigitos = (precioPactado === null || String(precioPactado).trim() === '')
-                ? null
-                : parseInt(String(precioPactado).replace(/[^\d]/g, ''), 10);
-            args.push(Number.isNaN(soloDigitos) ? null : soloDigitos);
+            const precio = precioPesos(precioPactado);
+            if (precio.error) return res.status(400).json({ success: false, message: precio.error });
+            args.push(precio.valor);
             campos.push(`precio_pactado = $${args.length}`);
         }
         if (periodicidad !== undefined) {
@@ -1552,7 +1581,7 @@ export const actualizarServicioCRM = async (req, res) => {
             if (primeraFacturacion && !esFechaValida(String(primeraFacturacion).slice(0, 10))) {
                 return res.status(400).json({ success: false, message: 'La fecha de primera facturación no es válida.' });
             }
-            args.push(primeraFacturacion || null);
+            args.push(primeraFacturacion ? String(primeraFacturacion).slice(0, 10) : null);
             campos.push(`primera_facturacion = $${args.length}`);
         }
         if (campos.length === 0) {
@@ -1696,6 +1725,15 @@ export const crearEmpresaCRM = async (req, res) => {
             // pantalla vieja, y no se rompe mientras convive con la nueva.
             representantes, planes, servicios, responsableId,
         } = req.body;
+
+        // EL LOGO ES UNA IMAGEN · 03-10-2026
+        // Se guardaba cualquier texto (hasta los 10 MB del body) en una columna
+        // que viaja con cada ficha. Solo una imagen embebida, y de un tamaño que
+        // un logo de verdad no pasa. SVG no: puede llevar código adentro.
+        const logo = typeof req.body.logo === 'string' ? req.body.logo.trim() : '';
+        if (logo && (!/^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(logo) || logo.length > 700_000)) {
+            return res.status(400).json({ success: false, message: 'El logo tiene que ser una imagen PNG, JPG, GIF o WEBP de menos de 500 KB.' });
+        }
 
         // Un representante sin nombre no se puede mostrar en ninguna parte.
         const repsEntrada = (Array.isArray(representantes) ? representantes : [])

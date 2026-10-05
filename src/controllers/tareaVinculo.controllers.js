@@ -32,6 +32,17 @@ const TIPOS = ['duplica', 'bloquea', 'relacionada'];
 // esto la ficha diría que B bloquea a A, que es lo contrario.
 const INVERSO = { duplica: 'duplicada_por', bloquea: 'bloqueada_por', relacionada: 'relacionada' };
 
+// VER LOS VÍNCULOS ES VER LAS TAREAS · 03-10-2026
+// Listar y sugerir solo miraban la organización: con el id de una tarea
+// privada ajena se leían sus vínculos, y en cualquier ficha aparecía el
+// título de una tarea privada vinculada que uno no puede abrir. Se exige ver la
+// tarea pedida, y de las del otro lado se muestran solo las visibles.
+const soloVisibles = async (req, filas) => {
+    const salida = [];
+    for (const f of filas) if (!await juzgarPermisoTarea(req, f.otra_id, 'ver')) salida.push(f);
+    return salida;
+};
+
 const filaAVinculo = (v, sentido) => ({
     id: v.id,
     tipo: sentido === 'entrante' ? INVERSO[v.tipo] : v.tipo,
@@ -60,6 +71,8 @@ export const listarVinculos = async (req, res) => {
         if (!await tareaEnOrg(id, org)) {
             return res.status(404).json({ success: false, message: 'Tarea no encontrada.' });
         }
+        const corteVer = await juzgarPermisoTarea(req, id, 'ver');
+        if (corteVer) return res.status(corteVer.estado).json({ success: false, message: corteVer.message });
 
         const { rows } = await pool.query(
             `SELECT v.id, v.tipo, v.nota, v.created_at,
@@ -79,7 +92,7 @@ export const listarVinculos = async (req, res) => {
 
         return res.json({
             success: true,
-            vinculos: rows.map(v => filaAVinculo(v, v.sentido)),
+            vinculos: (await soloVisibles(req, rows)).map(v => filaAVinculo(v, v.sentido)),
         });
     } catch (e) {
         console.error('listarVinculos:', e);
@@ -118,6 +131,11 @@ export const crearVinculo = async (req, res) => {
         if (!await tareaEnOrg(id, org)) {
             return res.status(404).json({ success: false, message: 'Tarea no encontrada.' });
         }
+        // Crear un vínculo es editar la tarea de origen, igual que quitarlo
+        // (eliminarVinculo ya lo exigía): antes bastaba con que fuera de la
+        // organización, aunque fuera una privada ajena (03-10-2026).
+        const corteOrigen = await juzgarPermisoTarea(req, id, 'editar');
+        if (corteOrigen) return res.status(corteOrigen.estado).json({ success: false, message: corteOrigen.message });
         if (!await tareaEnOrg(destinoId, org)) {
             return res.status(400).json({
                 success: false,
@@ -211,6 +229,8 @@ export const sugerenciasAlCompletar = async (req, res) => {
         if (!await tareaEnOrg(id, org)) {
             return res.status(404).json({ success: false, message: 'Tarea no encontrada.' });
         }
+        const corteVer = await juzgarPermisoTarea(req, id, 'ver');
+        if (corteVer) return res.status(corteVer.estado).json({ success: false, message: corteVer.message });
 
         const { rows } = await pool.query(
             `SELECT v.id, v.tipo, v.nota, v.created_at,
@@ -231,7 +251,7 @@ export const sugerenciasAlCompletar = async (req, res) => {
               ORDER BY v.tipo, t.titulo`,
             [id, org]);
 
-        const v = rows.map(r => filaAVinculo(r, r.sentido));
+        const v = (await soloVisibles(req, rows)).map(r => filaAVinculo(r, r.sentido));
         return res.json({
             success: true,
             // Las que quedan resueltas: son la misma cosa anotada en otro lado.
