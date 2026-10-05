@@ -2,7 +2,7 @@ import { conExito } from '@/services/apiClient';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
-import { Search, User, Phone, Mail, Loader2, UserPlus, RefreshCw, ArrowRightCircle, Trash2, RotateCcw, CheckCircle2, X, UserMinus, AlertTriangle, FileSpreadsheet, CalendarClock, ChevronDown, Check } from 'lucide-react';
+import { Search, User, Phone, Mail, Loader2, UserPlus, RefreshCw, ArrowRightCircle, Trash2, RotateCcw, CheckCircle2, X, UserMinus, AlertTriangle, CalendarClock, ChevronDown, Check } from 'lucide-react';
 import {
     listarPersonasApi, cambiarEstadoPersonaApi, eliminarPersonaApi,
     actualizarPersonaApi, obtenerPersonaApi, agregarNotaPersonaApi,
@@ -11,9 +11,9 @@ import {
 import { toast } from '@/components/ui/use-toast';
 import PlantillaRapida from '@/components/crm/PlantillaRapida';
 import { numeroParaWhatsapp } from '@/lib/whatsapp';
+import { soloFecha, diasHasta, enCarrera as estaEnCarrera, estaAtrasado } from '@/lib/prospectoAtrasado';
 import PersonaDetailDrawer from '../modals/PersonaDetailDrawer';
 import ConvertirClienteModal from '../modals/ConvertirClienteModal';
-import ImportarProspectosModal from '../modals/ImportarProspectosModal';
 
 const getUser = () => {
     try { return JSON.parse(localStorage.getItem('user') || '{}'); }
@@ -40,23 +40,9 @@ const diasDesde = (fecha) => {
 };
 
 // --- Cuándo hay que contactar ------------------------------------------------
-// `proximo_contacto` es timestamptz y llega como "2026-08-06T00:00:00.000Z".
-// Se toma el día tal cual viene y se rearma en horario local: pasarlo por
-// `new Date(...)` a secas lo corre un día hacia atrás en Chile (UTC-4) y una
-// llamada agendada para el 6 aparecería como el 5.
-const soloFecha = (valor) => {
-    if (!valor) return null;
-    const m = String(valor).match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
-    const d = new Date(valor);
-    return isNaN(d) ? null : d;
-};
-// Días que faltan. Negativo = ya se pasó la fecha.
-const diasHasta = (d) => {
-    const hoy = new Date();
-    hoy.setHours(0, 0, 0, 0);
-    return Math.round((d.getTime() - hoy.getTime()) / 86400000);
-};
+// `soloFecha`, `diasHasta` y qué cuenta como atrasado viven en
+// src/lib/prospectoAtrasado.js: el botón «Atrasados» y esta fecha tienen que
+// usar la misma regla.
 
 // La fecha sola no dice nada a las 9 de la mañana con 80 prospectos al frente.
 // Lo que se necesita saber de un vistazo es a quién le toca HOY y a quién se le
@@ -66,7 +52,7 @@ const CuandoContactar = ({ valor, estado }) => {
     if (!d) return <span className="text-[10px] text-slate-400">—</span>;
 
     // Un perdido o un inactivo no está "atrasado": no se le sigue.
-    const enCarrera = estado === 'prospecto' || estado === 'activo';
+    const enCarrera = estaEnCarrera(estado);
     const dias = diasHasta(d);
 
     const tono = !enCarrera ? 'text-slate-500 border-[#efe8dd] bg-slate-50'
@@ -264,7 +250,6 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
     const [search, setSearch] = useState('');
     const [selectedId, setSelectedId] = useState(null);
     const [personaAConvertir, setPersonaAConvertir] = useState(null);
-    const [importando, setImportando] = useState(false);
     const [selectedIds, setSelectedIds] = useState(new Set());
     const [miCartera, setMiCartera] = useState(false);
     // Cómo se ordena la lista. Por omisión lo más nuevo primero, que es como
@@ -488,16 +473,22 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
         return c;
     }, [personas]);
 
+    // Lo que se ve con la pestaña y «Mi cartera», antes de «Atrasados» y del
+    // buscador. El número de «Atrasados» se cuenta sobre esto: si contara a
+    // todos, el botón decía 129 y al pulsarlo con «Activo» la lista quedaba vacía.
+    const enVista = useMemo(() => personas
+        .filter(p => estado === 'Todos' || p.estado === estado)
+        .filter(p => !miCartera || (userId && p.ejecutivoId === userId)),
+    [personas, estado, miCartera, userId]);
+
     const lista = useMemo(() => {
         const term = search.trim().toLowerCase();
-        return personas
-            .filter(p => estado === 'Todos' || p.estado === estado)
-            .filter(p => !miCartera || (userId && p.ejecutivoId === userId))
+        return enVista
             // ATRASADOS · a quién había que llamar y no se llamó.
             // Ordenar por fecha no alcanzaba: con 129 de 132 vencidas, el orden
             // deja las atrasadas arriba pero mezcladas con las demás y sin decir
             // cuántas son. El filtro las aísla.
-            .filter(p => !soloAtrasados || (p.proximoContacto && new Date(p.proximoContacto) < new Date()))
+            .filter(p => !soloAtrasados || estaAtrasado(p))
             .filter(p => {
                 if (!term) return true;
                 // Los dígitos del término, para buscar teléfonos sin importar el
@@ -513,12 +504,22 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                     (digitos !== '' && (p.telefonos || []).some(t => t.replace(/\D/g, '').includes(digitos)))
                 );
             });
-    }, [personas, estado, search, miCartera, userId, soloAtrasados]);
+    }, [enVista, search, soloAtrasados]);
 
     // Cuántos están atrasados: es el número que dice si hay trabajo acumulado.
-    const atrasados = useMemo(
-        () => personas.filter(p => p.proximoContacto && new Date(p.proximoContacto) < new Date()).length,
-        [personas]);
+    const atrasados = useMemo(() => enVista.filter(p => estaAtrasado(p)).length, [enVista]);
+
+    // Qué filtros están puestos, para que una lista vacía diga POR QUÉ está
+    // vacía en vez de mandar a crear un prospecto.
+    const filtrosPuestos = [
+        estado !== 'Todos' && `estado «${estado}»`,
+        miCartera && '«Mi cartera»',
+        soloAtrasados && '«Atrasados»',
+        search.trim() && `la búsqueda «${search.trim()}»`,
+    ].filter(Boolean);
+    const quitarFiltros = () => {
+        setEstado('Todos'); setMiCartera(false); setSoloAtrasados(false); setSearch('');
+    };
 
     // Al cambiar de filtro, la selección se limpia (evita operar sobre filas ocultas)
     useEffect(() => { setSelectedIds(new Set()); }, [estado, miCartera, soloAtrasados]);
@@ -564,8 +565,10 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                         vieja del 06-08. El dato existía y nadie lo miraba: no
                         faltaba cargarlo, faltaba mostrarlo.
                         Solo se dibuja si hay alguno: un cero permanente en la
-                        barra es ruido. */}
-                    {atrasados > 0 && (
+                        barra es ruido. Pero si está ENCENDIDO se dibuja igual,
+                        aunque cuente cero: si no, el filtro queda puesto sin un
+                        botón para sacarlo. */}
+                    {(atrasados > 0 || soloAtrasados) && (
                         <button
                             onClick={() => setSoloAtrasados(v => !v)}
                             title={soloAtrasados
@@ -591,12 +594,9 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar por nombre, RUT, correo o teléfono..."
                             className="w-full bg-slate-50 border border-[#efe8dd] rounded-xl pl-9 pr-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-500 placeholder:text-slate-500" />
                     </div>
-                    {/* Cargar una planilla completa. Los prospectos que traes
-                        quedan en TU cartera, no en un montón común. */}
-                    <button onClick={() => setImportando(true)} title="Importar prospectos desde una planilla"
-                        className="flex items-center gap-1.5 shrink-0 bg-white border border-[#efe8dd] hover:border-emerald-500/50 text-slate-600 hover:text-emerald-700 rounded-xl px-3 text-[10px] font-black uppercase tracking-widest transition-colors">
-                        <FileSpreadsheet size={13} /> <span className="hidden sm:inline">Importar</span>
-                    </button>
+                    {/* «Importar» ya no va acá: estaba dos veces en la misma
+                        pantalla y cada botón abría un importador distinto. Queda
+                        el de arriba, junto a «Crear prospecto» (CRM.jsx). */}
                 </div>
             </div>
 
@@ -649,7 +649,18 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                             {loading ? (
                                 <tr><td colSpan="8" className="p-8 text-center text-slate-500"><Loader2 size={20} className="animate-spin inline" /></td></tr>
                             ) : lista.length === 0 ? (
-                                <tr><td colSpan="8" className="p-8 text-center text-slate-500 text-sm">No hay registros para este filtro. Usa <span className="text-blue-600 font-bold">+ Crear Prospecto</span>.</td></tr>
+                                <tr><td colSpan="8" className="p-8 text-center text-slate-500 text-sm">
+                                    {filtrosPuestos.length > 0 && personas.length > 0 ? (
+                                        <>
+                                            Nadie cumple {filtrosPuestos.join(' + ')}.{' '}
+                                            <button onClick={quitarFiltros} className="text-[#199b4d] font-bold hover:underline">
+                                                Quitar filtros
+                                            </button>
+                                        </>
+                                    ) : (
+                                        <>Todavía no hay prospectos. Usa <span className="text-blue-600 font-bold">+ Crear Prospecto</span>.</>
+                                    )}
+                                </td></tr>
                             ) : lista.map(p => (
                                 <React.Fragment key={p.id}>
                                 <tr onClick={() => setSelectedId(p.id)} className={`border-b border-[#efe8dd] hover:bg-white/[0.04] transition-colors cursor-pointer ${selectedId === p.id ? 'bg-blue-500/10' : selectedIds.has(p.id) ? 'bg-blue-500/[0.06]' : ''}`}>
@@ -833,13 +844,6 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                     </table>
                 </div>
             </div>
-
-            {importando && (
-                <ImportarProspectosModal
-                    onClose={() => setImportando(false)}
-                    onImportado={cargar}
-                />
-            )}
 
             <AnimatePresence>
                 {selectedId && (

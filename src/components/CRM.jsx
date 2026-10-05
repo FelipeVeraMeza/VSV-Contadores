@@ -8,7 +8,7 @@ import { useBunkerData } from './crm/crmData';
 import { updateClienteApi, eliminarEmpresaApi, registrarPagoClienteApi } from '@/services/crmService';
 import { getCatalogosApi } from '@/services/personaService';
 import CrmImportModal from './crm/modals/CrmImportModal';
-import CrmImportProspectosModal from './crm/modals/CrmImportProspectosModal';
+import ImportarProspectosModal from './crm/modals/ImportarProspectosModal';
 import CrmErrorBoundary from './crm/CrmErrorBoundary';
 import CrmTableList from './crm/views/CrmTableList';
 import CrmAnalytics from './crm/modals/CrmAnalytics';
@@ -640,14 +640,16 @@ const CRM = () => {
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {showImportProspectos && (
-          <CrmImportProspectosModal
-            onClose={() => setShowImportProspectos(false)}
-            onImported={() => setPersonasReload(n => n + 1)}
-          />
-        )}
-      </AnimatePresence>
+      {/* Un solo importador de prospectos. Había dos —este botón abría uno que
+          creaba fila por fila adivinando las columnas por el encabezado, y el de
+          la lista abría el que pide decir qué columna es cada cosa y muestra un
+          resumen antes de guardar—. Queda el segundo. (05-10-2026) */}
+      {showImportProspectos && (
+        <ImportarProspectosModal
+          onClose={() => setShowImportProspectos(false)}
+          onImportado={() => setPersonasReload(n => n + 1)}
+        />
+      )}
     </div>
     </CrmErrorBoundary>
   );
