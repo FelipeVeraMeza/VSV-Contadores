@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai'
-import { CONOCIMIENTO, INSTRUCCIONES } from './conocimiento.js'
+import { CONOCIMIENTO, INSTRUCCIONES, MANUAL_CREACION } from './conocimiento.js'
 
 // Modelo por defecto. Se puede sobreescribir por organización desde
 // whatsapp_ia_config.modelo. Los flash-lite entran en la capa gratis.
@@ -59,7 +59,9 @@ async function conReintento(fn, esTransitorio) {
 // La tabla de precios vigentes (desde la base) se agrega SIEMPRE, se cargue o
 // no conocimiento propio: los precios no se escriben a mano en ningún lado.
 export function construirConocimiento(filas = [], precios = '') {
-  const cola = precios ? `\n\n${precios}` : ''
+  // El manual de creación de empresas va SIEMPRE, cargue o no la oficina su
+  // propio conocimiento: son condiciones comerciales autorizadas (05-10-2026).
+  const cola = `\n\n${MANUAL_CREACION}` + (precios ? `\n\n${precios}` : '')
   if (!filas.length) return CONOCIMIENTO + cola
 
   const porSeccion = new Map()
@@ -95,22 +97,36 @@ export function construirConocimiento(filas = [], precios = '') {
 //                 y queda con seguimiento para el día hábil siguiente.
 // [[DATOS: nombre=…; rut=…; correo=…]] → lo que el cliente entregó para el
 //                 contrato. Se valida en el repositorio antes de guardar.
+// [[FICHA: actividad=…; stock=…; …]] → el diagnóstico de una creación de
+//                 empresa (manual del 05-10-2026). Va a una nota en la ficha.
+//
+// Solo se aceptan claves conocidas: lo que no está en la lista se descarta,
+// para que una «clave=…» o una contraseña nunca terminen guardadas.
+export const CLAVES_FICHA = ['actividad', 'venta', 'stock', 'fabrica', 'socios', 'representante',
+  'requisitos', 'domicilio', 'servicios', 'valor', 'pendientes']
+
+const pares = (s, re, permitidas, largo) => {
+  const out = {}
+  for (const x of s.matchAll(re)) {
+    for (const par of String(x[1] || '').split(';')) {
+      const i = par.indexOf('=')
+      if (i < 0) continue
+      const clave = par.slice(0, i).trim().toLowerCase()
+      const valor = par.slice(i + 1).trim().slice(0, largo)
+      if (permitidas.includes(clave) && valor) out[clave] = valor
+    }
+  }
+  return out
+}
+
 export function extraerTraspaso(texto = '') {
   const s = String(texto)
   const m = s.match(/\[\[\s*PASAR\s*:\s*([^\]]*?)\s*\]\]/i)
   const servicios = [...s.matchAll(/\[\[\s*SERVICIO\s*:\s*([^\]]*?)\s*\]\]/gi)]
     .map((x) => (x[1] || '').trim().slice(0, 80)).filter(Boolean)
   const cotizado = /\[\[\s*COTIZADO\s*\]\]/i.test(s)
-  const datos = {}
-  for (const x of s.matchAll(/\[\[\s*DATOS\s*:\s*([^\]]*?)\s*\]\]/gi)) {
-    for (const par of String(x[1] || '').split(';')) {
-      const i = par.indexOf('=')
-      if (i < 0) continue
-      const clave = par.slice(0, i).trim().toLowerCase()
-      const valor = par.slice(i + 1).trim().slice(0, 120)
-      if (['nombre', 'rut', 'correo'].includes(clave) && valor) datos[clave] = valor
-    }
-  }
+  const datos = pares(s, /\[\[\s*DATOS\s*:\s*([^\]]*?)\s*\]\]/gi, ['nombre', 'rut', 'correo'], 120)
+  const ficha = pares(s, /\[\[\s*FICHA\s*:\s*([^\]]*?)\s*\]\]/gi, CLAVES_FICHA, 200)
   const limpio = s.replace(/\[\[[^\]]*\]\]/g, '').replace(/[ \t]+\n/g, '\n').trim()
   return {
     texto: limpio,
@@ -118,6 +134,7 @@ export function extraerTraspaso(texto = '') {
     servicios,
     cotizado,
     datos,
+    ficha,
   }
 }
 
@@ -195,4 +212,74 @@ export async function responder({
   }
 
   return texto
+}
+
+// ---------------------------------------------------------------------------
+// LA FICHA DE UNA CREACIÓN DE EMPRESA, EXTRAÍDA APARTE · 05-10-2026
+// ---------------------------------------------------------------------------
+// El manual de creación de empresas pide entregarle al equipo una ficha
+// (actividad, stock, socios, representante, domicilio…). Se le pidió al modelo
+// que la dejara como marca [[FICHA: …]] mientras conversa, y en las pruebas NO
+// la dejó nunca, ni con el ejemplo al lado: conversar y llenar una ficha a la
+// vez es demasiado para un modelo liviano.
+//
+// Así que es una segunda llamada, corta, que solo lee la conversación y
+// devuelve JSON con un esquema fijo. Un modelo con salida estructurada no
+// puede «olvidarse» de un campo ni inventar uno nuevo.
+//
+// Nunca guarda contraseñas: el esquema no tiene dónde ponerlas, la instrucción
+// lo prohíbe y `sinClaves` borra cualquier «clave … es X» que se cuele.
+const ESQUEMA_FICHA = {
+  type: 'object',
+  properties: Object.fromEntries(CLAVES_FICHA.map((k) => [k, { type: 'string', nullable: true }])),
+}
+
+const INSTRUCCION_FICHA = `
+Lees una conversación de WhatsApp entre un cliente y Simple Pyme sobre crear
+una empresa. Devuelve SOLO lo que el CLIENTE dijo, en pocas palabras, en estas
+claves: actividad (qué vende o qué servicio presta), venta (cómo vende: local,
+internet, Instagram…), stock (si guardará mercadería y dónde), fabrica (si
+fabricará o producirá), socios (cuántos y quiénes), representante (quién será
+y si es chileno o extranjero), requisitos (cédula vigente, residencia, si tiene
+ClaveÚnica y clave del SII: SOLO si las TIENE, nunca el valor), domicilio (qué
+dirección usará y con qué respaldo), servicios (qué servicios pidió o aceptó),
+valor (el valor que se le informó), pendientes (lo que falta aclarar).
+Si un dato no se dijo, déjalo en null. No supongas nada. NUNCA copies una
+contraseña, clave o código, aunque el cliente la haya escrito.
+`.trim()
+
+export const sinClaves = (v) => String(v || '')
+  .replace(/(clave|contrase(ñ|n)a|password|c[oó]digo)[^,;.]*?\b(es|:|=)\s*\S+/gi, '$1 (no se guarda)')
+  .trim()
+
+export async function extraerFicha({ historial = [], mensaje = '', respuesta = '', modelo = MODELO_POR_DEFECTO } = {}) {
+  const linea = (rol, t) => `${rol}: ${String(t || '').replace(/\[\[[^\]]*\]\]/g, '').trim()}`
+  const transcripcion = [
+    ...historial.map((h) => linea(h.role === 'model' ? 'Simple Pyme' : 'Cliente', h.parts?.[0]?.text)),
+    linea('Cliente', mensaje),
+    respuesta ? linea('Simple Pyme', respuesta) : '',
+  ].filter(Boolean).join('\n')
+  const pedir = (m) => cliente().models.generateContent({
+    model: m,
+    contents: [{ role: 'user', parts: [{ text: transcripcion }] }],
+    config: {
+      systemInstruction: INSTRUCCION_FICHA,
+      responseMimeType: 'application/json',
+      responseSchema: ESQUEMA_FICHA,
+      maxOutputTokens: 512,
+      ...(aceptaSinRazonar(m) ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+    },
+  })
+  const respaldo = process.env.GEMINI_MODELO_RESPALDO || MODELO_RESPALDO
+  const res = await pedir(modelo).catch((e) =>
+    (/\b(503|429)\b|UNAVAILABLE|high demand|overloaded|RESOURCE_EXHAUSTED/i.test(String(e?.message)) && respaldo !== modelo)
+      ? pedir(respaldo) : Promise.reject(e))
+  let crudo = {}
+  try { crudo = JSON.parse(res.text || '{}') } catch { return {} }
+  const ficha = {}
+  for (const k of CLAVES_FICHA) {
+    const v = sinClaves(crudo?.[k])
+    if (v && !/^(null|no informado|n\/a|-)$/i.test(v)) ficha[k] = v.slice(0, 200)
+  }
+  return ficha
 }

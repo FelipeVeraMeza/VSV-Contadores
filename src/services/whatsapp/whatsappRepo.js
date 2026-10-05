@@ -610,6 +610,16 @@ export function armarTextoPrecios(rows = []) {
     'FACTURA LA EMPRESA AL MES (no al año).',
   ]
   for (const [nombre, { base, tramos }] of porPlan) {
+    // LA OFICINA VIRTUAL NO ES MENSUAL · 05-10-2026
+    // La tabla de planes la tiene en $10.000 «tarifa plana», y el bot la cotizaba
+    // así: $10.000 al mes. Lo que se vende y se factura es un contrato ANUAL de
+    // $70.000 + IVA ($83.300: Symmes 1483, Jesústeama 1485), confirmado por
+    // Felipe y por el manual de creación de empresas. Su precio sale del manual
+    // (conocimiento.js), no de esta tabla.
+    if (/oficina\s*virtual/i.test(nombre)) {
+      lineas.push(`- ${nombre}: NO es mensual. Ver «Creación de empresas»: $70.000 + IVA por 12 meses.`)
+      continue
+    }
     // Un solo tramo que cubre todo = tarifa plana.
     if (tramos.length <= 1) {
       lineas.push(`- ${nombre}: ${clp(tramos[0]?.precio_neto ?? base)} + IVA, tarifa plana.`)
@@ -783,8 +793,59 @@ const proximoHabil = () => {
   return instanteChile(dia, 10, 0)
 }
 
+// LA FICHA DEL CASO · 05-10-2026
+// El manual de creación de empresas pide entregarle al equipo una «ficha
+// mínima»: actividad, stock, socios, representante, domicilio… La IA la va
+// marcando con [[FICHA: …]] y acá queda UNA nota por persona que se completa
+// con cada mensaje (no una nota por mensaje). Es lo que lee quien llama.
+const TITULO_FICHA = '📋 Ficha de WhatsApp (asistente virtual)'
+const ETIQUETAS_FICHA = {
+  actividad: 'Actividad', venta: 'Cómo vende', stock: 'Stock', fabrica: 'Fabricación',
+  socios: 'Socios', representante: 'Representante legal', requisitos: 'Requisitos',
+  domicilio: 'Domicilio', servicios: 'Servicios', valor: 'Valor informado', pendientes: 'Pendientes',
+}
+const PIE_FICHA = 'Declarado por el cliente por WhatsApp, sin verificar.'
+
+const leerFicha = (texto = '') => {
+  const porEtiqueta = Object.fromEntries(Object.entries(ETIQUETAS_FICHA).map(([k, v]) => [v, k]))
+  const out = {}
+  for (const linea of String(texto).split('\n')) {
+    const i = linea.indexOf(': ')
+    if (i < 0) continue
+    const clave = porEtiqueta[linea.slice(0, i).replace(/^[•\-\s]+/, '').trim()]
+    if (clave) out[clave] = linea.slice(i + 2).trim()
+  }
+  return out
+}
+const escribirFicha = (ficha) => [
+  TITULO_FICHA,
+  ...Object.keys(ETIQUETAS_FICHA).filter((k) => ficha[k]).map((k) => `• ${ETIQUETAS_FICHA[k]}: ${ficha[k]}`),
+  PIE_FICHA,
+].join('\n')
+
+async function guardarFicha(cliente, personaId, nueva) {
+  const limpia = Object.fromEntries(Object.entries(nueva || {})
+    .filter(([k, v]) => ETIQUETAS_FICHA[k] && String(v || '').trim())
+    .map(([k, v]) => [k, String(v).trim().slice(0, 200)]))
+  if (!Object.keys(limpia).length) return false
+  const { rows: [previa] } = await cliente.query(
+    `SELECT id, texto FROM nota WHERE persona_id = $1 AND es_ia AND texto LIKE $2
+      ORDER BY created_at DESC LIMIT 1`, [personaId, `${TITULO_FICHA}%`])
+  const unida = { ...leerFicha(previa?.texto), ...limpia }
+  const texto = escribirFicha(unida)
+  if (previa?.texto === texto) return false
+  if (previa) {
+    await cliente.query('UPDATE nota SET texto = $2, updated_at = NOW() WHERE id = $1', [previa.id, texto])
+  } else {
+    await cliente.query(
+      `INSERT INTO nota (persona_id, texto, usuario_id, usuario_nombre, es_ia) VALUES ($1, $2, NULL, 'VSV AI', TRUE)`,
+      [personaId, texto])
+  }
+  return true
+}
+
 export async function registrarVentaDesdeWhatsapp(
-  { sesion, telefono, servicios = [], cotizado = false, datos = {} }, cliente = pool) {
+  { sesion, telefono, servicios = [], cotizado = false, datos = {}, ficha = {} }, cliente = pool) {
   const digitos = String(telefono || '').replace(/\D/g, '')
   if (!sesion || digitos.length < 8) return { personaId: null, cambios: [] }
   const { rows: [p] } = await cliente.query(
@@ -835,9 +896,12 @@ export async function registrarVentaDesdeWhatsapp(
     if (rowCount) cambios.push('correo')
   }
 
+  if (await guardarFicha(cliente, p.id, ficha)) cambios.push('ficha')
+
   // Etapa: solo avanza, y solo para quien está en carrera.
   if (['prospecto', 'activo'].includes(p.estado)) {
-    const meta = cotizado ? 'Propuesta enviada' : (servicios.length || Object.keys(datos).length ? 'En conversación' : null)
+    const conversando = servicios.length || Object.keys(datos).length || Object.keys(ficha).length
+    const meta = cotizado ? 'Propuesta enviada' : (conversando ? 'En conversación' : null)
     const iActual = ORDEN_ETAPA.indexOf(p.estado_comercial || 'Por contactar')
     const iMeta = ORDEN_ETAPA.indexOf(meta)
     // Una etapa fuera de la lista (Ganado, Perdido, En pausa) la puso una persona: no se toca.
@@ -896,6 +960,15 @@ export async function contextoContacto({ sesion, conv, telefono }, cliente = poo
   if (p.estado_comercial) lineas.push(`Etapa: ${p.estado_comercial}.`)
   const tiene = [p.tiene_rut && 'RUT', p.tiene_correo && 'correo'].filter(Boolean)
   if (tiene.length) lineas.push(`Ya tenemos su ${tiene.join(' y ')}: no se los vuelvas a pedir.`)
+  // Lo que ya contó del diagnóstico: no se le vuelve a preguntar.
+  const { rows: [nf] } = await cliente.query(
+    `SELECT texto FROM nota WHERE persona_id = $1 AND es_ia AND texto LIKE $2 ORDER BY created_at DESC LIMIT 1`,
+    [p.id, `${TITULO_FICHA}%`])
+  const ficha = leerFicha(nf?.texto)
+  if (Object.keys(ficha).length) {
+    lineas.push('Lo que ya contó (no lo vuelvas a preguntar):')
+    for (const [k, v] of Object.entries(ficha)) lineas.push(`- ${ETIQUETAS_FICHA[k]}: ${v}`)
+  }
   return lineas.join('\n')
 }
 

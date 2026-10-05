@@ -1,6 +1,11 @@
 # WhatsApp que vende · preguntas y flujo
 
 > 05-10-2026. Cómo responde el bot de WhatsApp, qué guarda en el CRM y por qué.
+> **Actualizado el mismo día:** se integró el manual de creación de empresas
+> (docs/wa-manual-creacion-empresas.md). La oficina virtual pasó a **$70.000 + IVA
+> por 12 meses** (antes el bot decía $10.000 mensual, que era un error), el bot
+> **tutea y se presenta como asistente virtual**, y al cerrar una creación ofrece
+> la contabilidad como opción. Donde este documento diga otra cosa, manda el manual.
 > Las instrucciones viven en `src/services/whatsapp/conocimiento.js`; los
 > precios salen de la tabla oficial (`plan_precio_tramo`), nunca escritos a mano.
 

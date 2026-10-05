@@ -41,7 +41,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { pool, cerrar } from '../arnes.mjs';
-import { CONOCIMIENTO, INSTRUCCIONES } from '../../src/services/whatsapp/conocimiento.js';
+import { CONOCIMIENTO, INSTRUCCIONES, MANUAL_CREACION } from '../../src/services/whatsapp/conocimiento.js';
 import { construirConocimiento } from '../../src/services/whatsapp/ia.js';
 
 let servicios = [];
@@ -123,11 +123,14 @@ describe('Lo que NO puede afirmar', () => {
         // en el conocimiento, alguien los escribió de memoria, y el bot se los
         // va a dar a un cliente como si fueran ciertos.
         const inventos = [];
+        // La ÚNICA dirección autorizada es la de la oficina virtual, que viene
+        // del manual de Simple Pyme del 05-10-2026. Cualquier otra es invento.
+        const SIN_LA_AUTORIZADA = CONOCIMIENTO.replace(/Padre Mariano 103, oficina 201, Providencia/g, '');
         if (/\b(lunes|martes|mi[ée]rcoles|jueves|viernes)\s+a\s+/i.test(CONOCIMIENTO))
             inventos.push('un horario de atención');
         if (/\b\d{1,2}:\d{2}\s*(a|-|hrs)/i.test(CONOCIMIENTO))
             inventos.push('una hora concreta');
-        if (/\b(calle|avenida|av\.|oficina\s+\d|piso\s+\d)/i.test(CONOCIMIENTO))
+        if (/\b(calle|avenida|av\.|oficina\s+\d|piso\s+\d)/i.test(SIN_LA_AUTORIZADA))
             inventos.push('una dirección');
 
         assert.equal(inventos.length, 0,
@@ -208,8 +211,10 @@ describe('La tabla manda sobre el archivo', () => {
     });
 
     test('y cae al archivo cuando la tabla está vacía', () => {
-        assert.equal(construirConocimiento([]), CONOCIMIENTO,
-            'sin filas en la BD el respaldo no es el archivo');
+        const sinFilas = construirConocimiento([]);
+        assert.ok(sinFilas.startsWith(CONOCIMIENTO), 'sin filas en la BD el respaldo no es el archivo');
+        // El manual de creación de empresas va siempre (05-10-2026).
+        assert.ok(sinFilas.includes(MANUAL_CREACION), 'falta el manual de creación de empresas');
     });
 
     test('hoy la tabla está vacía, así que manda el archivo', async () => {

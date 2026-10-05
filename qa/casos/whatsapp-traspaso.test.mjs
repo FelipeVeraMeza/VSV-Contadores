@@ -22,7 +22,7 @@ describe('La marca de traspaso', () => {
     assert.equal(r.texto, 'Alguien del equipo lo va a contactar.');
   });
   test('sin marca no hay traspaso', () => {
-    assert.deepEqual(extraerTraspaso('Sí, lo hacemos.'), { texto: 'Sí, lo hacemos.', motivo: null, servicios: [], cotizado: false, datos: {} });
+    assert.deepEqual(extraerTraspaso('Sí, lo hacemos.'), { texto: 'Sí, lo hacemos.', motivo: null, servicios: [], cotizado: false, datos: {}, ficha: {} });
   });
   // 05-10-2026: «¿cuáles son los valores?» se contestaba preguntando cuánto
   // factura, sin saber si buscaba contabilidad u oficina virtual.
@@ -44,6 +44,31 @@ describe('La marca de traspaso', () => {
     assert.equal(aceptaSinRazonar(MODELO_POR_DEFECTO), true);
     assert.equal(aceptaSinRazonar(MODELO_RESPALDO), false, `${MODELO_RESPALDO} rechaza thinkingBudget: el respaldo fallaría siempre`);
   });
+  // 05-10-2026 · manual de creación de empresas + decisiones de Felipe.
+  test('la oficina virtual es ANUAL ($70.000 + IVA), no «$10.000 al mes»', () => {
+    const t = armarTextoPrecios([{ nombre: 'OFICINA VIRTUAL', precio_base: 10000, tramo_orden: 1,
+      tramo_min: 0, tramo_max: null, precio_neto: 10000, rrhh_gratis: 0 }]);
+    assert.doesNotMatch(t, /OFICINA VIRTUAL: \$10\.000/, 'la tabla de precios vuelve a ofrecer la OV a $10.000 mensual');
+    assert.match(t, /\$70\.000 \+ IVA por 12 meses/);
+    assert.match(CONOCIMIENTO, /\$70\.000 \+ IVA \(\$83\.300 en total\)\s+cubre 12 meses/);
+  });
+  test('la marca FICHA solo acepta las claves del manual (nunca una «clave»)', () => {
+    const r = extraerTraspaso('Gracias.\n[[FICHA: actividad=venta de ropa; stock=sí, en su casa; clave=Perro123; socios=2]]');
+    assert.deepEqual(r.ficha, { actividad: 'venta de ropa', stock: 'sí, en su casa', socios: '2' });
+    assert.equal(r.texto, 'Gracias.');
+  });
+  test('la ficha extraída NUNCA guarda una contraseña, pero sí que «tiene» la clave', async () => {
+    const { sinClaves } = await import('../../src/services/whatsapp/ia.js');
+    assert.doesNotMatch(sinClaves('cédula vigente, mi clave del sii es Perro123'), /Perro123/);
+    assert.doesNotMatch(sinClaves('contraseña: abc.456'), /abc\.456/);
+    assert.equal(sinClaves('tiene ClaveÚnica y clave del SII'), 'tiene ClaveÚnica y clave del SII');
+  });
+  test('tono del manual: tutea, se presenta como asistente virtual, ofrece la contabilidad como opción', () => {
+    assert.match(INSTRUCCIONES, /Eres el asistente virtual de Simple Pyme/);
+    assert.match(INSTRUCCIONES, /Tuteas/);
+    assert.match(INSTRUCCIONES, /VENTA CRUZADA, UNA SOLA VEZ/);
+    assert.match(INSTRUCCIONES, /No la sumes al total ni la des por\s+aceptada/);
+  });
   test('las instrucciones no dejan inventar medios de pago', () => {
     assert.match(INSTRUCCIONES, /NO conoces los medios de pago/);
   });
@@ -56,7 +81,7 @@ describe('La marca de traspaso', () => {
   test('las instrucciones piden el SERVICIO antes que la facturación', () => {
     assert.match(INSTRUCCIONES, /1 · DESCUBRIR QUÉ NECESITA/);
     assert.match(INSTRUCCIONES, /\[\[SERVICIO:/);
-    assert.match(INSTRUCCIONES, /NO preguntes la facturación/);
+    assert.match(INSTRUCCIONES, /No preguntes la facturación/);
   });
   test('una marca vacía igual crea la tarea, con motivo genérico', () => {
     assert.equal(extraerTraspaso('Lo contactamos. [[PASAR: ]]').motivo, 'lo pidió el cliente');

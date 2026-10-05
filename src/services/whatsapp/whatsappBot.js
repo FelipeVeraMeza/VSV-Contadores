@@ -16,13 +16,13 @@ import pino from 'pino'
 import QRCode from 'qrcode'
 
 import { usePostgresAuthState, limpiarCredenciales } from './authStatePg.js'
-import { responder, iaDisponible, construirConocimiento, extraerTraspaso, MODELO_POR_DEFECTO } from './ia.js'
+import { responder, iaDisponible, construirConocimiento, extraerTraspaso, extraerFicha, MODELO_POR_DEFECTO } from './ia.js'
 import { notificarA } from '../../utils/notificaciones.js'
 import * as repo from './whatsappRepo.js'
 import { mediaDe } from './media.js'
 
-const SIN_TEXTO = 'Por ahora solo puedo leer mensajes de texto. ¿Me lo puede escribir?'
-const SIN_AUDIO = 'Por ahora no puedo escuchar audios. ¿Me lo puede escribir?'
+const SIN_TEXTO = 'Por ahora solo puedo leer mensajes de texto. ¿Me lo puedes escribir?'
+const SIN_AUDIO = 'Por ahora no puedo escuchar audios. ¿Me lo puedes escribir?'
 // Una foto o un documento la IA no los puede leer, pero sí puede avisar que
 // llegaron y dejar la tarea para que alguien los revise.
 const ARCHIVO_RECIBIDO = 'Recibido, gracias. Se lo paso al equipo para que lo revise.'
@@ -34,7 +34,10 @@ const REINICIADO = 'Listo, empecemos de nuevo.'
 // Cuando la IA no responde (proveedor caído, 503 por saturación, sin cuota).
 // No menciona «IA» ni «sistema»: para el cliente es una persona que no pudo
 // contestar en el momento, y alguien del equipo ve el chat en el panel.
-const IA_CAIDA = 'Disculpe, no puedo responderle en este momento. Le pido a alguien del equipo que lo contacte.'
+const IA_CAIDA = 'Disculpa, no puedo responderte en este momento. Le pido a alguien del equipo que te contacte.'
+// Tono tú desde el 05-10-2026 (manual de creación de empresas). La venta
+// cruzada al cerrar una creación: se ofrece una vez y el cliente decide.
+const OFERTA_CONTABILIDAD = 'Si quieres, también podemos llevarte la contabilidad desde el primer mes. Te cuento los planes cuando quieras.'
 
 // Códigos de estado de WhatsApp (proto.WebMessageInfo.Status) → nuestra columna
 // whatsapp_mensaje.estado. PLAYED (5, audio escuchado) lo tratamos como leído.
@@ -498,17 +501,37 @@ async function procesarEntrante(sesionId, msg, jid) {
       modelo: cfg?.modelo || MODELO_POR_DEFECTO,
     })
 
-    const { texto: paraEnviar, motivo, servicios, cotizado, datos } = extraerTraspaso(respuesta)
+    const { texto: paraEnviar, motivo, servicios, cotizado, datos, ficha } = extraerTraspaso(respuesta)
     await enviarTexto(sesionId, conv, paraEnviar, { esIA: true })
     // Lo que avanzó la venta queda en la ficha del prospecto: qué necesita,
     // datos del contrato, etapa y seguimiento. Va ANTES del traspaso, para que
     // quien reciba la tarea ya vea la ficha al día. Si falla, la respuesta ya
     // salió: al cliente no le pasa nada.
-    if (servicios.length || cotizado || Object.keys(datos).length) {
-      await repo.registrarVentaDesdeWhatsapp({ sesion, telefono: telUtil, servicios, cotizado, datos })
+    if (servicios.length || cotizado || Object.keys(datos).length || Object.keys(ficha).length) {
+      await repo.registrarVentaDesdeWhatsapp({ sesion, telefono: telUtil, servicios, cotizado, datos, ficha })
         .catch((e) => console.error('[WA] No se pudo registrar el avance de la venta:', e.message))
     }
     if (motivo) await pasarAPersona(sesion, conv, motivo)
+    // VENTA CRUZADA AL CERRAR UNA CREACIÓN · 05-10-2026 (decisión de Felipe:
+    // se ofrece, y el cliente decide). El modelo la mencionó en 2 de 3 cierres;
+    // una decisión comercial no se deja al azar. Si cerró una creación sin
+    // nombrar la contabilidad, se manda esta línea fija, una vez por chat.
+    const yaOfrecida = historial.some((h) => /contabilidad desde el primer mes/i.test(h.parts?.[0]?.text || ''))
+    if (/cerrar venta/i.test(motivo || '') && /creaci/i.test(motivo || '')
+        && !/contabilidad/i.test(paraEnviar) && !yaOfrecida) {
+      await enviarTexto(sesionId, conv, OFERTA_CONTABILIDAD, { esIA: true }).catch(() => {})
+    }
+    // LA FICHA DE UNA CREACIÓN DE EMPRESA sale de una segunda llamada (ver
+    // extraerFicha): el modelo no deja la marca mientras conversa. Corre SIN
+    // await y fuera de la cola del chat: con el modelo saturado tardó 21 s, y
+    // esperarla atrasaría la respuesta al próximo mensaje del mismo cliente.
+    // La nota se completa sola (guardarFicha une con lo anterior).
+    if (servicios.some((s) => /creaci/i.test(s)) || /Creación de Empresa/i.test(contacto || '')) {
+      extraerFicha({ historial: [...historial], mensaje: texto, respuesta: paraEnviar })
+        .then((f) => Object.keys(f).length
+          ? repo.registrarVentaDesdeWhatsapp({ sesion, telefono: telUtil, ficha: f }) : null)
+        .catch((e) => console.error('[WA] No se pudo extraer la ficha:', e.message))
+    }
   } catch (e) {
     // Que falle la IA no puede romper el chat ni tumbar el proceso.
     console.error(`[WA:${sesionId.slice(0, 8)}] IA falló:`, e.message)

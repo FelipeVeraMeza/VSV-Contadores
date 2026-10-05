@@ -156,6 +156,25 @@ describe('Alta automática de prospectos desde WhatsApp', () => {
         assert.match(await repo.contextoContacto({ sesion, conv: { empresa_id: e.id }, telefono: tel }, c), /Es CLIENTE/);
     });
 
+    test('LA FICHA del caso queda en UNA nota que se completa, y la IA la recibe', async () => {
+        const tel = nuevo();
+        const { personaId } = await repo.asegurarProspectoDesdeWhatsapp({ sesion, conv: {}, nombre: 'Ficha QA', telefono: tel }, c);
+        await repo.registrarVentaDesdeWhatsapp({ sesion, telefono: tel, ficha: { actividad: 'venta de ropa', stock: 'sí, en su casa' } }, c);
+        await repo.registrarVentaDesdeWhatsapp({ sesion, telefono: tel, ficha: { socios: '2', stock: 'no, despacha el proveedor' } }, c);
+        const { rows } = await c.query(`SELECT texto, es_ia FROM nota WHERE persona_id = $1`, [personaId]);
+        assert.equal(rows.length, 1, 'se apiló una nota por mensaje');
+        assert.equal(rows[0].es_ia, true);
+        assert.match(rows[0].texto, /Actividad: venta de ropa/);
+        assert.match(rows[0].texto, /Stock: no, despacha el proveedor/, 'el dato corregido no reemplazó al anterior');
+        assert.match(rows[0].texto, /Socios: 2/);
+        assert.match(rows[0].texto, /sin verificar/);
+        const ctx = await repo.contextoContacto({ sesion, conv: {}, telefono: tel }, c);
+        assert.match(ctx, /no lo vuelvas a preguntar/);
+        assert.match(ctx, /Actividad: venta de ropa/);
+        const { rows: [p] } = await c.query('SELECT estado_comercial FROM persona WHERE id = $1', [personaId]);
+        assert.equal(p.estado_comercial, 'En conversación');
+    });
+
     test('sin número de verdad (contacto @lid oculto) no se inventa nada', async () => {
         const r = await repo.asegurarProspectoDesdeWhatsapp({ sesion, conv: {}, nombre: 'Oculto', telefono: null }, c);
         assert.equal(r.creado, false);
