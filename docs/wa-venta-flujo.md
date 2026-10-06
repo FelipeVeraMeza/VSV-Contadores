@@ -8,6 +8,12 @@
 > la contabilidad como opción. Donde este documento diga otra cosa, manda el manual.
 > Las instrucciones viven en `src/services/whatsapp/conocimiento.js`; los
 > precios salen de la tabla oficial (`plan_precio_tramo`), nunca escritos a mano.
+>
+> **06-10-2026 · manual v3.0** (docs/wa-manual-v3.md): el tramo contable se
+> busca con **compras + ventas**, no con la facturación; se ofrecen solo
+> Emprendedor (sin movimientos), Go y Executive, ya no Full Emprendedor; los
+> trabajadores van por RRHH; el cierre es «¿contratar o reunión?», y la reunión
+> queda como solicitud con tarea. Donde este documento diga otra cosa, manda ese.
 
 **La meta:** que quien escribe contrate un servicio. El bot descubre qué
 necesita, recomienda un plan, cierra y deja la venta lista para que una persona

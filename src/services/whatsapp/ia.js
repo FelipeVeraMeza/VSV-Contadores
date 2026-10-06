@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai'
-import { CONOCIMIENTO, INSTRUCCIONES, MANUAL_CREACION } from './conocimiento.js'
+import { CONOCIMIENTO, INSTRUCCIONES, MANUAL_VENTAS } from './conocimiento.js'
 
 // Modelo por defecto. Se puede sobreescribir por organización desde
 // whatsapp_ia_config.modelo. Los flash-lite entran en la capa gratis.
@@ -59,9 +59,10 @@ async function conReintento(fn, esTransitorio) {
 // La tabla de precios vigentes (desde la base) se agrega SIEMPRE, se cargue o
 // no conocimiento propio: los precios no se escriben a mano en ningún lado.
 export function construirConocimiento(filas = [], precios = '') {
-  // El manual de creación de empresas va SIEMPRE, cargue o no la oficina su
-  // propio conocimiento: son condiciones comerciales autorizadas (05-10-2026).
-  const cola = `\n\n${MANUAL_CREACION}` + (precios ? `\n\n${precios}` : '')
+  // El manual de atención y ventas va SIEMPRE, cargue o no la oficina su
+  // propio conocimiento: son condiciones comerciales autorizadas (v3.0,
+  // 06-10-2026; antes, el de creación de empresas del 05-10-2026).
+  const cola = `\n\n${MANUAL_VENTAS}` + (precios ? `\n\n${precios}` : '')
   if (!filas.length) return CONOCIMIENTO + cola
 
   const porSeccion = new Map()
@@ -102,8 +103,16 @@ export function construirConocimiento(filas = [], precios = '') {
 //
 // Solo se aceptan claves conocidas: lo que no está en la lista se descarta,
 // para que una «clave=…» o una contraseña nunca terminen guardadas.
-export const CLAVES_FICHA = ['actividad', 'venta', 'stock', 'fabrica', 'socios', 'representante',
-  'requisitos', 'domicilio', 'servicios', 'valor', 'pendientes']
+//
+// 06-10-2026 · el manual v3.0 (cap. 27) pide guardar también el diagnóstico
+// de contabilidad: compras y ventas del mes (con eso se busca el tramo), si
+// tiene trabajadores, el plan propuesto y la reunión que pidió.
+// Y por los comentarios de Mati del mismo día: si el domicilio es compatible
+// (y qué solución se propuso si no), si el representante es apto, y el medio
+// de pago que prefiere al cerrar.
+export const CLAVES_FICHA = ['actividad', 'venta', 'stock', 'fabrica', 'domicilio', 'compatible',
+  'socios', 'representante', 'requisitos', 'apto', 'compras', 'ventas', 'trabajadores', 'plan',
+  'servicios', 'valor', 'pago', 'reunion', 'pendientes']
 
 const pares = (s, re, permitidas, largo) => {
   const out = {}
@@ -136,6 +145,17 @@ export function extraerTraspaso(texto = '') {
     datos,
     ficha,
   }
+}
+
+// SOLICITUD DE REUNIÓN SIN MARCA · 06-10-2026
+// Probado contra Gemini con el manual v3.0: en 3 de 3 conversaciones el modelo
+// le dijo al cliente «Dejé tu solicitud de reunión» y NO dejó [[PASAR]]. Sin la
+// marca no se crea la tarea y nadie coordina la reunión: la frase sería
+// mentira. Si la dijo, el caso se pasa igual. Devuelve el motivo o null.
+export function motivoDeReunion(texto = '', { ficha = {}, mensaje = '' } = {}) {
+  if (!/(dej[eé]|qued[oó]|registr[eé]).{0,30}solicitud de reuni[oó]n/i.test(String(texto))) return null
+  const detalle = String(ficha.reunion || mensaje || '').replace(/\s+/g, ' ').trim().slice(0, 120)
+  return `reunión: ${detalle || 'ver el chat'}`
 }
 
 /**
@@ -235,15 +255,25 @@ const ESQUEMA_FICHA = {
 }
 
 const INSTRUCCION_FICHA = `
-Lees una conversación de WhatsApp entre un cliente y Simple Pyme sobre crear
-una empresa. Devuelve SOLO lo que el CLIENTE dijo, en pocas palabras, en estas
-claves: actividad (qué vende o qué servicio presta), venta (cómo vende: local,
-internet, Instagram…), stock (si guardará mercadería y dónde), fabrica (si
-fabricará o producirá), socios (cuántos y quiénes), representante (quién será
-y si es chileno o extranjero), requisitos (cédula vigente, residencia, si tiene
-ClaveÚnica y clave del SII: SOLO si las TIENE, nunca el valor), domicilio (qué
-dirección usará y con qué respaldo), servicios (qué servicios pidió o aceptó),
-valor (el valor que se le informó), pendientes (lo que falta aclarar).
+Lees una conversación de WhatsApp entre un cliente y Simple Pyme (crear una
+empresa, contabilidad, oficina virtual u otro servicio). Devuelve SOLO lo que
+el CLIENTE dijo (salvo apto, compatible, plan y valor, que son lo que Simple
+Pyme le respondió), en pocas palabras, en estas claves: actividad (qué vende o qué
+servicio presta), venta (cómo vende: local, internet, Instagram…), stock (si
+guardará mercadería y dónde), fabrica (si fabricará o producirá), socios
+(cuántos y quiénes), representante (quién será y si es chileno o extranjero),
+requisitos (cédula vigente, residencia, si tiene ClaveÚnica y clave del SII:
+SOLO si las TIENE, nunca el valor), apto (si el representante cumple los
+requisitos, qué le falta o si lo revisa el equipo, según lo que concluyó Simple
+Pyme), domicilio (qué dirección usará, de quién es y con qué respaldo:
+escritura, contrato a su nombre, uso comercial, poder, anexo), compatible (si
+Simple Pyme dijo que el domicilio es compatible con la actividad y, si no, qué
+solución propuso), compras (cuánto compra al mes, o «sin compras»), ventas
+(cuánto vende al mes, o «sin ventas»), trabajadores (cuántos), plan (el plan
+contable que se le propuso), servicios (qué servicios pidió o aceptó), valor (el
+valor que se le informó, con neto, IVA y total si se dijo), pago (el medio de
+pago que prefiere el cliente), reunion (si pidió una reunión: motivo y si
+online o presencial), pendientes (lo que falta aclarar).
 Si un dato no se dijo, déjalo en null. No supongas nada. NUNCA copies una
 contraseña, clave o código, aunque el cliente la haya escrito.
 `.trim()

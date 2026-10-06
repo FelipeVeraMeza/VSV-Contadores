@@ -420,6 +420,18 @@ export async function listarMensajes(conversacionId, limite = 200, antes = null)
 
 // El historial de la IA se reconstruye desde los mensajes guardados: así
 // sobrevive a reinicios y no hay que mantener otra copia en memoria.
+// ¿Ya salió este mensaje nuestro en la conversación? Lo usa la gráfica de un
+// servicio, que se manda una sola vez por chat (ver graficas.js). Cuenta
+// también lo anterior a un /reiniciar: el cliente ya la tiene en su teléfono.
+export async function yaSeEnvio(conversacionId, cuerpo) {
+  const { rows } = await pool.query(
+    `SELECT 1 FROM whatsapp_mensaje
+      WHERE conversacion_id = $1 AND direccion = 'out' AND cuerpo = $2
+      LIMIT 1`,
+    [conversacionId, cuerpo])
+  return rows.length > 0
+}
+
 export async function historialParaIA(conversacionId, maxTurnos = 20) {
   // El JOIN aplica el corte de /reiniciar: si ia_reset_at está seteada, la IA
   // ignora todo lo anterior (el chat completo se sigue viendo en el panel).
@@ -596,6 +608,17 @@ export async function textoPreciosPlanes(organizacionId) {
   })
 }
 
+// LO QUE CAMBIÓ CON EL MANUAL v3.0 · 06-10-2026
+// · El tramo se busca con COMPRAS + VENTAS del mes, no con lo que factura.
+// · Se ofrecen tres planes: Emprendedor, Go y Executive. FULL EMPRENDEDOR sigue
+//   en la tabla porque hay clientes que lo tienen y el Cobro del Mes lo usa,
+//   pero el bot no lo cotiza: se nombra como «no se ofrece».
+// · Cada tramo va con su total con IVA ya calculado: el manual pide dar neto,
+//   IVA y total, y un modelo liviano multiplicando por 1,19 se equivoca.
+// · El último tramo con techo dice «a $300.000.000»: sobre eso lo ve el equipo.
+const PLANES_QUE_SE_OFRECEN = /^(EMPRENDEDOR|GO|EXECUTIVE)$/i
+const conIva = (n) => clp(Math.round((Number(n) || 0) * 1.19))
+
 // Pura, para poder probarla sin base.
 export function armarTextoPrecios(rows = []) {
   if (!rows.length) return ''
@@ -606,8 +629,10 @@ export function armarTextoPrecios(rows = []) {
   }
   const lineas = [
     '## Precios vigentes (tabla oficial)',
-    'Valores mensuales NETOS: al valor se le suma IVA. El tramo depende de cuánto',
-    'FACTURA LA EMPRESA AL MES (no al año).',
+    'Valores mensuales NETOS (entre paréntesis, el total con IVA). El tramo de GO y',
+    'EXECUTIVE se busca con COMPRAS MÁS VENTAS DEL MES (no solo ventas, no al año).',
+    'Si la suma cae justo en un límite entre dos tramos o lo pasa del último, lo',
+    'confirma el equipo.',
   ]
   for (const [nombre, { base, tramos }] of porPlan) {
     // LA OFICINA VIRTUAL NO ES MENSUAL · 05-10-2026
@@ -617,20 +642,26 @@ export function armarTextoPrecios(rows = []) {
     // Felipe y por el manual de creación de empresas. Su precio sale del manual
     // (conocimiento.js), no de esta tabla.
     if (/oficina\s*virtual/i.test(nombre)) {
-      lineas.push(`- ${nombre}: NO es mensual. Ver «Creación de empresas»: $70.000 + IVA por 12 meses.`)
+      lineas.push(`- ${nombre}: NO es mensual. Ver el manual: $70.000 + IVA por 12 meses.`)
+      continue
+    }
+    if (!PLANES_QUE_SE_OFRECEN.test(String(nombre).trim())) {
+      lineas.push(`- ${nombre}: NO se ofrece. Solo se atiende a quien ya lo tiene.`)
       continue
     }
     // Un solo tramo que cubre todo = tarifa plana.
     if (tramos.length <= 1) {
-      lineas.push(`- ${nombre}: ${clp(tramos[0]?.precio_neto ?? base)} + IVA, tarifa plana.`)
+      const neto = tramos[0]?.precio_neto ?? base
+      const cuando = /^EMPRENDEDOR$/i.test(String(nombre).trim()) ? ' SOLO sin compras ni ventas' : ''
+      lineas.push(`- ${nombre}: ${clp(neto)} + IVA (${conIva(neto)}), tarifa plana${cuando}.`)
       continue
     }
     const partes = tramos.map((t, i) => {
-      const hasta = i === tramos.length - 1 ? `sobre ${clp(t.tramo_min)}` : `${clp(t.tramo_min)} a ${clp(t.tramo_max)}`
-      const rrhh = Number(t.rrhh_gratis) > 0 ? ` (RRHH gratis hasta ${t.rrhh_gratis} trabajadores)` : ''
-      return `${hasta}: ${clp(t.precio_neto)}${rrhh}`
+      const ultimo = i === tramos.length - 1
+      const hasta = ultimo && t.tramo_max == null ? `sobre ${clp(t.tramo_min)}` : `${clp(t.tramo_min)} a ${clp(t.tramo_max)}`
+      return `${hasta}: ${clp(t.precio_neto)} (${conIva(t.precio_neto)})`
     })
-    lineas.push(`- ${nombre}, según facturación mensual → ${partes.join('; ')}.`)
+    lineas.push(`- ${nombre}, según compras + ventas del mes → ${partes.join('; ')}.`)
   }
   return lineas.join('\n')
 }
@@ -801,8 +832,12 @@ const proximoHabil = () => {
 const TITULO_FICHA = '📋 Ficha de WhatsApp (asistente virtual)'
 const ETIQUETAS_FICHA = {
   actividad: 'Actividad', venta: 'Cómo vende', stock: 'Stock', fabrica: 'Fabricación',
+  domicilio: 'Domicilio', compatible: 'Domicilio compatible',
   socios: 'Socios', representante: 'Representante legal', requisitos: 'Requisitos',
-  domicilio: 'Domicilio', servicios: 'Servicios', valor: 'Valor informado', pendientes: 'Pendientes',
+  apto: 'Representante apto', compras: 'Compras del mes', ventas: 'Ventas del mes',
+  trabajadores: 'Trabajadores', plan: 'Plan propuesto', servicios: 'Servicios',
+  valor: 'Valor informado', pago: 'Medio de pago preferido', reunion: 'Reunión solicitada',
+  pendientes: 'Pendientes',
 }
 const PIE_FICHA = 'Declarado por el cliente por WhatsApp, sin verificar.'
 

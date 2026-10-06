@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { pool, cerrar } from '../arnes.mjs';
 import { extraerTraspaso, construirConocimiento } from '../../src/services/whatsapp/ia.js';
 import { crearTareaDeTraspaso, armarTextoPrecios } from '../../src/services/whatsapp/whatsappRepo.js';
-import { INSTRUCCIONES, CONOCIMIENTO } from '../../src/services/whatsapp/conocimiento.js';
+import { INSTRUCCIONES, CONOCIMIENTO, MANUAL_VENTAS } from '../../src/services/whatsapp/conocimiento.js';
 
 after(cerrar);
 
@@ -63,8 +63,11 @@ describe('La marca de traspaso', () => {
     assert.doesNotMatch(sinClaves('contraseña: abc.456'), /abc\.456/);
     assert.equal(sinClaves('tiene ClaveÚnica y clave del SII'), 'tiene ClaveÚnica y clave del SII');
   });
-  test('tono del manual: tutea, se presenta como asistente virtual, ofrece la contabilidad como opción', () => {
-    assert.match(INSTRUCCIONES, /Eres el asistente virtual de Simple Pyme/);
+  test('tono: tutea, se presenta como Matías (pedido de Mati, 06-10), ofrece la contabilidad como opción', () => {
+    assert.match(INSTRUCCIONES, /Te llamas Matías/);
+    assert.match(INSTRUCCIONES, /«Hola, soy\s+Matías, de Simple Pyme»/);
+    // Un nombre no es permiso para mentir: si le preguntan, no dice que es humano.
+    assert.match(INSTRUCCIONES, /NO\s+lo niegues ni digas que eres humano/);
     assert.match(INSTRUCCIONES, /Tuteas/);
     assert.match(INSTRUCCIONES, /VENTA CRUZADA, UNA SOLA VEZ/);
     assert.match(INSTRUCCIONES, /No la sumes al total ni la des por\s+aceptada/);
@@ -102,13 +105,92 @@ describe('Los precios', () => {
   test('la tabla sale de la base y se agrega aunque no haya conocimiento cargado', () => {
     const t = armarTextoPrecios([
       { nombre: 'GO', precio_base: 30000, tramo_orden: 1, tramo_min: 0, tramo_max: 3000000, precio_neto: 30000, rrhh_gratis: 0 },
-      { nombre: 'GO', precio_base: 30000, tramo_orden: 2, tramo_min: 3000000, tramo_max: 10000000, precio_neto: 40000, rrhh_gratis: 0 },
+      { nombre: 'GO', precio_base: 30000, tramo_orden: 2, tramo_min: 3000000, tramo_max: null, precio_neto: 40000, rrhh_gratis: 0 },
     ]);
-    assert.match(t, /FACTURA LA EMPRESA AL MES/);
-    assert.match(t, /\$0 a \$3\.000\.000: \$30\.000/);
-    // El último tramo no tiene techo: se dice «sobre», no «a $10.000.000».
-    assert.match(t, /sobre \$3\.000\.000: \$40\.000/);
+    // Manual v3.0 (06-10-2026): el tramo se busca con compras + ventas del mes.
+    assert.match(t, /COMPRAS MÁS VENTAS DEL MES/);
+    assert.doesNotMatch(t, /FACTURA LA EMPRESA/);
+    // Neto y, entre paréntesis, el total con IVA ya calculado.
+    assert.match(t, /\$0 a \$3\.000\.000: \$30\.000 \(\$35\.700\)/);
+    // Un último tramo sin techo se dice «sobre».
+    assert.match(t, /sobre \$3\.000\.000: \$40\.000 \(\$47\.600\)/);
     assert.ok(construirConocimiento([], t).endsWith(t));
+  });
+  test('el último tramo con techo dice hasta dónde llega (sobre eso lo ve el equipo)', () => {
+    const t = armarTextoPrecios([
+      { nombre: 'EXECUTIVE', precio_base: 50000, tramo_orden: 4, tramo_min: 50000000, tramo_max: 100000000, precio_neto: 200000 },
+      { nombre: 'EXECUTIVE', precio_base: 50000, tramo_orden: 5, tramo_min: 100000000, tramo_max: 300000000, precio_neto: 350000 },
+    ]);
+    assert.match(t, /\$100\.000\.000 a \$300\.000\.000: \$350\.000 \(\$416\.500\)/);
+    assert.doesNotMatch(t, /sobre \$100\.000\.000/);
+  });
+  test('FULL EMPRENDEDOR no se cotiza y EMPRENDEDOR es solo sin movimientos', () => {
+    const t = armarTextoPrecios([
+      { nombre: 'EMPRENDEDOR', precio_base: 10000, tramo_orden: 0, tramo_min: 0, tramo_max: 300000000, precio_neto: 10000 },
+      { nombre: 'FULL EMPRENDEDOR', precio_base: 60500, tramo_orden: 1, tramo_min: 0, tramo_max: 3000000, precio_neto: 60500, rrhh_gratis: 2 },
+      { nombre: 'FULL EMPRENDEDOR', precio_base: 60500, tramo_orden: 2, tramo_min: 3000000, tramo_max: 10000000, precio_neto: 85000, rrhh_gratis: 3 },
+    ]);
+    assert.match(t, /EMPRENDEDOR: \$10\.000 \+ IVA \(\$11\.900\), tarifa plana SOLO sin compras ni ventas/);
+    assert.match(t, /FULL EMPRENDEDOR: NO se ofrece/);
+    assert.doesNotMatch(t, /\$60\.500|RRHH gratis/, 'el bot volvería a ofrecer Full Emprendedor o RRHH gratis');
+  });
+});
+
+// MANUAL DE ATENCIÓN Y VENTAS v3.0 · 06-10-2026
+// Las «comprobaciones de comportamiento» del capítulo 28 del manual, sobre el
+// texto que recibe el modelo. No prueban lo que responde Gemini (cambia en cada
+// corrida): prueban que la regla esté escrita y que no vuelva la anterior.
+describe('El manual v3.0 está en lo que lee el bot', () => {
+  const todo = `${INSTRUCCIONES}\n${CONOCIMIENTO}\n${MANUAL_VENTAS}`;
+  test('compra sin venta: pasa de Emprendedor a Go', () => {
+    assert.match(MANUAL_VENTAS, /UNA compra, aunque sea chica, ya\s+saca al cliente de Emprendedor/);
+  });
+  test('el tramo es compras + ventas: $2M + $2M = base de $4M', () => {
+    assert.match(MANUAL_VENTAS, /compras \$2\.000\.000 \+ ventas \$2\.000\.000 = \$4\.000\.000/);
+    assert.match(INSTRUCCIONES, /cuánto suman sus compras más sus ventas del mes/);
+    assert.doesNotMatch(INSTRUCCIONES, /cuánto factura la empresa al mes/);
+  });
+  test('solo tres planes: nunca ofrece Full Emprendedor ni Advance', () => {
+    assert.match(INSTRUCCIONES, /Nunca ofrezcas FULL EMPRENDEDOR ni ADVANCE/);
+    assert.doesNotMatch(INSTRUCCIONES, /con trabajadores →\s+FULL EMPRENDEDOR/);
+  });
+  test('la oficina virtual es solo para servicios', () => {
+    assert.match(MANUAL_VENTAS, /SOLO para empresas de servicios/);
+  });
+  test('oficina + patente usa el paquete de $100.000 + IVA, sin duplicar', () => {
+    assert.match(MANUAL_VENTAS, /Paquete oficina virtual \+ patente \| \$100\.000 \| \$119\.000/);
+    assert.match(MANUAL_VENTAS, /Creación \+ paquete oficina y patente: \$200\.000 \+ IVA = \$238\.000/);
+    assert.doesNotMatch(todo, /\$230\.000|\$273\.700/, 'vuelve la suma vieja creación + oficina + patente sin paquete');
+  });
+  test('firma digital de la escritura: $500 por firma, aparte', () => {
+    assert.match(MANUAL_VENTAS, /firma digital \$500 por\s+cada firma/);
+  });
+  test('marca a $199.000 + IVA, no el afiche de $199.990', () => {
+    assert.match(MANUAL_VENTAS, /Registro de marca \| \$199\.000 \| \$236\.810/);
+    assert.doesNotMatch(todo, /199\.990|199\.290/);
+  });
+  test('sin agenda conectada: solicitud de reunión, nunca confirmada', () => {
+    assert.match(MANUAL_VENTAS, /No hay agenda conectada: NO puedes ver horarios ni confirmar una reunión/);
+    assert.match(INSTRUCCIONES, /Nunca digas que la reunión\s+quedó agendada/);
+  });
+  test('la patente municipal no se presenta con un rango en pesos', () => {
+    assert.doesNotMatch(todo, /\$30\.000 y \$60\.000 semestrales/);
+  });
+  test('«Dejé tu solicitud de reunión» sin [[PASAR]] igual pasa el caso', async () => {
+    // Medido contra Gemini el 06-10-2026: 3 de 3 veces lo dijo sin la marca.
+    const { motivoDeReunion } = await import('../../src/services/whatsapp/ia.js');
+    assert.equal(
+      motivoDeReunion('Perfecto. Dejé tu solicitud de reunión online; alguien del equipo te escribe.',
+        { mensaje: 'Para revisar si me conviene SpA o Limitada, online' }),
+      'reunión: Para revisar si me conviene SpA o Limitada, online');
+    assert.equal(motivoDeReunion('Ok', { ficha: { reunion: 'x' } }), null, 'sin la frase no se inventa una reunión');
+    assert.equal(motivoDeReunion('¿La prefieres online o presencial?'), null, 'preguntar no es dejar la solicitud');
+  });
+  test('la ficha guarda compras, ventas y plan, nunca una clave', () => {
+    assert.deepEqual(extraerTraspaso('[[FICHA: apto=sí; compatible=no, se propuso anexo; pago=transferencia]]').ficha,
+      { apto: 'sí', compatible: 'no, se propuso anexo', pago: 'transferencia' });
+    const r = extraerTraspaso('Ok.\n[[FICHA: compras=$100.000; ventas=sin ventas; plan=Go; clave=abc]]');
+    assert.deepEqual(r.ficha, { compras: '$100.000', ventas: 'sin ventas', plan: 'Go' });
   });
 });
 
@@ -158,5 +240,67 @@ describe('La tarea de llamada', () => {
       const { rows: [t] } = await c.query('SELECT descripcion FROM tarea WHERE id = $1', [a.tareaId]);
       assert.match(t.descripcion, /juan@correo\.cl/, 'los datos para el contrato no llegaron a la tarea');
     });
+  });
+});
+
+// COMENTARIOS DE MATI · 06-10-2026 (tarea «IA WHATSAPP · Operaciones»)
+describe('Los comentarios de Mati del 06-10', () => {
+  test('pausa: entre 2 y 3 segundos desde que llegó el mensaje, nada si la IA ya tardó', async () => {
+    const { esperaParaResponder } = await import('../../src/services/whatsapp/whatsappBot.js');
+    assert.equal(esperaParaResponder(500, 0), 1500);
+    assert.equal(esperaParaResponder(500, 1), 2500);
+    assert.equal(esperaParaResponder(4000, 1), 0);
+  });
+  test('una pregunta, un tema: el ejemplo malo de Mati está prohibido', () => {
+    assert.match(INSTRUCCIONES, /UNA pregunta por mensaje, sobre UN solo tema/);
+    assert.match(INSTRUCCIONES, /MAL: «¿Tendrás stock o fabricarás\s+productos, y cuántos socios/);
+  });
+  test('diagnóstico: qué hará y cómo → domicilio compatible → representante apto, al final', () => {
+    const i = (re) => MANUAL_VENTAS.search(re);
+    assert.ok(i(/A\) QUÉ HARÁ Y CÓMO/) < i(/B\) DÓNDE LO HARÁ/), 'el domicilio va después de la actividad');
+    assert.ok(i(/B\) DÓNDE LO HARÁ/) < i(/C\) REPRESENTANTE LEGAL APTO/), 'el representante va al final');
+    assert.match(MANUAL_VENTAS, /¿Arrendarás un local comercial,\s+lo harás desde tu casa/);
+    assert.match(MANUAL_VENTAS, /anexo de contrato/);
+    assert.match(MANUAL_VENTAS, /poder o un contrato que permita el\s+uso comercial/);
+    assert.match(MANUAL_VENTAS, /propón una solución compatible/);
+    assert.match(MANUAL_VENTAS, /Concluye: apto, no apto todavía/);
+  });
+  test('cierre: datos, después medio de pago, sin inventar opciones', () => {
+    assert.match(INSTRUCCIONES, /¿Con qué medio de pago\s+prefieres pagar\?/);
+    assert.match(INSTRUCCIONES, /No ofrezcas opciones ni des datos para pagar/);
+    assert.match(INSTRUCCIONES, /pago: <medio que dijo>/);
+  });
+});
+
+describe('Las gráficas de apoyo', () => {
+  test('acompañan a una cotización, con la lámina del servicio', async () => {
+    const { graficasPara } = await import('../../src/services/whatsapp/graficas.js');
+    const g = (texto, servicios = []) => graficasPara({ texto, servicios, cotizado: true });
+    assert.deepEqual(g('La oficina virtual cuesta $70.000 + IVA por 12 meses.'), ['oficina-virtual']);
+    assert.deepEqual(g('La creación de empresa más el paquete de oficina virtual y patente suman $200.000 + IVA.'),
+      ['formaliza-tu-pyme', 'oficina-virtual-patente']);
+    assert.deepEqual(g('Executive cuesta $100.000 + IVA e incluye reunión mensual.'), ['contabilidad-executive']);
+    assert.deepEqual(g('RRHH: $30.000 + IVA por tus 3 trabajadores.', ['Remuneraciones (RRHH)']), ['recursos-humanos']);
+  });
+  test('NO manda las láminas que el manual prohíbe ni adivina el plan', async () => {
+    const { graficasPara } = await import('../../src/services/whatsapp/graficas.js');
+    const g = (texto) => graficasPara({ texto, servicios: [], cotizado: true });
+    assert.deepEqual(g('El registro de marca cuesta $199.000 + IVA.'), [], 'la de marca dice $199.990');
+    assert.deepEqual(g('La patente en Providencia cuesta $60.000 + IVA.'), [], 'la de patente dice Las Condes');
+    assert.deepEqual(g('Go cuesta $40.000 + IVA; Executive, $70.000 + IVA.'), [], 'Go no tiene lámina aprobada');
+    assert.deepEqual(graficasPara({ texto: 'La oficina virtual sirve para servicios.', cotizado: false }), [],
+      'sin precio no hay lámina');
+  });
+  test('todas las láminas del catálogo existen en disco', async () => {
+    const { GRAFICAS, leerGrafica } = await import('../../src/services/whatsapp/graficas.js');
+    for (const clave of Object.keys(GRAFICAS)) {
+      const png = await leerGrafica(clave);
+      assert.ok(png.length > 10_000, `${clave}.png falta o está vacía`);
+    }
+  });
+  test('un monto en pesos cuenta como cotización; «$500» por firma no', async () => {
+    const { dioPrecio } = await import('../../src/services/whatsapp/graficas.js');
+    assert.equal(dioPrecio('cuesta $70.000 + IVA'), true);
+    assert.equal(dioPrecio('cada firma cuesta $500'), false);
   });
 });

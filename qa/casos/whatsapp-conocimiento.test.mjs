@@ -41,7 +41,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { pool, cerrar } from '../arnes.mjs';
-import { CONOCIMIENTO, INSTRUCCIONES, MANUAL_CREACION } from '../../src/services/whatsapp/conocimiento.js';
+import { CONOCIMIENTO, INSTRUCCIONES, MANUAL_VENTAS } from '../../src/services/whatsapp/conocimiento.js';
 import { construirConocimiento } from '../../src/services/whatsapp/ia.js';
 
 let servicios = [];
@@ -213,8 +213,8 @@ describe('La tabla manda sobre el archivo', () => {
     test('y cae al archivo cuando la tabla está vacía', () => {
         const sinFilas = construirConocimiento([]);
         assert.ok(sinFilas.startsWith(CONOCIMIENTO), 'sin filas en la BD el respaldo no es el archivo');
-        // El manual de creación de empresas va siempre (05-10-2026).
-        assert.ok(sinFilas.includes(MANUAL_CREACION), 'falta el manual de creación de empresas');
+        // El manual de atención y ventas va siempre (v3.0, 06-10-2026).
+        assert.ok(sinFilas.includes(MANUAL_VENTAS), 'falta el manual de atención y ventas');
     });
 
     test('hoy la tabla está vacía, así que manda el archivo', async () => {

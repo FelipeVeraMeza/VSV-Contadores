@@ -16,10 +16,11 @@ import pino from 'pino'
 import QRCode from 'qrcode'
 
 import { usePostgresAuthState, limpiarCredenciales } from './authStatePg.js'
-import { responder, iaDisponible, construirConocimiento, extraerTraspaso, extraerFicha, MODELO_POR_DEFECTO } from './ia.js'
+import { responder, iaDisponible, construirConocimiento, extraerTraspaso, extraerFicha, motivoDeReunion, MODELO_POR_DEFECTO } from './ia.js'
 import { notificarA } from '../../utils/notificaciones.js'
 import * as repo from './whatsappRepo.js'
 import { mediaDe } from './media.js'
+import { graficasPara, leerGrafica, cuerpoDeGrafica, dioPrecio } from './graficas.js'
 
 const SIN_TEXTO = 'Por ahora solo puedo leer mensajes de texto. ¿Me lo puedes escribir?'
 const SIN_AUDIO = 'Por ahora no puedo escuchar audios. ¿Me lo puedes escribir?'
@@ -38,6 +39,16 @@ const IA_CAIDA = 'Disculpa, no puedo responderte en este momento. Le pido a algu
 // Tono tú desde el 05-10-2026 (manual de creación de empresas). La venta
 // cruzada al cerrar una creación: se ofrece una vez y el cliente decide.
 const OFERTA_CONTABILIDAD = 'Si quieres, también podemos llevarte la contabilidad desde el primer mes. Te cuento los planes cuando quieras.'
+// UNA PAUSA ANTES DE RESPONDER · 06-10-2026
+// Pedido de Mati: «la IA responde muy rápido, dale 2 o 3 segundos». Gemini
+// contesta en 1 a 2 s y la respuesta llegaba casi encima del mensaje del
+// cliente. Se espera lo que falte para que, desde que llegó el mensaje, pasen
+// entre 2 y 3 segundos (al azar, para que no sea siempre igual). Si la IA ya
+// tardó más, no se agrega nada.
+const PAUSA_MIN_MS = 2_000
+const PAUSA_MAX_MS = 3_000
+export const esperaParaResponder = (transcurridoMs, azar = Math.random()) =>
+  Math.max(0, Math.round(PAUSA_MIN_MS + azar * (PAUSA_MAX_MS - PAUSA_MIN_MS) - transcurridoMs))
 
 // Códigos de estado de WhatsApp (proto.WebMessageInfo.Status) → nuestra columna
 // whatsapp_mensaje.estado. PLAYED (5, audio escuchado) lo tratamos como leído.
@@ -219,6 +230,29 @@ export async function enviarTexto(sesionId, conversacion, texto, { esIA = false,
     esIA,
     enviadoPor,
   })
+  return true
+}
+
+// La gráfica de un servicio (ver graficas.js). Queda en el chat del panel como
+// imagen con su archivo, igual que una que mande una persona. Una sola vez por
+// conversación: si ya está, no se repite.
+async function enviarGrafica(sesionId, conversacion, clave) {
+  const cuerpo = cuerpoDeGrafica(clave)
+  if (await repo.yaSeEnvio(conversacion.id, cuerpo)) return false
+  const r = rt(sesionId)
+  if (!r.sock || r.estado !== 'conectado') return false
+  const imagen = await leerGrafica(clave)
+  const res = await r.sock.sendMessage(conversacion.jid, { image: imagen, mimetype: 'image/png' })
+  const fila = await repo.guardarMensaje({
+    conversacionId: conversacion.id, direccion: 'out', cuerpo, tipo: 'imagen',
+    waMessageId: res?.key?.id ?? null, estado: 'enviado', esIA: true,
+  })
+  if (fila) {
+    await repo.guardarAdjunto({
+      mensajeId: fila.id, conversacionId: conversacion.id, tipo: 'imagen',
+      nombre: `${clave}.png`, mime: 'image/png', tamano: imagen.length, contenido: imagen, motivo: null,
+    }).catch((e) => console.error('[WA] No se pudo guardar la gráfica en el chat:', e.message))
+  }
   return true
 }
 
@@ -476,6 +510,7 @@ async function procesarEntrante(sesionId, msg, jid) {
   }
 
   try {
+    const llegada = Date.now()
     const [historial, filasConoc, cfg, precios, contacto] = await Promise.all([
       repo.historialParaIA(conv.id),
       repo.obtenerConocimiento(sesion.organizacion_id, sesionId),
@@ -505,8 +540,20 @@ async function procesarEntrante(sesionId, msg, jid) {
       modelo: cfg?.modelo || MODELO_POR_DEFECTO,
     })
 
-    const { texto: paraEnviar, motivo, servicios, cotizado, datos, ficha } = extraerTraspaso(respuesta)
+    const { texto: paraEnviar, motivo: marcado, servicios, cotizado: marcoPrecio, datos, ficha } = extraerTraspaso(respuesta)
+    // [[COTIZADO]] faltó en 1 de 3 respuestas con precio (06-10-2026): un monto en
+    // pesos en el texto también cuenta como cotización.
+    const cotizado = marcoPrecio || dioPrecio(paraEnviar)
+    // «Dejé tu solicitud de reunión» sin [[PASAR]] igual crea la tarea (ver ia.js).
+    const motivo = marcado || motivoDeReunion(paraEnviar, { ficha, mensaje: texto })
+    const espera = esperaParaResponder(Date.now() - llegada)
+    if (espera) await new Promise((ok) => setTimeout(ok, espera))
     await enviarTexto(sesionId, conv, paraEnviar, { esIA: true })
+    // La gráfica del servicio que se acaba de cotizar, una vez por chat.
+    for (const clave of graficasPara({ texto: paraEnviar, servicios, cotizado })) {
+      await enviarGrafica(sesionId, conv, clave)
+        .catch((e) => console.error(`[WA] No se pudo enviar la gráfica ${clave}:`, e.message))
+    }
     // Lo que avanzó la venta queda en la ficha del prospecto: qué necesita,
     // datos del contrato, etapa y seguimiento. Va ANTES del traspaso, para que
     // quien reciba la tarea ya vea la ficha al día. Si falla, la respuesta ya
@@ -530,7 +577,13 @@ async function procesarEntrante(sesionId, msg, jid) {
     // await y fuera de la cola del chat: con el modelo saturado tardó 21 s, y
     // esperarla atrasaría la respuesta al próximo mensaje del mismo cliente.
     // La nota se completa sola (guardarFicha une con lo anterior).
-    if (servicios.some((s) => /creaci/i.test(s)) || /Creación de Empresa/i.test(contacto || '')) {
+    // 06-10-2026 · el manual v3.0 pide ficha también para contabilidad (compras,
+    // ventas, plan), oficina virtual y los demás servicios que se diagnostican.
+    const DIAGNOSTICABLE = /creaci|contabilidad|oficina virtual|patente|remuneraciones|rrhh|marca|auditor|modificaci|p[aá]gina web/i
+    // Solo la línea «Ya preguntó por»: el resto de «Este contacto» (razón social,
+    // ficha) podría nombrar un servicio sin que el cliente lo esté pidiendo.
+    const preguntoPor = String(contacto || '').match(/Ya preguntó por: (.*)/)?.[1] || ''
+    if (servicios.some((s) => DIAGNOSTICABLE.test(s)) || DIAGNOSTICABLE.test(preguntoPor)) {
       extraerFicha({ historial: [...historial], mensaje: texto, respuesta: paraEnviar })
         .then((f) => Object.keys(f).length
           ? repo.registrarVentaDesdeWhatsapp({ sesion, telefono: telUtil, ficha: f }) : null)
