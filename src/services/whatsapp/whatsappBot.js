@@ -282,7 +282,11 @@ async function arrancarSocket(sesionId) {
     })
     r.sock = sock
 
-    sock.ev.on('creds.update', saveCreds)
+    // Nunca una promesa suelta: una escritura que fallaba acá terminó en
+    // «UNHANDLED REJECTION» y apagó todo el servidor (caída del 05-10-2026).
+    sock.ev.on('creds.update', () => {
+      Promise.resolve(saveCreds()).catch((e) => console.error('[WA] No se pudieron guardar las credenciales:', e.message))
+    })
 
     sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
       if (qr) {
