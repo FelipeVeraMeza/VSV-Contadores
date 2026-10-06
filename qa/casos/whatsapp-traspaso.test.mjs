@@ -263,7 +263,18 @@ describe('Los comentarios de Mati del 06-10', () => {
     assert.match(MANUAL_VENTAS, /anexo de contrato/);
     assert.match(MANUAL_VENTAS, /poder o un contrato que permita el\s+uso comercial/);
     assert.match(MANUAL_VENTAS, /propón una solución compatible/);
-    assert.match(MANUAL_VENTAS, /Concluye: apto, no apto todavía/);
+    assert.match(MANUAL_VENTAS, /Concluye en voz alta/);
+  });
+  test('apto: nacionalidad, 18 años y cédula, y claves; si no es apto, el otro socio', () => {
+    // Probado con clientes simulados el 06-10: sin estas preguntas dejó contratar
+    // a un menor de 17 y no preguntó la nacionalidad a una extranjera.
+    assert.match(MANUAL_VENTAS, /«¿Eres chileno o extranjero\?»/);
+    assert.match(MANUAL_VENTAS, /«¿Tienes 18 años o más y tu cédula vigente\?»/);
+    assert.match(MANUAL_VENTAS, /propón que el otro sea el\s+representante/);
+    assert.match(MANUAL_VENTAS, /la venta no se cierra/);
+  });
+  test('la actividad con permiso sanitario se advierte (alimentos, peluquería)', () => {
+    assert.match(MANUAL_VENTAS, /permiso sanitario, que no está incluido en la creación/);
   });
   test('cierre: datos, después medio de pago, sin inventar opciones', () => {
     assert.match(INSTRUCCIONES, /¿Con qué medio de pago\s+prefieres pagar\?/);
