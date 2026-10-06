@@ -168,16 +168,30 @@ const COLOR = {
 
 const FRONT = process.env.FRONTEND_URL || 'https://vsv-contadores.vercel.app';
 
+// LOS ENLACES LLEVAN A LA TAREA · 06-10-2026
+// El botón apuntaba a /tickets, una ruta que NO existe en la app: el comodín la
+// mandaba a «/» y de ahí al dashboard. Mati lo reportó: «no me lleva a la tarea,
+// me lleva a la página principal». Ahora se usa el mismo camino que la campana
+// (`/tareas?sub=todas&tarea=<id>`, que abre el detalle de esa tarea), y cada
+// título del correo es un enlace a la suya.
+export const enlaceTarea = (id) => `${FRONT}/tareas?sub=todas&tarea=${encodeURIComponent(id)}`;
+const ENLACE_MIS_TAREAS = `${FRONT}/tareas?sub=mias`;
+
+// La tarea de un grupo de avisos, si la tiene (un aviso de proyecto no).
+const idDeTarea = (avisos) => avisos.find(a => a.entidad === 'tarea' && a.entidad_id)?.entidad_id || null;
+
 // Una fila por tarea. Tabla dentro de tabla porque es lo único que se ve igual
 // en Gmail, Outlook y el correo del teléfono.
-const filaTarea = ({ tarea, queHicieron, quien, cuantos }) => `
+const filaTarea = ({ tarea, queHicieron, quien, cuantos, enlace }) => `
               <tr>
                 <td style="padding:11px 0;border-bottom:1px solid #f1f5f9">
                   <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
                     <tr>
                       <td style="font-family:Arial,Helvetica,sans-serif;font-size:14px;
                                  line-height:20px;color:${COLOR.tinta};font-weight:bold">
-                        ${escapar(tarea)}${cuantos > 1
+                        ${enlace
+                          ? `<a href="${enlace}" style="color:${COLOR.tinta};text-decoration:none">${escapar(tarea)}</a>`
+                          : escapar(tarea)}${cuantos > 1
                           ? ` <span style="font-weight:normal;color:${COLOR.tenue}">· ${cuantos} cambios</span>`
                           : ''}
                       </td>
@@ -219,10 +233,18 @@ const armarAsunto = ({ porProyecto, total }) => {
     return `${cambios} en ${proyectos.length} proyectos`;
 };
 
-const armarHtml = ({ porProyecto, total, nombre }) => {
+export const armarHtml = ({ porProyecto, total, nombre }) => {
     let cuerpo = '';
     let lineas = 0;
     let omitidas = 0;
+    // Con UNA sola tarea, el botón la abre directo; con varias, lleva a «Mis
+    // tareas» y cada título del cuerpo es su propio enlace.
+    const idsTareas = [...new Set([...porProyecto.values()]
+        .flatMap(tareas => [...tareas.values()].map(idDeTarea)).filter(Boolean))];
+    const unaSola = idsTareas.length === 1;
+    const boton = unaSola
+        ? { href: enlaceTarea(idsTareas[0]), texto: 'Abrir la tarea' }
+        : { href: ENLACE_MIS_TAREAS, texto: 'Ver mis tareas' };
 
     for (const [proyecto, tareas] of porProyecto) {
         if (lineas >= MAX_LINEAS) { omitidas += [...tareas.values()].flat().length; continue; }
@@ -248,6 +270,7 @@ const armarHtml = ({ porProyecto, total, nombre }) => {
                 queHicieron: [...new Set(avisos.map(a => QUE_PASO[a.tipo] || 'cambió'))].join(', '),
                 quien: [...new Set(avisos.map(a => a.actor_nombre).filter(Boolean))].join(', '),
                 cuantos: avisos.length,
+                enlace: idDeTarea(avisos) ? enlaceTarea(idDeTarea(avisos)) : null,
             });
         }
     }
@@ -316,10 +339,10 @@ const armarHtml = ({ porProyecto, total, nombre }) => {
             <table role="presentation" cellpadding="0" cellspacing="0" border="0">
               <tr>
                 <td style="background:${COLOR.verde};border-radius:8px">
-                  <a href="${FRONT}/tickets"
+                  <a href="${boton.href}"
                      style="display:inline-block;padding:12px 24px;font-family:Arial,Helvetica,sans-serif;
                             font-size:13px;font-weight:bold;color:#ffffff;text-decoration:none">
-                    Ver mis tareas
+                    ${boton.texto}
                   </a>
                 </td>
               </tr>

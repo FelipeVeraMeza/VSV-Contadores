@@ -23,7 +23,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { pool, cerrar } from '../arnes.mjs';
 import { readFileSync } from 'node:fs';
-import { avisosAgrupados, destinatariosPendientes } from '../../src/utils/resumenDeAvisos.js';
+import { avisosAgrupados, destinatariosPendientes, armarHtml, enlaceTarea } from '../../src/utils/resumenDeAvisos.js';
 
 let usuarioId = null;
 let tareaId = null;
@@ -241,5 +241,35 @@ describe('Que no se pierda ningún aviso', () => {
         // Misma regla que el resto de avisos: notificar no puede voltear nada.
         assert.ok(/export const barrerResumenes = async \(\) => \{[\s\S]*?try \{/.test(src),
             'el barrido no está protegido');
+    });
+});
+
+// LOS ENLACES LLEVAN A LA TAREA · 06-10-2026
+// Mati: «no me lleva a la tarea, me lleva a la página principal». El botón
+// apuntaba a /tickets, que no existe en App.jsx: el comodín lo mandaba a «/» y
+// de ahí al dashboard.
+describe('Los enlaces del correo', () => {
+    const grupo = (pares) => new Map([['Sin proyecto', new Map(pares)]]);
+    const aviso = (id) => ({ tipo: 'tarea_asignada', entidad: 'tarea', entidad_id: id, actor_nombre: 'WhatsApp' });
+
+    test('CON UNA SOLA TAREA, EL BOTÓN ABRE ESA TAREA', () => {
+        const html = armarHtml({ porProyecto: grupo([['Llamar a Felipe', [aviso('abc-123')]]]), total: 1 });
+        assert.ok(html.includes(`href="${enlaceTarea('abc-123')}"`), 'el botón no lleva a la tarea');
+        assert.match(enlaceTarea('abc-123'), /\/tareas\?sub=todas&tarea=abc-123$/);
+        assert.match(html, /Abrir la tarea/);
+    });
+
+    test('con varias, cada título es su enlace y el botón va a Mis tareas', () => {
+        const html = armarHtml({ porProyecto: grupo([['Uno', [aviso('id-1')]], ['Dos', [aviso('id-2')]]]), total: 2 });
+        assert.ok(html.includes(enlaceTarea('id-1')) && html.includes(enlaceTarea('id-2')));
+        assert.match(html, /\/tareas\?sub=mias"/);
+    });
+
+    test('NINGÚN ENLACE APUNTA A UNA RUTA QUE NO EXISTE', () => {
+        const rutas = readFileSync('src/routes/App.jsx', 'utf8');
+        const html = armarHtml({ porProyecto: grupo([['Uno', [aviso('x')]]]), total: 1 });
+        for (const [, ruta] of html.matchAll(/href="https?:\/\/[^/"]+(\/[^?"]*)/g)) {
+            assert.ok(rutas.includes(`path="${ruta}"`), `el correo enlaza a ${ruta}, que no está en App.jsx`);
+        }
     });
 });

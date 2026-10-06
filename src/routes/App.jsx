@@ -87,6 +87,12 @@ function App() {
             {/* Si por alguna razón el sistema intenta ir a select-company, lo rebotamos al dashboard */}
             <Route path="/select-company" element={<Navigate to="/dashboard" replace />} />
 
+            {/* Los correos de «Resumen de tareas» enviados hasta el 06-10-2026
+                apuntaban a /tickets, que no existía: terminaban en el dashboard.
+                Los nuevos llevan a la tarea; los que ya están en las bandejas,
+                al menos a «Mis tareas». */}
+            <Route path="/tickets" element={<Navigate to="/tareas?sub=mias" replace />} />
+
             <Route element={<MainPage />}>
               {/* Rutas directas sin el CompanyGuard */}
               <Route path="/dashboard" element={<Dashboard />} />

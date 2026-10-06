@@ -15,10 +15,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from '@/components/ui/use-toast';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 
 const LoginPage = ({ onLogin }) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [formData, setFormData] = useState({
     identificador: '',
     clave: ''
@@ -77,8 +78,17 @@ const LoginPage = ({ onLogin }) => {
           description: "Bienvenido al ecosistema VSV Pro.",
           className: "bg-emerald-500 border-none text-white",
         });
-        // Aquí es donde nos aseguramos que vaya directo al dashboard
-        navigate('/dashboard');
+        // VOLVER A DONDE IBA · 06-10-2026
+        // ProtectedRoute guarda en `state.from` la página que se pidió sin
+        // sesión, pero acá se iba SIEMPRE al dashboard. Por eso el enlace de un
+        // correo a una tarea terminaba en la portada si había que iniciar
+        // sesión primero. Solo rutas internas: nada que empiece con «//».
+        const desde = location.state?.from;
+        const destino = desde?.pathname && desde.pathname.startsWith('/') && !desde.pathname.startsWith('//')
+          && desde.pathname !== '/login'
+          ? `${desde.pathname}${desde.search || ''}`
+          : '/dashboard';
+        navigate(destino, { replace: true });
       }
     } catch (err) {
       toast({
