@@ -6,8 +6,14 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { pool } from '../../database/db.js';
 
-const archivo = process.argv[2]
-    || 'src/DatabaseThings/migrations/2026-06-10_crm_ficha_planes_bitacora.sql';
+// Sin archivo NO se aplica nada (07-10-2026). Antes caía por defecto en la
+// migración del 10-06: un «aplicar_migracion.mjs» suelto volvía a correrla sin
+// avisar qué hacía.
+const archivo = process.argv[2];
+if (!archivo) {
+    console.error('Falta el archivo .sql. Uso: node src/DatabaseThings/migrations/aplicar_migracion.mjs <archivo.sql>');
+    process.exit(1);
+}
 
 const run = async () => {
     try {
