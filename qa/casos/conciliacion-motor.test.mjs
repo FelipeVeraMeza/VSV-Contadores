@@ -202,3 +202,69 @@ describe('E08/E19/E20 · depósitos de Flow en el banco', () => {
         assert.equal(m.size, 1);
     });
 });
+
+// ============================================================================
+// «ESTÁ EN 2 EMPRESAS: ELIGE» SIN NADA QUE ELEGIR · 07-10-2026
+// PARTY CARS y J. JARA: el correo está en dos empresas, ninguna debe nada y
+// las dos tienen facturas ya pagadas por ese monto. La bandeja decía «elige»
+// con la lista vacía. Ahora ofrece esas facturas pagadas para ligar el pago.
+// ============================================================================
+describe('D · dos empresas y facturas ya pagadas', () => {
+    const P = (id, empresaId, folio, monto) => ({ id, empresaId, empresa: `EMPRESA ${empresaId}`, folio, periodo: '2026-09', monto, fechaPago: '2026-10-02' });
+    const correos2 = new Map([['socio@dos.cl', new Set(['X', 'Y'])]]);
+    const base = { cobros: [], correos: correos2 };
+
+    test('D48 dos facturas pagadas por ese monto → media, con las dos como candidatas', () => {
+        const r = proponer({ monto: 83300, pagador: 'socio@dos.cl' },
+            { ...base, yaPagadas: [P('x1', 'X', '1500', 83300), P('y1', 'Y', '1501', 83300)] });
+        assert.equal(r.confianza, 'media');
+        assert.deepEqual(r.aplicaciones, []);
+        assert.deepEqual(r.candidatas.sort(), ['x1', 'y1']);
+        assert.match(r.motivo, /2 facturas suyas ya figuran pagadas/);
+        assert.match(r.motivo, /1500, 1501/);
+    });
+    test('D49 una sola pagada por ese monto → se sigue ligando sola (registrado)', () => {
+        const r = proponer({ monto: 83300, pagador: 'socio@dos.cl' },
+            { ...base, yaPagadas: [P('x1', 'X', '1500', 83300), P('y1', 'Y', '1501', 59500)] });
+        assert.equal(r.confianza, 'registrado');
+        assert.deepEqual(ids(r), ['x1']);
+    });
+    test('D50 ninguna pagada por ese monto → sin propuesta, lo dice', () => {
+        const r = proponer({ monto: 83300, pagador: 'socio@dos.cl' },
+            { ...base, yaPagadas: [P('x1', 'X', '1500', 59500)] });
+        assert.equal(r.confianza, null);
+        assert.match(r.motivo, /ninguna tiene facturas pendientes ni pagadas/);
+    });
+    test('D51 si una de ellas debe algo, se ofrecen sus pendientes (no las pagadas)', () => {
+        const r = proponer({ monto: 83300, pagador: 'socio@dos.cl' }, {
+            cobros: [{ id: 'x9', empresaId: 'X', empresa: 'EMPRESA X', folio: '1600', periodo: '2026-10', emision: '2026-10-01', saldo: 35700 }],
+            correos: correos2,
+            yaPagadas: [P('x1', 'X', '1500', 83300), P('y1', 'Y', '1501', 83300)],
+        });
+        assert.ok(r.candidatas.includes('x9'));
+        assert.ok(!r.candidatas.includes('y1'));
+    });
+    test('D52 «elige» nunca llega con la lista vacía', () => {
+        const casos = [
+            { monto: 83300, pagador: 'socio@dos.cl' },
+            { monto: 11900, pagador: 'socio@dos.cl' },
+            { monto: 59500 },
+        ];
+        const yaPagadas = [P('x1', 'X', '1500', 83300), P('y1', 'Y', '1501', 83300), P('x2', 'X', '1502', 11900), P('y2', 'Y', '1503', 11900)];
+        for (const pago of casos) {
+            const r = proponer(pago, { ...base, yaPagadas });
+            if (/elige/.test(r.motivo)) assert.ok(r.candidatas.length > 0 || r.aplicaciones.length > 0, r.motivo);
+        }
+    });
+});
+
+describe('D · orden de las facturas pagadas', () => {
+    test('D53 la pagada más cercana a la fecha del pago va primero', () => {
+        const P = (id, empresaId, folio, fechaPago) => ({ id, empresaId, empresa: `EMPRESA ${empresaId}`, folio, periodo: fechaPago.slice(0, 7), monto: 119000, fechaPago });
+        const r = proponer({ monto: 119000, pagador: 'socio@dos.cl', fecha: '2026-10-02' }, {
+            cobros: [], correos: new Map([['socio@dos.cl', new Set(['X', 'Y'])]]),
+            yaPagadas: [P('jul', 'X', '1357', '2026-07-07'), P('may', 'X', '1083', '2026-05-07'), P('sep', 'Y', '1463', '2026-09-30')],
+        });
+        assert.deepEqual(r.candidatas, ['sep', 'jul', 'may']);
+    });
+});

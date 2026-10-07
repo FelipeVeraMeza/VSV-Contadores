@@ -214,6 +214,16 @@ export function proponer(pago = {}, { cobros = [], correos = new Map(), yaPagada
         return res('registrado', `${motivo}; la factura ${r.folio || 's/folio'} de ${r.empresa} (${r.periodo || ''}, ${pesos(r.monto)}) ya figura pagada por ese monto: se liga a ella.`,
           [{ cobroId: r.id, monto }], { candidatas: deEllas })
       }
+      // 07-10-2026: ninguna debe nada y VARIAS facturas suyas ya figuran
+      // pagadas por ese monto (PARTY CARS, J. JARA). Antes caía en «elige» sin
+      // ninguna factura que elegir; ahora se ofrecen esas, para ligar a una.
+      if (!deEllas.length && pagadas.length > 1) {
+        // La más cercana a la fecha del pago primero: es la más probable.
+        const cerca = (c) => Math.abs(new Date(c.fechaPago || c.emision || 0) - new Date(pago.fecha || 0))
+        pagadas.sort((x, y) => cerca(x) - cerca(y))
+        return res('media', `${motivo} y ${pagadas.length} facturas suyas ya figuran pagadas por ${pesos(monto)} (${pagadas.map((c) => c.folio || 's/folio').join(', ')}): elige a cuál ligarlo.`,
+          [], { candidatas: pagadas })
+      }
     }
     return res(exactas.length ? 'baja' : tope('media'),
       `${motivo}${exactas.length ? ` y ${exactas.length} facturas tienen ese saldo` : ''}: elige.`,
