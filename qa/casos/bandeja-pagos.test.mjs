@@ -13,7 +13,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { grupoDe, avisosDe } from '../../src/lib/bandejaPagos.js';
+import { grupoDe, avisosDe, resumenSinFactura, candidatasPorEmpresa } from '../../src/lib/bandejaPagos.js';
 import { proponer } from '../../src/services/conciliacion/motor.js';
 
 const item = (propuesta, extra = {}) => ({
@@ -131,10 +131,77 @@ describe('K · avisosDe con los textos REALES del motor', () => {
 describe('K · la pantalla', () => {
     test('K50 · la bandeja usa la lógica de src/lib y recuerda la vista elegida', () => {
         const src = readFileSync(new URL('../../src/components/bancos/BandejaPagos.jsx', import.meta.url), 'utf8');
-        assert.match(src, /import \{ grupoDe, avisosDe \} from '@\/lib\/bandejaPagos'/);
+        assert.match(src, /import \{ grupoDe, avisosDe, resumenSinFactura, candidatasPorEmpresa \} from '@\/lib\/bandejaPagos'/);
         assert.doesNotMatch(src, /export const grupoDe/);                     // una sola copia de la regla
         assert.match(src, /bancos\.bandeja\.vista/);                           // la vista queda guardada
         assert.doesNotMatch(src, /window\.prompt/);                            // descartar ya no usa prompt()
         assert.match(src, /title=\{p\.motivo\}/);                              // el motivo entero sigue a mano
+        assert.doesNotMatch(src, /Confianza \{/);                            // sin el badge «Confianza media» en cada fila
+    });
+});
+
+// ============================================================================
+// SEGUNDA VUELTA · 07-10-2026 · «no se entiende, hazlo más limpio»
+// «TELEX SPA» salía cinco veces en la misma fila y «Sin factura» era un
+// párrafo por fila. Ahora: las candidatas juntas por empresa, y «sin factura»
+// en un título y un detalle.
+// ============================================================================
+describe('K · resumenSinFactura', () => {
+    test('K51 P · cliente sin facturas por ese monto → su nombre y «¿pago adelantado?»', () => {
+        const r = resumenSinFactura('El correo cfellay@forsend.cl es de MR. PASTA SPA, pero no tiene facturas pendientes ni pagadas por ese monto (¿pago adelantado?).');
+        assert.equal(r.titulo, 'MR. PASTA SPA');
+        assert.match(r.detalle, /pago adelantado/i);
+    });
+    test('K52 P · razón social con comas y puntos se respeta', () => {
+        const r = resumenSinFactura('El correo x@y.cl es de COMPAÑÍA DE SOLUCIONES, SERVICIOS Y ARQUITECTURA SPA, pero no tiene facturas pendientes ni pagadas por ese monto (¿pago adelantado?).');
+        assert.equal(r.titulo, 'COMPAÑÍA DE SOLUCIONES, SERVICIOS Y ARQUITECTURA SPA');
+    });
+    test('K53 P · correo en 2 empresas sin facturas → «Correo en 2 empresas»', () => {
+        const r = resumenSinFactura('El correo j.jarakern@gmail.com está en 2 empresas y ninguna tiene facturas pendientes ni pagadas por $83.300 (¿pago adelantado o de otra cosa?).');
+        assert.equal(r.titulo, 'Correo en 2 empresas');
+    });
+    test('K54 P · nadie conocido → «Pagador desconocido»', () => {
+        assert.equal(resumenSinFactura('Ninguna factura pendiente calza con $83.300 ni con el correo canquen.707@gmail.com.').titulo, 'Pagador desconocido');
+    });
+    test('K55 P · los textos reales del motor tienen resumen propio (no el genérico)', () => {
+        for (const pago of [{ monto: 999999 }, { monto: 35700, pagador: 'z@z.cl' }]) {
+            const r = resumenSinFactura(motor(pago).motivo);
+            assert.notEqual(r.titulo, 'Sin factura propuesta', motor(pago).motivo);
+        }
+    });
+    test('K56 C · motivo desconocido → genérico con el texto entero, sin perder nada', () => {
+        const r = resumenSinFactura('algo nuevo que dice el motor');
+        assert.equal(r.titulo, 'Sin factura propuesta');
+        assert.equal(r.detalle, 'algo nuevo que dice el motor');
+    });
+    test('K57 C · null no revienta', () => assert.equal(resumenSinFactura(null).titulo, 'Sin factura propuesta'));
+});
+
+describe('K · candidatasPorEmpresa', () => {
+    const c = (id, empresaId, empresa, folio) => ({ id, empresaId, empresa, folio });
+    test('K58 P · cinco facturas de TELEX → una empresa con cinco facturas', () => {
+        const g = candidatasPorEmpresa(['1580', '1463', '1357', '1202', '1083'].map((f, i) => c(`t${i}`, 'T', 'TELEX SPA', f)));
+        assert.equal(g.length, 1);
+        assert.equal(g[0].empresa, 'TELEX SPA');
+        assert.deepEqual(g[0].facturas.map((x) => x.folio), ['1580', '1463', '1357', '1202', '1083']);
+    });
+    test('K59 P · respeta el orden del motor (la más probable primero)', () => {
+        const g = candidatasPorEmpresa([c('1', 'B', 'CASA RITUAL', '1500'), c('2', 'P', 'PARTY CARS', '1338'), c('3', 'B', 'CASA RITUAL', '1387')]);
+        assert.deepEqual(g.map((x) => x.empresa), ['CASA RITUAL', 'PARTY CARS']);
+        assert.deepEqual(g[0].facturas.map((x) => x.folio), ['1500', '1387']);
+    });
+    test('K60 P · ocho empresas distintas → ocho grupos de una', () => {
+        const g = candidatasPorEmpresa(Array.from({ length: 8 }, (_, i) => c(`${i}`, `E${i}`, `EMPRESA ${i}`, `${1000 + i}`)));
+        assert.equal(g.length, 8);
+        assert.ok(g.every((x) => x.facturas.length === 1));
+    });
+    test('K61 C · dos empresas con el MISMO nombre y distinto id no se mezclan', () => {
+        const g = candidatasPorEmpresa([c('1', 'A', 'COMERCIAL SPA', '1'), c('2', 'B', 'COMERCIAL SPA', '2')]);
+        assert.equal(g.length, 2);
+    });
+    test('K62 C · lista vacía, null o sin nombre no revientan', () => {
+        assert.deepEqual(candidatasPorEmpresa([]), []);
+        assert.deepEqual(candidatasPorEmpresa(null), []);
+        assert.equal(candidatasPorEmpresa([{ id: 'x' }])[0].empresa, 'Sin nombre');
     });
 });

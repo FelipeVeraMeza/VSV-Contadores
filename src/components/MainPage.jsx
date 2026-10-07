@@ -279,7 +279,7 @@ function MainPage() {
               <div className={`flex items-center ${rail ? 'justify-center' : 'justify-between'} gap-2 h-[68px] px-4 border-b border-[#efe8dd] flex-shrink-0`}>
                 {!rail && (
                   <h1 className="text-[#1a1c1e] font-black text-lg flex items-center gap-2 italic uppercase tracking-tighter min-w-0">
-                    <ShieldCheck className="text-[#199b4d] h-6 w-6 flex-shrink-0" /><span className="truncate">VSV Pro</span>
+                    <ShieldCheck className="text-[#199b4d] h-6 w-6 flex-shrink-0" />{/* pr-1: la cursiva inclina la última letra fuera de la caja y `truncate` la cortaba («VSV PR»). */}<span className="truncate pr-1">VSV Pro</span>
                   </h1>
                 )}
                 <button onClick={toggleRail} title={rail ? 'Expandir panel' : 'Colapsar panel'}

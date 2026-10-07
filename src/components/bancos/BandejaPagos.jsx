@@ -26,7 +26,7 @@ import {
   descartarPagoApi, marcarDepositoFlowApi, archivarAnterioresApi, deshacerPagoApi,
 } from '@/services/conciliacionService';
 import { hoyChile, sumarDias } from '@/lib/hoyChile';
-import { grupoDe, avisosDe } from '@/lib/bandejaPagos';
+import { grupoDe, avisosDe, resumenSinFactura, candidatasPorEmpresa } from '@/lib/bandejaPagos';
 
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
 const dia = (f) => (f ? f.split('-').reverse().join('-') : '—');
@@ -42,23 +42,20 @@ const diaCorto = (f) => {
 const mesCorto = (p) => (p && /^\d{4}-\d{2}/.test(p) ? `${MESES[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}` : p || '');
 
 const GRUPOS = [
-  { id: 'aprobar', titulo: 'Para aprobar', ayuda: 'La factura propuesta calza con el pago. Revísala y aprueba.', punto: 'bg-emerald-500', tono: 'text-emerald-700' },
-  { id: 'elegir', titulo: 'Elige la factura', ayuda: 'El pago calza con más de una factura: toca la correcta y aprueba.', punto: 'bg-amber-500', tono: 'text-amber-700' },
-  { id: 'sinFactura', titulo: 'Sin factura que calce', ayuda: 'Pago adelantado, de otro servicio o de alguien que no es cliente: búscala a mano o descártalo.', punto: 'bg-slate-400', tono: 'text-slate-600' },
-  { id: 'ligar', titulo: 'Ya pagadas a mano', ayuda: 'Estas facturas ya figuran pagadas. Ligar solo deja el pago asociado; no cambia nada.', punto: 'bg-sky-500', tono: 'text-sky-700' },
+  { id: 'aprobar', columna: 'Factura propuesta', titulo: 'Para aprobar', ayuda: 'La factura propuesta calza con el pago. Revísala y aprueba.', punto: 'bg-emerald-500', tono: 'text-emerald-700' },
+  { id: 'elegir', columna: 'Toca la factura correcta', titulo: 'Elige la factura', ayuda: 'El pago calza con más de una factura: toca la correcta y aprueba.', punto: 'bg-amber-500', tono: 'text-amber-700' },
+  { id: 'sinFactura', columna: 'A quién se atribuye y por qué no calza', titulo: 'Sin factura que calce', ayuda: 'Pago adelantado, de otro servicio o de alguien que no es cliente: búscala a mano o descártalo.', punto: 'bg-slate-400', tono: 'text-slate-600' },
+  { id: 'ligar', columna: 'Factura ya pagada', titulo: 'Ya pagadas a mano', ayuda: 'Estas facturas ya figuran pagadas. Ligar solo deja el pago asociado; no cambia nada.', punto: 'bg-sky-500', tono: 'text-sky-700' },
 ];
-const CONFIANZA = {
-  exacta: { texto: 'Exacta', clase: 'text-emerald-700 bg-emerald-50' },
-  alta: { texto: 'Alta', clase: 'text-emerald-700 bg-emerald-50' },
-  media: { texto: 'Media', clase: 'text-amber-800 bg-amber-50' },
-  baja: { texto: 'Baja', clase: 'text-orange-800 bg-orange-50' },
-};
 
 const TONO_AVISO = {
   amber: 'bg-amber-50 text-amber-800 ring-amber-200',
   slate: 'bg-slate-100 text-slate-600 ring-slate-200',
   emerald: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
 };
+
+// Las mismas columnas en el encabezado y en las filas: si no, no se alinean.
+const COLUMNAS = 'md:grid-cols-[minmax(0,15rem)_6.5rem_minmax(0,1fr)_14rem]';
 
 const LS_VISTA = 'bancos.bandeja.vista';
 const leerLS = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
@@ -75,7 +72,7 @@ const BTN = {
   primario: `${btn} bg-emerald-600 text-white hover:bg-emerald-700`,
   ligar: `${btn} bg-sky-600 text-white hover:bg-sky-700`,
   secundario: `${btn} border border-[#efe8dd] bg-white text-slate-700 hover:bg-slate-50`,
-  fantasma: `${btn} px-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100`,
+  fantasma: `${btn} px-2 whitespace-nowrap text-slate-500 hover:text-slate-800 hover:bg-slate-100`,
 };
 
 // ── Elegir factura(s) a mano ────────────────────────────────────────────────
@@ -186,13 +183,16 @@ function Descartar({ item, onCerrar, onConfirmar }) {
 // ── Una fila ────────────────────────────────────────────────────────────────
 function Fila({ it, grupo, ocupado, elegida, onElegir, onAprobar, onLigar, onBuscar, onDescartar }) {
   const p = it.propuesta;
-  const avisos = avisosDe(p.motivo);
-  const conf = CONFIANZA[p.confianza];
+  // En «elegir» el motivo ya lo dice el grupo; los avisos que repiten eso
+  // («Correo en 2 empresas», «No se sabe quién pagó») sobran en la fila.
+  const avisos = avisosDe(p.motivo).filter((a) => grupo !== 'elegir' || a.tono === 'amber');
+  const porEmpresa = candidatasPorEmpresa(p.candidatas);
+  const sinFactura = resumenSinFactura(p.motivo);
   const esFlow = it.origen === 'flow';
   const candidata = p.candidatas.find((c) => c.id === elegida);
   // Las ya pagadas se muestran todas (son pocas y la ventana de «Otra factura»
-  // solo lista las pendientes); de las pendientes, las 4 primeras.
-  const MAX_CHIPS = p.candidatas.every((c) => c.pagada) ? p.candidatas.length : 4;
+  // solo lista las pendientes); de las pendientes, las 4 primeras empresas.
+  const MAX_EMPRESAS = p.candidatas.every((c) => c.pagada) ? porEmpresa.length : 4;
   const ocupadoAqui = ocupado === `ap-${it.id}` || ocupado === `li-${it.id}`;
 
   let principal = null;
@@ -211,7 +211,7 @@ function Fila({ it, grupo, ocupado, elegida, onElegir, onAprobar, onLigar, onBus
   }
 
   return (
-    <div className="grid grid-cols-[1fr_auto] md:grid-cols-[minmax(0,15rem)_6.5rem_minmax(0,1fr)_auto] gap-x-4 gap-y-2 px-4 py-3 border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
+    <div className={`grid grid-cols-[1fr_auto] ${COLUMNAS} gap-x-4 gap-y-2 px-4 py-3 border-b border-slate-100 last:border-0 hover:bg-slate-50/60`}>
       {/* Quién pagó */}
       <div className="min-w-0">
         <p className="text-[13px] font-medium text-slate-900 truncate" title={it.pagador || it.detalle}>{it.pagador || it.detalle || 'Sin datos del pagador'}</p>
@@ -228,51 +228,63 @@ function Fila({ it, grupo, ocupado, elegida, onElegir, onAprobar, onLigar, onBus
       {/* La factura */}
       <div className="col-span-2 md:col-span-1 min-w-0">
         {(grupo === 'aprobar' || grupo === 'ligar') && p.aplicaciones.map((a) => a.cobro && (
-          <div key={a.cobroId} className="flex items-start gap-2 min-w-0">
+          <div key={a.cobroId} className="flex items-start gap-2 min-w-0 [&+&]:mt-1.5">
             <ArrowRight size={13} className="mt-0.5 shrink-0 text-slate-300" />
             <div className="min-w-0">
               <p className="text-[13px] text-slate-800 truncate" title={a.cobro.empresa}>{a.cobro.empresa}</p>
               <p className="text-[11px] text-slate-500 tabular-nums">
-                Factura {a.cobro.folio || 's/folio'} · {mesCorto(a.cobro.periodo)} · {clp(a.monto)}
+                Factura {a.cobro.folio || 's/folio'} · {mesCorto(a.cobro.periodo)}
+                {/* El monto solo si no es el del pago: repetirlo era ruido. */}
+                {Math.round(a.monto) !== Math.round(it.monto) ? ` · ${clp(a.monto)}` : ''}
                 {grupo === 'ligar' && a.cobro.fechaPago ? ` · pagada el ${dia(a.cobro.fechaPago)}` : ''}
               </p>
             </div>
           </div>
         ))}
 
+        {/* Las facturas posibles, juntas por empresa: el nombre una vez y sus
+            facturas como opciones cortas. */}
         {grupo === 'elegir' && (
-          <div className="flex flex-wrap gap-1.5">
-            {p.candidatas.slice(0, MAX_CHIPS).map((c) => {
-              const sel = c.id === elegida;
-              return (
-                <button key={c.id} onClick={() => onElegir(sel ? null : c.id)} title={c.empresa}
-                  className={`max-w-[17rem] text-left rounded-lg px-2.5 py-1.5 ring-1 transition-colors ${sel ? 'bg-emerald-50 ring-emerald-400' : 'bg-white ring-[#efe8dd] hover:ring-slate-300'}`}>
-                  <span className="flex items-center gap-1.5 text-[12px] text-slate-800">
-                    <span className={`h-3 w-3 shrink-0 rounded-full border ${sel ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300'}`} />
-                    <span className="truncate">{c.empresa}</span>
-                  </span>
-                  <span className="block pl-[18px] text-[11px] text-slate-500 tabular-nums">
-                    F. {c.folio || 's/folio'} · {mesCorto(c.periodo)} · {c.pagada ? 'ya pagada' : `debe ${clp(c.saldo)}`}
-                  </span>
-                </button>
-              );
-            })}
-            {p.candidatas.length > MAX_CHIPS && (
-              <button onClick={onBuscar} className="rounded-lg px-2.5 py-1.5 text-[12px] text-slate-600 border border-dashed border-slate-300 hover:bg-slate-50">
-                +{p.candidatas.length - MAX_CHIPS} más
+          <div className="space-y-1">
+            {porEmpresa.slice(0, MAX_EMPRESAS).map((g) => (
+              <div key={g.clave} className="grid grid-cols-1 sm:grid-cols-[minmax(0,13rem)_1fr] items-start gap-x-3 gap-y-1">
+                <span className="text-[12px] leading-6 text-slate-700 truncate" title={g.empresa}>{g.empresa}</span>
+                <span className="flex flex-wrap gap-1">
+                  {g.facturas.map((c) => {
+                    const sel = c.id === elegida;
+                    return (
+                      <button key={c.id} onClick={() => onElegir(sel ? null : c.id)}
+                        title={`${g.empresa} · factura ${c.folio || 's/folio'} · ${mesCorto(c.periodo)}${c.pagada ? ' · ya pagada' : ` · debe ${clp(c.saldo)}`}`}
+                        className={`inline-flex items-center gap-1.5 h-6 rounded-full pl-1.5 pr-2.5 text-[11px] tabular-nums ring-1 transition-colors ${sel ? 'bg-emerald-50 text-emerald-900 ring-emerald-500' : 'bg-white text-slate-700 ring-[#e5ddd0] hover:ring-slate-400'}`}>
+                        <span className={`h-3 w-3 shrink-0 rounded-full border ${sel ? 'border-[3px] border-emerald-600 bg-white' : 'border-slate-300'}`} />
+                        N° {c.folio || 's/f'} · {mesCorto(c.periodo)}
+                        {c.pagada
+                          ? <span className="text-sky-700">· pagada</span>
+                          : Math.round(c.saldo) !== Math.round(it.monto) && <span className="text-slate-400">· {clp(c.saldo)}</span>}
+                      </button>
+                    );
+                  })}
+                </span>
+              </div>
+            ))}
+            {porEmpresa.length > MAX_EMPRESAS && (
+              <button onClick={onBuscar} className="text-[11px] text-slate-500 underline decoration-dotted hover:text-slate-800">
+                y {porEmpresa.length - MAX_EMPRESAS} empresa(s) más con ese monto
               </button>
             )}
           </div>
         )}
 
         {grupo === 'sinFactura' && (
-          <p className="text-[12px] text-slate-500 leading-snug line-clamp-2" title={p.motivo}>{p.motivo}</p>
+          <div className="min-w-0" title={p.motivo}>
+            <p className="text-[13px] text-slate-800 truncate">{sinFactura.titulo}</p>
+            <p className="text-[11px] text-slate-500 leading-snug">{sinFactura.detalle}</p>
+          </div>
         )}
 
-        {/* Avisos cortos + el motivo entero al pasar el mouse */}
-        {(avisos.length > 0 || conf) && grupo !== 'sinFactura' && (
+        {/* Avisos cortos; el motivo entero, al pasar el mouse por la «i» */}
+        {avisos.length > 0 && grupo !== 'sinFactura' && (
           <div className="mt-1.5 flex flex-wrap items-center gap-1">
-            {conf && grupo !== 'ligar' && <span className={`rounded px-1.5 py-px text-[10px] font-medium ${conf.clase}`}>Confianza {conf.texto.toLowerCase()}</span>}
             {avisos.map((a) => (
               <span key={a.texto} className={`rounded px-1.5 py-px text-[10px] ring-1 ring-inset ${TONO_AVISO[a.tono]}`}>{a.texto}</span>
             ))}
@@ -501,6 +513,11 @@ export default function BandejaPagos() {
               )}
             </header>
             <p className="md:hidden px-4 pt-2 text-[11px] text-slate-400">{g.ayuda}</p>
+            {!plegado && (
+              <div className={`hidden md:grid ${COLUMNAS} gap-x-4 px-4 pt-2 pb-1 text-[11px] text-slate-400 border-b border-slate-100`}>
+                <span>Quién pagó</span><span className="text-right">Monto</span><span>{g.columna}</span><span />
+              </div>
+            )}
             {!plegado && lista.map((it) => (
               <Fila key={`${it.origen}-${it.id}`} it={it} grupo={g.id} ocupado={ocupado}
                 elegida={elegidas[it.id] || null}
