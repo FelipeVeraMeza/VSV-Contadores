@@ -1,0 +1,197 @@
+// FLOW Y CONCILIACIÓN · controladores · 06-10-2026
+// Ver src/services/flow/pagosFlow.js y docs/plan-pagos-flow-conciliacion.md.
+import * as pf from '../services/flow/pagosFlow.js'
+import { ErrorFlow } from '../services/flow/flowApi.js'
+import { registrar } from '../utils/bitacora.js'
+
+const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const usuarioDe = (req) => ({ id: req.user?.usuarioId || null, nombre: req.user?.nombre || null })
+const org = (req) => req.user?.organizacionId || null
+
+const responderError = (res, e, contexto) => {
+  if (e instanceof pf.ErrorPago) return res.status(e.status || 400).json({ success: false, message: e.message })
+  if (e instanceof ErrorFlow) return res.status(502).json({ success: false, message: e.message })
+  console.error(`❌ [FLOW] ${contexto}:`, e.message)
+  return res.status(500).json({ success: false, message: 'No se pudo completar la operación.' })
+}
+
+// Avisa al cliente por WhatsApp cuando paga una venta del chat. Import perezoso:
+// el bot arrastra Baileys y no hace falta para el resto de las rutas.
+async function efectosDePago(pago) {
+  if (pago?.origen !== 'whatsapp' || !pago.conversacion_id) return
+  try {
+    const bot = await import('../services/whatsapp/whatsappBot.js')
+    await bot.avisarPagoRecibido?.(pago)
+  } catch (e) {
+    console.error('⚠️ [FLOW] No se pudo avisar el pago por WhatsApp:', e.message)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// PÚBLICAS (las llama Flow o el navegador del cliente, sin sesión)
+// ---------------------------------------------------------------------------
+
+/**
+ * POST /api/flow/confirmacion  { token }
+ * Flow avisa que un pago cambió. NO se confía en nada de lo que llega: con el
+ * token se le pregunta a Flow el estado, firmado con nuestra clave (caso A26).
+ * Si Flow no responde, se contesta 500 para que reintente (A29).
+ */
+export const confirmacion = async (req, res) => {
+  const token = req.body?.token || req.query?.token
+  try {
+    const { pago, recienPagado } = await pf.confirmarPorToken(token)
+    if (recienPagado) await efectosDePago(pago)
+    return res.status(200).send('OK')
+  } catch (e) {
+    if (e instanceof pf.ErrorPago) return res.status(400).send('Token inválido')
+    if (e instanceof ErrorFlow && e.status && e.status < 500) {
+      console.warn(`⚠️ [FLOW] Aviso con token que Flow no reconoce: ${e.message}`)
+      return res.status(400).send('Token desconocido')
+    }
+    console.error('❌ [FLOW] No se pudo procesar el aviso:', e.message)
+    return res.status(500).send('Reintentar')
+  }
+}
+
+/**
+ * POST|GET /api/flow/retorno  { token }
+ * El cliente vuelve de pagar. Se consulta el estado y se lo manda a la página
+ * pública /pago con lo justo para mostrar: estado, monto y asunto (A05, A24, A42).
+ */
+export const retorno = async (req, res) => {
+  const token = req.body?.token || req.query?.token
+  const ir = (q) => res.redirect(303, `${pf.FRONT}/pago?${new URLSearchParams(q)}`)
+  try {
+    const { pago, recienPagado } = await pf.confirmarPorToken(token)
+    if (recienPagado) await efectosDePago(pago)
+    return ir({ estado: pago.estado, monto: String(Math.round(Number(pago.monto) || 0)), asunto: String(pago.asunto || '').slice(0, 120) })
+  } catch {
+    return ir({ estado: 'desconocido' })
+  }
+}
+
+// ---------------------------------------------------------------------------
+// CON SESIÓN Y MÓDULO FACTURACIÓN
+// ---------------------------------------------------------------------------
+
+export const verBandeja = async (req, res) => {
+  try {
+    return res.json({ success: true, ...(await pf.bandeja(org(req), { desde: req.query.desde || null })) })
+  } catch (e) { return responderError(res, e, 'bandeja') }
+}
+
+export const sincronizar = async (req, res) => {
+  try {
+    const { desde, hasta } = req.body || {}
+    const r = await pf.sincronizar({ organizacionId: org(req), desde, hasta })
+    await registrar(req, {
+      modulo: 'cobros', accion: 'flow_sincronizar', descripcion: `Pagos de Flow del ${desde} al ${hasta}: ${r.leidos} leídos, ${r.nuevos} nuevos.`, detalle: r,
+    })
+    return res.json({ success: true, ...r })
+  } catch (e) { return responderError(res, e, 'sincronizar') }
+}
+
+const validarOrigen = (b) => {
+  if (!['flow', 'banco'].includes(b?.origen) || !ES_UUID.test(String(b?.id || ''))) {
+    throw new pf.ErrorPago('Falta el pago (origen e id).')
+  }
+}
+
+export const aprobar = async (req, res) => {
+  try {
+    const b = req.body || {}
+    validarOrigen(b)
+    const aplicaciones = Array.isArray(b.aplicaciones) ? b.aplicaciones : []
+    if (aplicaciones.some((a) => !ES_UUID.test(String(a?.cobroId || '')))) throw new pf.ErrorPago('Factura inválida.')
+    const via = ['orden', 'sugerida', 'manual'].includes(b.via) ? b.via : 'manual'
+    const r = await pf.aprobar({
+      organizacionId: org(req), usuario: usuarioDe(req), origen: b.origen, id: b.id,
+      aplicaciones, via, confianza: b.confianza || null, nota: b.nota ? String(b.nota).slice(0, 500) : null,
+    })
+    await registrar(req, {
+      modulo: 'cobros', accion: 'pago_aprobado', entidad: b.origen === 'flow' ? 'pago_flow' : 'movimiento', entidadId: b.id,
+      descripcion: r.ventaNueva
+        ? 'Pago de venta nueva verificado (sin factura todavía).'
+        : `Pago aplicado a ${r.aplicado.map((a) => `factura ${a.folio} ($${a.monto.toLocaleString('es-CL')}${a.pagada ? ', pagada' : ', abono'})`).join(', ')}`,
+      detalle: { ...r, via },
+    })
+    return res.json({ success: true, ...r })
+  } catch (e) { return responderError(res, e, 'aprobar') }
+}
+
+export const aprobarEnBloque = async (req, res) => {
+  try {
+    const tipo = req.body?.tipo === 'registrados' ? 'registrados' : 'aprobables'
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((x) => ES_UUID.test(String(x))) : null
+    const r = await pf.aprobarEnBloque({ organizacionId: org(req), usuario: usuarioDe(req), ids, tipo })
+    await registrar(req, {
+      modulo: 'cobros', accion: tipo === 'registrados' ? 'pagos_ligados_en_bloque' : 'pagos_aprobados_en_bloque',
+      descripcion: `${r.aprobados} pago(s) ${tipo === 'registrados' ? 'ligados a facturas ya pagadas' : `aprobados por $${Math.round(r.monto).toLocaleString('es-CL')}`}; ${r.saltados.length} saltados.`,
+      detalle: r,
+    })
+    return res.json({ success: true, ...r })
+  } catch (e) { return responderError(res, e, 'aprobar en bloque') }
+}
+
+export const vincularYaPagada = async (req, res) => {
+  try {
+    const b = req.body || {}
+    validarOrigen(b)
+    if (!ES_UUID.test(String(b.cobroId || ''))) throw new pf.ErrorPago('Factura inválida.')
+    const r = await pf.vincularYaPagada({ organizacionId: org(req), usuario: usuarioDe(req), origen: b.origen, id: b.id, cobroId: b.cobroId })
+    await registrar(req, { modulo: 'cobros', accion: 'pago_ligado', entidadId: b.id, descripcion: `Pago ligado a la factura ${r.folio}, que ya figuraba pagada.` })
+    return res.json({ success: true, ...r })
+  } catch (e) { return responderError(res, e, 'ligar pago') }
+}
+
+export const deshacer = async (req, res) => {
+  try {
+    const b = req.body || {}
+    validarOrigen(b)
+    const r = await pf.deshacer({ organizacionId: org(req), origen: b.origen, id: b.id })
+    await registrar(req, { modulo: 'cobros', accion: 'pago_deshecho', entidadId: b.id, descripcion: `Se deshizo la aprobación de un pago (${r.facturasRevertidas} factura(s)).`, detalle: r })
+    return res.json({ success: true, ...r })
+  } catch (e) { return responderError(res, e, 'deshacer') }
+}
+
+export const descartar = async (req, res) => {
+  try {
+    const b = req.body || {}
+    validarOrigen(b)
+    const r = await pf.descartar({ organizacionId: org(req), usuario: usuarioDe(req), origen: b.origen, id: b.id, nota: b.nota })
+    await registrar(req, { modulo: 'cobros', accion: 'pago_descartado', entidadId: b.id, descripcion: `Pago descartado: ${String(b.nota || '').slice(0, 200)}` })
+    return res.json({ success: true, ...r })
+  } catch (e) { return responderError(res, e, 'descartar') }
+}
+
+export const marcarDeposito = async (req, res) => {
+  try {
+    const { movimientoId, pagoIds } = req.body || {}
+    if (!ES_UUID.test(String(movimientoId || '')) || !Array.isArray(pagoIds) || !pagoIds.every((x) => ES_UUID.test(String(x)))) {
+      throw new pf.ErrorPago('Faltan el movimiento y sus pagos.')
+    }
+    const r = await pf.marcarDeposito({ organizacionId: org(req), usuario: usuarioDe(req), movimientoId, pagoIds })
+    await registrar(req, { modulo: 'cobros', accion: 'deposito_flow', entidadId: movimientoId, descripcion: `Depósito de Flow explicado: ${r.pagos} pago(s), $${r.suma.toLocaleString('es-CL')}.` })
+    return res.json({ success: true, ...r })
+  } catch (e) { return responderError(res, e, 'depósito') }
+}
+
+export const archivarAnteriores = async (req, res) => {
+  try {
+    const r = await pf.archivarAnteriores({ organizacionId: org(req), usuario: usuarioDe(req), hasta: req.body?.hasta })
+    await registrar(req, { modulo: 'cobros', accion: 'cartola_historica', descripcion: `${r.archivados} abono(s) anteriores al ${req.body?.hasta} archivados como históricos.` })
+    return res.json({ success: true, ...r })
+  } catch (e) { return responderError(res, e, 'archivar') }
+}
+
+export const enlaceDeCobro = async (req, res) => {
+  try {
+    if (!ES_UUID.test(String(req.params.cobroId || ''))) throw new pf.ErrorPago('Factura inválida.')
+    const r = await pf.enlaceDeCobro({ organizacionId: org(req), cobroId: req.params.cobroId, creadoPor: req.user?.usuarioId || null })
+    if (!r.reutilizado) {
+      await registrar(req, { modulo: 'cobros', accion: 'enlace_flow', entidad: 'cobro', entidadId: req.params.cobroId, descripcion: `Enlace de pago Flow por $${Math.round(Number(r.pago.monto)).toLocaleString('es-CL')}.` })
+    }
+    return res.json({ success: true, enlace: r.enlace, monto: Number(r.pago.monto), reutilizado: r.reutilizado, vence: r.pago.vence_at })
+  } catch (e) { return responderError(res, e, 'enlace de cobro') }
+}

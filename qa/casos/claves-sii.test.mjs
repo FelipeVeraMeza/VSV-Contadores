@@ -181,7 +181,10 @@ describe('El estado del cifrado', () => {
         assert.ok(/const cifrar = \(v\) => \(vacio\(v\) \? '' : encrypt\(/.test(clientes)
                   && /const sii = claveSII !== undefined \? cifrar\(claveSII\)/.test(clientes),
             'actualizar un cliente guardaría la clave del SII sin cifrar');
-        assert.ok(/INSERT INTO empresa_credenciales[\s\S]{0,400}encrypt\(siiPassword\)/.test(companies),
+        // Desde que la clave vacía se guarda '' (y no encrypt('')), la llamada
+        // pasa por `cifrarOVacio`, que cifra todo lo que no esté vacío.
+        assert.ok(/const cifrarOVacio = \(v\) => \(v && String\(v\)\.trim\(\) \? encrypt\(/.test(companies)
+                  && /INSERT INTO empresa_credenciales[\s\S]{0,400}cifrarOVacio\(siiPassword\)/.test(companies),
             'crear una empresa guardaría la clave del SII sin cifrar');
     });
 

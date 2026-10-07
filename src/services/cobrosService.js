@@ -105,9 +105,9 @@ export const previsualizarFacturacionApi = (sessionId, periodo) => {
 
 // Facturación masiva: emite el lote. Si se pasa `facturas` (lista revisada), emite
 // exactamente esa; si no, el backend la arma sola desde la BD.
-export const facturarMasivoApi = (sessionId, facturas, periodo) => {
+export const facturarMasivoApi = (sessionId, facturas, periodo, mesPago) => {
   return fetchWithAuth('/cobros/facturar-masivo', sessionId,
-    { method: 'POST', body: { ...(facturas ? { facturas } : {}), ...(periodo ? { periodo } : {}) } });
+    { method: 'POST', body: { ...(facturas ? { facturas } : {}), ...(periodo ? { periodo } : {}), ...(mesPago ? { mesPago } : {}) } });
 };
 
 // Progreso en vivo del robot masivo

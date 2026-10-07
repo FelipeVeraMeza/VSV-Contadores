@@ -22,7 +22,7 @@ describe('La marca de traspaso', () => {
     assert.equal(r.texto, 'Alguien del equipo lo va a contactar.');
   });
   test('sin marca no hay traspaso', () => {
-    assert.deepEqual(extraerTraspaso('Sí, lo hacemos.'), { texto: 'Sí, lo hacemos.', motivo: null, servicios: [], cotizado: false, datos: {}, ficha: {} });
+    assert.deepEqual(extraerTraspaso('Sí, lo hacemos.'), { texto: 'Sí, lo hacemos.', motivo: null, servicios: [], cotizado: false, datos: {}, ficha: {}, pago: null, noContrata: null });
   });
   // 05-10-2026: «¿cuáles son los valores?» se contestaba preguntando cuánto
   // factura, sin saber si buscaba contabilidad u oficina virtual.
@@ -72,8 +72,11 @@ describe('La marca de traspaso', () => {
     assert.match(INSTRUCCIONES, /VENTA CRUZADA, UNA SOLA VEZ/);
     assert.match(INSTRUCCIONES, /No la sumes al total ni la des por\s+aceptada/);
   });
-  test('las instrucciones no dejan inventar medios de pago', () => {
-    assert.match(INSTRUCCIONES, /NO conoces los medios de pago/);
+  test('el modelo nunca escribe los datos de pago: los manda el sistema', () => {
+    // Desde el 06-10 hay medios de pago reales (Flow y cuenta BCI), pero el
+    // modelo solo marca [[PAGO]]: un dígito mal copiado manda la plata a otro lado.
+    assert.match(INSTRUCCIONES, /NUNCA escribas tú el enlace, la cuenta, el banco ni el RUT/);
+    assert.doesNotMatch(INSTRUCCIONES, /70809538|flow\.cl/, 'los datos de pago no van en el prompt');
   });
   test('las instrucciones prohíben pedir claves y prometer «contratado»', () => {
     assert.match(INSTRUCCIONES, /NUNCA pidas claves/);
@@ -276,10 +279,81 @@ describe('Los comentarios de Mati del 06-10', () => {
   test('la actividad con permiso sanitario se advierte (alimentos, peluquería)', () => {
     assert.match(MANUAL_VENTAS, /permiso sanitario, que no está incluido en la creación/);
   });
-  test('cierre: datos, después medio de pago, sin inventar opciones', () => {
-    assert.match(INSTRUCCIONES, /¿Con qué medio de pago\s+prefieres pagar\?/);
-    assert.match(INSTRUCCIONES, /No ofrezcas opciones ni des datos para pagar/);
-    assert.match(INSTRUCCIONES, /pago: <medio que dijo>/);
+  test('cierre de Mati (20:43): ¿contratar? → débito, crédito o transferencia → comprobante', () => {
+    assert.match(INSTRUCCIONES, /«¿Te gustaría contratar el servicio\?»/);
+    assert.match(INSTRUCCIONES, /«¿Cómo prefieres pagar: débito, crédito o transferencia\?»/);
+    // 06-10: la marca lleva los CÓDIGOS de lo contratado; el servidor pone los precios.
+    assert.match(INSTRUCCIONES, /\[\[PAGO: débito \| formaliza, paquete_oficina_patente, firma x2\]\]/);
+    assert.match(INSTRUCCIONES, /Códigos para la marca PAGO/);
+    assert.match(INSTRUCCIONES, /\[\[NO_CONTRATA:/);
+    assert.match(INSTRUCCIONES, /«Lo voy a pensar» NO es un no/);
+  });
+  test('los datos de pago son EXACTAMENTE los de Mati', async () => {
+    const { DATOS_DE_PAGO, ENLACE_FLOW, medioDePago } = await import('../../src/services/whatsapp/cierre.js');
+    assert.equal(ENLACE_FLOW, 'https://www.flow.cl/btn.php?token=xe78c9acb73c3eff5e917d5c932a4a2f7f971abe');
+    assert.match(DATOS_DE_PAGO.tarjeta, /flow\.cl\/btn\.php\?token=xe78c9acb73c3eff5e917d5c932a4a2f7f971abe/);
+    for (const dato of ['VOLLAIRE & OLIVOS SIMPLE PYME LTDA', 'Banco BCI', 'Cuenta corriente',
+      'RUT 78.306.207-0', '70809538', 'matias.olivos@vsvconsultores.com']) {
+      assert.ok(DATOS_DE_PAGO.transferencia.includes(dato), `falta «${dato}» en los datos de transferencia`);
+    }
+    for (const t of Object.values(DATOS_DE_PAGO)) assert.match(t, /comprobante/, 'no pide el comprobante');
+    assert.equal(medioDePago('débito'), 'tarjeta');
+    assert.equal(medioDePago('crédito'), 'tarjeta');
+    assert.equal(medioDePago('transferencia'), 'transferencia');
+    assert.equal(medioDePago('efectivo'), null, 'un medio que no existe no manda datos');
+    assert.equal(medioDePago('débito o transferencia'), null, 'nombrar dos medios no es elegir');
+  });
+  test('el mensaje de pago dice el monto (el enlace de Flow es uno para todo)', async () => {
+    const { montoDe, datosDePago } = await import('../../src/services/whatsapp/cierre.js');
+    assert.equal(montoDe('Perfecto, son $83.300 en total.'), '$83.300');
+    assert.equal(montoDe('$70.000 + IVA, $83.300 en total'), '$83.300', 'el total, no el neto');
+    assert.equal(montoDe('Go $40.000 o Executive $70.000'), null, 'con dos montos y sin total no adivina');
+    assert.match(datosDePago('tarjeta', '$83.300'), /Al pagar, ingresa el monto: \$83\.300\./);
+    assert.match(datosDePago('transferencia', '$119.000'), /Monto a transferir: \$119\.000/);
+    assert.match(datosDePago('tarjeta', null), /ingresa el monto total que te indiqué/);
+  });
+  test('LOS DATOS DE PAGO SALEN SOLO CUANDO EL CLIENTE ELIGIÓ (no por la marca del modelo)', async () => {
+    // Medido contra Gemini el 06-10: al PREGUNTAR el medio dejó la marca con
+    // las tres opciones. Con la regla vieja, la cuenta salía antes de elegir.
+    const { medioElegido } = await import('../../src/services/whatsapp/cierre.js');
+    assert.equal(medioElegido({ marca: 'débito | crédito | transferencia', mensajeCliente: 'Sí, dale, contratemos' }), null);
+    assert.equal(medioElegido({ marca: 'transferencia', mensajeCliente: 'por transferencia' }), 'transferencia');
+    assert.equal(medioElegido({ marca: 'transferencia', mensajeCliente: 'con débito mejor' }), 'tarjeta',
+      'manda lo que dijo el cliente, aunque el modelo marque otra cosa');
+    assert.equal(medioElegido({ marca: null, mensajeCliente: 'transferencia' }), null, 'sin marca no se manda');
+  });
+  test('las marcas de cierre se leen y no llegan al cliente', () => {
+    const r = extraerTraspaso('Perfecto, son $119.000 en total.\n[[PAGO: transferencia]]');
+    assert.equal(r.pago, 'transferencia');
+    assert.equal(r.texto, 'Perfecto, son $119.000 en total.');
+    const n = extraerTraspaso('Gracias, quedo atento.\n[[NO_CONTRATA: encontró otra oficina]]');
+    assert.equal(n.noContrata, 'encontró otra oficina');
+    assert.equal(n.texto, 'Gracias, quedo atento.');
+  });
+  test('NO CONTRATA: el prospecto pasa a inactivo con historial; un cliente no se toca', async () => {
+    const { marcarNoContrata } = await import('../../src/services/whatsapp/whatsappRepo.js');
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      const { rows: [s] } = await c.query(`SELECT * FROM whatsapp_sesion WHERE organizacion_id IS NOT NULL LIMIT 1`);
+      const nueva = async (estado, tel) => {
+        const { rows: [p] } = await c.query(
+          `INSERT INTO persona (nombre, estado, organizacion_id, activo) VALUES ('QA cierre', $1, $2, true) RETURNING id`,
+          [estado, s.organizacion_id]);
+        await c.query(`INSERT INTO persona_telefono (persona_id, telefono, telefono_norm) VALUES ($1, $2, $2)`, [p.id, tel]);
+        return p.id;
+      };
+      const prospecto = await nueva('prospecto', '56911112222');
+      const r = await marcarNoContrata({ sesion: s, telefono: '56911112222', motivo: 'no le interesa' }, c);
+      assert.equal(r.cambiado, true);
+      const { rows: [p] } = await c.query(`SELECT estado FROM persona WHERE id = $1`, [prospecto]);
+      assert.equal(p.estado, 'inactivo');
+      const { rows: [h] } = await c.query(`SELECT motivo FROM persona_estado_historial WHERE persona_id = $1`, [prospecto]);
+      assert.match(h.motivo, /No quiso contratar por WhatsApp: no le interesa/);
+      await nueva('activo', '56933334444');
+      assert.equal((await marcarNoContrata({ sesion: s, telefono: '56933334444', motivo: 'x' }, c)).cambiado, false,
+        'un cliente que dice que no a un servicio extra sigue siendo cliente');
+    } finally { await c.query('ROLLBACK'); c.release(); }
   });
 });
 
@@ -313,5 +387,35 @@ describe('Las gráficas de apoyo', () => {
     const { dioPrecio } = await import('../../src/services/whatsapp/graficas.js');
     assert.equal(dioPrecio('cuesta $70.000 + IVA'), true);
     assert.equal(dioPrecio('cada firma cuesta $500'), false);
+  });
+});
+
+describe('El tarifario del servidor (D5: el monto no lo pone la IA)', () => {
+  const ORG = 'e5815fad-7ecb-4903-a28c-0c2188583e24';
+  test('C05 creación + paquete oficina y patente + 2 firmas = $239.000', async () => {
+    const { cotizar, itemsDeMarca } = await import('../../src/services/whatsapp/tarifario.js');
+    const c = await cotizar(itemsDeMarca('débito | formaliza, paquete_oficina_patente, firma x2'), ORG);
+    assert.equal(c.ok, true);
+    assert.equal(c.total, 239000);
+  });
+  test('C06/C08 oficina virtual $83.300; RRHH x3 $35.700', async () => {
+    const { cotizar, itemsDeMarca } = await import('../../src/services/whatsapp/tarifario.js');
+    assert.equal((await cotizar(itemsDeMarca('débito | oficina_virtual'), ORG)).total, 83300);
+    assert.equal((await cotizar(itemsDeMarca('débito | rrhh x3'), ORG)).total, 35700);
+  });
+  test('C07 Go tramo 2 sale de la tabla oficial: $47.600', async () => {
+    const { cotizar, itemsDeMarca } = await import('../../src/services/whatsapp/tarifario.js');
+    assert.equal((await cotizar(itemsDeMarca('crédito | go_2'), ORG)).total, 47600);
+  });
+  test('C28 lo que no tiene precio fijo no se cotiza (lo ve el equipo)', async () => {
+    const { cotizar, itemsDeMarca } = await import('../../src/services/whatsapp/tarifario.js');
+    assert.equal((await cotizar(itemsDeMarca('débito | web'), ORG)).ok, false);
+    assert.equal((await cotizar(itemsDeMarca('débito | go'), ORG)).ok, false, 'Go sin tramo no se puede cotizar');
+    assert.equal((await cotizar(itemsDeMarca('débito'), ORG)).ok, false);
+    assert.equal((await cotizar(itemsDeMarca('débito | formaliza, inventado'), ORG)).ok, false, 'un código raro no cobra de menos');
+  });
+  test('C09 la firma va sin IVA', async () => {
+    const { cotizar, itemsDeMarca } = await import('../../src/services/whatsapp/tarifario.js');
+    assert.equal((await cotizar(itemsDeMarca('débito | firma x2'), ORG)).total, 1000);
   });
 });

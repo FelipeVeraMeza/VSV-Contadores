@@ -1,170 +1,278 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Building2 } from 'lucide-react';
+import { Building2, Download, AlertTriangle, CheckCircle2, ArrowDownUp, Copy } from 'lucide-react';
 import { Input } from '@/components/ui/input';
+import { ordenarCartola, resumenPorMes, duplicadosProbables, etiquetaCuenta, nombreBanco } from '@/lib/cartola';
 
-const MovimientosBancarios = ({ movimientos = [] }) => {
+// MOVIMIENTOS DE LA CARTOLA · 06-10-2026 / 07-10-2026
+// 06-10: estado de conciliación (pendiente / conciliado / ignorado) con su
+// filtro y los totales del mes.
+// 07-10: la vista del CONTADOR, por cuenta y por mes:
+//   · saldo inicial, abonos, cargos y saldo final, y si CUADRA (inicial +
+//     abonos − cargos = final). Si no cuadra, en qué fila se corta la cadena de
+//     saldos: ahí falta un movimiento en la cartola.
+//   · los movimientos en el orden REAL del banco (el del mismo día se ordena
+//     encadenando saldos; ver lib/cartola.js) y con el saldo de cada fila.
+//   · los repetidos (abril-2026 entró dos veces) se marcan y no se suman.
+//   · exportar a Excel: hoja «Resumen» y hoja «Movimientos».
+const ESTADOS = {
+    PENDIENTE: { texto: 'Pendiente', clase: 'bg-slate-100 text-slate-600' },
+    CONCILIADO: { texto: 'Conciliado', clase: 'bg-emerald-50 text-emerald-700' },
+    IGNORADO: { texto: 'Ignorado', clase: 'bg-amber-50 text-amber-700' },
+};
+const FILTROS = [
+    { id: 'todos', texto: 'Todos' },
+    { id: 'PENDIENTE', texto: 'Pendientes' },
+    { id: 'CONCILIADO', texto: 'Conciliados' },
+    { id: 'IGNORADO', texto: 'Ignorados' },
+    { id: 'abonos', texto: 'Solo abonos' },
+    { id: 'cargos', texto: 'Solo cargos' },
+];
+
+const clp = (n) => (n === null || n === undefined ? '—' : `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`);
+const dia = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('-') : '—');
+const nombreMes = (k) => {
+    const [a, m] = k.split('-').map(Number);
+    const n = new Date(a, m - 1, 1).toLocaleString('es-CL', { month: 'long' });
+    return `${n.charAt(0).toUpperCase()}${n.slice(1)} ${a}`;
+};
+const leerPreferencia = (k, porDefecto) => { try { return localStorage.getItem(k) || porDefecto; } catch { return porDefecto; } };
+const guardarPreferencia = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
+
+const Cifra = ({ titulo, valor, clase = 'text-slate-900', nota }) => (
+    <div className="px-3 py-2 min-w-0">
+        <div className="text-[11px] text-slate-500">{titulo}</div>
+        <div className={`text-sm font-semibold tabular-nums truncate ${clase}`}>{valor}</div>
+        {nota && <div className="text-[11px] text-slate-400 truncate">{nota}</div>}
+    </div>
+);
+
+const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa = '' }) => {
     const [searchTerm, setSearchTerm] = useState('');
     const [mesActivo, setMesActivo] = useState('');
+    const [filtro, setFiltro] = useState('todos');
+    const [orden, setOrden] = useState(() => leerPreferencia('bancos.orden', 'nuevos'));
+    const unaCuenta = Boolean(cuenta);
 
-    // --- AGRUPAR POR MES Y REPARAR FECHAS ---
-    const movimientosPorMes = useMemo(() => {
-        const agrupados = {};
-        
-        if (!movimientos || movimientos.length === 0) return agrupados;
+    const repetidos = useMemo(() => duplicadosProbables(movimientos), [movimientos]);
+    const validos = useMemo(() => movimientos.filter((m) => !repetidos.has(m.id)), [movimientos, repetidos]);
 
-        movimientos.forEach(mov => {
-            if (!mov.fecha) return;
-
-            const fechaLimpia = typeof mov.fecha === 'string' && mov.fecha.includes('T') 
-                ? mov.fecha.split('T')[0] 
-                : mov.fecha;
-                
-            const partes = fechaLimpia.split(/[-/]/); 
-            if (partes.length !== 3) return; 
-
-            let anio, mes, dia;
-            if (partes[0].length === 4) { 
-                [anio, mes, dia] = partes;
-            } else { 
-                [dia, mes, anio] = partes;
-            }
-
-            const fechaObj = new Date(anio, mes - 1, dia);
-            const nombreMes = fechaObj.toLocaleString('es-ES', { month: 'long' });
-            const llaveMes = `${nombreMes.charAt(0).toUpperCase() + nombreMes.slice(1)} de ${anio}`;
-
-            if (!agrupados[llaveMes]) agrupados[llaveMes] = [];
-            agrupados[llaveMes].push(mov);
-        });
-
-        return agrupados;
-    }, [movimientos]);
-
-    const mesesDisponibles = Object.keys(movimientosPorMes);
-
-    // --- AUTO-SELECCIONAR EL PRIMER MES CON DATOS ---
-    useEffect(() => {
-        if (mesesDisponibles.length > 0) {
-            if (!mesesDisponibles.includes(mesActivo)) {
-                setMesActivo(mesesDisponibles[0]);
-            }
-        } else {
-            setMesActivo('');
+    // Con una cuenta: resumen con saldos y cuadratura. Con «todas»: solo
+    // abonos y cargos (los saldos de cuentas distintas no se encadenan).
+    const meses = useMemo(() => {
+        if (unaCuenta) return resumenPorMes(validos);
+        const porMes = new Map();
+        for (const m of validos) {
+            const k = String(m.fecha || '').slice(0, 7);
+            if (!/^\d{4}-\d{2}$/.test(k)) continue;
+            const r = porMes.get(k) || { mes: k, movimientos: 0, abonos: 0, cargos: 0 };
+            r.movimientos++; r.abonos += Number(m.abono) || 0; r.cargos += Number(m.cargo) || 0;
+            porMes.set(k, r);
         }
-    }, [mesesDisponibles, mesActivo]);
+        return [...porMes.values()].sort((a, b) => b.mes.localeCompare(a.mes));
+    }, [validos, unaCuenta]);
+
+    useEffect(() => {
+        if (meses.length && !meses.some((m) => m.mes === mesActivo)) setMesActivo(meses[0].mes);
+        if (!meses.length && mesActivo) setMesActivo('');
+    }, [meses, mesActivo]);
+
+    const resumen = meses.find((m) => m.mes === mesActivo) || null;
+    const cortes = useMemo(() => new Map((resumen?.cortes || []).map((c) => [c.id, c])), [resumen]);
+
+    // Las filas del mes (incluidos los repetidos, marcados) en el orden real.
+    const delMes = useMemo(() => {
+        const delPeriodo = movimientos.filter((m) => String(m.fecha || '').startsWith(mesActivo));
+        const buenos = delPeriodo.filter((m) => !repetidos.has(m.id));
+        const ordenados = unaCuenta ? ordenarCartola(buenos) : [...buenos].sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
+        // Los repetidos, siempre al final: no son parte de la cartola.
+        return [...(orden === 'nuevos' ? ordenados.reverse() : ordenados), ...delPeriodo.filter((m) => repetidos.has(m.id))];
+    }, [movimientos, mesActivo, repetidos, orden, unaCuenta]);
 
     const dataFiltrada = useMemo(() => {
-        const base = movimientosPorMes[mesActivo] || [];
-        return base.filter(mov => 
-            mov.descripcion?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            mov.oficina?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            mov.documento?.toString().includes(searchTerm)
-        );
-    }, [movimientosPorMes, mesActivo, searchTerm]);
+        const t = searchTerm.trim().toLowerCase();
+        const soloDigitos = t.replace(/\D/g, '');
+        return delMes.filter((mov) => {
+            if (filtro === 'abonos' && !(Number(mov.abono) > 0)) return false;
+            if (filtro === 'cargos' && !(Number(mov.cargo) > 0)) return false;
+            if (ESTADOS[filtro] && (mov.estado || 'PENDIENTE') !== filtro) return false;
+            if (!t) return true;
+            // Buscar por monto: «59500» o «59.500» encuentran el abono de $59.500.
+            if (soloDigitos && (String(Math.round(Number(mov.abono) || 0)) === soloDigitos || String(Math.round(Number(mov.cargo) || 0)) === soloDigitos)) return true;
+            return mov.descripcion?.toLowerCase().includes(t) || mov.oficina?.toLowerCase().includes(t) || mov.documento?.toString().includes(t);
+        });
+    }, [delMes, searchTerm, filtro]);
 
-    const totalMostrado = dataFiltrada.length;
+    const porConciliar = useMemo(() => {
+        const p = delMes.filter((m) => !repetidos.has(m.id) && (m.estado || 'PENDIENTE') === 'PENDIENTE' && Number(m.abono) > 0);
+        return { n: p.length, monto: p.reduce((s, m) => s + (Number(m.abono) || 0), 0) };
+    }, [delMes, repetidos]);
+    const repetidosDelMes = delMes.filter((m) => repetidos.has(m.id)).length;
 
-    // Función auxiliar para formatear dinero
-    const formatMoney = (amount) => {
-        return Number(amount).toLocaleString('es-CL', { style: 'currency', currency: 'CLP' });
+    const cambiarOrden = () => {
+        const nuevo = orden === 'nuevos' ? 'libro' : 'nuevos';
+        setOrden(nuevo); guardarPreferencia('bancos.orden', nuevo);
+    };
+
+    const exportar = async () => {
+        const { utils, writeFile } = await import('xlsx');
+        const nombreCuenta = cuenta ? etiquetaCuenta(cuenta) : 'Todas las cuentas';
+        const hojaResumen = [
+            ['Empresa', nombreEmpresa || cuenta?.razonSocial || ''],
+            ['Cuenta', nombreCuenta],
+            ['Período', nombreMes(mesActivo)],
+            [],
+            ['Saldo inicial', unaCuenta ? resumen?.saldoInicial ?? '' : ''],
+            ['Abonos', resumen?.abonos ?? 0],
+            ['Cargos', resumen?.cargos ?? 0],
+            ['Saldo final', unaCuenta ? resumen?.saldoFinal ?? '' : ''],
+            ['Cuadra', unaCuenta ? (resumen?.cuadra ? 'Sí' : `No (diferencia ${resumen?.diferencia ?? 0}; ${resumen?.cortes?.length ?? 0} corte(s))`) : 'No aplica (varias cuentas)'],
+            ['Abonos por conciliar', `${porConciliar.n} · ${porConciliar.monto}`],
+            ...(repetidosDelMes ? [['Movimientos repetidos excluidos', repetidosDelMes]] : []),
+        ];
+        const filas = delMes.map((m) => ({
+            Fecha: dia(m.fecha),
+            ...(unaCuenta ? {} : { Cuenta: `${nombreBanco(m.banco)}${m.numeroCuenta ? ` ${m.numeroCuenta}` : ''}` }),
+            Glosa: m.descripcion || '',
+            'N° documento': m.documento && m.documento !== '0' ? m.documento : '',
+            Oficina: m.oficina || '',
+            Cargo: Number(m.cargo) || 0,
+            Abono: Number(m.abono) || 0,
+            Saldo: Number(m.saldo) || 0,
+            Estado: repetidos.has(m.id) ? 'Repetido (no se suma)' : (ESTADOS[m.estado] || ESTADOS.PENDIENTE).texto,
+            Nota: [m.notaConciliacion, m.conciliadoNombre && `por ${m.conciliadoNombre}`].filter(Boolean).join(' · '),
+        }));
+        const libro = utils.book_new();
+        utils.book_append_sheet(libro, utils.aoa_to_sheet(hojaResumen), 'Resumen');
+        utils.book_append_sheet(libro, utils.json_to_sheet(filas), 'Movimientos');
+        const limpio = (t) => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
+        writeFile(libro, `Cartola_${limpio(nombreCuenta)}_${mesActivo}.xlsx`);
     };
 
     return (
-        <div className="bg-white backdrop-blur-2xl rounded-2xl border border-[#efe8dd] shadow-2xl flex flex-col h-full overflow-hidden">
-            <div className="p-4 border-b border-[#efe8dd]">
-                <div className="flex justify-between items-center mb-4">
-                    <h3 className="text-lg font-black text-slate-900 uppercase italic flex items-center gap-2">
-                        <Building2 className="h-4 w-4 text-blue-600" /> Bóveda de Movimientos
-                        {totalMostrado > 0 && <span className="text-xs text-slate-500 font-normal ml-2">({totalMostrado} registros)</span>}
-                    </h3>
-                    <Input 
-                        value={searchTerm} 
-                        onChange={(e) => setSearchTerm(e.target.value)} 
-                        placeholder="Buscar por movimiento, oficina o doc..." 
-                        className="w-72 h-8 bg-slate-50 border-[#efe8dd] text-slate-700 text-xs"
-                    />
+        <div className="bg-white rounded-xl border border-[#efe8dd] flex flex-col flex-1 min-h-[420px] overflow-hidden">
+            {/* Resumen del período */}
+            {resumen && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-x divide-y lg:divide-y-0 divide-[#efe8dd] border-b border-[#efe8dd]">
+                    <Cifra titulo="Saldo inicial" valor={unaCuenta ? clp(resumen.saldoInicial) : '—'} nota={unaCuenta ? `al abrir ${nombreMes(mesActivo).toLowerCase()}` : 'elige una cuenta'} />
+                    <Cifra titulo="Abonos" valor={clp(resumen.abonos)} clase="text-emerald-700" nota={`${delMes.filter((m) => !repetidos.has(m.id) && Number(m.abono) > 0).length} movimientos`} />
+                    <Cifra titulo="Cargos" valor={clp(resumen.cargos)} clase="text-rose-600" nota={`${delMes.filter((m) => !repetidos.has(m.id) && Number(m.cargo) > 0).length} movimientos`} />
+                    <Cifra titulo="Saldo final" valor={unaCuenta ? clp(resumen.saldoFinal) : '—'} nota={unaCuenta ? 'según el banco' : 'elige una cuenta'} />
+                    <div className="px-3 py-2 min-w-0">
+                        <div className="text-[11px] text-slate-500">Cuadratura</div>
+                        {!unaCuenta ? (
+                            <div className="text-sm text-slate-400">—</div>
+                        ) : resumen.cuadra ? (
+                            <div className="text-sm font-semibold text-emerald-700 flex items-center gap-1"><CheckCircle2 size={14} /> Cuadra</div>
+                        ) : (
+                            <div className="text-sm font-semibold text-amber-700 flex items-center gap-1" title="Saldo inicial + abonos − cargos no da el saldo final, o la cadena de saldos se corta: falta al menos un movimiento en la cartola.">
+                                <AlertTriangle size={14} /> {resumen.cortes.length ? `${resumen.cortes.length} corte(s)` : clp(resumen.diferencia)}
+                            </div>
+                        )}
+                        <div className="text-[11px] text-slate-400 truncate">{unaCuenta ? 'inicial + abonos − cargos = final' : 'por cuenta'}</div>
+                    </div>
+                    <Cifra titulo="Abonos por conciliar" valor={porConciliar.n} clase={porConciliar.n ? 'text-amber-700' : 'text-slate-900'} nota={clp(porConciliar.monto)} />
                 </div>
-                
-                {/* SELECTOR DE MESES */}
-                <div className="flex gap-2 overflow-x-auto pb-2">
-                    {mesesDisponibles.length === 0 && (
-                        <span className="text-xs text-amber-600 bg-amber-500/10 px-3 py-1 rounded">No hay meses con datos válidos</span>
+            )}
+
+            <div className="p-3 border-b border-[#efe8dd] space-y-2">
+                {repetidos.size > 0 && (
+                    <p className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-md px-2.5 py-1.5 flex items-start gap-1.5">
+                        <Copy size={13} className="mt-px shrink-0" />
+                        <span>
+                            {repetidos.size} movimiento(s) están cargados dos veces (la misma cartola por Excel y por el robot). Se muestran tachados y <b>no se suman</b> en los totales.
+                            Quedan así hasta que se apruebe su limpieza en la base.
+                        </span>
+                    </p>
+                )}
+                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                    {meses.length === 0 && (
+                        <span className="text-xs text-amber-700 bg-amber-50 px-2.5 py-1 rounded">No hay movimientos cargados{cuenta ? ' en esta cuenta' : ''}</span>
                     )}
-                    {mesesDisponibles.map(m => (
-                        <button 
-                            key={m} 
-                            onClick={() => setMesActivo(m)} 
-                            className={`px-3 py-1.5 rounded-md text-[10px] font-black uppercase transition-all whitespace-nowrap ${mesActivo === m ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30' : 'bg-slate-50 text-slate-400 hover:bg-slate-100'}`}
-                        >
-                            {m}
+                    {meses.map((m) => (
+                        <button key={m.mes} onClick={() => setMesActivo(m.mes)}
+                            title={unaCuenta && !m.cuadra ? 'Este mes no cuadra: falta al menos un movimiento' : undefined}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] whitespace-nowrap border ${mesActivo === m.mes ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-[#efe8dd] hover:bg-slate-50'}`}>
+                            {nombreMes(m.mes)}
+                            {unaCuenta && !m.cuadra && <AlertTriangle size={11} className={mesActivo === m.mes ? 'text-amber-200' : 'text-amber-600'} />}
                         </button>
                     ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                    {FILTROS.map((f) => (
+                        <button key={f.id} onClick={() => setFiltro(f.id)}
+                            className={`h-7 px-2.5 rounded-md text-xs border ${filtro === f.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-[#efe8dd] hover:bg-slate-50'}`}>
+                            {f.texto}
+                        </button>
+                    ))}
+                    <span className="flex-1" />
+                    <Input value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)}
+                        placeholder="Buscar por glosa, documento o monto…"
+                        className="w-full sm:w-64 h-7 bg-slate-50 border-[#efe8dd] text-slate-700 text-xs" />
+                    <button onClick={cambiarOrden} title="Cambiar el orden"
+                        className="h-7 px-2.5 rounded-md text-xs border border-[#efe8dd] bg-white text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1">
+                        <ArrowDownUp size={12} /> {orden === 'nuevos' ? 'Más nuevos primero' : 'Orden de libro'}
+                    </button>
+                    <button onClick={exportar} disabled={!mesActivo}
+                        className="h-7 px-2.5 rounded-md text-xs border border-[#efe8dd] bg-white text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1 disabled:opacity-50">
+                        <Download size={12} /> Excel
+                    </button>
                 </div>
             </div>
 
             <div className="flex-1 overflow-auto">
                 {dataFiltrada.length === 0 ? (
-                    <div className="h-full flex flex-col items-center justify-center text-slate-400 space-y-3">
-                        <Building2 className="h-12 w-12 opacity-20" />
-                        <p className="text-sm">No hay movimientos para mostrar en {mesActivo || 'este filtro'}</p>
+                    <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-2">
+                        <Building2 className="h-10 w-10 opacity-20" />
+                        <p className="text-sm">No hay movimientos para mostrar{mesActivo ? ` en ${nombreMes(mesActivo).toLowerCase()}` : ''}</p>
                     </div>
                 ) : (
-                    <table className="w-full text-left relative">
-                        <thead className="sticky top-0 bg-white text-[10px] text-slate-500 font-black uppercase z-10 shadow-md">
+                    <table className="w-full min-w-[860px] text-left text-xs">
+                        <thead className="sticky top-0 bg-slate-50 text-[11px] text-slate-500 z-10">
                             <tr>
-                                <th className="p-4">Fecha</th>
-                                <th className="p-4">Oficina</th>
-                                <th className="p-4">Movimiento</th>
-                                <th className="p-4">N° Documento</th>
-                                <th className="p-4 text-right">Cargo</th>
-                                <th className="p-4 text-right">Abono</th>
-                                <th className="p-4 text-right">Saldo</th>
+                                <th className="px-3 py-2 font-medium">Fecha</th>
+                                {!unaCuenta && <th className="px-3 py-2 font-medium">Cuenta</th>}
+                                <th className="px-3 py-2 font-medium">Movimiento</th>
+                                <th className="px-3 py-2 font-medium">N° doc.</th>
+                                <th className="px-3 py-2 font-medium text-right">Cargo</th>
+                                <th className="px-3 py-2 font-medium text-right">Abono</th>
+                                <th className="px-3 py-2 font-medium text-right">Saldo</th>
+                                <th className="px-3 py-2 font-medium">Estado</th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-white/5">
+                        <tbody className="divide-y divide-slate-100">
                             {dataFiltrada.map((mov, i) => {
-                                const cargoNum = Number(mov.cargo) || 0;
-                                const abonoNum = Number(mov.abono) || 0;
-                                const saldoNum = Number(mov.saldo) || 0;
-                                
+                                const repetido = repetidos.has(mov.id);
+                                const est = ESTADOS[mov.estado] || ESTADOS.PENDIENTE;
+                                const corte = unaCuenta && cortes.get(mov.id);
                                 return (
-                                    <tr key={mov.id || i} className="hover:bg-slate-50 text-xs transition-colors">
-                                        
-                                        {/* 1. FECHA */}
-                                        <td className="p-4 text-slate-500 tabular-nums whitespace-nowrap">
-                                            {typeof mov.fecha === 'string' && mov.fecha.includes('T') ? mov.fecha.split('T')[0] : mov.fecha}
+                                    <tr key={mov.id || i} className={`hover:bg-slate-50 ${repetido ? 'opacity-50' : ''}`}>
+                                        <td className="px-3 py-1.5 text-slate-500 tabular-nums whitespace-nowrap">
+                                            {corte && (
+                                                <span className="inline-block mr-1 align-[-2px] text-amber-600"
+                                                    title={`Antes de este movimiento el saldo debía ser ${clp(corte.esperado)} y es ${clp(corte.encontrado)}: falta un movimiento de ${clp(Math.abs(corte.encontrado - corte.esperado))}.`}>
+                                                    <AlertTriangle size={12} />
+                                                </span>
+                                            )}
+                                            {dia(mov.fecha)}
                                         </td>
-                                        
-                                        {/* 2. OFICINA */}
-                                        <td className="p-4 text-slate-600">
-                                            {mov.oficina || '-'}
+                                        {!unaCuenta && <td className="px-3 py-1.5 text-slate-500 whitespace-nowrap">{nombreBanco(mov.banco)}{mov.numeroCuenta ? ` ${mov.numeroCuenta}` : ''}</td>}
+                                        <td className="px-3 py-1.5">
+                                            <div className={`text-slate-900 truncate max-w-[360px] ${repetido ? 'line-through' : ''}`}
+                                                title={[mov.descripcion, mov.oficina].filter(Boolean).join(' · ')}>{mov.descripcion || 'Sin detalle'}</div>
                                         </td>
-                                        
-                                        {/* 3. MOVIMIENTO (Descripción) */}
-                                        <td className="p-4">
-                                            <div className="font-bold text-slate-900 uppercase truncate max-w-[200px] md:max-w-xs" title={mov.descripcion}>
-                                                {mov.descripcion || 'SIN DETALLE'}
-                                            </div>
-                                        </td>
-                                        
-                                        {/* 4. N° DOCUMENTO */}
-                                        <td className="p-4 text-slate-500 font-mono">
-                                            {mov.documento && mov.documento !== '0' ? mov.documento : '-'}
-                                        </td>
-                                        
-                                        {/* 5. CARGO (Rojo) */}
-                                        <td className="p-4 text-right font-black tabular-nums whitespace-nowrap text-rose-400">
-                                            {cargoNum > 0 ? formatMoney(cargoNum) : '-'}
-                                        </td>
-                                        
-                                        {/* 6. ABONO (Verde) */}
-                                        <td className="p-4 text-right font-black tabular-nums whitespace-nowrap text-emerald-600">
-                                            {abonoNum > 0 ? formatMoney(abonoNum) : '-'}
-                                        </td>
-                                        
-                                        {/* 7. SALDO (Azul/Blanco) */}
-                                        <td className="p-4 text-right font-black tabular-nums whitespace-nowrap text-blue-700 bg-blue-500/5">
-                                            {formatMoney(saldoNum)}
+                                        <td className="px-3 py-1.5 text-slate-500 font-mono">{mov.documento && mov.documento !== '0' ? mov.documento : '—'}</td>
+                                        <td className="px-3 py-1.5 text-right tabular-nums whitespace-nowrap text-rose-600">{Number(mov.cargo) > 0 ? clp(mov.cargo) : ''}</td>
+                                        <td className="px-3 py-1.5 text-right tabular-nums whitespace-nowrap text-emerald-700 font-medium">{Number(mov.abono) > 0 ? clp(mov.abono) : ''}</td>
+                                        <td className="px-3 py-1.5 text-right tabular-nums whitespace-nowrap text-slate-700">{clp(mov.saldo)}</td>
+                                        <td className="px-3 py-1.5">
+                                            {repetido ? (
+                                                <span className="inline-block rounded px-1.5 py-px text-[11px] bg-slate-100 text-slate-500">Repetido</span>
+                                            ) : (
+                                                <span className={`inline-block rounded px-1.5 py-px text-[11px] ${est.clase}`}
+                                                    title={[mov.notaConciliacion, mov.conciliadoNombre && `por ${mov.conciliadoNombre}`].filter(Boolean).join(' · ') || undefined}>
+                                                    {est.texto}
+                                                </span>
+                                            )}
                                         </td>
                                     </tr>
                                 );

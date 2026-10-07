@@ -1,134 +1,278 @@
-import React, { useState } from 'react';
-import { Landmark, Upload, Loader2, Building2, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Landmark, Upload, Loader2, Building2, ShieldCheck, Inbox, List } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import ConexionBanco from '@/components/bancos/ConexionBanco';
+import CuentasBancarias from '@/components/bancos/CuentasBancarias';
 import MovimientosBancarios from '@/components/bancos/MovimientosBancarios';
+import BandejaPagos from '@/components/bancos/BandejaPagos';
 import CargaCartolaModal from '@/components/bancos/modals/CargaCartolaModal';
+import CuentaBancariaModal from '@/components/bancos/modals/CuentaBancariaModal';
 import { useAuth } from '@/hooks/useAuth';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getMovimientosBancariosApi } from '@/services/bancoService'; // Asegúrate de tener esta función
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  getMovimientosBancariosApi, uploadCartolaApi, listarCuentasApi, crearCuentaApi, editarCuentaApi,
+  archivarCuentaApi, sincronizarCuentaApi,
+} from '@/services/bancoService';
 import { toast } from '@/components/ui/use-toast';
-import { API_BASE_URL } from '../../config';
+import { ordenarCartola, duplicadosProbables, etiquetaCuenta } from '@/lib/cartola';
+
+// TESORERÍA Y BANCOS · 06-10-2026 / 07-10-2026
+//
+// Dos pestañas:
+//   · «Pagos por aprobar»: la conciliación de la oficina (Flow + transferencias
+//     de la cartola) con visto bueno. Ver BandejaPagos.jsx.
+//   · «Movimientos»: las CUENTAS de la empresa (BCI y cualquier otro banco) y la
+//     cartola de la elegida, con la vista del contador (saldos, cuadratura,
+//     exportar). La cuenta elegida y la conexión quedan guardadas: no hay que
+//     volver a entrar al banco ni a la cuenta cada vez.
+//
+// LA CARGA DE CARTOLA NO FUNCIONABA (06-10): el «Subir Excel» hacía un fetch a
+// mano sin la sesión. Ahora usa uploadCartolaApi, con la sesión y la cuenta.
+const leerJson = async (res) => {
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const e = new Error(d.message || `El servidor respondió ${res.status}.`);
+    e.codigo = d.codigo;
+    throw e;
+  }
+  return d;
+};
+const llaveSeleccion = (empresa) => `bancos.cuenta.${empresa || 'global'}`;
+const leerSeleccion = (empresa) => { try { return localStorage.getItem(llaveSeleccion(empresa)); } catch { return null; } };
+const guardarSeleccion = (empresa, v) => { try { localStorage.setItem(llaveSeleccion(empresa), v); } catch { /* sin almacenamiento */ } };
 
 const Bancos = () => {
   const { selectedCompany, user } = useAuth();
-  
-  // MAGIA MULTI-TENANT: 
-  // Si hay empresa en el CRM, usa ese ID. Si no, usa el tuyo como Admin.
+  const sid = user?.sessionId;
   const empresaActivaId = selectedCompany?.id || user?.empresa_id;
-  const nombreVista = selectedCompany ? (selectedCompany.razon_social || selectedCompany.razonSocial) : 'Bóveda Global (Admin)';
+  const nombreVista = selectedCompany ? (selectedCompany.razon_social || selectedCompany.razonSocial) : 'Todas mis empresas';
 
   const queryClient = useQueryClient();
-  const [isCartolaModalOpen, setIsCartolaModalOpen] = useState(false);
+  const [pestana, setPestana] = useState(() => { try { return localStorage.getItem('bancos.pestana') || 'pagos'; } catch { return 'pagos'; } });
+  const [seleccion, setSeleccion] = useState(() => leerSeleccion(empresaActivaId));
+  const [cartolaPara, setCartolaPara] = useState(null);      // cuenta a la que se sube el Excel
+  const [subiendo, setSubiendo] = useState(false);
+  const [modal, setModal] = useState(null);                  // { modo, cuenta }
+  const [guardandoCuenta, setGuardandoCuenta] = useState(false);
+  const [sincronizando, setSincronizando] = useState(null);  // id de la cuenta
 
-  // Consulta los movimientos basados en la empresa que está activa en el momento
+  const cambiarPestana = (p) => { setPestana(p); try { localStorage.setItem('bancos.pestana', p); } catch { /* nada */ } };
+
+  const { data: datosCuentas, isLoading: cargandoCuentas } = useQuery({
+    queryKey: ['cuentas-bancarias', empresaActivaId || 'Global'],
+    queryFn: async () => leerJson(await listarCuentasApi(sid, empresaActivaId)),
+    enabled: !!sid && pestana === 'movimientos',
+  });
+  const cuentas = useMemo(() => datosCuentas?.cuentas || [], [datosCuentas]);
+
   const { data: movimientos = [], isLoading } = useQuery({
-    // La llave ahora tiene un "Global" de respaldo para que React Query entienda el cambio
     queryKey: ['movimientos-bancarios', empresaActivaId || 'Global'],
-    queryFn: async () => {
-      // Pasamos el ID, si no hay, pasará null/undefined
-      const res = await getMovimientosBancariosApi(user?.sessionId, empresaActivaId);
-      if (!res.ok) throw new Error("Error al obtener movimientos");
-      return res.json();
-    },
-    // 👇 ¡LA CORRECCIÓN ESTÁ AQUÍ! Solo pedimos que haya una sesión iniciada.
-    enabled: !!user?.sessionId, 
+    queryFn: async () => leerJson(await getMovimientosBancariosApi(sid, empresaActivaId)),
+    enabled: !!sid && pestana === 'movimientos',
   });
 
-  // (Simulación de mutación para el botón de carga)
-  const mutation = useMutation({
-    mutationFn: async () => { await new Promise(r => setTimeout(r, 1000)) },
-    onSuccess: () => queryClient.invalidateQueries(['movimientos-bancarios', empresaActivaId])
-  });
+  // La cuenta elegida: la recordada para esta empresa, o la primera (BCI va
+  // primero). Con una sola cuenta no hay «todas».
+  useEffect(() => { setSeleccion(leerSeleccion(empresaActivaId)); }, [empresaActivaId]);
+  useEffect(() => {
+    if (!cuentas.length) return;
+    const valida = seleccion === 'todas' ? cuentas.length > 1 : cuentas.some((c) => c.id === seleccion);
+    if (!valida) setSeleccion(cuentas[0].id);
+  }, [cuentas, seleccion]);
+  const elegir = (v) => { setSeleccion(v); guardarSeleccion(empresaActivaId, v); };
 
-  const handleCartolaCargada = async (movimientosLimpios) => {
+  const cuentaActiva = cuentas.find((c) => c.id === seleccion) || null;
+  const movimientosVista = useMemo(
+    () => (cuentaActiva ? movimientos.filter((m) => m.cuentaId === cuentaActiva.id) : movimientos),
+    [movimientos, cuentaActiva]);
+
+  // El saldo de cada cuenta: el de su último movimiento en el orden real.
+  const saldos = useMemo(() => {
+    const repetidos = duplicadosProbables(movimientos);
+    const porCuenta = new Map();
+    for (const m of movimientos) {
+      if (repetidos.has(m.id) || !m.cuentaId) continue;
+      if (!porCuenta.has(m.cuentaId)) porCuenta.set(m.cuentaId, []);
+      porCuenta.get(m.cuentaId).push(m);
+    }
+    const salida = new Map();
+    for (const [id, lista] of porCuenta) {
+      const ultimo = ordenarCartola(lista).at(-1);
+      if (ultimo) salida.set(id, { saldo: ultimo.saldo, fecha: ultimo.fecha });
+    }
+    return salida;
+  }, [movimientos]);
+
+  const refrescar = () => {
+    queryClient.invalidateQueries({ queryKey: ['cuentas-bancarias'] });
+    queryClient.invalidateQueries({ queryKey: ['movimientos-bancarios'] });
+  };
+
+  // ---------------------------------------------------------------- acciones
+  const subirCartola = async (movimientosLimpios) => {
+    if (!cartolaPara) return false;
+    setSubiendo(true);
     try {
-        const idEmpresa = selectedCompany?.id || null; 
-
-        console.log("🚀 [FRONTEND] Enviando datos al servidor...");
-
-        // 👇 Usamos API_BASE_URL aquí, así se adapta automáticamente a local o producción
-        const response = await fetch(`${API_BASE_URL}/bancos/cartola?empresaId=${idEmpresa}`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ movimientos: movimientosLimpios })
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            throw new Error(data.message || "Error al guardar en el servidor");
-        }
-
-        // ✅ ¡EL PASO MÁGICO! 
-        // Esto le dice a la tabla: "Oye, los datos cambiaron, vuelve a pedirlos a la base de datos ahora mismo"
-        queryClient.invalidateQueries(['movimientos-bancarios', empresaActivaId]);
-
-        toast({ 
-            title: "¡Bóveda Actualizada!", 
-            description: `Se guardaron ${movimientosLimpios.length} movimientos y la tabla se ha refrescado.` 
-        });
-        
+      const data = await leerJson(await uploadCartolaApi(sid, null, movimientosLimpios, cartolaPara.id));
+      toast({ title: 'Cartola cargada', description: data.message });
+      elegir(cartolaPara.id);
+      setCartolaPara(null);
+      refrescar();
+      return true;
     } catch (error) {
-        console.error("❌ Error al subir:", error);
-        toast({ 
-            variant: "destructive", 
-            title: "Error de Subida", 
-            description: error.message 
-        });
+      toast({ variant: 'destructive', title: 'No se pudo subir la cartola', description: error.message });
+      return false;
+    } finally {
+      setSubiendo(false);
     }
   };
 
+  const sincronizar = async (cuenta, credenciales = {}) => {
+    setSincronizando(cuenta.id);
+    setModal(null);
+    try {
+      const data = await leerJson(await sincronizarCuentaApi(sid, cuenta.id, credenciales));
+      toast({ title: `${etiquetaCuenta(cuenta)} actualizada`, description: data.message });
+      elegir(cuenta.id);
+    } catch (error) {
+      if (error.codigo === 'SIN_CREDENCIALES') setModal({ modo: 'conectar', cuenta });
+      else toast({ variant: 'destructive', title: 'No se pudo actualizar desde el banco', description: error.message });
+    } finally {
+      setSincronizando(null);
+      refrescar();
+    }
+  };
+
+  const pedirSincronizar = (cuenta) => {
+    if (cuenta.conexionGuardada) sincronizar(cuenta);
+    else setModal({ modo: 'conectar', cuenta });
+  };
+
+  const guardarCuenta = async (datos) => {
+    const { modo, cuenta } = modal || {};
+    if (modo === 'conectar') return sincronizar(cuenta, datos);
+    setGuardandoCuenta(true);
+    try {
+      const r = modo === 'nueva'
+        ? await leerJson(await crearCuentaApi(sid, { empresaId: selectedCompany?.id, ...datos }))
+        : await leerJson(await editarCuentaApi(sid, cuenta.id, datos));
+      toast({ title: r.message || 'Listo' });
+      if (modo === 'nueva' && r.cuenta?.id) elegir(r.cuenta.id);
+      // «Olvidar conexión» deja el modal abierto con la cuenta al día.
+      if (datos.olvidarConexion) setModal({ modo: 'editar', cuenta: r.cuenta });
+      else setModal(null);
+      refrescar();
+    } catch (error) {
+      toast({ variant: 'destructive', title: 'No se pudo guardar la cuenta', description: error.message });
+    } finally {
+      setGuardandoCuenta(false);
+    }
+  };
+
+  const archivar = async () => {
+    setGuardandoCuenta(true);
+    try {
+      const r = await leerJson(await archivarCuentaApi(sid, modal.cuenta.id));
+      toast({ title: r.message });
+      setModal(null);
+      refrescar();
+    } catch (error) {
+      toast({ variant: 'destructive', title: 'No se pudo archivar', description: error.message });
+    } finally {
+      setGuardandoCuenta(false);
+    }
+  };
+
+  // El botón de arriba sube a la cuenta elegida; sin cuenta, primero se crea.
+  const subirDesdeArriba = () => {
+    if (cuentaActiva) return setCartolaPara(cuentaActiva);
+    if (cuentas.length === 1) return setCartolaPara(cuentas[0]);
+    if (!cuentas.length) {
+      if (!selectedCompany?.id) return toast({ variant: 'destructive', title: 'Elige la empresa', description: 'Selecciona la empresa dueña de la cuenta.' });
+      return setModal({ modo: 'nueva', cuenta: null });
+    }
+    toast({ title: 'Elige la cuenta', description: 'Toca la tarjeta de la cuenta a la que pertenece la cartola.' });
+  };
+
+  const Pestana = ({ id, icono: Icono, texto }) => (
+    <button onClick={() => cambiarPestana(id)}
+      className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-xs border ${pestana === id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-[#efe8dd] hover:bg-slate-50'}`}>
+      <Icono size={13} /> {texto}
+    </button>
+  );
+
   return (
-    <div className="flex flex-col h-full animate-in fade-in duration-500">
-      <CargaCartolaModal 
-        isOpen={isCartolaModalOpen} 
-        setIsOpen={setIsCartolaModalOpen} 
-        onCartolaCargada={handleCartolaCargada}
-        empresaId={empresaActivaId} // El Excel se subirá a esta empresa
-        isUploading={mutation.isPending}
+    <div className="flex flex-col h-full animate-in fade-in duration-500 gap-3">
+      <CargaCartolaModal
+        isOpen={Boolean(cartolaPara)}
+        setIsOpen={(o) => { if (!o) setCartolaPara(null); }}
+        onCartolaCargada={subirCartola}
+        cuenta={cartolaPara}
+        isUploading={subiendo}
       />
-      
-      {/* CABECERA DINÁMICA */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between mb-8 space-y-4 lg:space-y-0 bg-slate-50 p-6 rounded-3xl border border-[#efe8dd] backdrop-blur-xl">
-        <div>
-          <div className="flex items-center gap-3 mb-2">
-            <div className={`p-2.5 rounded-xl ${selectedCompany ? 'bg-blue-500/20 text-blue-600' : 'bg-purple-500/20 text-purple-600'}`}>
-              {selectedCompany ? <Building2 size={24} /> : <ShieldCheck size={24} />}
-            </div>
-            <h1 className="text-2xl font-black text-slate-900 uppercase tracking-tighter">
-              Tesorería y Bancos
-            </h1>
+      <CuentaBancariaModal
+        abierto={Boolean(modal)}
+        cerrar={() => setModal(null)}
+        modo={modal?.modo}
+        cuenta={modal?.cuenta}
+        ocupado={guardandoCuenta || Boolean(sincronizando)}
+        onGuardar={guardarCuenta}
+        onArchivar={archivar}
+      />
+
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 bg-white px-4 py-3 rounded-xl border border-[#efe8dd]">
+        <div className="flex items-center gap-3">
+          <div className={`p-2 rounded-lg ${selectedCompany ? 'bg-blue-500/10 text-blue-600' : 'bg-purple-500/10 text-purple-600'}`}>
+            {selectedCompany ? <Building2 size={20} /> : <ShieldCheck size={20} />}
           </div>
-          <p className="text-slate-500 text-sm font-medium">
-            Viendo cartola de: <span className={selectedCompany ? "text-blue-600 font-bold" : "text-purple-600 font-bold"}>{nombreVista}</span>
-          </p>
+          <div>
+            <h1 className="text-lg font-semibold text-slate-900 flex items-center gap-2"><Landmark size={16} /> Tesorería y bancos</h1>
+            <p className="text-xs text-slate-500">
+              {pestana === 'pagos' ? 'Pagos de Flow y transferencias de la cuenta de la oficina, con su factura propuesta.' : <>Cuentas y cartolas de: <span className="font-medium text-slate-700">{nombreVista}</span></>}
+            </p>
+          </div>
         </div>
-        
-        <div className="flex items-center space-x-3">
-          <Button 
-            variant="outline"
-            disabled={mutation.isPending}
-            className="border-[#efe8dd] text-slate-700 hover:bg-slate-100 font-bold rounded-xl h-11 px-6 bg-slate-50"
-            onClick={() => setIsCartolaModalOpen(true)}
-          >
-            {mutation.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Upload className="h-4 w-4 mr-2" />}
-            Subir Excel
-          </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Pestana id="pagos" icono={Inbox} texto="Pagos por aprobar" />
+          <Pestana id="movimientos" icono={List} texto="Cuentas y movimientos" />
+          {pestana === 'movimientos' && (
+            <Button variant="outline" disabled={subiendo}
+              className="h-8 px-3 text-xs border-[#efe8dd] text-slate-700 hover:bg-slate-100 rounded-md bg-white"
+              onClick={subirDesdeArriba}>
+              {subiendo ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Upload className="h-3.5 w-3.5 mr-1.5" />}
+              Subir cartola
+            </Button>
+          )}
         </div>
       </div>
 
-      {/* COMPONENTES HIJOS RECIBEN EL ID DINÁMICO */}
-      <ConexionBanco empresaId={empresaActivaId} />
-      
-      {isLoading ? (
-        <div className="flex-1 flex items-center justify-center">
-          <div className="animate-spin w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full"></div>
-        </div>
+      {pestana === 'pagos' ? (
+        <BandejaPagos />
       ) : (
-        <MovimientosBancarios movimientos={movimientos} />
+        <>
+          {cargandoCuentas ? (
+            <div className="h-[150px] rounded-lg border border-[#efe8dd] bg-white flex items-center justify-center"><Loader2 className="animate-spin text-slate-400" /></div>
+          ) : (
+            <CuentasBancarias
+              cuentas={cuentas}
+              saldos={saldos}
+              seleccion={cuentaActiva ? cuentaActiva.id : 'todas'}
+              onSeleccionar={elegir}
+              onAgregar={() => setModal({ modo: 'nueva', cuenta: null })}
+              onEditar={(c) => setModal({ modo: 'editar', cuenta: c })}
+              onSincronizar={pedirSincronizar}
+              onSubir={(c) => setCartolaPara(c)}
+              sincronizando={sincronizando}
+              vistaGlobal={!selectedCompany}
+              puedeAgregar={Boolean(selectedCompany?.id)}
+              totalMovimientos={movimientos.length}
+            />
+          )}
+          {isLoading ? (
+            <div className="flex-1 flex items-center justify-center py-12"><Loader2 className="animate-spin text-slate-400" /></div>
+          ) : (
+            <MovimientosBancarios movimientos={movimientosVista} cuenta={cuentaActiva} nombreEmpresa={cuentaActiva?.razonSocial || nombreVista} />
+          )}
+        </>
       )}
     </div>
   );

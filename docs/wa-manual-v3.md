@@ -103,10 +103,29 @@ escrita), y a veces todavía junta dos preguntas.
 Las láminas son recortes de las imágenes pegadas (~400 px). Para mejorar la
 calidad basta reemplazar cada PNG por el original con el mismo nombre.
 
+## Mecanismo de cierre (Mati, 06-10-2026 20:43)
+
+| Paso de Mati | Qué hace el sistema |
+|---|---|
+| 1. ¿Quiere contratar? | El bot pregunta «¿Te gustaría contratar el servicio?» después del diagnóstico |
+| 2. Sí → ¿débito, crédito o transferencia? | Débito o crédito: enlace de Flow. Transferencia: cuenta BCI de VOLLAIRE & OLIVOS. **El modelo no escribe esos datos**: marca `[[PAGO]]` y el bot manda el texto fijo de `cierre.js`, solo si el mensaje del cliente nombra un medio |
+| 3. Pedir el comprobante | El mismo mensaje lo pide, junto con nombre, RUT y correo para la factura. Una foto o PDF que llega después se toma como comprobante: «Recibido, verificamos el pago» + tarea «verificar comprobante de pago y hacer el ticket» |
+| 4. Verificar y hacer el ticket | Manual por ahora (la tarea queda al dueño del número) |
+| 5. No quiere contratar | `[[NO_CONTRATA]]` → el prospecto pasa a **inactivo**, con su línea en el historial de estados («No quiso contratar por WhatsApp: …»). «Lo voy a pensar» no cuenta como no |
+| 6. No responde | Sigue la prospección: desde que se le dio un precio queda con seguimiento para el día hábil siguiente |
+
+Probado contra Gemini: en la primera versión el modelo dejó la marca de pago
+con las tres opciones **mientras preguntaba el medio**, y la cuenta habría salido
+antes de que el cliente eligiera. Por eso el medio se toma del mensaje del
+cliente y no de la marca.
+
 ## Lo que falta definir con Simple Pyme (capítulo 28)
 
-- **Qué medios de pago acepta la oficina** y qué datos se envían: hoy el bot
-  solo pregunta cuál prefiere el cliente y el ejecutivo lo confirma.
+- **El enlace de Flow** es uno solo para todos los servicios: confirmar si
+  tiene un monto fijo (no serviría para precios distintos) o si el cliente
+  escribe el monto.
+- **Quién verifica los pagos y hace el ticket**: hoy la tarea le llega al dueño
+  del número de WhatsApp. La post venta se definió para Víctor.
 
 Mientras no estén, el bot pasa el caso al equipo o da el valor como preliminar:
 

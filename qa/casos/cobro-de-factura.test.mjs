@@ -451,8 +451,11 @@ describe('Facturar un mes pasado', () => {
       assert.equal(cm.estado, 'PENDIENTE_PAGO');
       assert.equal(cm.folio, folio);
       assert.equal(cm.servicio, '2031-09');
-      // Vencía el 05-10; emitida el 10-10 nacería vencida. Pasa al 05-11.
-      assert.equal(cm.vence, '2031-11-05', 'la factura nació vencida: bloquearía al cliente en el próximo lote');
+      // DECISIÓN DE FELIPE · 06-10-2026 (folio 1607): vence el día 5 del MES DE
+      // PAGO. Sin mes de pago elegido, el cobro de septiembre conserva su
+      // 05-10 aunque se emita el 10-10. Hasta el 06-10 se corría al 05-11; el
+      // aviso de «nace vencida» pasó a la pantalla (SelectorMesPago).
+      assert.equal(cm.vence, '2031-10-05', 'el cobro de septiembre tiene que vencer el 5 de octubre');
       const { rows: [{ n }] } = await c.query(
         `SELECT COUNT(*)::int n FROM cobro_mensual WHERE empresa_id = $1 AND periodo >= '2031-09-01'`, [e.id]);
       assert.equal(n, 1, 'quedó un cobro de octubre además del de septiembre');
@@ -473,7 +476,8 @@ describe('Facturar un mes pasado', () => {
                 fecha_vencimiento::text vence FROM cobro_mensual WHERE id = $1`, [r.cobroId]);
       assert.equal(nuevo.periodo, '2031-09', 'el cobro quedó en el mes de emisión, no en el del servicio');
       assert.equal(nuevo.servicio, '2031-09');
-      assert.equal(nuevo.vence, '2031-11-05');
+      // Servicio de septiembre → vence el 5 de octubre (decisión del 06-10-2026).
+      assert.equal(nuevo.vence, '2031-10-05');
       const { rows: [mes] } = await c.query(`SELECT estado FROM cobro_mensual WHERE id = $1`, [cobroId]);
       assert.equal(mes.estado, 'POR_EMITIR', 'un trabajo adicional le pisó el honorario del mes');
     });
@@ -500,5 +504,80 @@ describe('Facturar un mes pasado', () => {
     assert.equal(mesDeServicio('2026-13'), null);
     assert.equal(mesDeServicio('septiembre'), null);
     assert.equal(mesDeServicio(null), null);
+  });
+});
+
+// ============================================================================
+// EL MES DE PAGO · 06-10-2026
+// ----------------------------------------------------------------------------
+// Felipe, con el folio 1607: «debería haber dicho 5 de octubre; hay que definir
+// el mes de pago, 5 de octubre, 5 de noviembre, en la manual y en la masiva».
+// ============================================================================
+describe('El mes de pago elegido al facturar', () => {
+  async function cobroDelMes(c, e, { monto = 30000, periodo = '2031-09-01', vence = '2031-10-05' } = {}) {
+    const { rows: [cm] } = await c.query(
+      `INSERT INTO cobro_mensual (organizacion_id, empresa_id, periodo, monto_esperado, estado, fecha_vencimiento)
+       VALUES ($1, $2, $3, $4, 'POR_EMITIR', $5) RETURNING id`,
+      [e.organizacion_id, e.id, periodo, monto, vence]);
+    return cm.id;
+  }
+  const venceDe = async (c, id) => (await c.query(
+    `SELECT fecha_vencimiento::text v FROM cobro_mensual WHERE id = $1`, [id])).rows[0].v;
+
+  test('elegido noviembre: vence el 5 de noviembre (factura nueva)', async () => {
+    await enTransaccion(async (c) => {
+      const e = await unaEmpresa(c);
+      const r = await asegurarCobroDeFactura(c, {
+        empresaId: e.id, folio: folioNuevo(), tipoDte: 33, montoNeto: 50000,
+        fechaEmision: '2031-10-06T21:11:00', periodoServicio: '2031-09', mesPago: '2031-11',
+      });
+      assert.equal(await venceDe(c, r.cobroId), '2031-11-05');
+    });
+  });
+
+  test('elegido octubre aunque se emita el 6: vence el 5 de octubre (nace vencida, a propósito)', async () => {
+    await enTransaccion(async (c) => {
+      const e = await unaEmpresa(c);
+      const r = await asegurarCobroDeFactura(c, {
+        empresaId: e.id, folio: folioNuevo(), tipoDte: 33, montoNeto: 50000,
+        fechaEmision: '2031-10-06T21:11:00', periodoServicio: '2031-09', mesPago: '2031-10',
+      });
+      assert.equal(await venceDe(c, r.cobroId), '2031-10-05');
+    });
+  });
+
+  test('al saldar un cobro del mes, el mes de pago elegido manda sobre el que tenía', async () => {
+    await enTransaccion(async (c) => {
+      const e = await unaEmpresa(c);
+      const cobroId = await cobroDelMes(c, e);
+      const r = await asegurarCobroDeFactura(c, {
+        empresaId: e.id, folio: folioNuevo(), tipoDte: 33, montoNeto: 30000,
+        fechaEmision: '2031-10-02T10:00:00', periodoServicio: '2031-09', mesPago: '2031-12', cobroId,
+      });
+      assert.equal(r.vinculado, true);
+      assert.equal(await venceDe(c, cobroId), '2031-12-05');
+    });
+  });
+
+  test('servicio de diciembre: vence el 5 de enero del año siguiente', async () => {
+    await enTransaccion(async (c) => {
+      const e = await unaEmpresa(c);
+      const r = await asegurarCobroDeFactura(c, {
+        empresaId: e.id, folio: folioNuevo(), tipoDte: 33, montoNeto: 50000,
+        fechaEmision: '2032-01-03T10:00:00', periodoServicio: '2031-12',
+      });
+      assert.equal(await venceDe(c, r.cobroId), '2032-01-05');
+    });
+  });
+
+  test('un mes de pago mal formado se ignora y se usa la regla por defecto', async () => {
+    await enTransaccion(async (c) => {
+      const e = await unaEmpresa(c);
+      const r = await asegurarCobroDeFactura(c, {
+        empresaId: e.id, folio: folioNuevo(), tipoDte: 33, montoNeto: 50000,
+        fechaEmision: '2031-10-06T10:00:00', periodoServicio: '2031-09', mesPago: '2031-13',
+      });
+      assert.equal(await venceDe(c, r.cobroId), '2031-10-05');
+    });
   });
 });

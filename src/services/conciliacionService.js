@@ -1,0 +1,33 @@
+import { fetchWithAuth } from './apiClient';
+
+// Pagos por aprobar (Flow y transferencias) y enlaces de pago · 06-10-2026.
+// Backend: src/routes/conciliacion.routes.js.
+export const bandejaPagosApi = (sessionId, desde) =>
+  fetchWithAuth(`/conciliacion/bandeja${desde ? `?desde=${desde}` : ''}`, sessionId);
+
+export const sincronizarFlowApi = (sessionId, desde, hasta) =>
+  fetchWithAuth('/conciliacion/sincronizar', sessionId, { method: 'POST', body: { desde, hasta } });
+
+export const aprobarPagoApi = (sessionId, datos) =>
+  fetchWithAuth('/conciliacion/aprobar', sessionId, { method: 'POST', body: datos });
+
+export const aprobarEnBloqueApi = (sessionId, tipo = 'aprobables', ids = null) =>
+  fetchWithAuth('/conciliacion/aprobar-bloque', sessionId, { method: 'POST', body: { tipo, ...(ids ? { ids } : {}) } });
+
+export const ligarYaPagadaApi = (sessionId, datos) =>
+  fetchWithAuth('/conciliacion/ya-pagada', sessionId, { method: 'POST', body: datos });
+
+export const deshacerPagoApi = (sessionId, origen, id) =>
+  fetchWithAuth('/conciliacion/deshacer', sessionId, { method: 'POST', body: { origen, id } });
+
+export const descartarPagoApi = (sessionId, origen, id, nota) =>
+  fetchWithAuth('/conciliacion/descartar', sessionId, { method: 'POST', body: { origen, id, nota } });
+
+export const marcarDepositoFlowApi = (sessionId, movimientoId, pagoIds) =>
+  fetchWithAuth('/conciliacion/deposito-flow', sessionId, { method: 'POST', body: { movimientoId, pagoIds } });
+
+export const archivarAnterioresApi = (sessionId, hasta) =>
+  fetchWithAuth('/conciliacion/archivar-anteriores', sessionId, { method: 'POST', body: { hasta } });
+
+export const enlacePagoCobroApi = (sessionId, cobroId) =>
+  fetchWithAuth(`/conciliacion/cobros/${cobroId}/enlace`, sessionId, { method: 'POST' });

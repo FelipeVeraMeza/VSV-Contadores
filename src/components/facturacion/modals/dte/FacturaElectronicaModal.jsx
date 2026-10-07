@@ -27,6 +27,8 @@ import { getCrmDataApi } from "@/services/crmService.js";
 // masivo, consultar el progreso y detener— y al no estar importado, emitir una
 // factura moría con "apiDTE is not defined" antes de llegar al servidor.
 import * as apiDTE from "@/services/apiDTE.js";
+import { mesPagoPorDefecto } from "@/lib/vencimiento";
+import SelectorMesPago from "@/components/facturacion/SelectorMesPago";
 
 // --- CONFIGURACIONES ---
 const DOC_CONFIG = {
@@ -188,8 +190,13 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
   const [item, setItem] = useState(createEmptyItem());
   // Mes del servicio: vale para la factura única y para el lote masivo.
   const [periodoServicio, setPeriodoServicio] = useState(mesISO());
+  // MES DE PAGO · 06-10-2026: la factura vence el día 5 de ese mes. Por
+  // defecto el siguiente al del servicio (septiembre → 5 de octubre); si se
+  // cambia el mes del servicio, vuelve a su sugerido.
+  const [mesPago, setMesPago] = useState(() => mesPagoPorDefecto(mesISO()));
   const cambiarPeriodoServicio = (p) => {
     setPeriodoServicio(p);
+    setMesPago(mesPagoPorDefecto(p));
     const glosa = glosaMes(p);
     setItem(prev => (esGlosaAutomatica(prev.descripcionProducto) ? { ...prev, descripcionProducto: glosa } : prev));
     setBulkRows(prev => prev.map(r => (esGlosaAutomatica(r.observacion) ? { ...r, observacion: glosa } : r)));
@@ -697,6 +704,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
       return {
         empresa_id: row.id,
         periodoServicio,
+        mesPago,
         tipo_documento: "33", 
         rutReceptor: rutFull,
         dvReceptor: dv,
@@ -800,6 +808,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
       const payload = {
         empresa_id: empresaEfectiva.id,
         periodoServicio,
+        mesPago,
         razonSocial: razonSocialSegura,
         rutReceptor: rutFull,
         dvReceptor: dv,
@@ -1028,6 +1037,13 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                         </p>
                       </div>
                       <div className="md:col-span-2 space-y-2">
+                        <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Mes de pago</Label>
+                        <SelectorMesPago mesServicio={periodoServicio} value={mesPago} onChange={setMesPago} />
+                        <p className="text-[10px] text-slate-500 ml-1 leading-snug">
+                          La factura vence el día 5 de ese mes. Es la fecha que ve el cliente en el recordatorio de pago.
+                        </p>
+                      </div>
+                      <div className="md:col-span-2 space-y-2">
                         <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Observaciones / Mes</Label>
                         <Input value={cleanStr(item.descripcionProducto)} onChange={(e) => setItem({ ...item, descripcionProducto: e.target.value })} className="h-12 bg-slate-50 border-[#efe8dd] rounded-xl uppercase" placeholder="EJ: SERVICIOS CORRESPONDIENTES A..." />
                       </div>
@@ -1049,6 +1065,10 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                       {opcionesMes().map(o => <option key={o.valor} value={o.valor}>{o.texto}</option>)}
                     </select>
                     <span className="text-[10px] text-slate-500">Cada factura queda en el cobro de ese mes. A quien ya tiene factura por ese mes no se le emite otra.</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 mb-3 flex-shrink-0">
+                    <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Mes de pago</span>
+                    <SelectorMesPago mesServicio={periodoServicio} value={mesPago} onChange={setMesPago} disabled={isBulkSubmitting} compacto />
                   </div>
                   
                   {/* 🔥 BARRA DE PROGRESO EN VIVO */}

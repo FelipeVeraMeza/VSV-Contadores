@@ -21,6 +21,9 @@ import {
 // como número daría 59,5 —el punto es separador de MILES, no decimal—.
 import { soloDigitos, formatearMiles } from '@/components/facturacion/utils/montos';
 import { hoyChile, mesChile } from '@/lib/hoyChile';
+import { mesPagoPorDefecto, vencimientoDe, textoFecha } from '@/lib/vencimiento';
+import SelectorMesPago from '@/components/facturacion/SelectorMesPago';
+import { enlacePagoCobroApi } from '@/services/conciliacionService';
 
 const clp = (n) => `$${Number(n || 0).toLocaleString('es-CL')}`;
 const mesActual = () => mesChile(); // YYYY-MM
@@ -528,6 +531,29 @@ const CobrosMensuales = () => {
   const [resultado, setResultado] = useState(null);       // resumen tras emitir
   const [resumenMora, setResumenMora] = useState(null);   // { morosos, monto } del preview
   const [aceptaDesvio, setAceptaDesvio] = useState(false); // aprobó los montos fuera de lo pactado
+  // MES DE PAGO DEL LOTE · 06-10-2026: vencen el día 5 de ese mes. Por defecto,
+  // el siguiente al mes que se factura (septiembre → 5 de octubre).
+  const [mesPago, setMesPago] = useState(() => mesPagoPorDefecto(periodo));
+  // El enlace de pago de Flow de una factura (06-10-2026).
+  const [enlaceDe, setEnlaceDe] = useState(null);
+  const copiarEnlacePago = async (c) => {
+    setEnlaceDe(c.id);
+    try {
+      const res = await enlacePagoCobroApi(user.sessionId, c.id);
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d?.success) throw new Error(d?.message || 'No se pudo crear el enlace.');
+      try { await navigator.clipboard.writeText(d.enlace); } catch { /* sin portapapeles: se muestra igual */ }
+      toast({
+        title: d.reutilizado ? 'Enlace vigente copiado' : 'Enlace de pago creado y copiado',
+        description: `${clp(d.monto)} · factura ${c.folio}. ${d.enlace}`,
+      });
+    } catch (e) {
+      toast({ variant: 'destructive', title: 'Enlace de pago', description: e.message });
+    } finally {
+      setEnlaceDe(null);
+    }
+  };
+  useEffect(() => { setMesPago(mesPagoPorDefecto(periodo)); }, [periodo]);
   // Deudores que se decidió facturar igual (_key). Por defecto ninguno.
   const [autorizadasMora, setAutorizadasMora] = useState(new Set());
 
@@ -860,7 +886,7 @@ const CobrosMensuales = () => {
     setFacturando(true);
     setProgreso(null);
     try {
-      const res = await facturarMasivoApi(user.sessionId, finales, periodo);
+      const res = await facturarMasivoApi(user.sessionId, finales, periodo, mesPago);
       const d = await res.json();
       if (!d?.success) {
         toast({ variant: 'destructive', title: 'No se pudo iniciar', description: d?.message || 'El robot está ocupado.' });
@@ -1618,6 +1644,17 @@ const CobrosMensuales = () => {
                               Marcar pagada
                             </button>
                           )}
+                          {/* ENLACE DE PAGO FLOW · 06-10-2026: crea (o reutiliza) el
+                              enlace personalizado de ESTA factura, por su saldo, y
+                              lo copia. Cuando el cliente paga, el pago llega a
+                              «Pagos por aprobar» ya ligado a la factura. */}
+                          {c.estado === 'PENDIENTE_PAGO' && c.folio && (
+                            <button onClick={() => copiarEnlacePago(c)} disabled={enlaceDe === c.id}
+                              title="Crea el enlace de pago de Flow con el saldo exacto de esta factura y lo copia"
+                              className="text-[11px] font-medium text-violet-700 bg-violet-50 border border-violet-200 hover:bg-violet-100 hover:border-violet-300 px-2.5 py-1 rounded-md transition-colors disabled:opacity-50">
+                              {enlaceDe === c.id ? 'Creando…' : 'Enlace de pago'}
+                            </button>
+                          )}
                           {c.estado === 'PENDIENTE_PAGO' && (
                             <button onClick={() => marcar(c, 'PENDIENTE_RECIBO')}
                               className="text-[11px] font-medium text-sky-700 bg-sky-50 border border-sky-200 hover:bg-sky-100 hover:border-sky-300 px-2.5 py-1 rounded-md transition-colors">
@@ -1927,6 +1964,10 @@ const CobrosMensuales = () => {
                     className="px-3.5 py-1.5 rounded-lg text-xs text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors">
                     Cancelar
                   </button>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Mes de pago</span>
+                    <SelectorMesPago mesServicio={periodo} value={mesPago} onChange={setMesPago} compacto />
+                  </div>
                   <button onClick={() => setConfirmando(true)} disabled={seleccionadas.length === 0}
                     className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
                     <Zap size={13} /> Emitir {seleccionadas.length} factura(s)
@@ -1940,7 +1981,7 @@ const CobrosMensuales = () => {
                       <p className="text-xs text-slate-700 leading-relaxed">
                         Vas a emitir <span className="font-medium text-slate-900">{seleccionadas.length} factura(s)</span> por{' '}
                         <span className="font-medium text-slate-900 tabular-nums">{clp(totalSel)}</span> de forma definitiva en el SII,
-                        y se enviará el correo a cada cliente. No se puede deshacer.
+                        y se enviará el correo a cada cliente. Vencen el <span className="font-medium text-slate-900">{textoFecha(vencimientoDe(mesPago))}</span>. No se puede deshacer.
                         {autorizadasMora.size > 0 && (
                           <span className="block mt-1 text-amber-700">
                             {seleccionadas.filter(s => s.moraCobros > 0).length} se emiten <b>aunque deben</b> (autorizado a mano):{' '}

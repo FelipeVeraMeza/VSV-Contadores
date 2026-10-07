@@ -618,6 +618,7 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
             // El mes que cubre la factura (29-09-2026): el cobro va a ese mes y,
             // si había uno por emitir por el mismo monto, lo salda.
             periodoServicio: datos.periodoServicio || null,
+            mesPago: datos.mesPago || null,
         });
 
         if (cobro.creado) {

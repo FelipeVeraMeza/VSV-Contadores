@@ -4,6 +4,7 @@ import { FilterChip } from '../ui/CrmUI';
 import { toast } from '@/components/ui/use-toast';
 import { estadoF29, nombreMesF29 } from '@/lib/f29Periodo';
 import { numeroParaWhatsapp } from '@/lib/whatsapp';
+import { sumaAlMes, precioConPeriodicidad } from '@/lib/periodicidades';
 
 // wa.me exige el número con código de país. Antes se armaba con
 // `numero.replace(/\D/g, '')`: «9 1234 5678» abría wa.me/912345678, un chat con
@@ -84,7 +85,7 @@ const CrmTableList = ({
         switch (col) {
             case 'cliente': return String(c.razon_social || c.razonSocial || '').toLowerCase();
             case 'plan': return String(c.plan || c.plan_nombre || '').toLowerCase();
-            case 'neto': return Number(c.honorarioNeto ?? c.honorario_neto ?? 0);
+            case 'neto': return Number(c.honorarioNeto ?? c.honorario_neto ?? c.precioMensual ?? 0);
             default: return '';
         }
     };
@@ -266,6 +267,12 @@ const CrmTableList = ({
             return { label: `${MES_PASADO}: pagada`, c: 'text-emerald-700 bg-emerald-50 border-emerald-200', dot: 'bg-emerald-500',
                      title: `Factura de ${MES_PASADO.toLowerCase()} pagada` };
         }
+        // Una ANULADA (con nota de crédito) no se debe: antes caía al final y se
+        // mostraba como «vencida» (07-10-2026).
+        if (estado === 'ANULADA') {
+            return { label: `${MES_PASADO}: anulada`, c: 'text-slate-500 bg-slate-50 border-slate-200', dot: 'bg-slate-400',
+                     title: `La factura de ${MES_PASADO.toLowerCase()} se anuló con nota de crédito` };
+        }
         if (estado === 'PENDIENTE_RECIBO') {
             return { label: `${MES_PASADO}: pend. recibo`, c: 'text-sky-700 bg-sky-50 border-sky-200', dot: 'bg-sky-500',
                      title: 'Pagada, falta emitir el recibo' };
@@ -314,7 +321,12 @@ const CrmTableList = ({
         // es de un mes viejo cuenta como pendiente del que toca. Ver f29Periodo.js.
         const f29 = estadoF29(client);
         const estadoFormulario = f29.estado;
-        const neto = Number(client.honorarioNeto ?? client.honorario_neto ?? 0);
+        // Lo que se cobra de verdad (07-10-2026): sin honorario cargado, el Cobro
+        // del Mes cobra el precio pactado o el del plan (precioMensual, del
+        // servidor). Mostraba $0 a clientes que pagan el plan completo.
+        const honorarioPropio = client.honorarioNeto ?? client.honorario_neto;
+        const netoDelPlan = honorarioPropio === null || honorarioPropio === undefined || honorarioPropio === '';
+        const neto = netoDelPlan ? Number(client.precioMensual ?? 0) : Number(honorarioPropio);
 
         // DESCALCE ENTRE LO QUE SE COBRA Y LO QUE DICE SU TRAMO.
         //
@@ -341,7 +353,7 @@ const CrmTableList = ({
             razonSocial, rut, completitud, faltantes, tipoCliente, plan, importante,
             ultimoFolio, ultimaEmision, facturasDelMes, responsableNombre,
             sugerido, difPrecio, descalzado,
-            whatsapp, correo, estadoFormulario, neto, isAlDiaF29, tieneImportante, moroso,
+            whatsapp, correo, estadoFormulario, neto, netoDelPlan, isAlDiaF29, tieneImportante, moroso,
             pSt: cobranzaStyle(client),   // deuda real, no el campo estático
             fSt: { ...f29Style(estadoFormulario), label: `F29 ${nombreMesF29(f29.periodo)}: ${estadoFormulario.toLowerCase()}`,
                    title: f29.viejo
@@ -635,7 +647,7 @@ const CrmTableList = ({
                         razonSocial, rut, completitud, tipoCliente, plan, importante,
                         ultimoFolio, ultimaEmision, facturasDelMes, responsableNombre,
                         sugerido, difPrecio, descalzado,
-                        whatsapp, correo, estadoFormulario, neto,
+                        whatsapp, correo, estadoFormulario, neto, netoDelPlan,
                         tieneImportante, pSt, fSt, cSt, accent, tituloFicha,
                       } = derivar(client);
 
@@ -776,6 +788,17 @@ const CrmTableList = ({
                              <div className="flex flex-col items-end gap-0.5">
                                  <span className="text-slate-400 text-[8px] font-black uppercase tracking-widest">Neto mensual</span>
                                  <span className={`font-mono font-bold text-sm ${neto > 0 ? 'text-emerald-700' : 'text-slate-400'}`}>${(isNaN(neto) ? 0 : neto).toLocaleString('es-CL')}</span>
+                                 {netoDelPlan && neto > 0 && (
+                                    <span className="text-[9px] text-slate-400" title="No tiene honorario pactado: el Cobro del Mes le cobra el precio de su plan">precio del plan</span>
+                                 )}
+                                 {/* Plan que no es mensual (Oficina Virtual): no paga cada
+                                     mes, paga su plan cuando le toca. Se dice cuánto y cada
+                                     cuánto, para que el $0 no parezca un cliente gratis. */}
+                                 {netoDelPlan && !sumaAlMes(client.planPeriodicidad) && (
+                                    <span className="text-[9px] text-amber-700" title="Su plan no es mensual: el Cobro del Mes se lo factura una vez por período, contado desde la última factura">
+                                       plan {precioConPeriodicidad(client.planPrecioBase, client.planPeriodicidad)}
+                                    </span>
+                                 )}
                                  {/* SI NO CALZA CON SU TRAMO, SE DICE.
                                      No se cambia el precio solo: subirle el precio a
                                      un cliente es una conversación comercial, no un

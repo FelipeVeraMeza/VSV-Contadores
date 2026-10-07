@@ -169,7 +169,12 @@ describe('Lo que importa para cobrar', () => {
             }
         }
         // Lo único que sí es un problema: que una de ésas siga sin cobrarse.
-        const pendientes = rows.filter(r => r.estado === 'PENDIENTE_PAGO');
+        //
+        // Salvo las decididas a sabiendas: el folio 1607 (RYG SPA) se emitió el
+        // 06-10 y Felipe pidió dejarlo venciendo el 05-10 por la regla del mes
+        // de pago, sabiendo que quedaba vencido desde ese día.
+        const DECIDIDAS = new Set(['1607']);
+        const pendientes = rows.filter(r => r.estado === 'PENDIENTE_PAGO' && !DECIDIDAS.has(String(r.folio)));
         assert.equal(pendientes.length, 0,
             `${pendientes.length} factura(s) nacieron vencidas y siguen impagas: ` +
             pendientes.map(r => `${r.razon_social} (${r.folio})`).join(', '));

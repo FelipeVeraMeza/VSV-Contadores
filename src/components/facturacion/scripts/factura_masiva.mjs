@@ -907,6 +907,7 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
                                         montoTotal: netoMasivo + ivaMasivo, montoNeto: netoMasivo,
                                         cobroId: f.cobroId || null,
                                         periodoServicio: f.periodoServicio || null,
+                                        mesPago: f.mesPago || null,
                                     });
                                     console.log(`✅ Guardado en Bóveda Historial.`);
                                 }
@@ -933,6 +934,7 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
                                         empresaId, folio, tipoDte: 33,
                                         montoTotal: neto + iva, montoNeto: neto, cobroId: f.cobroId || null,
                                         periodoServicio: f.periodoServicio || null,
+                                        mesPago: f.mesPago || null,
                                     });
                                     guardada = true;
                                     console.log('✅ Guardada en la BD al segundo intento.');

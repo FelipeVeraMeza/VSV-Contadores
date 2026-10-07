@@ -37,7 +37,9 @@ async function main() {
         await loginBCI(page, rutCompleto, clave);
 
         // 3️⃣ Obtenemos el objeto organizado mes por mes
-        const datosExtraidos = await extraerMovimientosBCI(page);
+        // BANCO_MESES: los meses que faltan desde la última cartola (lo calcula
+        // el orquestador; 1 si no viene).
+        const datosExtraidos = await extraerMovimientosBCI(page, Number(process.env.BANCO_MESES) || 1);
         
         let totalMovimientos = 0;
         for (const mes in datosExtraidos) {

@@ -10,7 +10,9 @@ import { reservarLote33, liberarLote33, progresoLoteController } from './dte.con
 // Neto, IVA, total y saldo de un cobro. La MISMA regla que usa la pantalla:
 // copiada acá, el mes sumaría una cosa y la fila mostraría otra.
 import { montosDeCobro, saldoDeCobro } from '../lib/montosCobro.js';
+import { mesDe } from '../lib/vencimiento.js';
 import { esFechaValida, hoyChile, mesChile, diaDe } from '../lib/hoyChile.js';
+import { sqlPlanTocaEnMes } from '../utils/planPeriodico.js';
 
 // ============================================================================
 // CICLO DE COBRO MENSUAL (honorarios del despacho a sus clientes)
@@ -31,6 +33,8 @@ const DIA_AVISO_FACTURACION = 26; // desde este día se avisa que hay que factur
 //   3. 0                      → plan FREE o sin plan
 // Se usa como SQL escalar; las tablas se referencian como `e` (empresa) y `p` (plan).
 const SQL_PRECIO_MENSUAL = `COALESCE(e.precio_mensual, p.precio_base, 0)`;
+// El día 1 del mes en curso, en hora de Chile.
+const MES_EN_CURSO_SQL = `date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date`;
 
 // EMPRESA FACTURABLE — el CRM manda.
 // Reproduce en SQL, tal cual, lo que el CRM muestra como cliente ACTIVO en su
@@ -587,6 +591,9 @@ export const generarCobros = async (req, res) => {
              LEFT JOIN plan p ON p.id = e.plan_id
              WHERE ($1::uuid IS NULL OR e.organizacion_id = $1)
                AND ${SQL_EMPRESA_FACTURABLE}
+               -- PLAN ANUAL (Oficina Virtual, 07-10-2026): se cobra una vez
+               -- por período, no todos los meses. Ver utils/planPeriodico.js.
+               AND ${sqlPlanTocaEnMes(MES_EN_CURSO_SQL)}
                -- YA TIENE COBRO ESTE MES → NO SE TOCA · 30-09-2026
                -- La regla única (empresa_id, periodo) se cambió por dos índices
                -- parciales —con folio y sin folio— para admitir más de una
@@ -614,7 +621,9 @@ export const generarCobros = async (req, res) => {
                AND ($1::uuid IS NULL OR cm.organizacion_id = $1)
                AND NOT EXISTS (
                    SELECT 1 FROM empresa e
+                   LEFT JOIN plan p ON p.id = e.plan_id
                    WHERE e.id = cm.empresa_id AND ${SQL_EMPRESA_FACTURABLE}
+                     AND ${sqlPlanTocaEnMes(MES_EN_CURSO_SQL)}
                )`,
             [organizacionId]
         );
@@ -1428,7 +1437,7 @@ export const registrarPagoCliente = async (req, res) => {
 // de septiembre por un servicio de agosto dice «agosto». No la usa nadie más.
 export const construirFacturaRobot = (
     { cobroId, empresaId, rut, razonSocial, plan, monto, correo, reemitir,
-      servicioDesde, servicioHasta, periodo },
+      servicioDesde, servicioHasta, periodo, mesPago },
     mesNombre
 ) => {
     const rutLimpio = cleanRut(String(rut || ''));
@@ -1470,6 +1479,9 @@ export const construirFacturaRobot = (
         // cobro en vez de crear otro (ver asegurarCobroDeFactura).
         cobroId: cobroId || null,
         reemitir: Boolean(reemitir),
+        // El mes en que se paga: vence el día 5 de ese mes (06-10-2026). Sin él,
+        // el cobro conserva el vencimiento del ciclo (ver cobroDeFactura.js).
+        mesPago: mesDe(mesPago),
         tipo_documento: '33',
         rutReceptor: rutFull,
         dvReceptor: dv,
@@ -1689,7 +1701,9 @@ export const facturarCobrosMasivo = async (req, res) => {
         let omitidas = 0;
         const desviadas = [];   // montos que se apartaron de lo pactado
         for (const it of origen) {
-            const factura = construirFacturaRobot(it, mesNombre);
+            // El mes de pago se elige para todo el lote en la revisión; una fila
+            // puede traer el suyo.
+            const factura = construirFacturaRobot({ ...it, mesPago: it.mesPago || req.body?.mesPago }, mesNombre);
             if (!factura) { omitidas++; continue; }
             // Si el usuario ajustó el monto en la revisión, lo persistimos al cobro
             // para que quede consistente con lo que se emite. Antes de pisarlo,

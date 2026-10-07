@@ -72,7 +72,8 @@ describe('El mes que se factura', () => {
   test('la pantalla manda el mes elegido al revisar y al emitir', async () => {
     const src = await leer('components/facturacion/tabs/CobrosMensuales.jsx');
     assert.match(src, /previsualizarFacturacionApi\(user\.sessionId, periodo\)/);
-    assert.match(src, /facturarMasivoApi\(user\.sessionId, finales, periodo\)/);
+    // Desde el 06-10-2026 también va el mes de pago (vence el 5 de ese mes).
+    assert.match(src, /facturarMasivoApi\(user\.sessionId, finales, periodo, mesPago\)/);
   });
 });
 

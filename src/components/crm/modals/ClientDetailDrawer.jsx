@@ -6,12 +6,13 @@ import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/use-toast';
 import { EditableField, SecureField, SelectField } from '../ui/CrmUI';
 import LogoUploader from '@/components/ui/LogoUploader';
-import { PERIODICIDADES, etiquetaPeriodicidad, sumaAlMes } from '@/lib/periodicidades';
+import { PERIODICIDADES, etiquetaPeriodicidad, sumaAlMes, precioConPeriodicidad } from '@/lib/periodicidades';
 import { createNotaApi, editarNotaApi, eliminarNotaApi, cambiarPlanApi, addServicioApi, removeServicioApi, editarServicioApi, reactivarServicioApi, toggleTicketApi, getCredencialesClienteApi } from '@/services/crmService';
 
 import UltimasFacturas from './UltimasFacturas';
 import TareasDelCliente from './TareasDelCliente';
 import ContactosEmpresa from './ContactosEmpresa';
+import CompletarDatosSii from './CompletarDatosSii';
 import { useAuth } from '@/hooks/useAuth';
 import { estadoF29 as leerF29, nombreMesF29 } from '@/lib/f29Periodo';
 import { numeroParaWhatsapp } from '@/lib/whatsapp';
@@ -523,7 +524,13 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
 
     const giro = formData.giro || 'Sin Registro';
     const regimen = formData.regimen || formData.regimen_tributario || 'Sin Registro';
-    const honorario = Number(formData.honorarioNeto ?? formData.honorario_neto ?? 0);
+    // LO QUE SE COBRA DE VERDAD · 07-10-2026
+    // Sin honorario cargado, el Cobro del Mes cobra el precio pactado o el del
+    // plan (precioMensual, calculado en el servidor). La ficha mostraba $0 y
+    // avisaba «se está cobrando menos» a clientes que pagan el plan completo.
+    const honorarioPropio = formData.honorarioNeto ?? formData.honorario_neto;
+    const honorarioDelPlan = honorarioPropio === null || honorarioPropio === undefined || honorarioPropio === '';
+    const honorario = honorarioDelPlan ? Number(formData.precioMensual ?? 0) : Number(honorarioPropio);
     const direccion = formData.direccion || 'Sin Registro';
     const comuna = formData.comuna || 'Sin Registro';
     const ciudad = formData.ciudad || 'Sin Registro';
@@ -792,6 +799,13 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
                             <><Building2 size={14} /> Trabajar con esta empresa</>
                         )}
                     </button>
+
+                    {/* Datos del SII con la clave de la EMPRESA (06-10-2026). */}
+                    {client?.id && (
+                        <CompletarDatosSii empresaId={client.id}
+                            tieneClaveEmpresa={Boolean(client?.tieneClaveWeb ?? formData?.tieneClaveWeb)}
+                            onAplicado={() => onRefresh?.()} />
+                    )}
 
                     {/* Controles de Ventana (Editar, Eliminar y Cerrar) */}
                     <div className="flex gap-1 ml-auto">
@@ -1174,7 +1188,13 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
                     {/* Total de honorarios (plan + servicios) */}
                     <div className="mt-3 bg-slate-50 border border-emerald-500/20 rounded-xl p-3">
                         <div className="flex items-center justify-between text-[10px] text-slate-500 mb-1">
-                            <span>Honorario plan ({plan})</span>
+                            <span>
+                                Honorario plan ({plan})
+                                {honorarioDelPlan && sumaAlMes(formData.planPeriodicidad) ? ' · precio del plan' : ''}
+                                {honorarioDelPlan && !sumaAlMes(formData.planPeriodicidad)
+                                    ? ` · el plan es ${precioConPeriodicidad(formData.planPrecioBase, formData.planPeriodicidad)}, se cobra aparte del mes`
+                                    : ''}
+                            </span>
                             <span className="font-bold text-slate-700">{fmt(netoPlan)}</span>
                         </div>
                         <div className="flex items-center justify-between text-[10px] text-slate-500 mb-1.5">

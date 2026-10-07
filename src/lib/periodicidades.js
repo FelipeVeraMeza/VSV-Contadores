@@ -39,3 +39,56 @@ export const etiquetaPeriodicidad = (valor) =>
  * que se cobró una vez.
  */
 export const sumaAlMes = (periodicidad) => (periodicidad || 'mensual') === 'mensual';
+
+// ============================================================================
+// PLANES QUE NO SON MENSUALES · 07-10-2026
+// ----------------------------------------------------------------------------
+// La Oficina Virtual se vende a $70.000 + IVA por 12 meses (manual de ventas
+// v3.0, cap. 7). Como plan figuraba a $10.000 sin periodicidad y el Cobro del
+// Mes se la facturaba todos los meses a quien ya había pagado el año.
+//
+// La regla: un plan de cada N meses se cobra en el mes en que NO hay ningún
+// cobro (no anulado) en los N−1 meses anteriores. Así el año se cuenta desde
+// la última factura: quien pagó en septiembre de 2026 vuelve a pagar en
+// septiembre de 2027. «Una sola vez» se cobra solo si nunca se le cobró.
+//
+// Quien tiene honorario propio (empresa.precio_mensual) paga ese honorario
+// todos los meses, sea cual sea el plan: lo pactado manda.
+// ============================================================================
+export const MESES_POR_PERIODICIDAD = {
+    mensual: 1, bimensual: 2, trimestral: 3, cuatrimestral: 4, semestral: 6, anual: 12,
+};
+
+/** Cada cuántos meses se cobra. «Una sola vez» → Infinity; desconocido → mensual. */
+export const mesesDePeriodicidad = (periodicidad) => {
+    if (periodicidad === 'una_vez') return Infinity;
+    return MESES_POR_PERIODICIDAD[periodicidad || 'mensual'] ?? 1;
+};
+
+const indiceMes = (aaaamm) => {
+    const m = /^(\d{4})-(\d{2})/.exec(String(aaaamm || ''));
+    return m ? Number(m[1]) * 12 + Number(m[2]) - 1 : null;
+};
+
+/**
+ * ¿Le toca cobro del plan en `mes` ('YYYY-MM')?
+ *   precioPropio   → honorario pactado (empresa.precio_mensual); si hay, siempre.
+ *   cobrosPrevios  → meses ('YYYY-MM') de sus cobros NO anulados.
+ */
+export const planTocaEnMes = ({ periodicidad, precioPropio = null, cobrosPrevios = [], mes }) => {
+    if (precioPropio !== null && precioPropio !== undefined && precioPropio !== '') return true;
+    const n = mesesDePeriodicidad(periodicidad);
+    if (n === 1) return true;
+    const actual = indiceMes(mes);
+    if (actual === null) return false;
+    return !cobrosPrevios.some((c) => {
+        const i = indiceMes(c);
+        return i !== null && i < actual && (n === Infinity || i > actual - n);
+    });
+};
+
+/** Texto corto del precio de un plan: «$70.000 anual», «$30.000» (mensual). */
+export const precioConPeriodicidad = (precio, periodicidad) => {
+    const monto = `$${Math.round(Number(precio) || 0).toLocaleString('es-CL')}`;
+    return sumaAlMes(periodicidad) ? monto : `${monto} ${etiquetaPeriodicidad(periodicidad).toLowerCase()}`;
+};

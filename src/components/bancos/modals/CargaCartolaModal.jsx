@@ -1,178 +1,116 @@
 import { useState, useRef } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { toast } from '@/components/ui/use-toast';
-import { FileSpreadsheet, Loader2 } from 'lucide-react';
+import { FileSpreadsheet, Loader2, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { read, utils } from 'xlsx';
+import { leerFilasCartola, etiquetaCuenta } from '@/lib/cartola';
 
-// Tu función estandarizadora
-const cleanText = (str) => {
-    if (str === null || str === undefined) return '';
-    return String(str)
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toUpperCase()
-        .trim();
-};
+// CARGAR CARTOLA · 07-10-2026
+// El lector buscaba las columnas exactas de la cartola BCI (FECHA, MOVIMIENTO,
+// N DOCUMENTO…) y pasaba la glosa a MAYÚSCULAS: con otro banco no encontraba
+// nada, y con BCI la misma cartola subida por Excel y por el robot entraba dos
+// veces (abril-2026). Ahora lee con lib/cartola.js (sinónimos de los bancos
+// chilenos, monto con signo, fechas en cualquier formato), conserva la glosa
+// como viene y MUESTRA lo que leyó antes de guardar: cuántos movimientos, de
+// qué fecha a qué fecha y qué filas no se pudieron leer.
+const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
+const dia = (f) => (f ? f.split('-').reverse().join('-') : '—');
 
-const CargaCartolaModal = ({ isOpen, setIsOpen, onCartolaCargada, isUploading }) => {
-    const [file, setFile] = useState(null);
-    const [isParsing, setIsParsing] = useState(false);
+const CargaCartolaModal = ({ isOpen, setIsOpen, onCartolaCargada, isUploading, cuenta }) => {
+    const [archivo, setArchivo] = useState(null);
+    const [lectura, setLectura] = useState(null);
+    const [leyendo, setLeyendo] = useState(false);
+    const [error, setError] = useState('');
     const fileInputRef = useRef(null);
 
-    const handleFileChange = (e) => {
-        if (e.target.files.length > 0) {
-            setFile(e.target.files[0]);
-        }
+    const reiniciar = () => {
+        setArchivo(null); setLectura(null); setError('');
+        if (fileInputRef.current) fileInputRef.current.value = '';
     };
 
-    // La fecha de la cartola llega de varias formas: «15-09-2026», «15/09/2026»,
-    // ya en «2026-09-15», o como número de serie de Excel (46280) si la celda
-    // tiene formato de fecha. Antes solo se daba vuelta la que traía guiones: una
-    // ya en AAAA-MM-DD quedaba al revés y una con barras o serie iba tal cual, y
-    // el servidor rechazaba la cartola entera.
-    const fechaCartola = (v) => {
-        if (typeof v === 'number' && Number.isFinite(v)) {
-            return new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000).toISOString().slice(0, 10);
-        }
-        const t = String(v).trim();
-        let m = t.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
-        if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
-        m = t.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})/);
-        if (m) {
-            const anio = m[3].length === 2 ? `20${m[3]}` : m[3];
-            return `${anio}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-        }
-        return t;
+    const elegir = (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        setArchivo(f); setLectura(null); setError(''); setLeyendo(true);
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+            try {
+                const libro = read(new Uint8Array(ev.target.result), { type: 'array' });
+                const hoja = libro.Sheets[libro.SheetNames[0]];
+                const filas = utils.sheet_to_json(hoja, { header: 1, raw: true, defval: '' });
+                const r = leerFilasCartola(filas);
+                if (r.motivo) setError(r.motivo);
+                else if (!r.movimientos.length) setError('El archivo no tiene movimientos con fecha y monto.');
+                setLectura(r);
+            } catch {
+                setError('El archivo está dañado o no es una planilla (Excel o CSV).');
+            } finally {
+                setLeyendo(false);
+            }
+        };
+        reader.onerror = () => { setError('No se pudo leer el archivo.'); setLeyendo(false); };
+        reader.readAsArrayBuffer(f);
     };
 
-    const handleUpload = () => {
-    if (!file) {
-        toast({ variant: "destructive", title: "Error", description: "Selecciona el archivo Excel/CSV." });
-        return;
-    }
+    const movs = lectura?.movimientos || [];
+    const fechas = movs.map((m) => m.fecha).sort();
+    const abonos = movs.reduce((s, m) => s + m.abono, 0);
+    const cargos = movs.reduce((s, m) => s + m.cargo, 0);
+    const ocupado = leyendo || isUploading;
 
-    setIsParsing(true);
-    const reader = new FileReader();
-    
-    reader.readAsArrayBuffer(file);
-
-    reader.onload = (event) => {
-        try {
-            const data = new Uint8Array(event.target.result);
-            const workbook = read(data, { type: 'array' });
-            const sheetName = workbook.SheetNames[0];
-            const sheet = workbook.Sheets[sheetName];
-            
-            const rows = utils.sheet_to_json(sheet, { header: 1 });
-            let startIndex = -1;
-            
-            // 1. Buscador dinámico de encabezados
-            for (let i = 0; i < rows.length; i++) {
-                if (!rows[i]) continue;
-                const filaStr = rows[i].map(String).join(' ').toLowerCase();
-                if (filaStr.includes('fecha') && filaStr.includes('movimiento')) {
-                    startIndex = i;
-                    break;
-                }
-            }
-
-            if (startIndex === -1) {
-                toast({ variant: "destructive", title: "Inválido", description: "No se encontró Fecha y Movimiento." });
-                setIsParsing(false);
-                return;
-            }
-
-            // 2. Mapeo inteligente de columnas
-            const rawHeaders = rows[startIndex];
-            const columnMap = {};
-            rawHeaders.forEach((header, index) => {
-                const cleanH = cleanText(header);
-                if (cleanH) columnMap[cleanH] = index;
-            });
-
-            const movimientosLimpios = [];
-
-            // 3. Procesamiento de filas
-            for (let i = startIndex + 1; i < rows.length; i++) {
-                const filaRaw = rows[i];
-                if (!filaRaw) continue;
-                
-                const fechaVal = filaRaw[columnMap['FECHA']];
-                if (!fechaVal || String(fechaVal).trim() === '' || String(fechaVal).includes('Desde')) continue;
-
-                const fechaISO = fechaCartola(fechaVal);
-
-                const parseMonto = (val) => {
-                    if (!val) return 0;
-                    if (typeof val === 'number') return val;
-                    const str = String(val).replace(/\$/g, '').replace(/\./g, '').replace(/,/g, '.').trim();
-                    return parseFloat(str) || 0;
-                };
-
-                const cargo = parseMonto(filaRaw[columnMap['CARGO']]);
-                const abono = parseMonto(filaRaw[columnMap['ABONO']]);
-                const saldo = parseMonto(filaRaw[columnMap['SALDO']]);
-
-                if (cargo > 0 || abono > 0) {
-                    movimientosLimpios.push({
-                        fecha: fechaISO,
-                        oficina: cleanText(filaRaw[columnMap['OFICINA']]),
-                        descripcion: cleanText(filaRaw[columnMap['MOVIMIENTO']]),
-                        documento: String(filaRaw[columnMap['N DOCUMENTO']] || '0').trim(),
-                        cargo: cargo,
-                        abono: abono,
-                        saldo: saldo,
-                        banco: 'BCI'
-                    });
-                }
-            }
-
-            // 👀 LOG DE DEPURACIÓN (Míralo en F12)
-            console.log("Datos extraídos en React:", movimientosLimpios);
-
-            // 4. ENVÍO AL BACKEND
-            if (movimientosLimpios.length > 0) {
-                onCartolaCargada(movimientosLimpios); 
-                setFile(null);
-                if (fileInputRef.current) fileInputRef.current.value = "";
-            } else {
-                toast({ variant: "destructive", title: "Vacío", description: "No hay movimientos válidos para procesar." });
-            }
-
-        } catch (error) {
-            console.error("Error al leer el archivo en React:", error);
-            toast({ variant: "destructive", title: "Error", description: "El archivo está dañado o tiene un formato no compatible." });
-        } finally {
-            setIsParsing(false);
-        }
+    const guardar = async () => {
+        const ok = await onCartolaCargada(movs);
+        if (ok !== false) reiniciar();
     };
-};
-
-    const isLoading = isParsing || isUploading;
 
     return (
-        <Dialog open={isOpen} onOpenChange={(open) => !isLoading && setIsOpen(open)}>
-            <DialogContent className="sm:max-w-[500px] bg-white backdrop-blur-3xl border-[#efe8dd] text-slate-700 shadow-2xl">
+        <Dialog open={isOpen} onOpenChange={(open) => { if (!ocupado) { setIsOpen(open); if (!open) reiniciar(); } }}>
+            <DialogContent className="sm:max-w-[520px] bg-white border-[#efe8dd] text-slate-700">
                 <DialogHeader>
-                    <DialogTitle className="text-2xl font-black uppercase tracking-tighter">Cargar Cartola</DialogTitle>
-                    <DialogDescription className="text-slate-500">Sube tu Excel o CSV.</DialogDescription>
+                    <DialogTitle className="text-base font-semibold text-slate-900">Subir cartola</DialogTitle>
+                    <DialogDescription className="text-xs text-slate-500">
+                        {cuenta ? <>A la cuenta <b className="text-slate-700">{etiquetaCuenta(cuenta)}</b>. </> : null}
+                        Excel o CSV descargado de la banca en línea (BCI, Santander, Chile, Estado, Itaú, Scotiabank u otro).
+                        Lo que ya estaba cargado no se repite.
+                    </DialogDescription>
                 </DialogHeader>
-                
-                <div className="mt-2 flex justify-center rounded-2xl border border-dashed border-[#efe8dd] px-6 py-12 hover:bg-white bg-slate-50 cursor-pointer relative">
-                    <div className="text-center">
-                        <FileSpreadsheet className="mx-auto h-16 w-16 text-blue-600/80 mb-4" />
-                        <Input id="cartola-file" type="file" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" onChange={handleFileChange} accept=".csv, .xls, .xlsx" disabled={isLoading} ref={fileInputRef} />
-                        <p className="text-sm font-bold text-blue-600">Seleccionar archivo</p>
-                        <p className="text-[10px] text-slate-400 mt-2 font-black uppercase tracking-widest">{file ? file.name : 'Click aquí'}</p>
+
+                <label className="relative flex flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-[#e2d8c8] bg-slate-50 hover:bg-white px-4 py-6 cursor-pointer text-center">
+                    <FileSpreadsheet className="h-8 w-8 text-blue-600/80" />
+                    <span className="text-sm text-blue-700">{archivo ? archivo.name : 'Seleccionar archivo'}</span>
+                    <span className="text-[11px] text-slate-400">.xlsx · .xls · .csv</span>
+                    <input ref={fileInputRef} type="file" accept=".csv,.xls,.xlsx" onChange={elegir} disabled={ocupado}
+                        className="absolute inset-0 opacity-0 cursor-pointer" />
+                </label>
+
+                {leyendo && <p className="text-xs text-slate-500 flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" /> Leyendo el archivo…</p>}
+                {error && (
+                    <p className="text-xs text-rose-700 bg-rose-50 border border-rose-100 rounded-md px-2.5 py-2 flex gap-1.5">
+                        <AlertTriangle size={13} className="mt-px shrink-0" /> {error}
+                    </p>
+                )}
+                {movs.length > 0 && (
+                    <div className="rounded-md border border-[#efe8dd] text-xs">
+                        <div className="px-3 py-2 flex items-center gap-1.5 text-emerald-700 border-b border-[#efe8dd]">
+                            <CheckCircle2 size={13} /> {movs.length} movimientos del {dia(fechas[0])} al {dia(fechas[fechas.length - 1])}
+                        </div>
+                        <dl className="grid grid-cols-2 gap-x-4 gap-y-1 px-3 py-2 tabular-nums">
+                            <dt className="text-slate-500">Abonos</dt><dd className="text-right text-emerald-700">{clp(abonos)}</dd>
+                            <dt className="text-slate-500">Cargos</dt><dd className="text-right text-rose-600">{clp(cargos)}</dd>
+                            {lectura.ignoradas > 0 && <><dt className="text-slate-500">Filas sin fecha (totales, notas)</dt><dd className="text-right text-slate-500">{lectura.ignoradas} ignoradas</dd></>}
+                        </dl>
+                        {lectura.errores.length > 0 && (
+                            <p className="px-3 py-2 border-t border-[#efe8dd] text-amber-700">
+                                {lectura.errores.length} fila(s) con monto ilegible no se guardarán (filas {lectura.errores.slice(0, 8).map((e) => e.fila).join(', ')}{lectura.errores.length > 8 ? '…' : ''}).
+                            </p>
+                        )}
                     </div>
-                </div>
+                )}
 
                 <DialogFooter>
-                    <Button variant="outline" onClick={() => setIsOpen(false)} disabled={isLoading} className="border-[#efe8dd] text-slate-600">Cancelar</Button>
-                    <Button onClick={handleUpload} disabled={isLoading || !file} className="bg-blue-600 text-slate-900 font-black shadow-lg shadow-blue-500/20">
-                        {isLoading ? <><Loader2 className="animate-spin h-4 w-4 mr-2" /> Procesando...</> : 'Guardar Datos'}
+                    <Button variant="outline" onClick={() => { setIsOpen(false); reiniciar(); }} disabled={ocupado} className="h-8 text-xs border-[#efe8dd] text-slate-600">Cancelar</Button>
+                    <Button onClick={guardar} disabled={ocupado || !movs.length || !cuenta} className="h-8 text-xs bg-slate-900 text-white hover:bg-slate-800">
+                        {isUploading ? <><Loader2 className="animate-spin h-3.5 w-3.5 mr-1.5" /> Guardando…</> : `Guardar ${movs.length || ''} movimientos`}
                     </Button>
                 </DialogFooter>
             </DialogContent>

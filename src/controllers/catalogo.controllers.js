@@ -28,6 +28,7 @@
 // =====================================================================
 import { pool } from '../database/db.js';
 import { registrar } from '../utils/bitacora.js';
+import { VALORES_PERIODICIDAD } from '../lib/periodicidades.js';
 
 const esAdmin = (req) => req.user?.rol === 'Administrador';
 
@@ -71,9 +72,12 @@ export const listarCatalogo = async (req, res) => {
 
         const [planes, tramos, servicios, uso] = await Promise.all([
             pool.query(
-                `SELECT id, nombre, precio_base FROM plan
-                  WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid
-                  ORDER BY nombre`, [org]),
+                // periodicidad por to_jsonb: ver utils/planPeriodico.js.
+                `SELECT pl.id, pl.nombre, pl.precio_base,
+                        COALESCE(to_jsonb(pl)->>'periodicidad', 'mensual') AS periodicidad
+                   FROM plan pl
+                  WHERE pl.organizacion_id IS NOT DISTINCT FROM $1::uuid
+                  ORDER BY pl.nombre`, [org]),
             pool.query(
                 `SELECT t.id, t.plan_id, t.tramo_orden, t.tramo_min, t.tramo_max,
                         t.precio_neto, t.rrhh_gratis, t.activo
@@ -119,6 +123,7 @@ export const listarCatalogo = async (req, res) => {
             planes: planes.rows.map(p => ({
                 id: p.id, nombre: p.nombre,
                 precioBase: Number(p.precio_base || 0),
+                periodicidad: p.periodicidad || 'mensual',
                 empresas: usoPorPlan.get(p.id) || 0,
                 tramos: porPlan.get(p.id) || [],
             })),
@@ -208,6 +213,13 @@ export const actualizarPlan = async (req, res) => {
             if (p < 0) return res.status(400).json({ success: false, message: 'El precio no puede ser negativo.' });
             sets.push(`precio_base = $${vals.push(p)}`);
         }
+        if (Object.hasOwn(req.body, 'periodicidad')) {
+            const per = String(req.body.periodicidad || '');
+            if (!VALORES_PERIODICIDAD.includes(per)) {
+                return res.status(400).json({ success: false, message: 'Periodicidad no válida.' });
+            }
+            sets.push(`periodicidad = $${vals.push(per)}`);
+        }
         if (!sets.length) return res.status(400).json({ success: false, message: 'No hay nada que cambiar.' });
 
         vals.push(id);
@@ -221,6 +233,10 @@ export const actualizarPlan = async (req, res) => {
         });
         return res.json({ success: true, plan: rows[0] });
     } catch (error) {
+        // Sin la migración 2026-10-07_plan_periodicidad.sql la columna no existe.
+        if (error.code === '42703') {
+            return res.status(409).json({ success: false, message: 'Falta aplicar la migración de periodicidad de planes.' });
+        }
         console.error('❌ Error actualizando el plan:', error.message);
         return res.status(500).json({ success: false, message: 'No se pudo actualizar el plan.' });
     }

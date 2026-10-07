@@ -19,6 +19,9 @@ import { useAuth } from "@/hooks/useAuth.jsx";
 import { getCrmDataApi } from "@/services/crmService.js";
 // Faltaba este import: sin él la emisión moría con "apiDTE is not defined".
 import * as apiDTE from "@/services/apiDTE.js";
+import { mesPagoPorDefecto, sumarMeses, textoMes } from "@/lib/vencimiento";
+import { mesChile } from "@/lib/hoyChile";
+import SelectorMesPago from "@/components/facturacion/SelectorMesPago";
 
 // --- CONFIGURACIONES ---
 const DOC_CONFIG = {
@@ -111,6 +114,13 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
 
   const [activeTab, setActiveTab] = useState(TABS.UNICA);
   const [item, setItem] = useState(createEmptyItem());
+  // MES DEL SERVICIO Y MES DE PAGO · 06-10-2026: igual que la factura afecta.
+  // La exenta vence el día 5 del mes de pago; por defecto, el siguiente al del
+  // servicio. Sin esto vencía según la fecha de emisión.
+  const mesesServicio = useMemo(() => Array.from({ length: 13 }, (_, i) => sumarMeses(mesChile(), -i)), []);
+  const [periodoServicio, setPeriodoServicio] = useState(() => mesChile());
+  const [mesPago, setMesPago] = useState(() => mesPagoPorDefecto(mesChile()));
+  const cambiarServicio = (m) => { setPeriodoServicio(m); setMesPago(mesPagoPorDefecto(m)); };
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
   const [folioGenerado, setFolioGenerado] = useState(null);
@@ -406,7 +416,7 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
       const rutLimpio = cleanRut(r.rut);
       const [rutF, dv] = rutLimpio.includes('-') ? rutLimpio.split('-') : [rutLimpio, ''];
       return {
-        empresa_id: r.id, rutReceptor: rutF, dvReceptor: dv, ciudadEmisor: 'Santiago',
+        empresa_id: r.id, periodoServicio, mesPago, rutReceptor: rutF, dvReceptor: dv, ciudadEmisor: 'Santiago',
         telefonoEmisor: '56978278733', ciudadReceptor: 'Santiago', contactoReceptor: r.contacto, razonSocial: r.razonSocial,
         producto: { nombre: r.plan || 'Servicio', cantidad: '1', unidad: '1', precio: String(r.precio).replace(/[^0-9]/g, ''), descripcion: r.observacion }
       };
@@ -445,7 +455,7 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
       const rutLimpio = cleanRut(item.rutFacturar);
       const [rutFull, dv] = rutLimpio.includes('-') ? rutLimpio.split('-') : [rutLimpio, ''];
       const payload = {
-        empresa_id: empresaEfectiva.id, razonSocial: razonSocialSegura, rutReceptor: rutFull, dvReceptor: dv,
+        empresa_id: empresaEfectiva.id, periodoServicio, mesPago, razonSocial: razonSocialSegura, rutReceptor: rutFull, dvReceptor: dv,
         ciudadEmisor: 'Santiago', telefonoEmisor: '56978278733', ciudadReceptor: item.ciudadReceptor,
         contactoReceptor: item.contactoReceptor,
         producto: { nombre: item.name, cantidad: '1', unidad: '1', precio: String(item.precio).replace(/[^0-9]/g, ''), descripcion: item.descripcionProducto }
@@ -589,6 +599,19 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
                       <Input {...campoMonto(item.precio, (v) => setItem({ ...item, precio: v }))} className="pl-11 h-12 bg-slate-50 border-[#efe8dd] rounded-xl font-mono text-lg font-bold text-emerald-500" />
                     </div>
                   </div>
+                  <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Mes del servicio</Label>
+                      <select value={periodoServicio} onChange={(e) => cambiarServicio(e.target.value)}
+                        className="w-full h-12 bg-slate-50 border border-[#efe8dd] rounded-xl px-3 text-sm font-bold text-slate-800 outline-none focus:border-blue-500">
+                        {mesesServicio.map(m => <option key={m} value={m}>{textoMes(m)}</option>)}
+                      </select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Mes de pago</Label>
+                      <SelectorMesPago mesServicio={periodoServicio} value={mesPago} onChange={setMesPago} />
+                    </div>
+                  </div>
                   <div className="md:col-span-2 space-y-2">
                     <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Observaciones / Mes</Label>
                     <Input value={item.descripcionProducto} onChange={(e) => setItem({ ...item, descripcionProducto: e.target.value })} className="h-12 bg-slate-50 border-[#efe8dd] rounded-xl" placeholder="Ej: Servicios correspondientes a..." />
@@ -621,6 +644,16 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
                     </div>
                   </div>
                 )}
+
+                <div className="flex flex-wrap items-center gap-3 flex-shrink-0">
+                  <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Mes del servicio</span>
+                  <select value={periodoServicio} onChange={(e) => cambiarServicio(e.target.value)} disabled={isBulkSubmitting}
+                    className="h-9 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 text-xs font-bold text-slate-800 outline-none focus:border-blue-500 disabled:opacity-50">
+                    {mesesServicio.map(m => <option key={m} value={m}>{textoMes(m)}</option>)}
+                  </select>
+                  <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Mes de pago</span>
+                  <SelectorMesPago mesServicio={periodoServicio} value={mesPago} onChange={setMesPago} disabled={isBulkSubmitting} compacto />
+                </div>
 
                 <div className="flex gap-4 mb-3 flex-shrink-0">
                   <div className="flex-1 bg-emerald-900/10 border border-emerald-500/30 rounded-xl p-3 flex flex-col items-center justify-center border-dashed cursor-pointer hover:bg-emerald-900/20 transition-all" onClick={() => fileInputRef.current?.click()}>

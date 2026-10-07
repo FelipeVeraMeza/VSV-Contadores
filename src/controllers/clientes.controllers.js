@@ -5,6 +5,8 @@ import { registrar } from '../utils/bitacora.js';
 import { ES_UUID } from '../middleware/uuid.middleware.js';
 import { empresaPermitida } from '../utils/scope.js';
 import { esFechaValida } from '../lib/hoyChile.js';
+import { sumaAlMes } from '../lib/periodicidades.js';
+import { completarDesdeSiiEnFondo } from './siiDatos.controllers.js';
 
 // RUT chileno con dígito verificador (módulo 11)
 const validarRutDV = (rut) => {
@@ -202,22 +204,41 @@ export const getClientesCRM = async (req, res) => {
 
         // Ciclo de cobro: estado del mes pasado (¿se le facturó?) y del mes en curso.
         // Regla de negocio: si el mes pasado NO se emitió factura → el cliente suspendió el servicio.
+        //
+        // UN MES PUEDE TENER VARIOS COBROS · 07-10-2026
+        // Era `LIMIT 1` sin orden: con una factura anulada y su reemplazo en el
+        // mismo mes (SYMMES: 1483 anulada con NC, 1602 pagada) salía cualquiera, y
+        // la lista decía «Septiembre: vencida» junto a «Sin deuda». Ahora manda el
+        // que importa: el impago primero, después el pagado, la anulada al final.
+        // El estado y el vencimiento salen del MISMO cobro (mismo orden).
         const cobroSelect = `
             , (SELECT cm.estado FROM cobro_mensual cm
                WHERE cm.empresa_id = e.id
                  AND cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date - INTERVAL '1 month')::date
+               ORDER BY CASE cm.estado WHEN 'PENDIENTE_PAGO' THEN 0 WHEN 'PENDIENTE_RECIBO' THEN 1
+                                       WHEN 'PAGADA' THEN 2 WHEN 'POR_EMITIR' THEN 3 ELSE 4 END,
+                        cm.fecha_vencimiento NULLS LAST
                LIMIT 1) AS cobro_mes_pasado,
               (SELECT cm.estado FROM cobro_mensual cm
                WHERE cm.empresa_id = e.id
                  AND cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date
+               ORDER BY CASE cm.estado WHEN 'PENDIENTE_PAGO' THEN 0 WHEN 'PENDIENTE_RECIBO' THEN 1
+                                       WHEN 'PAGADA' THEN 2 WHEN 'POR_EMITIR' THEN 3 ELSE 4 END,
+                        cm.fecha_vencimiento NULLS LAST
                LIMIT 1) AS cobro_actual,
               (SELECT cm.monto_esperado FROM cobro_mensual cm
                WHERE cm.empresa_id = e.id
                  AND cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date
+               ORDER BY CASE cm.estado WHEN 'PENDIENTE_PAGO' THEN 0 WHEN 'PENDIENTE_RECIBO' THEN 1
+                                       WHEN 'PAGADA' THEN 2 WHEN 'POR_EMITIR' THEN 3 ELSE 4 END,
+                        cm.fecha_vencimiento NULLS LAST
                LIMIT 1) AS monto_esperado,
               (SELECT cm.fecha_vencimiento FROM cobro_mensual cm
                WHERE cm.empresa_id = e.id
                  AND cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date - INTERVAL '1 month')::date
+               ORDER BY CASE cm.estado WHEN 'PENDIENTE_PAGO' THEN 0 WHEN 'PENDIENTE_RECIBO' THEN 1
+                                       WHEN 'PAGADA' THEN 2 WHEN 'POR_EMITIR' THEN 3 ELSE 4 END,
+                        cm.fecha_vencimiento NULLS LAST
                LIMIT 1) AS vencimiento_mes_pasado,
               -- Moroso REAL: tiene alguna factura emitida, vencida y sin pagar.
               -- (No se usa empresa.estado_pago porque quedó desactualizado desde la importación.)
@@ -321,6 +342,9 @@ export const getClientesCRM = async (req, res) => {
                 e.*,
                 p.nombre as plan_nombre,
                 p.precio_base as plan_precio_base,
+                -- Por to_jsonb: la columna llega con 2026-10-07_plan_periodicidad.sql
+                -- y sin ella la lista del CRM no puede caerse (ver utils/planPeriodico.js).
+                COALESCE(to_jsonb(p)->>'periodicidad', 'mensual') AS plan_periodicidad,
                 ec.sii_rut_encrypted,
                 ec.sii_email_encrypted,
                 ec.sii_password_encrypted,
@@ -385,6 +409,7 @@ export const getClientesCRM = async (req, res) => {
             // Planes contratados · el negocio vende más de uno a la vez.
             conIds(`
             SELECT ep.id, ep.empresa_id, ep.plan_id, pl.nombre, pl.precio_base,
+                   COALESCE(to_jsonb(pl)->>'periodicidad', 'mensual') AS periodicidad,
                    ep.precio_pactado, ep.principal, ep.fecha_inicio, ep.fecha_termino
               FROM empresa_plan ep
               JOIN plan pl ON pl.id = ep.plan_id
@@ -411,10 +436,11 @@ export const getClientesCRM = async (req, res) => {
             // Los planes de cobro son de cada firma: cuánto cobra SIMPLE PYME no es
             // asunto de otra organización.
             pool.query(`
-            SELECT id, nombre, precio_base
-            FROM plan
-            WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid
-            ORDER BY precio_base ASC, nombre ASC`, [organizacionId]),
+            SELECT pl.id, pl.nombre, pl.precio_base,
+                   COALESCE(to_jsonb(pl)->>'periodicidad', 'mensual') AS periodicidad
+            FROM plan pl
+            WHERE pl.organizacion_id IS NOT DISTINCT FROM $1::uuid
+            ORDER BY pl.precio_base ASC, pl.nombre ASC`, [organizacionId]),
 
             // Catálogo de servicios disponibles (para sumar servicios contratados)
             pool.query(`
@@ -476,6 +502,7 @@ export const getClientesCRM = async (req, res) => {
                 precio: parseFloat(p.precio_pactado ?? p.precio_base) || 0,
                 precioPactado: p.precio_pactado === null ? null : parseFloat(p.precio_pactado),
                 precioBase: parseFloat(p.precio_base) || 0,
+                periodicidad: p.periodicidad || 'mensual',
                 principal: p.principal === true,
                 desde: p.fecha_inicio,
             });
@@ -564,7 +591,14 @@ export const getClientesCRM = async (req, res) => {
 
                 impuestoPagar: parseFloat(cliente.impuesto_pagar) || 0,
                 neto: parseFloat(cliente.impuesto_pagar) || 0,
-                honorarioNeto: parseFloat(cliente.honorario_neto) || 0, // lo que paga mensual a la firma
+                // Lo que paga mensual a la firma = lo que FACTURA el Cobro del
+                // Mes (empresa.precio_mensual). Salía de honorario_neto, que la
+                // planilla de agosto no movió: en 9 clientes el CRM y la factura
+                // manual proponían el precio viejo (BZF CAMBIOS $60.000 con
+                // $100.000 facturados). Y con `|| 0` un honorario vacío llegaba
+                // como $0 en vez de «sin honorario → precio del plan». (07-10-2026)
+                honorarioNeto: cliente.precio_mensual === null || cliente.precio_mensual === undefined
+                    ? null : parseFloat(cliente.precio_mensual),
                 bruto: parseFloat(cliente.monto_bruto) || 0,
                 monto_bruto: parseFloat(cliente.monto_bruto) || 0,
                 ventas: parseFloat(cliente.ventas_mensuales) || 0,
@@ -673,9 +707,13 @@ export const getClientesCRM = async (req, res) => {
                 // Monto mensual: NETO negociado → precio del plan → 0.
                 // Ojo: precio_mensual puede venir NULL (cliente que no está en la planilla);
                 // en ese caso NO es gratis, se cae al precio de su plan.
+                // Salvo que el plan no sea mensual (Oficina Virtual, $70.000 al
+                // año): eso no es lo que paga cada mes, se muestra aparte.
                 precioMensual: parseFloat(
-                    cliente.precio_mensual ?? cliente.plan_precio_base ?? 0
-                ) || 0
+                    cliente.precio_mensual ?? (sumaAlMes(cliente.plan_periodicidad) ? cliente.plan_precio_base : 0) ?? 0
+                ) || 0,
+                planPeriodicidad: cliente.plan_periodicidad || 'mensual',
+                planPrecioBase: parseFloat(cliente.plan_precio_base) || 0,
             };
 
             if (esAdmin) {
@@ -689,7 +727,8 @@ export const getClientesCRM = async (req, res) => {
         const planes = planesResult.rows.map(p => ({
             id: p.id,
             nombre: p.nombre,
-            precioBase: parseFloat(p.precio_base) || 0
+            precioBase: parseFloat(p.precio_base) || 0,
+            periodicidad: p.periodicidad || 'mensual',
         }));
 
         const serviciosDisponibles = serviciosDisponiblesResult.rows.map(s => ({
@@ -804,6 +843,7 @@ export const updateClienteCRM = async (req, res) => {
             score: 'score', bruto: 'monto_bruto', neto: 'impuesto_pagar', ventas: 'ventas_mensuales',
             compras: 'compras_mensuales', impuestoUnico: 'impuesto_unico', montoRenta: 'monto_renta',
             rentaMarzoNeto: 'renta_marzo_neto', rentaMarzoBruto: 'renta_marzo_bruto',
+            // El honorario se guarda en las DOS columnas (ver más abajo).
             honorario: 'honorario_neto',
             // «Fact. Total» se podía editar en la ficha y no tenía columna: lo
             // escrito se perdía. Ojo: define el TRAMO de precio del plan.
@@ -866,6 +906,21 @@ export const updateClienteCRM = async (req, res) => {
         }
         for (const [key, col] of Object.entries(numCols)) {
             if (b[key] !== undefined) { sets.push(`${col} = $${i++}`); vals.push(parseNum(b[key])); }
+        }
+        // UNA SOLA VERDAD PARA EL HONORARIO · 07-10-2026
+        // Editar «Neto mensual (honorario)» en la ficha escribía solo
+        // honorario_neto, y el Cobro del Mes factura precio_mensual: se cambiaba
+        // el honorario, la ficha lo mostraba y se seguía facturando el de antes.
+        // Así se separaron 9 clientes. Ahora se escriben las dos (como al crear
+        // el cliente y al aplicar el plan desde el Cobro del Mes). Vacío = sin
+        // honorario propio: se cobra el precio del plan.
+        let precioAntes = null;
+        if (b.honorario !== undefined) {
+            sets.push(`precio_mensual = $${i++}`); vals.push(parseNum(b.honorario));
+            const { rows: [antes] } = await pool.query(
+                `SELECT COALESCE(e.precio_mensual, p.precio_base, 0) AS precio
+                   FROM empresa e LEFT JOIN plan p ON p.id = e.plan_id WHERE e.id = $1`, [empresaId]);
+            precioAntes = antes ? Number(antes.precio) : null;
         }
         // RUT propio: nunca se vacía (es el identificador). Si viene, se re-encripta + rehashea.
         if (!vacio(rut)) {
@@ -978,6 +1033,21 @@ export const updateClienteCRM = async (req, res) => {
                     await tx.query('ROLLBACK');
                     return res.status(404).json({ success: false, message: 'Empresa no encontrada.' });
                 }
+            }
+
+            // El cobro del mes AÚN NO EMITIDO sigue al honorario nuevo, igual
+            // que al cambiar de plan: solo si su monto venía del precio anterior
+            // (un monto editado a mano en el Cobro del Mes se respeta).
+            if (precioAntes !== null) {
+                await tx.query(
+                    `UPDATE cobro_mensual cm
+                        SET monto_esperado = COALESCE(e.precio_mensual, p.precio_base, 0), updated_at = NOW()
+                       FROM empresa e LEFT JOIN plan p ON p.id = e.plan_id
+                      WHERE e.id = cm.empresa_id AND cm.empresa_id = $1
+                        AND cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date
+                        AND cm.estado = 'POR_EMITIR'
+                        AND cm.monto_esperado = $2`,
+                    [empresaId, precioAntes]);
             }
 
             // Dirección (casa matriz).
@@ -1935,16 +2005,28 @@ export const crearEmpresaCRM = async (req, res) => {
         // Se calcula ANTES de escribir. En un UPDATE, `honorario_neto =
         // precio_mensual` tomaría el valor VIEJO de la columna (NULL), no el que
         // se acaba de poner en la misma sentencia.
-        const pedido = Number(req.body.precioMensual);
+        // `Number(null)` y `Number('')` son 0: un honorario vacío quedaba como
+        // $0 —cliente que no se factura— en vez de caer a la suma de sus planes.
+        const crudo = req.body.precioMensual;
+        const pedido = crudo === null || crudo === undefined || String(crudo).trim() === '' ? NaN : Number(crudo);
         let montoFinal = Number.isFinite(pedido) && pedido >= 0 ? pedido : null;
         if (montoFinal === null) {
+            // Solo los planes MENSUALES suman al honorario del mes. La Oficina
+            // Virtual ($70.000 al año) sumada acá quedaba como honorario
+            // mensual y se facturaba $70.000 todos los meses. Si el cliente
+            // solo tiene planes que no son mensuales, el honorario queda vacío:
+            // el Cobro del Mes le cobra su plan cuando le toca (planPeriodico.js).
             const { rows: suma } = await client.query(
-                `SELECT COALESCE(SUM(COALESCE(ep.precio_pactado, pl.precio_base, 0)), 0) AS total
+                `SELECT COALESCE(SUM(COALESCE(ep.precio_pactado, pl.precio_base, 0))
+                          FILTER (WHERE COALESCE(to_jsonb(pl)->>'periodicidad', 'mensual') = 'mensual'), 0) AS total,
+                        COUNT(*) FILTER (WHERE COALESCE(to_jsonb(pl)->>'periodicidad', 'mensual') = 'mensual')::int AS mensuales,
+                        COUNT(*)::int AS planes
                    FROM empresa_plan ep JOIN plan pl ON pl.id = ep.plan_id
                   WHERE ep.empresa_id = $1 AND ep.fecha_termino IS NULL`,
                 [empresaId]
             );
-            montoFinal = Number(suma[0].total) || 0;
+            const soloNoMensuales = suma[0].planes > 0 && suma[0].mensuales === 0;
+            montoFinal = soloNoMensuales ? null : (Number(suma[0].total) || 0);
         }
         await client.query(
             `UPDATE empresa SET precio_mensual = $2, honorario_neto = $2 WHERE id = $1`,
@@ -2000,6 +2082,9 @@ export const crearEmpresaCRM = async (req, res) => {
 
         await client.query('COMMIT');
         await registrarAuditoria(empresaId, req.user, 'crear', `Cliente creado: ${ins.rows[0].razon_social}`);
+        // CLIENTE NUEVO CON SU CLAVE DE EMPRESA → se completa solo desde el SII
+        // (06-10-2026), en segundo plano y solo los campos vacíos.
+        if (typeof req.body?.claveWeb === 'string' && req.body.claveWeb.trim()) completarDesdeSiiEnFondo(empresaId, req.user);
         return res.status(201).json({
             success: true,
             id: empresaId,

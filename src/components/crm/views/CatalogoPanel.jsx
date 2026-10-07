@@ -32,6 +32,7 @@ import {
     catalogoApi, crearPlanApi, actualizarPlanApi, eliminarPlanApi,
     guardarTramosApi, crearServicioApi, actualizarServicioApi,
 } from '@/services/crmService';
+import { PERIODICIDADES, sumaAlMes, etiquetaPeriodicidad } from '@/lib/periodicidades';
 
 const getUser = () => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } };
 const getSessionId = () => getUser().sessionId;
@@ -157,10 +158,14 @@ const FilaPlan = ({ plan, abierto, onAbrir, onCambio, puedeEditar }) => {
     const [editando, setEditando] = useState(false);
     const [nombre, setNombre] = useState(plan.nombre);
     const [precio, setPrecio] = useState(plan.precioBase);
+    // Cada cuánto se cobra (07-10-2026): la Oficina Virtual es anual.
+    const [periodicidad, setPeriodicidad] = useState(plan.periodicidad || 'mensual');
 
     const guardar = async () => {
         try {
-            const r = await actualizarPlanApi(getSessionId(), plan.id, { nombre, precioBase: precio });
+            const cambios = { nombre, precioBase: precio };
+            if (periodicidad !== (plan.periodicidad || 'mensual')) cambios.periodicidad = periodicidad;
+            const r = await actualizarPlanApi(getSessionId(), plan.id, cambios);
             const d = await r.json();
             if (!d.success) throw new Error(d.message);
             setEditando(false); onCambio();
@@ -189,8 +194,12 @@ const FilaPlan = ({ plan, abierto, onAbrir, onCambio, puedeEditar }) => {
                         <input value={nombre} onChange={(e) => setNombre(e.target.value)} className={`${inp} flex-1`} />
                         <input type="number" value={precio} onChange={(e) => setPrecio(e.target.value)}
                             className={`${inp} w-24 tabular-nums`} />
+                        <select value={periodicidad} onChange={(e) => setPeriodicidad(e.target.value)}
+                            title="Cada cuánto se cobra el plan" className={`${inp} w-28`}>
+                            {PERIODICIDADES.map(p => <option key={p.valor} value={p.valor}>{p.label}</option>)}
+                        </select>
                         <button onClick={guardar} className="text-emerald-600 hover:text-emerald-700"><Check size={14} /></button>
-                        <button onClick={() => { setEditando(false); setNombre(plan.nombre); setPrecio(plan.precioBase); }}
+                        <button onClick={() => { setEditando(false); setNombre(plan.nombre); setPrecio(plan.precioBase); setPeriodicidad(plan.periodicidad || 'mensual'); }}
                             className="text-slate-400 hover:text-slate-700"><X size={14} /></button>
                     </>
                 ) : (
@@ -201,6 +210,9 @@ const FilaPlan = ({ plan, abierto, onAbrir, onCambio, puedeEditar }) => {
                                 {plan.tramos.length > 0
                                     ? `${plan.tramos.length} tramo${plan.tramos.length > 1 ? 's' : ''} · ${pesos(plan.tramos[0].precioNeto)} a ${pesos(plan.tramos[plan.tramos.length - 1].precioNeto)}`
                                     : `precio único ${pesos(plan.precioBase)}`}
+                                {!sumaAlMes(plan.periodicidad) && (
+                                    <span className="ml-1 text-amber-700">· {etiquetaPeriodicidad(plan.periodicidad).toLowerCase()}</span>
+                                )}
                             </span>
                         </button>
                         {/* Cuántas empresas lo usan: sin este número, borrar es a ciegas. */}

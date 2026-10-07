@@ -400,6 +400,7 @@ export async function emitirLoteExentaPuppeteer(facturasFront, credSii = credenc
                                         montoTotal: parseInt(f.producto.precio),
                                         montoNeto: parseInt(f.producto.precio),
                                         periodoServicio: f.periodoServicio || null,
+                                        mesPago: f.mesPago || null,
                                     });
                                     console.log(`✅ Guardado en Bóveda Historial (Exenta 34).`);
                                 }

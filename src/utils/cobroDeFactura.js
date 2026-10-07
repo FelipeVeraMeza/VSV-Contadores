@@ -15,6 +15,7 @@
 // agregue un camino nuevo la llama y ya.
 // ============================================================================
 import { diaDe } from '../lib/hoyChile.js';
+import { vencimientoQueCorresponde, vencimientoDe } from '../lib/vencimiento.js';
 
 /**
  * Se asegura de que la factura recién emitida tenga un cobro que la persiga.
@@ -47,6 +48,8 @@ import { diaDe } from '../lib/hoyChile.js';
  * @param {string} [datos.periodoServicio] 'YYYY-MM': el mes que cubre la factura.
  *                                       Lo mandan la factura manual y la masiva
  *                                       por archivo (ver «EL MES DEL SERVICIO»).
+ * @param {string} [datos.mesPago]       'YYYY-MM': el mes en que se paga. Vence
+ *                                       el día 5 de ese mes (src/lib/vencimiento.js).
  * @returns {Promise<{creado: boolean, vinculado?: boolean, motivo?: string, cobroId?: string}>}
  */
 // 'YYYY-MM' o 'YYYY-MM-DD' → 'YYYY-MM-01'. Cualquier otra cosa → null.
@@ -56,9 +59,6 @@ export const mesDeServicio = (valor) => {
     return `${m[1]}-${m[2]}-01`;
 };
 
-// El día 5 del mes siguiente a la emisión, como texto 'YYYY-MM-DD' (sin horas:
-// un Date viaja con zona horaria y puede correrse un día).
-//
 // El MES de la emisión es el de Chile (diaDe): con getMonth() mandaba la zona del
 // servidor, y en Railway (UTC) una factura emitida el 30-09 a las 22 h quedaba
 // con período octubre y vencimiento el 5 de noviembre.
@@ -66,15 +66,11 @@ const mesDeEmision = (emision) => {
     const [a, m] = diaDe(emision).split('-').map(Number);
     return { a, m };
 };
-const vencimientoDeEmision = (emision) => {
-    const { a, m } = mesDeEmision(emision);
-    const sig = m === 12 ? { a: a + 1, m: 1 } : { a, m: m + 1 };
-    return `${sig.a}-${String(sig.m).padStart(2, '0')}-05`;
-};
 
 export async function asegurarCobroDeFactura(cliente, {
     empresaId, folio, montoTotal, montoNeto = null, tipoDte = null,
     fechaEmision = null, organizacionId = null, cobroId = null, periodoServicio = null,
+    mesPago = null,
 } = {}) {
     if (!empresaId || !folio) {
         return { creado: false, motivo: 'faltan empresa o folio' };
@@ -110,7 +106,11 @@ export async function asegurarCobroDeFactura(cliente, {
         // folio: nunca se le pisa el folio a un cobro ya facturado.
         const neto = montoNeto ?? montoTotal ?? 0;
         const servicio = mesDeServicio(periodoServicio);
-        const vence = vencimientoDeEmision(emision);
+        // EL DÍA 5 DEL MES DE PAGO · 06-10-2026 (decisión de Felipe, folio 1607).
+        // Ver src/lib/vencimiento.js: mes de pago elegido → mes siguiente al
+        // servicio → mes siguiente a la emisión.
+        const pagoElegido = vencimientoDe(mesPago);
+        const vence = vencimientoQueCorresponde({ mesPago, mesServicio: servicio, diaEmision: diaDe(emision) });
 
         // EL MES DEL SERVICIO · 29-09-2026
         //
@@ -141,24 +141,27 @@ export async function asegurarCobroDeFactura(cliente, {
             // Al saldar un cobro:
             //  · el mes del servicio queda escrito (si no lo estaba, es su propio
             //    período: el cobro de septiembre es servicio de septiembre)
-            //  · el vencimiento nunca queda ANTES del día 5 del mes siguiente a
-            //    la emisión. Un cobro de septiembre vence el 5 de octubre; si se
-            //    factura el 10 de octubre, nacería vencido y el próximo lote
-            //    bloquearía al cliente por una deuda que tiene cinco minutos.
+            //  · el vencimiento es el día 5 del MES DE PAGO elegido al facturar.
+            //    Si no se eligió, se respeta el que ya tenía el cobro (el del
+            //    ciclo: septiembre vence el 5 de octubre) o, si no tenía, el del
+            //    mes siguiente al servicio.
+            //    Hasta el 06-10-2026 se corría al mes siguiente a la emisión para
+            //    que no naciera vencido; Felipe pidió que diga el 5 de octubre.
+            //    El aviso de «nace vencida» quedó en la pantalla, antes de emitir.
             const { rows: adoptado } = await cliente.query(
                 `UPDATE cobro_mensual
                     SET folio = $3, monto_facturado = $4, tipo_dte = $5,
                         estado = 'PENDIENTE_PAGO', fecha_emision = $6,
                         servicio_desde = COALESCE(servicio_desde, $8::date, periodo),
                         servicio_hasta = COALESCE(servicio_hasta, $8::date, periodo),
-                        fecha_vencimiento = GREATEST(COALESCE(fecha_vencimiento, $7::date), $7::date),
+                        fecha_vencimiento = COALESCE($9::date, fecha_vencimiento, $7::date),
                         updated_at = NOW()
                   WHERE id = $1 AND empresa_id = $2
                     AND estado = 'POR_EMITIR'
                     AND (folio IS NULL OR TRIM(folio) = '')
                   RETURNING id`,
                 [cobroId, empresaId, folioTexto, neto,
-                 tipoDte != null ? String(tipoDte) : null, emision, vence, servicio]);
+                 tipoDte != null ? String(tipoDte) : null, emision, vence, servicio, pagoElegido]);
             if (adoptado.length) {
                 return { creado: false, vinculado: true, cobroId: adoptado[0].id };
             }
@@ -168,8 +171,7 @@ export async function asegurarCobroDeFactura(cliente, {
         }
 
         // El período es el MES DEL SERVICIO si se indicó, y si no el mes de
-        // emisión. El vencimiento, el día 5 del mes siguiente a la EMISIÓN: la
-        // misma regla del ciclo mensual, para que se persiga igual que las demás.
+        // emisión. El vencimiento, el día 5 del mes de pago (ver arriba).
         const periodo = servicio
             || (({ a, m }) => `${a}-${String(m).padStart(2, '0')}-01`)(mesDeEmision(emision));
         const vencimiento = vence;

@@ -8,6 +8,7 @@ const LoginPage = lazy(() => import('../components/autenticacion/LoginPage.jsx')
 const RegisterPage = lazy(() => import('../components/autenticacion/RegisterPage'));
 // Página pública de cancelar suscripción (enlace al pie de los correos).
 const BajaCorreo = lazy(() => import('../components/publico/BajaCorreo.jsx'));
+const PagoResultado = lazy(() => import('../components/publico/PagoResultado.jsx'));
 // Eliminamos la importación de CompanyGuard y SelectionPage
 const MainPage = lazy(() => import('../components/MainPage'));
 const Dashboard = lazy(() => import('../components/Dashboard'));
@@ -78,6 +79,10 @@ function App() {
               ProtectedRoute, y sin el `!isAuthenticated` de login/register —
               tiene que funcionar igual esté o no la sesión iniciada. */}
           <Route path="/baja" element={<BajaCorreo />} />
+
+          {/* La vuelta del cliente después de pagar en Flow (06-10-2026). Pública
+              igual que /baja: quien paga no tiene cuenta en el sistema. */}
+          <Route path="/pago" element={<PagoResultado />} />
 
           {/* --- 🔐 RUTAS PRIVADAS --- */}
           <Route element={<ProtectedRoute isAdminRequired={false} />}>

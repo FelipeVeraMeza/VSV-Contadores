@@ -46,12 +46,16 @@ describe('Los dos números del reporte', () => {
             'las impagas no cuadran con vencidas más por vencer');
     });
 
-    test('LA 1484 DE ROVIRA ESTÁ IMPAGA PERO NO VENCIDA', async () => {
-        // El caso concreto que reportó Matías. Explica por qué «no aparecía
-        // para notificar»: no debería, todavía no vence.
+    test('LA 1484 DE ROVIRA: VENCIDA SOLO CUANDO PASA SU FECHA', async () => {
+        // El caso concreto que reportó Matías: en septiembre «no aparecía para
+        // notificar» porque todavía no vencía. Vence el 05-10-2026; desde ahí
+        // SÍ tiene que figurar vencida. La prueba afirmaba «no vencida» para
+        // siempre y empezó a fallar el 06-10 sin que nada estuviera mal: ahora
+        // compara contra la fecha, que es la regla.
         const { rows } = await pool.query(
-            `SELECT cm.estado, cm.fecha_vencimiento::date AS vence,
+            `SELECT cm.estado, to_char(cm.fecha_vencimiento, 'YYYY-MM-DD') AS vence,
                     (cm.fecha_vencimiento < NOW()) AS ya_vencio,
+                    (cm.fecha_vencimiento::date < (now() AT TIME ZONE 'America/Santiago')::date) AS paso_la_fecha,
                     e.razon_social
                FROM cobro_mensual cm JOIN empresa e ON e.id = cm.empresa_id
               WHERE cm.folio::text = '1484'`);
@@ -60,10 +64,13 @@ describe('Los dos números del reporte', () => {
             return;
         }
         const f = rows[0];
-        assert.equal(f.estado, 'PENDIENTE_PAGO', `su estado es ${f.estado}`);
-        assert.equal(f.ya_vencio, false,
-            'la 1484 figura como vencida: el caso de prueba cambió');
-        console.log(`      ℹ 1484 · ${f.razon_social} · vence ${f.vence} · impaga y sin vencer.`);
+        if (f.estado !== 'PENDIENTE_PAGO') {
+            console.log(`      ℹ 1484 · ${f.razon_social} · ${f.estado}: ya no está impaga.`);
+            return;
+        }
+        assert.equal(f.ya_vencio, f.paso_la_fecha,
+            `la 1484 vence el ${f.vence} y figura ${f.ya_vencio ? 'vencida' : 'sin vencer'}`);
+        console.log(`      ℹ 1484 · ${f.razon_social} · vence ${f.vence} · impaga y ${f.ya_vencio ? 'VENCIDA' : 'sin vencer'}.`);
     });
 
     test('el endpoint devuelve la fecha que permite distinguirlas', async () => {

@@ -18,6 +18,7 @@ import { pool, cerrar } from '../arnes.mjs';
 import { resumenCobros } from '../../src/controllers/cobros.controllers.js';
 import { getCorreosLogController } from '../../src/controllers/dte.controllers.js';
 import { saldoDeCobro } from '../../src/lib/montosCobro.js';
+import { sqlPlanTocaEnMes } from '../../src/utils/planPeriodico.js';
 
 after(cerrar);
 
@@ -110,7 +111,11 @@ describe('Sincronizar con CRM', () => {
     // La consulta de verdad, pero solo EXPLAIN: no inserta nada.
     const sql = bloque.match(/`(\s*INSERT INTO cobro_mensual[\s\S]*?)`,/)[1]
       .replace('${SQL_PRECIO_MENSUAL}', 'COALESCE(e.precio_mensual, p.precio_base, 0)')
-      .replace('${SQL_EMPRESA_FACTURABLE}', ctrl.match(/const SQL_EMPRESA_FACTURABLE = `([\s\S]*?)`;/)[1]);
+      .replace('${SQL_EMPRESA_FACTURABLE}', ctrl.match(/const SQL_EMPRESA_FACTURABLE = `([\s\S]*?)`;/)[1])
+      // Plan anual (07-10-2026): la regla de periodicidad del plan.
+      .replace('${sqlPlanTocaEnMes(MES_EN_CURSO_SQL)}',
+               sqlPlanTocaEnMes(ctrl.match(/const MES_EN_CURSO_SQL = `([\s\S]*?)`;/)[1]));
+    assert.doesNotMatch(sql, /\$\{/, 'quedó un ${…} sin reemplazar en la consulta');
     await pool.query(`EXPLAIN ${sql}`, [await org()]);
   });
 

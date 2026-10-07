@@ -1,4 +1,5 @@
 import { utils, writeFile } from 'xlsx';
+import { hoyChile } from '@/lib/hoyChile';
 
 // Convierte la lista de clientes del CRM a filas planas para exportar.
 // No incluye contraseñas (SII/Web) por seguridad.
@@ -22,7 +23,9 @@ const toRows = (clients = []) => clients.map(c => ({
 }));
 
 const nombreArchivo = (ext) => {
-    const hoy = new Date().toISOString().slice(0, 10);
+    // En hora de Chile: con toISOString, desde las 20/21 h el archivo salía
+    // con la fecha de mañana.
+    const hoy = hoyChile();
     return `clientes_vsv_${hoy}.${ext}`;
 };
 

@@ -200,7 +200,8 @@ describe('La facturación masiva deja rastro de cómo terminó', () => {
     const src = readFileSync(new URL(
       '../../src/controllers/cobros.controllers.js', import.meta.url), 'utf8');
     const reg = src.indexOf("accion: 'facturacion_masiva'");
-    const robot = src.indexOf('emitirLotePuppeteer(facturas)');
+    // Desde la cuenta del sistema la llamada lleva un segundo argumento.
+    const robot = src.indexOf('emitirLotePuppeteer(facturas');
     assert.ok(reg > 0 && robot > 0 && reg < robot,
       'el registro del lote quedó después de disparar el robot: si el proceso se cae ' +
       'al arrancar, no queda constancia de quién lo lanzó');

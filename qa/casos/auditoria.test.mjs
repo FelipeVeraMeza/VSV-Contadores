@@ -59,8 +59,10 @@ describe('Los registros existentes sirven para auditar', () => {
     // Ajustes de datos hechos por script, con la aprobación escrita en la
     // descripción: no tienen un usuario detrás. Son los únicos aceptados; uno
     // nuevo sin autor sigue fallando.
+    // cambiar_vencimiento: folio 1607 al 05-10, pedido de Felipe el 06-10-2026
+    // (regla del mes de pago). Ningún endpoint usa esa acción.
     const MANTENIMIENTOS = new Set(['instrucciones_oficina', 'factura_a_su_mes',
-      'aplicar_planilla', 'reparar_cobros_factura_manual']);
+      'aplicar_planilla', 'reparar_cobros_factura_manual', 'cambiar_vencimiento']);
     for (const r of rows) {
       if (!r.usuario_id && MANTENIMIENTOS.has(r.accion)) continue;
       assert.ok(r.usuario_id, `un registro de "${r.accion}" no dice quién lo hizo`);

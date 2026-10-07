@@ -15,6 +15,7 @@ import {
     registrarPago, ultimasFacturas, buscarEmpresas, tareasDeEmpresa,
 } from '../controllers/contactos.controllers.js';
 import { requireSession, requireModulo } from '../middleware/auth.js';
+import { consultarDatosSii, aplicarDatosSii } from '../controllers/siiDatos.controllers.js';
 import { uuidValido } from '../middleware/uuid.middleware.js';
 import { validarUuidParams } from '../middleware/uuid.middleware.js';
 
@@ -28,6 +29,11 @@ router.get('/crm', requireSession, getClientesCRM);
 // CRM. Ver getCredencialesCliente.
 router.get('/crm/:id/credenciales', requireSession, uuidValido('id'), getCredencialesCliente);
 router.post('/crm', requireSession, crearEmpresaCRM);
+// Completar la ficha con los datos del SII, entrando con la clave de la
+// EMPRESA (06-10-2026): primero se consulta y se ve qué cambiaría, después se
+// aplica lo elegido. Ver siiDatos.controllers.js.
+router.post('/crm/:empresaId/sii/consultar', requireSession, consultarDatosSii);
+router.post('/crm/:empresaId/sii/aplicar', requireSession, aplicarDatosSii);
 router.put('/crm/:empresaId', requireSession, updateClienteCRM);
 router.delete('/crm/:empresaId', requireSession, eliminarEmpresaCRM);
 

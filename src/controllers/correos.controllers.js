@@ -32,6 +32,25 @@ import {
 } from '../utils/htmlCorreo.js';
 import crypto from 'node:crypto';
 import { montosDeCobro, saldoDeCobro } from '../lib/montosCobro.js';
+import { enlaceDeCobro } from '../services/flow/pagosFlow.js';
+import { ENLACE_FLOW } from '../services/whatsapp/cierre.js';
+
+// EL ENLACE DE PAGO PERSONALIZADO · 06-10-2026
+// {{enlace_pago}} no se resuelve al combinar: deja este marcador, y el enlace se
+// crea en Flow recién al enviar, destinatario por destinatario, con el saldo de
+// SU factura (ver el bucle de enviarCampana). Así la vista previa no crea cobros
+// en Flow (B02, B41) y lo que se guarda en «Enviados» es lo que se mandó (B15).
+export const MARCA_ENLACE = '__ENLACE_PAGO_FLOW__';
+const TEXTO_PREVIA_ENLACE = '(enlace de pago personalizado: se crea al enviar)';
+
+/** Reemplaza el marcador por el enlace. En HTML, el texto suelto queda clicable. */
+export const ponerEnlace = (texto, url, enHtml) => {
+    if (!texto || !texto.includes(MARCA_ENLACE)) return texto;
+    if (!enHtml) return texto.split(MARCA_ENLACE).join(url);
+    return texto
+        .split(`href="${MARCA_ENLACE}"`).join(`href="${url}"`)
+        .split(MARCA_ENLACE).join(`<a href="${url}" style="color:#199b4d;text-decoration:underline">${url}</a>`);
+};
 
 // Los identificadores de campaña, empresa y plantilla son UUID. Un valor con
 // otra forma hacía que Postgres lanzara «invalid input syntax for type uuid» y
@@ -252,6 +271,9 @@ export const CAMPOS = [
     { marca: 'monto_total',  etiqueta: 'Total con IVA',        ejemplo: '$59.500',   valor: (e) => (e.folio_impago || e.cobro_impago) ? pesos(montosImpago(e).bruto) : '' },
     { marca: 'saldo',        etiqueta: 'Saldo por pagar',      ejemplo: '$59.500',   valor: (e) => (e.folio_impago || e.cobro_impago) ? pesos(saldoDeCobro(cobroImpago(e)).falta) : '' },
     { marca: 'vencimiento',  etiqueta: 'Vencimiento factura',  ejemplo: '06/09/2026',valor: (e) => dia(e.vence_impago) },
+    // El enlace de Flow con el saldo exacto de la factura impaga (06-10-2026).
+    // Vacío si no debe nada: la previa lo avisa como cualquier dato vacío (B26).
+    { marca: 'enlace_pago',  etiqueta: 'Enlace de pago (Flow)', ejemplo: 'https://www.flow.cl/app/web/pay.php?token=…', valor: (e) => (e.cobro_impago ? MARCA_ENLACE : '') },
 ];
 
 export const camposDisponibles = (_req, res) =>
@@ -574,7 +596,12 @@ const empresasDe = async (ids, organizacionId) => {
     if (!Array.isArray(ids) || ids.length === 0) return [];
     const { rows } = await pool.query(
         `SELECT e.id, e.razon_social, e.giro, e.email_corporativo, e.nombre_rep,
-                e.rut_encrypted, e.honorario_neto, p.nombre AS plan_nombre,
+                e.rut_encrypted, p.nombre AS plan_nombre,
+                -- «Valor del plan» = lo que se le factura (07-10-2026). Salía de
+                -- honorario_neto, que en 9 clientes quedó con el precio de antes
+                -- de la planilla de agosto: el correo decía $60.000 a quien se
+                -- le facturan $100.000.
+                COALESCE(e.precio_mensual, p.precio_base) AS honorario_neto,
                 imp.folio AS folio_impago, imp.monto_facturado AS monto_impago,
                 imp.fecha_vencimiento AS vence_impago,
                 imp.id AS cobro_impago, imp.monto_esperado AS esperado_impago,
@@ -935,8 +962,8 @@ export const previewCampana = async (req, res) => {
                 id: e.id,
                 razonSocial: e.razon_social,
                 correos,
-                asunto: combinar(asunto, e),
-                cuerpo: combinar(cuerpo, e, enHtml),
+                asunto: combinar(asunto, e).split(MARCA_ENLACE).join(TEXTO_PREVIA_ENLACE),
+                cuerpo: combinar(cuerpo, e, enHtml).split(MARCA_ENLACE).join(TEXTO_PREVIA_ENLACE),
                 datosVacios: flojos,
             });
         }
@@ -1535,6 +1562,15 @@ export const enviarCampana = async (req, res) => {
         // dónde salieron. Un `if` por origen dentro del bucle habría significado
         // dos caminos que se van separando con cada arreglo.
         const desdeExcel = Array.isArray(filas) && filas.length > 0;
+        // {{enlace_pago}} sale de la factura impaga del CRM: una fila de planilla
+        // no tiene factura en el sistema y la marca se enviaría literal (B21).
+        if (desdeExcel && /\{\{\s*enlace_pago\s*\}\}/i.test(`${asunto} ${cuerpo}`)
+            && !Object.keys(filas[0] || {}).map(normalizarMarca).includes('enlace_pago')) {
+            return res.status(400).json({
+                success: false,
+                message: 'El enlace de pago personalizado ({{enlace_pago}}) solo funciona enviando a clientes del CRM, no desde una planilla.',
+            });
+        }
         if (desdeExcel && filas.length > MAX_FILAS_PLANILLA) {
             return res.status(400).json({ success: false, message: `La planilla trae ${filas.length} filas y el máximo es ${MAX_FILAS_PLANILLA}.` });
         }
@@ -1566,6 +1602,7 @@ export const enviarCampana = async (req, res) => {
                     correos: correosDe(e).filter(c => !bajas.has(c.toLowerCase())),
                     asuntoFinal: combinar(asunto, e),
                     cuerpoFinal: combinar(cuerpo, e, enHtml),
+                    cobroImpago: e.cobro_impago || null,
                 }))
                 .filter(e => e.correos.length > 0);
         }
@@ -1737,6 +1774,27 @@ export const enviarCampana = async (req, res) => {
                     }
                     estadoCampana.actual++;
                     estadoCampana.empresaActual = d.razonSocial;
+
+                    // {{enlace_pago}}: se crea AHORA el enlace de Flow con el
+                    // saldo de su factura. Si Flow falla, el correo sale igual
+                    // con el botón genérico (el cliente escribe el monto) y queda
+                    // el aviso: un cobro sin enlace sigue sirviendo (D11).
+                    if (d.cuerpoFinal.includes(MARCA_ENLACE) || d.asuntoFinal.includes(MARCA_ENLACE)) {
+                        let url = ENLACE_FLOW;
+                        try {
+                            const r = await enlaceDeCobro({
+                                organizacionId: org, cobroId: d.cobroImpago,
+                                creadoPor: req.user?.usuarioId || null, email: d.correos[0],
+                            });
+                            url = r.enlace;
+                        } catch (e) {
+                            estadoCampana.errores.push({ razonSocial: d.razonSocial, error: `Sin enlace personalizado (${e.message}); salió con el de Flow genérico.` });
+                        }
+                        d.cuerpoFinal = ponerEnlace(d.cuerpoFinal, url, enHtml);
+                        d.asuntoFinal = ponerEnlace(d.asuntoFinal, url, false);
+                        await pool.query('UPDATE correo_envio SET cuerpo_final = $2, asunto_final = $3 WHERE id = $1',
+                            [d.envioId, d.cuerpoFinal, d.asuntoFinal.slice(0, 300)]).catch(() => {});
+                    }
 
                     const destino = soloPrueba ? destinoPrueba : d.correos.join(', ');
                     // Se guarda en una variable en vez de pasarlo en línea: el

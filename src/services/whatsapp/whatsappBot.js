@@ -21,6 +21,10 @@ import { notificarA } from '../../utils/notificaciones.js'
 import * as repo from './whatsappRepo.js'
 import { mediaDe } from './media.js'
 import { graficasPara, leerGrafica, cuerpoDeGrafica, dioPrecio } from './graficas.js'
+import { datosDePago, montoDe, medioElegido, HUELLA_DEL_MEDIO, HUELLAS_DE_PAGO, COMPROBANTE_RECIBIDO, PIDE_CORREO, mensajeEnlace } from './cierre.js'
+import { cotizar, itemsDeMarca } from './tarifario.js'
+import { crearEnlace } from '../flow/pagosFlow.js'
+import { flowConfigurado } from '../flow/flowApi.js'
 
 const SIN_TEXTO = 'Por ahora solo puedo leer mensajes de texto. ¿Me lo puedes escribir?'
 const SIN_AUDIO = 'Por ahora no puedo escuchar audios. ¿Me lo puedes escribir?'
@@ -66,6 +70,11 @@ const runtime = new Map()
 
 // `${sesionId}:${jid}` -> Promise (serializa las respuestas por contacto)
 const colas = new Map()
+
+// conversacionId -> { cotizacion, desde }: se pidió el correo para crear el
+// enlace de Flow y se espera la respuesta. En memoria a propósito: si el
+// servidor se reinicia en ese minuto, el cliente vuelve a pedir el enlace.
+const esperandoCorreo = new Map()
 
 function rt(sesionId) {
   if (!runtime.has(sesionId)) {
@@ -254,6 +263,48 @@ async function enviarGrafica(sesionId, conversacion, clave) {
     }).catch((e) => console.error('[WA] No se pudo guardar la gráfica en el chat:', e.message))
   }
   return true
+}
+
+// EL ENLACE DE PAGO PERSONALIZADO DE UNA VENTA DEL CHAT · 06-10-2026
+// Crea en Flow el cobro por el total que calculó el tarifario y lo manda con el
+// detalle. Si Flow falla, ofrece la transferencia y avisa al equipo (C31).
+async function enviarEnlacePersonalizado({ sesion, sesionId, conv, telUtil, correo, cotizacion }) {
+  try {
+    const contacto = await repo.contactoDePago({ sesion, telefono: telUtil }).catch(() => null)
+    const r = await crearEnlace({
+      organizacionId: sesion.organizacion_id, origen: 'whatsapp', conversacionId: conv.id,
+      personaId: contacto?.personaId || null, asunto: `${cotizacion.asunto} · WhatsApp`,
+      monto: cotizacion.total, email: correo,
+      detalle: { items: cotizacion.lineas.map((l) => ({ codigo: l.codigo, cantidad: l.cantidad })) },
+    })
+    await enviarTexto(sesionId, conv, mensajeEnlace(r.enlace, cotizacion), { esIA: true })
+    return true
+  } catch (e) {
+    console.error('[WA] No se pudo crear el enlace de Flow:', e.message)
+    const monto = `$${Math.round(cotizacion.total).toLocaleString('es-CL')}`
+    await enviarTexto(sesionId, conv, `No pude generar el enlace de pago en este momento. Si te sirve, puedes pagar por transferencia:\n\n${datosDePago('transferencia', monto)}`, { esIA: true }).catch(() => {})
+    await pasarAPersona(sesion, conv, 'no se pudo crear el enlace de pago de Flow: enviarlo a mano')
+    return true
+  }
+}
+
+/**
+ * Flow confirmó el pago de una venta del chat (la llama /api/flow/confirmacion).
+ * Se le avisa al cliente —solo si la IA está encendida en el número y en el chat:
+ * con la IA apagada lo atiende una persona (C39)— y SIEMPRE queda la tarea de
+ * aprobarlo y hacer el ticket (cierre de Mati, pasos 3 y 4).
+ */
+export async function avisarPagoRecibido(pago) {
+  const conv = await repo.obtenerConversacion(pago.conversacion_id)
+  if (!conv) return
+  const sesion = await repo.obtenerSesion(conv.sesion_id)
+  if (!sesion) return
+  const monto = `$${Math.round(Number(pago.monto) || 0).toLocaleString('es-CL')}`
+  if (sesion.auto_ia && conv.auto_ia && rt(sesion.id).estado === 'conectado') {
+    await enviarTexto(sesion.id, conv, `¡Recibimos tu pago de ${monto}! Gracias. Un ejecutivo te contacta para iniciar el servicio.`, { esIA: true })
+      .catch((e) => console.error('[WA] No se pudo avisar el pago:', e.message))
+  }
+  await pasarAPersona(sesion, conv, `pago recibido por Flow (${monto}): aprobarlo en «Pagos por aprobar» y hacer el ticket`)
 }
 
 // ¿Este número tiene WhatsApp? Devuelve el jid con que WhatsApp lo conoce, o
@@ -493,8 +544,15 @@ async function procesarEntrante(sesionId, msg, jid) {
     if (media?.tipo === 'sticker') return
     // Foto o documento: se acusa recibo y queda la tarea para revisarlo.
     if (media?.tipo === 'imagen' || media?.tipo === 'documento') {
-      await enviarTexto(sesionId, conv, ARCHIVO_RECIBIDO).catch(() => {})
-      await pasarAPersona(sesion, conv, `revisar ${media.tipo === 'imagen' ? 'la foto' : `el documento «${media.nombre}»`} que envió`)
+      // EL COMPROBANTE DE PAGO · 06-10-2026 (cierre de Mati, paso 3). Si en este
+      // chat ya se mandaron los datos de pago, lo que llega es el comprobante:
+      // la tarea dice «verificar», no «revisar la foto», para que quien la
+      // abra sepa que hay plata de por medio.
+      const esComprobante = await repo.seEnviaronDatosDePago(conv.id, HUELLAS_DE_PAGO).catch(() => false)
+      await enviarTexto(sesionId, conv, esComprobante ? COMPROBANTE_RECIBIDO : ARCHIVO_RECIBIDO).catch(() => {})
+      await pasarAPersona(sesion, conv, esComprobante
+        ? 'verificar comprobante de pago y hacer el ticket'
+        : `revisar ${media.tipo === 'imagen' ? 'la foto' : `el documento «${media.nombre}»`} que envió`)
       return
     }
     await enviarTexto(sesionId, conv, media?.tipo === 'audio' ? SIN_AUDIO : SIN_TEXTO).catch(() => {})
@@ -540,7 +598,7 @@ async function procesarEntrante(sesionId, msg, jid) {
       modelo: cfg?.modelo || MODELO_POR_DEFECTO,
     })
 
-    const { texto: paraEnviar, motivo: marcado, servicios, cotizado: marcoPrecio, datos, ficha } = extraerTraspaso(respuesta)
+    const { texto: paraEnviar, motivo: marcado, servicios, cotizado: marcoPrecio, datos, ficha, pago, noContrata } = extraerTraspaso(respuesta)
     // [[COTIZADO]] faltó en 1 de 3 respuestas con precio (06-10-2026): un monto en
     // pesos en el texto también cuenta como cotización.
     const cotizado = marcoPrecio || dioPrecio(paraEnviar)
@@ -563,14 +621,73 @@ async function procesarEntrante(sesionId, msg, jid) {
         .catch((e) => console.error('[WA] No se pudo registrar el avance de la venta:', e.message))
     }
     if (motivo) await pasarAPersona(sesion, conv, motivo)
+    // Solo la línea «Ya preguntó por»: el resto de «Este contacto» (razón social,
+    // ficha) podría nombrar un servicio sin que el cliente lo esté pidiendo.
+    const preguntoPor = String(contacto || '').match(/Ya preguntó por: (.*)/)?.[1] || ''
+
+    // DATOS DE PAGO · 06-10-2026 (cierre de Mati, paso 2). El modelo marca el
+    // medio y acá se manda el texto EXACTO de cierre.js: el modelo nunca copia
+    // la cuenta ni el enlace. Una vez por medio y por chat.
+    // El medio sale de lo que ESCRIBIÓ EL CLIENTE, no de la marca (ver cierre.js).
+    const medio = medioElegido({ marca: pago, mensajeCliente: texto })
+    let pagoEnviado = false
+    if (medio) {
+      // EL MONTO LO PONE EL SERVIDOR · 06-10-2026 (D5). La IA dejó qué contrató
+      // («débito | formaliza, firma x2»); el tarifario pone los precios. Si no
+      // se puede cotizar (servicio «desde», código raro), se usa lo de antes:
+      // el total que dijo el bot, solo como texto informativo.
+      const cotizacion = await cotizar(itemsDeMarca(pago), sesion.organizacion_id).catch(() => ({ ok: false }))
+      if (medio === 'tarjeta' && cotizacion.ok && flowConfigurado()) {
+        const correo = [datos?.correo, await repo.correoDelContacto({ sesion, telefono: telUtil }).catch(() => null)]
+          .find((c) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(c || '').trim()))
+        if (!correo) {
+          // Flow exige el correo de quien paga (D6). Se guarda lo cotizado y se
+          // pide: el enlace sale cuando lo escriba (ver «correo pendiente» abajo).
+          esperandoCorreo.set(conv.id, { cotizacion, items: itemsDeMarca(pago), desde: Date.now() })
+          await enviarTexto(sesionId, conv, PIDE_CORREO, { esIA: true }).catch(() => {})
+        } else {
+          pagoEnviado = await enviarEnlacePersonalizado({ sesion, sesionId, conv, telUtil, correo, cotizacion })
+        }
+      } else if (!(await repo.seEnviaronDatosDePago(conv.id, HUELLA_DEL_MEDIO[medio]).catch(() => false))) {
+        const monto = cotizacion.ok ? `$${cotizacion.total.toLocaleString('es-CL')}` : montoDe(paraEnviar)
+        await enviarTexto(sesionId, conv, datosDePago(medio, monto), { esIA: true })
+          .then(() => { pagoEnviado = true })
+          .catch((e) => console.error('[WA] No se pudieron enviar los datos de pago:', e.message))
+      }
+      await repo.registrarVentaDesdeWhatsapp({ sesion, telefono: telUtil, ficha: {
+        pago: medio === 'tarjeta' ? `débito o crédito (Flow): «${String(texto).slice(0, 60)}»` : 'transferencia',
+        ...(cotizacion.ok ? { valor: `${cotizacion.asunto}: $${cotizacion.total.toLocaleString('es-CL')} (calculado por el sistema)` } : {}),
+      } }).catch(() => {})
+    }
+    // EL CORREO QUE FALTABA PARA EL ENLACE · si se le pidió y lo escribió ahora.
+    const pendienteCorreo = esperandoCorreo.get(conv.id)
+    const correoEscrito = String(texto).match(/[^@\s]+@[^@\s]+\.[^@\s]+/)?.[0]
+    if (pendienteCorreo && correoEscrito && !medio) {
+      esperandoCorreo.delete(conv.id)
+      if (Date.now() - pendienteCorreo.desde < 24 * 3600_000) {
+        pagoEnviado = await enviarEnlacePersonalizado({ sesion, sesionId, conv, telUtil, correo: correoEscrito.replace(/[.,;:]+$/, ''), cotizacion: pendienteCorreo.cotizacion })
+      }
+    }
+
     // VENTA CRUZADA AL CERRAR UNA CREACIÓN · 05-10-2026 (decisión de Felipe:
     // se ofrece, y el cliente decide). El modelo la mencionó en 2 de 3 cierres;
     // una decisión comercial no se deja al azar. Si cerró una creación sin
     // nombrar la contabilidad, se manda esta línea fija, una vez por chat.
+    // 06-10-2026 · el cierre ya no pasa por «cerrar venta»: se ofrece al mandar
+    // los datos de pago de una creación.
     const yaOfrecida = historial.some((h) => /contabilidad desde el primer mes/i.test(h.parts?.[0]?.text || ''))
-    if (/cerrar venta/i.test(motivo || '') && /creaci/i.test(motivo || '')
-        && !/contabilidad/i.test(paraEnviar) && !yaOfrecida) {
+    const esCreacion = servicios.some((s) => /creaci/i.test(s)) || /creaci/i.test(preguntoPor)
+      || historial.some((h) => /creaci[oó]n de (tu |la )?empresa|formaliza tu pyme/i.test(h.parts?.[0]?.text || ''))
+    const cerroCreacion = (/cerrar venta/i.test(motivo || '') && /creaci/i.test(motivo || '')) || (pagoEnviado && esCreacion)
+    if (cerroCreacion && !/contabilidad/i.test(paraEnviar) && !yaOfrecida) {
       await enviarTexto(sesionId, conv, OFERTA_CONTABILIDAD, { esIA: true }).catch(() => {})
+    }
+
+    // NO QUISO CONTRATAR · cierre de Mati, paso 5: el prospecto pasa a inactivo.
+    if (noContrata) {
+      await repo.marcarNoContrata({ sesion, telefono: telUtil, motivo: noContrata })
+        .then((r) => r.cambiado && console.log(`🚪 [WA:${String(sesionId).slice(0, 8)}] Prospecto inactivo: ${noContrata}`))
+        .catch((e) => console.error('[WA] No se pudo marcar el prospecto como inactivo:', e.message))
     }
     // LA FICHA DE UNA CREACIÓN DE EMPRESA sale de una segunda llamada (ver
     // extraerFicha): el modelo no deja la marca mientras conversa. Corre SIN
@@ -580,9 +697,6 @@ async function procesarEntrante(sesionId, msg, jid) {
     // 06-10-2026 · el manual v3.0 pide ficha también para contabilidad (compras,
     // ventas, plan), oficina virtual y los demás servicios que se diagnostican.
     const DIAGNOSTICABLE = /creaci|contabilidad|oficina virtual|patente|remuneraciones|rrhh|marca|auditor|modificaci|p[aá]gina web/i
-    // Solo la línea «Ya preguntó por»: el resto de «Este contacto» (razón social,
-    // ficha) podría nombrar un servicio sin que el cliente lo esté pidiendo.
-    const preguntoPor = String(contacto || '').match(/Ya preguntó por: (.*)/)?.[1] || ''
     if (servicios.some((s) => DIAGNOSTICABLE.test(s)) || DIAGNOSTICABLE.test(preguntoPor)) {
       extraerFicha({ historial: [...historial], mensaje: texto, respuesta: paraEnviar })
         .then((f) => Object.keys(f).length

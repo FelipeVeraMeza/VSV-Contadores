@@ -46,6 +46,8 @@ import correosRoutes from "./routes/correos.routes.js";
 import bajaRoutes from "./routes/baja.routes.js";
 import asistenteRoutes from "./routes/asistente.routes.js";
 import documentacionRoutes from "./routes/documentacion.routes.js";
+import flowRoutes from "./routes/flow.routes.js";
+import conciliacionRoutes from "./routes/conciliacion.routes.js";
 import { cerrarCampanasZombi } from "./controllers/correos.controllers.js";
 import { reconectarSesionesGuardadas } from "./services/whatsapp/whatsappBot.js";
 
@@ -157,6 +159,11 @@ app.use("/api/dte-consulta", apiLimiter, dteConsultaRoutes);
 app.use("/api/caja", apiLimiter, requireSession, requireModulo('contabilidad'), cajaRoutes);
 app.use('/api/credenciales', apiLimiter, credencialesRoutes);
 app.use('/api/cobros', apiLimiter, requireSession, requireModulo('facturacion'), cobrosRoutes);
+// FLOW · 06-10-2026. /api/flow son los avisos de Flow y la vuelta del cliente:
+// públicos a propósito (ver flow.routes.js). /api/conciliacion es la bandeja de
+// pagos por aprobar: quien factura es quien concilia.
+app.use('/api/flow', apiLimiter, flowRoutes);
+app.use('/api/conciliacion', apiLimiter, requireSession, requireModulo('facturacion'), conciliacionRoutes);
 app.use('/api/whatsapp', apiLimiter, whatsappRoutes);
 // Correos personalizados a un conjunto de clientes. Va bajo el módulo `crm`
 // porque se escribe a la cartera, no a los documentos tributarios.

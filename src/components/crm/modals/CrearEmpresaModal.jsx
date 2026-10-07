@@ -29,7 +29,7 @@ import { toast } from '@/components/ui/use-toast';
 import { crearEmpresaApi, representanteExistenteApi } from '@/services/crmService';
 import { getCatalogosApi } from '@/services/personaService';
 import { formatRut } from '@/lib/rut';
-import { PERIODICIDADES, sumaAlMes } from '@/lib/periodicidades';
+import { PERIODICIDADES, sumaAlMes, etiquetaPeriodicidad } from '@/lib/periodicidades';
 import LogoUploader from '@/components/ui/LogoUploader';
 
 const getSessionId = () => {
@@ -159,6 +159,7 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
             nombre: plan?.nombre || '',
             // El precio de lista se propone; casi siempre se negocia otro.
             precioPactado: plan?.precio_base ?? plan?.precioBase ?? '',
+            periodicidad: plan?.periodicidad || 'mensual',
         }]);
     };
     const quitarPlan = (planId) => setPlanesSel(prev => prev.filter(p => p.planId !== planId));
@@ -173,7 +174,11 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
 
     // Total sugerido: planes + servicios mensuales. Los servicios de una vez
     // (Inicio de Actividades, por ejemplo) no entran en el cobro del mes.
-    const totalPlanes = planesSel.reduce((s, p) => s + (Number(p.precioPactado) || 0), 0);
+    // Un plan anual (Oficina Virtual, $70.000 por 12 meses) tampoco: se cobra
+    // cuando le toca, no todos los meses.
+    const totalPlanes = planesSel
+        .filter(p => sumaAlMes(p.periodicidad))
+        .reduce((s, p) => s + (Number(p.precioPactado) || 0), 0);
     const totalServicios = serviciosSel
         .filter(s => sumaAlMes(s.periodicidad))
         .reduce((s, x) => s + (Number(x.precio) || 0), 0);
@@ -488,7 +493,7 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                                 onChange={(e) => { agregarPlan(e.target.value); e.target.value = ''; }}>
                                 <option value="">+ Agregar un plan…</option>
                                 {planes.filter(p => !planesSel.some(x => x.planId === p.id))
-                                    .map(p => <option key={p.id} value={p.id}>{p.nombre} — {clp(p.precio_base ?? p.precioBase)}</option>)}
+                                    .map(p => <option key={p.id} value={p.id}>{p.nombre} — {clp(p.precio_base ?? p.precioBase)}{sumaAlMes(p.periodicidad) ? '' : ` ${etiquetaPeriodicidad(p.periodicidad).toLowerCase()}`}</option>)}
                             </select>
 
                             {planesSel.length === 0 ? (
@@ -500,7 +505,14 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                                     {planesSel.map((p, i) => (
                                         <div key={p.planId} className="flex items-center gap-2 border border-[#efe8dd] rounded-lg px-3 py-2">
                                             <span className="text-[9px] font-black text-slate-300 w-4">{i === 0 ? '★' : i + 1}</span>
-                                            <span className="text-xs font-bold text-slate-700 flex-1 truncate">{p.nombre}</span>
+                                            <span className="text-xs font-bold text-slate-700 flex-1 truncate">
+                                                {p.nombre}
+                                                {!sumaAlMes(p.periodicidad) && (
+                                                    <span className="ml-1.5 text-[9px] font-normal text-amber-700" title="No suma al honorario mensual: el Cobro del Mes lo cobra cuando toca">
+                                                        {etiquetaPeriodicidad(p.periodicidad).toLowerCase()} · aparte del mes
+                                                    </span>
+                                                )}
+                                            </span>
                                             <input type="number" min="0" className={`${inputBase} w-28 shrink-0 text-right`} value={p.precioPactado}
                                                 onChange={(e) => setPlanesSel(prev => prev.map(x => x.planId === p.planId ? { ...x, precioPactado: e.target.value } : x))}
                                                 placeholder="Precio" />

@@ -136,6 +136,10 @@ export function extraerTraspaso(texto = '') {
   const cotizado = /\[\[\s*COTIZADO\s*\]\]/i.test(s)
   const datos = pares(s, /\[\[\s*DATOS\s*:\s*([^\]]*?)\s*\]\]/gi, ['nombre', 'rut', 'correo'], 120)
   const ficha = pares(s, /\[\[\s*FICHA\s*:\s*([^\]]*?)\s*\]\]/gi, CLAVES_FICHA, 200)
+  // CIERRE · 06-10-2026 (ver cierre.js): el medio de pago que eligió el cliente
+  // y, si no quiso contratar, el motivo.
+  const pago = s.match(/\[\[\s*PAGO\s*:\s*([^\]]*?)\s*\]\]/i)
+  const noContrata = s.match(/\[\[\s*NO_CONTRATA\s*:?\s*([^\]]*?)\s*\]\]/i)
   const limpio = s.replace(/\[\[[^\]]*\]\]/g, '').replace(/[ \t]+\n/g, '\n').trim()
   return {
     texto: limpio,
@@ -144,6 +148,8 @@ export function extraerTraspaso(texto = '') {
     cotizado,
     datos,
     ficha,
+    pago: pago ? (pago[1] || '').trim().slice(0, 40) : null,
+    noContrata: noContrata ? ((noContrata[1] || '').trim().slice(0, 200) || 'no quiso contratar') : null,
   }
 }
 

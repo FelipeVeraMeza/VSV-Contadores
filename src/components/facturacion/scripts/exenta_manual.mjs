@@ -336,6 +336,7 @@ export async function emitirExentaPuppeteer(datos, credSii = credencialesDelSist
                             empresaId: empresaIdFinal, folio, montoTotal, montoNeto,
                             tipoDte, fechaEmision,
                             periodoServicio: datos.periodoServicio || null,
+                            mesPago: datos.mesPago || null,
                         });
                         if (cobro.creado) {
                             console.log(`   → cobro creado para el folio ${folio}`);

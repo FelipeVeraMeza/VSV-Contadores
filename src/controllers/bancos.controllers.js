@@ -1,5 +1,5 @@
 import { pool } from '../database/db.js';
-import { empresasDeLaOrganizacion, empresaPermitida, empresasVisibles, veSoloAsignadas } from '../utils/scope.js';
+import { empresasDeLaOrganizacion, empresaPermitida, empresasVisibles, empresaEsValida } from '../utils/scope.js';
 // Nuevas herramientas de Node.js nativas para ejecutar el script
 import { exec } from 'child_process';
 import util from 'util';
@@ -8,6 +8,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { validateRut } from '../lib/rut.js';
 import { esFechaValida } from '../lib/hoyChile.js';
+import { encrypt, decrypt } from '../utils/crypto.js';
+import {
+    separarNuevos, bancoConRobot, nombreBanco, numeroCuentaValido, enmascararUsuario, TIPOS_CUENTA, BANCOS,
+} from '../lib/cartola.js';
 
 const execPromise = util.promisify(exec);
 const __filename = fileURLToPath(import.meta.url);
@@ -23,17 +27,24 @@ const __dirname = path.dirname(__filename);
 // Las columnas se devuelven con la MISMA forma que daba la API: la fecha como
 // texto AAAA-MM-DD (el anti-duplicados la compara así) y los montos como
 // número, no como texto (pg devuelve `numeric` como string).
-const COLUMNAS_MOV = `id, empresa_id, banco, numero_cuenta, to_char(fecha, 'YYYY-MM-DD') AS fecha,
+//
+// CUENTAS BANCARIAS · 07-10-2026
+// Cada movimiento pertenece ahora a una CUENTA (cuenta_bancaria): una empresa
+// puede tener BCI y cualquier otro banco, cada uno con su cartola. La conexión
+// del robot (RUT y clave de la banca en línea) puede quedar GUARDADA, cifrada,
+// para no volver a ingresarla en cada sincronización.
+const COLUMNAS_MOV = `id, empresa_id, cuenta_id, banco, numero_cuenta, to_char(fecha, 'YYYY-MM-DD') AS fecha,
     oficina, descripcion, documento, cargo::float8 AS cargo, abono::float8 AS abono,
-    saldo::float8 AS saldo, created_at, estado`;
+    saldo::float8 AS saldo, created_at, estado, nota_conciliacion, conciliado_nombre`;
 
-// Movimientos ya guardados de una empresa (o de la bóveda global si es null),
-// para descartar los repetidos antes de insertar.
-const movimientosExistentes = async (empresaId) => (await pool.query(
+// Movimientos ya guardados de una cuenta, para descartar los repetidos antes de
+// insertar. Antes se comparaba contra toda la empresa: con dos cuentas, un
+// movimiento igual en la otra cuenta se tomaba por repetido.
+const movimientosExistentes = async (cuentaId) => (await pool.query(
     `SELECT to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion,
             cargo::float8 AS cargo, abono::float8 AS abono, saldo::float8 AS saldo
        FROM movimientos_bancarios
-      WHERE empresa_id IS NOT DISTINCT FROM $1::uuid`, [empresaId || null])).rows;
+      WHERE cuenta_id = $1`, [cuentaId])).rows;
 
 // Inserta en tandas: una cartola puede traer cientos de filas y Postgres admite
 // hasta 65.535 parámetros por consulta.
@@ -44,7 +55,7 @@ const movimientosExistentes = async (empresaId) => (await pool.query(
 // de la primera tanda y la cartola quedaba bien… pero solo si alguien
 // reintentaba; si no, quedaba media. Ahora es una transacción.
 const insertarMovimientos = async (filas) => {
-    const CAMPOS = ['empresa_id', 'banco', 'fecha', 'oficina', 'descripcion', 'documento', 'cargo', 'abono', 'saldo'];
+    const CAMPOS = ['empresa_id', 'cuenta_id', 'banco', 'numero_cuenta', 'fecha', 'oficina', 'descripcion', 'documento', 'cargo', 'abono', 'saldo'];
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
@@ -67,23 +78,10 @@ const insertarMovimientos = async (filas) => {
     }
 };
 
-// LA HUELLA DE UN MOVIMIENTO, para el anti-duplicados. Antes cada fila nueva se
-// comparaba contra TODAS las guardadas (filas × existentes) y dos filas iguales
-// dentro del mismo archivo entraban las dos. Con un Set es una búsqueda por fila,
-// y cada fila aceptada pasa a ser «existente» para las siguientes.
-const huella = (m) => [m.fecha, m.descripcion, Number(m.cargo) || 0, Number(m.abono) || 0, Number(m.saldo) || 0].join('|');
-const separarNuevos = (existentes, candidatos) => {
-    const vistas = new Set(existentes.map(huella));
-    const nuevos = [];
-    let duplicados = 0;
-    for (const m of candidatos) {
-        const h = huella(m);
-        if (vistas.has(h)) { duplicados++; continue; }
-        vistas.add(h);
-        nuevos.push(m);
-    }
-    return { nuevos, duplicados };
-};
+// LA HUELLA DE UN MOVIMIENTO, para el anti-duplicados, vive en lib/cartola.js
+// (separarNuevos). Desde el 07-10-2026 compara la glosa sin mayúsculas ni
+// tildes: la cartola de abril entró dos veces —Excel en MAYÚSCULAS y robot en
+// minúsculas— y las 115 filas pasaron por nuevas.
 
 // Un monto de cartola: número finito y no negativo (cargo y abono van en
 // columnas separadas, el signo lo da la columna). El saldo sí puede ser negativo
@@ -94,6 +92,7 @@ const montoValido = (v, { permiteNegativo = false } = {}) => {
     return Number.isFinite(n) && (permiteNegativo || n >= 0);
 };
 const MAX_FILAS_CARTOLA = 20000;
+const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // =============================================================================
 // EL PORTERO — el mismo criterio que Contabilidad y Remuneraciones
@@ -109,35 +108,447 @@ const puedeVerEmpresa = async (req, empresaId) => {
     return (await empresaPermitida(req, empresaId)) ? null : 'No tienes acceso a los movimientos de esa empresa.';
 };
 const sinAcceso = (res, motivo) => res.status(403).json({ message: motivo });
+const limpiarEmpresa = (v) => (empresaEsValida(v) ? v : null);
 
-// 1. VER BANCOS CONECTADOS
-export const getConnectedBanks = async (req, res) => {
+// Las empresas que entran en la vista «Todas mis empresas» de quien pregunta.
+const empresasDeLaVista = async (req) => (await empresasVisibles(req)) ?? await empresasDeLaOrganizacion(req);
+
+// La cuenta, si existe, está activa y es de una empresa que quien pregunta
+// puede ver. null en cualquier otro caso (se responde 404, sin decir por qué).
+const cuentaPermitida = async (req, cuentaId) => {
+    if (!cuentaId || !RE_UUID.test(String(cuentaId))) return null;
+    const { rows } = await pool.query('SELECT * FROM cuenta_bancaria WHERE id = $1 AND activo', [cuentaId]);
+    if (!rows[0]) return null;
+    return (await empresaPermitida(req, rows[0].empresa_id)) ? rows[0] : null;
+};
+
+// La cuenta de un banco de la empresa; si no hay, la crea (sin número). Es lo
+// que usan la carga de cartola y la conexión «antiguas», que solo saben la
+// empresa y el banco.
+const cuentaDeEmpresaYBanco = async (req, empresaId, banco) => {
+    const b = String(banco || 'BCI').toUpperCase().slice(0, 40);
+    const { rows } = await pool.query(
+        `SELECT * FROM cuenta_bancaria WHERE empresa_id = $1 AND banco = $2 AND activo
+          ORDER BY (numero_cuenta IS NULL), created_at LIMIT 1`, [empresaId, b]);
+    if (rows[0]) return rows[0];
+    const { rows: nueva } = await pool.query(
+        `INSERT INTO cuenta_bancaria (organizacion_id, empresa_id, banco, creado_por)
+         SELECT e.organizacion_id, e.id, $2, $3 FROM empresa e WHERE e.id = $1
+         ON CONFLICT DO NOTHING RETURNING *`, [empresaId, b, req.user?.usuarioId || null]);
+    if (nueva[0]) return nueva[0];
+    // Otro pedido la creó en el mismo instante.
+    return (await pool.query(
+        'SELECT * FROM cuenta_bancaria WHERE empresa_id = $1 AND banco = $2 AND activo ORDER BY created_at LIMIT 1',
+        [empresaId, b])).rows[0];
+};
+
+// Lo que se muestra de una cuenta. NUNCA la clave; del usuario solo la máscara.
+const cuentaParaMostrar = (c) => ({
+    id: c.id,
+    empresa_id: c.empresa_id,
+    razon_social: c.razon_social ?? null,
+    banco: c.banco,
+    banco_nombre: nombreBanco(c.banco),
+    numero_cuenta: c.numero_cuenta,
+    tipo: c.tipo,
+    alias: c.alias,
+    moneda: c.moneda,
+    tiene_robot: bancoConRobot(c.banco),
+    conexion_guardada: Boolean(c.usuario_encrypted && c.clave_encrypted),
+    usuario_mascara: c.usuario_encrypted ? enmascararUsuario(decrypt(c.usuario_encrypted)) : null,
+    credenciales_at: c.credenciales_at,
+    ultima_sincronizacion: c.ultima_sincronizacion,
+    ultimo_resultado: c.ultimo_resultado,
+    movimientos: c.movimientos ?? 0,
+    desde: c.desde ?? null,
+    hasta: c.hasta ?? null,
+    por_conciliar: c.por_conciliar ?? 0,
+});
+
+const CONSULTA_CUENTAS = `
+    SELECT c.*, e.razon_social,
+           (SELECT count(*)::int FROM movimientos_bancarios m WHERE m.cuenta_id = c.id) AS movimientos,
+           (SELECT to_char(min(m.fecha), 'YYYY-MM-DD') FROM movimientos_bancarios m WHERE m.cuenta_id = c.id) AS desde,
+           (SELECT to_char(max(m.fecha), 'YYYY-MM-DD') FROM movimientos_bancarios m WHERE m.cuenta_id = c.id) AS hasta,
+           (SELECT count(*)::int FROM movimientos_bancarios m
+             WHERE m.cuenta_id = c.id AND m.abono > 0 AND COALESCE(m.estado, 'PENDIENTE') = 'PENDIENTE') AS por_conciliar
+      FROM cuenta_bancaria c
+      JOIN empresa e ON e.id = c.empresa_id
+     WHERE c.activo AND c.empresa_id = ANY($1::uuid[])
+     ORDER BY e.razon_social, (c.banco <> 'BCI'), c.created_at`;
+
+// =============================================================================
+// CUENTAS
+// =============================================================================
+export const listarCuentas = async (req, res) => {
     try {
-        const { empresaId } = req.query;
-        if (!empresaId) return res.status(200).json([]);
+        const empresaId = limpiarEmpresa(req.query.empresaId);
+        let ids;
+        if (empresaId) {
+            const motivo = await puedeVerEmpresa(req, empresaId);
+            if (motivo) return sinAcceso(res, motivo);
+            ids = [empresaId];
+        } else if (req.user?.rol === 'Administrador') {
+            ids = await empresasDeLaVista(req);
+        } else {
+            return res.status(200).json({ cuentas: [], bancos: BANCOS, tipos: TIPOS_CUENTA });
+        }
+        if (!ids.length) return res.status(200).json({ cuentas: [], bancos: BANCOS, tipos: TIPOS_CUENTA });
+        const { rows } = await pool.query(CONSULTA_CUENTAS, [ids]);
+        res.status(200).json({ cuentas: rows.map(cuentaParaMostrar), bancos: BANCOS, tipos: TIPOS_CUENTA });
+    } catch (error) {
+        console.error('Error al listar cuentas bancarias:', error);
+        res.status(500).json({ message: 'No se pudieron leer las cuentas bancarias.' });
+    }
+};
+
+// Los datos de una cuenta que llegan del formulario, revisados. Devuelve
+// { error } o { datos }. `parcial`: al editar, lo que no viene no se toca.
+const datosDeCuenta = (body = {}, { parcial = false } = {}) => {
+    const datos = {};
+    if (!parcial || body.banco !== undefined) {
+        const banco = String(body.banco || '').toUpperCase().trim();
+        if (!BANCOS.some((b) => b.id === banco)) return { error: 'Elige el banco de la lista.' };
+        datos.banco = banco;
+    }
+    if (!parcial || body.numeroCuenta !== undefined) {
+        const n = body.numeroCuenta === null || body.numeroCuenta === undefined ? '' : String(body.numeroCuenta).trim();
+        if (!numeroCuentaValido(n)) return { error: 'El número de cuenta solo lleva dígitos y guiones (4 a 30).' };
+        datos.numero_cuenta = n || null;
+    }
+    if (!parcial || body.tipo !== undefined) {
+        const tipo = String(body.tipo || 'corriente').toLowerCase();
+        if (!TIPOS_CUENTA.includes(tipo)) return { error: 'Tipo de cuenta no válido.' };
+        datos.tipo = tipo;
+    }
+    if (!parcial || body.alias !== undefined) {
+        const alias = String(body.alias ?? '').replace(/\s+/g, ' ').trim();
+        if (alias.length > 80) return { error: 'El alias admite hasta 80 caracteres.' };
+        datos.alias = alias || null;
+    }
+    return { datos };
+};
+
+// RUT y clave de la banca en línea, revisados. null si no vienen.
+const credencialesDe = (body = {}) => {
+    const usuario = typeof body.usuario === 'string' ? body.usuario.trim() : (typeof body.rut === 'string' ? body.rut.trim() : '');
+    const clave = typeof body.clave === 'string' ? body.clave : '';
+    if (!usuario && !clave) return { credenciales: null };
+    if (!usuario || !clave) return { error: 'Para guardar la conexión se necesitan el RUT y la clave.' };
+    if (!validateRut(usuario)) return { error: 'El RUT de acceso al banco no es válido.' };
+    if (clave.length > 100) return { error: 'La clave es demasiado larga.' };
+    return { credenciales: { usuario, clave } };
+};
+
+const cifrarCredenciales = ({ usuario, clave }) => {
+    const u = encrypt(usuario);
+    const c = encrypt(clave);
+    if (!u || !c) throw new Error('SIN_LLAVE');
+    return { u, c };
+};
+
+const errorDeUnicidad = (e) => e?.code === '23505';
+
+export const crearCuenta = async (req, res) => {
+    try {
+        const empresaId = limpiarEmpresa(req.body?.empresaId);
+        if (!empresaId) return res.status(400).json({ message: 'Elige la empresa dueña de la cuenta.' });
         const motivo = await puedeVerEmpresa(req, empresaId);
         if (motivo) return sinAcceso(res, motivo);
 
-        const { rows: data } = await pool.query(
-            'SELECT banco FROM movimientos_bancarios WHERE empresa_id = $1 LIMIT 1', [empresaId]);
+        const { error, datos } = datosDeCuenta(req.body);
+        if (error) return res.status(400).json({ message: error });
+        const cred = credencialesDe(req.body);
+        if (cred.error) return res.status(400).json({ message: cred.error });
+        if (cred.credenciales && !bancoConRobot(datos.banco)) {
+            return res.status(400).json({ message: `Para ${nombreBanco(datos.banco)} todavía no hay sincronización automática: su cartola se sube en Excel.` });
+        }
+        const cif = cred.credenciales ? cifrarCredenciales(cred.credenciales) : null;
 
-        const bancosConectados = data && data.length > 0 ? ['bci'] : [];
-        return res.status(200).json(bancosConectados);
+        const { rows } = await pool.query(
+            `INSERT INTO cuenta_bancaria (organizacion_id, empresa_id, banco, numero_cuenta, tipo, alias,
+                                          usuario_encrypted, clave_encrypted, credenciales_at, creado_por)
+             SELECT e.organizacion_id, e.id, $2, $3, $4, $5, $6, $7, CASE WHEN $6::text IS NULL THEN NULL ELSE now() END, $8
+               FROM empresa e WHERE e.id = $1
+             RETURNING *`,
+            [empresaId, datos.banco, datos.numero_cuenta, datos.tipo, datos.alias, cif?.u ?? null, cif?.c ?? null, req.user?.usuarioId || null]);
+        res.status(201).json({ cuenta: cuentaParaMostrar(rows[0]), message: 'Cuenta agregada.' });
+    } catch (error) {
+        if (errorDeUnicidad(error)) return res.status(409).json({ message: 'Esa cuenta ya está registrada en la empresa.' });
+        if (error.message === 'SIN_LLAVE') return res.status(500).json({ message: 'El servidor no tiene la llave de cifrado (ENCRYPTION_KEY): la conexión no se puede guardar.' });
+        console.error('Error al crear cuenta bancaria:', error);
+        res.status(500).json({ message: 'No se pudo agregar la cuenta.' });
+    }
+};
+
+export const editarCuenta = async (req, res) => {
+    try {
+        const cuenta = await cuentaPermitida(req, req.params.id);
+        if (!cuenta) return res.status(404).json({ message: 'La cuenta no existe.' });
+
+        const { error, datos } = datosDeCuenta(req.body, { parcial: true });
+        if (error) return res.status(400).json({ message: error });
+        const cred = credencialesDe(req.body);
+        if (cred.error) return res.status(400).json({ message: cred.error });
+        const banco = datos.banco ?? cuenta.banco;
+        if (cred.credenciales && !bancoConRobot(banco)) {
+            return res.status(400).json({ message: `Para ${nombreBanco(banco)} todavía no hay sincronización automática.` });
+        }
+        // Cambiar de banco deja inservible la conexión guardada (es de otro banco).
+        const olvidar = req.body?.olvidarConexion === true || (datos.banco && datos.banco !== cuenta.banco);
+        const cif = cred.credenciales ? cifrarCredenciales(cred.credenciales) : null;
+
+        const sets = [];
+        const valores = [];
+        for (const [campo, valor] of Object.entries(datos)) {
+            valores.push(valor);
+            sets.push(`${campo} = $${valores.length}`);
+        }
+        if (cif) {
+            valores.push(cif.u); sets.push(`usuario_encrypted = $${valores.length}`);
+            valores.push(cif.c); sets.push(`clave_encrypted = $${valores.length}`);
+            sets.push('credenciales_at = now()');
+        } else if (olvidar) {
+            sets.push('usuario_encrypted = NULL', 'clave_encrypted = NULL', 'credenciales_at = NULL');
+        }
+        if (!sets.length) return res.status(200).json({ cuenta: cuentaParaMostrar(cuenta), message: 'Sin cambios.' });
+        sets.push('updated_at = now()');
+        valores.push(cuenta.id);
+        const { rows } = await pool.query(
+            `UPDATE cuenta_bancaria SET ${sets.join(', ')} WHERE id = $${valores.length} RETURNING *`, valores);
+        // Los movimientos ya guardados llevan el banco y el número escritos.
+        if (datos.banco !== undefined || datos.numero_cuenta !== undefined) {
+            await pool.query('UPDATE movimientos_bancarios SET banco = $2, numero_cuenta = $3 WHERE cuenta_id = $1',
+                [cuenta.id, rows[0].banco, rows[0].numero_cuenta]);
+        }
+        res.status(200).json({
+            cuenta: cuentaParaMostrar(rows[0]),
+            message: cif ? 'Conexión guardada.' : olvidar ? 'Conexión olvidada: la próxima vez se pedirán el RUT y la clave.' : 'Cuenta actualizada.',
+        });
+    } catch (error) {
+        if (errorDeUnicidad(error)) return res.status(409).json({ message: 'Ya hay otra cuenta igual en la empresa.' });
+        if (error.message === 'SIN_LLAVE') return res.status(500).json({ message: 'El servidor no tiene la llave de cifrado (ENCRYPTION_KEY): la conexión no se puede guardar.' });
+        console.error('Error al editar cuenta bancaria:', error);
+        res.status(500).json({ message: 'No se pudo actualizar la cuenta.' });
+    }
+};
+
+// Archivar: la cuenta deja de aparecer y su conexión se borra. Sus movimientos
+// NO se borran (son la historia contable de la empresa) y siguen en la vista
+// «Todas las cuentas».
+export const archivarCuenta = async (req, res) => {
+    try {
+        const cuenta = await cuentaPermitida(req, req.params.id);
+        if (!cuenta) return res.status(404).json({ message: 'La cuenta no existe.' });
+        await pool.query(
+            `UPDATE cuenta_bancaria SET activo = false, usuario_encrypted = NULL, clave_encrypted = NULL,
+                    credenciales_at = NULL, updated_at = now() WHERE id = $1`, [cuenta.id]);
+        res.status(200).json({ message: 'Cuenta archivada. Sus movimientos se conservan.' });
+    } catch (error) {
+        console.error('Error al archivar cuenta bancaria:', error);
+        res.status(500).json({ message: 'No se pudo archivar la cuenta.' });
+    }
+};
+
+// =============================================================================
+// EL ROBOT (BCI)
+// -----------------------------------------------------------------------------
+// UN ROBOT A LA VEZ · 02-10-2026
+// El robot escribe siempre el MISMO archivo (cartolas_bci.json). Dos conexiones
+// a la vez —dos empresas— se pisaban el archivo y la cartola de una podía
+// terminar guardada en la otra. Y si una corrida fallaba después de escribirlo,
+// el archivo quedaba ahí y la siguiente (de otra empresa) lo leía como propio.
+// =============================================================================
+let robotBancoOcupado = false;
+const RUTA_JSON_ROBOT = path.resolve(__dirname, '../components/bancos/scripts/cartolas_bci.json');
+const RUTA_ROBOT = path.resolve(__dirname, '../components/bancos/scripts/index.mjs');
+
+class ErrorRobot extends Error {}
+
+// Cuántos meses pedirle al banco: desde el de la última cartola cargada hasta
+// el actual, ambos incluidos (el de la última puede estar incompleto). Sin
+// cartola, 3. Tope 12: lo que muestra la banca en línea.
+export const mesesQueFaltan = (ultimaFecha, hoy = new Date()) => {
+    if (!ultimaFecha) return 3;
+    const [a, m] = String(ultimaFecha).slice(0, 7).split('-').map(Number);
+    if (!a || !m) return 3;
+    const n = (hoy.getFullYear() - a) * 12 + (hoy.getMonth() + 1 - m) + 1;
+    return Math.max(1, Math.min(12, n));
+};
+
+// Corre el robot con estas credenciales y devuelve las filas listas para
+// guardar en la cuenta.
+const ejecutarRobotBci = async (cuenta, { usuario, clave }) => {
+    await fs.unlink(RUTA_JSON_ROBOT).catch(() => {});
+    const rutLimpio = usuario.replace(/[^0-9kK]/gi, '');
+    const env = {
+        ...process.env,
+        BANCO_RUT: rutLimpio.slice(0, -1),
+        BANCO_DV: rutLimpio.slice(-1),
+        BANCO_PASS: clave,
+        BANCO_MESES: String(mesesQueFaltan(cuenta.hasta)),
+    };
+    console.log(`🤖 [BANCOS] Robot BCI para la cuenta ${cuenta.id}`);
+    const { stdout, stderr } = await execPromise(`node "${RUTA_ROBOT}"`, { env, maxBuffer: 1024 * 1024 * 10, timeout: 5 * 60 * 1000 });
+    console.log(stdout);
+    if (stderr && !stderr.includes('Debugger attached')) console.warn('⚠️ [BANCOS] Avisos del robot:', stderr);
+
+    const leido = JSON.parse(await fs.readFile(RUTA_JSON_ROBOT, 'utf8').catch(() => '{}'));
+    // El robot escribe { error } cuando algo falla (clave mala, banco caído).
+    // Antes eso se leía como si fuera un mes y la sincronización moría con un
+    // 500 sin explicación.
+    if (leido && typeof leido.error === 'string') {
+        throw new ErrorRobot(/clave|password|rut|credencial|bloque/i.test(leido.error)
+            ? 'El banco rechazó el ingreso. Revisa el RUT y la clave guardados.'
+            : 'El robot no pudo completar la descarga en el banco. Intenta de nuevo en unos minutos.');
+    }
+    const filas = [];
+    let fechasMalas = 0;
+    for (const mes of Object.keys(leido || {})) {
+        if (!Array.isArray(leido[mes])) continue;
+        for (const m of leido[mes]) {
+            if (!m.fecha || m.fecha.includes('Desde') || m.fecha.includes('AAAA')) continue;
+            const [d, mon, a] = m.fecha.split('-');
+            // Una fecha que el robot leyó mal tumbaba el INSERT de TODA la
+            // sincronización (500). Se salta esa fila y se avisa.
+            if (!esFechaValida(`${a}-${mon}-${d}`)) { fechasMalas++; continue; }
+            filas.push({
+                fecha: `${a}-${mon}-${d}`,
+                oficina: m.oficina || '',
+                descripcion: m.movimiento,
+                documento: m.documento || '0',
+                cargo: parseFloat(m.cargo) || 0,
+                abono: parseFloat(m.abono) || 0,
+                saldo: parseFloat(m.saldo) || 0,
+            });
+        }
+    }
+    return { filas, fechasMalas };
+};
+
+// Guarda filas de cartola en la cuenta, sin repetir las que ya estaban.
+const guardarEnCuenta = async (cuenta, filas) => {
+    const existentes = await movimientosExistentes(cuenta.id);
+    const candidatos = filas.map((m) => ({
+        ...m,
+        empresa_id: cuenta.empresa_id,
+        cuenta_id: cuenta.id,
+        banco: cuenta.banco,
+        numero_cuenta: cuenta.numero_cuenta,
+    }));
+    const { nuevos, duplicados } = separarNuevos(existentes, candidatos);
+    if (nuevos.length) await insertarMovimientos(nuevos);
+    return { nuevos: nuevos.length, duplicados };
+};
+
+const anotarResultado = (cuentaId, texto) => pool.query(
+    'UPDATE cuenta_bancaria SET ultima_sincronizacion = now(), ultimo_resultado = $2, updated_at = now() WHERE id = $1',
+    [cuentaId, String(texto).slice(0, 300)]).catch(() => {});
+
+// Sincroniza la cuenta con el robot. Usa la conexión guardada o las
+// credenciales que vengan (y las guarda si se pide).
+const sincronizarCuenta = async (req, res, cuenta) => {
+    // La última fecha cargada en la cuenta, para saber cuántos meses pedir.
+    const { rows: [u] } = await pool.query(
+        "SELECT to_char(max(fecha), 'YYYY-MM-DD') AS hasta FROM movimientos_bancarios WHERE cuenta_id = $1", [cuenta.id]);
+    cuenta = { ...cuenta, hasta: u?.hasta || null };
+    if (!bancoConRobot(cuenta.banco)) {
+        return res.status(400).json({ message: `${nombreBanco(cuenta.banco)} no tiene sincronización automática: sube su cartola en Excel.` });
+    }
+    const cred = credencialesDe(req.body);
+    if (cred.error) return res.status(400).json({ message: cred.error });
+    let credenciales = cred.credenciales;
+    if (!credenciales && cuenta.usuario_encrypted && cuenta.clave_encrypted) {
+        const usuario = decrypt(cuenta.usuario_encrypted);
+        const clave = decrypt(cuenta.clave_encrypted);
+        if (usuario && clave) credenciales = { usuario, clave };
+    }
+    if (!credenciales) {
+        return res.status(400).json({ codigo: 'SIN_CREDENCIALES', message: 'Esta cuenta no tiene la conexión guardada: ingresa el RUT y la clave.' });
+    }
+    if (robotBancoOcupado) {
+        return res.status(409).json({ message: 'Ya hay una sincronización bancaria en curso. Espera a que termine.' });
+    }
+    robotBancoOcupado = true;
+    try {
+        // Guardar ANTES de correr: si el robot falla por el banco, la conexión
+        // ya queda y no hay que volver a escribirla.
+        if (cred.credenciales && req.body?.guardar !== false) {
+            const cif = cifrarCredenciales(cred.credenciales);
+            await pool.query(
+                `UPDATE cuenta_bancaria SET usuario_encrypted = $2, clave_encrypted = $3, credenciales_at = now(), updated_at = now()
+                  WHERE id = $1`, [cuenta.id, cif.u, cif.c]);
+        }
+        const { filas, fechasMalas } = await ejecutarRobotBci(cuenta, credenciales);
+        if (!filas.length) {
+            await anotarResultado(cuenta.id, 'Robot: el banco no mostró movimientos nuevos.');
+            return res.status(200).json({ nuevos: 0, duplicados: 0, message: 'Sincronización terminada: el banco no mostró movimientos.' });
+        }
+        const { nuevos, duplicados } = await guardarEnCuenta(cuenta, filas);
+        const texto = `Robot: ${nuevos} nuevo(s), ${duplicados} ya estaban.` + (fechasMalas ? ` ${fechasMalas} con fecha ilegible.` : '');
+        await anotarResultado(cuenta.id, texto);
+        res.status(200).json({
+            nuevos, duplicados,
+            message: `Sincronización exitosa. Se guardaron ${nuevos} nuevos y se ignoraron ${duplicados} repetidos.`
+                + (fechasMalas ? ` ${fechasMalas} fila(s) con fecha ilegible no se guardaron.` : ''),
+        });
+    } catch (error) {
+        if (error.message === 'SIN_LLAVE') return res.status(500).json({ message: 'El servidor no tiene la llave de cifrado (ENCRYPTION_KEY).' });
+        const mensaje = error instanceof ErrorRobot ? error.message : 'Falló la ejecución del robot del banco.';
+        console.error('❌ [BANCOS] Sincronización:', error);
+        await anotarResultado(cuenta.id, `Error: ${mensaje}`);
+        // Sin `detalle`: el mensaje de exec trae la salida del robot, que puede
+        // incluir datos de la sesión bancaria. Queda en el registro de arriba.
+        res.status(error instanceof ErrorRobot ? 502 : 500).json({ message: mensaje });
+    } finally {
+        await fs.unlink(RUTA_JSON_ROBOT).catch(() => {});
+        robotBancoOcupado = false;
+    }
+};
+
+export const sincronizarCuentaApi = async (req, res) => {
+    try {
+        const cuenta = await cuentaPermitida(req, req.params.id);
+        if (!cuenta) return res.status(404).json({ message: 'La cuenta no existe.' });
+        return await sincronizarCuenta(req, res, cuenta);
+    } catch (error) {
+        console.error('Error al sincronizar cuenta:', error);
+        res.status(500).json({ message: 'No se pudo sincronizar la cuenta.' });
+    }
+};
+
+// =============================================================================
+// COMPATIBILIDAD: las rutas de antes (empresa + banco, sin cuenta)
+// =============================================================================
+
+// 1. VER BANCOS CONECTADOS: los bancos con cuenta activa en la empresa.
+export const getConnectedBanks = async (req, res) => {
+    try {
+        const empresaId = limpiarEmpresa(req.query.empresaId);
+        if (!empresaId) return res.status(200).json([]);
+        const motivo = await puedeVerEmpresa(req, empresaId);
+        if (motivo) return sinAcceso(res, motivo);
+        const { rows } = await pool.query(
+            'SELECT DISTINCT lower(banco) AS banco FROM cuenta_bancaria WHERE empresa_id = $1 AND activo', [empresaId]);
+        return res.status(200).json(rows.map((r) => r.banco));
     } catch (error) {
         return res.status(500).json({ message: "Error al recuperar bancos conectados." });
     }
 };
 
 // 2. OBTENER MOVIMIENTOS (Modo Global solo para Admin, Clientes solo su empresa)
+//    Con `cuentaId`, solo los de esa cuenta.
 export const getMovimientosBancarios = async (req, res) => {
     try {
-        let { empresaId } = req.query;
+        const empresaId = limpiarEmpresa(req.query.empresaId);
         const esAdmin = req.user?.rol === 'Administrador';
         let filtro = null;   // [condición SQL, parámetro]
 
-        const empresaValida = empresaId && empresaId !== 'undefined' && empresaId !== 'null' && empresaId !== '' && empresaId !== 'ALL';
-
-        if (empresaValida) {
+        if (req.query.cuentaId && req.query.cuentaId !== 'todas') {
+            const cuenta = await cuentaPermitida(req, req.query.cuentaId);
+            if (!cuenta) return res.status(404).json({ message: 'La cuenta no existe.' });
+            filtro = ['cuenta_id = $1', cuenta.id];
+        } else if (empresaId) {
             // Hay empresa seleccionada: filtramos por ella (aplica a admin y cliente).
             // Antes se confiaba en el id recibido; ahora se comprueba primero.
             const motivo = await puedeVerEmpresa(req, empresaId);
@@ -151,54 +562,29 @@ export const getMovimientosBancarios = async (req, res) => {
             //
             // Y para quien empieza desde cero, "sus empresas" son las que tenga
             // asignadas, no las de toda la oficina.
-            const visibles = await empresasVisibles(req);
-            const idsDeMiOrganizacion = visibles ?? await empresasDeLaOrganizacion(req);
-            if (idsDeMiOrganizacion.length === 0) {
-                // Organización sin empresas (un tenant nuevo): no hay nada que mostrar.
-                return res.status(200).json([]);
-            }
-            console.log(`📊 Vista global/admin: ${idsDeMiOrganizacion.length} empresas de la organización.`);
-            filtro = ['empresa_id = ANY($1::uuid[])', idsDeMiOrganizacion];
+            const ids = await empresasDeLaVista(req);
+            if (ids.length === 0) return res.status(200).json([]);
+            filtro = ['empresa_id = ANY($1::uuid[])', ids];
         } else {
             // 🔒 Un CLIENTE sin empresa NO puede ver datos globales del búnker
-            console.log("🔒 Cliente sin empresa seleccionada: devolviendo espacio vacío.");
             return res.status(200).json([]);
         }
 
         const { rows: data } = await pool.query(
             `SELECT ${COLUMNAS_MOV} FROM movimientos_bancarios
-              WHERE ${filtro[0]} ORDER BY fecha DESC`, [filtro[1]]);
-
-        console.log(`[BACKEND] Devolviendo ${data.length} movimientos al Frontend.`);
+              WHERE ${filtro[0]} ORDER BY fecha DESC, created_at DESC`, [filtro[1]]);
         res.status(200).json(data);
     } catch (error) {
         console.error("Error al obtener movimientos:", error);
         res.status(500).json({ message: "Error al recuperar movimientos." });
     }
 };
-// 3. CONECTAR ROBOT (BCI)
-//
-// UN ROBOT A LA VEZ · 02-10-2026
-// El robot escribe siempre el MISMO archivo (cartolas_bci.json). Dos conexiones
-// a la vez —dos empresas— se pisaban el archivo y la cartola de una podía
-// terminar guardada en la otra. Y si una corrida fallaba después de escribirlo,
-// el archivo quedaba ahí y la siguiente (de otra empresa) lo leía como propio.
-let robotBancoOcupado = false;
 
+// 3. CONECTAR ROBOT (BCI) a la empresa: va a la cuenta BCI de la empresa (la
+//    crea si no existe) y queda guardada salvo que se pida lo contrario.
 export const connectBank = async (req, res) => {
-    if (robotBancoOcupado) {
-        return res.status(409).json({ message: 'Ya hay una sincronización bancaria en curso. Espera a que termine.' });
-    }
-    robotBancoOcupado = true;
-    const jsonResultPath = path.resolve(__dirname, '../components/bancos/scripts/cartolas_bci.json');
     try {
-        let { empresaId } = req.query;
-        const { banco, rut, clave } = req.body;
-
-        // Limpiamos el ID para aceptar el Modo Global (Admin)
-        if (empresaId === 'null' || empresaId === 'undefined' || empresaId === '' || empresaId === 'ALL') {
-            empresaId = null;
-        }
+        const empresaId = limpiarEmpresa(req.query.empresaId);
         // Este endpoint ESCRIBE movimientos bancarios. Sin la comprobación, con el
         // id a mano se podía cargar una cartola en la cuenta de otra empresa.
         const motivoConn = await puedeVerEmpresa(req, empresaId);
@@ -207,143 +593,48 @@ export const connectBank = async (req, res) => {
         // Con «Todas» (o sin empresa) los movimientos quedaban con empresa_id
         // NULL: la vista global los filtra por las empresas de la organización,
         // así que no se veían en ningún lado y no eran de nadie.
-        if (!empresaId || empresaId === 'ALL') {
+        if (!empresaId) {
             return res.status(400).json({ message: 'Selecciona la empresa dueña de la cuenta antes de conectar el banco.' });
         }
-
-        console.log(`\n🤖 [ORQUESTADOR] Preparando ejecución de script para: ${banco || 'BCI'}`);
-
-        if (!rut || !clave) {
-            return res.status(400).json({ message: "Se requieren credenciales (RUT y Clave) para iniciar el robot." });
+        const banco = String(req.body?.banco || 'BCI').toUpperCase();
+        if (!bancoConRobot(banco)) {
+            return res.status(400).json({ message: `${nombreBanco(banco)} no tiene sincronización automática: sube su cartola en Excel.` });
         }
-        if (typeof rut !== 'string' || !validateRut(rut)) {
-            return res.status(400).json({ message: 'El RUT no es válido.' });
-        }
-
-        // ==========================================
-        // FASE 1: PREPARAR Y EJECUTAR EL INDEX.MJS
-        // ==========================================
-        // Nota: Corregí "scrpits" a "scripts" en la ruta, cámbialo si tu carpeta realmente tiene el typo
-        const scriptPath = path.resolve(__dirname, '../components/bancos/scripts/index.mjs');
-        // Lo que haya quedado de una corrida anterior no es de esta empresa.
-        await fs.unlink(jsonResultPath).catch(() => {});
-
-        // Separamos el RUT y el DV para inyectarlos (ej: 12345678-9)
-        const rutLimpio = rut.replace(/[^0-9kK]/gi, '');
-        const rutCuerpo = rutLimpio.slice(0, -1);
-        const rutDv = rutLimpio.slice(-1);
-
-        // Creamos un entorno temporal con las credenciales de la web
-        const envTemporal = {
-            ...process.env,
-            BANCO_RUT: rutCuerpo,
-            BANCO_DV: rutDv,
-            BANCO_PASS: clave
-        };
-
-        console.log(`🚀 [ORQUESTADOR] Disparando comando: node ${scriptPath}`);
-        
-        // Ejecutamos tu script como si lo escribieras en la terminal
-        // maxBuffer aumentado por si el robot imprime muchos logs
-        const { stdout, stderr } = await execPromise(`node "${scriptPath}"`, { 
-            env: envTemporal,
-            maxBuffer: 1024 * 1024 * 10 
-        });
-
-        console.log("--- 📜 LOGS DEL SCRIPT INDEX.MJS ---");
-        console.log(stdout);
-
-        if (stderr && !stderr.includes('Debugger attached')) {
-            console.warn("--- ⚠️ ADVERTENCIAS DEL SCRIPT ---", stderr);
-        }
-
-        // ==========================================
-        // FASE 2: LEER EL JSON GENERADO
-        // ==========================================
-        console.log("📂 [ORQUESTADOR] Leyendo JSON resultante...");
-        const dataArchivo = await fs.readFile(jsonResultPath, 'utf8');
-        const movimientosPorMes = JSON.parse(dataArchivo);
-
-        const batch = [];
-        let totalExtraidos = 0;
-        let fechasMalas = 0;
-
-        for (const mes in movimientosPorMes) {
-            movimientosPorMes[mes].forEach(m => {
-                if (m.fecha && !m.fecha.includes("Desde") && !m.fecha.includes("AAAA")) {
-                    const [d, mon, a] = m.fecha.split('-');
-                    // Una fecha que el robot leyó mal tumbaba el INSERT de TODA
-                    // la sincronización (500). Se salta esa fila y se avisa.
-                    if (!esFechaValida(`${a}-${mon}-${d}`)) { fechasMalas++; return; }
-                    batch.push({
-                        empresa_id: empresaId,
-                        banco: (banco || 'BCI').toUpperCase(), 
-                        fecha: `${a}-${mon}-${d}`,
-                        oficina: m.oficina || '',
-                        descripcion: m.movimiento,
-                        documento: m.documento || '0',
-                        cargo: parseFloat(m.cargo) || 0,
-                        abono: parseFloat(m.abono) || 0,
-                        saldo: parseFloat(m.saldo) || 0
-                    });
-                    totalExtraidos++;
-                }
-            });
-        }
-
-        if (totalExtraidos === 0) {
-             return res.status(200).json({ message: "Robot finalizó, pero no encontró movimientos." });
-        }
-
-        // ==========================================
-        // FASE 3: FILTRO ANTI-DUPLICADOS Y SUBIDA
-        // ==========================================
-        console.log(`🔍 [ORQUESTADOR] Filtrando duplicados...`);
-        const existentes = await movimientosExistentes(empresaId);
-        const { nuevos: movimientosNuevos, duplicados: duplicadosEncontrados } = separarNuevos(existentes, batch);
-
-        if (movimientosNuevos.length > 0) await insertarMovimientos(movimientosNuevos);
-
-        // Limpieza: Borramos el archivo JSON para no dejar basura
-        await fs.unlink(jsonResultPath).catch(() => {});
-
-        console.log(`✅ [ORQUESTADOR] Proceso completado. Nuevos: ${movimientosNuevos.length} | Repetidos: ${duplicadosEncontrados}`);
-        res.status(200).json({
-            message: `Sincronización exitosa. Se guardaron ${movimientosNuevos.length} nuevos y se ignoraron ${duplicadosEncontrados} repetidos.`
-                + (fechasMalas ? ` ${fechasMalas} fila(s) con fecha ilegible no se guardaron.` : ''),
-        });
-        
+        const cuenta = await cuentaDeEmpresaYBanco(req, empresaId, banco);
+        return await sincronizarCuenta(req, res, cuenta);
     } catch (error) {
         console.error("❌ [ORQUESTADOR] Error en la ejecución:", error);
-        // Sin `detalle`: el mensaje de exec trae la salida del robot, que puede
-        // incluir datos de la sesión bancaria. Queda en el registro de arriba.
         res.status(500).json({ message: "Falló la ejecución del script externo." });
-    } finally {
-        await fs.unlink(jsonResultPath).catch(() => {});
-        robotBancoOcupado = false;
     }
 };
+
+// 4. SUBIR CARTOLA (Excel ya leído en el navegador). Con `cuentaId` va a esa
+//    cuenta; sin él, a la cuenta del banco indicado de la empresa.
 export const uploadCartola = async (req, res) => {
     try {
-        let empresaId = req.query.empresaId || req.body.empresaId;
         const { movimientos } = req.body;
+        const cuentaId = req.query.cuentaId || req.body.cuentaId;
+        let cuenta = null;
 
-        if (empresaId === 'null' || empresaId === 'undefined' || empresaId === '' || empresaId === 'ALL') {
-            empresaId = null;
+        if (cuentaId) {
+            cuenta = await cuentaPermitida(req, cuentaId);
+            if (!cuenta) return res.status(404).json({ message: 'La cuenta no existe.' });
+        } else {
+            const empresaId = limpiarEmpresa(req.query.empresaId || req.body.empresaId);
+            // Igual que al conectar el banco: esto ESCRIBE movimientos, así que la
+            // empresa se comprueba antes de tocar nada.
+            const motivoCartola = await puedeVerEmpresa(req, empresaId);
+            if (motivoCartola) return sinAcceso(res, motivoCartola);
+            // Igual que al conectar: sin empresa los movimientos quedaban huérfanos.
+            if (!empresaId) {
+                return res.status(400).json({ message: 'Selecciona la empresa dueña de la cuenta antes de subir la cartola.' });
+            }
+            if (!Array.isArray(movimientos) || movimientos.length === 0) {
+                return res.status(400).json({ message: "No se detectaron movimientos válidos." });
+            }
+            cuenta = await cuentaDeEmpresaYBanco(req, empresaId, movimientos[0]?.banco || 'BCI');
         }
 
-        // Igual que al conectar el banco: esto ESCRIBE movimientos, así que la
-        // empresa se comprueba antes de tocar nada.
-        const motivoCartola = await puedeVerEmpresa(req, empresaId);
-        if (motivoCartola) return sinAcceso(res, motivoCartola);
-        // Igual que al conectar: sin empresa los movimientos quedaban huérfanos.
-        if (!empresaId || empresaId === 'ALL') {
-            return res.status(400).json({ message: 'Selecciona la empresa dueña de la cuenta antes de subir la cartola.' });
-        }
-
-        console.log("\n📥 [BACKEND] === RECIBIENDO PETICIÓN DE EXCEL ===");
-        console.log("🏢 Empresa ID:", empresaId ? empresaId : "NULL (Modo Global)");
-        
         if (!Array.isArray(movimientos) || movimientos.length === 0) {
             return res.status(400).json({ message: "No se detectaron movimientos válidos." });
         }
@@ -372,14 +663,7 @@ export const uploadCartola = async (req, res) => {
             });
         }
 
-        // 1. OBTENER MOVIMIENTOS YA EXISTENTES EN LA BASE DE DATOS
-        console.log("🔍 Consultando base de datos para buscar posibles repetidos...");
-        const existentes = await movimientosExistentes(empresaId);
-
-        // 2. FILTRO INTELIGENTE: Separar Nuevos de Duplicados
-        const candidatos = movimientos.map(m => ({
-            empresa_id: empresaId,
-            banco: String(m.banco || 'BCI').slice(0, 50),
+        const filas = movimientos.map(m => ({
             fecha: m.fecha,
             oficina: String(m.oficina || '').slice(0, 100),
             descripcion: String(m.descripcion || 'Sin descripción').slice(0, 500),
@@ -388,28 +672,15 @@ export const uploadCartola = async (req, res) => {
             abono: Number(m.abono) || 0,
             saldo: Number(m.saldo) || 0,
         }));
-        const { nuevos: movimientosNuevos, duplicados: duplicadosEncontrados } = separarNuevos(existentes, candidatos);
+        const { nuevos, duplicados } = await guardarEnCuenta(cuenta, filas);
+        await anotarResultado(cuenta.id, `Cartola Excel: ${nuevos} nuevo(s), ${duplicados} ya estaban.`);
 
-        console.log(`📊 Resumen del Excel: ${movimientos.length} filas leídas.`);
-        console.log(`⚠️  Repetidos bloqueados: ${duplicadosEncontrados}`);
-        console.log(`🚀 Nuevos a inyectar: ${movimientosNuevos.length}`);
-
-        // 3. GUARDAR SÓLO LOS NUEVOS
-        if (movimientosNuevos.length > 0) {
-            await insertarMovimientos(movimientosNuevos);
-            console.log("✅ [BACKEND] ¡Inyección exitosa!");
-        } else {
-            console.log("✅ [BACKEND] No hubo nada que subir, todos los datos ya existían.");
-        }
-
-        // Devolvemos el mensaje dinámico al Frontend
-        res.status(201).json({ 
-            message: `Cartola analizada. Se guardaron ${movimientosNuevos.length} nuevos y se ignoraron ${duplicadosEncontrados} repetidos.` 
+        res.status(201).json({
+            nuevos, duplicados, cuentaId: cuenta.id,
+            message: `Cartola analizada. Se guardaron ${nuevos} nuevos y se ignoraron ${duplicados} repetidos.`,
         });
-
     } catch (error) {
-        console.error("\n❌ [BACKEND] ERROR FATAL AL GUARDAR EN BD:");
-        console.error("Detalle del error:", error);
+        console.error("\n❌ [BACKEND] ERROR FATAL AL GUARDAR EN BD:", error);
         // El detalle ya quedó en el registro de arriba; al navegador no va
         // (es el texto de un error de la base).
         res.status(500).json({ message: "Error interno al guardar en BD." });

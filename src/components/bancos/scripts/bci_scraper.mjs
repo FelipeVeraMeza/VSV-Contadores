@@ -4,11 +4,18 @@ import StealthPlugin from 'puppeteer-extra-plugin-stealth';
 puppeteer.use(StealthPlugin());
 const pausa = (ms) => new Promise(res => setTimeout(res, ms));
 
+// OCULTO EN EL SERVIDOR · 07-10-2026
+// Decía «MODO FANTASMA PARA RAILWAY» pero lanzaba con headless: false: en un
+// servidor sin pantalla el navegador no abre y el robot moría siempre. Misma
+// regla que los robots del SII: oculto en producción o sin DISPLAY; visible en
+// el computador para poder mirarlo (BANCO_HEADLESS=1 lo oculta también ahí).
 export async function iniciarNavegador() {
+    const sinPantalla = process.platform === 'linux' && !process.env.DISPLAY;
+    const oculto = process.env.NODE_ENV === 'production' || sinPantalla || process.env.BANCO_HEADLESS === '1';
     return await puppeteer.launch({
-        headless: false, // 👻 MODO FANTASMA ACTIVADO PARA RAILWAY
-        args: ['--start-maximized', '--no-sandbox', '--disable-setuid-sandbox', '--disable-web-security'],
-        defaultViewport: null
+        headless: oculto,
+        args: ['--start-maximized', '--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+        defaultViewport: oculto ? { width: 1600, height: 1000 } : null
     });
 }
 
@@ -54,7 +61,10 @@ export async function loginBCI(page, rutCompleto, clave) {
     }
 }
 
-export async function extraerMovimientosBCI(page) {
+// `meses`: cuántos meses traer, del más nuevo hacia atrás (el selector del
+// banco los lista así). Antes era siempre 1 —el actual— y si la última cartola
+// cargada era de mayo, junio a septiembre no se descargaban nunca.
+export async function extraerMovimientosBCI(page, meses = 1) {
     page.on('dialog', async dialog => {
         console.log(`\n[!] Alerta del banco interceptada: "${dialog.message()}"`);
         await dialog.accept(); 
@@ -151,9 +161,10 @@ export async function extraerMovimientosBCI(page) {
             .filter(opt => opt.value !== '-1'); 
     });
 
-    // 🔥 FILTRAMOS PARA DEJAR ÚNICAMENTE EL MES ACTUAL (EL PRIMERO DE LA LISTA)
-    const mesActual = opcionesMeses.length > 0 ? [opcionesMeses[0]] : [];
-    console.log(`[+] Extrayendo únicamente el mes actual: ${mesActual.length > 0 ? mesActual[0].text : 'No encontrado'}`);
+    // Los primeros `meses` de la lista (el primero es el mes actual).
+    const cuantos = Math.max(1, Math.min(12, Number(meses) || 1));
+    const mesActual = opcionesMeses.slice(0, cuantos);
+    console.log(`[+] Extrayendo ${mesActual.length} mes(es): ${mesActual.map((m) => m.text).join(', ') || 'No encontrado'}`);
     
     let movimientosPorMes = {};
 

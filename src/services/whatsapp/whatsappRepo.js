@@ -432,6 +432,60 @@ export async function yaSeEnvio(conversacionId, cuerpo) {
   return rows.length > 0
 }
 
+// ¿Ya se le mandaron los datos de pago en este chat? (cierre.js · HUELLAS_DE_PAGO)
+// Si sí, la foto o el PDF que llega después es el comprobante.
+export async function seEnviaronDatosDePago(conversacionId, huellas = []) {
+  if (!huellas.length) return false
+  const { rows } = await pool.query(
+    `SELECT 1 FROM whatsapp_mensaje
+      WHERE conversacion_id = $1 AND direccion = 'out'
+        AND cuerpo ILIKE ANY ($2::text[])
+      LIMIT 1`,
+    [conversacionId, huellas.map((h) => `%${h}%`)])
+  return rows.length > 0
+}
+
+// Quién es el contacto del chat y su correo, para el enlace de pago de Flow
+// (que exige el correo de quien paga). Mismo cruce por los últimos 8 dígitos
+// que el resto del CRM.
+export async function contactoDePago({ sesion, telefono }, cliente = pool) {
+  const digitos = String(telefono || '').replace(/\D/g, '')
+  if (!sesion || digitos.length < 8) return null
+  const { rows: [p] } = await cliente.query(
+    `SELECT p.id,
+            (SELECT pc.correo FROM persona_correo pc WHERE pc.persona_id = p.id
+              ORDER BY pc.principal DESC NULLS LAST LIMIT 1) AS correo
+       FROM persona_telefono pt JOIN persona p ON p.id = pt.persona_id
+      WHERE p.activo AND p.organizacion_id IS NOT DISTINCT FROM $1::uuid
+        AND RIGHT(REGEXP_REPLACE(pt.telefono_norm, '\\D', '', 'g'), 8) = RIGHT($2, 8)
+      LIMIT 1`,
+    [sesion.organizacion_id, digitos])
+  return p ? { personaId: p.id, correo: p.correo || null } : null
+}
+export const correoDelContacto = async (args) => (await contactoDePago(args))?.correo || null
+
+// NO QUISO CONTRATAR · 06-10-2026 (mecanismo de cierre de Mati, paso 5)
+// El prospecto pasa a «inactivo», con su línea en el historial de estados como
+// cualquier cambio manual. Solo a un PROSPECTO: un cliente que dice «no» a un
+// servicio extra sigue siendo cliente, y un perdido o inactivo ya está fuera.
+export async function marcarNoContrata({ sesion, telefono, motivo }, cliente = pool) {
+  const digitos = String(telefono || '').replace(/\D/g, '')
+  if (!sesion || digitos.length < 8) return { cambiado: false }
+  const { rows: [p] } = await cliente.query(
+    `SELECT p.id, p.estado FROM persona_telefono pt JOIN persona p ON p.id = pt.persona_id
+      WHERE p.activo AND p.organizacion_id IS NOT DISTINCT FROM $1::uuid
+        AND RIGHT(REGEXP_REPLACE(pt.telefono_norm, '\\D', '', 'g'), 8) = RIGHT($2, 8)
+      LIMIT 1`,
+    [sesion.organizacion_id, digitos])
+  if (!p || p.estado !== 'prospecto') return { cambiado: false, personaId: p?.id || null }
+  await cliente.query(`UPDATE persona SET estado = 'inactivo', updated_at = NOW() WHERE id = $1`, [p.id])
+  await cliente.query(
+    `INSERT INTO persona_estado_historial (persona_id, estado_anterior, estado_nuevo, motivo, usuario_id, usuario_nombre)
+     VALUES ($1, 'prospecto', 'inactivo', $2, NULL, 'VSV AI (WhatsApp)')`,
+    [p.id, `No quiso contratar por WhatsApp: ${String(motivo || 'sin motivo').slice(0, 200)}`])
+  return { cambiado: true, personaId: p.id }
+}
+
 export async function historialParaIA(conversacionId, maxTurnos = 20) {
   // El JOIN aplica el corte de /reiniciar: si ia_reset_at está seteada, la IA
   // ignora todo lo anterior (el chat completo se sigue viendo en el panel).
