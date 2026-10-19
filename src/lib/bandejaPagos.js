@@ -1,6 +1,7 @@
 // QUÉ HAY QUE HACER CON CADA PAGO DE LA BANDEJA · 07-10-2026
 // Lógica pura de «Pagos por aprobar» (src/components/bancos/BandejaPagos.jsx),
 // aparte para poder probarla: qa/casos/bandeja-pagos.test.mjs.
+import { sumarDias } from './hoyChile.js';
 
 export const grupoDe = (it) => {
   const p = it?.propuesta || {};
@@ -147,6 +148,25 @@ export const cuadre = (monto, facturas = []) => {
 
 /** Meses de servicio de las facturas involucradas en un pago ('2026-09'…). */
 export const mesesDe = (it) => [...new Set(facturasDe(it).map((f) => f.periodo).filter(Boolean))];
+
+/**
+ * La línea «Flow se trae solo…» de la bandeja (19-10-2026). `auto` es lo que
+ * manda el servidor (src/utils/sincronizacionFlow.js); `hoy` es 'AAAA-MM-DD'.
+ */
+export const textoAutomatico = (auto, hoy) => {
+  if (!auto?.activa) return { tono: 'slate', texto: 'Flow no se trae solo en este servidor: usa «Traer pagos de Flow».' };
+  const base = `Flow se trae solo cada día a las ${auto.horario || '07:00'}`;
+  const u = auto.ultima;
+  if (!u?.at) return { tono: 'slate', texto: `${base} · aún no corre desde que se reinició el servidor` };
+  const f = new Date(u.at);
+  if (Number.isNaN(f.getTime())) return { tono: 'slate', texto: base };
+  const dia = f.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+  const hora = f.toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', hour12: false });
+  const cuando = dia === hoy ? `hoy ${hora}` : dia === sumarDias(hoy, -1) ? `ayer ${hora}` : `el ${dia.split('-').reverse().join('-')} ${hora}`;
+  if (u.error) return { tono: 'amber', texto: `${base} · la última vez (${cuando}) falló: ${u.error}` };
+  const n = Number(u.nuevos) || 0;
+  return { tono: 'slate', texto: `${base} · última vez ${cuando}: ${n} pago${n === 1 ? '' : 's'} nuevo${n === 1 ? '' : 's'}` };
+};
 
 // Las facturas posibles, juntas por empresa: «TELEX SPA» una vez con sus cinco
 // facturas, no cinco veces. Respeta el orden en que las propone el motor.

@@ -1,390 +1,217 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  X, User, Briefcase, Mail, Lock, 
-  CreditCard, Loader2, Search, Info,
-  Eye, EyeOff, Check, ShieldCheck
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { Checkbox } from '@/components/ui/checkbox';
+// PANEL DE USUARIO (crear / editar) · rediseño 19-10-2026
+// Era un modal con todo en mayúsculas que no dejaba tocar los permisos por
+// módulo ni «solo ve sus empresas» (solo por consola). Ahora, en un panel
+// lateral: datos, rol, estado, módulos y empresas, con los errores al lado de
+// cada campo.
+//
+// SIEMPRE POR LA RUTA DE ADMINISTRACIÓN: el guardado de useAuth mandaba el
+// perfil propio a /users/me, que ignora rol, empresas y módulos; un
+// administrador que se asignaba empresas a sí mismo no guardaba nada y no se
+// enteraba. Los resguardos (no cambiar tu rol, no desactivarte, no quitarte
+// Administración) están en el servidor.
+import { useEffect, useMemo, useState } from 'react';
+import { Eye, EyeOff, Search } from 'lucide-react';
+import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
-import { cleanRut, validateRut } from '@/lib/rut';
+import { saveUserApi, deleteUserApi } from '@/services/userService.js';
+import { cleanRut, formatRut } from '@/lib/rut';
+import { MODULOS, ROLES, modulosCompletos, validarUsuario } from '@/lib/administracion';
+import { PanelLateral, Seccion, Campo, Interruptor, ConfirmarEliminar, BTN, inputCls } from '@/components/admin/AdminUI';
 
-const UserFormModal = ({ isOpen, onClose, onSave, user, companies = [] }) => {
-  const [loading, setLoading] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+const vacioForm = () => ({
+  nombre: '', rut: '', email: '', clave: '', rol: 'Consultor', activo: true,
+  veSoloEmpresasAsignadas: false, modulos: modulosCompletos(null), assignedCompanies: [],
+});
 
-  // Estado inicial por defecto
-  const [formData, setFormData] = useState({
-    nombre: '',
-    rut: '',
-    email: '',
-    clave: '',
-    rol: 'Cliente',
-    activo: true,
-    assignedCompanies: [],
-  });
+async function leer(res) {
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok || d?.success === false) throw new Error(d?.message || d?.error || `Error ${res.status}`);
+  return d;
+}
 
-  // Utilizado para el buscador de empresas
-  const filteredCompanies = useMemo(() => {
-    if (!Array.isArray(companies)) return [];
-    if (!searchTerm.trim()) return companies;
-    const term = searchTerm.toLowerCase();
-    return companies.filter(company => 
-      (company.razonSocial || "").toLowerCase().includes(term) || 
-      (company.rut || "").toLowerCase().includes(term)
-    );
-  }, [companies, searchTerm]);
+export default function UserFormModal({ isOpen, onClose, onSaved, user, companies = [], esYo }) {
+  const { user: sesion } = useAuth();
+  const [f, setF] = useState(vacioForm);
+  const [errores, setErrores] = useState({});
+  const [verClave, setVerClave] = useState(false);
+  const [q, setQ] = useState('');
+  const [soloMarcadas, setSoloMarcadas] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const [confirmando, setConfirmando] = useState(false);
+  const esNuevo = !user;
 
   useEffect(() => {
-  if (!isOpen) {
-    setFormData({ 
-      nombre: '', 
-      rut: '', 
-      email: '', 
-      clave: '', 
-      rol: 'Cliente', 
-      activo: true, 
-      assignedCompanies: [] 
-    });
-    setSearchTerm("");
-    setShowPassword(false);
-    return;
-  }
+    if (!isOpen) return;
+    setErrores({}); setVerClave(false); setQ(''); setSoloMarcadas(false); setConfirmando(false);
+    setF(user ? {
+      nombre: user.nombre || '', rut: formatRut(user.rut || ''), email: user.email || '', clave: '',
+      rol: user.rol || 'Consultor', activo: user.activo !== false,
+      veSoloEmpresasAsignadas: user.veSoloEmpresasAsignadas === true,
+      modulos: modulosCompletos(user.modulos),
+      assignedCompanies: (user.assignedCompanies || []).map(String),
+    } : vacioForm());
+  }, [isOpen, user]);
 
-  // Utilizado para cargar datos del usuario en el formulario
-  if (user) {
-    setFormData({
-      nombre: user.nombre || '',
-      rut: cleanRut(user.rut || ''),
-      email: user.email || '',
-      clave: '',
-      rol: user.rol || 'Cliente',
-      activo: user.activo ?? true,
-      assignedCompanies: Array.isArray(user.assignedCompanies) 
-        ? user.assignedCompanies.map(c => String(c.id || c.empresa_id || c))
-        : []
-    });
-  } else {
-    setFormData({ 
-      nombre: '', 
-      rut: '', 
-      email: '', 
-      clave: '', 
-      rol: 'Cliente', 
-      activo: true, 
-      assignedCompanies: [] 
-    });
-  }
-}, [user, isOpen]);
+  const poner = (k, v) => setF((p) => ({ ...p, [k]: v }));
+  const asignadas = useMemo(() => new Set(f.assignedCompanies), [f.assignedCompanies]);
+  const visibles = useMemo(() => {
+    const t = q.trim().toLowerCase().replace(/[.\s-]/g, '');
+    return companies
+      .filter((c) => !soloMarcadas || asignadas.has(String(c.id)))
+      .filter((c) => !t || `${c.razonSocial} ${c.rut}`.toLowerCase().replace(/[.\s-]/g, '').includes(t));
+  }, [companies, q, soloMarcadas, asignadas]);
+  const alternar = (id) => setF((p) => {
+    const s = new Set(p.assignedCompanies);
+    if (s.has(id)) s.delete(id); else s.add(id);
+    return { ...p, assignedCompanies: [...s] };
+  });
+  const marcarVisibles = (marcar) => setF((p) => {
+    const s = new Set(p.assignedCompanies);
+    for (const c of visibles) { if (marcar) s.add(String(c.id)); else s.delete(String(c.id)); }
+    return { ...p, assignedCompanies: [...s] };
+  });
 
-  // Manejadores de los cambios en la actualización del usuario
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    if ((name === 'nombre' || name === 'email') && value.length > 255) return;
-    if (name === 'clave' && value.length > 128) return;
-
-    if (name === 'rut') {
-      const cleaned = cleanRut(value);
-      if (cleaned.length <= 10) {
-        setFormData(prev => ({ ...prev, [name]: cleaned }));
-      }
-    } else {
-      setFormData(prev => ({ ...prev, [name]: value }));
-    }
+  const guardar = async () => {
+    const e = validarUsuario(f, esNuevo);
+    setErrores(e);
+    if (Object.keys(e).length) return;
+    setGuardando(true);
+    try {
+      const cuerpo = {
+        nombre: f.nombre.trim(), rut: cleanRut(f.rut), email: f.email.trim().toLowerCase(),
+        rol: f.rol, activo: f.activo, veSoloEmpresasAsignadas: f.veSoloEmpresasAsignadas,
+        modulos: f.modulos, assignedCompanies: f.assignedCompanies,
+        ...(f.clave ? { clave: f.clave } : {}),
+        ...(user?.id ? { id: user.id } : {}),
+      };
+      await leer(await saveUserApi(cuerpo, sesion?.sessionId, false));
+      toast({ title: esNuevo ? 'Usuario creado' : 'Cambios guardados', description: f.nombre.trim() });
+      onSaved();
+    } catch (err) {
+      toast({ variant: 'destructive', title: 'No se pudo guardar', description: err.message });
+    } finally { setGuardando(false); }
   };
 
-  const handleRolChange = (rol) => setFormData(prev => ({ ...prev, rol }));
-  const handleActiveChange = (checked) => setFormData(prev => ({ ...prev, activo: checked }));
-
-  const handleCompanyChange = (id) => {
-    const empresa_id = String(id);
-    setFormData((prev) => {
-      const isSelected = prev.assignedCompanies.includes(empresa_id);
-      const newAssigned = isSelected
-        ? prev.assignedCompanies.filter((item) => item !== empresa_id)
-        : [...prev.assignedCompanies, empresa_id];
-      return { ...prev, assignedCompanies: newAssigned };
-    });
+  const eliminar = async () => {
+    setGuardando(true);
+    try {
+      await leer(await deleteUserApi(user.id, sesion?.sessionId));
+      toast({ title: 'Usuario eliminado', description: user.nombre });
+      onSaved();
+    } catch (err) {
+      toast({ variant: 'destructive', title: 'No se pudo eliminar', description: err.message });
+    } finally { setGuardando(false); }
   };
-
-  const handleSubmit = async (e) => {
-  if (e && e.preventDefault) e.preventDefault();
-
-  // Limpiar y validar campos antes de enviar
-  const nombreTrim = formData.nombre.trim();
-  const emailTrim = formData.email.trim();
-  const rutLimpio = cleanRut(formData.rut);
-
-  if (nombreTrim.length < 3) {
-    toast({ variant: "destructive", title: "NOMBRE INVÁLIDO", description: "El nombre debe tener al menos 3 caracteres." });
-    return;
-  }
-
-  if (!validateRut(rutLimpio)) {
-    toast({ variant: "destructive", title: "RUT INVÁLIDO", description: "El RUT no es válido matemáticamente." });
-    return;
-  }
-
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(emailTrim)) {
-    toast({ variant: "destructive", title: "EMAIL INVÁLIDO", description: "Ingresa un correo electrónico real." });
-    return;
-  }
-
-  if (!user && (!formData.clave || formData.clave.length < 8)) {
-    toast({ variant: "destructive", title: "Clave requerida", description: "Mínimo 8 caracteres." });
-    return;
-  }
-
-  setLoading(true);
-  try {
-    const dataToSend = { 
-      ...formData,
-      rut: cleanRut(formData.rut),
-      assignedCompanies: formData.assignedCompanies.map(id => String(id))
-    };
-    
-    if (user && !dataToSend.clave) {
-      dataToSend.clave = "";
-    }
-
-    const result = await onSave({ ...dataToSend, id: user?.id });
-    if (result && (result.success === true || result.id)) {
-      toast({ 
-        title: "✅ Éxito", 
-        description: user ? "Perfil actualizado correctamente." : "Usuario registrado en el búnker." 
-      });
-      onClose(); 
-    } else {
-      throw new Error(result?.message || "El búnker rechazó la petición.");
-    }
-
-  } catch (error) {
-    console.error("❌ Fallo en handleSubmit:", error);
-    toast({ 
-      variant: "destructive", 
-      title: "Error de Servidor", 
-      description: error.message || "El búnker rechazó la petición." 
-    });
-  } finally {
-    setLoading(false);
-  }
-};
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 20 }}
-            className="relative bg-white border border-[#efe8dd] rounded-[2.5rem] w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
-          >
-            <div className="p-6 border-b border-[#efe8dd] bg-slate-50 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-blue-500/20 rounded-xl">
-                  <User className="h-5 w-5 text-blue-600" />
-                </div>
-                <h2 className="text-xl font-bold text-slate-900 uppercase italic tracking-tighter">
-                  {user ? 'Editar Perfil' : 'Nuevo Usuario'}
-                </h2>
-              </div>
-              <Button variant="ghost" size="icon" onClick={onClose} className="text-slate-500 hover:text-slate-900 rounded-full">
-                <X className="h-5 w-5" />
-              </Button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="p-8 space-y-6 overflow-y-auto custom-scrollbar flex-1">
-              
-              <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-[#efe8dd]">
-                <div className="text-xs font-bold text-slate-900 uppercase tracking-tighter">Estado de Cuenta</div>
-                <Switch checked={formData.activo} onCheckedChange={handleActiveChange} />
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="space-y-2">
-                  <Label className="text-[10px] uppercase font-black text-slate-400 tracking-widest ml-1">Nombre Completo</Label>
-                  <div className="relative">
-                    <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
-                    <Input 
-                      name="nombre" 
-                      value={formData.nombre} 
-                      onChange={handleChange} 
-                      required 
-                      placeholder="Ej: Juan Pérez"
-                      className="pl-10 bg-slate-50 border-[#efe8dd] rounded-xl h-12 text-slate-700" 
-                    />
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <Label className="text-[10px] uppercase font-black text-slate-400 tracking-widest ml-1">RUT</Label>
-                  <div className="relative">
-                    <CreditCard className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
-                    <Input 
-                      name="rut" 
-                      value={formData.rut} 
-                      onChange={handleChange} 
-                      required 
-                      placeholder="12345678-9"
-                      className="pl-10 bg-slate-50 border-[#efe8dd] rounded-xl h-12 text-slate-700 font-mono uppercase" 
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="space-y-2">
-                  <Label className="text-[10px] uppercase font-black text-slate-400 tracking-widest ml-1">Email</Label>
-                  <div className="relative">
-                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
-                    <Input 
-                      name="email" 
-                      type="email" 
-                      value={formData.email} 
-                      onChange={handleChange} 
-                      required 
-                      placeholder="ejemplo@vsvconsultores.com"
-                      className="pl-10 bg-slate-50 border-[#efe8dd] rounded-xl h-12 text-slate-700" 
-                    />
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <Label className="text-[10px] uppercase font-black text-slate-400 tracking-widest ml-1">Contraseña</Label>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
-                    <Input 
-                      name="clave" 
-                      type={showPassword ? 'text' : 'password'}
-                      value={formData.clave} 
-                      onChange={handleChange} 
-                      required={!user} 
-                      autoComplete="new-password"
-                      placeholder={user ? "••••••••" : "Mínimo 8 caracteres"}
-                      className="pl-10 pr-10 bg-slate-50 border-[#efe8dd] rounded-xl h-12 text-slate-700" 
-                    />
-                    <button 
-                      type="button" 
-                      onClick={() => setShowPassword(!showPassword)} 
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-900"
-                    >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {user && (
-                <div className="flex items-start gap-3 p-4 bg-amber-500/10 border border-amber-500/20 rounded-2xl">
-                  <Info className="h-5 w-5 text-amber-500 shrink-0" />
-                  <p className="text-[10px] text-amber-200/60 font-bold uppercase tracking-wider">
-                    Dejar vacío para mantener la contraseña actual.
-                  </p>
-                </div>
-              )}
-
-              <div className="space-y-3">
-                <Label className="text-[10px] uppercase font-black text-slate-400 tracking-widest ml-1">Rol en el Sistema</Label>
-                {/* Administrador se puede elegir desde el 31-jul. Antes solo había
-                    Consultor y Cliente, así que cada admin nuevo se creaba por
-                    consola y ninguna organización podía armar su propio equipo.
-                    Los resguardos están en el backend (ver motivoParaFrenar):
-                    nadie cambia su propio rol ni deja la organización sin admin. */}
-                <RadioGroup value={formData.rol} onValueChange={handleRolChange} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {[
-                    { id: 'Administrador', icon: ShieldCheck, color: 'text-amber-600' },
-                    { id: 'Consultor', icon: Briefcase, color: 'text-blue-600' },
-                    { id: 'Cliente', icon: User, color: 'text-emerald-600' }
-                  ].map(({ id, icon: RoleIcon, color }) => (
-                    <div key={id} className="relative">
-                      <RadioGroupItem value={id} id={id} className="sr-only" />
-                      <Label 
-                        htmlFor={id}
-                        className={`flex items-center gap-4 rounded-2xl border p-4 cursor-pointer transition-all duration-200 ${
-                          formData.rol === id 
-                            ? 'border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/50' 
-                            : 'border-[#efe8dd] bg-slate-50 hover:border-[#efe8dd]'
-                        }`}
-                      >
-                        <div className={`p-2 rounded-lg ${formData.rol === id ? 'bg-blue-500/20' : 'bg-slate-50'}`}>
-                          <RoleIcon className={`h-5 w-5 ${formData.rol === id ? 'text-blue-600' : 'text-slate-400'}`} />
-                        </div>
-                        <span className={`text-sm font-bold uppercase tracking-tight ${formData.rol === id ? 'text-slate-700' : 'text-slate-500'}`}>
-                          {id}
-                        </span>
-                      </Label>
-                    </div>
-                  ))}
-                </RadioGroup>
-              </div>
-
-              <div className="space-y-4">
-                <div className="flex items-center justify-between border-t border-[#efe8dd] pt-6">
-                  <Label className="text-[10px] uppercase font-black text-slate-400 tracking-widest ml-1">Empresas Asignadas</Label>
-                  <div className="relative w-40">
-                    <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-slate-400" />
-                    <input 
-                      type="text" 
-                      value={searchTerm} 
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                      placeholder="FILTRAR..." 
-                      className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg pl-7 py-1.5 text-[9px] text-slate-900 outline-none focus:border-emerald-500 uppercase font-bold"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto pr-2 custom-scrollbar">
-                  {filteredCompanies.map(company => {
-                    const isSelected = formData.assignedCompanies.includes(String(company.id));
-                    
-                    return (
-                      <div 
-                        key={company.id} 
-                        className={`flex items-center space-x-3 p-3 rounded-xl border transition-all ${isSelected ? 'bg-blue-600/10 border-blue-500/30' : 'bg-slate-50 border-[#efe8dd]'}`}
-                      >
-                        <Checkbox
-                          id={`co-${company.id || company.empresa_id}`}
-                          checked={formData.assignedCompanies.includes(String(company.id || company.empresa_id))}
-                          onCheckedChange={() => handleCompanyChange(company.id || company.empresa_id)}
-                          className="data-[state=checked]:bg-blue-600 border-[#efe8dd]"
-                        />
-                        <div className="flex flex-col flex-1 min-w-0 pointer-events-none">
-                          <span className={`text-[10px] font-bold uppercase truncate ${isSelected ? 'text-slate-700' : 'text-slate-600'}`}>
-                            {company.razonSocial}
-                          </span>
-                          <span className="text-[8px] font-mono text-slate-400">{cleanRut(company.rut || '')}</span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </form>
-
-            <div className="p-6 border-t border-[#efe8dd] bg-slate-50 flex justify-end gap-3 shrink-0">
-              <Button type="button" variant="ghost" onClick={onClose} disabled={loading} className="uppercase text-[10px] font-black tracking-widest">
-                Cancelar
-              </Button>
-              <Button 
-                type="submit" 
-                onClick={handleSubmit}
-                disabled={loading} 
-                className="bg-emerald-600 hover:bg-emerald-500 text-white px-10 h-12 rounded-2xl font-black uppercase text-[10px] tracking-widest flex items-center gap-2 shadow-lg shadow-emerald-900/20"
-              >
-                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : (user ? 'Guardar Cambios' : 'Registrar Usuario')}
-              </Button>
-            </div>
-          </motion.div>
+    <PanelLateral abierto={isOpen} onCerrar={onClose}
+      titulo={esNuevo ? 'Nuevo usuario' : f.nombre || 'Usuario'}
+      subtitulo={esNuevo ? 'Podrá entrar con su RUT y la clave que pongas acá.' : `${user?.rol}${esYo ? ' · tu cuenta' : ''}`}
+      pie={(
+        <>
+          {!esNuevo && !esYo && (
+            <ConfirmarEliminar confirmando={confirmando} setConfirmando={setConfirmando} onEliminar={eliminar} ocupado={guardando}
+              texto="Se borra la cuenta y sus asignaciones; no se puede deshacer. Si solo quieres quitarle el acceso, desactívala." />
+          )}
+          {!confirmando && (
+            <>
+              <span className="flex-1" />
+              <button type="button" onClick={onClose} className={BTN.secundario}>Cancelar</button>
+              <button type="button" disabled={guardando} onClick={guardar} className={BTN.guardar}>{esNuevo ? 'Crear usuario' : 'Guardar cambios'}</button>
+            </>
+          )}
+        </>
+      )}>
+      <Seccion titulo="Datos">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Campo etiqueta="Nombre completo" obligatorio error={errores.nombre} className="sm:col-span-2">
+            <input value={f.nombre} onChange={(e) => poner('nombre', e.target.value.slice(0, 255))} className={inputCls} placeholder="Ej: Juan Pérez" />
+          </Campo>
+          <Campo etiqueta="RUT" obligatorio error={errores.rut} ayuda="Con él entra al sistema.">
+            <input value={f.rut} onChange={(e) => poner('rut', e.target.value.slice(0, 12))} onBlur={() => poner('rut', formatRut(f.rut))} className={`${inputCls} tabular-nums`} placeholder="12.345.678-9" />
+          </Campo>
+          <Campo etiqueta="Correo" obligatorio error={errores.email}>
+            <input type="email" value={f.email} onChange={(e) => poner('email', e.target.value.slice(0, 255))} className={inputCls} placeholder="nombre@empresa.cl" />
+          </Campo>
+          <Campo etiqueta={esNuevo ? 'Clave' : 'Clave nueva'} obligatorio={esNuevo} error={errores.clave}
+            ayuda={esNuevo ? 'Mínimo 8 caracteres.' : 'Déjala vacía para no cambiarla. Si la cambias, se cierran sus sesiones abiertas.'} className="sm:col-span-2">
+            <span className="relative block">
+              <input type={verClave ? 'text' : 'password'} autoComplete="new-password" value={f.clave} onChange={(e) => poner('clave', e.target.value.slice(0, 128))} className={`${inputCls} pr-8`} placeholder={esNuevo ? '' : 'Sin cambios'} />
+              <button type="button" onClick={() => setVerClave((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700" aria-label={verClave ? 'Ocultar clave' : 'Mostrar clave'}>
+                {verClave ? <EyeOff size={14} /> : <Eye size={14} />}
+              </button>
+            </span>
+          </Campo>
         </div>
-      )}
-    </AnimatePresence>
-  );
-};
+      </Seccion>
 
-export default UserFormModal;
+      <Seccion titulo="Rol y estado">
+        <div className="grid gap-1.5" role="radiogroup" aria-label="Rol">
+          {ROLES.map((r) => (
+            <label key={r.id} className={`flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 ${f.rol === r.id ? 'border-emerald-500 bg-emerald-50/50' : 'border-[#efe8dd] hover:bg-slate-50'} ${esYo ? 'cursor-not-allowed opacity-60' : ''}`}>
+              <input type="radio" name="rol" value={r.id} checked={f.rol === r.id} disabled={esYo} onChange={() => poner('rol', r.id)} className="mt-0.5 accent-emerald-600" />
+              <span><span className="block text-[13px] text-slate-800">{r.id}</span><span className="block text-[11px] text-slate-500">{r.ayuda}</span></span>
+            </label>
+          ))}
+        </div>
+        {esYo && <p className="mt-1 text-[11px] text-slate-400">No puedes cambiar tu propio rol ni desactivarte: pídeselo a otro administrador.</p>}
+        <div className="mt-3">
+          <Interruptor checked={f.activo} disabled={esYo} onChange={(v) => poner('activo', v)}
+            etiqueta={f.activo ? 'Cuenta activa' : 'Cuenta desactivada'}
+            ayuda={f.activo ? 'Puede entrar al sistema.' : 'No puede entrar; sus datos y asignaciones se conservan.'} />
+        </div>
+      </Seccion>
+
+      <Seccion titulo="Módulos que ve" ayuda="Lo desmarcado desaparece de su menú y el servidor se lo bloquea. Inicio, Bancos, Tickets y Mi perfil los ven todos.">
+        <div className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
+          {MODULOS.map((m) => {
+            const bloqueado = esYo && m.id === 'admin';
+            return (
+              <label key={m.id} className={`flex items-center gap-2 text-[13px] text-slate-700 ${bloqueado ? 'opacity-60' : 'cursor-pointer'}`}>
+                <input type="checkbox" checked={f.modulos[m.id]} disabled={bloqueado}
+                  onChange={(e) => poner('modulos', { ...f.modulos, [m.id]: e.target.checked })} className="accent-emerald-600" />
+                {m.nombre}
+              </label>
+            );
+          })}
+        </div>
+      </Seccion>
+
+      <Seccion titulo="Empresas" derecha={<span className="text-[11px] tabular-nums text-slate-500">{asignadas.size} asignada{asignadas.size === 1 ? '' : 's'} de {companies.length}</span>}>
+        <Interruptor checked={f.veSoloEmpresasAsignadas} onChange={(v) => poner('veSoloEmpresasAsignadas', v)}
+          etiqueta="Solo ve las empresas asignadas"
+          ayuda={f.veSoloEmpresasAsignadas ? 'En todo el sistema verá únicamente las empresas marcadas abajo.' : 'Ve todas las empresas de la organización. Las marcadas son «sus» empresas.'} />
+        {f.veSoloEmpresasAsignadas && asignadas.size === 0 && (
+          <p className="mt-2 rounded-md bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">Con esta opción y ninguna empresa marcada, no verá ninguna empresa.</p>
+        )}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="relative min-w-0 flex-1">
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar empresa o RUT" className={`${inputCls} pl-7`} />
+          </span>
+          <label className="flex items-center gap-1.5 text-[11px] text-slate-500">
+            <input type="checkbox" checked={soloMarcadas} onChange={(e) => setSoloMarcadas(e.target.checked)} className="accent-emerald-600" /> Solo marcadas
+          </label>
+        </div>
+        <div className="mt-1.5 flex gap-3 text-[11px]">
+          <button type="button" onClick={() => marcarVisibles(true)} className="text-emerald-700 hover:underline">Marcar {q || soloMarcadas ? 'las visibles' : 'todas'}</button>
+          <button type="button" onClick={() => marcarVisibles(false)} className="text-slate-500 hover:underline">Desmarcar {q || soloMarcadas ? 'las visibles' : 'todas'}</button>
+        </div>
+        <div className="mt-1.5 max-h-72 overflow-y-auto rounded-md border border-[#efe8dd]">
+          {visibles.length === 0 && <p className="px-3 py-4 text-center text-xs text-slate-400">Ninguna empresa coincide.</p>}
+          {visibles.map((c) => {
+            const id = String(c.id);
+            return (
+              <label key={id} className={`flex cursor-pointer items-center gap-2.5 border-b border-slate-100 px-3 py-1.5 last:border-0 ${asignadas.has(id) ? 'bg-emerald-50/40' : 'hover:bg-slate-50'}`}>
+                <input type="checkbox" checked={asignadas.has(id)} onChange={() => alternar(id)} className="accent-emerald-600" />
+                <span className="min-w-0 flex-1 truncate text-[13px] text-slate-800">{c.razonSocial}</span>
+                <span className="shrink-0 tabular-nums text-[11px] text-slate-400">{formatRut(c.rut || '')}</span>
+                {!c.activo && <span className="shrink-0 text-[11px] text-slate-400">inactiva</span>}
+              </label>
+            );
+          })}
+        </div>
+      </Seccion>
+    </PanelLateral>
+  );
+}

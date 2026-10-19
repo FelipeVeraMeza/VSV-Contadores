@@ -16,10 +16,17 @@ export const getEmpresasListaApi = (sessionId) =>
     fetchWithAuth('/companies/lista', sessionId);
 
 export const getCompaniesApi = (sessionId, params = {}) => {
-    const { page = 0, limit = 10, search = '' } = params;
-    const query = `page=${page}&limit=${limit}&search=${encodeURIComponent(search)}`;
+    const { page = 0, limit = 10, search = '', estado = '', incompletas = false } = params;
+    // estado ('activas' | 'inactivas') e incompletas: filtros de Administración (19-10-2026).
+    const query = new URLSearchParams({ page, limit, search });
+    if (estado) query.set('estado', estado);
+    if (incompletas) query.set('incompletas', '1');
     return fetchWithAuth(`/companies?${query}`, sessionId);
 };
+
+// Cuántos usuarios y empresas hay y qué les falta (panel de Administración).
+export const getResumenAdminApi = (sessionId) =>
+    fetchWithAuth('/companies/resumen-admin', sessionId);
 
 export const getCompanyByIdApi = (id, sessionId) => 
     fetchWithAuth(`/companies/${id}`, sessionId);

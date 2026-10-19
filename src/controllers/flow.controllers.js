@@ -3,6 +3,7 @@
 import * as pf from '../services/flow/pagosFlow.js'
 import { ErrorFlow } from '../services/flow/flowApi.js'
 import { registrar } from '../utils/bitacora.js'
+import { estadoSincronizacionFlow } from '../utils/sincronizacionFlow.js'
 
 const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const usuarioDe = (req) => ({ id: req.user?.usuarioId || null, nombre: req.user?.nombre || null })
@@ -77,7 +78,8 @@ export const retorno = async (req, res) => {
 
 export const verBandeja = async (req, res) => {
   try {
-    return res.json({ success: true, ...(await pf.bandeja(org(req), { desde: req.query.desde || null })) })
+    // `automatico`: si Flow se trae solo y cuándo fue la última vez (19-10-2026).
+    return res.json({ success: true, ...(await pf.bandeja(org(req), { desde: req.query.desde || null })), automatico: estadoSincronizacionFlow() })
   } catch (e) { return responderError(res, e, 'bandeja') }
 }
 

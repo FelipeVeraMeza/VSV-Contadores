@@ -70,7 +70,7 @@ export const listarCatalogo = async (req, res) => {
     try {
         const org = req.user?.organizacionId || null;
 
-        const [planes, tramos, servicios, uso] = await Promise.all([
+        const [planes, tramos, servicios, uso, activos, usoServicios] = await Promise.all([
             pool.query(
                 // periodicidad por to_jsonb: ver utils/planPeriodico.js.
                 `SELECT pl.id, pl.nombre, pl.precio_base,
@@ -103,7 +103,28 @@ export const listarCatalogo = async (req, res) => {
                    JOIN empresa e ON e.id = ep.empresa_id
                   WHERE e.organizacion_id IS NOT DISTINCT FROM $1::uuid
                   GROUP BY ep.plan_id`, [org]),
+            // CLIENTES ACTIVOS POR PLAN · 19-10-2026
+            // El número de arriba cuenta TODO el historial de empresa_plan
+            // (asignaciones vencidas y empresas de baja): EMPRENDEDOR decía 37 con
+            // 23 clientes activos. Para leer el catálogo importa este: el plan de
+            // la ficha (lo que factura el Cobro del Mes) de las empresas activas.
+            pool.query(
+                `SELECT e.plan_id, COUNT(*)::int AS n
+                   FROM empresa e
+                  WHERE e.activo AND e.plan_id IS NOT NULL
+                    AND e.organizacion_id IS NOT DISTINCT FROM $1::uuid
+                  GROUP BY e.plan_id`, [org]),
+            // Cuántas empresas tienen contratado cada servicio (sin terminar).
+            pool.query(
+                `SELECT es.servicio_id, COUNT(*)::int AS n
+                   FROM empresa_servicio es
+                   JOIN empresa e ON e.id = es.empresa_id
+                  WHERE e.organizacion_id IS NOT DISTINCT FROM $1::uuid
+                    AND (es.fecha_termino IS NULL OR es.fecha_termino > NOW())
+                  GROUP BY es.servicio_id`, [org]),
         ]);
+        const activosPorPlan = new Map(activos.rows.map(r => [r.plan_id, r.n]));
+        const usoPorServicio = new Map(usoServicios.rows.map(r => [r.servicio_id, r.n]));
 
         const porPlan = new Map();
         for (const t of tramos.rows) {
@@ -125,6 +146,7 @@ export const listarCatalogo = async (req, res) => {
                 precioBase: Number(p.precio_base || 0),
                 periodicidad: p.periodicidad || 'mensual',
                 empresas: usoPorPlan.get(p.id) || 0,
+                clientesActivos: activosPorPlan.get(p.id) || 0,
                 tramos: porPlan.get(p.id) || [],
             })),
             // Las categorías viajan desde acá para que la pantalla no las repita:
@@ -136,6 +158,7 @@ export const listarCatalogo = async (req, res) => {
                 categoria: s.categoria, descripcion: s.descripcion,
                 esCritico: s.es_critico === true,
                 activo: s.activo !== false,
+                empresas: usoPorServicio.get(s.id) || 0,
             })),
         });
     } catch (error) {

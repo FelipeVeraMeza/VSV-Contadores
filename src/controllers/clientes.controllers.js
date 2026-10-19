@@ -1145,7 +1145,8 @@ export const updateClienteCRM = async (req, res) => {
     }
 };
 
-const TIPOS_BITACORA = ['conversacion', 'ticket', 'cambio_plan', 'servicio', 'sistema'];
+// 'llamada' (19-10-2026): las que se registran desde Interacciones.
+const TIPOS_BITACORA = ['conversacion', 'ticket', 'llamada', 'cambio_plan', 'servicio', 'sistema'];
 // Las que escribe el SISTEMA, no una persona: el cambio de plan deja aquí el
 // rastro de quién lo cambió, de qué a qué y con qué monto quedó el cobro. Se
 // podían editar y borrar como cualquier nota, y con eso desaparecía el único

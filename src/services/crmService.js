@@ -173,6 +173,16 @@ export const documentosApi = (sessionId) =>
 export const documentoApi = (sessionId, id) =>
   fetchWithAuth(`/documentacion/${id}`, sessionId);
 
+// ---- INTERACCIONES · historial real (19-10-2026) ----
+export const interaccionesApi = (sessionId, params = {}) => {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v));
+  return fetchWithAuth(`/clientes/interacciones${q.toString() ? `?${q}` : ''}`, sessionId);
+};
+export const destinosInteraccionApi = (sessionId, q) =>
+  fetchWithAuth(`/clientes/interacciones/destinos?q=${encodeURIComponent(q)}`, sessionId);
+export const registrarInteraccionApi = (sessionId, data) =>
+  fetchWithAuth('/clientes/interacciones', sessionId, { method: 'POST', body: data });
+
 // ---- CATÁLOGO · planes, sus tramos de precio y servicios ----
 export const catalogoApi = (sessionId) =>
   fetchWithAuth('/clientes/catalogo', sessionId);

@@ -28,7 +28,7 @@ import {
 import { hoyChile, sumarDias } from '@/lib/hoyChile';
 import {
   grupoDe, avisosDe, resumenSinFactura, nombrePropio, accionDe, pistaDe, conceptoDe, facturasDe,
-  debeDe, cuadre, mesesDe,
+  debeDe, cuadre, mesesDe, textoAutomatico,
 } from '@/lib/bandejaPagos';
 
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
@@ -551,6 +551,7 @@ export default function BandejaPagos() {
   const filtrando = Boolean(q || medio || mes || desdeDias);
 
   const r = datos?.resumen || {};
+  const automatico = textoAutomatico(datos?.automatico, hoyChile());
   const diasCartola = r.ultimaCartola ? Math.round((new Date(`${hoyChile()}T12:00:00`) - new Date(`${r.ultimaCartola}T12:00:00`)) / 864e5) : null;
   // El aviso se cierra hasta que cambie la cartola o aparezcan abonos viejos nuevos.
   const claveAviso = `${r.ultimaCartola || 'sin'}|${r.abonosAnteriores || 0}`;
@@ -598,9 +599,15 @@ export default function BandejaPagos() {
       {/* Resumen: cada tarjeta es también el filtro de su grupo */}
       <div className="rounded-xl border border-[#efe8dd] bg-white p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-slate-500">
-            <span className="font-medium text-slate-900">{items.length} pagos por {clp(r.totalPorAprobar)}</span> esperan visto bueno. Ninguna factura queda pagada sin él.
-          </p>
+          <div className="min-w-0">
+            <p className="text-xs text-slate-500">
+              <span className="font-medium text-slate-900">{items.length} pagos por {clp(r.totalPorAprobar)}</span> esperan visto bueno. Ninguna factura queda pagada sin él.
+            </p>
+            {/* Flow se trae solo cada día (19-10-2026); el botón queda para traerlo ya. */}
+            <p className={`mt-0.5 flex items-center gap-1 text-[11px] ${automatico.tono === 'amber' ? 'text-amber-700' : 'text-slate-400'}`}>
+              <RefreshCw size={10} className="shrink-0" /> {automatico.texto}
+            </p>
+          </div>
           <button disabled={!!ocupado} onClick={() => accion('sync', async () => leer(await sincronizarFlowApi(sid, sumarDias(hoyChile(), -30), hoyChile())), (x) => `Flow: ${x.leidos} pagos leídos, ${x.nuevos} nuevos`)}
             className={BTN.secundario}>
             {ocupado === 'sync' ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Traer pagos de Flow

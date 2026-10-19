@@ -23,11 +23,12 @@ import { pedir, pool, cerrar } from '../arnes.mjs';
 let empresaId = null;
 let usuarioId = null;
 let responsableOriginal = null;
+let giroOriginal = null;
 let ajeno = null;
 
 before(async () => {
     const { rows: e } = await pool.query(
-        `SELECT id, responsable_id, organizacion_id FROM empresa
+        `SELECT id, responsable_id, giro, organizacion_id FROM empresa
           WHERE organizacion_id = (
               SELECT u.organizacion_id FROM sessions s JOIN usuario u ON u.id = s.usuario_id
                WHERE s.expires_at > NOW() AND u.rol::text = 'Administrador'
@@ -36,6 +37,7 @@ before(async () => {
     if (!e.length) return;
     empresaId = e[0].id;
     responsableOriginal = e[0].responsable_id;
+    giroOriginal = e[0].giro;
 
     const { rows: u } = await pool.query(
         `SELECT id FROM usuario WHERE activo
@@ -52,9 +54,12 @@ before(async () => {
 
 after(async () => {
     // Se devuelve la empresa a como estaba: es un dato real de producción.
+    // 19-10-2026: el giro no se restauraba. La prueba de «edición parcial» le
+    // dejaba «Prueba de edición parcial» como giro a una empresa real; así
+    // quedaron A&L SOLUCIONES Y SERVICIOS y BZF CAMBIOS (visto en Administración).
     if (empresaId) {
-        await pool.query(`UPDATE empresa SET responsable_id = $1 WHERE id = $2`,
-            [responsableOriginal, empresaId]).catch(() => {});
+        await pool.query(`UPDATE empresa SET responsable_id = $1, giro = $2 WHERE id = $3`,
+            [responsableOriginal, giroOriginal, empresaId]).catch(() => {});
     }
     await cerrar();
 });

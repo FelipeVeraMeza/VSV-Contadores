@@ -8,7 +8,18 @@ const userBase = z.object({
   clave: z.string().min(8, "Mínimo 8 caracteres").max(128).optional().or(z.literal('')),
   rol: z.enum(['Administrador', 'Consultor', 'Cliente']),
   activo: z.boolean().optional(),
-  assignedCompanies: z.array(z.string().uuid("ID de compañía no válido")).optional()
+  assignedCompanies: z.array(z.string().uuid("ID de compañía no válido")).optional(),
+  // 19-10-2026: se editan desde Administración (antes solo por consola). Sin
+  // declararlos acá, zod los quitaba del cuerpo y nunca llegaban al controlador.
+  veSoloEmpresasAsignadas: z.boolean().optional(),
+  modulos: z.object({
+    contabilidad: z.boolean(),
+    facturacion: z.boolean(),
+    rrhh: z.boolean(),
+    operacionRenta: z.boolean(),
+    crm: z.boolean(),
+    admin: z.boolean(),
+  }).partial().optional(),
 });
 
 // Al login se entra con el RUT sin dígito verificador. La cuenta master sigue

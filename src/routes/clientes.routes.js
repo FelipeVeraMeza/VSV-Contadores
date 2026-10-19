@@ -10,6 +10,7 @@ import {
     listarCatalogo, crearPlan, actualizarPlan, eliminarPlan, guardarTramos,
     crearServicio, actualizarServicio,
 } from '../controllers/catalogo.controllers.js';
+import { listarInteracciones, buscarDestinos, registrarInteraccion } from '../controllers/interacciones.controllers.js';
 import {
     listarContactos, crearContacto, actualizarContacto, eliminarContacto,
     registrarPago, ultimasFacturas, buscarEmpresas, tareasDeEmpresa,
@@ -82,6 +83,13 @@ router.delete('/catalogo/planes/:id', requireSession, uuidValido('id'), eliminar
 router.put('/catalogo/planes/:id/tramos', requireSession, uuidValido('id'), guardarTramos);
 router.post('/catalogo/servicios', requireSession, crearServicio);
 router.put('/catalogo/servicios/:id', requireSession, uuidValido('id'), actualizarServicio);
+
+// ---- INTERACCIONES · el historial real (19-10-2026) ----
+// Antes era una maqueta con clientes inventados. Junta WhatsApp, correos,
+// facturas enviadas, reuniones, notas, tickets, llamadas y cambios de etapa.
+router.get('/interacciones', requireSession, listarInteracciones);
+router.get('/interacciones/destinos', requireSession, buscarDestinos);
+router.post('/interacciones', requireSession, registrarInteraccion);
 
 // Administración de planes
 router.put('/crm/:empresaId/plan', requireSession, cambiarPlanCRM);

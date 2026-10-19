@@ -4,6 +4,17 @@ import { cleanRut } from "../lib/rut.js";
 import { registrar } from '../utils/bitacora.js';
 import { veSoloAsignadas, empresaPermitida } from '../utils/scope.js';
 
+// ¿A la empresa le falta algo básico? (19-10-2026, Administración). «Incompleta»
+// es sin giro o sin correo. La dirección se cuenta aparte: medido ese día, NINGUNA
+// de las 112 activas la tenía cargada, y contarla marcaba a todas por igual.
+// 'Sin dirección' es el relleno que se guarda cuando el alta no trae dirección
+// (las columnas de sucursal son NOT NULL).
+const SIN_GIRO = `COALESCE(TRIM(e.giro), '') = ''`;
+const SIN_CORREO = `COALESCE(TRIM(e.email_corporativo), '') = ''`;
+const SIN_DIRECCION = `COALESCE(NULLIF(TRIM(s.direccion), 'Sin dirección'), '') = ''`;
+const INCOMPLETA = `(${SIN_GIRO} OR ${SIN_CORREO})`;
+const vacioARelleno = (v) => (v && !['Sin dirección', 'Sin especificar'].includes(String(v).trim()) ? v : '');
+
 export const getAssignedCompanies = async (req, res) => {
     try {
         const usuarioId = req.user.usuarioId;
@@ -130,10 +141,11 @@ export const getCompanies = async (req, res) => {
         let whereClauses = [];
 
         let query = `
-            SELECT 
-                e.id, e.razon_social, e.rut_encrypted, e.giro,
+            SELECT
+                e.id, e.razon_social, e.rut_encrypted, e.giro, e.regimen_tributario,
                 e.telefono_corporativo, e.email_corporativo, e.activo,
                 s.direccion, s.comuna, s.ciudad,
+                ${SIN_GIRO} AS sin_giro, ${SIN_CORREO} AS sin_correo, ${SIN_DIRECCION} AS sin_direccion,
                 COUNT(*) OVER() as total_count
             FROM empresa e
             LEFT JOIN sucursal s ON e.id = s.empresa_id AND s.es_casa_matriz = TRUE
@@ -150,6 +162,11 @@ export const getCompanies = async (req, res) => {
         const organizacionId = req.user?.organizacionId || null;
         whereClauses.push(`e.organizacion_id IS NOT DISTINCT FROM $${queryParams.length + 1}::uuid`);
         queryParams.push(organizacionId);
+
+        // Filtros de Administración (19-10-2026): estado y «datos incompletos».
+        if (req.query.estado === 'activas') whereClauses.push('e.activo = true');
+        if (req.query.estado === 'inactivas') whereClauses.push('e.activo IS NOT TRUE');
+        if (req.query.incompletas === '1') whereClauses.push(INCOMPLETA);
 
         if (search && search.trim() !== '') {
             const searchTerm = search.trim();
@@ -178,14 +195,19 @@ export const getCompanies = async (req, res) => {
         const companies = rows.map(co => ({
             id: co.id,
             razonSocial: co.razon_social,
-            rut: decrypt(co.rut_encrypted),
-            giro: co.giro || 'No especificado',
-            telefonoCorporativo: co.telefono_corporativo || 'Sin registro',
-            emailCorporativo: co.email_corporativo || 'Sin registro',
-            direccion: co.direccion || 'Sin dirección',
-            comuna: co.comuna || '',
-            ciudad: co.ciudad || '',
-            activo: co.activo || false
+            rut: co.rut_encrypted ? decrypt(co.rut_encrypted) : '',
+            // Vacío es vacío (19-10-2026): «No especificado» o «Sin registro»
+            // llegaban como si fueran datos y la tabla no podía marcar lo que falta.
+            // Este listado solo lo usa Administración.
+            giro: co.giro || '',
+            regimenTributario: co.regimen_tributario || '',
+            telefonoCorporativo: co.telefono_corporativo || '',
+            emailCorporativo: co.email_corporativo || '',
+            direccion: vacioARelleno(co.direccion),
+            comuna: vacioARelleno(co.comuna),
+            ciudad: vacioARelleno(co.ciudad),
+            activo: co.activo === true,
+            faltan: [co.sin_giro && 'giro', co.sin_correo && 'correo'].filter(Boolean),
         }));
 
         const totalCount = rows.length > 0 ? parseInt(rows[0].total_count) : 0;
@@ -203,6 +225,44 @@ export const getCompanies = async (req, res) => {
             success: false,
             message: 'Error de extracción en el búnker de datos.',
         });
+    }
+};
+
+// RESUMEN DEL PANEL DE ADMINISTRACIÓN · 19-10-2026
+// El panel eran dos tarjetas con frases («control total sobre el personal del
+// búnker») y ningún dato. Ahora dice cuántos usuarios y empresas hay y qué les
+// falta, para entrar directo a lo que hay que completar. Lo incompleto se
+// cuenta sobre las ACTIVAS: las de baja no se trabajan.
+export const resumenAdministracion = async (req, res) => {
+    try {
+        const org = req.user?.organizacionId || null;
+        const { rows: [e] } = await pool.query(
+            `SELECT COUNT(*)::int AS total,
+                    COUNT(*) FILTER (WHERE e.activo)::int AS activas,
+                    COUNT(*) FILTER (WHERE e.activo AND ${INCOMPLETA})::int AS incompletas,
+                    COUNT(*) FILTER (WHERE e.activo AND ${SIN_GIRO})::int AS sin_giro,
+                    COUNT(*) FILTER (WHERE e.activo AND ${SIN_CORREO})::int AS sin_correo,
+                    COUNT(*) FILTER (WHERE e.activo AND ${SIN_DIRECCION})::int AS sin_direccion,
+                    COUNT(*) FILTER (WHERE e.activo AND COALESCE(ec.web_password_encrypted, '') = '')::int AS sin_clave_empresa,
+                    COUNT(*) FILTER (WHERE e.activo AND e.responsable_id IS NULL)::int AS sin_responsable,
+                    COUNT(*) FILTER (WHERE e.activo AND e.plan_id IS NULL)::int AS sin_plan
+               FROM empresa e
+               LEFT JOIN sucursal s ON s.empresa_id = e.id AND s.es_casa_matriz = TRUE
+               LEFT JOIN empresa_credenciales ec ON ec.empresa_id = e.id
+              WHERE e.organizacion_id IS NOT DISTINCT FROM $1::uuid`, [org]);
+        const { rows: [u] } = await pool.query(
+            `SELECT COUNT(*)::int AS total,
+                    COUNT(*) FILTER (WHERE u.activo)::int AS activos,
+                    COUNT(*) FILTER (WHERE u.rol = 'Administrador')::int AS administradores,
+                    COUNT(*) FILTER (WHERE u.rol = 'Consultor')::int AS consultores,
+                    COUNT(*) FILTER (WHERE u.rol = 'Cliente')::int AS clientes,
+                    COUNT(*) FILTER (WHERE u.activo AND NOT EXISTS (SELECT 1 FROM audita a WHERE a.usuario_id = u.id))::int AS sin_empresas
+               FROM usuario u
+              WHERE u.organizacion_id IS NOT DISTINCT FROM $1::uuid`, [org]);
+        return res.json({ success: true, empresas: e, usuarios: u });
+    } catch (err) {
+        console.error('❌ Error en resumenAdministracion:', err.message);
+        return res.status(500).json({ success: false, message: 'No se pudo armar el resumen.' });
     }
 };
 
@@ -227,7 +287,7 @@ export const getCompanyById = async (req, res) => {
                 e.telefono_corporativo, e.email_corporativo, e.nombre_rep, e.rut_rep_encrypted,
                 e.activo,
                 s.direccion, s.comuna, s.ciudad, s.telefono_sucursal,
-                ec.sii_rut_encrypted, ec.sii_email_encrypted, ec.sii_password_encrypted
+                ec.sii_rut_encrypted, ec.sii_email_encrypted, ec.sii_password_encrypted, ec.web_password_encrypted
             FROM empresa e
             LEFT JOIN sucursal s ON e.id = s.empresa_id AND s.es_casa_matriz = TRUE
             LEFT JOIN empresa_credenciales ec ON e.id = ec.empresa_id
@@ -249,17 +309,23 @@ export const getCompanyById = async (req, res) => {
             id: co.id,
             razonSocial: co.razon_social,
             rut: co.rut_encrypted ? decrypt(co.rut_encrypted) : '',
-            giro: co.giro,
-            regimenTributario: co.regimen_tributario,
+            giro: co.giro || '',
+            regimenTributario: co.regimen_tributario || '',
             activo: co.activo,
-            direccion: co.direccion || '',
-            comuna: co.comuna || '',
-            ciudad: co.ciudad || '',
+            direccion: vacioARelleno(co.direccion),
+            comuna: vacioARelleno(co.comuna),
+            ciudad: vacioARelleno(co.ciudad),
             telefonoCorporativo: co.telefono_corporativo || co.telefono_sucursal || '',
             emailCorporativo: co.email_corporativo || '',
             siiRut: co.sii_rut_encrypted ? decrypt(co.sii_rut_encrypted) : '',
             siiEmail: co.sii_email_encrypted ? decrypt(co.sii_email_encrypted) : '',
-            siiPassword: co.sii_password_encrypted ? decrypt(co.sii_password_encrypted) : '',
+            // LAS CLAVES NO SALEN · 19-10-2026
+            // Se mandaba la clave del SII descifrada y la pantalla la mostraba con
+            // un «ojito». Ahora solo se dice si hay una guardada; para cambiarla
+            // se escribe una nueva (vacío = se conserva). Mismo criterio que
+            // /credenciales/global desde el 03-10.
+            siiClaveGuardada: Boolean(co.sii_password_encrypted && decrypt(co.sii_password_encrypted)),
+            webClaveGuardada: Boolean(co.web_password_encrypted && decrypt(co.web_password_encrypted)),
             nombreRep: co.nombre_rep || '',
             rutRep: co.rut_rep_encrypted ? decrypt(co.rut_rep_encrypted) : ''
         };
@@ -293,11 +359,14 @@ const createCompanyEnTx = async (tx, req, res) => {
     const { 
         razonSocial, rut, giro, regimenTributario,
         telefonoCorporativo, emailCorporativo,
-        siiRut, siiEmail, siiPassword,
+        siiRut, siiEmail, siiPassword, webPassword,
         direccion, comuna, ciudad,
         nombreRep, rutRep,
-        usuarioId
+        usuarioId, activo
     } = req.body;
+    // Desde el 19-10-2026 solo razón social y RUT son obligatorios: lo vacío
+    // se guarda como NULL (o con el relleno de sucursal, que es NOT NULL).
+    const texto = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim());
 
     try {
         await tx.query('BEGIN');
@@ -314,8 +383,8 @@ const createCompanyEnTx = async (tx, req, res) => {
             INSERT INTO empresa (
                 razon_social, rut_encrypted, rut_hash, giro,
                 regimen_tributario, telefono_corporativo, email_corporativo,
-                nombre_rep, rut_rep_encrypted, rut_rep_hash, organizacion_id
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                nombre_rep, rut_rep_encrypted, rut_rep_hash, organizacion_id, activo
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
             RETURNING id
         `;
 
@@ -323,14 +392,15 @@ const createCompanyEnTx = async (tx, req, res) => {
             razonSocial.trim(),
             rutEncrypted,
             rutHash,
-            giro,
-            regimenTributario,
-            telefonoCorporativo,
-            emailCorporativo,
-            nombreRep ? nombreRep.trim() : null,
+            texto(giro),
+            texto(regimenTributario),
+            texto(telefonoCorporativo),
+            texto(emailCorporativo),
+            texto(nombreRep),
             rutRepEnc,
             rutRepHash,
-            req.user?.organizacionId || null
+            req.user?.organizacionId || null,
+            activo !== false
         ]);
         
         const newEmpresaId = companyRes.rows[0].id;
@@ -343,14 +413,14 @@ const createCompanyEnTx = async (tx, req, res) => {
         await tx.query(
             `INSERT INTO empresa_credenciales
                 (empresa_id, sii_rut_encrypted, sii_email_encrypted, sii_password_encrypted, web_password_encrypted) 
-             VALUES ($1, $2, $3, $4, '')`,
-            [newEmpresaId, cifrarOVacio(siiRut ? cleanRut(siiRut) : ''), cifrarOVacio(siiEmail), cifrarOVacio(siiPassword)]
+             VALUES ($1, $2, $3, $4, $5)`,
+            [newEmpresaId, cifrarOVacio(siiRut ? cleanRut(siiRut) : ''), cifrarOVacio(siiEmail), cifrarOVacio(siiPassword), cifrarOVacio(webPassword)]
         );
 
         await tx.query(
-            `INSERT INTO sucursal (empresa_id, direccion, comuna, ciudad, es_casa_matriz) 
+            `INSERT INTO sucursal (empresa_id, direccion, comuna, ciudad, es_casa_matriz)
              VALUES ($1, $2, $3, $4, TRUE)`,
-            [newEmpresaId, direccion, comuna, ciudad]
+            [newEmpresaId, texto(direccion) || 'Sin dirección', texto(comuna) || 'Sin especificar', texto(ciudad) || 'Sin especificar']
         );
 
         if (usuarioId) {
@@ -361,6 +431,11 @@ const createCompanyEnTx = async (tx, req, res) => {
         }
 
         await tx.query('COMMIT');
+        await registrar(req, {
+            modulo: 'empresas', accion: 'crear',
+            entidad: 'empresa', entidadId: newEmpresaId,
+            descripcion: `Empresa creada desde Administración: ${razonSocial.trim()}`,
+        });
 
         res.status(201).json({
             id: newEmpresaId,
@@ -396,93 +471,112 @@ export const updateCompany = async (req, res) => {
 
 const updateCompanyEnTx = async (tx, req, res) => {
     const { id } = req.params;
-    const { 
-        razonSocial, rut, giro, regimenTributario, 
+    const {
+        razonSocial, rut, giro, regimenTributario,
         telefonoCorporativo, emailCorporativo, activo,
-        siiRut, siiEmail, siiPassword,
+        siiRut, siiEmail, siiPassword, webPassword,
         direccion, comuna, ciudad,
         nombreRep, rutRep
     } = req.body;
+    const viene = (k) => Object.hasOwn(req.body || {}, k) && req.body[k] !== undefined;
+    const texto = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim());
 
     try {
         // La empresa tiene que ser de la organización de quien edita: con el id
         // de una empresa ajena se le cambiaban los datos y las claves del SII.
         const { rows: mia } = await tx.query(
-            'SELECT 1 FROM empresa WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid',
+            'SELECT razon_social FROM empresa WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid',
             [id, req.user?.organizacionId || null]);
         if (!mia.length) return res.status(404).json({ success: false, message: 'Empresa no encontrada.' });
 
         await tx.query('BEGIN');
 
-        const rutLimpio = cleanRut(rut);
-        const rutHash = generateHash(rutLimpio);
-        const rutEncrypted = encrypt(rutLimpio);
-
-        const rutRepLimpio = rutRep ? cleanRut(rutRep) : null;
-        const rutRepHash = rutRepLimpio ? generateHash(rutRepLimpio) : null;
-        const rutRepEnc = rutRepLimpio ? encrypt(rutRepLimpio) : null;
-
-        const updateCompanyQuery = `
-            UPDATE empresa SET 
-                razon_social = $1, 
-                rut_encrypted = $2, 
-                rut_hash = $3, 
-                giro = $4, 
-                regimen_tributario = $5, 
-                telefono_corporativo = $6, 
-                email_corporativo = $7, 
-                activo = $8,
-                nombre_rep = $9, 
-                rut_rep_encrypted = $10, 
-                rut_rep_hash = $11,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = $12
-        `;
-        
-        await tx.query(updateCompanyQuery, [
-            razonSocial.trim(), 
-            rutEncrypted, 
-            rutHash, 
-            giro, 
-            regimenTributario, 
-            telefonoCorporativo, 
-            emailCorporativo, 
-            activo,
-            nombreRep ? nombreRep.trim() : null,
-            rutRepEnc,
-            rutRepHash,
-            id
-        ]);
+        // SOLO LO QUE VIENE · 19-10-2026
+        // El esquema de edición es parcial, pero acá se escribían SIEMPRE todas
+        // las columnas: un campo que no venía quedaba NULL (el `activo` incluido).
+        // Mismo arreglo que updateUser del 03-10.
+        const sets = [];
+        const params = [];
+        const poner = (col, val) => { params.push(val); sets.push(`${col} = $${params.length}`); };
+        if (viene('razonSocial')) poner('razon_social', String(razonSocial).trim());
+        if (viene('rut')) {
+            const rutLimpio = cleanRut(rut);
+            poner('rut_encrypted', encrypt(rutLimpio));
+            poner('rut_hash', generateHash(rutLimpio));
+        }
+        if (viene('giro')) poner('giro', texto(giro));
+        if (viene('regimenTributario')) poner('regimen_tributario', texto(regimenTributario));
+        if (viene('telefonoCorporativo')) poner('telefono_corporativo', texto(telefonoCorporativo));
+        if (viene('emailCorporativo')) poner('email_corporativo', texto(emailCorporativo));
+        if (viene('activo')) poner('activo', activo === true);
+        if (viene('nombreRep')) poner('nombre_rep', texto(nombreRep));
+        if (viene('rutRep')) {
+            const rutRepLimpio = texto(rutRep) ? cleanRut(rutRep) : null;
+            poner('rut_rep_encrypted', rutRepLimpio ? encrypt(rutRepLimpio) : null);
+            poner('rut_rep_hash', rutRepLimpio ? generateHash(rutRepLimpio) : null);
+        }
+        if (sets.length) {
+            params.push(id);
+            await tx.query(`UPDATE empresa SET ${sets.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = $${params.length}`, params);
+        }
 
         // Un campo de credencial que no viene NO se pisa: antes un RUT o correo
         // del SII ausente se cifraba como texto vacío y borraba el guardado, y
         // el robot dejaba de poder entrar al portal de esa empresa.
-        const siiRutNuevo = siiRut && String(siiRut).trim() ? encrypt(cleanRut(siiRut)) : null;
-        const siiEmailNuevo = siiEmail && String(siiEmail).trim() ? encrypt(siiEmail) : null;
-        const siiClaveNueva = siiPassword && String(siiPassword).trim() !== '' ? encrypt(siiPassword) : null;
-        await tx.query(
-            `UPDATE empresa_credenciales 
-             SET sii_rut_encrypted = COALESCE($1, sii_rut_encrypted),
-                 sii_email_encrypted = COALESCE($2, sii_email_encrypted), 
-                 sii_password_encrypted = COALESCE($3, sii_password_encrypted), 
-                 updated_at = CURRENT_TIMESTAMP 
-             WHERE empresa_id = $4`,
-            [siiRutNuevo, siiEmailNuevo, siiClaveNueva, id]
-        );
+        // 19-10-2026: 57 empresas no tenían fila de credenciales y el UPDATE no
+        // encontraba nada: la clave escrita se perdía sin aviso. Ahora se crea
+        // (las columnas son NOT NULL: lo vacío va como '', igual que el CRM).
+        const siiRutNuevo = texto(siiRut) ? encrypt(cleanRut(siiRut)) : null;
+        const siiEmailNuevo = texto(siiEmail) ? encrypt(String(siiEmail).trim()) : null;
+        const siiClaveNueva = texto(siiPassword) ? encrypt(String(siiPassword).trim()) : null;
+        const webClaveNueva = texto(webPassword) ? encrypt(String(webPassword).trim()) : null;
+        if (siiRutNuevo || siiEmailNuevo || siiClaveNueva || webClaveNueva) {
+            await tx.query(
+                `INSERT INTO empresa_credenciales
+                    (empresa_id, sii_rut_encrypted, sii_email_encrypted, sii_password_encrypted, web_password_encrypted)
+                 VALUES ($5, COALESCE($1, ''), COALESCE($2, ''), COALESCE($3, ''), COALESCE($4, ''))
+                 ON CONFLICT (empresa_id) DO UPDATE SET
+                    sii_rut_encrypted = COALESCE($1, empresa_credenciales.sii_rut_encrypted),
+                    sii_email_encrypted = COALESCE($2, empresa_credenciales.sii_email_encrypted),
+                    sii_password_encrypted = COALESCE($3, empresa_credenciales.sii_password_encrypted),
+                    web_password_encrypted = COALESCE($4, empresa_credenciales.web_password_encrypted),
+                    updated_at = CURRENT_TIMESTAMP`,
+                [siiRutNuevo, siiEmailNuevo, siiClaveNueva, webClaveNueva, id]
+            );
+        }
 
-        await tx.query(
-            `UPDATE sucursal 
-             SET direccion = $1, comuna = $2, ciudad = $3, 
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE empresa_id = $4 AND es_casa_matriz = TRUE`,
-            [direccion, comuna, ciudad, id]
-        );
+        // 220 de 237 empresas no tenían casa matriz: la dirección editada acá se
+        // perdía. Si no existe, se crea, con el mismo relleno que el CRM.
+        if (viene('direccion') || viene('comuna') || viene('ciudad')) {
+            const dir = (v, porDefecto) => texto(v) || porDefecto;
+            const upd = await tx.query(
+                `UPDATE sucursal
+                 SET direccion = $1, comuna = $2, ciudad = $3,
+                     updated_at = CURRENT_TIMESTAMP
+                 WHERE empresa_id = $4 AND es_casa_matriz = TRUE`,
+                [dir(direccion, 'Sin dirección'), dir(comuna, 'Sin especificar'), dir(ciudad, 'Sin especificar'), id]
+            );
+            if (upd.rowCount === 0) {
+                await tx.query(
+                    `INSERT INTO sucursal (empresa_id, direccion, comuna, ciudad, es_casa_matriz)
+                     VALUES ($1, $2, $3, $4, TRUE)`,
+                    [id, dir(direccion, 'Sin dirección'), dir(comuna, 'Sin especificar'), dir(ciudad, 'Sin especificar')]
+                );
+            }
+        }
 
         await tx.query('COMMIT');
-        
-        res.json({ 
-            success: true, 
-            message: "La entidad y sus 4 dimensiones de datos han sido actualizadas correctamente." 
+
+        await registrar(req, {
+            modulo: 'empresas', accion: 'editar',
+            entidad: 'empresa', entidadId: id,
+            descripcion: `Empresa modificada desde Administración: ${viene('razonSocial') ? String(razonSocial).trim() : mia[0].razon_social}`,
+            detalle: { campos: Object.keys(req.body || {}).filter((k) => !/password/i.test(k)), cambioClaveSii: !!siiClaveNueva, cambioClaveEmpresa: !!webClaveNueva },
+        });
+
+        res.json({
+            success: true,
+            message: "Empresa actualizada."
         });
 
     } catch (err) {

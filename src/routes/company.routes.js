@@ -5,6 +5,7 @@ import {
   getCompanies,
   listCompaniesLista,
   getCompanyById,
+  resumenAdministracion,
   createCompany, 
   updateCompany, 
   deleteCompany 
@@ -29,6 +30,8 @@ router.get('/assigned', requireSession, getAssignedCompanies);
 // Va ANTES de '/:id' para que no la capture la ruta con parámetro.
 router.get('/lista', requireSession, listCompaniesLista);
 router.get('/', requireSession, getCompanies);
+// Resumen del panel de Administración (19-10-2026). Antes de '/:id'.
+router.get('/resumen-admin', requireSession, requireAdmin, resumenAdministracion);
 router.get('/:id', requireSession, requireAdmin, getCompanyById);
 
 router.post('/', 

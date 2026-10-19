@@ -4,6 +4,52 @@ import { generateHash, encrypt, decrypt } from "../utils/crypto.js";
 import { cleanRut } from "../lib/rut.js";
 import { registrar } from '../utils/bitacora.js';
 
+// ============================================================================
+// PERMISOS POR MÓDULO DESDE ADMINISTRACIÓN · 19-10-2026
+// `admin_modulos` (una fila por usuario; sin fila = ve todo) ya recortaba el
+// menú y las rutas, pero no había pantalla para cambiarla: solo por consola.
+// Estas dos funciones traducen entre la tabla y lo que manda la pantalla.
+// ============================================================================
+const MODULOS = {
+    contabilidad: 'puede_ver_contabilidad',
+    facturacion: 'puede_ver_facturacion',
+    rrhh: 'puede_ver_rrhh',
+    operacionRenta: 'puede_ver_operacion_renta',
+    crm: 'puede_ver_crm',
+    admin: 'puede_ver_admin',
+};
+
+/** Fila de admin_modulos → { contabilidad, facturacion, … } (null = sin fila). */
+export const modulosAPantalla = (fila) => Object.fromEntries(
+    Object.entries(MODULOS).map(([k, col]) => [k, fila[col] !== false])
+);
+
+/** Guarda los módulos que vengan; los que no vienen quedan como estaban. */
+const guardarModulos = async (tx, usuarioId, modulos) => {
+    const cols = Object.entries(MODULOS).filter(([k]) => typeof modulos?.[k] === 'boolean');
+    if (!cols.length) return;
+    // Sin fila previa, lo no enviado queda en true (es lo que veía hasta hoy).
+    await tx.query(
+        `INSERT INTO admin_modulos (usuario_id, ${cols.map(([, c]) => c).join(', ')})
+         VALUES ($1, ${cols.map((_, i) => `$${i + 2}`).join(', ')})
+         ON CONFLICT (usuario_id) DO UPDATE SET ${cols.map(([, c]) => `${c} = EXCLUDED.${c}`).join(', ')}`,
+        [usuarioId, ...cols.map(([k]) => modulos[k])]
+    );
+};
+
+/** ¿Cuántos administradores activos CON acceso a Administración quedan, sin contar a `exceptoId`? */
+const adminsConPanelRestantes = async (ejecutor, organizacionId, exceptoId) => {
+    const { rows } = await ejecutor.query(
+        `SELECT COUNT(*)::int AS n
+           FROM usuario u LEFT JOIN admin_modulos am ON am.usuario_id = u.id
+          WHERE u.rol = 'Administrador' AND u.activo = true AND u.id <> $2
+            AND COALESCE(am.puede_ver_admin, true)
+            AND u.organizacion_id IS NOT DISTINCT FROM $1::uuid`,
+        [organizacionId || null, exceptoId]
+    );
+    return rows[0].n;
+};
+
 export const getUsers = async (req, res) => {
     try {
         // Con tope y sin negativos: `limit=-1` o `page=-5` llegaban a Postgres
@@ -22,10 +68,15 @@ export const getUsers = async (req, res) => {
                 u.nombre, 
                 u.rut_encrypted, 
                 u.email_encrypted, 
-                u.rol, 
+                u.rol,
                 u.activo,
+                u.ve_solo_empresas_asignadas,
+                -- 19-10-2026: último acceso y permisos por módulo, para la tabla
+                -- de Administración (antes no se veían en ninguna parte).
+                (SELECT MAX(COALESCE(s.last_seen_at, s.created_at)) FROM sessions s WHERE s.usuario_id = u.id) AS ultimo_acceso,
+                (SELECT to_jsonb(am) - 'id' - 'usuario_id' - 'created_at' FROM admin_modulos am WHERE am.usuario_id = u.id) AS modulos,
                 COALESCE(
-                    JSON_AGG(a.empresa_id) FILTER (WHERE a.empresa_id IS NOT NULL), 
+                    JSON_AGG(a.empresa_id) FILTER (WHERE a.empresa_id IS NOT NULL),
                     '[]'
                 ) as "assignedCompanies"
             FROM usuario u
@@ -57,7 +108,11 @@ export const getUsers = async (req, res) => {
             activo: u.activo,
             rut: u.rut_encrypted ? decrypt(u.rut_encrypted) : 'RUT_PROTEGIDO',
             email: u.email_encrypted ? decrypt(u.email_encrypted) : 'EMAIL_PROTEGIDO',
-            assignedCompanies: u.assignedCompanies
+            assignedCompanies: u.assignedCompanies,
+            veSoloEmpresasAsignadas: u.ve_solo_empresas_asignadas === true,
+            ultimoAcceso: u.ultimo_acceso,
+            // null = sin fila en admin_modulos = ve todos los módulos.
+            modulos: u.modulos ? modulosAPantalla(u.modulos) : null,
         }));
 
         res.json({
@@ -165,7 +220,7 @@ const empresasAjenas = async (ejecutor, req, ids) => {
 };
 
 const createUserEnTx = async (tx, req, res) => {
-    const { nombre, rut, clave, email, rol, assignedCompanies, activo } = req.body;
+    const { nombre, rut, clave, email, rol, assignedCompanies, activo, veSoloEmpresasAsignadas, modulos } = req.body;
 
     // El esquema deja la clave opcional (lo comparte con la edición): sin clave
     // bcrypt lanzaba y era 500, y con '' se creaba una cuenta de clave vacía.
@@ -201,8 +256,9 @@ const createUserEnTx = async (tx, req, res) => {
                 clave,
                 rol,
                 activo,
-                organizacion_id
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                organizacion_id,
+                ve_solo_empresas_asignadas
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             RETURNING id, nombre, rol, activo
         `;
 
@@ -215,10 +271,12 @@ const createUserEnTx = async (tx, req, res) => {
             hashedPassword,
             rol,
             activo ?? true,
-            req.user?.organizacionId || null
+            req.user?.organizacionId || null,
+            veSoloEmpresasAsignadas === true
         ]);
 
         const newUser = result.rows[0];
+        if (modulos) await guardarModulos(tx, newUser.id, modulos);
 
         if (assignedCompanies && Array.isArray(assignedCompanies) && assignedCompanies.length > 0) {
             for (const empresaId of assignedCompanies) {
@@ -272,7 +330,9 @@ const createUserEnTx = async (tx, req, res) => {
  * empresas.
  */
 export const registerPublicUser = (req, res) => {
-    req.body = { ...req.body, rol: 'Cliente', activo: true, assignedCompanies: [] };
+    // Tampoco elige sus módulos ni qué empresas ve (19-10-2026: el esquema ahora
+    // los acepta porque Administración los edita).
+    req.body = { ...req.body, rol: 'Cliente', activo: true, assignedCompanies: [], veSoloEmpresasAsignadas: true, modulos: undefined };
     return createUser(req, res);
 };
 
@@ -298,7 +358,9 @@ const updateUserEnTx = async (tx, req, res) => {
         rol,
         clave,
         activo,
-        assignedCompanies
+        assignedCompanies,
+        veSoloEmpresasAsignadas,
+        modulos
     } = req.body;
     const viene = (k) => Object.hasOwn(req.body || {}, k) && req.body[k] !== undefined;
 
@@ -324,6 +386,21 @@ const updateUserEnTx = async (tx, req, res) => {
             return res.status(403).json({ success: false, message: frenar });
         }
 
+        // Quitar el acceso a Administración (19-10-2026): a uno mismo no —se
+        // quedaría afuera sin poder deshacerlo—, y al último administrador que lo
+        // tiene tampoco, por la misma razón que los candados de arriba.
+        if (modulos?.admin === false) {
+            const objetivo = checkUser.rows[0];
+            if (req.user?.usuarioId === objetivo.id) {
+                await tx.query('ROLLBACK');
+                return res.status(403).json({ success: false, message: 'No puedes quitarte el acceso a Administración. Pídeselo a otro administrador.' });
+            }
+            if (objetivo.rol === 'Administrador' && (await adminsConPanelRestantes(tx, objetivo.organizacion_id, objetivo.id)) === 0) {
+                await tx.query('ROLLBACK');
+                return res.status(403).json({ success: false, message: 'Es el único administrador con acceso a Administración. Dáselo a otro antes de quitárselo.' });
+            }
+        }
+
         // SOLO LO QUE VIENE · 03-10-2026
         // El esquema de edición es parcial, pero acá se escribían SIEMPRE todos
         // los campos: sin `rut` el RUT quedaba vacío (y el usuario ya no podía
@@ -346,6 +423,7 @@ const updateUserEnTx = async (tx, req, res) => {
         }
         if (viene('rol')) poner('rol', rol);
         if (viene('activo')) poner('activo', activo === true);
+        if (viene('veSoloEmpresasAsignadas')) poner('ve_solo_empresas_asignadas', veSoloEmpresasAsignadas === true);
         const cambiaClave = typeof clave === 'string' && clave.trim().length >= 8;
         if (cambiaClave) poner('clave', await bcrypt.hash(clave, 10));
 
@@ -366,6 +444,7 @@ const updateUserEnTx = async (tx, req, res) => {
                 );
             }
         }
+        if (viene('modulos')) await guardarModulos(tx, id, modulos);
 
         await tx.query('COMMIT');
 
@@ -373,7 +452,7 @@ const updateUserEnTx = async (tx, req, res) => {
             modulo: 'usuarios', accion: 'editar',
             entidad: 'usuario', entidadId: id,
             descripcion: `Usuario modificado: ${nombre}${clave ? ' (incluida la contraseña)' : ''}`,
-            detalle: { rol, activo, cambioClave: !!clave },
+            detalle: { rol, activo, cambioClave: !!clave, veSoloEmpresasAsignadas, modulos },
         });
 
         res.json({ 

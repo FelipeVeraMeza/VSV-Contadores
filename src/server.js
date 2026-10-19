@@ -63,6 +63,7 @@ import { iniciarLimpiezaSesiones } from './utils/limpiezaSesiones.js';
 import { iniciarCierreAutomatico } from './utils/cierreReuniones.js';
 import { iniciarSincronizacionCobros } from './utils/sincronizacionCobros.js';
 import { iniciarResumenDeAvisos } from './utils/resumenDeAvisos.js';
+import { iniciarSincronizacionFlow } from './utils/sincronizacionFlow.js';
 import {
     estadoSincronizacion, comenzarSincronizacion,
     avanzarSincronizacion, terminarSincronizacion,
@@ -502,6 +503,10 @@ if (!SOLO_API) {
     // juntan y sale UN resumen agrupado por proyecto cuando la persona deja de
     // trabajar. La campana no cambia: sigue siendo instantanea.
     iniciarResumenDeAvisos();
+    // Los pagos de Flow solo llegaban si alguien apretaba «Traer pagos de Flow»:
+    // 38 de los 40 de la bandeja (19-10-2026) venian del boton de la web, que no
+    // avisa. Ahora se traen solos cada dia a las 07:00. No aprueba nada.
+    iniciarSincronizacionFlow();
 }
 
 // `/static` servía la carpeta `tmp` SIN sesión: ahí se escriben los adjuntos de

@@ -136,6 +136,17 @@ const CRM = () => {
   const [typeFilter, setTypeFilter] = useState(_saved.typeFilter || 'Todos');
   const [planFilter, setPlanFilter] = useState(_saved.planFilter || 'Todos');
   const [selectedClient, setSelectedClient] = useState(null);
+  // Abrir la ficha desde un enlace: /CRM?sub=list&empresa=ID (19-10-2026, lo
+  // usa «Ver ficha» en Interacciones). Se busca en la cartera ya cargada y el
+  // parámetro se quita para que recargar no la vuelva a abrir.
+  const empresaEnlace = searchParams.get('empresa');
+  useEffect(() => {
+    if (!empresaEnlace || !clients.length) return;
+    const c = clients.find((x) => String(x.id) === empresaEnlace);
+    if (c) setSelectedClient(c);
+    else toast({ title: 'La empresa no está en esta vista', description: 'Puede estar de baja o fuera de la cartera vigente.' });
+    setSearchParams({ sub: activeTab }, { replace: true });
+  }, [empresaEnlace, clients]); // eslint-disable-line react-hooks/exhaustive-deps
   // Vista de la lista: 'activos' | 'suspendidos' | 'completar' | 'baja' | 'usuarios'
   const [vista, setVista] = useState(normalizarVista(_saved.vista));
   // Filtro por creador (solo Administrador master)
@@ -476,7 +487,9 @@ const CRM = () => {
   return (
     <CrmErrorBoundary>
     <div className="h-full flex flex-col gap-3 lg:gap-5 relative">
-      {activeTab !== 'dashboard' && (
+      {/* El catálogo trae su propio encabezado (19-10-2026): acá mostraba «CRM»
+          y «Crear cliente», que no tienen nada que ver con planes y servicios. */}
+      {activeTab !== 'dashboard' && activeTab !== 'catalogo' && activeTab !== 'interacciones' && (
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 flex-shrink-0">
           <div>
               <h1 className="text-xl md:text-2xl font-black text-[#1a1c1e] uppercase tracking-tighter">{TITULOS[activeTab] || 'CRM'}</h1>

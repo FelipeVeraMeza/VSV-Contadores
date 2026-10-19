@@ -110,9 +110,13 @@ export const loginUser = async (req, res) => {
             [sessionId, user.id, expiresAt]
         );
 
-        // Obtener permisos de módulos si es administrador
+        // Permisos de módulos, para CUALQUIER rol (19-10-2026). Antes solo se
+        // leían para Administrador: a un Consultor o Cliente con módulos
+        // recortados el menú le mostraba todo (el servidor sí lo frenaba, ver
+        // requireSession, que ya los carga para todos). Ahora que Administración
+        // los edita, el menú tiene que respetarlos.
         let modulos = null;
-        if (user.rol === 'Administrador') {
+        {
             const modulosResult = await pool.query(
                 `SELECT puede_ver_contabilidad, puede_ver_facturacion, puede_ver_rrhh,
                         puede_ver_operacion_renta, puede_ver_crm, puede_ver_admin
