@@ -17,7 +17,7 @@ import * as flow from './flowApi.js'
 import { saldoDeCobro, montosDeCobro } from '../../lib/montosCobro.js'
 import { generateHash } from '../../utils/crypto.js'
 import { cleanRut } from '../../lib/rut.js'
-import { proponer, detectarDepositosFlow, EN_BLOQUE } from '../conciliacion/motor.js'
+import { proponer, detectarDepositosFlow, EN_BLOQUE, empresasDelCorreo } from '../conciliacion/motor.js'
 
 const PUBLIC_API = (process.env.PUBLIC_API_URL || 'https://vsv-contadores-production-b077.up.railway.app/api').replace(/\/+$/, '')
 export const FRONT = (process.env.FRONTEND_URL || 'https://vsv-contadores.vercel.app').replace(/\/+$/, '')
@@ -137,6 +137,40 @@ export async function correosPorEmpresa(organizacionId, cliente = pool) {
     mapa.get(r.correo).add(r.empresa_id)
   }
   return mapa
+}
+
+// Nombre de quien paga, para leer «Humberto León · humbrtoleon@gmail.com» y no
+// solo el correo (19-10-2026, Felipe: «necesito entender qué persona viene, de
+// qué empresa, a qué corresponde cada plata»). Manda el contacto de la ficha,
+// después la persona del CRM y al final el representante de la empresa cuyo
+// correo corporativo es ese.
+export async function nombresPorCorreo(organizacionId, cliente = pool) {
+  const { rows } = await cliente.query(
+    `SELECT DISTINCT ON (x.correo) x.correo, trim(x.nombre) AS nombre
+       FROM (
+         SELECT lower(trim(ec.email)) AS correo, ec.nombre, 1 AS prioridad
+           FROM empresa_contacto ec JOIN empresa e ON e.id = ec.empresa_id
+          WHERE e.organizacion_id IS NOT DISTINCT FROM $1::uuid AND COALESCE(ec.activo, true)
+         UNION ALL
+         SELECT lower(trim(pc.correo)), concat_ws(' ', p.nombre, p.apellidos), 2
+           FROM persona_correo pc JOIN persona p ON p.id = pc.persona_id
+          WHERE p.organizacion_id IS NOT DISTINCT FROM $1::uuid
+         UNION ALL
+         SELECT lower(trim(regexp_split_to_table(COALESCE(e.email_corporativo, ''), '[;,[:space:]]+'))), e.nombre_rep, 3
+           FROM empresa e WHERE e.organizacion_id IS NOT DISTINCT FROM $1::uuid
+       ) x
+      WHERE x.correo LIKE '%@%' AND COALESCE(trim(x.nombre), '') <> ''
+      ORDER BY x.correo, x.prioridad`,
+    [organizacionId || null])
+  return new Map(rows.map((r) => [r.correo, r.nombre]))
+}
+
+/** id → razón social de todas las empresas de la organización. */
+export async function nombresDeEmpresas(organizacionId, cliente = pool) {
+  const { rows } = await cliente.query(
+    `SELECT id, razon_social FROM empresa WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid`,
+    [organizacionId || null])
+  return new Map(rows.map((r) => [r.id, r.razon_social]))
 }
 
 /** La empresa de la propia oficina: su cartola es la que se concilia. */
@@ -310,9 +344,9 @@ export const DIAS_BANDEJA = 90
 const ES_DIA = /^\d{4}-\d{2}-\d{2}$/
 
 export async function bandeja(organizacionId, { desde = null } = {}) {
-  const [cobros, correos, propia, yaPagadas] = await Promise.all([
+  const [cobros, correos, propia, yaPagadas, nombres, empresas] = await Promise.all([
     cobrosPendientes(organizacionId), correosPorEmpresa(organizacionId), empresaPropia(organizacionId),
-    cobrosYaPagados(organizacionId),
+    cobrosYaPagados(organizacionId), nombresPorCorreo(organizacionId), nombresDeEmpresas(organizacionId),
   ])
   const porId = new Map([...cobros, ...yaPagadas.map((c) => ({ ...c, saldo: 0, pagada: true }))].map((c) => [c.id, c]))
   const datos = { cobros, correos, yaPagadas }
@@ -358,12 +392,26 @@ export async function bandeja(organizacionId, { desde = null } = {}) {
     candidatas: prop.candidatas.map((id) => porId.get(id)).filter(Boolean),
   })
 
+  // Quién es el que paga: su nombre y las empresas donde está ese correo, para
+  // que la pantalla diga «de dónde viene la plata» sin abrir el CRM.
+  const quienPaga = (correo) => {
+    const c = String(correo || '').trim().toLowerCase()
+    return {
+      pagadorNombre: nombres.get(c) || null,
+      empresasPagador: [...empresasDelCorreo(c, correos)].map((id) => empresas.get(id)).filter(Boolean).sort(),
+    }
+  }
+
   const itemsFlow = pagos.map((p) => ({
     origen: 'flow',
     id: p.id,
     fecha: p.dia_pago,
     monto: Number(p.monto),
     pagador: p.pagador,
+    ...quienPaga(p.pagador),
+    // cobro (enlace de una factura) · whatsapp · manual · historico (botón de
+    // la web, sin factura): dice qué pretendía pagar el cliente.
+    tipo: p.origen,
     medio: p.medio,
     detalle: p.asunto,
     orden: p.commerce_order,

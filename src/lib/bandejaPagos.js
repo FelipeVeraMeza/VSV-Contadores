@@ -45,6 +45,109 @@ export const resumenSinFactura = (motivo = '') => {
   return { titulo: 'Sin factura propuesta', detalle: motivo };
 };
 
+// ─── 19-10-2026 · «necesito entender a qué corresponde cada plata» ───────────
+// Felipe: «que periodo, que factura, que correo, que persona viene». Cada fila
+// se lee ahora como un recorrido: quién pagó → qué dice el pago → cómo se supo
+// de quién era → a qué factura (y de qué mes de servicio) se aplica.
+
+const MINUSCULAS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'e', 'da', 'van', 'von']);
+/** 'CAMILA XIMENA  SOLEDAD REYES' → 'Camila Ximena Soledad Reyes'. */
+export const nombrePropio = (s) => String(s || '').trim().split(/\s+/).filter(Boolean)
+  .map((p, i) => {
+    const m = p.toLocaleLowerCase('es-CL');
+    return i > 0 && MINUSCULAS.has(m) ? m : m.charAt(0).toLocaleUpperCase('es-CL') + m.slice(1);
+  }).join(' ');
+
+/**
+ * Qué botón lleva la fila. Solo «aprobar» va en verde lleno: es cuando la
+ * coincidencia es segura (orden de Flow o cliente identificado, sin avisos).
+ * Una sugerencia con algo raro dice «Revisar» y abre el detalle primero.
+ */
+export const accionDe = (it) => {
+  const g = grupoDe(it);
+  if (g === 'ligar') return 'vincular';
+  if (g === 'elegir') return 'elegir';
+  if (g === 'sinFactura') return 'buscar';
+  const p = it?.propuesta || {};
+  if (it?.ventaNueva) return 'aprobar';
+  const seguro = ['exacta', 'alta'].includes(p.confianza) && !(Number(p.excedente) > 0);
+  const raro = avisosDe(p.motivo).some((a) => a.tono === 'amber');
+  return seguro && !raro ? 'aprobar' : 'revisar';
+};
+
+/** Cómo supo el sistema de quién era el pago, en una frase. */
+export const pistaDe = (it) => {
+  const m = String(it?.propuesta?.motivo || '');
+  if (it?.ventaNueva) return { clave: 'whatsapp', texto: 'Venta nueva cerrada por WhatsApp' };
+  if (/La orden de Flow es de la|La orden es de la/.test(m)) return { clave: 'orden', texto: 'El enlace de pago era de esa factura' };
+  if (/menciona el N°/.test(m)) return { clave: 'folio', texto: 'El pago menciona el número de factura' };
+  const orden = /La factura de la orden ya no está pendiente/.test(m);
+  if (/El correo \S+ es de|El pago es de |está en \d+ empresas/.test(m)) {
+    return { clave: 'correo', texto: `${orden ? 'El enlace era de una factura ya pagada; ' : ''}el correo está registrado en el cliente` };
+  }
+  if (/No se sabe quién pagó/.test(m)) return { clave: 'monto', texto: 'Solo calza el monto: no se sabe quién pagó' };
+  return { clave: 'ninguna', texto: orden ? 'El enlace era de una factura que ya no está pendiente' : 'Nada lo identifica' };
+};
+
+/**
+ * Qué decía el pago: el enlace de una factura, una venta por WhatsApp, el
+ * botón de la web (que no dice la factura) o la glosa de la transferencia.
+ */
+export const conceptoDe = (it) => {
+  const detalle = String(it?.detalle || '').trim();
+  if (it?.origen === 'banco') {
+    return { titulo: 'Transferencia', detalle: [detalle, it.documento ? `doc. ${it.documento}` : ''].filter(Boolean).join(' · ') || 'Sin glosa' };
+  }
+  if (it?.tipo === 'cobro' || /^Factura N° /.test(detalle)) {
+    const f = detalle.match(/^Factura N° (\S+)(?: · ([^·]+))?/);
+    if (f) return { titulo: `Enlace de la factura ${f[1]}`, detalle: f[2] ? f[2].trim() : '', folio: f[1] };
+  }
+  if (it?.tipo === 'whatsapp') return { titulo: 'Venta por WhatsApp', detalle };
+  if (it?.tipo === 'manual') return { titulo: 'Enlace creado a mano', detalle };
+  if (it?.tipo === 'historico' || /unidad de SERVICIOS/i.test(detalle)) {
+    return { titulo: 'Botón de pago de la web', detalle: 'No dice qué factura paga' };
+  }
+  return { titulo: 'Pago por Flow', detalle };
+};
+
+/**
+ * Las facturas que se pueden elegir en el detalle: primero las propuestas,
+ * después las otras candidatas, sin repetir. `propuesta` marca las que el
+ * sistema ya eligió.
+ */
+export const facturasDe = (it) => {
+  const p = it?.propuesta || {};
+  const lista = [];
+  const vistos = new Set();
+  for (const a of p.aplicaciones || []) {
+    if (!a?.cobro || vistos.has(a.cobroId)) continue;
+    vistos.add(a.cobroId);
+    lista.push({ ...a.cobro, id: a.cobroId, propuesta: true, aplicar: a.monto });
+  }
+  for (const c of p.candidatas || []) {
+    if (!c?.id || vistos.has(c.id)) continue;
+    vistos.add(c.id);
+    lista.push({ ...c, propuesta: false });
+  }
+  return lista;
+};
+
+/** Cuánto debe (o debía) la factura: el saldo si está pendiente, el total si ya se pagó. */
+export const debeDe = (f) => Math.round(Number(f?.pagada ? (f.monto ?? f.saldo) : f?.saldo) || 0);
+
+/** Pago contra lo que se elige: calza, abono parcial o sobra plata. */
+export const cuadre = (monto, facturas = []) => {
+  const pago = Math.round(Number(monto) || 0);
+  const debe = facturas.reduce((s, f) => s + debeDe(f), 0);
+  const dif = pago - debe;
+  if (!facturas.length) return { tipo: 'nada', dif: 0, debe: 0 };
+  if (Math.abs(dif) <= 1) return { tipo: 'exacto', dif: 0, debe };
+  return dif > 0 ? { tipo: 'sobra', dif, debe } : { tipo: 'parcial', dif: -dif, debe };
+};
+
+/** Meses de servicio de las facturas involucradas en un pago ('2026-09'…). */
+export const mesesDe = (it) => [...new Set(facturasDe(it).map((f) => f.periodo).filter(Boolean))];
+
 // Las facturas posibles, juntas por empresa: «TELEX SPA» una vez con sus cinco
 // facturas, no cinco veces. Respeta el orden en que las propone el motor.
 export const candidatasPorEmpresa = (candidatas = []) => {

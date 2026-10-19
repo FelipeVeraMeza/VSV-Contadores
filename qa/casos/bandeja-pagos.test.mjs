@@ -13,7 +13,10 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { grupoDe, avisosDe, resumenSinFactura, candidatasPorEmpresa } from '../../src/lib/bandejaPagos.js';
+import {
+    grupoDe, avisosDe, resumenSinFactura, candidatasPorEmpresa, nombrePropio, accionDe, pistaDe, conceptoDe,
+    facturasDe, debeDe, cuadre, mesesDe,
+} from '../../src/lib/bandejaPagos.js';
 import { proponer } from '../../src/services/conciliacion/motor.js';
 
 const item = (propuesta, extra = {}) => ({
@@ -131,11 +134,12 @@ describe('K · avisosDe con los textos REALES del motor', () => {
 describe('K · la pantalla', () => {
     test('K50 · la bandeja usa la lógica de src/lib y recuerda la vista elegida', () => {
         const src = readFileSync(new URL('../../src/components/bancos/BandejaPagos.jsx', import.meta.url), 'utf8');
-        assert.match(src, /import \{ grupoDe, avisosDe, resumenSinFactura, candidatasPorEmpresa \} from '@\/lib\/bandejaPagos'/);
+        assert.match(src, /from '@\/lib\/bandejaPagos'/);
+        assert.match(src, /grupoDe, avisosDe, resumenSinFactura/);
         assert.doesNotMatch(src, /export const grupoDe/);                     // una sola copia de la regla
         assert.match(src, /bancos\.bandeja\.vista/);                           // la vista queda guardada
         assert.doesNotMatch(src, /window\.prompt/);                            // descartar ya no usa prompt()
-        assert.match(src, /title=\{p\.motivo\}/);                              // el motivo entero sigue a mano
+        assert.match(src, /\{p\.motivo \|\|/);                                  // el motivo entero sigue a mano (en el detalle)
         assert.doesNotMatch(src, /Confianza \{/);                            // sin el badge «Confianza media» en cada fila
     });
 });
@@ -203,5 +207,140 @@ describe('K · candidatasPorEmpresa', () => {
         assert.deepEqual(candidatasPorEmpresa([]), []);
         assert.deepEqual(candidatasPorEmpresa(null), []);
         assert.equal(candidatasPorEmpresa([{ id: 'x' }])[0].empresa, 'Sin nombre');
+    });
+});
+
+// ============================================================================
+// TERCERA VUELTA · 19-10-2026 · «necesito entender a qué corresponde cada plata»
+// Felipe: «que periodo, que factura, que correo, que persona viene». Cada fila
+// se lee como un recorrido: quién pagó (nombre + correo) → qué decía el pago →
+// cómo se supo de quién era → a qué factura y mes de servicio va. Solo lo
+// seguro lleva «Aprobar» en verde; lo dudoso dice «Revisar».
+// L = casos de esta vuelta. P = a favor · C = en contra.
+// ============================================================================
+const cobro = (id, extra = {}) => ({ id, empresaId: 'A', empresa: 'EMPRESA A', folio: '1586', periodo: '2026-09', emision: '2026-09-30', vence: '2026-10-05', saldo: 11900, ...extra });
+
+describe('L · nombrePropio', () => {
+    test('L01 P · mayúsculas y espacios dobles del CRM → nombre propio', () => assert.equal(nombrePropio('CAMILA XIMENA  SOLEDAD REYES SERRANO'), 'Camila Ximena Soledad Reyes Serrano'));
+    test('L02 P · «del», «de la» y «y» quedan en minúscula', () => assert.equal(nombrePropio('LORETO DEL CARMEN DE LA FUENTE Y VARGAS'), 'Loreto del Carmen de la Fuente y Vargas'));
+    test('L03 P · tildes y eñes se respetan', () => assert.equal(nombrePropio('JOSÉ MUÑOZ ÁLVAREZ'), 'José Muñoz Álvarez'));
+    test('L04 C · una partícula al comienzo va con mayúscula', () => assert.equal(nombrePropio('DE LA CRUZ'), 'De la Cruz'));
+    test('L05 C · null, vacío o solo espacios → vacío, sin reventar', () => {
+        assert.equal(nombrePropio(null), '');
+        assert.equal(nombrePropio(''), '');
+        assert.equal(nombrePropio('   '), '');
+    });
+});
+
+describe('L · accionDe: el botón de cada fila', () => {
+    test('L06 P · orden de Flow exacta, sin avisos → Aprobar', () => assert.equal(accionDe(item(motor({ monto: 35700, cobroOrdenId: 'b1' }))), 'aprobar'));
+    test('L07 P · cliente identificado y su factura más antigua → Aprobar', () => assert.equal(accionDe(item(motor({ monto: 83300, pagador: 'f@f.cl', fecha: '2026-09-01' }))), 'aprobar'));
+    test('L08 C · pagó antes de la factura → Revisar, no Aprobar', () => assert.equal(accionDe(item(motor({ monto: 83300, pagador: 'f@f.cl', fecha: '2026-07-01' }))), 'revisar'));
+    test('L09 C · abono parcial → Revisar', () => assert.equal(accionDe(item(motor({ monto: 20000, pagador: 'b@b.cl' }))), 'revisar'));
+    test('L10 C · sobra plata → Revisar', () => assert.equal(accionDe(item(motor({ monto: 100000, pagador: 'b@b.cl' }))), 'revisar'));
+    test('L11 C · no es la más antigua → Revisar', () => assert.equal(accionDe(item(motor({ monto: 35700, pagador: 'e@e.cl', fecha: '2026-09-01' }))), 'revisar'));
+    test('L12 C · solo calza el monto (una factura) → Revisar', () => assert.equal(accionDe(item(motor({ monto: 83300 }))), 'revisar'));
+    test('L13 P · varias facturas posibles → Elegir factura', () => assert.equal(accionDe(item(motor({ monto: 11900 }))), 'elegir'));
+    test('L14 P · nada calza → Buscar', () => assert.equal(accionDe(item(motor({ monto: 999999 }))), 'buscar'));
+    test('L15 P · ya pagada a mano → Vincular', () => assert.equal(accionDe(item({ confianza: 'registrado', aplicaciones: [{ cobroId: 'a' }] })), 'vincular'));
+    test('L16 P · venta nueva por WhatsApp → Aprobar (verificar)', () => assert.equal(accionDe(item({}, { ventaNueva: true })), 'aprobar'));
+    test('L17 C · «alta» pero con excedente → Revisar', () => assert.equal(accionDe(item({ confianza: 'alta', aplicaciones: [{ cobroId: 'a' }], excedente: 500 })), 'revisar'));
+    test('L18 C · item vacío o null → Buscar, sin reventar', () => { assert.equal(accionDe({}), 'buscar'); assert.equal(accionDe(null), 'buscar'); });
+    test('L19 P · ninguna propuesta del motor queda sin acción conocida', () => {
+        const validas = new Set(['aprobar', 'revisar', 'elegir', 'buscar', 'vincular']);
+        for (const pago of [{ monto: 11900 }, { monto: 83300 }, { monto: 999999 }, { monto: 20000, pagador: 'b@b.cl' }, { monto: 35700, cobroOrdenId: 'b1' }, { monto: 11900, pagador: 'dos@cd.cl' }]) {
+            assert.ok(validas.has(accionDe(item(motor(pago)))), JSON.stringify(pago));
+        }
+    });
+});
+
+describe('L · pistaDe: cómo se supo de quién era', () => {
+    test('L20 P · orden de Flow', () => assert.equal(pistaDe(item(motor({ monto: 35700, cobroOrdenId: 'b1' }))).clave, 'orden'));
+    test('L21 P · correo del cliente', () => assert.equal(pistaDe(item(motor({ monto: 83300, pagador: 'f@f.cl' }))).clave, 'correo'));
+    test('L22 P · correo en 2 empresas también es «correo»', () => assert.equal(pistaDe(item(motor({ monto: 11900, pagador: 'dos@cd.cl' }))).clave, 'correo'));
+    test('L23 P · solo el monto', () => assert.equal(pistaDe(item(motor({ monto: 11900 }))).clave, 'monto'));
+    test('L24 P · número de factura en la glosa', () => assert.equal(pistaDe(item(motor({ monto: 35700, texto: 'pago factura 1002' }))).clave, 'folio'));
+    test('L25 P · enlace de una factura ya pagada + correo → lo dice (caso APRENDIZAJE ACTIVO 11-10)', () => {
+        const pi = pistaDe(item(motor({ monto: 83300, pagador: 'f@f.cl', cobroOrdenId: 'ya-no-esta' })));
+        assert.equal(pi.clave, 'correo');
+        assert.match(pi.texto, /ya pagada/);
+    });
+    test('L26 P · venta por WhatsApp', () => assert.equal(pistaDe(item({}, { ventaNueva: true })).clave, 'whatsapp'));
+    test('L27 C · nada lo identifica', () => assert.equal(pistaDe(item(motor({ monto: 999999 }))).clave, 'ninguna'));
+    test('L28 C · null no revienta', () => assert.equal(pistaDe(null).clave, 'ninguna'));
+});
+
+describe('L · conceptoDe: qué decía el pago', () => {
+    test('L29 P · enlace de cobro → número de factura y mes', () => {
+        const c = conceptoDe({ origen: 'flow', tipo: 'cobro', detalle: 'Factura N° 1380 · agosto de 2026 · APRENDIZAJE ACTIVO SPA' });
+        assert.equal(c.titulo, 'Enlace de la factura 1380');
+        assert.equal(c.detalle, 'agosto de 2026');
+        assert.equal(c.folio, '1380');
+    });
+    test('L30 P · botón de la web → dice que no indica la factura', () => {
+        const c = conceptoDe({ origen: 'flow', tipo: 'historico', detalle: '1 unidad de SERVICIOS SIMPLE PYME' });
+        assert.equal(c.titulo, 'Botón de pago de la web');
+        assert.match(c.detalle, /No dice qué factura/);
+    });
+    test('L31 P · venta por WhatsApp', () => assert.equal(conceptoDe({ origen: 'flow', tipo: 'whatsapp', detalle: 'Plan GO' }).titulo, 'Venta por WhatsApp'));
+    test('L32 P · enlace creado a mano', () => assert.equal(conceptoDe({ origen: 'flow', tipo: 'manual', detalle: 'Renta 2026' }).titulo, 'Enlace creado a mano'));
+    test('L33 P · transferencia → glosa y documento', () => {
+        const c = conceptoDe({ origen: 'banco', detalle: 'Abono Cuenta BCI', documento: '123' });
+        assert.equal(c.titulo, 'Transferencia');
+        assert.equal(c.detalle, 'Abono Cuenta BCI · doc. 123');
+    });
+    test('L34 C · transferencia sin glosa → «Sin glosa»', () => assert.equal(conceptoDe({ origen: 'banco' }).detalle, 'Sin glosa'));
+    test('L35 C · pago histórico sin tipo pero con el texto del botón → igual se reconoce', () => assert.equal(conceptoDe({ origen: 'flow', detalle: '1 unidad de SERVICIOS SIMPLE PYME' }).titulo, 'Botón de pago de la web'));
+    test('L36 C · Flow sin nada → «Pago por Flow»', () => assert.equal(conceptoDe({ origen: 'flow' }).titulo, 'Pago por Flow'));
+    test('L37 C · el asunto que generamos (enlaceDeCobro) sigue calzando con la regla', () => {
+        const src = readFileSync(new URL('../../src/services/flow/pagosFlow.js', import.meta.url), 'utf8');
+        assert.match(src, /asunto: `Factura N° \$\{c\.folio\}/);
+    });
+});
+
+describe('L · facturasDe, debeDe, cuadre y mesesDe', () => {
+    test('L38 P · la propuesta va primero y marcada; las otras candidatas después', () => {
+        const a = cobro('a'); const b = cobro('b', { folio: '1600' });
+        const f = facturasDe(item({ aplicaciones: [{ cobroId: 'a', monto: 11900, cobro: a }], candidatas: [b, a] }));
+        assert.deepEqual(f.map((x) => [x.id, x.propuesta]), [['a', true], ['b', false]]);
+    });
+    test('L39 C · no repite la propuesta aunque también venga en candidatas', () => {
+        const a = cobro('a');
+        assert.equal(facturasDe(item({ aplicaciones: [{ cobroId: 'a', monto: 1, cobro: a }], candidatas: [a, a] })).length, 1);
+    });
+    test('L40 C · aplicación sin datos de la factura se omite, sin reventar', () => assert.deepEqual(facturasDe(item({ aplicaciones: [{ cobroId: 'x', monto: 1, cobro: null }] })), []));
+    test('L41 P · debe: saldo si está pendiente, total si ya se pagó', () => {
+        assert.equal(debeDe(cobro('a', { saldo: 5000 })), 5000);
+        assert.equal(debeDe({ pagada: true, saldo: 0, monto: 35700 }), 35700);
+    });
+    test('L42 P · cuadre exacto, con tolerancia de $1 del IVA', () => {
+        assert.equal(cuadre(11900, [cobro('a')]).tipo, 'exacto');
+        assert.equal(cuadre(59499, [cobro('a', { saldo: 59500 })]).tipo, 'exacto');
+    });
+    test('L43 P · paga menos → abono parcial con lo que falta', () => assert.deepEqual(cuadre(10000, [cobro('a')]), { tipo: 'parcial', dif: 1900, debe: 11900 }));
+    test('L44 P · paga más → sobra', () => assert.deepEqual(cuadre(107100, [cobro('a', { saldo: 35700 }), cobro('b', { saldo: 35700 })]), { tipo: 'sobra', dif: 35700, debe: 71400 }));
+    test('L45 C · sin facturas elegidas → «nada»', () => assert.equal(cuadre(11900, []).tipo, 'nada'));
+    test('L46 P · meses de servicio de las facturas involucradas, sin repetir', () => {
+        const it = item({ aplicaciones: [{ cobroId: 'a', monto: 1, cobro: cobro('a') }], candidatas: [cobro('b', { periodo: '2026-08' }), cobro('c')] });
+        assert.deepEqual(mesesDe(it).sort(), ['2026-08', '2026-09']);
+    });
+});
+
+describe('L · la pantalla y el servidor', () => {
+    const pantalla = readFileSync(new URL('../../src/components/bancos/BandejaPagos.jsx', import.meta.url), 'utf8');
+    const servidor = readFileSync(new URL('../../src/services/flow/pagosFlow.js', import.meta.url), 'utf8');
+    test('L47 P · cada fila muestra quién pagó, qué decía, a qué se aplica y el mes de servicio', () => {
+        for (const t of ['Quién pagó', 'Qué decía el pago', 'Se aplica a', 'servicio ']) assert.ok(pantalla.includes(t), t);
+    });
+    test('L48 P · el detalle explica el pago, quién es y por qué esa factura, con su vencimiento', () => {
+        for (const t of ['1 · El pago', '2 · Quién pagó', '3 · Por qué esta factura', 'Vence', 'Emitida', 'Servicio']) assert.ok(pantalla.includes(t), t);
+    });
+    test('L49 C · el verde lleno solo para lo seguro: lo dudoso abre el detalle («Revisar»)', () => {
+        assert.match(pantalla, /revisar: <button[^>]*onClick=\{abrir\}/);
+        assert.doesNotMatch(pantalla, /revisar: <button[^>]*BTN\.primario/);
+    });
+    test('L50 P · el servidor manda nombre, empresas del correo y tipo de pago', () => {
+        assert.match(servidor, /export async function nombresPorCorreo/);
+        for (const t of ['pagadorNombre', 'empresasPagador', 'tipo: p.origen']) assert.ok(servidor.includes(t), t);
     });
 });
