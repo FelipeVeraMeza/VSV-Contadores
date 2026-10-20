@@ -8,7 +8,7 @@
 // (src/lib/f29Calculo.js), así lo que se ve es lo que se guarda.
 // =====================================================================
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, RefreshCw, Copy, Check, AlertCircle, ChevronDown, ChevronRight, DownloadCloud, Send } from 'lucide-react';
+import { Loader2, RefreshCw, Copy, Check, AlertCircle, DownloadCloud, Send, CheckCheck } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
 import { calcularF29, lineasSii, ETIQUETA_CAMPO_F29 } from '@/lib/f29Calculo';
@@ -18,8 +18,8 @@ import {
     avisarF29Api, extraerF29Api, leerOFallar,
 } from '@/services/declaracionesService';
 import {
-    clp, fechaCorta, PuntoEstado, PanelLateral, Seccion, Boton, ModalEstado, ModalAviso, Historial,
-    FichaTributaria, Campo, inputCls,
+    clp, fechaCorta, PanelLateral, Seccion, Boton, ModalEstado, ModalAviso, Historial,
+    FichaTributaria, Campo, inputCls, EtiquetaEstado,
 } from './comunes';
 
 const FUENTE = {
@@ -66,7 +66,7 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio }) => {
     const [recalculando, setRecalculando] = useState(false);
     const [modal, setModal] = useState(null);
     const [copiado, setCopiado] = useState(null);
-    const [verFicha, setVerFicha] = useState(false);
+    const [pestana, setPestana] = useState('resumen');
     const [notas, setNotas] = useState('');
 
     const cargar = useCallback(async () => {
@@ -214,8 +214,9 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio }) => {
     const total = Number(calc.total_pagar) || 0;
     const faltan = diasHasta(d.vencimiento);
     const alertas = d.alertas || [];
+    const cerrada = ['declarado', 'no_declarar'].includes(d.estado);
 
-    // EL PRÓXIMO PASO según el estado: un botón principal y los secundarios.
+    // LOS BOTONES según el estado: uno principal y los demás como enlaces.
     const pasos = {
         pendiente: [
             esAdmin && { t: 'Extraer del SII', i: DownloadCloud, on: extraer, primario: true },
@@ -223,36 +224,65 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio }) => {
             { t: 'No declarar este mes', on: () => pedirEstado('no_declarar', 'Excluir') },
         ],
         datos_listos: [
-            { t: 'Marcar guardado en el SII', on: () => pedirEstado('guardado', 'Marcar guardado'), primario: true },
-            { t: 'Recalcular', i: RefreshCw, on: recalcular, cargando: recalculando },
-            esAdmin && { t: 'Extraer del SII', i: DownloadCloud, on: extraer },
+            { t: 'Marcar guardado en el SII', i: CheckCheck, on: () => pedirEstado('guardado', 'Marcar guardado'), primario: true },
+            { t: 'Recalcular', on: recalcular, cargando: recalculando },
+            esAdmin && { t: 'Extraer del SII', on: extraer },
         ],
         guardado: total > 0 ? [
-            { t: 'Avisar «disponible para pago»', i: Send, on: () => abrirAviso('disponible'), primario: true },
+            { t: 'Avisar al cliente', i: Send, on: () => abrirAviso('disponible'), primario: true },
             { t: 'Ya pagó: marcar declarado', on: () => pedirEstado('declarado', 'Marcar declarado') },
             { t: 'Volver a datos listos', on: () => pedirEstado('datos_listos', 'Volver') },
         ] : [
             { t: 'Avisar «declarado» y cerrar', i: Send, on: () => abrirAviso('declarado'), primario: true },
-            { t: 'Marcar declarado sin avisar', on: () => pedirEstado('declarado', 'Marcar declarado') },
+            { t: 'Cerrar sin avisar', on: () => pedirEstado('declarado', 'Marcar declarado') },
             { t: 'Volver a datos listos', on: () => pedirEstado('datos_listos', 'Volver') },
         ],
         notificado: [
-            { t: 'Pagó: marcar declarado', on: () => pedirEstado('declarado', 'Marcar declarado'), primario: true },
-            { t: 'Reenviar aviso', i: Send, on: () => abrirAviso('disponible') },
+            { t: 'Registrar pago', i: CheckCheck, on: () => pedirEstado('declarado', 'Registrar pago'), primario: true },
+            { t: 'Reenviar aviso', on: () => abrirAviso('disponible') },
             { t: 'Volver a guardado', on: () => pedirEstado('guardado', 'Volver') },
         ],
         vencido: [
-            { t: 'Pagó: marcar declarado', on: () => pedirEstado('declarado', 'Marcar declarado'), primario: true },
-            { t: 'Reenviar aviso', i: Send, on: () => abrirAviso('disponible') },
+            { t: 'Registrar pago', i: CheckCheck, on: () => pedirEstado('declarado', 'Registrar pago'), primario: true },
+            { t: 'Reenviar aviso', on: () => abrirAviso('disponible') },
         ],
         declarado: [
-            { t: 'Enviar aviso «declarado»', i: Send, on: () => abrirAviso('declarado') },
+            { t: 'Enviar aviso «declarado»', on: () => abrirAviso('declarado') },
             { t: 'Volver a notificado', on: () => pedirEstado('notificado', 'Volver') },
         ],
         no_declarar: [
             { t: 'Volver a pendiente', on: () => pedirEstado('pendiente', 'Reactivar'), primario: true },
         ],
     }[d.estado].filter(Boolean);
+    const principal = pasos.find(p => p.primario);
+    const otros = pasos.filter(p => p !== principal);
+
+    // QUÉ TOCA AHORA, en una frase.
+    const queToca = {
+        pendiente: 'Junta las cifras del mes: extráelas del SII o ingrésalas a mano.',
+        datos_listos: 'Revisa las cifras y guarda la declaración en el SII.',
+        guardado: total > 0 ? `Avísale al cliente que debe pagar ${clp(total)} antes del ${fechaCorta(d.vencimiento)}.` : 'No tiene impuesto: avísale que quedó declarada y se cierra.',
+        notificado: 'El cliente ya fue avisado. Cuando pague, registra la fecha de pago.',
+        vencido: 'Venció sin pago registrado. Si ya pagó, registra la fecha; si no, reenvía el aviso.',
+        declarado: 'Listo: este mes quedó cerrado.',
+        no_declarar: 'Este mes no se declara para este cliente.',
+    }[d.estado];
+
+    // LA LÍNEA DE AVANCE: cuatro etapas que se entienden sin conocer los estados.
+    const ETAPAS = [
+        { t: 'Cifras', estados: ['pendiente', 'datos_listos'] },
+        { t: 'Guardado en el SII', estados: ['guardado'] },
+        { t: 'Aviso al cliente', estados: ['notificado', 'vencido'] },
+        { t: 'Pagado', estados: ['declarado'] },
+    ];
+    const actual = d.estado === 'declarado' ? ETAPAS.length : ETAPAS.findIndex(e => e.estados.includes(d.estado));
+
+    const PESTANAS = [
+        { id: 'resumen', t: 'Resumen' },
+        { id: 'sii', t: 'Para el SII' },
+        { id: 'ficha', t: 'Ficha del cliente' },
+        { id: 'historial', t: 'Historial', n: (d.eventos || []).length },
+    ];
 
     return (
         <PanelLateral abierto onCerrar={onCerrar}
@@ -262,178 +292,225 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio }) => {
                 <span className="text-slate-300">·</span>
                 <span>F29 de {nombrePeriodo(d.periodo)}</span>
                 <span className="text-slate-300">·</span>
-                <PuntoEstado info={ESTADO_F29[d.estado]} />
-                <span className="text-slate-300">·</span>
-                <span className={faltan !== null && faltan < 0 && !['declarado', 'no_declarar'].includes(d.estado) ? 'text-red-600' : ''}>
-                    vence {fechaCorta(d.vencimiento)}{faltan !== null && faltan >= 0 && !['declarado', 'no_declarar'].includes(d.estado) ? ` (${faltan === 0 ? 'hoy' : `en ${faltan} d`})` : ''}
-                </span>
+                <EtiquetaEstado info={ESTADO_F29[d.estado]} />
             </>}>
-            <div className="p-4 space-y-3">
-                {/* Próximo paso */}
-                <div className="flex flex-wrap items-center gap-2">
-                    {pasos.map(p => (
-                        <Boton key={p.t} primario={p.primario} onClick={p.on} cargando={p.cargando}>
-                            {p.i && !p.cargando && <p.i size={13} />} {p.t}
-                        </Boton>
-                    ))}
-                    <div className="ml-auto flex items-center gap-1.5">
-                        <span className="text-[11px] text-slate-400">Responsable</span>
-                        <select value={d.responsableId || ''} onChange={(e) => guardarNotasYResp({ responsableId: e.target.value || null })}
-                            className="bg-white border border-[#efe8dd] rounded-md text-xs text-slate-700 px-2 py-1 focus:outline-none">
-                            <option value="">Sin asignar</option>
-                            {equipo.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}
-                        </select>
+            <div className="p-5 space-y-4">
+                {/* Avance y próximo paso */}
+                <section className="bg-white border border-[#efe8dd] rounded-xl p-4 shadow-sm">
+                    {d.estado !== 'no_declarar' && (
+                        <ol className="flex items-center mb-4">
+                            {ETAPAS.map((e, i) => {
+                                const hecha = i < actual;
+                                const enCurso = i === actual;
+                                return (
+                                    <li key={e.t} className={`flex items-center ${i < ETAPAS.length - 1 ? 'flex-1' : ''}`}>
+                                        <span className="flex items-center gap-2">
+                                            <span className={`h-6 w-6 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${
+                                                hecha ? 'bg-emerald-500 text-white' : enCurso ? (d.estado === 'vencido' ? 'bg-red-500 text-white' : 'bg-slate-900 text-white') : 'bg-slate-100 text-slate-400'}`}>
+                                                {hecha ? <Check size={13} /> : i + 1}
+                                            </span>
+                                            <span className={`text-[12px] whitespace-nowrap ${enCurso ? 'font-semibold text-slate-900' : hecha ? 'text-slate-600' : 'text-slate-400'}`}>{e.t}</span>
+                                        </span>
+                                        {i < ETAPAS.length - 1 && <span className={`flex-1 h-px mx-3 ${hecha ? 'bg-emerald-300' : 'bg-slate-200'}`} />}
+                                    </li>
+                                );
+                            })}
+                        </ol>
+                    )}
+                    <div className="flex items-start gap-4 flex-wrap">
+                        <div className="flex-1 min-w-[220px]">
+                            <p className="text-[11px] font-medium text-slate-400 uppercase tracking-wide">Próximo paso</p>
+                            <p className="text-[14px] text-slate-800 mt-0.5">{queToca}</p>
+                            {!cerrada && (
+                                <p className={`text-[12px] mt-1 ${faltan !== null && faltan < 0 ? 'text-red-600' : 'text-slate-500'}`}>
+                                    Vence el {fechaCorta(d.vencimiento)}
+                                    {faltan !== null && (faltan < 0 ? ` · venció hace ${-faltan} día${faltan === -1 ? '' : 's'}` : faltan === 0 ? ' · hoy' : ` · en ${faltan} día${faltan === 1 ? '' : 's'}`)}
+                                </p>
+                            )}
+                        </div>
+                        {principal && (
+                            <Boton primario onClick={principal.on} cargando={principal.cargando} className="h-9 px-4 text-[13px]">
+                                {principal.i && !principal.cargando && <principal.i size={15} />} {principal.t}
+                            </Boton>
+                        )}
                     </div>
-                </div>
+                    <div className="flex items-center gap-x-4 gap-y-1 flex-wrap mt-3 pt-3 border-t border-[#f5f0e8]">
+                        {otros.map(p => (
+                            <button key={p.t} onClick={p.on} disabled={p.cargando}
+                                className="text-[12px] text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2 disabled:opacity-50">
+                                {p.cargando ? 'Trabajando…' : p.t}
+                            </button>
+                        ))}
+                        <div className="ml-auto flex items-center gap-2">
+                            <span className="text-[12px] text-slate-400">Responsable</span>
+                            <select value={d.responsableId || ''} onChange={(e) => guardarNotasYResp({ responsableId: e.target.value || null })}
+                                className="h-8 bg-white border border-[#efe8dd] rounded-lg text-[12px] text-slate-700 px-2 focus:outline-none">
+                                <option value="">Sin asignar</option>
+                                {equipo.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}
+                            </select>
+                        </div>
+                    </div>
+                </section>
 
                 {alertas.length > 0 && (
-                    <ul className="space-y-1">
+                    <ul className="space-y-1.5">
                         {alertas.map((a, i) => (
-                            <li key={i} className={`flex items-start gap-2 text-[12px] rounded-md px-3 py-1.5 border ${
-                                a.nivel === 'error' ? 'text-red-700 bg-red-50 border-red-200' : 'text-amber-800 bg-amber-50 border-amber-200'}`}>
-                                <AlertCircle size={13} className="shrink-0 mt-0.5" /> {a.texto}
+                            <li key={i} className={`flex items-start gap-2 text-[13px] rounded-lg px-3 py-2 border ${
+                                a.nivel === 'error' ? 'text-red-800 bg-red-50 border-red-200' : 'text-amber-900 bg-amber-50 border-amber-200'}`}>
+                                <AlertCircle size={15} className="shrink-0 mt-0.5" /> {a.texto}
                             </li>
                         ))}
                     </ul>
                 )}
 
-                {/* Total */}
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                    {[
-                        ['IVA a pagar', calc.iva_pagar, calc.remanente_siguiente > 0 ? `remanente ${clp(calc.remanente_siguiente)}` : null],
-                        ['PPM', calc.ppm, `${String(entrada.tasa_ppm).replace('.', ',')} %`],
-                        ['Retención honorarios', calc.retencion_honorarios, null],
-                        ['Impuesto único', entrada.impuesto_unico, null],
-                    ].map(([t, v, s]) => (
-                        <div key={t} className="bg-white border border-[#efe8dd] rounded-lg px-3 py-2">
-                            <p className="text-[11px] text-slate-500 truncate">{t}</p>
-                            <p className="text-[15px] font-semibold tabular-nums text-slate-900">{clp(v)}</p>
-                            {s && <p className="text-[10px] text-slate-400 tabular-nums">{s}</p>}
-                        </div>
+                {/* Pestañas */}
+                <div className="flex gap-1 border-b border-[#efe8dd]">
+                    {PESTANAS.map(p => (
+                        <button key={p.id} onClick={() => setPestana(p.id)}
+                            className={`px-3 py-2 text-[13px] -mb-px border-b-2 transition-colors ${
+                                pestana === p.id ? 'border-slate-900 text-slate-900 font-medium' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+                            {p.t}{p.n ? <span className="ml-1.5 text-[11px] text-slate-400">{p.n}</span> : null}
+                        </button>
                     ))}
-                    <div className="bg-slate-900 rounded-lg px-3 py-2 text-white">
-                        <p className="text-[11px] text-white/60">Total a pagar</p>
-                        <p className="text-[15px] font-semibold tabular-nums">{clp(calc.total_pagar)}</p>
-                        {calc.sin_movimiento && <p className="text-[10px] text-white/60">sin movimiento</p>}
-                    </div>
                 </div>
 
-                {/* Cifras */}
-                <Seccion titulo="Cifras del mes"
-                    extra={!editable ? <span className="text-[11px] text-slate-400">Ya se avisó al cliente: para corregir, vuelve a «Datos listos».</span> : null}>
-                    <div className="grid md:grid-cols-2 gap-x-6 gap-y-4">
-                        {GRUPOS.map(g => (
-                            <div key={g.titulo}>
-                                <p className="text-[11px] font-medium text-slate-500 mb-1.5">{g.titulo}</p>
-                                <div className="space-y-1">
-                                    {g.campos.map(k => {
-                                        const o = d.origen?.[camel(k)];
-                                        const fuente = FUENTE[o?.fuente] || FUENTE.sin_dato;
-                                        const valor = borrador[k] !== undefined ? borrador[k] : mostrar(k, d[camel(k)]);
-                                        const cambiado = cambiados.includes(k);
-                                        return (
-                                            <div key={k} className="flex items-center gap-2">
-                                                <label className="text-[12px] text-slate-600 flex-1 min-w-0 truncate" title={ETIQUETA_CAMPO_F29[k]}>{ETIQUETA_CAMPO_F29[k]}</label>
-                                                <span className={`text-[9px] px-1.5 py-0.5 rounded border shrink-0 ${fuente.c}`}
-                                                    title={o ? `${fuente.t}${o.usuario ? ` · ${o.usuario}` : ''}${o.fecha ? ` · ${new Date(o.fecha).toLocaleString('es-CL')}` : ''}${o.motivo ? `\n«${o.motivo}»` : ''}` : 'Sin dato'}>
-                                                    {fuente.t}
-                                                </span>
-                                                <input value={valor} disabled={!editable} inputMode="decimal"
-                                                    onChange={(e) => setBorrador(b => ({ ...b, [k]: e.target.value }))}
-                                                    className={`w-32 text-right tabular-nums border rounded-md px-2 py-1 text-[13px] focus:outline-none ${
-                                                        cambiado ? 'border-amber-400 bg-amber-50/40' : 'border-slate-200 bg-white'} disabled:bg-slate-50 disabled:text-slate-500`} />
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                    {cambiados.length > 0 && (
-                        <div className="mt-4 flex flex-col sm:flex-row gap-2 sm:items-end border-t border-[#f5f0e8] pt-3">
-                            <div className="flex-1">
-                                <Campo label={`Motivo del ajuste${pisaFuente ? '' : ' (opcional)'}`} ayuda={pisaFuente ? 'reemplaza un dato del sistema' : undefined}>
-                                    <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ej.: factura de compra registrada fuera de plazo"
-                                        className={inputCls} />
-                                </Campo>
-                            </div>
-                            <Boton onClick={() => setBorrador({})}>Descartar</Boton>
-                            <Boton primario onClick={guardar} cargando={guardando}>Guardar {cambiados.length} cambio{cambiados.length === 1 ? '' : 's'}</Boton>
-                        </div>
-                    )}
-                </Seccion>
-
-                {/* Para copiar al SII */}
-                <Seccion titulo="Para copiar al SII" extra={<span className="text-[11px] text-slate-400">Códigos del F29 · clic para copiar</span>}>
-                    <div className="divide-y divide-[#f5f0e8]">
-                        {lineasSii(completa).map(l => (
-                            <button key={l.codigo} onClick={() => copiar(l.codigo, l.esTasa ? String(l.valor).replace('.', ',') : l.valor)}
-                                className={`w-full flex items-center gap-3 py-1.5 text-left hover:bg-slate-50 rounded px-1 ${l.total ? 'font-semibold' : ''}`}>
-                                <span className="w-10 text-[11px] text-slate-400 tabular-nums">[{l.codigo}]</span>
-                                <span className="flex-1 text-[12px] text-slate-700">{l.glosa}</span>
-                                <span className="text-[13px] tabular-nums text-slate-900">{l.esTasa ? `${String(l.valor).replace('.', ',')} %` : clp(l.valor)}</span>
-                                {copiado === l.codigo ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} className="text-slate-300" />}
-                            </button>
-                        ))}
-                    </div>
-                </Seccion>
-
-                {/* Meses anteriores */}
-                {(d.historial || []).length > 0 && (
-                    <Seccion titulo="Meses anteriores">
-                        <table className="w-full text-[12px]">
-                            <thead>
-                                <tr className="text-[11px] text-slate-400 text-right">
-                                    <th className="text-left font-normal pb-1">Mes</th>
-                                    <th className="font-normal pb-1">Ventas netas</th>
-                                    <th className="font-normal pb-1">Compras netas</th>
-                                    <th className="font-normal pb-1">IVA</th>
-                                    <th className="font-normal pb-1">PPM</th>
-                                    <th className="font-normal pb-1">Total</th>
-                                    <th className="font-normal pb-1">Remanente</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {d.historial.slice(0, 6).map(h => (
-                                    <tr key={h.periodo} className="text-right tabular-nums text-slate-600 border-t border-[#f5f0e8]">
-                                        <td className="text-left py-1">{nombrePeriodo(h.periodo)}</td>
-                                        <td>{clp(h.ventasNetas)}</td><td>{clp(h.comprasNetas)}</td>
-                                        <td>{clp(h.ivaPagar)}</td><td>{clp(h.ppm)}</td>
-                                        <td className="text-slate-900">{clp(h.totalPagar)}</td><td>{clp(h.remanenteSiguiente)}</td>
-                                    </tr>
+                {pestana === 'resumen' && (
+                    <div className="space-y-4">
+                        {/* Cuánto paga y por qué */}
+                        <section className="bg-white border border-[#efe8dd] rounded-xl shadow-sm">
+                            <div className="px-4 py-3 space-y-2">
+                                {[
+                                    ['IVA a pagar', calc.iva_pagar, calc.remanente_siguiente > 0 ? `Queda un remanente de ${clp(calc.remanente_siguiente)} para el próximo mes.` : null],
+                                    [`PPM · ${String(entrada.tasa_ppm).replace('.', ',')} % de las ventas`, calc.ppm, null],
+                                    ['Retención de honorarios', calc.retencion_honorarios, null],
+                                    ['Impuesto único de los trabajadores', entrada.impuesto_unico, null],
+                                ].map(([t, v, nota]) => (
+                                    <div key={t}>
+                                        <div className="flex items-center justify-between text-[13px]">
+                                            <span className="text-slate-600">{t}</span>
+                                            <span className={`tabular-nums ${Number(v) ? 'text-slate-900' : 'text-slate-300'}`}>{clp(v)}</span>
+                                        </div>
+                                        {nota && <p className="text-[11px] text-sky-700">{nota}</p>}
+                                    </div>
                                 ))}
-                            </tbody>
-                        </table>
+                            </div>
+                            <div className="flex items-center justify-between px-4 py-3 border-t border-[#efe8dd] bg-slate-50/60 rounded-b-xl">
+                                <span className="text-[14px] font-semibold text-slate-900">Total a pagar</span>
+                                <span className="text-xl font-semibold tabular-nums text-slate-900">{clp(calc.total_pagar)}</span>
+                            </div>
+                        </section>
+
+                        {/* Cifras */}
+                        <Seccion titulo="Cifras del mes"
+                            extra={!editable
+                                ? <span className="text-[11px] text-slate-400">Ya se avisó al cliente: para corregir, vuelve a «Datos listos».</span>
+                                : <span className="text-[11px] text-slate-400">La etiqueta dice de dónde salió cada cifra</span>}>
+                            <div className="grid md:grid-cols-2 gap-x-8 gap-y-5">
+                                {GRUPOS.map(g => (
+                                    <div key={g.titulo}>
+                                        <p className="text-[12px] font-semibold text-slate-700 mb-2">{g.titulo}</p>
+                                        <div className="space-y-1.5">
+                                            {g.campos.map(k => {
+                                                const o = d.origen?.[camel(k)];
+                                                const fuente = FUENTE[o?.fuente] || FUENTE.sin_dato;
+                                                const valor = borrador[k] !== undefined ? borrador[k] : mostrar(k, d[camel(k)]);
+                                                const cambiado = cambiados.includes(k);
+                                                return (
+                                                    <div key={k} className="flex items-center gap-2">
+                                                        <label className="text-[13px] text-slate-600 flex-1 min-w-0 truncate" title={ETIQUETA_CAMPO_F29[k]}>{ETIQUETA_CAMPO_F29[k]}</label>
+                                                        <span className={`text-[10px] px-1.5 py-0.5 rounded-md border shrink-0 ${fuente.c}`}
+                                                            title={o ? `${fuente.t}${o.usuario ? ` · ${o.usuario}` : ''}${o.fecha ? ` · ${new Date(o.fecha).toLocaleString('es-CL')}` : ''}${o.motivo ? `\n«${o.motivo}»` : ''}` : 'Sin dato'}>
+                                                            {fuente.t}
+                                                        </span>
+                                                        <input value={valor} disabled={!editable} inputMode="decimal"
+                                                            onChange={(e) => setBorrador(b => ({ ...b, [k]: e.target.value }))}
+                                                            className={`w-28 h-8 text-right tabular-nums border rounded-lg px-2 text-[13px] focus:outline-none focus:border-slate-400 ${
+                                                                cambiado ? 'border-amber-400 bg-amber-50/50' : 'border-slate-200 bg-white'} disabled:bg-slate-50 disabled:text-slate-500`} />
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                            {cambiados.length > 0 && (
+                                <div className="mt-4 flex flex-col sm:flex-row gap-2 sm:items-end border-t border-[#f5f0e8] pt-3">
+                                    <div className="flex-1">
+                                        <Campo label={`Motivo del ajuste${pisaFuente ? '' : ' (opcional)'}`} ayuda={pisaFuente ? 'reemplaza un dato del sistema' : undefined}>
+                                            <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ej.: factura de compra registrada fuera de plazo"
+                                                className={inputCls} />
+                                        </Campo>
+                                    </div>
+                                    <Boton onClick={() => setBorrador({})}>Descartar</Boton>
+                                    <Boton primario onClick={guardar} cargando={guardando}>Guardar {cambiados.length} cambio{cambiados.length === 1 ? '' : 's'}</Boton>
+                                </div>
+                            )}
+                        </Seccion>
+
+                        <Seccion titulo="Notas internas">
+                            <textarea value={notas} onChange={(e) => setNotas(e.target.value)} rows={2}
+                                placeholder="Lo que el próximo que abra esta declaración debería saber"
+                                className={`${inputCls} resize-none`} />
+                            {notas !== (d.notas || '') && (
+                                <div className="flex justify-end mt-2"><Boton primario onClick={() => guardarNotasYResp({ notas })}>Guardar nota</Boton></div>
+                            )}
+                        </Seccion>
+
+                        {(d.historial || []).length > 0 && (
+                            <Seccion titulo="Meses anteriores">
+                                <table className="w-full text-[12px]">
+                                    <thead>
+                                        <tr className="text-[11px] text-slate-400 text-right">
+                                            <th className="text-left font-normal pb-1.5">Mes</th>
+                                            <th className="font-normal pb-1.5">Ventas netas</th>
+                                            <th className="font-normal pb-1.5">Compras netas</th>
+                                            <th className="font-normal pb-1.5">Total pagado</th>
+                                            <th className="font-normal pb-1.5">Remanente</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {d.historial.slice(0, 6).map(h => (
+                                            <tr key={h.periodo} className="text-right tabular-nums text-slate-600 border-t border-[#f5f0e8]">
+                                                <td className="text-left py-1.5">{nombrePeriodo(h.periodo)}</td>
+                                                <td>{clp(h.ventasNetas)}</td><td>{clp(h.comprasNetas)}</td>
+                                                <td className="text-slate-900">{clp(h.totalPagar)}</td><td>{clp(h.remanenteSiguiente)}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </Seccion>
+                        )}
+                    </div>
+                )}
+
+                {pestana === 'sii' && (
+                    <Seccion titulo="Para copiar al SII" extra={<span className="text-[11px] text-slate-400">Clic en una línea para copiar el monto</span>}>
+                        <div className="divide-y divide-[#f5f0e8]">
+                            {lineasSii(completa).map(l => (
+                                <button key={l.codigo} onClick={() => copiar(l.codigo, l.esTasa ? String(l.valor).replace('.', ',') : l.valor)}
+                                    className={`w-full flex items-center gap-3 py-2 text-left hover:bg-slate-50 rounded-lg px-2 ${l.total ? 'font-semibold' : ''}`}>
+                                    <span className="w-12 text-[11px] text-slate-400 tabular-nums">[{l.codigo}]</span>
+                                    <span className="flex-1 text-[13px] text-slate-700">{l.glosa}</span>
+                                    <span className="text-[13px] tabular-nums text-slate-900">{l.esTasa ? `${String(l.valor).replace('.', ',')} %` : clp(l.valor)}</span>
+                                    {copiado === l.codigo ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} className="text-slate-300" />}
+                                </button>
+                            ))}
+                        </div>
                     </Seccion>
                 )}
 
-                {/* Ficha */}
-                <Seccion titulo={
-                    <button onClick={() => setVerFicha(v => !v)} className="flex items-center gap-1">
-                        {verFicha ? <ChevronDown size={13} /> : <ChevronRight size={13} />} Ficha tributaria del cliente
-                    </button>}
-                    extra={!verFicha ? <span className="text-[11px] text-slate-400">
-                        PPM {d.ficha?.tasaPpm != null ? `${String(d.ficha.tasaPpm).replace('.', ',')} %` : 'sin definir'}
-                        {' · '}vence el {d.ficha?.diaVencimientoF29 || 20}{d.ficha?.postergaIva ? ' · posterga IVA' : ''}
-                        {' · '}avisos a {(d.correos || []).length ? d.correos.join(', ') : 'nadie (sin correo)'}
-                    </span> : null}>
-                    {verFicha ? <FichaTributaria ficha={d.ficha} onGuardar={guardarFicha} modulo="iva" />
-                        : <p className="text-[11px] text-slate-400">Tasa de PPM, día de vencimiento, postergación de IVA y a quién se avisa.</p>}
-                </Seccion>
+                {pestana === 'ficha' && (
+                    <Seccion titulo="Ficha tributaria del cliente"
+                        extra={<span className="text-[11px] text-slate-400">Avisos a {(d.correos || []).length ? d.correos.join(', ') : 'nadie (sin correo)'}</span>}>
+                        <FichaTributaria ficha={d.ficha} onGuardar={guardarFicha} modulo="iva" />
+                    </Seccion>
+                )}
 
-                {/* Notas */}
-                <Seccion titulo="Notas internas">
-                    <textarea value={notas} onChange={(e) => setNotas(e.target.value)} rows={2}
-                        placeholder="Lo que el próximo que abra esta declaración debería saber"
-                        className={`${inputCls} resize-none`} />
-                    {notas !== (d.notas || '') && (
-                        <div className="flex justify-end mt-2"><Boton primario onClick={() => guardarNotasYResp({ notas })}>Guardar nota</Boton></div>
-                    )}
-                </Seccion>
-
-                <Seccion titulo="Historial">
-                    <Historial eventos={d.eventos} etiquetaEstado={(e) => ESTADO_F29[e]?.label || e} />
-                </Seccion>
+                {pestana === 'historial' && (
+                    <Seccion titulo="Historial">
+                        <Historial eventos={d.eventos} etiquetaEstado={(e) => ESTADO_F29[e]?.label || e} />
+                    </Seccion>
+                )}
             </div>
 
             {modal?.tipo === 'estado' && (

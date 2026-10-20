@@ -1,17 +1,25 @@
 // =====================================================================
-// IVA · F29 DEL MES · 20-10-2026
+// IVA · F29 DEL MES · 20-10-2026 (diseño revisado el mismo día)
 // ---------------------------------------------------------------------
-// Una fila por cliente. Se trabaja de izquierda a derecha como el equipo
-// ya lo hacía: juntar cifras, guardar en el SII, avisar, confirmar pago.
-// Las acciones masivas aparecen solo cuando hay filas elegidas: con nada
-// marcado son ruido.
+// «Más simple y entendible»: arriba qué es la pantalla y de qué mes;
+// después cinco tarjetas que dicen cuántos hay en cada etapa y qué
+// significa; y una tabla donde cada cliente muestra su estado como
+// etiqueta y su PRÓXIMO PASO como botón. El detalle se abre al lado.
+// Las acciones masivas aparecen solo cuando hay filas elegidas.
 // =====================================================================
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Loader2, Search, AlertTriangle, RefreshCw, Download, Send, DownloadCloud, CheckCheck, AlertCircle } from 'lucide-react';
+import {
+    Loader2, Search, AlertTriangle, RefreshCw, Download, Send, DownloadCloud, CheckCheck, AlertCircle, Info,
+    FileText, FileEdit, Eye, Clock, CheckCircle2, MoreHorizontal, PlusCircle,
+} from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
+import { ThemedSelect } from '@/components/ui/ThemedSelect';
+import {
+    DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu';
 import { ESTADO_F29, periodoQueToca, periodoValido, nombrePeriodo, diasHasta } from '@/lib/declaraciones';
 import {
     listarF29Api, generarF29Api, estadoMasivoF29Api, avisarF29Api, progresoAvisosF29Api,
@@ -19,9 +27,10 @@ import {
 } from '@/services/declaracionesService';
 import { descargarCsv } from '@/services/rrhhReportes';
 import {
-    clp, fechaCorta, claveCamel, Kpi, PuntoEstado, Iniciales, SelectorMes, Pildoras, Boton,
-    ModalEstado, ModalAviso, BarraProgreso, Modal, Campo, inputCls,
+    clp, fechaCorta, claveCamel, Boton, ModalEstado, ModalAviso, BarraProgreso, Modal, Campo, inputCls,
+    Encabezado, TarjetaResumen, EtiquetaEstado, Persona, MenuMes, Aviso, Filtros, Paginacion, Vacio,
 } from './comunes';
+import DetalleF29 from './DetalleF29';
 
 // LA UTM DE LOS DOS MESES · sin ella el remanente no se reajusta. Es un dato
 // nacional (lo publica el SII cada mes) y lo comparten todas las organizaciones,
@@ -50,7 +59,6 @@ const ModalUtm = ({ indicadores, onGuardar, onCerrar }) => {
         </Modal>
     );
 };
-import DetalleF29 from './DetalleF29';
 
 const FILTROS = [
     { id: 'todos', label: 'Todas' },
@@ -62,6 +70,63 @@ const FILTROS = [
     { id: 'alertas', label: 'Con alertas' },
     { id: 'no_declarar', label: 'No declarar', estados: ['no_declarar'] },
 ];
+
+const aptaParaAviso = (d, tipo) => (tipo === 'disponible'
+    ? ['guardado', 'notificado', 'vencido'].includes(d.estado) && Number(d.totalPagar) > 0
+    : d.estado === 'declarado' || (d.estado === 'guardado' && Number(d.totalPagar) <= 0));
+
+// El próximo paso de cada fila, en palabras de quien trabaja el F29.
+const proximoPaso = (d) => {
+    switch (d.estado) {
+        case 'pendiente': return { t: 'Preparar', accion: 'detalle' };
+        case 'datos_listos': return { t: 'Revisar', accion: 'detalle' };
+        case 'guardado': return Number(d.totalPagar) > 0
+            ? { t: 'Avisar', accion: 'disponible', primario: true }
+            : { t: 'Avisar y cerrar', accion: 'declarado', primario: true };
+        case 'notificado': return { t: 'Registrar pago', accion: 'detalle' };
+        case 'vencido': return { t: 'Registrar pago', accion: 'detalle', primario: true };
+        default: return { t: 'Ver', accion: 'detalle' };
+    }
+};
+
+// Cuándo vence, dicho en días.
+const textoPlazo = (d) => {
+    if (['declarado', 'no_declarar'].includes(d.estado)) return null;
+    const f = diasHasta(d.vencimiento);
+    if (f === null) return null;
+    if (f < 0) return { t: `venció hace ${-f} día${f === -1 ? '' : 's'}`, c: 'text-red-600' };
+    if (f === 0) return { t: 'vence hoy', c: 'text-amber-700' };
+    if (f <= 5) return { t: `en ${f} día${f === 1 ? '' : 's'}`, c: 'text-amber-700' };
+    return { t: `en ${f} días`, c: 'text-slate-400' };
+};
+
+// Qué compone el monto: solo lo que tiene valor.
+const Conceptos = ({ d }) => {
+    const items = [];
+    if (Number(d.ivaPagar) > 0) items.push(['IVA', d.ivaPagar]);
+    if (Number(d.ppm) > 0) items.push(['PPM', d.ppm]);
+    if (Number(d.retencionHonorarios) > 0) items.push(['Ret.', d.retencionHonorarios]);
+    if (Number(d.impuestoUnico) > 0) items.push(['Imp. único', d.impuestoUnico]);
+    const remanente = Number(d.remanenteSiguiente) > 0;
+    if (!items.length && !remanente) {
+        return <span className="text-[12px] text-slate-400">{d.estado === 'pendiente' ? 'Sin cifras aún' : 'Sin movimiento'}</span>;
+    }
+    return (
+        <div className="flex flex-wrap gap-1">
+            {items.map(([t, v]) => (
+                <span key={t} className="inline-flex items-center gap-1 rounded-md bg-slate-50 border border-slate-200 px-1.5 py-0.5 text-[11px] text-slate-600 whitespace-nowrap">
+                    {t} <span className="tabular-nums text-slate-800">{clp(v)}</span>
+                </span>
+            ))}
+            {remanente && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-[11px] text-sky-700 whitespace-nowrap"
+                    title="Crédito a favor que pasa al mes siguiente">
+                    Remanente <span className="tabular-nums">{clp(d.remanenteSiguiente)}</span>
+                </span>
+            )}
+        </div>
+    );
+};
 
 const IvaMensual = () => {
     const { user } = useAuth();
@@ -75,25 +140,25 @@ const IvaMensual = () => {
     const [cargando, setCargando] = useState(true);
     const [filtro, setFiltro] = useState('todos');
     const [busqueda, setBusqueda] = useState('');
-    const [responsable, setResponsable] = useState('');
+    const [responsable, setResponsable] = useState('todos');
     const [seleccion, setSeleccion] = useState(() => new Set());
     const [abierto, setAbierto] = useState(null);
     const [generando, setGenerando] = useState(false);
-    const [modal, setModal] = useState(null);       // { tipo: 'aviso'|'guardado', … }
+    const [modal, setModal] = useState(null);
     const [extraccion, setExtraccion] = useState(null);
     const [avisos, setAvisos] = useState(null);
+    const [pagina, setPagina] = useState(1);
+    const [porPagina, setPorPagina] = useState(50);
 
     const cargar = useCallback(async () => {
         if (!sid) return;
         try {
-            const d = await leerOFallar(listarF29Api(sid, periodo));
-            setDatos(d);
+            setDatos(await leerOFallar(listarF29Api(sid, periodo)));
         } catch (e) {
             toast({ variant: 'destructive', title: 'No se pudo cargar el mes', description: e.message });
         } finally { setCargando(false); }
     }, [sid, periodo]);
-
-    useEffect(() => { setCargando(true); setSeleccion(new Set()); cargar(); }, [cargar]);
+    useEffect(() => { setCargando(true); setSeleccion(new Set()); setPagina(1); cargar(); }, [cargar]);
 
     const [indicadores, setIndicadores] = useState(null);
     const cargarIndicadores = useCallback(async () => {
@@ -101,7 +166,9 @@ const IvaMensual = () => {
         try { setIndicadores(await leerOFallar(leerIndicadoresApi(sid, periodo))); } catch { setIndicadores(null); }
     }, [sid, periodo]);
     useEffect(() => { cargarIndicadores(); }, [cargarIndicadores]);
-    const faltaUtm = indicadores && (!indicadores.actual?.utm || !indicadores.anterior?.utm);
+    // Solo con una respuesta completa: una a medias no puede tumbar la pantalla.
+    const faltaUtm = Boolean(indicadores?.actual && indicadores?.anterior?.periodo
+        && (!indicadores.actual.utm || !indicadores.anterior.utm));
 
     const guardarUtm = async (valores) => {
         try {
@@ -116,11 +183,10 @@ const IvaMensual = () => {
         }
     };
 
-    // Avance de los procesos en segundo plano. Se consulta al entrar (por si se
-    // lanzó desde otra pestaña) y cada 3 s mientras corre.
+    // Avance de los procesos en segundo plano: al entrar y cada 3 s mientras corren.
     const sondeo = useRef(null);
     const consultarProcesos = useCallback(async () => {
-        if (!sid) return;
+        if (!sid) return false;
         try {
             const [a, b] = await Promise.all([
                 leerOFallar(progresoExtraccionF29Api(sid)).catch(() => null),
@@ -155,16 +221,22 @@ const IvaMensual = () => {
         return declaraciones.filter(d => {
             if (f?.estados && !f.estados.includes(d.estado)) return false;
             if (filtro === 'alertas' && !(d.alertas || []).length) return false;
-            if (responsable && (d.responsableId || '') !== (responsable === 'sin' ? '' : responsable)) return false;
+            if (responsable !== 'todos' && (d.responsableId || '') !== (responsable === 'sin' ? '' : responsable)) return false;
             if (q && !`${d.razonSocial} ${d.rut || ''} ${d.responsableNombre || ''}`.toLowerCase().includes(q)) return false;
             return true;
         });
     }, [declaraciones, filtro, busqueda, responsable]);
+    useEffect(() => { setPagina(1); }, [filtro, busqueda, responsable, porPagina]);
+    const visibles = filtradas.slice((pagina - 1) * porPagina, pagina * porPagina);
 
     const elegidas = filtradas.filter(d => seleccion.has(d.id));
-    const todasMarcadas = filtradas.length > 0 && elegidas.length === filtradas.length;
+    const todasMarcadas = visibles.length > 0 && visibles.every(d => seleccion.has(d.id));
     const alternar = (id) => setSeleccion(prev => { const s = new Set(prev); if (s.has(id)) s.delete(id); else s.add(id); return s; });
-    const alternarTodas = () => setSeleccion(todasMarcadas ? new Set() : new Set(filtradas.map(d => d.id)));
+    const alternarTodas = () => setSeleccion(prev => {
+        const s = new Set(prev);
+        if (todasMarcadas) visibles.forEach(d => s.delete(d.id)); else visibles.forEach(d => s.add(d.id));
+        return s;
+    });
 
     const generar = async () => {
         setGenerando(true);
@@ -177,9 +249,9 @@ const IvaMensual = () => {
         } finally { setGenerando(false); }
     };
 
-    const extraer = async () => {
+    const extraer = async (lista) => {
         try {
-            const ids = elegidas.filter(d => ['pendiente', 'datos_listos', 'guardado'].includes(d.estado)).map(d => d.id);
+            const ids = lista.filter(d => ['pendiente', 'datos_listos', 'guardado'].includes(d.estado)).map(d => d.id);
             if (!ids.length) { toast({ title: 'Nada que extraer', description: 'Solo se extrae lo que todavía no se avisó al cliente.' }); return; }
             const d = await leerOFallar(extraerF29Api(sid, ids));
             setExtraccion(d.progreso);
@@ -191,12 +263,10 @@ const IvaMensual = () => {
         }
     };
 
-    const abrirAviso = async (tipo) => {
-        const aptas = elegidas.filter(d => (tipo === 'disponible'
-            ? ['guardado', 'notificado', 'vencido'].includes(d.estado) && Number(d.totalPagar) > 0
-            : d.estado === 'declarado' || (d.estado === 'guardado' && Number(d.totalPagar) <= 0)));
+    const abrirAviso = async (tipo, lista) => {
+        const aptas = lista.filter(d => aptaParaAviso(d, tipo));
         if (!aptas.length) {
-            toast({ title: 'Ninguna elegida se puede avisar así',
+            toast({ title: 'No se puede avisar así',
                 description: tipo === 'disponible' ? 'El aviso de pago es para declaraciones guardadas con impuesto.' : 'El aviso «declarado» es para las pagadas o sin impuesto.' });
             return;
         }
@@ -233,6 +303,12 @@ const IvaMensual = () => {
         }
     };
 
+    const ejecutarPaso = (d) => {
+        const p = proximoPaso(d);
+        if (p.accion === 'detalle') setAbierto(d.id);
+        else abrirAviso(p.accion, [d]);
+    };
+
     const exportar = () => descargarCsv(
         `f29_${periodo}.csv`,
         ['Empresa', 'RUT', 'Estado', 'Vence', 'Ventas netas', 'Ventas exentas', 'Compras netas', 'Compras exentas',
@@ -246,46 +322,49 @@ const IvaMensual = () => {
 
     const listosParaGuardar = elegidas.filter(d => d.estado === 'datos_listos').length;
     const procesoActivo = extraccion?.activo || avisos?.activo;
+    const opcionesResponsable = [
+        { value: 'todos', label: 'Todos los responsables' },
+        { value: 'sin', label: 'Sin responsable' },
+        ...equipo.map(u => ({ value: u.id, label: u.nombre })),
+    ];
+    const accionMenu = 'text-[13px] cursor-pointer gap-2';
 
     return (
-        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-3 h-full min-h-0">
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 flex-shrink-0">
-                <Kpi label="Por preparar" value={n('pendiente') + n('datos_listos')}
-                    sub={n('datos_listos') ? `${n('datos_listos')} con datos` : undefined}
-                    onClick={() => setFiltro('preparar')} activo={filtro === 'preparar'} />
-                <Kpi label="Guardadas por avisar" value={n('guardado')}
-                    onClick={() => setFiltro('guardado')} activo={filtro === 'guardado'} />
-                <Kpi label="Esperando pago" value={n('notificado')} sub={resumen.totalPagar > 0 ? `${clp(resumen.totalPagar)} por pagar` : undefined}
-                    onClick={() => setFiltro('notificado')} activo={filtro === 'notificado'} />
-                <Kpi label="Vencidas" value={n('vencido')} acento={n('vencido') > 0 ? 'text-red-600' : 'text-slate-900'}
-                    onClick={() => setFiltro('vencido')} activo={filtro === 'vencido'} />
-                <Kpi label="Declaradas" value={n('declarado')} sub={`de ${resumen.total || 0}`}
-                    onClick={() => setFiltro('declarado')} activo={filtro === 'declarado'} />
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-4 h-full min-h-0">
+            <Encabezado icono={FileText} titulo="IVA · F29"
+                subtitulo="Declaración mensual de cada cliente: cifras, aviso y pago."
+                derecha={<MenuMes periodo={periodo} onChange={setPeriodo} prefijo="F29 de " />} />
+
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
+                <TarjetaResumen icono={FileEdit} tono="sky" titulo="Por preparar" valor={n('pendiente') + n('datos_listos')}
+                    descripcion="Faltan cifras o revisarlas antes de guardar en el SII."
+                    onClick={() => setFiltro(filtro === 'preparar' ? 'todos' : 'preparar')} activo={filtro === 'preparar'} />
+                <TarjetaResumen icono={Eye} tono="violet" titulo="Por avisar" valor={n('guardado')}
+                    descripcion="Guardadas en el SII; falta avisar al cliente."
+                    onClick={() => setFiltro(filtro === 'guardado' ? 'todos' : 'guardado')} activo={filtro === 'guardado'} />
+                <TarjetaResumen icono={Clock} tono="amber" titulo="Esperando pago" valor={n('notificado')}
+                    descripcion={resumen.totalPagar > 0 ? `${clp(resumen.totalPagar)} por pagar entre todos.` : 'Avisados; falta que paguen.'}
+                    onClick={() => setFiltro(filtro === 'notificado' ? 'todos' : 'notificado')} activo={filtro === 'notificado'} />
+                <TarjetaResumen icono={AlertTriangle} tono="red" titulo="Vencidas" valor={n('vencido')}
+                    descripcion="Pasó la fecha de pago sin que se registrara."
+                    onClick={() => setFiltro(filtro === 'vencido' ? 'todos' : 'vencido')} activo={filtro === 'vencido'} />
+                <TarjetaResumen icono={CheckCircle2} tono="emerald" titulo="Declaradas" valor={n('declarado')}
+                    descripcion={`Cerradas este mes, de ${resumen.total || 0} clientes.`}
+                    onClick={() => setFiltro(filtro === 'declarado' ? 'todos' : 'declarado')} activo={filtro === 'declarado'} />
             </div>
 
-            {faltaUtm && (
-                <div className="flex items-center gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex-shrink-0">
-                    <AlertTriangle size={14} className="shrink-0" />
-                    <span className="flex-1">
-                        Falta la UTM de {[!indicadores.anterior?.utm && nombrePeriodo(indicadores.anterior.periodo), !indicadores.actual?.utm && nombrePeriodo(periodo)].filter(Boolean).join(' y ')}:
-                        sin ella el remanente del mes anterior no se reajusta.
-                    </span>
-                    {esAdmin
-                        ? <Boton onClick={() => setModal({ tipo: 'utm' })}>Cargar UTM</Boton>
-                        : <span className="text-amber-700">Pídesela a un administrador.</span>}
-                </div>
-            )}
-
             {resumen.sinGenerar > 0 && (
-                <div className="flex items-center gap-2 text-xs text-sky-800 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 flex-shrink-0">
-                    <AlertTriangle size={14} className="shrink-0" />
-                    <span className="flex-1">
-                        <span className="font-semibold">{resumen.sinGenerar} cliente{resumen.sinGenerar === 1 ? '' : 's'} de la cartera</span> sin declaración de {nombrePeriodo(periodo)}.
-                    </span>
-                    <Boton onClick={generar} cargando={generando}>Generar {resumen.sinGenerar}</Boton>
-                </div>
+                <Aviso icono={Info} tono="sky"
+                    accion={<Boton onClick={generar} cargando={generando}>{!generando && <RefreshCw size={13} />} Generar {resumen.sinGenerar}</Boton>}>
+                    <span className="font-medium">{resumen.sinGenerar} cliente{resumen.sinGenerar === 1 ? '' : 's'} de la cartera</span> sin declaración de {nombrePeriodo(periodo)}.
+                </Aviso>
             )}
-
+            {faltaUtm && (
+                <Aviso icono={AlertTriangle} tono="amber"
+                    accion={esAdmin ? <Boton onClick={() => setModal({ tipo: 'utm' })}>Cargar UTM</Boton> : <span className="text-[12px]">Pídesela a un administrador.</span>}>
+                    Falta la UTM de {[!indicadores.anterior?.utm && nombrePeriodo(indicadores.anterior.periodo), !indicadores.actual?.utm && nombrePeriodo(periodo)].filter(Boolean).join(' y ')}: sin ella el remanente no se reajusta.
+                </Aviso>
+            )}
             {extraccion && (extraccion.activo || extraccion.errores?.length > 0) && (
                 <BarraProgreso progreso={extraccion} texto={extraccion.activo ? 'Extrayendo del SII con las claves de cada cliente…'
                     : `Extracción terminada: ${extraccion.exitos} listas, ${extraccion.fallidos} con error`} />
@@ -295,147 +374,168 @@ const IvaMensual = () => {
                     : `Avisos: ${avisos.enviados} enviados, ${avisos.fallidos} fallidos`} />
             )}
 
-            <div className="flex flex-col lg:flex-row lg:items-center gap-2.5 flex-shrink-0">
-                <SelectorMes periodo={periodo} onChange={setPeriodo} etiqueta="F29 de" />
-                <div className="relative flex-1 min-w-[180px]">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+            <div className="flex flex-col md:flex-row md:items-center gap-2 flex-shrink-0">
+                <div className="relative flex-1 min-w-[200px]">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                     <input placeholder="Buscar empresa, RUT o responsable…" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
-                        className="w-full pl-9 pr-3 py-1.5 bg-white border border-[#efe8dd] rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-400" />
+                        className="w-full h-9 pl-9 pr-3 bg-white border border-[#efe8dd] rounded-lg text-[13px] text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-400" />
                 </div>
-                <select value={responsable} onChange={(e) => setResponsable(e.target.value)}
-                    className="bg-white border border-[#efe8dd] rounded-lg text-xs text-slate-600 px-2 py-1.5 focus:outline-none focus:border-slate-400">
-                    <option value="">Todos los responsables</option>
-                    <option value="sin">Sin responsable</option>
-                    {equipo.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}
-                </select>
-                <Boton onClick={exportar} title="Descargar la lista filtrada en CSV (abre en Excel)"><Download size={13} /> Exportar</Boton>
-                <Boton onClick={() => { setCargando(true); cargar(); }} title="Recargar"><RefreshCw size={13} /></Boton>
+                <div className="w-full md:w-60">
+                    <ThemedSelect value={responsable} onChange={setResponsable} options={opcionesResponsable}
+                        className="h-9 bg-white border-[#efe8dd] text-[13px] text-slate-700 rounded-lg" />
+                </div>
+                <Boton onClick={exportar} title="Descargar la lista filtrada en CSV (abre en Excel)" className="h-9"><Download size={14} /> Exportar</Boton>
+                <Boton onClick={() => { setCargando(true); cargar(); }} title="Recargar" className="h-9 w-9 px-0"><RefreshCw size={14} /></Boton>
             </div>
 
-            {/* Los filtros en su propia línea: junto a los controles se partían en dos y apretaban el buscador. */}
-            <div className="flex-shrink-0">
-                <Pildoras valor={filtro} onChange={setFiltro}
-                    opciones={FILTROS.map(f => ({ ...f, n: f.id === 'todos' ? declaraciones.length
-                        : f.id === 'alertas' ? declaraciones.filter(d => (d.alertas || []).length).length
-                            : (f.estados || []).reduce((s, e) => s + n(e), 0) }))} />
-            </div>
+            <Filtros valor={filtro} onChange={setFiltro}
+                opciones={FILTROS.map(f => ({ ...f, n: f.id === 'todos' ? declaraciones.length
+                    : f.id === 'alertas' ? declaraciones.filter(d => (d.alertas || []).length).length
+                        : (f.estados || []).reduce((s, e) => s + n(e), 0) }))} />
 
             {elegidas.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2 bg-slate-900 text-white rounded-lg px-3 py-2 flex-shrink-0">
-                    <span className="text-xs mr-1"><span className="font-semibold tabular-nums">{elegidas.length}</span> elegida{elegidas.length === 1 ? '' : 's'}</span>
+                <div className="flex flex-wrap items-center gap-2 bg-slate-900 text-white rounded-xl px-4 py-2.5 shadow-sm flex-shrink-0">
+                    <span className="text-[13px] mr-1"><span className="font-semibold tabular-nums">{elegidas.length}</span> seleccionada{elegidas.length === 1 ? '' : 's'}</span>
                     {esAdmin && (
-                        <button onClick={extraer} disabled={procesoActivo}
-                            className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 disabled:opacity-40">
-                            <DownloadCloud size={13} /> Extraer del SII
+                        <button onClick={() => extraer(elegidas)} disabled={procesoActivo}
+                            className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40">
+                            <DownloadCloud size={14} /> Extraer del SII
                         </button>
                     )}
                     {listosParaGuardar > 0 && (
                         <button onClick={() => setModal({ tipo: 'guardado' })}
-                            className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20">
-                            <CheckCheck size={13} /> Marcar guardadas en el SII ({listosParaGuardar})
+                            className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20">
+                            <CheckCheck size={14} /> Marcar guardadas en el SII ({listosParaGuardar})
                         </button>
                     )}
-                    <button onClick={() => abrirAviso('disponible')} disabled={procesoActivo}
-                        className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 disabled:opacity-40">
-                        <Send size={13} /> Avisar «disponible para pago»
+                    <button onClick={() => abrirAviso('disponible', elegidas)} disabled={procesoActivo}
+                        className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40">
+                        <Send size={14} /> Avisar «disponible para pago»
                     </button>
-                    <button onClick={() => abrirAviso('declarado')} disabled={procesoActivo}
-                        className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 disabled:opacity-40">
-                        <Send size={13} /> Avisar «declarado»
+                    <button onClick={() => abrirAviso('declarado', elegidas)} disabled={procesoActivo}
+                        className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40">
+                        <Send size={14} /> Avisar «declarado»
                     </button>
-                    <button onClick={() => setSeleccion(new Set())} className="ml-auto text-xs text-white/70 hover:text-white">Quitar selección</button>
+                    <button onClick={() => setSeleccion(new Set())} className="ml-auto text-[12px] text-white/70 hover:text-white">Quitar selección</button>
                 </div>
             )}
 
-            <div className="flex-1 min-h-0 flex flex-col">
+            <div className="flex-1 min-h-0 flex flex-col rounded-xl border border-[#efe8dd] bg-white shadow-sm overflow-hidden">
                 {cargando ? (
-                    <div className="flex items-center justify-center py-16 rounded-xl border border-[#efe8dd] bg-white">
-                        <Loader2 className="h-5 w-5 text-slate-400 animate-spin" />
-                    </div>
-                ) : !declaraciones.length ? (
-                    <div className="flex flex-col items-center justify-center gap-2 py-16 rounded-xl border border-[#efe8dd] bg-white text-center">
-                        <p className="text-[13px] text-slate-700">No hay declaraciones de {nombrePeriodo(periodo)}.</p>
-                        <p className="text-[11px] text-slate-400 max-w-sm">Se crean solas cada mañana para la cartera con F29. También puedes generarlas ahora.</p>
-                        <Boton primario onClick={generar} cargando={generando} className="mt-2">Generar el mes</Boton>
-                    </div>
+                    <div className="flex items-center justify-center py-20"><Loader2 className="h-5 w-5 text-slate-400 animate-spin" /></div>
                 ) : (
-                    <div className="min-h-0 overflow-auto rounded-xl border border-[#efe8dd] bg-white">
-                        <table className="w-full min-w-[960px] text-left border-collapse">
-                            <thead className="bg-slate-50/80 sticky top-0 z-10 backdrop-blur">
-                                <tr className="border-b border-[#efe8dd] text-[11px] text-slate-500">
-                                    <th className="pl-4 pr-1 py-2 w-[1%]">
-                                        <input type="checkbox" checked={todasMarcadas} onChange={alternarTodas} className="accent-slate-900" aria-label="Elegir todas" />
-                                    </th>
-                                    <th className="px-3 py-2 font-medium">Empresa</th>
-                                    <th className="px-3 py-2 font-medium text-right">Ventas netas</th>
-                                    <th className="px-3 py-2 font-medium text-right">Compras netas</th>
-                                    <th className="px-3 py-2 font-medium text-right">IVA</th>
-                                    <th className="px-3 py-2 font-medium text-right">PPM</th>
-                                    <th className="px-3 py-2 font-medium text-right" title="Retención de honorarios + impuesto único">Ret. + IU</th>
-                                    <th className="px-3 py-2 font-medium text-right">Total a pagar</th>
-                                    <th className="px-3 py-2 font-medium">Vence</th>
-                                    <th className="px-3 py-2 font-medium">Estado</th>
-                                    <th className="pl-3 pr-4 py-2 font-medium w-[64px]"></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {filtradas.map(d => {
-                                    const alertas = d.alertas || [];
-                                    const errores = alertas.filter(a => a.nivel === 'error').length;
-                                    const faltan = diasHasta(d.vencimiento);
-                                    const cerrada = ['declarado', 'no_declarar'].includes(d.estado);
-                                    const ret = Number(d.retencionHonorarios || 0) + Number(d.impuestoUnico || 0);
-                                    return (
-                                        <tr key={d.id} onClick={() => setAbierto(d.id)}
-                                            className={`border-b border-[#f5f0e8] last:border-0 hover:bg-slate-50/60 transition-colors cursor-pointer ${seleccion.has(d.id) ? 'bg-slate-50' : ''}`}>
-                                            <td className="pl-4 pr-1 py-2" onClick={(e) => e.stopPropagation()}>
-                                                <input type="checkbox" checked={seleccion.has(d.id)} onChange={() => alternar(d.id)} className="accent-slate-900" aria-label={`Elegir ${d.razonSocial}`} />
-                                            </td>
-                                            <td className="px-3 py-2">
-                                                <span className="flex items-center gap-2 min-w-0">
-                                                    <span className="text-[13px] text-slate-800 truncate max-w-[280px]" title={d.razonSocial}>{d.razonSocial}</span>
-                                                    {d.moroso && <span className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded shrink-0" title="Tiene honorarios impagos o el servicio suspendido">debe</span>}
-                                                    {d.sinMovimiento && d.estado !== 'pendiente' && <span className="text-[10px] text-slate-500 bg-slate-100 border border-[#efe8dd] px-1.5 py-0.5 rounded shrink-0">sin movimiento</span>}
-                                                </span>
-                                                <span className="text-[11px] text-slate-400 tabular-nums">{d.rut || '—'}</span>
-                                            </td>
-                                            <td className="px-3 py-2 text-right text-[13px] tabular-nums text-slate-700">{clp(d.ventasNetas)}</td>
-                                            <td className="px-3 py-2 text-right text-[13px] tabular-nums text-slate-700">{clp(d.comprasNetas)}</td>
-                                            <td className="px-3 py-2 text-right text-[13px] tabular-nums text-slate-700">
-                                                {Number(d.ivaPagar) > 0 ? clp(d.ivaPagar) : <span className="text-slate-400" title="Remanente para el mes siguiente">rem. {clp(d.remanenteSiguiente)}</span>}
-                                            </td>
-                                            <td className="px-3 py-2 text-right text-[13px] tabular-nums text-slate-700">{clp(d.ppm)}</td>
-                                            <td className="px-3 py-2 text-right text-[13px] tabular-nums text-slate-500">{ret ? clp(ret) : '—'}</td>
-                                            <td className="px-3 py-2 text-right text-[13px] tabular-nums font-medium text-slate-900">{clp(d.totalPagar)}</td>
-                                            <td className="px-3 py-2">
-                                                <span className={`text-[12px] whitespace-nowrap tabular-nums ${!cerrada && faltan !== null && faltan < 0 ? 'text-red-600' : !cerrada && faltan !== null && faltan <= 3 ? 'text-amber-700' : 'text-slate-600'}`}>
-                                                    {fechaCorta(d.vencimiento)}
-                                                    {!cerrada && faltan !== null && faltan >= 0 && faltan <= 7 && <span className="text-slate-400"> · {faltan === 0 ? 'hoy' : `${faltan} d`}</span>}
-                                                </span>
-                                            </td>
-                                            <td className="px-3 py-2">
-                                                <PuntoEstado info={ESTADO_F29[d.estado]} />
-                                                {d.fueraDePlazo && <p className="text-[10px] text-red-500">pagado fuera de plazo</p>}
-                                            </td>
-                                            <td className="pl-3 pr-4 py-2">
-                                                <span className="flex items-center gap-1.5 justify-end">
-                                                    {alertas.length > 0 && (
-                                                        <span title={alertas.map(a => a.texto).join('\n')} className="shrink-0 inline-flex">
-                                                            <AlertCircle size={14} className={`shrink-0 ${errores ? 'text-red-500' : 'text-amber-500'}`} />
-                                                        </span>
-                                                    )}
-                                                    <Iniciales nombre={d.responsableNombre} />
-                                                </span>
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                                {!filtradas.length && (
-                                    <tr><td colSpan={11} className="px-4 py-10 text-center text-[12px] text-slate-400">Nada con estos filtros.</td></tr>
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
+                    <>
+                        <div className="flex-1 min-h-0 overflow-auto">
+                            <table className="w-full min-w-[980px] text-left border-collapse">
+                                <thead className="bg-slate-50 sticky top-0 z-10">
+                                    <tr className="border-b border-[#efe8dd] text-[12px] text-slate-500">
+                                        <th className="pl-4 pr-2 py-2.5 w-10">
+                                            <input type="checkbox" checked={todasMarcadas} onChange={alternarTodas} disabled={!visibles.length}
+                                                className="h-4 w-4 accent-slate-900 align-middle" aria-label="Seleccionar todas" />
+                                        </th>
+                                        <th className="px-3 py-2.5 font-medium">Cliente / Empresa</th>
+                                        <th className="px-3 py-2.5 font-medium">Responsable</th>
+                                        <th className="px-3 py-2.5 font-medium min-w-[190px]">Conceptos</th>
+                                        <th className="px-3 py-2.5 font-medium">Estado</th>
+                                        <th className="px-3 py-2.5 font-medium">Vencimiento</th>
+                                        <th className="px-3 py-2.5 font-medium text-right whitespace-nowrap">Monto a pagar</th>
+                                        <th className="pl-3 pr-4 py-2.5 font-medium text-right">Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {visibles.map(d => {
+                                        const alertas = d.alertas || [];
+                                        const errores = alertas.filter(a => a.nivel === 'error').length;
+                                        const plazo = textoPlazo(d);
+                                        const paso = proximoPaso(d);
+                                        const puedeExtraer = esAdmin && ['pendiente', 'datos_listos', 'guardado'].includes(d.estado);
+                                        const avisable = aptaParaAviso(d, 'disponible') ? 'disponible' : aptaParaAviso(d, 'declarado') ? 'declarado' : null;
+                                        return (
+                                            <tr key={d.id} onClick={() => setAbierto(d.id)}
+                                                className={`border-b border-[#f5f0e8] last:border-0 hover:bg-slate-50/70 transition-colors cursor-pointer ${seleccion.has(d.id) ? 'bg-slate-50' : ''}`}>
+                                                <td className="pl-4 pr-2 py-3" onClick={(e) => e.stopPropagation()}>
+                                                    <input type="checkbox" checked={seleccion.has(d.id)} onChange={() => alternar(d.id)}
+                                                        className="h-4 w-4 accent-slate-900 align-middle" aria-label={`Seleccionar ${d.razonSocial}`} />
+                                                </td>
+                                                <td className="px-3 py-3 max-w-[250px]">
+                                                    <span className="flex items-center gap-1.5 min-w-0">
+                                                        <span className="text-[13px] font-medium text-slate-900 truncate" title={d.razonSocial}>{d.razonSocial}</span>
+                                                        {alertas.length > 0 && (
+                                                            <span title={alertas.map(a => a.texto).join('\n')} className="shrink-0 inline-flex">
+                                                                <AlertCircle size={14} className={`shrink-0 ${errores ? 'text-red-500' : 'text-amber-500'}`} />
+                                                            </span>
+                                                        )}
+                                                    </span>
+                                                    <span className="block text-[12px] text-slate-500 tabular-nums">
+                                                        {d.rut || 'Sin RUT'}
+                                                        {d.moroso && <span className="text-amber-700"> · honorarios impagos</span>}
+                                                    </span>
+                                                </td>
+                                                <td className="px-3 py-3 max-w-[150px]"><Persona nombre={d.responsableNombre} corto /></td>
+                                                <td className="px-3 py-3"><Conceptos d={d} /></td>
+                                                <td className="px-3 py-3"><EtiquetaEstado info={ESTADO_F29[d.estado]} /></td>
+                                                <td className="px-3 py-3 whitespace-nowrap">
+                                                    <span className="block text-[13px] text-slate-700">{fechaCorta(d.vencimiento)}</span>
+                                                    {plazo && <span className={`block text-[11px] ${plazo.c}`}>{plazo.t}</span>}
+                                                </td>
+                                                <td className="px-3 py-3 text-right text-[14px] font-semibold tabular-nums text-slate-900 whitespace-nowrap">{clp(d.totalPagar)}</td>
+                                                <td className="pl-3 pr-4 py-3" onClick={(e) => e.stopPropagation()}>
+                                                    <div className="flex items-center justify-end gap-1.5">
+                                                        <button onClick={() => ejecutarPaso(d)}
+                                                            className={`h-8 px-3 rounded-lg text-[12px] font-medium whitespace-nowrap transition-colors ${
+                                                                paso.primario ? 'bg-slate-900 text-white hover:bg-slate-700' : 'border border-[#efe8dd] bg-white text-slate-700 hover:bg-slate-50'}`}>
+                                                            {paso.t}
+                                                        </button>
+                                                        <DropdownMenu>
+                                                            <DropdownMenuTrigger asChild>
+                                                                <button aria-label="Más acciones"
+                                                                    className="h-8 w-8 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center">
+                                                                    <MoreHorizontal size={16} />
+                                                                </button>
+                                                            </DropdownMenuTrigger>
+                                                            <DropdownMenuContent align="end" className="bg-white border-slate-200 w-52">
+                                                                <DropdownMenuItem className={accionMenu} onSelect={() => setAbierto(d.id)}>
+                                                                    <FileText size={14} /> Abrir detalle
+                                                                </DropdownMenuItem>
+                                                                {avisable && (
+                                                                    <DropdownMenuItem className={accionMenu} onSelect={() => abrirAviso(avisable, [d])}>
+                                                                        <Send size={14} /> {avisable === 'disponible' ? 'Avisar «disponible»' : 'Avisar «declarado»'}
+                                                                    </DropdownMenuItem>
+                                                                )}
+                                                                {puedeExtraer && (
+                                                                    <>
+                                                                        <DropdownMenuSeparator />
+                                                                        <DropdownMenuItem className={accionMenu} disabled={procesoActivo} onSelect={() => extraer([d])}>
+                                                                            <DownloadCloud size={14} /> Extraer del SII
+                                                                        </DropdownMenuItem>
+                                                                    </>
+                                                                )}
+                                                            </DropdownMenuContent>
+                                                        </DropdownMenu>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                            {!declaraciones.length && (
+                                <Vacio icono={FileText} titulo={`No hay declaraciones de ${nombrePeriodo(periodo)}.`}
+                                    texto="Se crean solas cada mañana para la cartera con F29. También puedes generarlas ahora.">
+                                    <Boton primario onClick={generar} cargando={generando} className="h-9 px-4">
+                                        {!generando && <PlusCircle size={15} />} Generar el mes
+                                    </Boton>
+                                </Vacio>
+                            )}
+                            {declaraciones.length > 0 && !filtradas.length && (
+                                <Vacio icono={Search} titulo="Nada con estos filtros." texto="Prueba con otro estado, responsable o búsqueda.">
+                                    <Boton onClick={() => { setFiltro('todos'); setBusqueda(''); setResponsable('todos'); }} className="h-9 px-4">Limpiar filtros</Boton>
+                                </Vacio>
+                            )}
+                        </div>
+                        <Paginacion total={filtradas.length} pagina={pagina} porPagina={porPagina}
+                            onPagina={setPagina} onPorPagina={setPorPagina} />
+                    </>
                 )}
             </div>
 
@@ -443,7 +543,6 @@ const IvaMensual = () => {
                 <DetalleF29 id={abierto} equipo={equipo} esAdmin={esAdmin}
                     onCerrar={() => setAbierto(null)} onCambio={cargar} />
             )}
-
             {modal?.tipo === 'aviso' && (
                 <ModalAviso titulo={modal.aviso === 'disponible' ? 'Avisar «F29 disponible para pago»' : 'Avisar «F29 declarado»'}
                     cantidad={modal.ids.length} sinCorreo={modal.sinCorreo} vista={modal.vista}

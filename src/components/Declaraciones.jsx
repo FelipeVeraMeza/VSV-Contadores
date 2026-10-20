@@ -32,10 +32,13 @@ const Declaraciones = () => {
 
     return (
         <div className="h-full flex flex-col gap-3 relative">
-            <div className="flex items-baseline gap-3 flex-shrink-0 flex-wrap">
-                <h1 className="text-lg md:text-xl font-black text-slate-900 uppercase tracking-tight">{info.title}</h1>
-                <p className="text-slate-400 text-[11px]">{info.sub}</p>
-            </div>
+            {/* El IVA trae su propio encabezado (con el mes a la derecha). */}
+            {sub !== 'iva' && (
+                <div className="flex items-baseline gap-3 flex-shrink-0 flex-wrap">
+                    <h1 className="text-lg md:text-xl font-black text-slate-900 uppercase tracking-tight">{info.title}</h1>
+                    <p className="text-slate-400 text-[11px]">{info.sub}</p>
+                </div>
+            )}
             <div className="flex-1 min-h-0">
                 <AnimatePresence mode="wait">
                     <motion.div key={sub} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}

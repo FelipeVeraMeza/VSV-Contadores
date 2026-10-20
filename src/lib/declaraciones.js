@@ -19,13 +19,13 @@
 export const ESTADOS_F29 = ['pendiente', 'datos_listos', 'guardado', 'notificado', 'declarado', 'vencido', 'no_declarar'];
 
 export const ESTADO_F29 = {
-    pendiente:    { label: 'Pendiente',    punto: 'bg-slate-400',   texto: 'text-slate-600' },
-    datos_listos: { label: 'Datos listos', punto: 'bg-sky-500',     texto: 'text-slate-700' },
-    guardado:     { label: 'Guardado',     punto: 'bg-violet-500',  texto: 'text-slate-700' },
-    notificado:   { label: 'Notificado',   punto: 'bg-amber-500',   texto: 'text-slate-700' },
-    declarado:    { label: 'Declarado',    punto: 'bg-emerald-500', texto: 'text-slate-600' },
-    vencido:      { label: 'Vencido',      punto: 'bg-red-500',     texto: 'text-red-600 font-medium' },
-    no_declarar:  { label: 'No declarar',  punto: 'bg-slate-300',   texto: 'text-slate-400' },
+    pendiente:    { label: 'Pendiente',    punto: 'bg-slate-400',   texto: 'text-slate-600',  badge: 'bg-slate-100 text-slate-700 ring-slate-200' },
+    datos_listos: { label: 'Datos listos', punto: 'bg-sky-500',     texto: 'text-slate-700',  badge: 'bg-sky-50 text-sky-700 ring-sky-200' },
+    guardado:     { label: 'Guardado',     punto: 'bg-violet-500',  texto: 'text-slate-700',  badge: 'bg-violet-50 text-violet-700 ring-violet-200' },
+    notificado:   { label: 'Notificado',   punto: 'bg-amber-500',   texto: 'text-slate-700',  badge: 'bg-amber-50 text-amber-700 ring-amber-200' },
+    declarado:    { label: 'Declarado',    punto: 'bg-emerald-500', texto: 'text-slate-600',  badge: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
+    vencido:      { label: 'Vencido',      punto: 'bg-red-500',     texto: 'text-red-600 font-medium', badge: 'bg-red-50 text-red-700 ring-red-200' },
+    no_declarar:  { label: 'No declarar',  punto: 'bg-slate-300',   texto: 'text-slate-400',  badge: 'bg-white text-slate-400 ring-slate-200' },
 };
 
 // Desde cada estado, a cuáles se puede ir. Lo que no está acá, no se puede.

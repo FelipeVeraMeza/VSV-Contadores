@@ -691,7 +691,15 @@ const server = app.listen(PORT, () => {
 
   // Vuelve a levantar las sesiones de WhatsApp ya vinculadas (las credenciales
   // viven en la BD). Las que nunca se escanearon esperan al botón "Conectar".
-  alArrancar('reconectar WhatsApp', reconectarSesionesGuardadas);
+  //
+  // WHATSAPP_AUTOCONECTAR=0 lo salta (20-10-2026): para levantar un servidor
+  // local mientras Railway sigue conectado. Dos instancias con la misma sesión
+  // se botan entre ellas en bucle (error 440 connectionReplaced).
+  if (process.env.WHATSAPP_AUTOCONECTAR !== '0') {
+    alArrancar('reconectar WhatsApp', reconectarSesionesGuardadas);
+  } else {
+    console.log('📵 WhatsApp: no se reconecta al arrancar (WHATSAPP_AUTOCONECTAR=0).');
+  }
 
   // Si el servidor se cayó (o se desplegó) a mitad de un envío masivo, la
   // campaña quedó en 'enviando' en la base aunque en memoria ya no hay nada

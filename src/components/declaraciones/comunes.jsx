@@ -8,7 +8,10 @@
 // =====================================================================
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, X, Loader2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronDown, X, Loader2, Calendar, Check } from 'lucide-react';
+import {
+    DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
+} from '@/components/ui/dropdown-menu';
 import { iniciales } from '@/components/tareas/estilos';
 import { nombrePeriodo, sumarMesesPeriodo, periodoQueToca } from '@/lib/declaraciones';
 
@@ -121,7 +124,7 @@ export const PanelLateral = ({ abierto, onCerrar, titulo, subtitulo, acciones, c
     return createPortal(
         <div className="fixed inset-0 z-[120] flex justify-end bg-black/25" onClick={onCerrar}>
             <aside onClick={(e) => e.stopPropagation()}
-                className="h-full w-full max-w-[760px] bg-[#fbfaf7] border-l border-[#efe8dd] shadow-2xl flex flex-col">
+                className="h-full w-full max-w-[840px] bg-[#fbfaf7] border-l border-[#efe8dd] shadow-2xl flex flex-col">
                 <header className="px-5 py-3 border-b border-[#efe8dd] bg-white flex items-start gap-3 flex-shrink-0">
                     <div className="min-w-0 flex-1">
                         <h2 className="text-[15px] font-semibold text-slate-900 truncate">{titulo}</h2>
@@ -436,3 +439,179 @@ export const FichaTributaria = ({ ficha, onGuardar, modulo = 'iva' }) => {
         </div>
     );
 };
+
+// =====================================================================
+// PIEZAS DEL DISEÑO NUEVO · 20-10-2026
+// ---------------------------------------------------------------------
+// «Más simple y entendible»: cada número dice qué es, cada estado se lee
+// como etiqueta y cada fila ofrece su próximo paso. Mismos colores del
+// sistema; cambian la forma y la jerarquía.
+// =====================================================================
+
+const TONO = {
+    slate:   'bg-slate-100 text-slate-600',
+    sky:     'bg-sky-50 text-sky-600',
+    violet:  'bg-violet-50 text-violet-600',
+    amber:   'bg-amber-50 text-amber-600',
+    red:     'bg-red-50 text-red-600',
+    emerald: 'bg-emerald-50 text-emerald-600',
+};
+
+/** Título de la pantalla con su ícono y lo que va a la derecha (el mes). */
+export const Encabezado = ({ icono: Icono, titulo, subtitulo, derecha }) => (
+    <div className="flex items-center justify-between gap-4 flex-shrink-0 flex-wrap">
+        <div className="flex items-center gap-3 min-w-0">
+            <span className="h-11 w-11 rounded-xl bg-white border border-[#efe8dd] shadow-sm flex items-center justify-center shrink-0">
+                <Icono size={20} className="text-slate-700" />
+            </span>
+            <div className="min-w-0">
+                <h1 className="text-xl font-semibold text-slate-900 leading-tight">{titulo}</h1>
+                {subtitulo && <p className="text-[13px] text-slate-500">{subtitulo}</p>}
+            </div>
+        </div>
+        {derecha}
+    </div>
+);
+
+/** Tarjeta de resumen: ícono, qué es, cuánto, y una línea que lo explica. */
+export const TarjetaResumen = ({ icono: Icono, tono = 'slate', titulo, valor, descripcion, onClick, activo }) => (
+    <button type="button" onClick={onClick}
+        className={`text-left bg-white rounded-xl border px-4 py-3.5 transition-all flex gap-3 items-start ${
+            activo ? 'border-slate-400 ring-2 ring-slate-200 shadow-sm' : 'border-[#efe8dd] hover:border-slate-300 hover:shadow-sm'}`}>
+        <span className={`h-9 w-9 rounded-lg flex items-center justify-center shrink-0 ${TONO[tono]}`}>
+            <Icono size={18} />
+        </span>
+        <span className="min-w-0">
+            <span className="block text-[13px] font-medium text-slate-700">{titulo}</span>
+            <span className={`block text-2xl font-semibold tabular-nums leading-tight ${Number(valor) === 0 ? 'text-slate-300' : 'text-slate-900'}`}>{valor}</span>
+            {descripcion && <span className="block text-[11px] text-slate-500 leading-snug mt-0.5">{descripcion}</span>}
+        </span>
+    </button>
+);
+
+/** El estado como etiqueta: se lee de un vistazo en una columna larga. */
+export const EtiquetaEstado = ({ info }) => (
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-medium ring-1 ring-inset whitespace-nowrap ${info?.badge || 'bg-slate-100 text-slate-600 ring-slate-200'}`}>
+        <span className={`h-1.5 w-1.5 rounded-full ${info?.punto || 'bg-slate-400'}`} />
+        {info?.label || '—'}
+    </span>
+);
+
+/** Persona con sus iniciales y el nombre corto al lado. */
+export const Persona = ({ nombre, corto = false }) => (nombre ? (
+    <span className="inline-flex items-center gap-2 min-w-0" title={nombre}>
+        <span className="h-7 w-7 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-[10px] font-semibold text-slate-600 shrink-0">
+            {iniciales(nombre)}
+        </span>
+        <span className="text-[13px] text-slate-700 truncate">{String(nombre).split(' ').slice(0, corto ? 1 : 2).join(' ')}</span>
+    </span>
+) : <span className="text-[13px] text-slate-400">Sin asignar</span>);
+
+export const mesLargo = (p) => { const t = nombrePeriodo(p); return t.charAt(0).toUpperCase() + t.slice(1); };
+
+/** El mes como menú: los últimos 18, con flechas para el anterior y el siguiente. */
+export const MenuMes = ({ periodo, onChange, prefijo = '' }) => {
+    const toca = periodoQueToca();
+    const meses = Array.from({ length: 18 }, (_, i) => sumarMesesPeriodo(toca, -i));
+    const flecha = 'h-9 w-9 rounded-lg border border-[#efe8dd] bg-white text-slate-500 hover:text-slate-900 hover:bg-slate-50 flex items-center justify-center disabled:opacity-30';
+    return (
+        <div className="flex items-center gap-1">
+            <button onClick={() => onChange(sumarMesesPeriodo(periodo, -1))} aria-label="Mes anterior" className={flecha}>
+                <ChevronLeft size={16} />
+            </button>
+            <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                    <button className="h-9 px-3 rounded-lg border border-[#efe8dd] bg-white text-[13px] text-slate-800 hover:bg-slate-50 flex items-center gap-2 min-w-[200px] justify-between">
+                        <span className="flex items-center gap-2"><Calendar size={15} className="text-slate-500" />{prefijo}{mesLargo(periodo)}</span>
+                        <ChevronDown size={15} className="text-slate-400" />
+                    </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="bg-white border-slate-200 max-h-80 overflow-y-auto w-60">
+                    {meses.map(m => (
+                        <DropdownMenuItem key={m} onSelect={() => onChange(m)} className="text-[13px] cursor-pointer flex justify-between">
+                            <span>{mesLargo(m)}{m === toca && <span className="ml-2 text-[11px] text-slate-400">el que toca</span>}</span>
+                            {m === periodo && <Check size={14} className="text-slate-700" />}
+                        </DropdownMenuItem>
+                    ))}
+                </DropdownMenuContent>
+            </DropdownMenu>
+            <button onClick={() => onChange(sumarMesesPeriodo(periodo, 1))} disabled={periodo >= toca} aria-label="Mes siguiente" className={flecha}>
+                <ChevronRight size={16} />
+            </button>
+        </div>
+    );
+};
+
+/** Aviso de una línea con su acción a la derecha. */
+export const Aviso = ({ icono: Icono, tono = 'sky', children, accion }) => {
+    const c = {
+        sky: 'bg-sky-50/70 border-sky-200 text-sky-900',
+        amber: 'bg-amber-50/70 border-amber-200 text-amber-900',
+        red: 'bg-red-50/70 border-red-200 text-red-900',
+    }[tono];
+    return (
+        <div className={`flex items-center gap-3 rounded-xl border px-4 py-2.5 text-[13px] flex-shrink-0 ${c}`}>
+            {Icono && <Icono size={17} className="shrink-0 opacity-80" />}
+            <span className="flex-1">{children}</span>
+            {accion}
+        </div>
+    );
+};
+
+/** Pestañas de filtro con su contador. */
+export const Filtros = ({ opciones, valor, onChange }) => (
+    <div className="flex flex-wrap gap-1.5 flex-shrink-0">
+        {opciones.map(o => {
+            const activo = valor === o.id;
+            return (
+                <button key={o.id} onClick={() => onChange(o.id)}
+                    className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[13px] border transition-colors ${
+                        activo ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-[#efe8dd] text-slate-600 hover:border-slate-300 hover:text-slate-900'}`}>
+                    {o.label}
+                    <span className={`min-w-[20px] px-1.5 rounded-md text-[11px] tabular-nums ${activo ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'}`}>{o.n ?? 0}</span>
+                </button>
+            );
+        })}
+    </div>
+);
+
+/** Pie de la tabla: cuántos se ven y las páginas. */
+export const Paginacion = ({ total, pagina, porPagina, onPagina, onPorPagina, nombre = 'clientes' }) => {
+    const paginas = Math.max(1, Math.ceil(total / porPagina));
+    const desde = total ? (pagina - 1) * porPagina + 1 : 0;
+    const hasta = Math.min(total, pagina * porPagina);
+    const nums = Array.from({ length: paginas }, (_, i) => i + 1).filter(n => n === 1 || n === paginas || Math.abs(n - pagina) <= 1);
+    const caja = 'h-8 rounded-lg border border-[#efe8dd] bg-white text-slate-500 hover:bg-slate-50 disabled:opacity-30 flex items-center justify-center';
+    return (
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-t border-[#f5f0e8] flex-wrap">
+            <span className="text-[12px] text-slate-500">Mostrando {desde}–{hasta} de {total} {nombre}</span>
+            <div className="flex items-center gap-1.5">
+                <button disabled={pagina <= 1} onClick={() => onPagina(pagina - 1)} aria-label="Página anterior" className={`${caja} w-8`}><ChevronLeft size={15} /></button>
+                {nums.map((n, i) => (
+                    <React.Fragment key={n}>
+                        {i > 0 && n - nums[i - 1] > 1 && <span className="text-slate-300 px-0.5">…</span>}
+                        <button onClick={() => onPagina(n)}
+                            className={`h-8 min-w-[32px] px-2 rounded-lg text-[13px] tabular-nums ${n === pagina ? 'bg-slate-900 text-white' : 'border border-[#efe8dd] bg-white text-slate-600 hover:bg-slate-50'}`}>{n}</button>
+                    </React.Fragment>
+                ))}
+                <button disabled={pagina >= paginas} onClick={() => onPagina(pagina + 1)} aria-label="Página siguiente" className={`${caja} w-8`}><ChevronRight size={15} /></button>
+                <select value={porPagina} onChange={(e) => onPorPagina(Number(e.target.value))}
+                    className="h-8 ml-1 rounded-lg border border-[#efe8dd] bg-white text-[12px] text-slate-600 px-2 focus:outline-none">
+                    {[25, 50, 100].map(n => <option key={n} value={n}>{n} por página</option>)}
+                </select>
+            </div>
+        </div>
+    );
+};
+
+/** Lo que se ve cuando no hay nada: el ícono del módulo y qué hacer. */
+export const Vacio = ({ icono: Icono, titulo, texto, children }) => (
+    <div className="flex flex-col items-center justify-center text-center py-16 px-6">
+        <span className="h-14 w-14 rounded-2xl bg-slate-50 border border-[#efe8dd] flex items-center justify-center mb-4">
+            <Icono size={24} className="text-slate-500" />
+        </span>
+        <p className="text-[15px] font-semibold text-slate-900">{titulo}</p>
+        {texto && <p className="text-[13px] text-slate-500 max-w-md mt-1">{texto}</p>}
+        {children && <div className="flex gap-2 mt-5">{children}</div>}
+    </div>
+);
