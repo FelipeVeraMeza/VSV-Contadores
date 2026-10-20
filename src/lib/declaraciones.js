@@ -1,0 +1,173 @@
+// src/lib/declaraciones.js
+//
+// ESTADOS Y VENCIMIENTOS DE LAS DECLARACIONES MENSUALES · 20-10-2026
+//
+// Una sola definición para el F29 y para Previred, que la usan el servidor
+// (qué transición se permite, qué estado se refleja en la empresa) y la
+// pantalla (cómo se dibuja cada estado, qué botones ofrecer). Si cada lado
+// tuviera su copia, el día que se agregue un estado la pantalla ofrecería un
+// botón que el servidor rechaza.
+//
+// Los estados del F29 son los que el equipo ya usaba de palabra —pendiente,
+// guardado, notificado, declarado— más tres que faltaban: «datos listos»
+// (ya se juntaron las cifras), «vencido» (pasó la fecha sin pago) y «no
+// declarar». Ver el documento de requerimientos, sección de estados.
+
+// ---------------------------------------------------------------------------
+// F29
+// ---------------------------------------------------------------------------
+export const ESTADOS_F29 = ['pendiente', 'datos_listos', 'guardado', 'notificado', 'declarado', 'vencido', 'no_declarar'];
+
+export const ESTADO_F29 = {
+    pendiente:    { label: 'Pendiente',    punto: 'bg-slate-400',   texto: 'text-slate-600' },
+    datos_listos: { label: 'Datos listos', punto: 'bg-sky-500',     texto: 'text-slate-700' },
+    guardado:     { label: 'Guardado',     punto: 'bg-violet-500',  texto: 'text-slate-700' },
+    notificado:   { label: 'Notificado',   punto: 'bg-amber-500',   texto: 'text-slate-700' },
+    declarado:    { label: 'Declarado',    punto: 'bg-emerald-500', texto: 'text-slate-600' },
+    vencido:      { label: 'Vencido',      punto: 'bg-red-500',     texto: 'text-red-600 font-medium' },
+    no_declarar:  { label: 'No declarar',  punto: 'bg-slate-300',   texto: 'text-slate-400' },
+};
+
+// Desde cada estado, a cuáles se puede ir. Lo que no está acá, no se puede.
+// «vencido» no se elige a mano: lo pone la revisión diaria (y se sale de él
+// pagando o volviendo atrás).
+export const TRANSICIONES_F29 = {
+    pendiente:    ['datos_listos', 'no_declarar'],
+    datos_listos: ['guardado', 'pendiente', 'no_declarar'],
+    guardado:     ['notificado', 'declarado', 'datos_listos'],
+    notificado:   ['declarado', 'guardado', 'datos_listos'],
+    vencido:      ['declarado', 'notificado', 'guardado'],
+    declarado:    ['notificado', 'guardado', 'datos_listos'],
+    no_declarar:  ['pendiente'],
+};
+
+// El orden del camino normal. Ir hacia atrás exige motivo.
+const ORDEN_F29 = { pendiente: 0, no_declarar: 0, datos_listos: 1, guardado: 2, notificado: 3, vencido: 3, declarado: 4 };
+
+export const esRetrocesoF29 = (desde, hasta) => (ORDEN_F29[hasta] ?? 0) < (ORDEN_F29[desde] ?? 0)
+    || (desde === 'no_declarar' && hasta === 'pendiente');
+
+export const puedeIrF29 = (desde, hasta) => (TRANSICIONES_F29[desde] || []).includes(hasta);
+
+// Lo que se refleja en empresa.estado_f29, que leen el CRM, el score y el bot.
+export const ESTADO_EMPRESA_DE_F29 = {
+    pendiente: 'PENDIENTE', datos_listos: 'PENDIENTE', guardado: 'GUARDADO',
+    notificado: 'NOTIFICADO', declarado: 'DECLARADO', vencido: 'VENCIDO', no_declarar: 'NO DECLARAR',
+};
+
+// Y al revés: cuando alguien cambia el F29 desde la ficha del CRM.
+export const ESTADO_F29_DE_EMPRESA = {
+    PENDIENTE: 'pendiente', GUARDADO: 'guardado', NOTIFICADO: 'notificado',
+    DECLARADO: 'declarado', VENCIDO: 'vencido', 'NO DECLARAR': 'no_declarar',
+};
+
+// Estados en los que la declaración ya no espera nada de nadie.
+export const F29_CERRADO = new Set(['declarado', 'no_declarar']);
+
+// ---------------------------------------------------------------------------
+// PREVIRED
+// ---------------------------------------------------------------------------
+export const ESTADOS_PREVIRED = ['pendiente', 'datos_listos', 'validada', 'cargada', 'notificada', 'pagada', 'sin_trabajadores', 'dnp', 'vencida'];
+
+export const ESTADO_PREVIRED = {
+    pendiente:        { label: 'Pendiente',           punto: 'bg-slate-400',   texto: 'text-slate-600' },
+    datos_listos:     { label: 'Datos listos',        punto: 'bg-sky-500',     texto: 'text-slate-700' },
+    validada:         { label: 'Validada',            punto: 'bg-indigo-500',  texto: 'text-slate-700' },
+    cargada:          { label: 'Cargada en Previred', punto: 'bg-violet-500',  texto: 'text-slate-700' },
+    notificada:       { label: 'Notificada',          punto: 'bg-amber-500',   texto: 'text-slate-700' },
+    pagada:           { label: 'Pagada',              punto: 'bg-emerald-500', texto: 'text-slate-600' },
+    sin_trabajadores: { label: 'Sin trabajadores',    punto: 'bg-slate-300',   texto: 'text-slate-400' },
+    dnp:              { label: 'Declarada sin pago',  punto: 'bg-orange-500',  texto: 'text-orange-700' },
+    vencida:          { label: 'Vencida',             punto: 'bg-red-500',     texto: 'text-red-600 font-medium' },
+};
+
+export const TRANSICIONES_PREVIRED = {
+    pendiente:        ['datos_listos', 'sin_trabajadores'],
+    datos_listos:     ['validada', 'pendiente', 'sin_trabajadores'],
+    validada:         ['cargada', 'datos_listos'],
+    cargada:          ['notificada', 'pagada', 'dnp', 'validada'],
+    notificada:       ['pagada', 'dnp', 'cargada'],
+    dnp:              ['pagada', 'notificada'],
+    vencida:          ['pagada', 'dnp', 'notificada'],
+    pagada:           ['notificada', 'cargada'],
+    sin_trabajadores: ['pendiente'],
+};
+
+const ORDEN_PREVIRED = { pendiente: 0, sin_trabajadores: 0, datos_listos: 1, validada: 2, cargada: 3, notificada: 4, dnp: 4, vencida: 4, pagada: 5 };
+
+export const esRetrocesoPrevired = (desde, hasta) => (ORDEN_PREVIRED[hasta] ?? 0) < (ORDEN_PREVIRED[desde] ?? 0)
+    || (desde === 'sin_trabajadores' && hasta === 'pendiente');
+
+export const puedeIrPrevired = (desde, hasta) => (TRANSICIONES_PREVIRED[desde] || []).includes(hasta);
+
+export const PREVIRED_CERRADO = new Set(['pagada', 'sin_trabajadores']);
+
+// ---------------------------------------------------------------------------
+// PERIODOS Y VENCIMIENTOS
+// ---------------------------------------------------------------------------
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
+    'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/** 'YYYY-MM' válido o null. Acepta también 'YYYY-MM-DD' y fechas. */
+export const periodoValido = (p) => {
+    const s = p instanceof Date ? p.toISOString().slice(0, 7) : String(p || '').slice(0, 7);
+    return /^\d{4}-(0[1-9]|1[0-2])$/.test(s) ? s : null;
+};
+
+/** '2026-09' + 1 → '2026-10'. Se calcula en UTC para no depender de la zona. */
+export const sumarMesesPeriodo = (periodo, n) => {
+    const [a, m] = periodo.split('-').map(Number);
+    const d = new Date(Date.UTC(a, m - 1 + n, 1));
+    return d.toISOString().slice(0, 7);
+};
+
+export const nombrePeriodo = (periodo) => {
+    const p = periodoValido(periodo);
+    if (!p) return '';
+    return `${MESES[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}`;
+};
+
+const diaSemanaUtc = (iso) => new Date(`${iso}T12:00:00Z`).getUTCDay(); // 0 domingo, 6 sábado
+
+const sumarDiasIso = (iso, n) => {
+    const d = new Date(`${iso}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+};
+
+/**
+ * Corre una fecha al siguiente día hábil si cae en sábado, domingo o feriado.
+ * `feriados` es un Set de 'YYYY-MM-DD'.
+ */
+export const diaHabil = (iso, feriados = new Set()) => {
+    let f = iso;
+    for (let i = 0; i < 10; i++) {
+        const dow = diaSemanaUtc(f);
+        if (dow !== 0 && dow !== 6 && !feriados.has(f)) return f;
+        f = sumarDiasIso(f, 1);
+    }
+    return f;
+};
+
+/**
+ * Vencimiento de una declaración del `periodo` ('YYYY-MM'): el `dia` del mes
+ * SIGUIENTE, corrido al día hábil. El F29 de septiembre vence en octubre.
+ */
+export const vencimientoDelPeriodo = (periodo, dia, feriados = new Set()) => {
+    const siguiente = sumarMesesPeriodo(periodo, 1);
+    return diaHabil(`${siguiente}-${String(dia).padStart(2, '0')}`, feriados);
+};
+
+/** El mes que toca declarar hoy: el anterior al actual, en hora de Chile. */
+export const periodoQueToca = (hoy = new Date()) => {
+    const [a, m] = hoy.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }).split('-').map(Number);
+    return new Date(Date.UTC(a, m - 2, 1)).toISOString().slice(0, 7);
+};
+
+/** Días que faltan para una fecha 'YYYY-MM-DD', contados desde hoy en Chile. */
+export const diasHasta = (iso, hoy = new Date()) => {
+    if (!iso) return null;
+    const hoyIso = hoy.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+    const ms = new Date(`${String(iso).slice(0, 10)}T12:00:00Z`) - new Date(`${hoyIso}T12:00:00Z`);
+    return Math.round(ms / 86400000);
+};

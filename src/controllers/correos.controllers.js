@@ -775,7 +775,9 @@ const guardarAdjuntos = async (adjuntos) => {
 
 // La firma en línea, escrita a disco una sola vez por campaña igual que los
 // adjuntos: la cascada de envío lee todo por ruta de archivo.
-const guardarFirmaInline = async (dataUri) => {
+// Se exporta para los avisos de F29 y Previred (avisosDeclaracion.js): firman
+// igual que una campaña, y copiar esto haría dos firmas que se desincronizan.
+export const guardarFirmaInline = async (dataUri) => {
     if (!imagenValida(dataUri)) return null;
     try {
         const { default: fs } = await import('node:fs');
@@ -797,7 +799,7 @@ const guardarFirmaInline = async (dataUri) => {
     }
 };
 
-const borrarAdjuntos = async (rutas) => {
+export const borrarAdjuntos = async (rutas) => {
     if (!rutas?.length) return;
     const { default: fs } = await import('node:fs');
     for (const r of rutas) {

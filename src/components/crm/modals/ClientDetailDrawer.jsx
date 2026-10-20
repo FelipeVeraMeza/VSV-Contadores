@@ -33,7 +33,9 @@ const formatMiles = (val) => {
 
 // Valores permitidos por el CHECK de la BD (no enviar otros o falla la restricción)
 const OPCIONES_PAGO = ['AL DIA', 'NO PAGADO', 'SERVICIO SUSPENDIDO'];
-const OPCIONES_F29 = ['DECLARADO', 'PENDIENTE', 'NO DECLARAR'];
+// GUARDADO, NOTIFICADO y VENCIDO son los pasos del módulo IVA (20-10-2026).
+// Cambiar el estado acá mueve también la declaración del mes en ese módulo.
+const OPCIONES_F29 = ['PENDIENTE', 'GUARDADO', 'NOTIFICADO', 'DECLARADO', 'VENCIDO', 'NO DECLARAR'];
 // Incluye el valor actual si no está en la lista canónica (para no perderlo ni forzar cambio)
 const conActual = (opts, actual) => (actual && !opts.includes(actual)) ? [actual, ...opts] : opts;
 

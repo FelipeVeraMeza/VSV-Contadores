@@ -1,0 +1,438 @@
+// =====================================================================
+// PIEZAS COMPARTIDAS DE LOS MÓDULOS IVA (F29) Y PREVIRED · 20-10-2026
+// ---------------------------------------------------------------------
+// Mismo lenguaje que el Cobro del Mes: tarjetas chicas con la cifra y su
+// detalle en una línea, estado como punto de color + palabra, responsable
+// con iniciales, tabla densa con encabezado fijo y detalle en un panel
+// lateral. Mayúsculas y negrita solo en el título de la pantalla.
+// =====================================================================
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronLeft, ChevronRight, X, Loader2 } from 'lucide-react';
+import { iniciales } from '@/components/tareas/estilos';
+import { nombrePeriodo, sumarMesesPeriodo, periodoQueToca } from '@/lib/declaraciones';
+
+export const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
+
+/** '2026-10-20' → '20 oct'. */
+export const fechaCorta = (iso) => (iso
+    ? new Date(`${String(iso).slice(0, 10)}T12:00:00Z`).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+    : '—');
+
+export const fechaHora = (v) => (v
+    ? new Date(v).toLocaleString('es-CL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    : '—');
+
+/** 'datos_listos' → 'datosListos' (las claves de la API llegan en camelCase). */
+export const claveCamel = (s) => String(s || '').replace(/(_\w)/g, (m) => m[1].toUpperCase());
+
+export const Kpi = ({ label, value, sub, acento = 'text-slate-900', onClick, activo, title }) => {
+    const Tag = onClick ? 'button' : 'div';
+    return (
+        <Tag onClick={onClick} title={title}
+            className={`text-left bg-white border rounded-lg px-3 py-2 transition-colors ${
+                activo ? 'border-slate-300 ring-1 ring-slate-200' : 'border-[#efe8dd]'
+            } ${onClick ? 'hover:border-slate-300 cursor-pointer' : ''}`}>
+            <p className="text-[11px] text-slate-500 truncate">{label}</p>
+            <div className="flex items-baseline gap-1.5 flex-wrap">
+                <span className={`text-lg font-semibold leading-tight tabular-nums ${
+                    Number(String(value).replace(/\D/g, '')) === 0 ? 'text-slate-300' : acento}`}>{value}</span>
+                {sub && <span className="text-[11px] text-slate-400 tabular-nums truncate">{sub}</span>}
+            </div>
+        </Tag>
+    );
+};
+
+export const PuntoEstado = ({ info, title }) => (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap" title={title}>
+        <span className={`h-2 w-2 rounded-full shrink-0 ${info?.punto || 'bg-slate-300'}`} />
+        <span className={`text-[12px] ${info?.texto || 'text-slate-600'}`}>{info?.label || '—'}</span>
+    </span>
+);
+
+export const Iniciales = ({ nombre }) => (nombre ? (
+    <span title={nombre}
+        className="inline-flex items-center justify-center h-6 w-6 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-medium text-slate-600 shrink-0">
+        {iniciales(nombre)}
+    </span>
+) : <span className="text-[11px] text-slate-300">—</span>);
+
+/** Flechas para moverse de mes. El mes es el DECLARADO, no el de pago. */
+export const SelectorMes = ({ periodo, onChange, etiqueta = 'Período' }) => {
+    const toca = periodoQueToca();
+    return (
+        <div className="flex items-center gap-2 flex-shrink-0">
+            <div className="flex items-center bg-white border border-[#efe8dd] rounded-lg overflow-hidden">
+                <button onClick={() => onChange(sumarMesesPeriodo(periodo, -1))} aria-label="Mes anterior"
+                    className="px-2 py-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-50 transition-colors">
+                    <ChevronLeft size={14} />
+                </button>
+                <span className="px-2 text-xs text-slate-700 whitespace-nowrap min-w-[124px] text-center">
+                    <span className="text-slate-400">{etiqueta} </span>{nombrePeriodo(periodo)}
+                </span>
+                <button onClick={() => onChange(sumarMesesPeriodo(periodo, 1))} aria-label="Mes siguiente"
+                    disabled={periodo >= toca}
+                    className="px-2 py-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-50 transition-colors disabled:opacity-30 disabled:hover:bg-transparent">
+                    <ChevronRight size={14} />
+                </button>
+            </div>
+            {periodo !== toca && (
+                <button onClick={() => onChange(toca)}
+                    className="text-xs text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2">
+                    El que toca
+                </button>
+            )}
+        </div>
+    );
+};
+
+export const Pildoras = ({ opciones, valor, onChange }) => (
+    <div className="flex flex-wrap gap-0.5 bg-slate-100/70 p-0.5 rounded-lg w-fit">
+        {opciones.map(o => (
+            <button key={o.id} onClick={() => onChange(o.id)}
+                className={`px-2.5 py-1 rounded-md text-xs transition-colors ${
+                    valor === o.id ? 'bg-white text-slate-900 shadow-sm font-medium' : 'text-slate-500 hover:text-slate-800'}`}>
+                {o.label}{o.n !== undefined && <span className="ml-1 text-slate-400 tabular-nums">{o.n}</span>}
+            </button>
+        ))}
+    </div>
+);
+
+export const Boton = ({ children, onClick, disabled, primario = false, title, peligro = false, cargando = false, className = '' }) => (
+    <button onClick={onClick} disabled={disabled || cargando} title={title}
+        className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0 ${
+            primario ? 'bg-slate-900 hover:bg-slate-700 text-white font-medium'
+                : peligro ? 'bg-white hover:bg-red-50 border border-red-200 text-red-600'
+                    : 'bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-600'} ${className}`}>
+        {cargando && <Loader2 size={13} className="animate-spin" />}
+        {children}
+    </button>
+);
+
+/** Panel lateral derecho para el detalle de una fila. */
+export const PanelLateral = ({ abierto, onCerrar, titulo, subtitulo, acciones, children }) => {
+    useEffect(() => {
+        if (!abierto) return undefined;
+        const esc = (e) => { if (e.key === 'Escape') onCerrar(); };
+        window.addEventListener('keydown', esc);
+        return () => window.removeEventListener('keydown', esc);
+    }, [abierto, onCerrar]);
+    if (!abierto) return null;
+    return createPortal(
+        <div className="fixed inset-0 z-[120] flex justify-end bg-black/25" onClick={onCerrar}>
+            <aside onClick={(e) => e.stopPropagation()}
+                className="h-full w-full max-w-[760px] bg-[#fbfaf7] border-l border-[#efe8dd] shadow-2xl flex flex-col">
+                <header className="px-5 py-3 border-b border-[#efe8dd] bg-white flex items-start gap-3 flex-shrink-0">
+                    <div className="min-w-0 flex-1">
+                        <h2 className="text-[15px] font-semibold text-slate-900 truncate">{titulo}</h2>
+                        {subtitulo && <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">{subtitulo}</div>}
+                    </div>
+                    {acciones}
+                    <button onClick={onCerrar} aria-label="Cerrar" className="text-slate-400 hover:text-slate-700 mt-0.5"><X size={18} /></button>
+                </header>
+                <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">{children}</div>
+            </aside>
+        </div>,
+        document.body
+    );
+};
+
+export const Seccion = ({ titulo, extra, children, className = '' }) => (
+    <section className={`bg-white border border-[#efe8dd] rounded-xl ${className}`}>
+        {(titulo || extra) && (
+            <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-[#f5f0e8]">
+                <h3 className="text-[12px] font-semibold text-slate-700">{titulo}</h3>
+                {extra}
+            </div>
+        )}
+        <div className="px-4 py-3">{children}</div>
+    </section>
+);
+
+/** Modal chico genérico. */
+export const Modal = ({ titulo, subtitulo, onCerrar, children, pie, ancho = 'max-w-md' }) => createPortal(
+    <div className="fixed inset-0 z-[140] bg-black/40 flex items-center justify-center p-4" onClick={onCerrar}>
+        <div className={`w-full ${ancho} bg-white rounded-xl border border-slate-200 shadow-2xl max-h-[90vh] flex flex-col`}
+            onClick={(e) => e.stopPropagation()}>
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between flex-shrink-0">
+                <div className="min-w-0">
+                    <h3 className="text-[13px] font-semibold text-slate-900 truncate">{titulo}</h3>
+                    {subtitulo && <p className="text-[11px] text-slate-500 truncate">{subtitulo}</p>}
+                </div>
+                <button onClick={onCerrar} className="text-slate-400 hover:text-slate-700 shrink-0"><X size={16} /></button>
+            </div>
+            <div className="px-5 py-4 space-y-3 overflow-y-auto">{children}</div>
+            {pie && <div className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2 flex-shrink-0">{pie}</div>}
+        </div>
+    </div>,
+    document.body
+);
+
+export const Campo = ({ label, ayuda, children }) => (
+    <div>
+        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+            {label}{ayuda && <span className="text-slate-400 font-normal"> · {ayuda}</span>}
+        </label>
+        {children}
+    </div>
+);
+
+export const inputCls = 'w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px] text-slate-900 focus:outline-none focus:border-slate-500 bg-white';
+
+/**
+ * Pide lo que un cambio de estado necesita: motivo (si retrocede o excluye),
+ * fecha de pago y folio (si se marca pagado).
+ */
+export const ModalEstado = ({ titulo, subtitulo, pideMotivo, pidePago, onConfirmar, onCerrar, textoBoton = 'Confirmar' }) => {
+    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+    const [motivo, setMotivo] = useState('');
+    const [fecha, setFecha] = useState(hoy);
+    const [folio, setFolio] = useState('');
+    const [enviando, setEnviando] = useState(false);
+    const listo = (!pideMotivo || motivo.trim().length >= 5) && (!pidePago || fecha);
+    const confirmar = async () => {
+        setEnviando(true);
+        try { await onConfirmar({ motivo: motivo.trim(), fechaPago: pidePago ? fecha : null, folio: folio.trim() || null }); }
+        finally { setEnviando(false); }
+    };
+    return (
+        <Modal titulo={titulo} subtitulo={subtitulo} onCerrar={onCerrar}
+            pie={<>
+                <Boton onClick={onCerrar}>Cancelar</Boton>
+                <Boton primario onClick={confirmar} disabled={!listo} cargando={enviando}>{textoBoton}</Boton>
+            </>}>
+            {pidePago && (
+                <div className="grid grid-cols-2 gap-3">
+                    <Campo label="Fecha de pago">
+                        <input type="date" value={fecha} max={hoy} onChange={(e) => setFecha(e.target.value)} className={inputCls} />
+                    </Campo>
+                    <Campo label="Folio" ayuda="opcional">
+                        <input value={folio} onChange={(e) => setFolio(e.target.value)} maxLength={30} className={inputCls} />
+                    </Campo>
+                </div>
+            )}
+            {pideMotivo && (
+                <Campo label="Motivo" ayuda="queda en el historial">
+                    <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={3} autoFocus
+                        placeholder="Por qué se hace este cambio" className={`${inputCls} resize-none`} />
+                </Campo>
+            )}
+            {!pideMotivo && !pidePago && <p className="text-[12px] text-slate-600">¿Confirmas el cambio?</p>}
+        </Modal>
+    );
+};
+
+/** Elegir prueba o envío real antes de mandar avisos a clientes. */
+export const ModalAviso = ({ titulo, cantidad, sinCorreo = 0, vista, onEnviar, onCerrar }) => {
+    const [prueba, setPrueba] = useState(true);
+    const [correoPrueba, setCorreoPrueba] = useState(() => {
+        try { return localStorage.getItem('avisoCorreoPrueba') || ''; } catch { return ''; }
+    });
+    const [enviando, setEnviando] = useState(false);
+    const valido = !prueba || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correoPrueba);
+    const enviar = async () => {
+        setEnviando(true);
+        try {
+            if (prueba) { try { localStorage.setItem('avisoCorreoPrueba', correoPrueba); } catch { /* */ } }
+            await onEnviar({ prueba, correoPrueba: prueba ? correoPrueba : null });
+        } finally { setEnviando(false); }
+    };
+    return (
+        <Modal titulo={titulo} subtitulo={`${cantidad} cliente${cantidad === 1 ? '' : 's'}`} onCerrar={onCerrar} ancho="max-w-xl"
+            pie={<>
+                <Boton onClick={onCerrar}>Cancelar</Boton>
+                <Boton primario onClick={enviar} disabled={!valido} cargando={enviando}>
+                    {prueba ? 'Enviar prueba' : `Enviar a ${cantidad} cliente${cantidad === 1 ? '' : 's'}`}
+                </Boton>
+            </>}>
+            <div className="flex gap-2">
+                {[[true, 'Prueba'], [false, 'Envío real']].map(([v, t]) => (
+                    <button key={t} type="button" onClick={() => setPrueba(v)}
+                        className={`flex-1 text-[12px] px-3 py-1.5 rounded-md border transition-colors ${
+                            prueba === v ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-300 hover:border-slate-400'}`}>
+                        {t}
+                    </button>
+                ))}
+            </div>
+            {prueba ? (
+                <Campo label="Mandar la prueba a" ayuda="todos los correos llegan acá y no cambia ningún estado">
+                    <input value={correoPrueba} onChange={(e) => setCorreoPrueba(e.target.value)} placeholder="tu@correo.cl" className={inputCls} />
+                </Campo>
+            ) : (
+                <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+                    Los correos salen a los clientes con tu remitente y tu firma, y quedan en Enviados.
+                    {sinCorreo > 0 && <> {sinCorreo} no tiene{sinCorreo === 1 ? '' : 'n'} correo y quedará{sinCorreo === 1 ? '' : 'n'} como fallido{sinCorreo === 1 ? '' : 's'}.</>}
+                </p>
+            )}
+            {vista && (
+                <div className="border border-[#efe8dd] rounded-lg overflow-hidden">
+                    <div className="px-3 py-2 bg-slate-50 border-b border-[#efe8dd] text-[11px] text-slate-500">
+                        Vista previa · <span className="text-slate-800">{vista.asunto}</span>
+                    </div>
+                    {/* El HTML lo arma el servidor con datos escapados (avisosDeclaracion.js). */}
+                    <div className="px-4 py-3 text-[13px] text-slate-700 max-h-72 overflow-y-auto [&_table]:w-full [&_td]:py-1 [&_td]:border-b [&_td]:border-slate-100 [&_td:last-child]:text-right [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mb-2"
+                        dangerouslySetInnerHTML={{ __html: vista.cuerpo }} />
+                </div>
+            )}
+        </Modal>
+    );
+};
+
+/** Avance de un proceso en segundo plano (extracción, avisos). */
+export const BarraProgreso = ({ progreso, texto }) => {
+    if (!progreso) return null;
+    const pct = progreso.total ? Math.round((progreso.actual / progreso.total) * 100) : 8;
+    return (
+        <div className="flex flex-col gap-1.5 bg-white border border-[#efe8dd] rounded-xl px-4 py-2.5 flex-shrink-0">
+            <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-700 flex items-center gap-2">
+                    {progreso.activo && <Loader2 size={13} className="animate-spin text-slate-400" />}
+                    {texto}
+                </span>
+                <span className="text-slate-500 tabular-nums">
+                    {progreso.actual || 0} / {progreso.total}{progreso.ultimo ? ` · ${progreso.ultimo}` : ''}
+                </span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                <div className="h-full bg-slate-800 transition-all duration-500" style={{ width: `${pct}%` }} />
+            </div>
+            {(progreso.errores || []).length > 0 && (
+                <ul className="text-[11px] text-red-600 space-y-0.5 max-h-24 overflow-y-auto">
+                    {progreso.errores.map((e, i) => <li key={i}><span className="font-medium">{e.razonSocial || 'Cliente'}:</span> {e.motivo}</li>)}
+                </ul>
+            )}
+        </div>
+    );
+};
+
+/** Historial de una declaración o planilla. */
+export const Historial = ({ eventos = [], etiquetaEstado }) => {
+    if (!eventos.length) return <p className="text-[12px] text-slate-400">Sin movimientos todavía.</p>;
+    const TIPO = {
+        creacion: 'Creada', estado: 'Cambio de estado', ajuste: 'Ajuste', recalculo: 'Recálculo', extraccion: 'Extracción del SII',
+        aviso: 'Aviso al cliente', crm: 'Cambio desde el CRM', sistema: 'Revisión automática', liquidaciones: 'Carga de liquidaciones',
+        lineas: 'Trabajadores agregados', validacion: 'Validación', archivo: 'Archivo generado',
+    };
+    return (
+        <ol className="space-y-2.5">
+            {eventos.map(ev => {
+                const cambios = ev.detalle?.cambios ? Object.values(ev.detalle.cambios) : [];
+                return (
+                    <li key={ev.id} className="flex gap-2.5">
+                        <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-slate-300 shrink-0" />
+                        <div className="min-w-0 flex-1">
+                            <p className="text-[12px] text-slate-700">
+                                <span className="font-medium">{TIPO[ev.tipo] || ev.tipo}</span>
+                                {ev.estadoDesde && ev.estadoHasta && ev.estadoDesde !== ev.estadoHasta && (
+                                    <span className="text-slate-500"> · {etiquetaEstado(ev.estadoDesde)} → {etiquetaEstado(ev.estadoHasta)}</span>
+                                )}
+                                {ev.detalle?.error && <span className="text-red-600"> · con error</span>}
+                            </p>
+                            {cambios.length > 0 && (
+                                <p className="text-[11px] text-slate-500">
+                                    {cambios.map((c, i) => <span key={i}>{i > 0 && ' · '}{c.etiqueta}: {clp(c.de)} → {clp(c.a)}</span>)}
+                                </p>
+                            )}
+                            {ev.motivo && <p className="text-[11px] text-slate-500 italic">«{ev.motivo}»</p>}
+                            <p className="text-[10px] text-slate-400">{ev.usuarioNombre || 'Sistema'} · {fechaHora(ev.createdAt)}</p>
+                        </div>
+                    </li>
+                );
+            })}
+        </ol>
+    );
+};
+
+/** La ficha tributaria del cliente: tasa de PPM, vencimientos, avisos. */
+export const FichaTributaria = ({ ficha, onGuardar, modulo = 'iva' }) => {
+    const [f, setF] = useState(() => ({
+        declaraF29: ficha?.declaraF29 ?? true,
+        tasaPpm: ficha?.tasaPpm ?? '',
+        tasaPpmOrigen: ficha?.tasaPpmOrigen || 'sii',
+        tasaPpmDesde: ficha?.tasaPpmDesde ? String(ficha.tasaPpmDesde).slice(0, 7) : '',
+        diaVencimientoF29: ficha?.diaVencimientoF29 || 20,
+        postergaIva: !!ficha?.postergaIva,
+        recibeHonorarios: !!ficha?.recibeHonorarios,
+        declaraPrevired: !!ficha?.declaraPrevired,
+        diaVencimientoPrevired: ficha?.diaVencimientoPrevired || 13,
+        ccaf: ficha?.ccaf || '',
+        canalAviso: ficha?.canalAviso || 'correo',
+        correosAviso: ficha?.correosAviso || '',
+    }));
+    const [guardando, setGuardando] = useState(false);
+    const set = (k) => (e) => setF(p => ({ ...p, [k]: e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e }));
+    const guardar = async () => {
+        setGuardando(true);
+        try { await onGuardar(f); } finally { setGuardando(false); }
+    };
+    const Check = ({ k, children }) => (
+        <label className="flex items-center gap-2 text-[12px] text-slate-700 cursor-pointer">
+            <input type="checkbox" checked={!!f[k]} onChange={set(k)} className="accent-slate-900" /> {children}
+        </label>
+    );
+    return (
+        <div className="space-y-3">
+            {modulo === 'iva' ? (
+                <>
+                    <div className="grid grid-cols-3 gap-3">
+                        <Campo label="Tasa PPM (%)">
+                            <input value={f.tasaPpm} onChange={set('tasaPpm')} inputMode="decimal" placeholder="0,25" className={inputCls} />
+                        </Campo>
+                        <Campo label="Origen de la tasa">
+                            <select value={f.tasaPpmOrigen} onChange={set('tasaPpmOrigen')} className={inputCls}>
+                                <option value="sii">Sugerida por el SII</option>
+                                <option value="cliente">Indicada por el cliente</option>
+                            </select>
+                        </Campo>
+                        <Campo label="Rige desde">
+                            <input type="month" value={f.tasaPpmDesde} onChange={set('tasaPpmDesde')} className={inputCls} />
+                        </Campo>
+                    </div>
+                    <div className="grid grid-cols-3 gap-3">
+                        <Campo label="Vence el día">
+                            <select value={f.diaVencimientoF29} onChange={set('diaVencimientoF29')} className={inputCls}>
+                                <option value={20}>20 · factura electrónica</option>
+                                <option value={12}>12 · sin factura electrónica</option>
+                            </select>
+                        </Campo>
+                        <div className="col-span-2 flex flex-col justify-end gap-1.5 pb-1">
+                            <Check k="declaraF29">Declara F29 todos los meses</Check>
+                            <Check k="postergaIva">Posterga el pago del IVA</Check>
+                            <Check k="recibeHonorarios">Recibe boletas de honorarios</Check>
+                        </div>
+                    </div>
+                </>
+            ) : (
+                <div className="grid grid-cols-3 gap-3">
+                    <Campo label="Paga Previred el día">
+                        <select value={f.diaVencimientoPrevired} onChange={set('diaVencimientoPrevired')} className={inputCls}>
+                            <option value={13}>13 · en línea</option>
+                            <option value={10}>10 · otro medio</option>
+                        </select>
+                    </Campo>
+                    <Campo label="Caja de compensación" ayuda="si tiene">
+                        <input value={f.ccaf} onChange={set('ccaf')} placeholder="Los Andes, La Araucana…" className={inputCls} />
+                    </Campo>
+                    <div className="flex items-end pb-1.5"><Check k="declaraPrevired">Tiene Previred todos los meses</Check></div>
+                </div>
+            )}
+            <div className="grid grid-cols-3 gap-3">
+                <Campo label="Avisar por">
+                    <select value={f.canalAviso} onChange={set('canalAviso')} className={inputCls}>
+                        <option value="correo">Correo</option>
+                        <option value="whatsapp">WhatsApp</option>
+                        <option value="ambos">Correo y WhatsApp</option>
+                    </select>
+                </Campo>
+                <div className="col-span-2">
+                    <Campo label="Correos para los avisos" ayuda="vacío = correo de la empresa">
+                        <input value={f.correosAviso} onChange={set('correosAviso')} placeholder="contador@cliente.cl, dueño@cliente.cl" className={inputCls} />
+                    </Campo>
+                </div>
+            </div>
+            <div className="flex justify-end">
+                <Boton primario onClick={guardar} cargando={guardando}>Guardar ficha</Boton>
+            </div>
+        </div>
+    );
+};

@@ -11,7 +11,7 @@ import {
   Clock, Settings, DollarSign, Book, Umbrella, Receipt, Coins, Stethoscope,
   CalendarDays, Download, Percent, HeartPulse, ListChecks, FileSpreadsheet,
   BadgeCheck, Send, PanelLeftClose, PanelLeftOpen, Network, FolderOpen,
-  Megaphone, LayoutTemplate, Ticket as TicketIcon, Video, Sparkles
+  Megaphone, LayoutTemplate, Ticket as TicketIcon, Video, Sparkles, ClipboardCheck
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/hooks/useAuth.jsx';
@@ -129,6 +129,12 @@ function MainPage() {
     { id: 'documentos', name: 'Historial de Documentos', icon: FileText },
   ];
 
+  // Submódulos de Declaraciones: cada uno con el permiso de su módulo de origen.
+  const subDeclaraciones = [
+    ...(user?.modulos?.puedeVerContabilidad !== false ? [{ id: 'iva', name: 'IVA · F29', icon: Percent }] : []),
+    ...(user?.modulos?.puedeVerRrhh !== false ? [{ id: 'previred', name: 'Previred', icon: Users }] : []),
+  ];
+
   // Submódulos del menú de Tickets.
   //
   // El módulo se llama TICKETS y adentro conserva la sección "Tareas": un ticket
@@ -163,6 +169,7 @@ function MainPage() {
     else if (location.pathname.startsWith('/rrhh')) setExpandedModule('rrhh');
     else if (location.pathname.startsWith('/facturacion')) setExpandedModule('facturacion');
     else if (location.pathname.startsWith('/tareas')) setExpandedModule('tareas');
+    else if (location.pathname.startsWith('/declaraciones')) setExpandedModule('declaraciones');
   }, [location.pathname]);
 
   const subActivo = new URLSearchParams(location.search).get('sub');
@@ -204,6 +211,10 @@ function MainPage() {
     { id: 'contabilidad', path: '/contabilidad', name: 'Contabilidad', icon: Calculator, color: 'from-green-500 to-emerald-500', sub: subContabilidad },
     { id: 'rrhh', path: '/rrhh', name: 'Recursos Humanos', icon: Users, color: 'from-purple-500 to-violet-500', sub: subRRHH },
     { id: 'facturacion', path: '/facturacion', name: 'Facturación SII', icon: FileText, color: 'from-orange-500 to-red-500', sub: subFacturacion },
+    // DECLARACIONES MENSUALES · 20-10-2026. El F29 y Previred de cada cliente,
+    // del dato al pago. Cada sub-página se recorta con el permiso de su módulo
+    // de origen (Contabilidad y RRHH), igual que en el servidor.
+    ...(subDeclaraciones.length ? [{ id: 'declaraciones', path: '/declaraciones', name: 'Declaraciones', icon: ClipboardCheck, color: 'from-teal-500 to-emerald-600', sub: subDeclaraciones }] : []),
     { id: 'operacionRenta', path: '/operacion-renta', name: 'Operación Renta', icon: FileBarChart, color: 'from-teal-500 to-cyan-600' },
     { id: 'bancos', path: '/bancos', name: 'Bancos', icon: Landmark, color: 'from-indigo-500 to-blue-600' },
     { id: 'admin', path: '/admin', name: 'Administración', icon: ShieldCheck, color: 'from-yellow-500 to-amber-500' },

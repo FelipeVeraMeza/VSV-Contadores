@@ -25,6 +25,8 @@ const GestionEmpresas = lazy(() => import('../components/admin/GestionEmpresas.j
 const Administracion = lazy(() => import('../components/admin/Administracion.jsx'));
 const ProfileEditor = lazy(() => import('../components/ProfileEditor.jsx'));
 const Tareas = lazy(() => import('../components/Tareas.jsx'));
+// IVA (F29) y Previred · 20-10-2026
+const Declaraciones = lazy(() => import('../components/Declaraciones.jsx'));
 
 const ScrollToTop = () => {
   const { pathname } = useLocation();
@@ -109,6 +111,7 @@ function App() {
               <Route path="/contabilidad" element={<Contabilidad />} />
               <Route path="/rrhh" element={<RecursosHumanos />} />
               <Route path="/facturacion" element={<Facturacion />} />
+              <Route path="/declaraciones" element={<Declaraciones />} />
               <Route path="/operacion-renta" element={<OperacionRenta />} />
               <Route path="/bancos" element={<Bancos />} />
 

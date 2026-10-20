@@ -48,6 +48,10 @@ import asistenteRoutes from "./routes/asistente.routes.js";
 import documentacionRoutes from "./routes/documentacion.routes.js";
 import flowRoutes from "./routes/flow.routes.js";
 import conciliacionRoutes from "./routes/conciliacion.routes.js";
+// Módulos IVA (F29) y Previred · 20-10-2026
+import ivaRoutes from './routes/iva.routes.js';
+import previredRoutes from './routes/previred.routes.js';
+import { iniciarCicloDeclaraciones } from './utils/cicloDeclaraciones.js';
 import { cerrarCampanasZombi } from "./controllers/correos.controllers.js";
 import { reconectarSesionesGuardadas } from "./services/whatsapp/whatsappBot.js";
 
@@ -165,6 +169,10 @@ app.use('/api/cobros', apiLimiter, requireSession, requireModulo('facturacion'),
 // pagos por aprobar: quien factura es quien concilia.
 app.use('/api/flow', apiLimiter, flowRoutes);
 app.use('/api/conciliacion', apiLimiter, requireSession, requireModulo('facturacion'), conciliacionRoutes);
+// DECLARACIONES MENSUALES · 20-10-2026. El F29 cuelga de Contabilidad y Previred
+// de Remuneraciones: quien no ve esos módulos tampoco ve sus declaraciones.
+app.use('/api/iva', apiLimiter, requireSession, requireModulo('contabilidad'), ivaRoutes);
+app.use('/api/previred', apiLimiter, requireSession, requireModulo('rrhh'), previredRoutes);
 app.use('/api/whatsapp', apiLimiter, whatsappRoutes);
 // Correos personalizados a un conjunto de clientes. Va bajo el módulo `crm`
 // porque se escribe a la cartera, no a los documentos tributarios.
@@ -507,6 +515,11 @@ if (!SOLO_API) {
     // 38 de los 40 de la bandeja (19-10-2026) venian del boton de la web, que no
     // avisa. Ahora se traen solos cada dia a las 07:00. No aprueba nada.
     iniciarSincronizacionFlow();
+    // El F29 y Previred del mes se generaban a mano y los vencimientos se
+    // revisaban de memoria. Ahora cada mañana se genera el mes que toca, se
+    // marcan los vencidos y se avisa lo que vence en dos días. Se apaga con
+    // DECLARACIONES_AUTO=0.
+    if (process.env.DECLARACIONES_AUTO !== '0') iniciarCicloDeclaraciones();
 }
 
 // `/static` servía la carpeta `tmp` SIN sesión: ahí se escriben los adjuntos de

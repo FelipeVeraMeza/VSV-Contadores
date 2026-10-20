@@ -1,0 +1,54 @@
+// Módulos IVA (F29) y Previred · 20-10-2026
+// Ver src/controllers/iva.controllers.js y src/controllers/previred.controllers.js
+import { fetchWithAuth } from './apiClient';
+
+// ---------------------------------------------------------------- IVA (F29)
+export const listarF29Api = (sid, periodo) => fetchWithAuth(`/iva?periodo=${periodo}`, sid);
+export const generarF29Api = (sid, periodo) => fetchWithAuth('/iva/generar', sid, { method: 'POST', body: { periodo } });
+export const detalleF29Api = (sid, id) => fetchWithAuth(`/iva/${id}`, sid);
+export const recalcularF29Api = (sid, id, forzar = []) => fetchWithAuth(`/iva/${id}/recalcular`, sid, { method: 'POST', body: { forzar } });
+export const editarF29Api = (sid, id, data) => fetchWithAuth(`/iva/${id}`, sid, { method: 'PATCH', body: data });
+export const estadoF29Api = (sid, id, data) => fetchWithAuth(`/iva/${id}/estado`, sid, { method: 'POST', body: data });
+export const estadoMasivoF29Api = (sid, ids, estado, motivo) => fetchWithAuth('/iva/estado-masivo', sid, { method: 'POST', body: { ids, estado, motivo } });
+export const vistaAvisoF29Api = (sid, id, tipo) => fetchWithAuth(`/iva/${id}/aviso?tipo=${tipo}`, sid);
+export const avisarF29Api = (sid, data) => fetchWithAuth('/iva/avisar', sid, { method: 'POST', body: data });
+export const progresoAvisosF29Api = (sid) => fetchWithAuth('/iva/avisar/progreso', sid);
+export const extraerF29Api = (sid, ids) => fetchWithAuth('/iva/extraer', sid, { method: 'POST', body: { ids } });
+export const progresoExtraccionF29Api = (sid) => fetchWithAuth('/iva/extraer/progreso', sid);
+export const leerIndicadoresApi = (sid, periodo) => fetchWithAuth(`/iva/indicadores?periodo=${periodo}`, sid);
+export const guardarIndicadoresApi = (sid, data) => fetchWithAuth('/iva/indicadores', sid, { method: 'PUT', body: data });
+
+// La ficha tributaria vive en los dos módulos (ver previred.routes.js).
+export const leerFichaApi = (sid, empresaId, modulo = 'iva') => fetchWithAuth(`/${modulo}/ficha/${empresaId}`, sid);
+export const guardarFichaApi = (sid, empresaId, data, modulo = 'iva') => fetchWithAuth(`/${modulo}/ficha/${empresaId}`, sid, { method: 'PUT', body: data });
+
+// ---------------------------------------------------------------- PREVIRED
+export const listarPreviredApi = (sid, periodo) => fetchWithAuth(`/previred?periodo=${periodo}`, sid);
+export const generarPreviredApi = (sid, periodo) => fetchWithAuth('/previred/generar', sid, { method: 'POST', body: { periodo } });
+export const crearPlanillaApi = (sid, empresaId, periodo) => fetchWithAuth('/previred/planillas', sid, { method: 'POST', body: { empresaId, periodo } });
+export const detallePreviredApi = (sid, id) => fetchWithAuth(`/previred/${id}`, sid);
+export const editarPlanillaApi = (sid, id, data) => fetchWithAuth(`/previred/${id}`, sid, { method: 'PATCH', body: data });
+export const recargarLiquidacionesApi = (sid, id) => fetchWithAuth(`/previred/${id}/liquidaciones`, sid, { method: 'POST' });
+export const agregarLineasApi = (sid, id, lineas, origen = 'manual') => fetchWithAuth(`/previred/${id}/lineas`, sid, { method: 'POST', body: { lineas, origen } });
+export const editarLineaApi = (sid, lineaId, data) => fetchWithAuth(`/previred/lineas/${lineaId}`, sid, { method: 'PATCH', body: data });
+export const borrarLineaApi = (sid, lineaId) => fetchWithAuth(`/previred/lineas/${lineaId}`, sid, { method: 'DELETE' });
+export const validarPlanillaApi = (sid, id) => fetchWithAuth(`/previred/${id}/validar`, sid, { method: 'POST' });
+export const archivoPreviredApi = (sid, id) => fetchWithAuth(`/previred/${id}/archivo`, sid);
+export const estadoPreviredApi = (sid, id, data) => fetchWithAuth(`/previred/${id}/estado`, sid, { method: 'POST', body: data });
+export const avisarPreviredApi = (sid, data) => fetchWithAuth('/previred/avisar', sid, { method: 'POST', body: data });
+export const progresoAvisosPreviredApi = (sid) => fetchWithAuth('/previred/avisar/progreso', sid);
+export const leerCredencialesPreviredApi = (sid, empresaId) => fetchWithAuth(`/previred/credenciales/${empresaId}`, sid);
+export const guardarCredencialesPreviredApi = (sid, empresaId, data) => fetchWithAuth(`/previred/credenciales/${empresaId}`, sid, { method: 'PUT', body: data });
+
+/** Lee la respuesta y lanza con el mensaje del servidor si falló. */
+export const leerOFallar = async (pendiente) => {
+    const res = await pendiente;
+    let d = null;
+    try { d = await res.json(); } catch { /* sin cuerpo */ }
+    if (!res.ok || d?.success === false) {
+        const e = new Error(d?.message || `El servidor respondió ${res.status}.`);
+        e.datos = d;
+        throw e;
+    }
+    return d;
+};

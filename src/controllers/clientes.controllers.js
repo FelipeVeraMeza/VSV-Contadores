@@ -7,6 +7,9 @@ import { empresaPermitida } from '../utils/scope.js';
 import { esFechaValida } from '../lib/hoyChile.js';
 import { sumaAlMes } from '../lib/periodicidades.js';
 import { completarDesdeSiiEnFondo } from './siiDatos.controllers.js';
+// El F29 cambiado desde la ficha también mueve la declaración del mes (20-10-2026).
+import { seguirCambioDelCrm } from './iva.controllers.js';
+import { periodoQueToca } from '../lib/declaraciones.js';
 
 // RUT chileno con dígito verificador (módulo 11)
 const validarRutDV = (rut) => {
@@ -349,6 +352,9 @@ export const getClientesCRM = async (req, res) => {
                 ec.sii_email_encrypted,
                 ec.sii_password_encrypted,
                 ec.web_password_encrypted,
+                -- Por to_jsonb: la columna llega con 2026-10-20_modulos_iva_previred.sql
+                -- y sin ella la lista del CRM no puede caerse.
+                (to_jsonb(ec)->>'previred_password_encrypted') AS previred_password_encrypted,
                 s.direccion,
                 s.comuna,
                 s.ciudad,
@@ -644,6 +650,7 @@ export const getClientesCRM = async (req, res) => {
                 // «registrada» o «sin clave» sin recibir el valor.
                 tieneClaveWeb: Boolean(cliente.web_password_encrypted),
                 tieneClaveSII: Boolean(cliente.sii_password_encrypted),
+                tieneClavePrevired: Boolean(cliente.previred_password_encrypted),
 
                 score: parseInt(cliente.score) || 50,
                 activo: cliente.activo !== false, // estado real del cliente (de baja = false)
@@ -1117,6 +1124,13 @@ export const updateClienteCRM = async (req, res) => {
                     detalle: { antes: activoAntes.activo, ahora: activoAhora },
                 }).catch(() => {});
             }
+        }
+
+        // Si se cambió el F29 a mano, la declaración de ese mes en el módulo IVA
+        // lo sigue (con el cambio en su historial). Sin declaración, no hace nada.
+        if (b.estadoFormulario !== undefined) {
+            const per = /^\d{4}-\d{2}$/.test(String(b.f29Periodo || '')) ? b.f29Periodo : periodoQueToca();
+            await seguirCambioDelCrm(req, empresaId, per, b.estadoFormulario);
         }
 
         // Auditoría: registra la edición en tabla dedicada (best-effort, no rompe si falta)

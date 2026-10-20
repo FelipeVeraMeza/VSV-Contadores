@@ -41,6 +41,14 @@ import { organizacionDelSistema } from '../utils/credencialesFacturacion.js';
 // pendientes y ya estaban hechos —entre ellos el que el propio documento
 // llamaba «el más pedido de los que faltan»—.
 const DOCUMENTOS = [
+    // Declaraciones · publicado el 20-10-2026 junto con el módulo.
+    {
+        id: 'declaraciones',
+        titulo: 'Declaraciones · IVA (F29) y Previred',
+        archivo: 'declaraciones-modulo.md',
+        resumen: 'Cómo se trabaja el mes: estados, de dónde sale cada cifra, avisos al cliente y la planilla de Previred.',
+        modulo: 'Declaraciones',
+    },
     {
         id: 'crm',
         titulo: 'CRM · Clientes y Prospectos',

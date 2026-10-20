@@ -14,7 +14,7 @@ import { ThemedSelect } from '@/components/ui/ThemedSelect';
 
 const ESTADO_INICIAL = {
     nombre: '', rut: '', fechaNacimiento: '', direccion: '', comuna: '', telefono: '', email: '',
-    estadoCivil: '', cargasFamiliares: 0,
+    estadoCivil: '', cargasFamiliares: 0, sexo: '', nacionalidad: 'Chilena', tipoJornada: 'completa',
     fechaInicio: '', cargo: '', tipoContrato: '', sueldoBase: 0,
     previsionSalud: 'fonasa', isapreId: '', planIsapreUF: '', afp: '', apv: 0,
 };
@@ -87,6 +87,10 @@ const NuevoEmpleadoModal = ({ isOpen, setIsOpen, onAddEmpleado, empresaId }) => 
                 planIsapreMonto: formData.previsionSalud === 'isapre' ? (Number(formData.planIsapreUF) || null) : null,
                 afpId: formData.afp || null,
                 apvIndividual: Number(formData.apv) > 0,
+                // Los pide Previred (20-10-2026).
+                sexo: formData.sexo || undefined,
+                nacionalidad: formData.nacionalidad || undefined,
+                tipoJornada: formData.tipoJornada || undefined,
             };
             const res = await createTrabajadorApi(user?.sessionId, payload);
             const data = await res.json();
@@ -128,6 +132,15 @@ const NuevoEmpleadoModal = ({ isOpen, setIsOpen, onAddEmpleado, empresaId }) => 
                                     { value: 'divorciado', label: 'Divorciado(a)' }, { value: 'viudo', label: 'Viudo(a)' },
                                     { value: 'conviviente', label: 'Conviviente Civil' }, { value: 'separado', label: 'Separado(a)' },
                                 ]} />
+                        </div>
+                        <div className="space-y-1"><Label>Sexo</Label>
+                            <ThemedSelect value={formData.sexo} onChange={(v) => handleRadioChange('sexo', v)} placeholder="Seleccionar…"
+                                options={[{ value: 'F', label: 'Femenino' }, { value: 'M', label: 'Masculino' }]} />
+                        </div>
+                        <div className="space-y-1"><Label>Nacionalidad</Label><Input name="nacionalidad" value={formData.nacionalidad} onChange={handleChange} /></div>
+                        <div className="space-y-1"><Label>Jornada</Label>
+                            <ThemedSelect value={formData.tipoJornada} onChange={(v) => handleRadioChange('tipoJornada', v)}
+                                options={[{ value: 'completa', label: 'Completa' }, { value: 'parcial', label: 'Parcial' }]} />
                         </div>
                         <div className="space-y-1 col-span-full"><Label>Dirección</Label><Input name="direccion" value={formData.direccion} onChange={handleChange} /></div>
                         <div className="space-y-1"><Label>Comuna</Label><Input name="comuna" value={formData.comuna} onChange={handleChange} /></div>

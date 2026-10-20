@@ -24,6 +24,7 @@ const CAMPOS = [
     'asignacionFamiliarTramo', 'cargasNormales', 'cargasMaternales', 'cargasInvalidas',
     'jubilado', 'afectoSeguroAccidentes', 'seguroCesantia', 'apvIndividual', 'apvColectivo',
     'tipoPago', 'banco', 'tipoCuenta', 'numeroCuenta',
+    'sexo', 'nacionalidad', 'tipoJornada',
 ];
 
 const EditarEmpleadoModal = ({ isOpen, setIsOpen, trabajadorId, empresaId }) => {
@@ -65,6 +66,7 @@ const EditarEmpleadoModal = ({ isOpen, setIsOpen, trabajadorId, empresaId }) => 
             jubilado: !!ficha.jubilado, afectoSeguroAccidentes: !!ficha.afectoSeguroAccidentes, seguroCesantia: !!ficha.seguroCesantia,
             apvIndividual: !!ficha.apvIndividual, apvColectivo: !!ficha.apvColectivo,
             tipoPago: ficha.tipoPago || '', banco: ficha.banco || '', tipoCuenta: ficha.tipoCuenta || '', numeroCuenta: ficha.numeroCuenta || '',
+            sexo: ficha.sexo || '', nacionalidad: ficha.nacionalidad || '', tipoJornada: ficha.tipoJornada || '',
         });
     }, [ficha]);
 
@@ -117,6 +119,14 @@ const EditarEmpleadoModal = ({ isOpen, setIsOpen, trabajadorId, empresaId }) => 
                                 <div><Label>Fecha Nacimiento</Label><Input type="date" name="fechaNacimiento" value={form.fechaNacimiento} onChange={onChange} /></div>
                                 <div><Label>Estado Civil</Label>
                                     <Select name="estadoCivil" value={form.estadoCivil} onChange={onChange} opts={[['', 'Seleccionar...'], ['soltero', 'Soltero(a)'], ['casado', 'Casado(a)'], ['divorciado', 'Divorciado(a)'], ['viudo', 'Viudo(a)'], ['conviviente', 'Conviviente Civil'], ['separado', 'Separado(a)']]} />
+                                </div>
+                                {/* Sexo, nacionalidad y jornada los pide Previred (20-10-2026). */}
+                                <div><Label>Sexo</Label>
+                                    <Select name="sexo" value={form.sexo} onChange={onChange} opts={[['', 'Seleccionar...'], ['F', 'Femenino'], ['M', 'Masculino']]} />
+                                </div>
+                                <div><Label>Nacionalidad</Label><Input name="nacionalidad" value={form.nacionalidad} onChange={onChange} placeholder="Chilena" /></div>
+                                <div><Label>Jornada</Label>
+                                    <Select name="tipoJornada" value={form.tipoJornada} onChange={onChange} opts={[['', 'Seleccionar...'], ['completa', 'Completa'], ['parcial', 'Parcial']]} />
                                 </div>
                                 <div><Label>Comuna</Label><Input name="comuna" value={form.comuna} onChange={onChange} /></div>
                                 <div className="md:col-span-2"><Label>Dirección</Label><Input name="direccion" value={form.direccion} onChange={onChange} /></div>

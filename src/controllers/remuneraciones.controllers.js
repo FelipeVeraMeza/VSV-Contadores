@@ -661,6 +661,21 @@ export const createTrabajador = async (req, res) => {
         req.user?.usuarioId || null,
       ]
     );
+    // Sexo, nacionalidad y jornada (Previred) van aparte para no tocar el
+    // INSERT de 47 columnas de arriba; los mismos saneos que al editar.
+    const extra = { sexo: 'sexo', nacionalidad: 'nacionalidad', tipoJornada: 'tipo_jornada' };
+    const sets = [], vals = [rows[0].id];
+    for (const [k, col] of Object.entries(extra)) {
+      if (b[k] === undefined || b[k] === '') continue;
+      vals.push(sanearColumna(col, b[k]));
+      sets.push(`${col} = $${vals.length}`);
+    }
+    // Si la migración 2026-10-20 aún no corre, el trabajador ya quedó creado:
+    // no se convierte en error por tres datos complementarios.
+    if (sets.length) {
+      await pool.query(`UPDATE rem_trabajador SET ${sets.join(', ')} WHERE id = $1`, vals)
+        .catch((e) => console.warn(`⚠️ createTrabajador: no se guardaron sexo/nacionalidad/jornada (${e.message})`));
+    }
     return res.status(201).json({ success: true, trabajador: aResumen(rows[0]) });
   } catch (error) {
     console.error('❌ createTrabajador:', error.message);
@@ -687,12 +702,16 @@ const EDITABLES = {
   jubilado: 'jubilado', afectoSeguroAccidentes: 'afecto_seguro_accidentes', seguroCesantia: 'seguro_cesantia',
   apvIndividual: 'apv_individual', apvColectivo: 'apv_colectivo',
   tipoPago: 'tipo_pago', banco: 'banco', tipoCuenta: 'tipo_cuenta', numeroCuenta: 'numero_cuenta',
+  // Los pide Previred (20-10-2026): sin ellos la planilla no valida.
+  sexo: 'sexo', nacionalidad: 'nacionalidad', tipoJornada: 'tipo_jornada',
 };
 
 // Saneo por columna para respetar los CHECK del esquema.
 const sanearColumna = (col, val) => {
   switch (col) {
     case 'estado_civil': return enumOrNull(val, CIVILES);
+    case 'sexo': return ['M', 'F'].includes(String(val || '').toUpperCase()) ? String(val).toUpperCase() : null;
+    case 'tipo_jornada': return enumOrNull(val, ['completa', 'parcial']);
     case 'tipo_contrato': return normContrato(val);
     case 'estado_contrato': return enumOrNull(val, ['activo', 'inactivo']) || 'activo';
     case 'tipo_sueldo_base': return enumOrNull(val, SUELDOS) || 'mes';

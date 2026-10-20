@@ -116,7 +116,7 @@ const CompanyDashboard = ({ client, onClearSelection }) => {
                                 <SecureField label="Clave SII · Representante Legal" name="claveSII"
                                     value={client.tieneClaveSII ? 'Registrada · se ve en la ficha' : 'No registrada'} />
                                 <SecureField label="Clave Previred" name="clavePrevired"
-                                    value={client.clavePrevired ? 'Registrada' : 'No registrada'} />
+                                    value={client.tieneClavePrevired ? 'Registrada · se ve en Declaraciones › Previred' : 'No registrada'} />
                             </div>
                         </div>
 

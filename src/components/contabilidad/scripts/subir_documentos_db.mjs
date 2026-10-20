@@ -40,6 +40,11 @@ export async function guardarResumenDelMes(client, doc, empresaId, tabla, esVent
 
     const colRut = esVenta ? 'rut_cliente' : 'rut_proveedor';
     const colNombre = esVenta ? 'razon_social_cliente' : 'razon_social_proveedor';
+    // EL PERIODO TAMBIÉN EN EL TOTAL DEL MES · 20-10-2026. Se guardaba sin
+    // periodo_tributario y el F29 (que arma el mes por ese campo) no veía las
+    // boletas. Solo las tablas _empresa tienen la columna; las de la firma no.
+    const conPeriodo = tabla.endsWith('_empresa');
+    const periodoMes = `${String(folio).slice(0, 4)}-${String(folio).slice(4, 6)}-01`;
 
     const existente = await client.query(
         `SELECT id FROM ${tabla} WHERE empresa_id = $1 AND tipo_dte = $2 AND folio = $3`,
@@ -51,17 +56,21 @@ export async function guardarResumenDelMes(client, doc, empresaId, tabla, esVent
             `UPDATE ${tabla}
                 SET monto_neto = $1, monto_iva = $2, monto_total = $3,
                     fecha_emision = $4, ${colNombre} = $5
+                    ${conPeriodo ? ', periodo_tributario = $7::date' : ''}
               WHERE id = $6`,
-            [neto, iva, total, fechaDelPeriodo(doc.Periodo), etiqueta, existente.rows[0].id]
+            [neto, iva, total, fechaDelPeriodo(doc.Periodo), etiqueta, existente.rows[0].id,
+             ...(conPeriodo ? [periodoMes] : [])]
         );
         return { accion: 'actualizado', etiqueta, documentos, neto };
     }
 
     await client.query(
         `INSERT INTO ${tabla}
-            (empresa_id, ${colRut}, ${colNombre}, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision)
-         VALUES ($1, '', $2, $3, $4, $5, $6, $7, $8)`,
-        [empresaId, etiqueta, tipoDte, folio, neto, iva, total, fechaDelPeriodo(doc.Periodo)]
+            (empresa_id, ${colRut}, ${colNombre}, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision
+             ${conPeriodo ? ', periodo_tributario' : ''})
+         VALUES ($1, '', $2, $3, $4, $5, $6, $7, $8 ${conPeriodo ? ', $9::date' : ''})`,
+        [empresaId, etiqueta, tipoDte, folio, neto, iva, total, fechaDelPeriodo(doc.Periodo),
+         ...(conPeriodo ? [periodoMes] : [])]
     );
     return { accion: 'insertado', etiqueta, documentos, neto };
 }
