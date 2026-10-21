@@ -12,7 +12,7 @@ import { validarCorreo } from '@/lib/ovSolicitud';
 import { capturarOrigen, origenGuardado, tokenGuardado, correoGuardado, guardarSolicitud } from './sesionOv';
 
 export default function ContratarOficinaVirtual() {
-  const { precio } = useContenidoOv();
+  const { precio, modoPrueba } = useContenidoOv();
   const [correo, setCorreo] = useState(() => correoGuardado() || '');
   const [error, setError] = useState('');
   const [yaExiste, setYaExiste] = useState(false);
@@ -69,7 +69,7 @@ export default function ContratarOficinaVirtual() {
             ) : (
               <button type="submit" disabled={enviando} className={`${BOTON} mt-5 w-full`}>
                 {enviando ? <Loader2 size={18} className="animate-spin" /> : <Lock size={16} />}
-                Pagar {pesos(precio.total)} con Flow
+                {modoPrueba ? 'Continuar sin pagar (modo prueba)' : `Pagar ${pesos(precio.total)} con Flow`}
               </button>
             )}
           </form>

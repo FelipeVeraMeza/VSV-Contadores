@@ -14,7 +14,7 @@ import {
 } from '../../lib/ovSolicitud.js';
 import { partirNombre } from '../../lib/nombrePersona.js';
 import { mezclarContenido, validarValorContenido } from '../../lib/ovContenido.js';
-import { enTransaccion, bloquearPorId, transicionar, actualizar, anotar, datosDe, dia, ErrorOv, tokenDe } from './solicitudes.js';
+import { enTransaccion, bloquearPorId, transicionar, actualizar, anotar, datosDe, dia, ErrorOv, tokenDe, esPrueba } from './solicitudes.js';
 import { sha256 } from './contratoPdf.js';
 import * as correos from './correos.js';
 
@@ -226,6 +226,8 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
     if (!s) throw new ErrorOv('No existe esa solicitud.', 404);
     if (!['entregada', 'firmada', 'error'].includes(s.estado)) throw new ErrorOv('Se da de alta un cliente con el contrato firmado.', 409);
     if (s.alta_at) throw new ErrorOv('Ya está dado de alta en el CRM.', 409);
+    // Una prueba no deja empresas, personas ni cobros en el CRM (21-10-2026).
+    if (esPrueba(s)) throw new ErrorOv('Es una solicitud de prueba: no se da de alta en el CRM.', 409);
     const d = datosDe(s);
     if (!d?.rutEmpresa || !d?.repRut) throw new ErrorOv('No se pueden leer los RUT del expediente (revisa ENCRYPTION_KEY).', 503);
     const avisos = [];

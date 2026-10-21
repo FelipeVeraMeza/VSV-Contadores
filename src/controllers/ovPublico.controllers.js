@@ -27,6 +27,8 @@ export const contenido = async (_req, res) => {
     res.set('Cache-Control', 'public, max-age=60');
     return res.json({
       success: true, contenido: c, direccion: DIRECCION_OV,
+      // Modo prueba (OV_MODO_PRUEBA=1): la pantalla avisa que no se cobra.
+      modoPrueba: sol.modoPrueba(),
       // El precio lo pone el sistema, no un texto editable.
       precio: { neto: PRECIO_NETO, iva: PRECIO_IVA, total: PRECIO_TOTAL, mensual: EQUIVALENTE_MENSUAL },
     });

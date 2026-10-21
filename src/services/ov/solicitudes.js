@@ -191,6 +191,7 @@ export function vistaPublica(s, { borrador = null, firmado = false, urlPago = nu
   const d = datosDe(s);
   return {
     codigo: s.codigo,
+    prueba: esPrueba(s),
     estado: s.estado,
     etiquetaEstado: ETIQUETA_ESTADO[s.estado] || s.estado,
     paso: pasoDelCliente(s.estado),
@@ -298,6 +299,22 @@ export async function urlDeRetorno(pago) {
   return t ? `${correos.enlaceSolicitud(t)}?pago=${encodeURIComponent(pago.estado || '')}` : null;
 }
 
+// ---------------------------------------------------------------------------
+// MODO PRUEBA · 21-10-2026
+// ---------------------------------------------------------------------------
+// «Queremos hacer pruebas, ¿puedes omitir el tema del pago?» (Felipe). Con
+// OV_MODO_PRUEBA=1 el paso 2 no pasa por Flow: la solicitud queda pagada sin
+// cobrar y el cliente sigue directo a los datos, el contrato y la firma.
+// Para que una prueba no deje nada real:
+//   · el código es PRUEBA-AAAA-NNNN (así se reconoce en todas partes);
+//   · NO se emite factura en el SII (ver aceptar y documentoTributario.js);
+//   · NO se da de alta en el CRM (admin.js · darDeAlta).
+// OJO: mientras esté encendido, CUALQUIERA que entre a la landing pasa sin
+// pagar. Se prende solo para probar y se apaga después.
+export const modoPrueba = (env = process.env) => env.OV_MODO_PRUEBA === '1';
+export const esPrueba = (s) => /^PRUEBA-/.test(String(s?.codigo || ''));
+export const rutaSolicitud = (token) => `/oficina-virtual/solicitud/${encodeURIComponent(token)}`;
+
 /**
  * PASO 2 · el cliente escribe su correo y va a pagar.
  * `tokenPrevio` es el que el navegador ya tenía: volver o recargar no abre otro
@@ -312,6 +329,7 @@ export async function crearSolicitud({ correo, utm, tokenPrevio = null, otra = f
   if (!org) throw new ErrorOv('La venta online no está configurada en este servidor (falta OV_ORGANIZACION_ID).', 503);
   const crearEnlace = deps.crearEnlace || pf.crearEnlace;
   const correoEnlace = deps.correoEnlace || correos.correoEnlaceSolicitud;
+  const prueba = deps.modoPrueba !== undefined ? deps.modoPrueba : modoPrueba();
 
   let sol = null; let token = null;
   if (tokenPrevio) {
@@ -338,17 +356,33 @@ export async function crearSolicitud({ correo, utm, tokenPrevio = null, otra = f
     sol = await enTransaccion(async (c) => {
       const { rows: [s] } = await c.query(
         `INSERT INTO ov_solicitud (organizacion_id, numero, codigo, token_hash, token_enc, correo, monto, utm)
-         SELECT $1::uuid, n.v, 'OV-' || to_char(now() AT TIME ZONE 'America/Santiago', 'YYYY') || '-' || lpad(n.v::text, 4, '0'),
+         SELECT $1::uuid, n.v, $7::text || to_char(now() AT TIME ZONE 'America/Santiago', 'YYYY') || '-' || lpad(n.v::text, 4, '0'),
                 $2, $3, $4, $5, $6::jsonb
            FROM (SELECT nextval('ov_solicitud_numero_seq') AS v) n
          RETURNING *`,
-        [org, t.hash, t.enc, email, PRECIO_TOTAL, JSON.stringify(limpiarUtm(utm))]);
+        [org, t.hash, t.enc, email, PRECIO_TOTAL, JSON.stringify(limpiarUtm(utm)), prueba ? 'PRUEBA-' : 'OV-']);
       await c.query(
         `INSERT INTO ov_evento (solicitud_id, de, a, detalle, actor, created_at) VALUES ($1, NULL, 'iniciada', $2, 'Cliente', clock_timestamp())`,
         [s.id, otra ? 'Solicitud nueva (el correo ya tenía otra)' : 'Solicitud creada desde la landing']);
       return s;
     });
     token = t.token;
+  }
+
+  // Modo prueba: sin Flow. Queda pagada y el cliente va directo a sus datos.
+  if (prueba) {
+    const pagada = await enTransaccion(async (c) => {
+      let s = (await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [sol.id])).rows[0];
+      if (s.estado === 'iniciada' || s.estado === 'pago_rechazado') {
+        s = await transicionar(c, s, 'pago_pendiente', { actor: 'Sistema', detalle: 'Modo prueba: sin enlace de Flow' });
+      }
+      if (s.estado === 'pago_pendiente') {
+        s = await transicionar(c, s, 'pagada', { actor: 'Sistema', detalle: 'Modo prueba: pago omitido, no se cobró nada', campos: { pagado_at: new Date() } });
+      }
+      return s;
+    });
+    await efectosDePagada(pagada, token);
+    return { token, codigo: pagada.codigo, urlPago: `${rutaSolicitud(token)}?pago=prueba`, prueba: true };
   }
 
   let enlace;
@@ -524,11 +558,14 @@ export async function aceptar(token, { sha256, ip = null, ua = null } = {}, { ho
        VALUES ($1, 'aceptado', $2, $3, $4::date, $5, $6, $7, true, 'Cliente')`,
       [s.id, version, b.contrato_version, dia(b.fecha_contrato), b.sha256, b.contenido, b.tamano]);
     const doc = documentoTributario({ tipoCliente: s.tipo_cliente, categoriaSii: s.categoria_sii });
+    // Una solicitud de prueba NUNCA emite un documento tributario real.
+    const prueba = esPrueba(s);
     s = await transicionar(c, s, 'aceptada', {
       actor: 'Cliente', detalle: `Contrato aceptado (versión ${b.contrato_version}, sha256 ${b.sha256.slice(0, 12)}…)`,
       campos: {
         aceptado_at: new Date(), aceptado_ip: ip ? String(ip).slice(0, 64) : null, aceptado_ua: ua ? String(ua).slice(0, 500) : null,
-        doc_tipo: doc, doc_estado: doc === 'factura' ? 'pendiente' : 'tarea_manual', migrup_estado: 'pendiente',
+        doc_tipo: doc, doc_estado: doc === 'factura' && !prueba ? 'pendiente' : 'tarea_manual', migrup_estado: 'pendiente',
+        ...(prueba ? { doc_error: 'Modo prueba: no se emite documento tributario.' } : {}),
       },
     });
 
@@ -549,7 +586,9 @@ export async function aceptar(token, { sha256, ip = null, ua = null } = {}, { ho
       ].join('\n'),
     });
     s = await actualizar(c, s.id, { tarea_id: tareaMigrup });
-    if (doc === 'boleta') {
+    if (prueba) {
+      // Sin tareas de boleta ni de factura: no hay nada que emitir.
+    } else if (doc === 'boleta') {
       await crearTarea(c, {
         organizacionId: org, prioridad: 'alta', venceAt: instanteChile(sumarDias(hoy, 1), 18),
         titulo: `Oficina virtual ${s.codigo}: emitir boleta a ${s.rep_nombre}`,

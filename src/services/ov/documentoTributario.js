@@ -32,7 +32,7 @@ import { credencialesDelSistema, puedeUsarCuentaDelSistema } from '../../utils/c
 import { claveDeCuenta, cuentaOcupada, tomarCuenta, soltarCuenta } from '../../utils/candadoSii.js';
 import { cleanRut } from '../../lib/rut.js';
 import { PRECIO_NETO, PRECIO_TOTAL, PLAN_OV_ONLINE, fechaCorta, pesos, rutParaMostrar } from '../../lib/ovSolicitud.js';
-import { enTransaccion, actualizar, anotar, datosDe, dia } from './solicitudes.js';
+import { enTransaccion, actualizar, anotar, datosDe, dia, esPrueba } from './solicitudes.js';
 import { crearTarea, avisarEquipo } from './avisos.js';
 
 export const MINUTOS_EMITIENDO = 20;
@@ -99,6 +99,11 @@ export async function emitirDocumento(id, deps = {}) {
     const s = await enTransaccion(async (c) => {
       const { rows: [x] } = await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [id]);
       if (!x || x.doc_tipo !== 'factura' || x.doc_estado !== 'pendiente') return null;
+      // Una solicitud de prueba nunca llega al SII (modo prueba, 21-10-2026).
+      if (esPrueba(x)) {
+        await actualizar(c, x.id, { doc_estado: 'tarea_manual', doc_error: 'Modo prueba: no se emite documento tributario.' });
+        return null;
+      }
       if (ESTADOS_SIN_FACTURA.includes(x.estado)) {
         await actualizar(c, x.id, { doc_estado: 'tarea_manual', doc_error: 'La solicitud no siguió: no se emite factura.' });
         return null;

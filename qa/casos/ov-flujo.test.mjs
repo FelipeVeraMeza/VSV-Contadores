@@ -489,3 +489,50 @@ describe('Módulo interno y accesos (RF-13, RF-17)', () => {
     assert.ok(e.porCanal.some((c) => c.canal === 'Google'));
   });
 });
+
+describe('Modo prueba (OV_MODO_PRUEBA=1): sin pago, sin factura, sin CRM', () => {
+  let r; let id;
+  test('F67 P · crea la solicitud ya pagada, sin pasar por Flow', async () => {
+    const antes = flow.llamadas.length;
+    r = await sol.crearSolicitud({ correo: 'qa-prueba@ejemplo.invalid' }, { crearEnlace: flow.crearEnlace, modoPrueba: true });
+    assert.equal(flow.llamadas.length, antes, 'no debe llamar a Flow');
+    assert.equal(r.prueba, true);
+    assert.match(r.codigo, /^PRUEBA-\d{4}-\d{4,}$/);
+    assert.equal(r.urlPago, `/oficina-virtual/solicitud/${encodeURIComponent(r.token)}?pago=prueba`);
+    const s = await fila(r.token);
+    id = s.id;
+    assert.equal(s.estado, 'pagada'); assert.equal(s.pago_flow_id, null); assert.ok(s.pagado_at);
+  });
+  test('F68 P · la vista del cliente dice que es de prueba', async () => assert.equal((await sol.verSolicitud(r.token)).prueba, true));
+  test('F69 C · al aceptar NO queda factura por emitir ni tareas de boleta', async () => {
+    const v = await sol.guardarDatos(r.token, DATOS_EMPRESA, { hoy });
+    let lanzadas = 0;
+    await sol.aceptar(r.token, { sha256: v.borrador.sha256 }, { hoy, emitir: async () => { lanzadas++; } });
+    await new Promise((x) => setImmediate(x));
+    const s = await fila(r.token);
+    assert.equal(s.doc_estado, 'tarea_manual'); assert.match(s.doc_error, /Modo prueba/);
+    assert.equal(lanzadas, 0, 'no debe lanzar el robot');
+    assert.equal((await tareas(`%${s.codigo}: emitir boleta%`)).length, 0);
+  });
+  test('F70 C · aunque alguien la deje «pendiente», el robot no la emite', async () => {
+    await q(`UPDATE ov_solicitud SET doc_estado = 'pendiente' WHERE id = $1`, [id]);
+    const robot = robotDeMentira(q);
+    const res = await emitirDocumento(id, robotDeps({ robot: robot.robot }));
+    assert.equal(res.omitida, true); assert.equal(robot.llamadas.length, 0);
+    assert.equal((await q('SELECT doc_estado FROM ov_solicitud WHERE id = $1', [id])).rows[0].doc_estado, 'tarea_manual');
+  });
+  test('F71 C · firmada y entregada, igual NO se da de alta en el CRM', async () => {
+    await adm.subirFirmado(org, id, { pdf: PDF_FIRMADO }, EQUIPO);
+    await falla(adm.darDeAlta(org, id, EQUIPO), 409, /prueba/);
+  });
+  test('F72 P · sin el modo prueba, la solicitud es normal y va a Flow', async () => {
+    const antes = flow.llamadas.length;
+    const n = await sol.crearSolicitud({ correo: 'qa-normal@ejemplo.invalid' }, { crearEnlace: flow.crearEnlace, modoPrueba: false });
+    assert.equal(flow.llamadas.length, antes + 1); assert.match(n.codigo, /^OV-/); assert.equal(n.prueba, undefined);
+  });
+  test('F73 P · el modo prueba se prende solo con OV_MODO_PRUEBA=1', () => {
+    assert.equal(sol.modoPrueba({ OV_MODO_PRUEBA: '1' }), true);
+    assert.equal(sol.modoPrueba({ OV_MODO_PRUEBA: 'true' }), false);
+    assert.equal(sol.modoPrueba({}), false);
+  });
+});

@@ -25,7 +25,7 @@ export function useContenidoOv() {
     if (cache) return;
     let vivo = true;
     ovPublico.contenido()
-      .then((d) => { cache = { contenido: d.contenido, precio: d.precio, cargado: true }; if (vivo) setEstado(cache); })
+      .then((d) => { cache = { contenido: d.contenido, precio: d.precio, modoPrueba: Boolean(d.modoPrueba), cargado: true }; if (vivo) setEstado(cache); })
       .catch(() => { if (vivo) setEstado((e) => ({ ...e, cargado: true })); });
     return () => { vivo = false; };
   }, []);
@@ -39,7 +39,7 @@ export const BOTON_SECUNDARIO = 'inline-flex items-center justify-center gap-2 r
 export const CAMPO = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-[15px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#1fa34a] focus:ring-2 focus:ring-[#1fa34a]/20';
 
 export default function OvMarco({ children, token = null, mostrarContratar = true }) {
-  const { contenido } = useContenidoOv();
+  const { contenido, modoPrueba } = useContenidoOv();
   useEffect(() => {
     const previo = document.title;
     document.title = 'Oficina virtual en Providencia · Simple Pyme';
@@ -47,6 +47,12 @@ export default function OvMarco({ children, token = null, mostrarContratar = tru
   }, []);
   return (
     <div className="min-h-screen bg-[#f6f7f5] text-[#2f3a40] flex flex-col">
+      {/* Modo prueba (OV_MODO_PRUEBA=1 en el servidor): nadie paga, y se nota. */}
+      {modoPrueba && (
+        <div className="bg-amber-400 px-4 py-1.5 text-center text-[13px] font-medium text-amber-950" role="status">
+          Modo prueba: el pago se omite, no se cobra nada y no se emite factura.
+        </div>
+      )}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5">
           <Link to="/oficina-virtual" aria-label="Simple Pyme · inicio" className="shrink-0">
