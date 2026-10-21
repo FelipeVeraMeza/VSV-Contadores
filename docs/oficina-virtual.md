@@ -1,0 +1,186 @@
+# Oficina Virtual · venta online
+
+Estado al 20-10-2026. Venta de la oficina virtual anual de Simple Pyme, de punta a punta: **landing → pago con Flow → datos → contrato → aceptación → firma en MiGrup → correo con el contrato firmado y los anexos**.
+
+> «Solo haremos una cosa: vender oficina virtual. Nada más que eso» (Matías, 19-10-2026).
+
+---
+
+## 1. Cómo funciona
+
+| Paso | Quién | Qué pasa |
+|---|---|---|
+| 1. Información | Cliente | Entra a `vsv-contadores.vercel.app/oficina-virtual` desde un anuncio. Se guarda el origen (UTM, `gclid`, `fbclid`, `gad_source`) y se cuenta la visita. |
+| 2. Pago | Cliente | Escribe su correo y paga **$53.550** ($45.000 + IVA) con Flow. El monto lo pone el servidor. |
+| 3. Datos | Cliente | ¿Empresa o persona natural? (y, si es persona, su inicio de actividades). Razón social, RUT, representante, domicilio **donde vive el representante**, comuna, correo, teléfono, giro, código SII y si la empresa es nueva o se traslada. |
+| 4. Contrato | Cliente | Lee el contrato en la página (o en PDF), corrige si hace falta y lo **acepta**. Queda congelado con su sha256, IP, navegador y versión. |
+| 5. Firma | Simple Pyme | **Modo guiado**: Matías descarga el contrato aceptado, lo sube a MiGrup con los 2 firmantes y lo marca «Enviado a MiGrup». |
+| 6. Entrega | Sistema | Al subir el PDF firmado, sale solo el correo final con el contrato firmado y los anexos activos. |
+
+Después: **«Dar de alta en el CRM»** desde el detalle de la solicitud.
+
+### Documento tributario (se emite al ACEPTAR el contrato)
+
+| Cliente | Documento |
+|---|---|
+| Empresa | Factura afecta (33) automática, con el robot de la factura individual y la cuenta del SII del sistema |
+| Persona natural, 1ª categoría | Factura automática |
+| Persona natural, 2ª categoría | Tarea «Emitir boleta» para Matías: el sistema no emite la boleta de venta 39 |
+| Persona sin inicio de actividades | Nada; tarea de recordatorio para facturar cuando tenga RUT de empresa |
+
+**Por qué al aceptar y no al guardar los datos:** en el paso 4 el cliente todavía puede corregir el RUT. Una factura emitida antes quedaría mal y habría que anularla con una nota de crédito. **Falta que Matías lo confirme.**
+
+Reglas del robot:
+
+- **Una factura como máximo por expediente**: `doc_estado` pasa de `pendiente` a `emitiendo` con un UPDATE condicional.
+- **Si el robot falla, NO se reintenta solo.** Pudo haber firmado antes de caerse, y reintentar emitiría una segunda factura. Queda una tarea para revisar el SII.
+- **Solo se reintenta «la cuenta del SII está ocupada»**, en el barrido de cada 10 minutos.
+- **Lo que el robot deja en el CRM.** Crea o liga la empresa por su RUT y registra el cobro con el folio. Después, el módulo:
+  - le asigna el plan **OFICINA VIRTUAL ONLINE**, sin honorario propio, para que el Cobro del Mes no la trate como mensual;
+  - liga el pago de Flow a ese cobro, para aprobarlo en *Bancos → Pagos por aprobar*.
+
+### Estados
+
+```
+iniciada → pago_pendiente → pagada → datos_completos → borrador_generado → aceptada → en_firma → firmada → entregada
+```
+
+Estados de excepción: `pago_rechazado`, `devolucion_solicitada`, `devuelta`, `rechazada` y `error` (cuando el correo final no salió).
+
+- **La tabla de transiciones está en `src/lib/ovSolicitud.js`** y la recorren las pruebas.
+- **Cada cambio pasa por `transicionar`** (`src/services/ov/solicitudes.js`): toma la fila con `FOR UPDATE` y escribe `ov_evento` en la misma transacción.
+- **Diferencias con el prompt original:**
+  - `pago_rechazado → pagada`: Flow puede confirmar tarde.
+  - `rechazada → devuelta`: si Simple Pyme rechaza una solicitud ya pagada, el dinero se devuelve igual.
+  - Un reenvío fallido desde `entregada` no la baja a `error`.
+
+### Devolución
+
+- **Cuándo:** el cliente puede pedirla entre `pagada` y `en_firma`.
+- **Qué entrega:** su cuenta bancaria. Se guarda cifrada y solo se muestra en el detalle.
+- **Ticket:** queda con vencimiento a **10 días hábiles**, descontando los feriados de la tabla `feriado`.
+- **En firma:** además, queda una tarea para anular el documento en MiGrup.
+- **Con factura emitida:** queda una tarea de nota de crédito.
+- **Con la factura todavía pendiente:** deja de emitirse.
+
+### Chatbot (solo en la web)
+
+1. **Preguntas mínimas:** precio, dirección, bodega, sala, patente, firma, correo que no llegó, correspondencia y devolución. Se responden con texto fijo, sin IA.
+2. **Lo demás:** lo responde la IA (`ia.js`) con el conocimiento de la landing. Si su respuesta trae un monto que no es del sistema, promete bodega o sala, garantiza la patente o pide claves, se descarta.
+3. **Si no sabe:**
+   - responde «Estamos verificando los datos, te contactamos» y pide un correo o WhatsApp;
+   - crea una tarea y un aviso en la campana;
+   - manda una **alerta por WhatsApp**: una por conversación, con un tope de 10 por hora.
+
+**La alerta sale de un número y llega a otro**, porque un mensaje a uno mismo no suena.
+
+- **Hoy:** sale de la sesión personal de Matías y llega al número de Simple Pyme (+56 9 2013 4015).
+- **Si se conecta el número de Simple Pyme:** se invierten las dos variables.
+- **El chat de alertas queda sin la IA de ventas**, para que el bot no le conteste a Simple Pyme como si fuera un cliente.
+
+---
+
+## 2. Lo que tiene que hacer Felipe
+
+1. **Aplicar la migración** (probada dentro de `BEGIN … ROLLBACK`; es idempotente):
+   ```
+   node src/DatabaseThings/migrations/aplicar_migracion.mjs src/DatabaseThings/migrations/2026-10-20_oficina_virtual_venta.sql
+   ```
+   Deshacer: `ROLLBACK_2026-10-20_oficina_virtual_venta.sql` (borra los expedientes: respalda antes).
+2. **Variables en Railway** (backend):
+
+   | Variable | Valor | Para qué |
+   |---|---|---|
+   | `OV_URL_PUBLICA` | *(no hace falta)* | La venta vive dentro de VSV Contadores: los enlaces van a `vsv-contadores.vercel.app`. Solo se define si algún día se usa otro dominio |
+   | `OV_ORGANIZACION_ID` | `e5815fad-7ecb-4903-a28c-0c2188583e24` (V&O) | La organización que vende. Sin ella se usa la de la cuenta del SII del sistema |
+   | `OV_ALERTA_SESION` | id de la sesión de WhatsApp que envía (hoy «mati personal»: `49101f40-03e3-428b-8e3a-bc51bc262580`) | Alerta del chatbot |
+   | `OV_ALERTA_WHATSAPP` | `+56920134015` | Número que recibe la alerta (distinto del que envía) |
+   | `OV_RESPONSABLE_USUARIO_ID` | *(opcional)* | A quién van las tareas. Por defecto, Matías |
+   | `OV_CORREO_SOPORTE` | *(opcional)* | «Responder a» de los correos. Por defecto, matias.olivos@vsvconsultores.com |
+   | `OV_CORREO_REMITENTE` | *(opcional)* | Remitente. Por defecto, `RESEND_FROM` |
+   | `OV_ALERTAS_POR_HORA` | *(opcional, 10)* | Tope de alertas del chatbot |
+   | `OV_BARRIDO=0` / `OV_EMISION_AUTO=0` | *(opcionales)* | Apagan el barrido o la emisión automática de facturas |
+
+   Ya existentes que se usan: `ENCRYPTION_KEY` (obligatoria: tokens, RUT y cuentas van cifrados), `FLOW_*`, `RESEND_API_KEY` o Gmail, `DTE_*` y `GEMINI_API_KEY`.
+3. **Dominio: no hace falta.** El módulo vive dentro de VSV Contadores. Los anuncios apuntan a `https://vsv-contadores.vercel.app/oficina-virtual?utm_source=…`. Si algún día se quiere un dominio propio, el código ya reconoce `simple-pyme.cl`: basta con agregarlo en Vercel y definir `OV_URL_PUBLICA`.
+4. **Anexos:** entrar a *Oficina Virtual → Anexos* y subir «Dominio Vigente Ene 26.pdf» y «recepción final.pdf» (están en `C:\Users\felip\Downloads`). **No van a git**: traen datos personales de los dueños del inmueble.
+5. **MiGrup:**
+   - revisar la cuenta con Matías y ver si tiene API (hoy funciona en modo guiado);
+   - después, **pedirle a Matías que cambie la clave**, porque quedó escrita en WhatsApp.
+
+---
+
+## 3. Archivos
+
+| Qué | Dónde |
+|---|---|
+| Reglas puras (precio, vigencia, estados, validaciones, UTM) | `src/lib/ovSolicitud.js` |
+| 346 comunas y 16 regiones | `src/lib/comunasChile.js` |
+| Plantilla del contrato (versión `OV-2026-10-20`) | `src/lib/ovContrato.js` |
+| Textos por defecto de la landing y del chat | `src/lib/ovContenido.js` |
+| PDF con pdfkit (determinista) | `src/services/ov/contratoPdf.js` |
+| Expediente y pasos del cliente | `src/services/ov/solicitudes.js` |
+| Factura | `src/services/ov/documentoTributario.js` |
+| Módulo interno y alta en el CRM | `src/services/ov/admin.js` |
+| Chatbot | `src/services/ov/chat.js` |
+| Tareas, campana y WhatsApp | `src/services/ov/avisos.js` |
+| Correos | `src/services/ov/correos.js` |
+| Barrido de 10 minutos | `src/utils/barridoOficinaVirtual.js` |
+| Rutas | `src/routes/ovPublico.routes.js` (públicas, con límite por IP) y `src/routes/ov.routes.js` (sesión y permiso del CRM) |
+| Pantallas públicas | `src/components/oficinaVirtual/publico/` |
+| Módulo interno | `src/components/OficinaVirtual.jsx` y `src/components/oficinaVirtual/admin/` |
+| Migración | `src/DatabaseThings/migrations/2026-10-20_oficina_virtual_venta.sql` |
+
+Cambios en archivos existentes (mínimos):
+
+- **`src/server.js`:** monta las dos rutas y arranca el barrido.
+- **`src/config/security.js`:** agrega a CORS un dominio propio, solo si se define `OV_URL_PUBLICA`.
+- **`src/services/flow/pagosFlow.js`:** vigencia de 1 día para el origen `oficina_virtual`, que además cuenta como venta nueva en la bandeja.
+- **`src/controllers/flow.controllers.js`:** cuando Flow confirma el pago, el expediente pasa a pagado, y el retorno vuelve a la solicitud del cliente.
+- **`src/routes/App.jsx`:** las rutas públicas (y la raíz de un dominio propio, si algún día se usa).
+- **`src/components/MainPage.jsx`:** el módulo en el menú.
+- **`src/components/ui/CampanaNotificaciones.jsx`:** el aviso abre la solicitud.
+
+---
+
+## 4. Requerimientos y sus pruebas
+
+Pruebas: `qa/casos/ov-*.test.mjs`. Las que tocan la base corren dentro de una transacción que se deshace (`qa/ovArnes.mjs`): no dejan rastro y no necesitan la migración aplicada. Correo, Flow y robot del SII son de mentira.
+
+| RF | Estado | Prueba |
+|---|---|---|
+| RF-01 Origen de la campaña | Cumplido | F05, B69–B71, M48 |
+| RF-02 La landing muestra la oferta | Cumplido | P24–P30, revisión visual |
+| RF-03 Contenido editable | Cumplido | M16–M21, H49 |
+| RF-04 Pago con Flow | Cumplido | F01, F02, F10–F12, F17 |
+| RF-05 Formulario | Cumplido | B15–B45, F19 |
+| RF-06 Sin duplicados | Cumplido | F06, F22, F30 |
+| RF-07 Borrador fiel | Cumplido | B76–B94, F20, P10–P11 |
+| RF-08 Corregir y aceptar | Cumplido | F23, F28, F32 |
+| RF-09 Fecha coherente | Cumplido | F27 |
+| RF-10 Firma en MiGrup | Cumplido en modo guiado (sin API) | F53, F55 |
+| RF-11 Entrega solo con todas las firmas | Cumplido | F52, F55–F58b |
+| RF-12 Devolución | Cumplido | F44–F51 |
+| RF-13 Seguimiento interno | Cumplido | F60–F63, M32–M36 |
+| RF-14 Embudo | Cumplido | M11–M15, M37, F66 |
+| RF-15 Chatbot | Cumplido | H01–H50 |
+| RF-16 Alta en el CRM | Cumplido | C01–C31 (sin cobro en los 11 meses siguientes y con cobro al mes 12) |
+| RF-17 Seguridad | Cumplido | F03, F08, F09, F14, F21, F60, F61, M30, M35, M36, P07–P09 |
+| RF-18 Documento tributario | Cumplido (factura automática; boleta 39 como tarea manual) | F33–F43, B64–B68 |
+
+---
+
+## 5. Pendientes y decisiones abiertas
+
+- **Matías:**
+  - confirmar que la factura se emite al ACEPTAR el contrato;
+  - los textos legales de la landing (política de privacidad y condiciones): no se inventaron;
+  - si aplica el retracto de la Ley del Consumidor para personas naturales;
+  - el píxel de Meta o la etiqueta de Google (y sus ID);
+  - las fotos de la oficina, el metro y la oficina del SII. Se cargan en *Contenido* y, vacíos, no se muestran.
+- **Contrato:**
+  - el .docx de Descargas (13:57) todavía dice «$53.550 (setenta mil pesos) más IVA… $83.300» en la 3ª. Se usó el texto que Matías confirmó a las 15:03 ($45.000 + IVA = $53.550);
+  - en la persona natural, la 9ª dice «contacto real **del cliente**» (no hay representante) y la comparecencia conserva «con domicilio para fines judiciales en», por coherencia con la 9ª. Confirmar con Matías.
+- **Boleta electrónica de venta (39):** el robot no existe. Construirlo es un trabajo aparte y necesita el visto bueno de Felipe.
+- **MiGrup con API:** si existe, el conector va en `src/services/migrup/` con su token en `MIGRUP_*`.
+- **Concurrencia real:** las pruebas van por una sola conexión. El `FOR UPDATE` y el UPDATE condicional de la factura son los mecanismos, pero dos conexiones simultáneas no se probaron.

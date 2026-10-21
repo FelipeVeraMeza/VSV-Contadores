@@ -1,0 +1,141 @@
+// OFICINA VIRTUAL · CORREOS AL CLIENTE · 20-10-2026
+// ----------------------------------------------------------------------------
+// Cuatro momentos: recibimos tu pago (con el enlace para seguir), aceptaste el
+// contrato (próximos pasos de la firma), pediste la devolución (plazo) y el
+// correo FINAL con el contrato firmado y los anexos.
+//
+// El enlace del expediente es la única forma que tiene el cliente de volver si
+// cierra la pestaña: por eso va en el primer correo.
+//
+// LOS ADJUNTOS VAN COMO ARCHIVOS TEMPORALES. Las tres vías de envío
+// (src/utils/mailer.js) leen el adjunto desde `path`; un Buffer en memoria no
+// lo toma ninguna. Se escriben en la carpeta temporal del sistema y se borran
+// apenas sale el correo, salga o no.
+// ============================================================================
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { enviarCorreo } from '../../utils/mailer.js';
+import { escaparValor as esc } from '../../utils/htmlCorreo.js';
+import { PRECIO_TOTAL, pesos, fechaEnPalabras, DIRECCION_OV } from '../../lib/ovSolicitud.js';
+import { CONTENIDO_POR_DEFECTO } from '../../lib/ovContenido.js';
+
+// La venta vive dentro de VSV Contadores (Felipe, 20-10-2026): sin dominio
+// propio, los enlaces van a vsv-contadores.vercel.app/oficina-virtual. Si algún
+// día se usa otro dominio, se define OV_URL_PUBLICA.
+export const URL_PUBLICA = () => (process.env.OV_URL_PUBLICA || process.env.FRONTEND_URL || 'https://vsv-contadores.vercel.app').replace(/\/+$/, '');
+export const enlaceSolicitud = (token) => `${URL_PUBLICA()}/oficina-virtual/solicitud/${encodeURIComponent(token)}`;
+const REMITENTE = () => process.env.OV_CORREO_REMITENTE || undefined;      // si no, el de RESEND_FROM
+const RESPONDER_A = () => process.env.OV_CORREO_SOPORTE || CONTENIDO_POR_DEFECTO.soporteCorreo;
+
+const marco = (titulo, cuerpo) => `
+<div style="font-family:system-ui,-apple-system,'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.6;color:#1f2937;max-width:560px;margin:0 auto">
+  <div style="border-bottom:3px solid #1fa34a;padding:12px 0;margin-bottom:16px">
+    <span style="font-size:17px;font-weight:600;color:#2f3a40">Oficinas Tributarias</span>
+    <span style="font-size:17px;font-weight:600;color:#1fa34a"> Simple Pyme</span>
+  </div>
+  <h1 style="font-size:18px;font-weight:600;margin:0 0 12px;color:#111827">${esc(titulo)}</h1>
+  ${cuerpo}
+  <p style="margin-top:24px;font-size:12px;color:#6b7280">Simple Pyme · VOLLAIRE &amp; OLIVOS SIMPLE PYME LTDA · ${esc(DIRECCION_OV)}<br>
+  ¿Dudas? Responde este correo o escríbenos a ${esc(RESPONDER_A())}.</p>
+</div>`;
+
+const boton = (url, texto) => `<p style="margin:20px 0"><a href="${esc(url)}" style="display:inline-block;background:#1fa34a;color:#fff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:600">${esc(texto)}</a></p>
+<p style="font-size:12px;color:#6b7280">Si el botón no funciona, copia este enlace: ${esc(url)}</p>`;
+
+// Al representante y, si es otro, al correo con que se pagó. Como texto con
+// comas: lo entienden igual Resend, la API de Gmail y el SMTP.
+export const destinatarios = (s) => [...new Set([s.rep_correo, s.correo].filter(Boolean).map((x) => String(x).toLowerCase()))].join(', ');
+
+async function conAdjuntos(adjuntos, fn) {
+  if (!adjuntos?.length) return fn([]);
+  const dir = await mkdtemp(join(tmpdir(), 'ov-'));
+  try {
+    const lista = [];
+    for (const [i, a] of adjuntos.entries()) {
+      // El nombre del archivo va limpio: sin barras ni caracteres que rompan la ruta.
+      const nombre = String(a.nombre || `adjunto-${i + 1}.pdf`).replace(/[\\/:*?"<>|]+/g, '-');
+      const ruta = join(dir, `${i}-${nombre}`);
+      await writeFile(ruta, a.contenido);
+      lista.push({ filename: nombre, path: ruta });
+    }
+    return await fn(lista);
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+// Las pruebas (qa/casos/ov-*.test.mjs) reemplazan acá el envío: recorren el
+// flujo completo y ningún correo puede salir de verdad a un cliente.
+export const envioDePrueba = { fn: null };
+
+const enviar = (opciones, adjuntos = [], envio = null) => conAdjuntos(adjuntos, (attachments) =>
+  (envio || envioDePrueba.fn || enviarCorreo)({ ...opciones, from: REMITENTE(), replyTo: RESPONDER_A(), ...(attachments.length ? { attachments } : {}) }));
+
+export function correoPagoRecibido(s, token, envio) {
+  return enviar({
+    to: s.correo,
+    subject: `Recibimos tu pago · oficina virtual Simple Pyme (${s.codigo})`,
+    html: marco('¡Recibimos tu pago!', `
+      <p>Confirmamos tu pago de <strong>${esc(pesos(s.monto || PRECIO_TOTAL))}</strong> por la oficina virtual en Providencia (12 meses).</p>
+      <p>Ahora completa los datos para el contrato. Te toma unos minutos: razón social, RUT, representante, giro y código de actividad.</p>
+      ${boton(enlaceSolicitud(token), 'Completar mis datos')}
+      <p>Tu código de solicitud es <strong>${esc(s.codigo)}</strong>. Guarda este correo: el enlace es tu acceso a la solicitud.</p>`),
+  }, [], envio);
+}
+
+export function correoEnlaceSolicitud(s, token, envio) {
+  return enviar({
+    to: s.correo,
+    subject: `Tu solicitud de oficina virtual (${s.codigo})`,
+    html: marco('Tu solicitud de oficina virtual', `
+      <p>Pediste continuar con tu solicitud <strong>${esc(s.codigo)}</strong>. Entra desde aquí:</p>
+      ${boton(enlaceSolicitud(token), 'Ver mi solicitud')}
+      <p>Si no fuiste tú, ignora este correo: nadie puede entrar sin este enlace.</p>`),
+  }, [], envio);
+}
+
+export function correoAceptado(s, token, pdfAceptado, envio) {
+  return enviar({
+    to: destinatarios(s),
+    subject: `Aceptaste tu contrato de oficina virtual (${s.codigo})`,
+    html: marco('Recibimos tu aceptación', `
+      <p>Gracias. Adjuntamos el contrato que aceptaste el ${esc(fechaEnPalabras(s.fecha_contrato))}.</p>
+      <p><strong>Próximo paso, la firma:</strong> te llegará un correo de <strong>MiGrup</strong> para firmar el contrato electrónicamente. La firma está incluida en el precio. Simple Pyme nunca te pedirá claves.</p>
+      <p>Cuando firmen las dos partes te enviaremos el contrato firmado y sus anexos.</p>
+      ${boton(enlaceSolicitud(token), 'Ver el estado de mi solicitud')}`),
+  }, pdfAceptado ? [{ nombre: `Contrato oficina virtual ${s.codigo} (aceptado).pdf`, contenido: pdfAceptado }] : [], envio);
+}
+
+export function correoDevolucion(s, venceDia, envio) {
+  return enviar({
+    to: destinatarios(s),
+    subject: `Recibimos tu solicitud de devolución (${s.codigo})`,
+    html: marco('Recibimos tu solicitud de devolución', `
+      <p>Te devolveremos <strong>${esc(pesos(s.monto || PRECIO_TOTAL))}</strong> a la cuenta que indicaste, en un plazo de <strong>10 días hábiles</strong> (a más tardar el ${esc(fechaEnPalabras(venceDia))}).</p>
+      <p>Si quieres retomar la contratación antes de eso, responde este correo.</p>`),
+  }, [], envio);
+}
+
+/** El correo FINAL: solo con el contrato firmado (RF-11). */
+export function correoFinal(s, { firmado, anexos = [] }, envio) {
+  if (!firmado?.contenido) throw new Error('No hay un contrato firmado para enviar.');
+  const soporte = `${RESPONDER_A()}${CONTENIDO_POR_DEFECTO.soporteWhatsapp ? ` · WhatsApp ${CONTENIDO_POR_DEFECTO.soporteWhatsapp}` : ''}`;
+  return enviar({
+    to: destinatarios(s),
+    subject: 'Tu contrato de oficina virtual Simple Pyme está firmado',
+    html: marco('Tu contrato está firmado', `
+      <p>Ya está todo listo. Adjuntamos tu contrato firmado por las dos partes${anexos.length ? ' y sus anexos' : ''}.</p>
+      <table style="border-collapse:collapse;margin:12px 0;font-size:14px">
+        <tr><td style="padding:3px 14px 3px 0;color:#6b7280">Dirección contratada</td><td><strong>${esc(DIRECCION_OV)}</strong></td></tr>
+        <tr><td style="padding:3px 14px 3px 0;color:#6b7280">Inicio de vigencia</td><td>${esc(fechaEnPalabras(s.inicio_vigencia))}</td></tr>
+        <tr><td style="padding:3px 14px 3px 0;color:#6b7280">Último día</td><td>${esc(fechaEnPalabras(s.fin_vigencia))}</td></tr>
+        <tr><td style="padding:3px 14px 3px 0;color:#6b7280">Solicitud</td><td>${esc(s.codigo)}</td></tr>
+        <tr><td style="padding:3px 14px 3px 0;color:#6b7280">Soporte</td><td>${esc(soporte)}</td></tr>
+      </table>
+      <p>El contrato no se renueva solo: antes del último día te escribiremos para renovarlo.</p>`),
+  }, [
+    { nombre: `Contrato oficina virtual ${s.codigo} (firmado).pdf`, contenido: firmado.contenido },
+    ...anexos.map((a) => ({ nombre: /\.pdf$/i.test(a.nombre) ? a.nombre : `${a.nombre}.pdf`, contenido: a.contenido })),
+  ], envio);
+}

@@ -129,6 +129,16 @@ function MainPage() {
     { id: 'documentos', name: 'Historial de Documentos', icon: FileText },
   ];
 
+  // Oficina virtual · venta online (20-10-2026). Cuelga del permiso del CRM,
+  // como en el servidor (/api/ov).
+  const subOficinaVirtual = [
+    { id: 'solicitudes', name: 'Solicitudes',  icon: ListChecks },
+    { id: 'embudo',      name: 'Embudo',       icon: TrendingUp },
+    { id: 'contenido',   name: 'Contenido',    icon: LayoutTemplate },
+    { id: 'anexos',      name: 'Anexos',       icon: FileText },
+    { id: 'chatbot',     name: 'Chatbot',      icon: MessageCircle },
+  ];
+
   // Submódulos de Declaraciones: cada uno con el permiso de su módulo de origen.
   const subDeclaraciones = [
     ...(user?.modulos?.puedeVerContabilidad !== false ? [{ id: 'iva', name: 'IVA · F29', icon: Percent }] : []),
@@ -170,6 +180,7 @@ function MainPage() {
     else if (location.pathname.startsWith('/facturacion')) setExpandedModule('facturacion');
     else if (location.pathname.startsWith('/tareas')) setExpandedModule('tareas');
     else if (location.pathname.startsWith('/declaraciones')) setExpandedModule('declaraciones');
+    else if (location.pathname.startsWith('/oficina-virtual-admin')) setExpandedModule('oficinaVirtual');
   }, [location.pathname]);
 
   const subActivo = new URLSearchParams(location.search).get('sub');
@@ -200,6 +211,7 @@ function MainPage() {
   const modules = [
     { id: 'dashboard', path: '/dashboard', name: 'Dashboard', icon: LayoutDashboard, color: 'from-emerald-500 to-green-500' },
     { id: 'CRM', path: '/CRM', name: 'CRM', icon: Package, color: 'from-pink-500 to-rose-500', sub: subCRM },
+    { id: 'oficinaVirtual', path: '/oficina-virtual-admin', name: 'Oficina Virtual', icon: Building2, color: 'from-emerald-500 to-green-600', sub: subOficinaVirtual },
     // Todo lo que sale hacia el cliente, junto: antes el correo colgaba del CRM
     // y el correo masivo del facturador, así que «¿qué le mandamos?» obligaba a
     // mirar en dos módulos distintos.
@@ -237,6 +249,8 @@ function MainPage() {
     // alguien vería el menú y se comería un 403 al entrar. Si algún día se
     // separa, hay que cambiarlo acá Y en server.js a la vez.
     comunicaciones: 'puedeVerCrm',
+    // Mismo candado que /api/ov en server.js (requireModulo('crm')).
+    oficinaVirtual: 'puedeVerCrm',
     admin:          'puedeVerAdmin',
   };
   const modulosVisibles = modules.filter((m) => {

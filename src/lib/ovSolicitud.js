@@ -1,0 +1,313 @@
+// OFICINA VIRTUAL · LAS REGLAS DEL EXPEDIENTE · 20-10-2026
+// ----------------------------------------------------------------------------
+// Venta online de la oficina virtual anual (docs/prompt-oficina-virtual.md,
+// decisiones de Matías del 19 y 20-10-2026). Este archivo es PURO: lo usan el
+// servidor (que es el que decide) y la pantalla (que avisa antes de enviar), así
+// que una regla que cambia, cambia en los dos lados a la vez.
+//
+//   · el precio y la vigencia
+//   · los estados del expediente y qué transición se permite
+//   · la validación del formulario (paso 3)
+//   · qué documento tributario corresponde
+//   · el origen de la visita (UTM)
+// ============================================================================
+import { cleanRut, validateRut, formatRut } from './rut.js';
+import { buscarComuna, normalizarNombre } from './comunasChile.js';
+
+// ---------------------------------------------------------------------------
+// PRECIO · «$45.000 + IVA por 12 meses, para siempre» (Matías, 20-10-2026).
+// La «promo hasta el 31-12-2026» del documento de requerimientos ya no corre:
+// no se anuncia ninguna fecha límite. El monto lo pone SIEMPRE el servidor.
+// ---------------------------------------------------------------------------
+export const PRECIO_NETO = 45000;
+export const TASA_IVA = 0.19;
+export const PRECIO_IVA = Math.round(PRECIO_NETO * TASA_IVA);      // 8.550
+export const PRECIO_TOTAL = PRECIO_NETO + PRECIO_IVA;               // 53.550
+export const EQUIVALENTE_MENSUAL = Math.round(PRECIO_NETO / 12);   // 3.750 (referencia, no es un pago mensual)
+// El plan del catálogo para la venta nueva. NO es el «OFICINA VIRTUAL» de
+// $70.000: los clientes actuales conservan su precio (Matías, 20-10-2026).
+export const PLAN_OV_ONLINE = 'OFICINA VIRTUAL ONLINE';
+
+export const DIRECCION_OV = 'Padre Mariano 103, oficina 201, Providencia, Región Metropolitana';
+export const pesos = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
+
+// ---------------------------------------------------------------------------
+// VIGENCIA · empieza el día del contrato y dura 12 meses: el último día es el
+// inicio + 1 año − 1 día. Un inicio el 29-02 cae al 01-03 del año siguiente
+// (ese día no existe) y el último día queda el 28-02.
+// ---------------------------------------------------------------------------
+const ES_DIA = /^\d{4}-\d{2}-\d{2}$/;
+const sumarDiasIso = (dia, n) => {
+  const d = new Date(`${dia}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+export function finDeVigencia(inicio) {
+  if (!ES_DIA.test(String(inicio || ''))) return null;
+  const [a, m, d] = inicio.split('-').map(Number);
+  const siguiente = new Date(Date.UTC(a + 1, m - 1, d, 12));   // 29-02 → 01-03 solo
+  return sumarDiasIso(siguiente.toISOString().slice(0, 10), -1);
+}
+
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+/** «2026-10-20» → «20 de octubre de 2026», el formato del contrato. */
+export function fechaEnPalabras(dia) {
+  if (!ES_DIA.test(String(dia || ''))) return '';
+  const [a, m, d] = dia.split('-').map(Number);
+  return `${d} de ${MESES[m - 1]} de ${a}`;
+}
+/** «2026-10-20» → «20-10-2026». */
+export const fechaCorta = (dia) => (ES_DIA.test(String(dia || '')) ? dia.split('-').reverse().join('-') : '');
+
+// ---------------------------------------------------------------------------
+// ESTADOS
+// ---------------------------------------------------------------------------
+export const ESTADOS = [
+  'iniciada', 'pago_pendiente', 'pago_rechazado', 'pagada', 'datos_completos', 'borrador_generado',
+  'aceptada', 'en_firma', 'firmada', 'entregada', 'error',
+  'devolucion_solicitada', 'devuelta', 'rechazada',
+];
+
+export const ETIQUETA_ESTADO = {
+  iniciada: 'Iniciada',
+  pago_pendiente: 'Pago pendiente',
+  pago_rechazado: 'Pago rechazado',
+  pagada: 'Pagada',
+  datos_completos: 'Datos completos',
+  borrador_generado: 'Borrador listo',
+  aceptada: 'Aceptada',
+  en_firma: 'En firma (MiGrup)',
+  firmada: 'Firmada',
+  entregada: 'Entregada',
+  error: 'Error en la entrega',
+  devolucion_solicitada: 'Devolución solicitada',
+  devuelta: 'Devuelta',
+  rechazada: 'Rechazada',
+};
+
+// Lo que no está acá se rechaza. La función que cambia el estado en el
+// servidor (src/services/ov/solicitudes.js · transicionar) consulta esta tabla,
+// y las pruebas la recorren entera.
+const ANTES_DE_FIRMADA = ['iniciada', 'pago_pendiente', 'pago_rechazado', 'pagada', 'datos_completos', 'borrador_generado', 'aceptada', 'en_firma'];
+export const TRANSICIONES = {
+  iniciada: ['pago_pendiente', 'rechazada'],
+  pago_pendiente: ['pagada', 'pago_rechazado', 'rechazada'],
+  pago_rechazado: ['pago_pendiente', 'pagada', 'rechazada'],
+  pagada: ['datos_completos', 'devolucion_solicitada', 'rechazada'],
+  datos_completos: ['borrador_generado', 'devolucion_solicitada', 'rechazada'],
+  borrador_generado: ['borrador_generado', 'aceptada', 'devolucion_solicitada', 'rechazada'],
+  aceptada: ['en_firma', 'devolucion_solicitada', 'rechazada'],
+  en_firma: ['firmada', 'devolucion_solicitada', 'rechazada'],
+  firmada: ['entregada', 'error'],
+  error: ['entregada', 'error'],
+  entregada: ['entregada'],                 // reenviar el correo final no cambia nada
+  devolucion_solicitada: ['devuelta'],
+  // Si Simple Pyme rechaza un expediente ya pagado, la plata se devuelve igual.
+  rechazada: ['devuelta'],
+  devuelta: [],
+};
+export const puedeTransicionar = (de, a) => Boolean(TRANSICIONES[de]?.includes(a));
+
+/** Pagó y todavía no firmó: puede pedir la devolución (RF-12). */
+export const ESTADOS_CON_DEVOLUCION = ['pagada', 'datos_completos', 'borrador_generado', 'aceptada', 'en_firma'];
+export const puedePedirDevolucion = (estado) => ESTADOS_CON_DEVOLUCION.includes(estado);
+/** Puede escribir o corregir sus datos: después de pagar y antes de aceptar. */
+export const ESTADOS_EDITABLES = ['pagada', 'datos_completos', 'borrador_generado'];
+export const esEstadoActivo = (estado) => ANTES_DE_FIRMADA.includes(estado);
+export const ESTADOS_PAGADOS = ['pagada', 'datos_completos', 'borrador_generado', 'aceptada', 'en_firma', 'firmada', 'entregada', 'error', 'devolucion_solicitada', 'devuelta'];
+
+/** El paso que ve el cliente en /oficina-virtual/solicitud/:token. */
+export function pasoDelCliente(estado) {
+  if (['iniciada', 'pago_pendiente', 'pago_rechazado'].includes(estado)) return 'pago';
+  if (['pagada', 'datos_completos'].includes(estado)) return 'datos';
+  if (estado === 'borrador_generado') return 'contrato';
+  if (['aceptada', 'en_firma', 'firmada', 'error'].includes(estado)) return 'firma';
+  if (estado === 'entregada') return 'entregado';
+  if (['devolucion_solicitada', 'devuelta'].includes(estado)) return 'devolucion';
+  if (estado === 'rechazada') return 'rechazada';
+  return 'pago';
+}
+export const PASOS_VISIBLES = [
+  { id: 'pago', nombre: 'Pago' },
+  { id: 'datos', nombre: 'Datos' },
+  { id: 'contrato', nombre: 'Contrato' },
+  { id: 'firma', nombre: 'Firma' },
+];
+
+// ---------------------------------------------------------------------------
+// DOCUMENTO TRIBUTARIO (Matías, 20-10-2026, 18:44–18:53)
+//   empresa                      → factura automática
+//   persona natural, 1ª categoría → factura automática
+//   persona natural, 2ª categoría → boleta (tarea manual en la etapa 1: el
+//                                   sistema no emite la boleta de venta 39)
+//   persona sin inicio            → nada; se le factura cuando tenga RUT de empresa
+// Se decide con lo que el cliente declaró (`categoria_sii`), no se deduce del
+// código de actividad.
+// ---------------------------------------------------------------------------
+export function documentoTributario({ tipoCliente, categoriaSii } = {}) {
+  if (tipoCliente === 'empresa') return 'factura';
+  if (tipoCliente === 'persona' && categoriaSii === 'primera') return 'factura';
+  if (tipoCliente === 'persona' && categoriaSii === 'segunda') return 'boleta';
+  return 'ninguno';
+}
+
+// ---------------------------------------------------------------------------
+// VALIDACIONES DEL FORMULARIO (paso 3)
+// ---------------------------------------------------------------------------
+export const CORREO_VALIDO = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+export const validarCorreo = (c) => {
+  const v = String(c ?? '').trim().toLowerCase();
+  return v.length <= 200 && CORREO_VALIDO.test(v) ? v : null;
+};
+
+/** +56 por defecto; entre 8 y 12 dígitos. Devuelve «+56912345678» o null. */
+export function normalizarTelefono(t) {
+  let d = String(t ?? '').replace(/\D/g, '');
+  if (!d) return null;
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.length === 8) d = `569${d}`;                 // 1234 5678 → celular sin el 9
+  else if (d.length === 9) d = `56${d}`;             // 9 1234 5678
+  if (d.length < 8 || d.length > 12) return null;
+  return `+${d}`;
+}
+
+// «Padre Mariano 103» es la oficina virtual: el domicilio de la comparecencia es
+// donde VIVE el representante, nunca ahí («si lo embargan, ¿van a embargar a
+// nuestra oficina o a su casa?», Matías, 20-10-2026, 18:35).
+export function esDireccionOficinaVirtual(direccion, comuna = '') {
+  let s = String(direccion ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  s = s.replace(/n\s*[°º]\s*/g, ' ').replace(/#/g, ' ').replace(/\b(numero|nro|num)\b\.?/g, ' ');
+  s = s.replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/\b(padre|pdre|p)\s+mariano\s+(n\s+)?0*103\b/.test(s)) return true;
+  // «Mariano 103» a secas, solo si además dice Providencia (en la dirección o la comuna).
+  const enProvidencia = /providencia/.test(s) || normalizarNombre(comuna) === 'providencia';
+  return enProvidencia && /\bmariano\s+(n\s+)?0*103\b/.test(s);
+}
+
+export const TIPOS_CLIENTE = ['empresa', 'persona'];
+export const CATEGORIAS_SII = ['primera', 'segunda', 'sin_inicio'];
+export const SITUACIONES = ['nueva', 'traslado'];
+export const ETIQUETA_CATEGORIA = {
+  primera: 'Sí, en primera categoría (empresa / comercio)',
+  segunda: 'Sí, en segunda categoría (boleta de honorarios)',
+  sin_inicio: 'No tengo inicio de actividades',
+};
+
+const texto = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+/**
+ * Valida y normaliza los datos del paso 3. Devuelve { ok, datos, errores }:
+ * `errores` es { campo: mensaje } para mostrarlo al lado de cada campo.
+ * Para una persona natural no hay representante aparte: el nombre y el RUT son
+ * los suyos, y la razón social es su nombre (Matías, 20-10-2026, 18:41).
+ */
+export function validarDatos(entrada = {}) {
+  const e = {};
+  const tipoCliente = TIPOS_CLIENTE.includes(entrada.tipoCliente) ? entrada.tipoCliente : null;
+  if (!tipoCliente) e.tipoCliente = 'Indica si contratas como empresa o como persona natural.';
+
+  const categoriaSii = tipoCliente === 'persona' ? (CATEGORIAS_SII.includes(entrada.categoriaSii) ? entrada.categoriaSii : null) : null;
+  if (tipoCliente === 'persona' && !categoriaSii) e.categoriaSii = 'Indica si tienes inicio de actividades y en qué categoría.';
+
+  const repNombre = texto(entrada.repNombre, 200);
+  if (repNombre.length < 5 || repNombre.split(' ').length < 2) {
+    e.repNombre = tipoCliente === 'persona' ? 'Escribe tu nombre completo.' : 'Escribe el nombre completo del representante legal.';
+  }
+
+  const repRutLimpio = cleanRut(String(entrada.repRut ?? ''));
+  if (!validateRut(repRutLimpio)) e.repRut = 'El RUT no es válido (revisa el dígito verificador).';
+
+  let razonSocial = texto(entrada.razonSocial, 255);
+  let rutEmpresaLimpio = cleanRut(String(entrada.rutEmpresa ?? ''));
+  if (tipoCliente === 'persona') {
+    razonSocial = repNombre;
+    rutEmpresaLimpio = repRutLimpio;
+  } else {
+    if (razonSocial.length < 2) e.razonSocial = 'Escribe la razón social de la empresa.';
+    if (!validateRut(rutEmpresaLimpio)) e.rutEmpresa = 'El RUT de la empresa no es válido (revisa el dígito verificador).';
+  }
+
+  const repDireccion = texto(entrada.repDireccion, 255);
+  const comuna = buscarComuna(entrada.repComuna);
+  if (repDireccion.length < 4) e.repDireccion = 'Escribe la dirección donde vive el representante (calle y número).';
+  else if (esDireccionOficinaVirtual(repDireccion, comuna?.comuna)) {
+    e.repDireccion = 'Debe ser la dirección donde vive el representante, no la de la oficina virtual (Padre Mariano 103).';
+  }
+  if (!comuna) e.repComuna = 'Elige una comuna de la lista.';
+
+  const repCorreo = validarCorreo(entrada.repCorreo);
+  if (!repCorreo) e.repCorreo = 'El correo no es válido.';
+  const repTelefono = normalizarTelefono(entrada.repTelefono);
+  if (!repTelefono) e.repTelefono = 'El teléfono debe tener entre 8 y 12 dígitos (por ejemplo +56 9 1234 5678).';
+
+  const giro = texto(entrada.giro, 250);
+  if (giro.length < 3) e.giro = 'Escribe el giro o actividad económica.';
+  const codigoActividad = String(entrada.codigoActividad ?? '').replace(/\D/g, '');
+  if (!/^\d{6}$/.test(codigoActividad)) e.codigoActividad = 'El código de actividad del SII tiene 6 dígitos.';
+
+  const situacion = SITUACIONES.includes(entrada.situacion) ? entrada.situacion : null;
+  if (!situacion) e.situacion = 'Indica si es una empresa nueva o un traslado.';
+  const domicilioActual = situacion === 'traslado' ? texto(entrada.domicilioActual, 255) : null;
+  if (situacion === 'traslado' && (domicilioActual || '').length < 4) e.domicilioActual = 'Escribe el domicilio actual de la empresa.';
+
+  const datos = {
+    tipoCliente, categoriaSii, razonSocial,
+    rutEmpresa: rutEmpresaLimpio, repNombre, repRut: repRutLimpio,
+    repDireccion, repComuna: comuna?.comuna || null, repRegion: comuna?.region || null,
+    repCorreo, repTelefono, giro, codigoActividad, situacion, domicilioActual,
+  };
+  return { ok: Object.keys(e).length === 0, datos, errores: e };
+}
+
+export const rutParaMostrar = (r) => (r ? formatRut(r) : '');
+
+// ---------------------------------------------------------------------------
+// DEVOLUCIÓN · cuenta bancaria (RF-12)
+// ---------------------------------------------------------------------------
+export const TIPOS_CUENTA = ['corriente', 'vista', 'ahorro', 'rut'];
+export function validarDevolucion(entrada = {}) {
+  const e = {};
+  const banco = texto(entrada.banco, 80);
+  if (banco.length < 2) e.banco = 'Indica el banco.';
+  const tipoCuenta = TIPOS_CUENTA.includes(entrada.tipoCuenta) ? entrada.tipoCuenta : null;
+  if (!tipoCuenta) e.tipoCuenta = 'Elige el tipo de cuenta.';
+  const numero = String(entrada.numero ?? '').replace(/[^\dkK-]/g, '').slice(0, 30);
+  if (numero.replace(/\D/g, '').length < 4) e.numero = 'El número de cuenta no es válido.';
+  const titular = texto(entrada.titular, 150);
+  if (titular.length < 3) e.titular = 'Escribe el nombre del titular.';
+  const rutTitular = cleanRut(String(entrada.rutTitular ?? ''));
+  if (!validateRut(rutTitular)) e.rutTitular = 'El RUT del titular no es válido.';
+  return { ok: Object.keys(e).length === 0, datos: { banco, tipoCuenta, numero, titular, rutTitular }, errores: e };
+}
+
+// ---------------------------------------------------------------------------
+// ORIGEN DE LA VISITA (RF-01)
+// ---------------------------------------------------------------------------
+export const CLAVES_UTM = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'fbclid', 'gad_source', 'referrer', 'landing_url'];
+/** Solo las claves conocidas, como texto corto. Nada más entra a la base. */
+export function limpiarUtm(utm) {
+  const salida = {};
+  if (!utm || typeof utm !== 'object') return salida;
+  for (const k of CLAVES_UTM) {
+    const v = utm[k];
+    if (v === undefined || v === null || v === '') continue;
+    const max = k === 'landing_url' || k === 'referrer' ? 500 : 200;
+    salida[k] = String(v).replace(/[\u0000-\u001f]/g, '').slice(0, max);
+  }
+  return salida;
+}
+/** Para agrupar el embudo: «google / cpc», «meta», «directo». */
+export function canalDeUtm(utm = {}) {
+  const fuente = String(utm.utm_source || '').toLowerCase();
+  if (utm.gclid || utm.gad_source || /google/.test(fuente)) return 'Google';
+  if (utm.fbclid || /(facebook|instagram|meta|fb|ig)/.test(fuente)) return 'Meta';
+  if (fuente) return fuente.slice(0, 40);
+  return 'Directo';
+}
+
+// ---------------------------------------------------------------------------
+// ANEXOS Y PDF
+// ---------------------------------------------------------------------------
+export const MAX_PDF_BYTES = 10 * 1024 * 1024;
+/** Un PDF de verdad empieza con «%PDF-». El nombre o el tipo que diga el navegador no basta. */
+export const esPdf = (buf) => Boolean(buf && buf.length > 5 && String.fromCharCode(...buf.subarray(0, 5)) === '%PDF-');

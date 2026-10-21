@@ -3,6 +3,7 @@ import { Routes, Route, Navigate, useLocation, Outlet } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { Toaster } from '@/components/ui/toaster';
 import { Loader2 } from 'lucide-react';
+import { esDominioOficinaVirtual, esRutaPublicaOv } from '@/lib/ovDominio';
 
 const LoginPage = lazy(() => import('../components/autenticacion/LoginPage.jsx'));
 const RegisterPage = lazy(() => import('../components/autenticacion/RegisterPage'));
@@ -27,6 +28,12 @@ const ProfileEditor = lazy(() => import('../components/ProfileEditor.jsx'));
 const Tareas = lazy(() => import('../components/Tareas.jsx'));
 // IVA (F29) y Previred · 20-10-2026
 const Declaraciones = lazy(() => import('../components/Declaraciones.jsx'));
+// Oficina virtual · venta online · 20-10-2026. Las públicas van en su propio
+// pedazo del bundle: la landing no carga el CRM.
+const LandingOficinaVirtual = lazy(() => import('../components/oficinaVirtual/publico/LandingOficinaVirtual.jsx'));
+const ContratarOficinaVirtual = lazy(() => import('../components/oficinaVirtual/publico/ContratarOficinaVirtual.jsx'));
+const SolicitudOficinaVirtual = lazy(() => import('../components/oficinaVirtual/publico/SolicitudOficinaVirtual.jsx'));
+const OficinaVirtual = lazy(() => import('../components/OficinaVirtual.jsx'));
 
 const ScrollToTop = () => {
   const { pathname } = useLocation();
@@ -57,12 +64,17 @@ function App() {
   return (
     <>
       <ScrollToTop />
-      <Suspense fallback={
+      <Suspense fallback={esRutaPublicaOv(window.location.pathname) || esDominioOficinaVirtual() ? (
+        // Quien llega desde un anuncio no ve la pantalla negra del CRM.
+        <div className="h-screen w-full flex items-center justify-center bg-[#f6f7f5]">
+          <Loader2 className="h-8 w-8 text-[#1fa34a] animate-spin" />
+        </div>
+      ) : (
         <div className="h-screen w-full flex flex-col items-center justify-center bg-[#0a0a0c] gap-4">
           <Loader2 className="h-10 w-10 text-blue-500 animate-spin" />
           <span className="text-[10px] text-gray-500 uppercase font-black tracking-[0.3em]">Cargando Sistemas...</span>
         </div>
-      }>
+      )}>
         <Routes>
           {/* --- 🔓 RUTAS PÚBLICAS --- */}
           <Route 
@@ -85,6 +97,13 @@ function App() {
           {/* La vuelta del cliente después de pagar en Flow (06-10-2026). Pública
               igual que /baja: quien paga no tiene cuenta en el sistema. */}
           <Route path="/pago" element={<PagoResultado />} />
+
+          {/* OFICINA VIRTUAL (20-10-2026). Públicas como /pago: quien compra no
+              tiene cuenta. La raíz de simple-pyme.cl es la landing. */}
+          <Route path="/oficina-virtual" element={<LandingOficinaVirtual />} />
+          <Route path="/oficina-virtual/contratar" element={<ContratarOficinaVirtual />} />
+          <Route path="/oficina-virtual/solicitud/:token" element={<SolicitudOficinaVirtual />} />
+          {esDominioOficinaVirtual() && <Route path="/" element={<Navigate to={`/oficina-virtual${window.location.search}`} replace />} />}
 
           {/* --- 🔐 RUTAS PRIVADAS --- */}
           <Route element={<ProtectedRoute isAdminRequired={false} />}>
@@ -114,6 +133,7 @@ function App() {
               <Route path="/declaraciones" element={<Declaraciones />} />
               <Route path="/operacion-renta" element={<OperacionRenta />} />
               <Route path="/bancos" element={<Bancos />} />
+              <Route path="/oficina-virtual-admin" element={<OficinaVirtual />} />
 
               {/* Administración accesible a todos los roles: el recorte de
                   módulos se hace por usuario en la BD, no rebotando por rol.

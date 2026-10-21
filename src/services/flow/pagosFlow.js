@@ -25,7 +25,9 @@ export const urlConfirmacion = () => `${PUBLIC_API}/flow/confirmacion`
 export const urlRetorno = () => `${PUBLIC_API}/flow/retorno`
 
 // D7: 15 días para la cobranza, 3 en WhatsApp, 7 para un enlace a mano.
-const VIGENCIA_SEG = { cobro: 15 * 86400, whatsapp: 3 * 86400, manual: 7 * 86400 }
+// Oficina virtual (20-10-2026): 1 día. El cliente paga en el momento; si vuelve
+// otro día, la solicitud pide un enlace nuevo (src/services/ov/solicitudes.js).
+const VIGENCIA_SEG = { cobro: 15 * 86400, whatsapp: 3 * 86400, manual: 7 * 86400, oficina_virtual: 86400 }
 const CORREO_VALIDO = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 const RUT_PROPIO = () => process.env.RUT_EMPRESA_EMISORA || '78306207-0'
 const pesos = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`
@@ -418,7 +420,10 @@ export async function bandeja(organizacionId, { desde = null } = {}) {
     neto: p.neto === null ? null : Number(p.neto),
     comision: p.comision === null ? null : Number(p.comision),
     deposito: p.dia_deposito,
-    ventaNueva: !p.cobro_id && ['whatsapp', 'manual'].includes(p.origen),
+    // La oficina virtual vendida en la web también es venta nueva: no tiene
+    // factura previa (la suya sale al aceptar el contrato y, cuando sale, el
+    // pago queda ligado a ese cobro y deja de ser «venta nueva»).
+    ventaNueva: !p.cobro_id && ['whatsapp', 'manual', 'oficina_virtual'].includes(p.origen),
     propuesta: conCandidatas(proponer(
       { monto: p.monto, fecha: p.dia_pago, pagador: p.pagador, cobroOrdenId: p.cobro_id, texto: p.asunto },
       datos)),

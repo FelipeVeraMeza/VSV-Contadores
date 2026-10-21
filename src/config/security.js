@@ -6,8 +6,22 @@ import { FRONTEND_URL } from '../../config.js';
 
 // src/config/security.js
 
+// LA LANDING DE LA OFICINA VIRTUAL · 20-10-2026
+// Vive dentro de VSV Contadores (mismo dominio que el CRM, ya permitido). Solo
+// si se define OV_URL_PUBLICA con OTRO dominio se agrega ese, con y sin «www»:
+// sin esto el navegador bloquearía todas las llamadas de la landing a la API.
+export const origenesOficinaVirtual = (url = process.env.OV_URL_PUBLICA || '') => {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:') return [];
+    const host = u.hostname.replace(/^www\./, '');
+    return [`https://${host}`, `https://www.${host}`];
+  } catch { return []; }
+};
+
 const allowedOrigins = [
   FRONTEND_URL,
+  ...origenesOficinaVirtual(),
   'http://localhost:5173',
   'http://localhost:3000',
   'http://127.0.0.1:5173',

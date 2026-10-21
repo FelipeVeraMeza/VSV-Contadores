@@ -204,6 +204,12 @@ const CampanaNotificaciones = () => {
         // acepta ese parámetro—, así que lleva a la lista, donde la que está en
         // curso aparece arriba y marcada.
         else if (a.entidad === 'reunion') navigate('/comunicaciones?sub=reuniones');
+        // Oficina virtual (20-10-2026): el aviso abre esa solicitud en el módulo.
+        else if (a.entidad === 'ov_solicitud') {
+            navigate(a.entidadId
+                ? `/oficina-virtual-admin?sub=solicitudes&sol=${encodeURIComponent(a.entidadId)}`
+                : '/oficina-virtual-admin?sub=chatbot');
+        }
     };
 
     return (

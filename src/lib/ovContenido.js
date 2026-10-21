@@ -1,0 +1,195 @@
+// OFICINA VIRTUAL · TEXTOS DE LA LANDING Y DEL CHATBOT · 20-10-2026
+// ----------------------------------------------------------------------------
+// Lo que dice la landing y lo que responde el chatbot. Cada clave se puede
+// editar desde el módulo (tabla `ov_contenido`) sin desplegar (RF-03): lo que
+// está en la base pisa lo de acá, clave por clave. Si la tabla está vacía, la
+// landing sale igual con estos textos.
+//
+// NADA DE TEXTOS INVENTADOS. Cada respuesta sale del contrato (borrador del
+// 20-10-2026, cláusulas citadas) o de una decisión de Matías. Lo que no se sabe
+// —fotos de la oficina, estación de metro, oficina del SII que corresponde— no
+// se escribe: queda vacío hasta que Simple Pyme lo cargue.
+//
+// El PRECIO no es un texto editable: lo pone el sistema (ovSolicitud.js).
+// Archivo puro: lo usan el servidor y la pantalla.
+// ============================================================================
+import { PRECIO_NETO, PRECIO_TOTAL, EQUIVALENTE_MENSUAL, pesos } from './ovSolicitud.js';
+
+export const CONTENIDO_POR_DEFECTO = {
+  encabezado: 'Oficina virtual en Providencia',
+  subtitulo: 'Domicilio tributario y comercial para tu empresa, con recepción de correspondencia. Un solo pago al año.',
+  direccion: 'Padre Mariano 103, oficina 201',
+  comuna: 'Providencia, Región Metropolitana',
+  // Datos de la ficha que se completan cuando Simple Pyme los tenga (fotos,
+  // metro, oficina del SII). Vacíos no se muestran.
+  metro: '',
+  oficinaSii: '',
+  prestaciones: [
+    { titulo: 'Domicilio tributario ante el SII', texto: 'Usas la dirección como domicilio de tu empresa para el inicio de actividades o el cambio de domicilio.' },
+    { titulo: 'Recepción de correspondencia', texto: 'Recibimos tus cartas y sobres ordinarios y te avisamos por correo dentro de un día hábil.' },
+    { titulo: 'Dirección para solicitar la patente', texto: 'Puedes usar la dirección para solicitar tu patente en la Municipalidad de Providencia. La aprobación depende del municipio.' },
+  ],
+  exclusiones: [
+    'No es una oficina física: no incluye puestos de trabajo, llaves, salas ni atención de público.',
+    'No sirve como bodega, local de ventas, sucursal ni para guardar productos.',
+    'No recibimos encomiendas, paquetes, mercaderías, dinero, cheques ni tarjetas.',
+    'No incluye contabilidad, declaraciones ni la tramitación de la patente (se contratan aparte).',
+  ],
+  comparacion: {
+    activo: true,
+    texto: 'Un plan equivalente en el mercado cuesta $59.500 al año con IVA.',
+  },
+  preguntas: [
+    { p: '¿Cuánto cuesta?', r: `${pesos(PRECIO_NETO)} + IVA al año (${pesos(PRECIO_TOTAL)} en total). Es un solo pago anticipado por 12 meses; equivale a ${pesos(EQUIVALENTE_MENSUAL)} + IVA al mes, pero no se paga mes a mes.` },
+    { p: '¿Se renueva sola?', r: 'No. Al terminar los 12 meses el contrato vence. Para seguir se firma una renovación y se paga el nuevo período.' },
+    { p: '¿Qué correspondencia reciben?', r: 'Cartas y sobres ordinarios dirigidos a tu empresa. Te avisamos por correo dentro de un día hábil y los guardamos tres meses para que los retires.' },
+    { p: '¿Puedo usarla como bodega o para atender clientes?', r: 'No. Es solo domicilio tributario y recepción de correspondencia: no se puede atender público, guardar productos ni instalar trabajadores.' },
+    { p: '¿Sirve para la patente municipal?', r: 'Puedes usar la dirección para solicitar la patente en la Municipalidad de Providencia. La aprobación la decide el municipio y la tramitación se contrata aparte.' },
+    { p: '¿Cómo se firma el contrato?', r: 'Después de pagar completas tus datos, revisas el contrato y lo aceptas. Te llega un correo de MiGrup para firmarlo electrónicamente; la firma está incluida en el precio. Nunca te pediremos claves.' },
+    { p: '¿Y si pago y después no quiero firmar?', r: 'Si lo pides antes de firmar, te devolvemos el dinero en un plazo de 10 días hábiles.' },
+    { p: '¿Qué pasa si no me llega el correo?', r: 'Revisa la carpeta de spam o promociones. Si no está, escríbenos con tu código de solicitud y te lo reenviamos.' },
+  ],
+  soporteCorreo: 'matias.olivos@vsvconsultores.com',
+  soporteWhatsapp: '+56 9 2013 4015',
+  // Respuestas del chatbot web a las preguntas mínimas (sección 8 del
+  // documento de requerimientos). Editables; el precio lo agrega el sistema.
+  chat: {
+    saludo: '¡Hola! Soy el asistente de Simple Pyme. Te ayudo con la oficina virtual en Providencia. ¿Qué quieres saber?',
+    precio: `La oficina virtual cuesta ${pesos(PRECIO_NETO)} + IVA al año (${pesos(PRECIO_TOTAL)} en total), en un solo pago por 12 meses. No se renueva sola.`,
+    direccion: 'Queda en Padre Mariano 103, oficina 201, Providencia, Región Metropolitana.',
+    bodega: 'No. La oficina virtual es solo domicilio tributario y recepción de correspondencia: no sirve como bodega, local ni para guardar productos.',
+    sala: 'No. No incluye secretaria, sala de reuniones ni puestos de trabajo: es un domicilio tributario con recepción de correspondencia ordinaria.',
+    patente: 'Puedes usar la dirección para solicitar la patente en la Municipalidad de Providencia. La aprobación depende del municipio y la tramitación se contrata aparte.',
+    firma: 'Se firma electrónicamente por MiGrup. Cuando aceptes el contrato te llega un correo de MiGrup con el documento; lo abres desde ahí y firmas. La firma está incluida en el precio y nunca te pediremos claves por este chat.',
+    correo: 'Revisa spam o promociones. Si no aparece, escríbenos a matias.olivos@vsvconsultores.com con tu código de solicitud (OV-…) y te lo reenviamos.',
+    devolucion: 'Si pagaste y todavía no firmas, puedes pedir la devolución desde tu solicitud. Te devolvemos el dinero en 10 días hábiles.',
+    correspondencia: 'Recibimos cartas y sobres ordinarios. No recibimos encomiendas, paquetes, mercaderías, dinero ni cheques. Te avisamos por correo dentro de un día hábil.',
+    contratar: 'Puedes contratar desde el botón «Contratar ahora»: pagas con Flow, completas tus datos, revisas el contrato y lo firmas por MiGrup.',
+    claves: 'Por seguridad, nunca pedimos claves (ni del SII, ni del banco, ni de MiGrup). No las escribas en este chat.',
+    sinRespuesta: 'Estamos verificando los datos, te contactamos. Si quieres, déjame tu correo o WhatsApp para responderte.',
+    contactoRecibido: 'Gracias, ya lo anoté. Te contactamos a la brevedad.',
+  },
+};
+
+export const CLAVES_EDITABLES = Object.keys(CONTENIDO_POR_DEFECTO);
+
+/** Lo de la base pisa lo de acá, clave por clave (y en `chat`, respuesta por respuesta). */
+export function mezclarContenido(filas = {}) {
+  const salida = { ...CONTENIDO_POR_DEFECTO };
+  for (const [k, v] of Object.entries(filas || {})) {
+    if (!CLAVES_EDITABLES.includes(k) || v === undefined || v === null) continue;
+    salida[k] = k === 'chat' && typeof v === 'object' ? { ...CONTENIDO_POR_DEFECTO.chat, ...v } : v;
+  }
+  return salida;
+}
+
+/** Valida un valor editado según el tipo del valor por defecto. Devuelve el valor limpio o lanza. */
+export function validarValorContenido(clave, valor) {
+  if (!CLAVES_EDITABLES.includes(clave)) throw new Error(`«${clave}» no es un texto editable.`);
+  const base = CONTENIDO_POR_DEFECTO[clave];
+  const corto = (t, max = 2000) => String(t ?? '').replace(/\s+$/g, '').slice(0, max);
+  if (typeof base === 'string') return corto(valor, 2000);
+  if (clave === 'prestaciones') {
+    if (!Array.isArray(valor)) throw new Error('Las prestaciones son una lista.');
+    return valor.slice(0, 8).map((x) => ({ titulo: corto(x?.titulo, 120), texto: corto(x?.texto, 600) })).filter((x) => x.titulo);
+  }
+  if (clave === 'exclusiones') {
+    if (!Array.isArray(valor)) throw new Error('Las exclusiones son una lista.');
+    return valor.slice(0, 12).map((x) => corto(x, 400)).filter(Boolean);
+  }
+  if (clave === 'preguntas') {
+    if (!Array.isArray(valor)) throw new Error('Las preguntas son una lista.');
+    return valor.slice(0, 30).map((x) => ({ p: corto(x?.p, 200), r: corto(x?.r, 1500) })).filter((x) => x.p && x.r);
+  }
+  if (clave === 'comparacion') {
+    return { activo: Boolean(valor?.activo), texto: corto(valor?.texto, 300) };
+  }
+  if (clave === 'chat') {
+    if (!valor || typeof valor !== 'object') throw new Error('Las respuestas del chatbot son un objeto.');
+    const salida = {};
+    for (const k of Object.keys(CONTENIDO_POR_DEFECTO.chat)) if (valor[k] !== undefined) salida[k] = corto(valor[k], 1200);
+    return salida;
+  }
+  throw new Error(`«${clave}» no se puede editar.`);
+}
+
+// ---------------------------------------------------------------------------
+// CHATBOT · intenciones de las preguntas mínimas
+// ---------------------------------------------------------------------------
+// Las 7 preguntas obligatorias se contestan SIN la IA, con el texto de arriba:
+// así una pregunta de precio nunca recibe un precio inventado. Solo lo que no
+// calza con ninguna va al modelo, con el conocimiento de la oficina virtual.
+// El orden importa: «¿la firma tiene costo?» es de firma, no de precio.
+export const INTENCIONES = [
+  { clave: 'claves', patron: /\b(clave|contrase(n|ñ)a|password|pin)\b/ },
+  { clave: 'firma', patron: /\b(firm\w*|migrup|firma electronica)\b/ },
+  { clave: 'devolucion', patron: /\b(devoluci\w*|devolver|devuelv\w*|reembols\w*|arrepent\w*)\b/ },
+  { clave: 'correo', patron: /(no (me )?(ha )?lleg\w*|no recib\w*).*(correo|mail|email)|(correo|mail|email).*(no (me )?(ha )?lleg\w*|no recib\w*)/ },
+  { clave: 'bodega', patron: /\b(bodega\w*|almacen\w*|mercader\w*|stock|guardar productos|local)\b/ },
+  { clave: 'sala', patron: /\b(secretari\w*|sala\w*|reunion\w*|escritorio|puesto de trabajo|cowork\w*|recepcionista)\b/ },
+  { clave: 'patente', patron: /\b(patente\w*|municipal\w*|municipio)\b/ },
+  { clave: 'correspondencia', patron: /\b(correspondencia|cartas?|sobres?|encomienda\w*|paquete\w*)\b/ },
+  { clave: 'precio', patron: /\b(precio|cuanto (cuesta|vale|sale|es)|valor|costo|cobran|tarifa|\$|iva|pagar)\b/ },
+  { clave: 'direccion', patron: /\b(donde (queda|esta|es)|direccion|ubicaci\w*|ubicad\w*|mapa|calle)\b/ },
+  { clave: 'contratar', patron: /\b(contrat\w*|comprar|como (lo )?(hago|empiezo)|quiero (la|una) oficina)\b/ },
+];
+
+const sinTildes = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+export function intencionDe(mensaje) {
+  const t = sinTildes(mensaje);
+  return INTENCIONES.find((i) => i.patron.test(t))?.clave || null;
+}
+
+/** Un correo o un teléfono que el visitante deja para que lo contacten. */
+export function contactoEnMensaje(mensaje) {
+  const t = String(mensaje ?? '');
+  const correo = t.match(/[^@\s]+@[^@\s]+\.[^@\s]+/)?.[0]?.replace(/[.,;]+$/, '');
+  if (correo) return correo.toLowerCase();
+  const tel = t.replace(/[\s.-]/g, '').match(/\+?(56)?9\d{8}/)?.[0];
+  return tel || null;
+}
+
+/** El texto que recibe el modelo como conocimiento (solo lo de la oficina virtual). */
+export function conocimientoParaIa(contenido = CONTENIDO_POR_DEFECTO) {
+  const c = mezclarContenido(contenido);
+  return [
+    'OFICINA VIRTUAL SIMPLE PYME (lo único que vende este chat).',
+    `Precio: ${pesos(PRECIO_NETO)} + IVA al año (${pesos(PRECIO_TOTAL)} total), pago único anticipado por 12 meses. Sin renovación automática.`,
+    `Dirección: ${c.direccion}, ${c.comuna}.`,
+    'Incluye: ' + c.prestaciones.map((p) => `${p.titulo}: ${p.texto}`).join(' | '),
+    'No incluye: ' + c.exclusiones.join(' | '),
+    'Preguntas frecuentes: ' + c.preguntas.map((q) => `${q.p} ${q.r}`).join(' | '),
+    `Soporte: ${c.soporteCorreo}.`,
+  ].join('\n');
+}
+
+export const INSTRUCCIONES_CHAT = `
+Eres el asistente web de Simple Pyme y SOLO atiendes consultas sobre la oficina
+virtual descrita en el conocimiento. Responde en español de Chile, en dos o tres
+frases, tuteando con respeto.
+Reglas que no se rompen:
+- No escribas precios ni montos: el sistema los agrega.
+- No prometas espacios físicos, bodega, sala de reuniones, secretaria ni la
+  aprobación de la patente.
+- Nunca pidas claves ni contraseñas.
+- Si la pregunta no se responde con el conocimiento, o es de otro servicio,
+  responde exactamente: [[SIN_RESPUESTA]]
+`.trim();
+
+// Montos que el chatbot puede decir: los del sistema. Cualquier otro número con
+// signo peso en una respuesta del modelo la invalida.
+export const MONTOS_PERMITIDOS = new Set([PRECIO_NETO, PRECIO_TOTAL, EQUIVALENTE_MENSUAL, 59500, 6000]);
+export function respuestaSegura(texto) {
+  const t = String(texto ?? '').trim();
+  if (!t || /\[\[SIN_RESPUESTA\]\]/.test(t)) return null;
+  for (const m of t.matchAll(/\$\s?([\d.]+)/g)) {
+    const n = Number(m[1].replace(/\./g, ''));
+    if (!MONTOS_PERMITIDOS.has(n)) return null;
+  }
+  const s = sinTildes(t);
+  if (/(te|le) (pido|pedimos|solicito|solicitamos).{0,40}(clave|contrasena)/.test(s)) return null;
+  if (/(incluye|tiene|cuenta con|puedes usar).{0,30}(bodega|sala de reuniones|secretaria|escritorio)/.test(s)
+      && !/\bno (incluye|tiene|cuenta|puedes)/.test(s)) return null;
+  if (/(garantiz|asegur|aprobad).{0,30}patente/.test(s) && !/no (se )?(garantiz|asegur)/.test(s)) return null;
+  return t.slice(0, 1200);
+}

@@ -52,6 +52,10 @@ import conciliacionRoutes from "./routes/conciliacion.routes.js";
 import ivaRoutes from './routes/iva.routes.js';
 import previredRoutes from './routes/previred.routes.js';
 import { iniciarCicloDeclaraciones } from './utils/cicloDeclaraciones.js';
+// Oficina virtual · venta online · 20-10-2026
+import ovPublicoRoutes from './routes/ovPublico.routes.js';
+import ovRoutes from './routes/ov.routes.js';
+import { iniciarBarridoOficinaVirtual } from './utils/barridoOficinaVirtual.js';
 import { cerrarCampanasZombi } from "./controllers/correos.controllers.js";
 import { reconectarSesionesGuardadas } from "./services/whatsapp/whatsappBot.js";
 
@@ -174,6 +178,10 @@ app.use('/api/conciliacion', apiLimiter, requireSession, requireModulo('facturac
 app.use('/api/iva', apiLimiter, requireSession, requireModulo('contabilidad'), ivaRoutes);
 app.use('/api/previred', apiLimiter, requireSession, requireModulo('rrhh'), previredRoutes);
 app.use('/api/whatsapp', apiLimiter, whatsappRoutes);
+// OFICINA VIRTUAL · 20-10-2026. Las públicas (landing, pago, contrato, chat) van
+// ANTES que las privadas: '/api/ov' también calza con '/api/ov/publico/…'.
+app.use('/api/ov/publico', apiLimiter, ovPublicoRoutes);
+app.use('/api/ov', apiLimiter, requireSession, requireModulo('crm'), ovRoutes);
 // Correos personalizados a un conjunto de clientes. Va bajo el módulo `crm`
 // porque se escribe a la cartera, no a los documentos tributarios.
 app.use('/api/correos', apiLimiter, requireSession, requireModulo('crm'), correosRoutes);
@@ -520,6 +528,9 @@ if (!SOLO_API) {
     // marcan los vencidos y se avisa lo que vence en dos días. Se apaga con
     // DECLARACIONES_AUTO=0.
     if (process.env.DECLARACIONES_AUTO !== '0') iniciarCicloDeclaraciones();
+    // Oficina virtual: pagos de Flow sin aviso y facturas pendientes, cada 10
+    // minutos (ver utils/barridoOficinaVirtual.js). Se apaga con OV_BARRIDO=0.
+    iniciarBarridoOficinaVirtual();
 }
 
 // `/static` servía la carpeta `tmp` SIN sesión: ahí se escriben los adjuntos de

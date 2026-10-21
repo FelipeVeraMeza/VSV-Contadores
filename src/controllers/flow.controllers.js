@@ -19,6 +19,16 @@ const responderError = (res, e, contexto) => {
 // Avisa al cliente por WhatsApp cuando paga una venta del chat. Import perezoso:
 // el bot arrastra Baileys y no hace falta para el resto de las rutas.
 async function efectosDePago(pago) {
+  // La venta de la oficina virtual (20-10-2026): el expediente pasa a pagado.
+  if (pago?.origen === 'oficina_virtual') {
+    try {
+      const ov = await import('../services/ov/solicitudes.js')
+      await ov.alConfirmarPagoFlow(pago)
+    } catch (e) {
+      console.error('⚠️ [FLOW] No se pudo marcar pagada la solicitud de oficina virtual:', e.message)
+    }
+    return
+  }
   if (pago?.origen !== 'whatsapp' || !pago.conversacion_id) return
   try {
     const bot = await import('../services/whatsapp/whatsappBot.js')
@@ -66,6 +76,13 @@ export const retorno = async (req, res) => {
   try {
     const { pago, recienPagado } = await pf.confirmarPorToken(token)
     if (recienPagado) await efectosDePago(pago)
+    // La oficina virtual vuelve a SU solicitud (/oficina-virtual/solicitud/…), no a /pago
+    // del CRM: ahí sigue con los datos del contrato (20-10-2026).
+    if (pago.origen === 'oficina_virtual') {
+      const ov = await import('../services/ov/solicitudes.js')
+      const destino = await ov.urlDeRetorno(pago)
+      if (destino) return res.redirect(303, destino)
+    }
     return ir({ estado: pago.estado, monto: String(Math.round(Number(pago.monto) || 0)), asunto: String(pago.asunto || '').slice(0, 120) })
   } catch {
     return ir({ estado: 'desconocido' })

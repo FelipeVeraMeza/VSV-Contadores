@@ -1,0 +1,126 @@
+// OFICINA VIRTUAL · MÓDULO INTERNO · 20-10-2026
+// Con sesión y el permiso del CRM (server.js). Todo acotado a la organización
+// de quien pregunta. Ver src/services/ov/admin.js.
+import * as adm from '../services/ov/admin.js';
+import { ErrorOv } from '../services/ov/solicitudes.js';
+import { registrar } from '../utils/bitacora.js';
+
+const org = (req) => req.user?.organizacionId || null;
+const usuario = (req) => ({ usuarioId: req.user?.usuarioId || null, nombre: req.user?.nombre || null });
+
+const responderError = (res, e, contexto) => {
+  if (e instanceof ErrorOv) return res.status(e.status || 400).json({ success: false, message: e.message, ...e.extra });
+  console.error(`❌ [OV] ${contexto}:`, e.message);
+  return res.status(500).json({ success: false, message: 'No se pudo completar la operación.' });
+};
+
+// Lo que mueve un expediente queda en la bitácora del sistema, además de su
+// propio historial (ov_evento).
+const bitacora = (req, accion, s, descripcion) => registrar(req, {
+  modulo: 'oficina_virtual', accion, entidad: 'ov_solicitud', entidadId: s?.id || req.params.id || null,
+  descripcion: `${s?.codigo || ''} ${descripcion}`.trim(),
+});
+
+export const listar = async (req, res) => {
+  try {
+    const { estado, desde, hasta, canal, q, vencidas } = req.query;
+    return res.json({ success: true, ...(await adm.listar(org(req), { estado, desde, hasta, canal, q, incluirVencidas: vencidas === '1' })) });
+  } catch (e) { return responderError(res, e, 'listar'); }
+};
+
+export const detalle = async (req, res) => {
+  try { return res.json({ success: true, ...(await adm.detalle(org(req), req.params.id)) }); }
+  catch (e) { return responderError(res, e, 'detalle'); }
+};
+
+const accion = (nombre, fn, texto) => async (req, res) => {
+  try {
+    const s = await fn(req);
+    const sol = s?.solicitud || s;
+    await bitacora(req, nombre, sol, texto(sol, req));
+    return res.json({ success: true, ...(s?.solicitud ? s : { solicitud: s }) });
+  } catch (e) { return responderError(res, e, nombre); }
+};
+
+export const migrupEnviado = accion('migrup_enviado', (req) => adm.migrupEnviado(org(req), req.params.id, usuario(req)), () => 'enviado a firma en MiGrup');
+export const firmado = accion('subir_firmado', (req) => adm.subirFirmado(org(req), req.params.id, { pdf: req.body }, usuario(req)), (s) => `PDF firmado subido; correo final: ${s?.correo_resultado || '—'}`);
+export const reenviarCorreo = accion('reenviar_correo', (req) => adm.enviarCorreoFinal(org(req), req.params.id, usuario(req)), (s) => `correo final reenviado: ${s?.correo_resultado || '—'}`);
+export const rechazar = accion('rechazar', (req) => adm.rechazar(org(req), req.params.id, req.body?.motivo, usuario(req)), (_s, req) => `rechazada: ${String(req.body?.motivo || '').slice(0, 120)}`);
+export const devolucionHecha = accion('devolucion_hecha', (req) => adm.devolucionHecha(org(req), req.params.id, usuario(req)), () => 'devolución hecha');
+export const darDeAlta = accion('alta_crm', (req) => adm.darDeAlta(org(req), req.params.id, usuario(req)), () => 'dado de alta en el CRM');
+
+export const reenviarEnlace = async (req, res) => {
+  try { return res.json({ success: true, ...(await adm.reenviarEnlace(org(req), req.params.id)) }); }
+  catch (e) { return responderError(res, e, 'reenviar enlace'); }
+};
+
+const enviarPdf = (res, contenido, nombre) => {
+  res.set('Content-Type', 'application/pdf');
+  res.set('Content-Disposition', `inline; filename="${String(nombre).replace(/["\\\r\n]/g, '')}"`);
+  res.set('Cache-Control', 'private, no-store');
+  return res.send(contenido);
+};
+
+export const documento = async (req, res) => {
+  try {
+    const d = await adm.documento(org(req), req.params.id);
+    return enviarPdf(res, d.contenido, `Contrato ${d.codigo} (${d.tipo} v${d.version}).pdf`);
+  } catch (e) { return responderError(res, e, 'documento'); }
+};
+
+export const leerContenido = async (req, res) => {
+  try { return res.json({ success: true, contenido: await adm.leerContenido(org(req)) }); }
+  catch (e) { return responderError(res, e, 'contenido'); }
+};
+export const guardarContenido = async (req, res) => {
+  try {
+    const contenido = await adm.guardarContenido(org(req), req.body?.cambios, usuario(req));
+    await registrar(req, { modulo: 'oficina_virtual', accion: 'editar_contenido', descripcion: `Textos de la landing: ${Object.keys(req.body?.cambios || {}).join(', ')}` });
+    return res.json({ success: true, contenido });
+  } catch (e) { return responderError(res, e, 'guardar contenido'); }
+};
+export const restablecerContenido = async (req, res) => {
+  try { return res.json({ success: true, contenido: await adm.restablecerContenido(org(req), req.params.clave) }); }
+  catch (e) { return responderError(res, e, 'restablecer contenido'); }
+};
+
+export const listarAnexos = async (req, res) => {
+  try { return res.json({ success: true, anexos: await adm.listarAnexos(org(req)) }); }
+  catch (e) { return responderError(res, e, 'anexos'); }
+};
+export const subirAnexo = async (req, res) => {
+  try {
+    const a = await adm.subirAnexo(org(req), { nombre: req.query.nombre, pdf: req.body }, usuario(req));
+    await registrar(req, { modulo: 'oficina_virtual', accion: 'subir_anexo', entidad: 'ov_anexo', entidadId: a.id, descripcion: `Anexo «${a.nombre}»` });
+    return res.status(201).json({ success: true, anexo: a });
+  } catch (e) { return responderError(res, e, 'subir anexo'); }
+};
+export const editarAnexo = async (req, res) => {
+  try { return res.json({ success: true, anexo: await adm.editarAnexo(org(req), req.params.id, req.body || {}) }); }
+  catch (e) { return responderError(res, e, 'editar anexo'); }
+};
+export const borrarAnexo = async (req, res) => {
+  try {
+    await adm.borrarAnexo(org(req), req.params.id);
+    await registrar(req, { modulo: 'oficina_virtual', accion: 'borrar_anexo', entidad: 'ov_anexo', entidadId: req.params.id });
+    return res.json({ success: true });
+  } catch (e) { return responderError(res, e, 'borrar anexo'); }
+};
+export const anexoPdf = async (req, res) => {
+  try { const a = await adm.anexoPdf(org(req), req.params.id); return enviarPdf(res, a.contenido, a.nombre); }
+  catch (e) { return responderError(res, e, 'anexo'); }
+};
+
+export const chats = async (req, res) => {
+  try { return res.json({ success: true, chats: await adm.listarChats(org(req), { sinRespuesta: req.query.sinRespuesta === '1' }) }); }
+  catch (e) { return responderError(res, e, 'chats'); }
+};
+export const mensajesChat = async (req, res) => {
+  try { return res.json({ success: true, mensajes: await adm.mensajesDeChat(org(req), req.params.id) }); }
+  catch (e) { return responderError(res, e, 'mensajes'); }
+};
+
+export const embudo = async (req, res) => {
+  try { return res.json({ success: true, ...(await adm.embudo(org(req), { desde: req.query.desde, hasta: req.query.hasta })) }); }
+  catch (e) { return responderError(res, e, 'embudo'); }
+};

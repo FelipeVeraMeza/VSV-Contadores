@@ -1,0 +1,101 @@
+// OFICINA VIRTUAL · RUTAS PÚBLICAS · 20-10-2026
+// ----------------------------------------------------------------------------
+// Las llama el navegador del cliente, que no tiene cuenta en el sistema. El
+// acceso a una solicitud es su token (32 bytes al azar, en la URL del enlace).
+// Ninguna respuesta lleva datos de otro expediente, y un token inexistente o
+// mal formado responde exactamente lo mismo (no se puede saber si existe).
+// Ver src/services/ov/solicitudes.js.
+// ============================================================================
+import * as sol from '../services/ov/solicitudes.js';
+import { responderChat } from '../services/ov/chat.js';
+import { leerContenido } from '../services/ov/admin.js';
+import { PRECIO_NETO, PRECIO_IVA, PRECIO_TOTAL, EQUIVALENTE_MENSUAL, DIRECCION_OV } from '../lib/ovSolicitud.js';
+
+const responderError = (res, e, contexto) => {
+  if (e instanceof sol.ErrorOv) return res.status(e.status || 400).json({ success: false, message: e.message, ...e.extra });
+  console.error(`❌ [OV] ${contexto}:`, e.message);
+  return res.status(500).json({ success: false, message: 'No se pudo completar. Intenta de nuevo en un momento.' });
+};
+
+// Nada de lo que pasa por un token se guarda en cachés intermedios.
+const sinCache = (res) => res.set('Cache-Control', 'no-store');
+
+export const contenido = async (_req, res) => {
+  try {
+    const org = await sol.orgOv();
+    const c = await leerContenido(org);
+    res.set('Cache-Control', 'public, max-age=60');
+    return res.json({
+      success: true, contenido: c, direccion: DIRECCION_OV,
+      // El precio lo pone el sistema, no un texto editable.
+      precio: { neto: PRECIO_NETO, iva: PRECIO_IVA, total: PRECIO_TOTAL, mensual: EQUIVALENTE_MENSUAL },
+    });
+  } catch (e) { return responderError(res, e, 'contenido'); }
+};
+
+export const visita = async (req, res) => {
+  try { await sol.registrarVisita({ sesion: req.body?.sesion, utm: req.body?.utm }); return res.json({ success: true }); }
+  catch (e) { return responderError(res, e, 'visita'); }
+};
+
+export const crear = async (req, res) => {
+  sinCache(res);
+  try {
+    const r = await sol.crearSolicitud({
+      correo: req.body?.correo, utm: req.body?.utm, tokenPrevio: req.body?.tokenPrevio || null, otra: req.body?.otra === true,
+    });
+    return res.status(201).json({ success: true, ...r });
+  } catch (e) { return responderError(res, e, 'crear'); }
+};
+
+export const ver = async (req, res) => {
+  sinCache(res);
+  try { return res.json({ success: true, solicitud: await sol.verSolicitud(req.params.token) }); }
+  catch (e) { return responderError(res, e, 'ver'); }
+};
+
+export const verificarPago = async (req, res) => {
+  sinCache(res);
+  try { return res.json({ success: true, solicitud: await sol.verificarPago(req.params.token) }); }
+  catch (e) { return responderError(res, e, 'verificar pago'); }
+};
+
+export const datos = async (req, res) => {
+  sinCache(res);
+  try { return res.json({ success: true, solicitud: await sol.guardarDatos(req.params.token, req.body || {}) }); }
+  catch (e) { return responderError(res, e, 'datos'); }
+};
+
+export const contratoPdf = async (req, res) => {
+  sinCache(res);
+  try {
+    const d = await sol.contratoPublico(req.params.token);
+    res.set('Content-Type', 'application/pdf');
+    res.set('Content-Disposition', `inline; filename="Contrato oficina virtual ${d.codigo} (${d.tipo}).pdf"`);
+    // La vista previa la arma el navegador con un blob (fetch con CORS): la API
+    // no se abre a iframes de otro dominio.
+    return res.send(d.contenido);
+  } catch (e) { return responderError(res, e, 'contrato'); }
+};
+
+export const aceptar = async (req, res) => {
+  sinCache(res);
+  try {
+    const r = await sol.aceptar(req.params.token, { sha256: req.body?.sha256, ip: req.ip, ua: req.get('user-agent') });
+    return res.json({ success: true, ...r });
+  } catch (e) { return responderError(res, e, 'aceptar'); }
+};
+
+export const devolucion = async (req, res) => {
+  sinCache(res);
+  try { return res.json({ success: true, ...(await sol.solicitarDevolucion(req.params.token, req.body || {})) }); }
+  catch (e) { return responderError(res, e, 'devolución'); }
+};
+
+export const chat = async (req, res) => {
+  sinCache(res);
+  try {
+    const r = await responderChat({ sesion: req.body?.sesion, mensaje: req.body?.mensaje, token: req.body?.token || null, ip: req.ip });
+    return res.json({ success: true, ...r });
+  } catch (e) { return responderError(res, e, 'chat'); }
+};

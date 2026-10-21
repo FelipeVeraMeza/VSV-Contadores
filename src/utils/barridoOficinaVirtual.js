@@ -1,0 +1,38 @@
+// ============================================================================
+// OFICINA VIRTUAL · BARRIDO CADA 10 MINUTOS · 20-10-2026
+// ----------------------------------------------------------------------------
+// Dos cosas que no pueden depender de que alguien mire:
+//   1. Pagos que Flow confirmó sin avisar al expediente (la sincronización
+//      diaria de Flow no dispara los efectos del pago): pasan a «pagada» y el
+//      cliente recibe el correo con el enlace para seguir.
+//   2. Facturas pendientes porque la cuenta del SII estaba ocupada, y las que
+//      quedaron colgadas a mitad del robot (esas NO se reintentan: se mandan a
+//      revisar, ver src/services/ov/documentoTributario.js).
+// Nunca lanza: es mantenimiento y no puede tumbar el servidor.
+// Se apaga con OV_BARRIDO=0; la emisión automática de facturas, con OV_EMISION_AUTO=0.
+// ============================================================================
+import cron from 'node-cron';
+import { barridoPagos } from '../services/ov/solicitudes.js';
+import { barridoDocumentos } from '../services/ov/documentoTributario.js';
+
+let corriendo = false;
+
+export async function pasadaOficinaVirtual({ pagos = barridoPagos, documentos = barridoDocumentos, env = process.env } = {}) {
+  if (corriendo) return { omitida: 'ya hay una pasada en curso' };
+  corriendo = true;
+  try {
+    const r = { pagos: null, documentos: null };
+    try { r.pagos = await pagos(); } catch (e) { console.error('❌ [OV] barrido de pagos:', e.message); }
+    if (env.OV_EMISION_AUTO !== '0') {
+      try { r.documentos = await documentos(); } catch (e) { console.error('❌ [OV] barrido de documentos:', e.message); }
+    }
+    return r;
+  } finally {
+    corriendo = false;
+  }
+}
+
+export function iniciarBarridoOficinaVirtual() {
+  if (process.env.OV_BARRIDO === '0') return;
+  cron.schedule('*/10 * * * *', () => { pasadaOficinaVirtual(); }, { timezone: 'America/Santiago' });
+}

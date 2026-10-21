@@ -1,0 +1,679 @@
+// OFICINA VIRTUAL · EL EXPEDIENTE · 20-10-2026
+// ----------------------------------------------------------------------------
+// Todo lo que toca `ov_solicitud` desde el lado del cliente:
+//   crear (paso 2, con el enlace de Flow) → pago confirmado → datos (paso 3) y
+//   borrador → aceptación → devolución si la pide.
+// Lo interno (MiGrup, firmado, correo final, alta en el CRM) está en admin.js.
+//
+// LAS TRES REGLAS DE ESTE ARCHIVO
+//   1. Cada cambio de estado pasa por `transicionar`: valida contra la tabla de
+//      src/lib/ovSolicitud.js, escribe `ov_evento` en la MISMA transacción y
+//      trabaja sobre la fila tomada con FOR UPDATE. Un doble clic o un aviso de
+//      Flow repetido no dejan dos eventos ni dos documentos.
+//   2. El cliente entra solo con su token (32 bytes al azar). En la base está
+//      el sha256 y el token cifrado; nunca se le muestra el id.
+//   3. Los efectos hacia afuera (correos, avisos, robot del SII) van DESPUÉS
+//      del COMMIT: un correo que dice «recibimos tu pago» no puede salir de
+//      una transacción que después se deshizo.
+// ============================================================================
+import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
+import { pool } from '../../database/db.js';
+import { encrypt, decrypt, generateHash } from '../../utils/crypto.js';
+import { organizacionDelSistema } from '../../utils/credencialesFacturacion.js';
+import { feriados } from '../../utils/declaracionesComun.js';
+import * as pf from '../flow/pagosFlow.js';
+import { hoyChile, sumarDias, instanteChile } from '../../lib/hoyChile.js';
+import {
+  PRECIO_TOTAL, ETIQUETA_ESTADO, ESTADOS_EDITABLES, puedeTransicionar, puedePedirDevolucion, pasoDelCliente,
+  validarCorreo, validarDatos, validarDevolucion, limpiarUtm, documentoTributario, finDeVigencia, fechaCorta, pesos,
+  rutParaMostrar,
+} from '../../lib/ovSolicitud.js';
+import { generarContratoPdf } from './contratoPdf.js';
+import { crearTarea, avisarEquipo } from './avisos.js';
+import * as correos from './correos.js';
+
+export class ErrorOv extends Error {
+  constructor(mensaje, status = 400, extra = {}) { super(mensaje); this.status = status; this.extra = extra; }
+}
+
+/** La organización que vende (V&O). */
+export const orgOv = async () => process.env.OV_ORGANIZACION_ID || organizacionDelSistema();
+
+export async function enTransaccion(fn) {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const r = await fn(c);
+    await c.query('COMMIT');
+    return r;
+  } catch (e) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// El token del cliente
+// ---------------------------------------------------------------------------
+export const TOKEN_VALIDO = /^[A-Za-z0-9_-]{43}$/;
+export const hashToken = (t) => createHash('sha256').update(String(t)).digest('hex');
+export function nuevoToken() {
+  const token = randomBytes(32).toString('base64url');
+  return { token, hash: hashToken(token), enc: encrypt(token) };
+}
+export const tokenDe = (s) => decrypt(s?.token_enc) || null;
+
+/** La solicitud de ese token, o null. Un token mal formado ni llega a la base. */
+export async function buscarPorToken(c, token, { bloquear = false } = {}) {
+  if (!TOKEN_VALIDO.test(String(token || ''))) return null;
+  const { rows: [s] } = await c.query(
+    `SELECT * FROM ov_solicitud WHERE token_hash = $1${bloquear ? ' FOR UPDATE' : ''}`, [hashToken(token)]);
+  if (!s) return null;
+  // Segunda comprobación en tiempo constante contra el token guardado (si la
+  // clave de cifrado está). El hash ya basta; esto cuesta nada.
+  const guardado = tokenDe(s);
+  if (guardado) {
+    const a = Buffer.from(guardado); const b = Buffer.from(String(token));
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  }
+  return s;
+}
+
+export async function bloquearPorId(c, id, organizacionId) {
+  const { rows: [s] } = await c.query(
+    `SELECT * FROM ov_solicitud WHERE id = $1::uuid AND organizacion_id IS NOT DISTINCT FROM $2::uuid FOR UPDATE`, [id, organizacionId]);
+  return s || null;
+}
+
+// ---------------------------------------------------------------------------
+// Estados
+// ---------------------------------------------------------------------------
+// Las columnas que se pueden escribir junto con un cambio de estado. Una lista
+// cerrada: el nombre de la columna va dentro del SQL.
+const COLUMNAS = new Set([
+  'pago_flow_id', 'pagado_at', 'tipo_cliente', 'categoria_sii', 'razon_social', 'rut_empresa_enc', 'rut_empresa_hash',
+  'rep_nombre', 'rep_rut_enc', 'rep_rut_hash', 'rep_direccion', 'rep_comuna', 'rep_region', 'rep_correo', 'rep_telefono',
+  'giro', 'codigo_actividad', 'situacion', 'domicilio_actual', 'doc_tipo', 'doc_estado', 'doc_folio', 'doc_emitido_at',
+  'doc_error', 'doc_intentos', 'doc_tomado_at', 'contrato_version', 'fecha_contrato', 'inicio_vigencia', 'fin_vigencia',
+  'aceptado_at', 'aceptado_ip', 'aceptado_ua', 'migrup_estado', 'migrup_enviado_at', 'firmado_at', 'correo_entregado_at',
+  'correo_resultado', 'devolucion_solicitada_at', 'devolucion_datos_enc', 'devolucion_hecha_at', 'rechazo_motivo',
+  'empresa_id', 'persona_id', 'tarea_id', 'alta_at', 'vencida_at',
+]);
+
+function sets(campos, desde) {
+  const partes = []; const valores = [];
+  for (const [k, v] of Object.entries(campos)) {
+    if (!COLUMNAS.has(k)) throw new Error(`Columna no permitida: ${k}`);
+    valores.push(v);
+    partes.push(`${k} = $${desde + valores.length}`);
+  }
+  return { partes, valores };
+}
+
+/** Escribe columnas sin cambiar el estado. */
+export async function actualizar(c, id, campos) {
+  const { partes, valores } = sets(campos, 1);
+  if (!partes.length) {
+    const { rows: [s] } = await c.query('SELECT * FROM ov_solicitud WHERE id = $1', [id]);
+    return s;
+  }
+  const { rows: [s] } = await c.query(`UPDATE ov_solicitud SET ${partes.join(', ')} WHERE id = $1 RETURNING *`, [id, ...valores]);
+  return s;
+}
+
+/** Deja constancia de algo que no cambia el estado. */
+export async function anotar(c, s, detalle, { actor = 'Sistema', usuarioId = null } = {}) {
+  await c.query(
+    `INSERT INTO ov_evento (solicitud_id, de, a, detalle, actor, usuario_id, created_at) VALUES ($1, $2, $2, $3, $4, $5::uuid, clock_timestamp())`,
+    [s.id, s.estado, detalle, actor, usuarioId]);
+}
+
+/** EL ÚNICO camino para cambiar el estado (ver la cabecera). */
+export async function transicionar(c, s, a, { detalle = null, actor = 'Sistema', usuarioId = null, campos = {} } = {}) {
+  if (!puedeTransicionar(s.estado, a)) {
+    throw new ErrorOv(`La solicitud está en «${ETIQUETA_ESTADO[s.estado] || s.estado}» y no puede pasar a «${ETIQUETA_ESTADO[a] || a}».`, 409);
+  }
+  const { partes, valores } = sets(campos, 2);
+  const { rows: [n] } = await c.query(
+    `UPDATE ov_solicitud SET estado = $2${partes.length ? `, ${partes.join(', ')}` : ''} WHERE id = $1 RETURNING *`,
+    [s.id, a, ...valores]);
+  await c.query(
+    `INSERT INTO ov_evento (solicitud_id, de, a, detalle, actor, usuario_id, created_at) VALUES ($1, $2, $3, $4, $5, $6::uuid, clock_timestamp())`,
+    [s.id, s.estado, a, detalle, actor, usuarioId]);
+  return n;
+}
+
+// ---------------------------------------------------------------------------
+// Lectura para el cliente
+// ---------------------------------------------------------------------------
+/** «2026-10-20» desde lo que devuelve pg para una columna date (o un texto). */
+export function dia(v) {
+  if (!v) return null;
+  if (typeof v === 'string') return v.slice(0, 10);
+  if (v instanceof Date && !Number.isNaN(v.getTime())) {
+    // pg arma las columnas `date` a medianoche LOCAL: se leen con los getters locales.
+    return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`;
+  }
+  return null;
+}
+
+/** Los datos del paso 3 en claro (para regenerar el contrato o mostrarlos). */
+export function datosDe(s) {
+  if (!s?.tipo_cliente) return null;
+  return {
+    tipoCliente: s.tipo_cliente, categoriaSii: s.categoria_sii, razonSocial: s.razon_social,
+    rutEmpresa: decrypt(s.rut_empresa_enc), repNombre: s.rep_nombre, repRut: decrypt(s.rep_rut_enc),
+    repDireccion: s.rep_direccion, repComuna: s.rep_comuna, repRegion: s.rep_region, repCorreo: s.rep_correo,
+    repTelefono: s.rep_telefono, giro: s.giro, codigoActividad: s.codigo_actividad, situacion: s.situacion,
+    domicilioActual: s.domicilio_actual,
+  };
+}
+
+async function extrasPublicos(c, s) {
+  const { rows: [borrador] } = await c.query(
+    `SELECT sha256, version, contrato_version, fecha_contrato FROM ov_documento
+      WHERE solicitud_id = $1 AND tipo = 'borrador' AND vigente`, [s.id]);
+  const { rows: [firmado] } = await c.query(
+    `SELECT 1 FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'firmado' LIMIT 1`, [s.id]);
+  let urlPago = null;
+  if (['iniciada', 'pago_pendiente', 'pago_rechazado'].includes(s.estado) && s.pago_flow_id) {
+    const { rows: [p] } = await c.query(
+      `SELECT url FROM pago_flow WHERE id = $1 AND estado = 'pendiente' AND vence_at > now()`, [s.pago_flow_id]);
+    urlPago = p?.url || null;
+  }
+  return { borrador, firmado: Boolean(firmado), urlPago };
+}
+
+/** Lo que ve el cliente: solo su solicitud y solo lo que él escribió. */
+export function vistaPublica(s, { borrador = null, firmado = false, urlPago = null } = {}) {
+  const d = datosDe(s);
+  return {
+    codigo: s.codigo,
+    estado: s.estado,
+    etiquetaEstado: ETIQUETA_ESTADO[s.estado] || s.estado,
+    paso: pasoDelCliente(s.estado),
+    correo: s.correo,
+    monto: Number(s.monto),
+    pagadoAt: s.pagado_at,
+    urlPago,
+    datos: d ? { ...d, rutEmpresa: rutParaMostrar(d.rutEmpresa), repRut: rutParaMostrar(d.repRut) } : null,
+    borrador: borrador ? {
+      sha256: borrador.sha256, version: borrador.version, contratoVersion: borrador.contrato_version,
+      fechaContrato: dia(borrador.fecha_contrato),
+    } : null,
+    contrato: s.fecha_contrato ? {
+      version: s.contrato_version, fechaContrato: dia(s.fecha_contrato), inicio: dia(s.inicio_vigencia), fin: dia(s.fin_vigencia),
+    } : null,
+    aceptadoAt: s.aceptado_at,
+    migrupEstado: s.migrup_estado,
+    firmadoAt: s.firmado_at,
+    entregadoAt: s.estado === 'entregada' ? s.correo_entregado_at : null,
+    hayFirmado: firmado,
+    documentoTributario: s.doc_tipo ? { tipo: s.doc_tipo, emitido: s.doc_estado === 'emitido', folio: s.doc_estado === 'emitido' ? s.doc_folio : null } : null,
+    puedeDevolucion: puedePedirDevolucion(s.estado),
+    devolucionSolicitadaAt: s.devolucion_solicitada_at,
+    devolucionHechaAt: s.devolucion_hecha_at,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Pago
+// ---------------------------------------------------------------------------
+const ESTADOS_DE_PAGO = ['iniciada', 'pago_pendiente', 'pago_rechazado'];
+// Con una de estas, el mismo correo no abre otra compra sin decirlo («otra»).
+const ESTADOS_YA_COMPRADO = ['pagada', 'datos_completos', 'borrador_generado', 'aceptada', 'en_firma', 'firmada', 'entregada', 'error'];
+
+/**
+ * Pago confirmado: pasa a `pagada` una sola vez. Devuelve { s, recien }.
+ * Si el monto de Flow no es el del expediente (no debería pasar: lo fija el
+ * servidor), NO avanza y queda anotado para revisarlo.
+ */
+export async function marcarPagada(c, s, pago) {
+  if (!ESTADOS_DE_PAGO.includes(s.estado)) return { s, recien: false };
+  if (Math.round(Number(pago.monto)) !== Math.round(Number(s.monto))) {
+    await anotar(c, s, `Flow informó un pago de ${pesos(pago.monto)} y el expediente es por ${pesos(s.monto)}: revisar antes de continuar.`);
+    return { s, recien: false };
+  }
+  // Un pago que llega estando en «iniciada» (el enlace se creó pero no alcanzó
+  // a quedar ligado) pasa primero por «pago pendiente».
+  let actual = s;
+  if (actual.estado === 'iniciada') actual = await transicionar(c, actual, 'pago_pendiente', { detalle: 'Enlace de Flow ligado al confirmar el pago', campos: { pago_flow_id: pago.id } });
+  const n = await transicionar(c, actual, 'pagada', {
+    detalle: `Pago confirmado por Flow (orden ${pago.commerce_order || '—'})`,
+    campos: { pagado_at: pago.fecha_pago || new Date(), pago_flow_id: pago.id },
+  });
+  return { s: n, recien: true };
+}
+
+/** Mira el pago de Flow ligado y, si cambió, mueve el expediente. */
+export async function sincronizarPago(c, s) {
+  if (!ESTADOS_DE_PAGO.includes(s.estado) || !s.pago_flow_id) return { s, recien: false };
+  const { rows: [p] } = await c.query(
+    `SELECT id, estado, monto, fecha_pago, commerce_order FROM pago_flow WHERE id = $1`, [s.pago_flow_id]);
+  if (!p) return { s, recien: false };
+  if (p.estado === 'pagado') return marcarPagada(c, s, p);
+  if (['rechazado', 'anulado'].includes(p.estado) && s.estado === 'pago_pendiente') {
+    return { s: await transicionar(c, s, 'pago_rechazado', { detalle: `Flow informó el pago como ${p.estado}` }), recien: false };
+  }
+  return { s, recien: false };
+}
+
+/** Lo que pasa después del COMMIT cuando un expediente queda pagado. Nunca lanza. */
+export async function efectosDePagada(s, token = null) {
+  const t = token || tokenDe(s);
+  if (t) await correos.correoPagoRecibido(s, t).catch((e) => console.warn(`⚠️ [OV] ${s.codigo}: no salió el correo de pago recibido:`, e.message));
+  await avisarEquipo(s.organizacion_id, { titulo: `Oficina virtual ${s.codigo}: pago recibido`, descripcion: `${s.correo} pagó ${pesos(s.monto)}. Falta que complete sus datos.`, solicitudId: s.id });
+}
+
+/** Lo llama flow.controllers.js (efectosDePago) cuando Flow confirma un pago. */
+export async function alConfirmarPagoFlow(pago) {
+  if (pago?.origen !== 'oficina_virtual') return null;
+  const r = await enTransaccion(async (c) => {
+    const { rows: [s] } = await c.query(
+      `SELECT * FROM ov_solicitud
+        WHERE pago_flow_id = $1::uuid OR id = NULLIF($2, '')::uuid
+        ORDER BY (pago_flow_id = $1::uuid) DESC LIMIT 1 FOR UPDATE`,
+      [pago.id, String(pago.detalle?.ovSolicitud || '').match(/^[0-9a-f-]{36}$/i)?.[0] || '']);
+    if (!s) return null;
+    return marcarPagada(c, s, pago);
+  });
+  if (r?.recien) await efectosDePagada(r.s);
+  return r?.s || null;
+}
+
+/**
+ * A dónde vuelve el cliente desde Flow: a SU solicitud. Flow devuelve al
+ * navegador de quien pagó con el token de Flow (secreto de ese pago), así que
+ * llevarlo de vuelta con su acceso no se lo entrega a nadie más.
+ */
+export async function urlDeRetorno(pago) {
+  if (pago?.origen !== 'oficina_virtual') return null;
+  const idDetalle = String(pago.detalle?.ovSolicitud || '').match(/^[0-9a-f-]{36}$/i)?.[0] || null;
+  const { rows: [s] } = await pool.query(
+    `SELECT * FROM ov_solicitud WHERE pago_flow_id = $1::uuid OR id = $2::uuid ORDER BY (pago_flow_id = $1::uuid) DESC LIMIT 1`,
+    [pago.id, idDetalle]);
+  const t = s ? tokenDe(s) : null;
+  return t ? `${correos.enlaceSolicitud(t)}?pago=${encodeURIComponent(pago.estado || '')}` : null;
+}
+
+/**
+ * PASO 2 · el cliente escribe su correo y va a pagar.
+ * `tokenPrevio` es el que el navegador ya tenía: volver o recargar no abre otro
+ * expediente (RF-06). Sin él, un correo que ya compró NO recibe el token de esa
+ * compra (cualquiera que escriba ese correo entraría a los datos de otro): se le
+ * manda el enlace a ese correo.
+ */
+export async function crearSolicitud({ correo, utm, tokenPrevio = null, otra = false } = {}, deps = {}) {
+  const email = validarCorreo(correo);
+  if (!email) throw new ErrorOv('Escribe un correo válido: Flow te manda ahí el comprobante.');
+  const org = await (deps.orgOv || orgOv)();
+  if (!org) throw new ErrorOv('La venta online no está configurada en este servidor (falta OV_ORGANIZACION_ID).', 503);
+  const crearEnlace = deps.crearEnlace || pf.crearEnlace;
+  const correoEnlace = deps.correoEnlace || correos.correoEnlaceSolicitud;
+
+  let sol = null; let token = null;
+  if (tokenPrevio) {
+    const s = await buscarPorToken(pool, tokenPrevio);
+    if (s && s.organizacion_id === org && ESTADOS_DE_PAGO.includes(s.estado) && s.correo === email && !s.vencida_at) {
+      sol = s; token = tokenPrevio;
+    }
+  }
+  if (!sol) {
+    if (!otra) {
+      const { rows: [previa] } = await pool.query(
+        `SELECT * FROM ov_solicitud
+          WHERE organizacion_id = $1::uuid AND lower(correo) = $2 AND estado = ANY($3::text[])
+            AND created_at > now() - interval '13 months'
+          ORDER BY created_at DESC LIMIT 1`, [org, email, ESTADOS_YA_COMPRADO]);
+      if (previa) {
+        const t = tokenDe(previa);
+        if (t) await correoEnlace(previa, t).catch((e) => console.warn('⚠️ [OV] No salió el correo con el enlace:', e.message));
+        throw new ErrorOv('Este correo ya tiene una oficina virtual pagada. Te enviamos el enlace para continuar con esa solicitud.', 409, { yaExiste: true });
+      }
+    }
+    const t = nuevoToken();
+    if (!t.enc) throw new ErrorOv('El servidor no tiene configurado el cifrado (ENCRYPTION_KEY).', 503);
+    sol = await enTransaccion(async (c) => {
+      const { rows: [s] } = await c.query(
+        `INSERT INTO ov_solicitud (organizacion_id, numero, codigo, token_hash, token_enc, correo, monto, utm)
+         SELECT $1::uuid, n.v, 'OV-' || to_char(now() AT TIME ZONE 'America/Santiago', 'YYYY') || '-' || lpad(n.v::text, 4, '0'),
+                $2, $3, $4, $5, $6::jsonb
+           FROM (SELECT nextval('ov_solicitud_numero_seq') AS v) n
+         RETURNING *`,
+        [org, t.hash, t.enc, email, PRECIO_TOTAL, JSON.stringify(limpiarUtm(utm))]);
+      await c.query(
+        `INSERT INTO ov_evento (solicitud_id, de, a, detalle, actor, created_at) VALUES ($1, NULL, 'iniciada', $2, 'Cliente', clock_timestamp())`,
+        [s.id, otra ? 'Solicitud nueva (el correo ya tenía otra)' : 'Solicitud creada desde la landing']);
+      return s;
+    });
+    token = t.token;
+  }
+
+  let enlace;
+  try {
+    enlace = await crearEnlace({
+      organizacionId: org, origen: 'oficina_virtual', asunto: `Oficina virtual Simple Pyme · 12 meses · ${sol.codigo}`,
+      // El monto lo pone el servidor, siempre (RF-04).
+      monto: PRECIO_TOTAL, email, detalle: { ovSolicitud: sol.id },
+    });
+  } catch (e) {
+    console.error(`❌ [OV] ${sol.codigo}: no se pudo crear el enlace de Flow:`, e.message);
+    throw new ErrorOv('No pudimos conectar con el medio de pago. Intenta de nuevo en un momento.', 502, { token, codigo: sol.codigo });
+  }
+
+  await enTransaccion(async (c) => {
+    const { rows: [s] } = await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [sol.id]);
+    const campos = { pago_flow_id: enlace.pago.id };
+    if (s.estado === 'pago_pendiente') await actualizar(c, s.id, campos);
+    else if (['iniciada', 'pago_rechazado'].includes(s.estado)) {
+      await transicionar(c, s, 'pago_pendiente', { actor: 'Cliente', detalle: enlace.reutilizado ? 'Enlace de Flow vigente reutilizado' : 'Enlace de Flow creado', campos });
+    }
+  });
+  return { token, codigo: sol.codigo, urlPago: enlace.enlace };
+}
+
+/** GET del cliente. De paso, si Flow ya confirmó el pago, avanza. */
+export async function verSolicitud(token) {
+  const r = await enTransaccion(async (c) => {
+    const s0 = await buscarPorToken(c, token, { bloquear: true });
+    if (!s0) return null;
+    const { s, recien } = await sincronizarPago(c, s0);
+    return { s, recien, extras: await extrasPublicos(c, s) };
+  });
+  if (!r) throw new ErrorOv('No encontramos esa solicitud. Revisa el enlace del correo.', 404);
+  if (r.recien) await efectosDePagada(r.s, token);
+  return vistaPublica(r.s, r.extras);
+}
+
+// Una consulta a Flow por solicitud cada 15 s como máximo: el botón «Ya pagué»
+// no puede convertirse en una forma de martillar la API de Flow.
+const ultimaConsulta = new Map();
+export async function verificarPago(token, deps = {}) {
+  const s = await buscarPorToken(pool, token);
+  if (!s) throw new ErrorOv('No encontramos esa solicitud.', 404);
+  if (ESTADOS_DE_PAGO.includes(s.estado) && s.pago_flow_id) {
+    const ahora = Date.now();
+    if (ahora - (ultimaConsulta.get(s.id) || 0) > 15_000) {
+      ultimaConsulta.set(s.id, ahora);
+      const { rows: [p] } = await pool.query('SELECT token FROM pago_flow WHERE id = $1', [s.pago_flow_id]);
+      if (p?.token) {
+        try { await (deps.confirmarPorToken || pf.confirmarPorToken)(p.token); }
+        catch (e) { console.warn(`⚠️ [OV] ${s.codigo}: Flow no respondió al verificar el pago:`, e.message); }
+      }
+    }
+  }
+  return verSolicitud(token);
+}
+
+// ---------------------------------------------------------------------------
+// Paso 3 y 4 · datos y borrador
+// ---------------------------------------------------------------------------
+async function siguienteVersion(c, solicitudId, tipo) {
+  const { rows: [r] } = await c.query(
+    `SELECT COALESCE(MAX(version), 0) + 1 AS v FROM ov_documento WHERE solicitud_id = $1 AND tipo = $2`, [solicitudId, tipo]);
+  return Number(r.v);
+}
+
+/**
+ * Genera (o confirma) el borrador con la fecha `hoy`. Si el PDF sale idéntico
+ * al vigente no se guarda otro: recargar o volver a enviar los mismos datos no
+ * crea un contrato nuevo (RF-06).
+ */
+export async function generarBorrador(c, s, datos, hoy, { actor = 'Cliente', detalle = null } = {}) {
+  const fin = finDeVigencia(hoy);
+  const { pdf, sha256, version } = await generarContratoPdf({ ...datos, fechaContrato: hoy, inicioVigencia: hoy, finVigencia: fin });
+  const { rows: [vigente] } = await c.query(
+    `SELECT id, sha256, fecha_contrato FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'borrador' AND vigente`, [s.id]);
+  // Igual al vigente Y del mismo día: no hay nada nuevo. (Solo el sha256 no
+  // basta: un borrador con otra fecha en la columna tiene que rehacerse igual.)
+  if (vigente?.sha256 === sha256 && dia(vigente.fecha_contrato) === hoy && s.estado === 'borrador_generado') return s;
+  await c.query(`UPDATE ov_documento SET vigente = false WHERE solicitud_id = $1 AND tipo = 'borrador' AND vigente`, [s.id]);
+  const n = await siguienteVersion(c, s.id, 'borrador');
+  await c.query(
+    `INSERT INTO ov_documento (solicitud_id, tipo, version, contrato_version, fecha_contrato, sha256, contenido, tamano, vigente, creado_por)
+     VALUES ($1, 'borrador', $2, $3, $4::date, $5, $6, $7, true, $8)`,
+    [s.id, n, version, hoy, sha256, pdf, pdf.length, actor]);
+  return transicionar(c, s, 'borrador_generado', {
+    actor, detalle: detalle || `Borrador v${n} del ${fechaCorta(hoy)}`,
+    campos: { contrato_version: version, fecha_contrato: hoy, inicio_vigencia: hoy, fin_vigencia: fin },
+  });
+}
+
+/** PUT de los datos: valida, guarda y genera el borrador. */
+export async function guardarDatos(token, entrada, { hoy = hoyChile() } = {}) {
+  const v = validarDatos(entrada);
+  if (!v.ok) throw new ErrorOv('Revisa los datos marcados.', 400, { errores: v.errores });
+  const d = v.datos;
+  const r = await enTransaccion(async (c) => {
+    const s0 = await buscarPorToken(c, token, { bloquear: true });
+    if (!s0) return null;
+    let { s, recien } = await sincronizarPago(c, s0);
+    if (!ESTADOS_EDITABLES.includes(s.estado)) {
+      throw new ErrorOv(ESTADOS_DE_PAGO.includes(s.estado)
+        ? 'Todavía no tenemos la confirmación del pago. Espera unos segundos y vuelve a intentar.'
+        : 'El contrato ya fue aceptado: los datos no se pueden cambiar.', 409);
+    }
+    const rutEmpresaEnc = encrypt(d.rutEmpresa); const repRutEnc = encrypt(d.repRut);
+    if (!rutEmpresaEnc || !repRutEnc) throw new ErrorOv('El servidor no tiene configurado el cifrado (ENCRYPTION_KEY).', 503);
+    const campos = {
+      tipo_cliente: d.tipoCliente, categoria_sii: d.categoriaSii, razon_social: d.razonSocial,
+      rut_empresa_enc: rutEmpresaEnc, rut_empresa_hash: generateHash(d.rutEmpresa),
+      rep_nombre: d.repNombre, rep_rut_enc: repRutEnc, rep_rut_hash: generateHash(d.repRut),
+      rep_direccion: d.repDireccion, rep_comuna: d.repComuna, rep_region: d.repRegion,
+      rep_correo: d.repCorreo, rep_telefono: d.repTelefono, giro: d.giro, codigo_actividad: d.codigoActividad,
+      situacion: d.situacion, domicilio_actual: d.domicilioActual,
+    };
+    const corrige = s.estado !== 'pagada';
+    s = s.estado === 'pagada'
+      ? await transicionar(c, s, 'datos_completos', { actor: 'Cliente', detalle: 'Datos del contrato completados', campos })
+      : await actualizar(c, s.id, campos);
+    s = await generarBorrador(c, s, d, hoy, { actor: 'Cliente', detalle: corrige ? 'Datos corregidos: borrador nuevo' : null });
+    return { s, recien, extras: await extrasPublicos(c, s) };
+  });
+  if (!r) throw new ErrorOv('No encontramos esa solicitud.', 404);
+  if (r.recien) await efectosDePagada(r.s, token);
+  return vistaPublica(r.s, r.extras);
+}
+
+/** El PDF que corresponde mostrar: el firmado, si no el aceptado, si no el borrador vigente. */
+export async function contratoPublico(token) {
+  const s = await buscarPorToken(pool, token);
+  if (!s) throw new ErrorOv('No encontramos esa solicitud.', 404);
+  const { rows: [d] } = await pool.query(
+    `SELECT tipo, version, contenido, sha256 FROM ov_documento
+      WHERE solicitud_id = $1 AND (tipo IN ('firmado', 'aceptado') OR (tipo = 'borrador' AND vigente))
+      ORDER BY CASE tipo WHEN 'firmado' THEN 0 WHEN 'aceptado' THEN 1 ELSE 2 END, version DESC LIMIT 1`, [s.id]);
+  if (!d) throw new ErrorOv('Todavía no hay un contrato generado.', 404);
+  return { ...d, codigo: s.codigo };
+}
+
+// ---------------------------------------------------------------------------
+// Paso 4 · aceptar
+// ---------------------------------------------------------------------------
+const ADMIN_URL = () => `${(process.env.FRONTEND_URL || 'https://vsv-contadores.vercel.app').replace(/\/+$/, '')}/oficina-virtual-admin`;
+
+/**
+ * Acepta el borrador que el cliente vio (su sha256). Si el borrador es de otro
+ * día, se regenera con la fecha de hoy y se le pide revisarlo de nuevo (RF-09):
+ * el contrato dice «En Providencia, a [fecha]» y empieza ese día.
+ */
+export async function aceptar(token, { sha256, ip = null, ua = null } = {}, { hoy = hoyChile(), emitir = null } = {}) {
+  const r = await enTransaccion(async (c) => {
+    let s = await buscarPorToken(c, token, { bloquear: true });
+    if (!s) return null;
+    if (s.estado !== 'borrador_generado') {
+      throw new ErrorOv(['aceptada', 'en_firma', 'firmada', 'entregada', 'error'].includes(s.estado)
+        ? 'Ya aceptaste este contrato.' : 'Todavía no hay un contrato para aceptar.', 409);
+    }
+    const { rows: [b] } = await c.query(
+      `SELECT * FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'borrador' AND vigente`, [s.id]);
+    if (!b) throw new ErrorOv('Todavía no hay un contrato para aceptar.', 409);
+    if (!sha256 || String(sha256) !== b.sha256) {
+      throw new ErrorOv('El contrato cambió desde que lo abriste. Revisa la versión vigente antes de aceptar.', 409, { cambio: true });
+    }
+    if (dia(b.fecha_contrato) !== hoy) {
+      const datos = datosDe(s);
+      s = await generarBorrador(c, s, datos, hoy, { actor: 'Sistema', detalle: `El borrador era del ${fechaCorta(dia(b.fecha_contrato))}: se regeneró con la fecha de hoy antes de aceptar` });
+      return { regenerado: true, s, extras: await extrasPublicos(c, s) };
+    }
+    const version = await siguienteVersion(c, s.id, 'aceptado');
+    await c.query(
+      `INSERT INTO ov_documento (solicitud_id, tipo, version, contrato_version, fecha_contrato, sha256, contenido, tamano, vigente, creado_por)
+       VALUES ($1, 'aceptado', $2, $3, $4::date, $5, $6, $7, true, 'Cliente')`,
+      [s.id, version, b.contrato_version, dia(b.fecha_contrato), b.sha256, b.contenido, b.tamano]);
+    const doc = documentoTributario({ tipoCliente: s.tipo_cliente, categoriaSii: s.categoria_sii });
+    s = await transicionar(c, s, 'aceptada', {
+      actor: 'Cliente', detalle: `Contrato aceptado (versión ${b.contrato_version}, sha256 ${b.sha256.slice(0, 12)}…)`,
+      campos: {
+        aceptado_at: new Date(), aceptado_ip: ip ? String(ip).slice(0, 64) : null, aceptado_ua: ua ? String(ua).slice(0, 500) : null,
+        doc_tipo: doc, doc_estado: doc === 'factura' ? 'pendiente' : 'tarea_manual', migrup_estado: 'pendiente',
+      },
+    });
+
+    const org = s.organizacion_id;
+    const nombreCliente = s.tipo_cliente === 'persona' ? s.rep_nombre : `${s.razon_social} (representante: ${s.rep_nombre})`;
+    const tareaMigrup = await crearTarea(c, {
+      organizacionId: org, prioridad: 'alta', venceAt: instanteChile(sumarDias(hoy, 1), 18),
+      titulo: `Oficina virtual ${s.codigo}: enviar el contrato a firma en MiGrup`,
+      descripcion: [
+        `${nombreCliente} aceptó el contrato el ${fechaCorta(hoy)}.`,
+        '',
+        'Modo guiado (sin API de MiGrup):',
+        `1. Descarga el contrato ACEPTADO desde Oficina Virtual → Solicitudes → ${s.codigo} (${ADMIN_URL()}).`,
+        `2. Súbelo a MiGrup con 2 firmantes: Matías Olivos por Simple Pyme y ${s.rep_nombre} (${s.rep_correo}). El orden da igual.`,
+        '3. En el sistema, marca «Enviado a MiGrup».',
+        '4. Cuando firmen los dos, sube el PDF firmado: el correo final con los anexos sale solo.',
+        'No le pidas claves al cliente: MiGrup le escribe directo.',
+      ].join('\n'),
+    });
+    s = await actualizar(c, s.id, { tarea_id: tareaMigrup });
+    if (doc === 'boleta') {
+      await crearTarea(c, {
+        organizacionId: org, prioridad: 'alta', venceAt: instanteChile(sumarDias(hoy, 1), 18),
+        titulo: `Oficina virtual ${s.codigo}: emitir boleta a ${s.rep_nombre}`,
+        descripcion: `Persona natural con inicio de actividades en segunda categoría: le corresponde boleta, no factura.\nNombre: ${s.rep_nombre}\nRUT: ${rutParaMostrar(decrypt(s.rep_rut_enc))}\nCorreo: ${s.rep_correo}\nMonto: ${pesos(PRECIO_TOTAL)} (IVA incluido), pagado por Flow.\nEl sistema todavía no emite la boleta electrónica de venta (39): emítela en el SII y anota el folio en el expediente.`,
+      });
+    } else if (doc === 'ninguno') {
+      await crearTarea(c, {
+        organizacionId: org, prioridad: 'baja',
+        titulo: `Oficina virtual ${s.codigo}: facturar cuando ${s.rep_nombre} tenga RUT de empresa`,
+        descripcion: 'Persona natural sin inicio de actividades: por ahora no se emite documento tributario (Matías, 20-10-2026). Cuando informe su RUT de empresa, emitir la factura por $45.000 neto.',
+      });
+    }
+    return { regenerado: false, s, pdf: b.contenido, extras: await extrasPublicos(c, s) };
+  });
+  if (!r) throw new ErrorOv('No encontramos esa solicitud.', 404);
+  if (!r.regenerado) {
+    await correos.correoAceptado(r.s, token, r.pdf).catch((e) => console.warn(`⚠️ [OV] ${r.s.codigo}: no salió el correo de aceptación:`, e.message));
+    await avisarEquipo(r.s.organizacion_id, { titulo: `Oficina virtual ${r.s.codigo}: contrato aceptado`, descripcion: 'Hay que enviarlo a firma en MiGrup (quedó la tarea).', solicitudId: r.s.id, prioridad: 'alta' });
+    if (r.s.doc_estado === 'pendiente') {
+      // El robot del SII tarda un minuto: no se espera. Si falla, queda una tarea.
+      const lanzar = emitir || ((id) => import('./documentoTributario.js').then((m) => m.emitirDocumento(id)));
+      setImmediate(() => { Promise.resolve(lanzar(r.s.id)).catch((e) => console.error(`❌ [OV] ${r.s.codigo}: emisión del documento:`, e.message)); });
+    }
+  }
+  return { regenerado: r.regenerado, solicitud: vistaPublica(r.s, r.extras) };
+}
+
+// ---------------------------------------------------------------------------
+// Devolución (RF-12)
+// ---------------------------------------------------------------------------
+/** `dia` más `n` días hábiles (sin sábados, domingos ni feriados). */
+export function sumarDiasHabiles(diaInicio, n, festivos = new Set()) {
+  let d = diaInicio; let cuenta = 0;
+  while (cuenta < n) {
+    d = sumarDias(d, 1);
+    const dow = new Date(`${d}T12:00:00Z`).getUTCDay();
+    if (dow !== 0 && dow !== 6 && !festivos.has(d)) cuenta++;
+  }
+  return d;
+}
+
+export async function solicitarDevolucion(token, entrada, { hoy = hoyChile(), festivos = null } = {}) {
+  const v = validarDevolucion(entrada);
+  if (!v.ok) throw new ErrorOv('Revisa los datos de la cuenta.', 400, { errores: v.errores });
+  const vence = sumarDiasHabiles(hoy, 10, festivos || await feriados());
+  const r = await enTransaccion(async (c) => {
+    let s = await buscarPorToken(c, token, { bloquear: true });
+    if (!s) return null;
+    if (!puedePedirDevolucion(s.estado)) {
+      throw new ErrorOv(s.estado === 'devolucion_solicitada' ? 'Ya pediste la devolución.' : 'Esta solicitud no admite devolución.', 409);
+    }
+    const datosEnc = encrypt(JSON.stringify(v.datos));
+    if (!datosEnc) throw new ErrorOv('El servidor no tiene configurado el cifrado (ENCRYPTION_KEY).', 503);
+    const org = s.organizacion_id;
+    const enFirma = s.estado === 'en_firma';
+    const conFactura = s.doc_estado === 'emitido' && s.doc_folio;
+    const emitiendo = s.doc_estado === 'emitiendo';
+    await crearTarea(c, {
+      organizacionId: org, prioridad: 'alta', venceAt: instanteChile(vence, 18),
+      titulo: `Devolver ${pesos(s.monto)} · oficina virtual ${s.codigo} (vence ${fechaCorta(vence)})`,
+      descripcion: [
+        `${s.rep_nombre || s.correo} pidió la devolución el ${fechaCorta(hoy)}. Plazo: 10 días hábiles (${fechaCorta(vence)}).`,
+        'Devolver en Flow o por transferencia. Los datos de la cuenta están en Oficina Virtual → Solicitudes (van cifrados: no se copian acá).',
+        'Al terminar, marca «Devolución hecha» en el expediente.',
+      ].join('\n'),
+    });
+    if (enFirma) {
+      await crearTarea(c, { organizacionId: org, prioridad: 'alta', titulo: `Oficina virtual ${s.codigo}: anular el documento en MiGrup`, descripcion: 'El cliente pidió la devolución con el contrato ya enviado a firma. Anúlalo en MiGrup para que no lo firme.' });
+    }
+    if (conFactura || emitiendo) {
+      await crearTarea(c, {
+        organizacionId: org, prioridad: 'alta',
+        titulo: `Oficina virtual ${s.codigo}: nota de crédito${conFactura ? ` por la factura N° ${s.doc_folio}` : ''}`,
+        descripcion: conFactura
+          ? 'Se devuelve el dinero de una venta ya facturada: hay que anular la factura con una nota de crédito. No se devuelve dejando la factura viva.'
+          : 'El robot estaba emitiendo la factura cuando el cliente pidió la devolución. Revisa en el SII si salió y, si salió, emite la nota de crédito.',
+      });
+    }
+    const campos = { devolucion_solicitada_at: new Date(), devolucion_datos_enc: datosEnc };
+    // Una factura que todavía no sale ya no tiene que salir.
+    if (s.doc_estado === 'pendiente') Object.assign(campos, { doc_estado: 'tarea_manual', doc_error: 'Devolución solicitada antes de emitir: no emitir.' });
+    s = await transicionar(c, s, 'devolucion_solicitada', { actor: 'Cliente', detalle: `Devolución solicitada; plazo ${fechaCorta(vence)}`, campos });
+    return { s, extras: await extrasPublicos(c, s) };
+  });
+  if (!r) throw new ErrorOv('No encontramos esa solicitud.', 404);
+  await correos.correoDevolucion(r.s, vence).catch((e) => console.warn(`⚠️ [OV] ${r.s.codigo}: no salió el correo de devolución:`, e.message));
+  await avisarEquipo(r.s.organizacion_id, { titulo: `Oficina virtual ${r.s.codigo}: devolución solicitada`, descripcion: `Plazo: ${fechaCorta(vence)}.`, solicitudId: r.s.id, prioridad: 'alta' });
+  return { vence, solicitud: vistaPublica(r.s, r.extras) };
+}
+
+// ---------------------------------------------------------------------------
+// Visitas a la landing (embudo, RF-14). Una por sesión del navegador.
+// ---------------------------------------------------------------------------
+const SESION_VALIDA = /^[A-Za-z0-9_-]{16,64}$/;
+export async function registrarVisita({ sesion, utm } = {}) {
+  if (!SESION_VALIDA.test(String(sesion || ''))) throw new ErrorOv('Sesión inválida.');
+  const org = await orgOv();
+  if (!org) return { ok: false };
+  await pool.query(
+    `INSERT INTO ov_visita (organizacion_id, sesion, utm) VALUES ($1::uuid, $2, $3::jsonb) ON CONFLICT (sesion) DO NOTHING`,
+    [org, sesion, JSON.stringify(limpiarUtm(utm))]);
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Barrido: lo que Flow confirmó sin avisar, y los expedientes abandonados
+// ---------------------------------------------------------------------------
+export async function barridoPagos() {
+  const { rows } = await pool.query(
+    `SELECT s.id FROM ov_solicitud s JOIN pago_flow p ON p.id = s.pago_flow_id
+      WHERE s.estado IN ('iniciada', 'pago_pendiente', 'pago_rechazado')
+        AND (p.estado = 'pagado' OR (p.estado IN ('rechazado', 'anulado') AND s.estado = 'pago_pendiente'))`);
+  let pagadas = 0;
+  for (const { id } of rows) {
+    const r = await enTransaccion(async (c) => {
+      const { rows: [s] } = await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [id]);
+      return s ? sincronizarPago(c, s) : null;
+    }).catch((e) => { console.error('❌ [OV] barrido de pagos:', e.message); return null; });
+    if (r?.recien) { pagadas++; await efectosDePagada(r.s); }
+  }
+  // Sin pagar por más de 7 días: vencida (no se borra; sale del embudo activo).
+  const { rowCount: vencidas } = await pool.query(
+    `UPDATE ov_solicitud SET vencida_at = now()
+      WHERE estado IN ('iniciada', 'pago_pendiente', 'pago_rechazado') AND vencida_at IS NULL
+        AND created_at < now() - interval '7 days'`);
+  return { revisadas: rows.length, pagadas, vencidas };
+}
