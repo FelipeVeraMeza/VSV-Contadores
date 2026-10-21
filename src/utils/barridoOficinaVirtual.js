@@ -14,15 +14,18 @@
 import cron from 'node-cron';
 import { barridoPagos } from '../services/ov/solicitudes.js';
 import { barridoDocumentos } from '../services/ov/documentoTributario.js';
+import { avisosDeRenovacion } from '../services/ov/renovacion.js';
 
 let corriendo = false;
 
-export async function pasadaOficinaVirtual({ pagos = barridoPagos, documentos = barridoDocumentos, env = process.env } = {}) {
+export async function pasadaOficinaVirtual({ pagos = barridoPagos, documentos = barridoDocumentos, renovaciones = avisosDeRenovacion, env = process.env } = {}) {
   if (corriendo) return { omitida: 'ya hay una pasada en curso' };
   corriendo = true;
   try {
-    const r = { pagos: null, documentos: null };
+    const r = { pagos: null, documentos: null, renovaciones: null };
     try { r.pagos = await pagos(); } catch (e) { console.error('❌ [OV] barrido de pagos:', e.message); }
+    // 3. El aviso de renovación (60 y 15 días antes del vencimiento).
+    try { r.renovaciones = await renovaciones(); } catch (e) { console.error('❌ [OV] avisos de renovación:', e.message); }
     if (env.OV_EMISION_AUTO !== '0') {
       try { r.documentos = await documentos(); } catch (e) { console.error('❌ [OV] barrido de documentos:', e.message); }
     }

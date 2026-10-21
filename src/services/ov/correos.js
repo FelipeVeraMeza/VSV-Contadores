@@ -117,6 +117,22 @@ export function correoDevolucion(s, venceDia, envio) {
   }, [], envio);
 }
 
+/** «Tu oficina virtual vence…»: 60 y 15 días antes (renovacion.js). No se renueva sola. */
+export function correoRenovacion(s, { fin, dias }, envio) {
+  const urgente = dias <= 15;
+  return enviar({
+    to: destinatarios(s),
+    subject: urgente
+      ? `Tu oficina virtual vence el ${fechaEnPalabras(fin)} (${s.codigo})`
+      : `Renueva tu oficina virtual: vence el ${fechaEnPalabras(fin)}`,
+    html: marco(urgente ? `Tu oficina virtual vence en ${dias} días` : 'Es hora de renovar tu oficina virtual', `
+      <p>El contrato de oficina virtual de <strong>${esc(s.razon_social)}</strong> en ${esc(DIRECCION_OV)} tiene como último día de vigencia el <strong>${esc(fechaEnPalabras(fin))}</strong>.</p>
+      <p>El contrato <strong>no se renueva solo</strong>. Para seguir usando la dirección sin interrupción, la renovación tiene que quedar acordada y pagada antes de esa fecha. El precio sigue siendo <strong>${esc(pesos(PRECIO_TOTAL))}</strong> al año, IVA incluido.</p>
+      <p><strong>¿Quieres renovar?</strong> Responde este correo y te enviamos el contrato del nuevo período.</p>
+      ${urgente ? '<p>Si no vas a renovar, recuerda cambiar el domicilio ante el SII y la municipalidad antes del vencimiento.</p>' : ''}`),
+  }, [], envio);
+}
+
 /** El correo FINAL: solo con el contrato firmado (RF-11). */
 export function correoFinal(s, { firmado, anexos = [] }, envio) {
   if (!firmado?.contenido) throw new Error('No hay un contrato firmado para enviar.');

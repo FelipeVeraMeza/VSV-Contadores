@@ -184,3 +184,35 @@ Pruebas: `qa/casos/ov-*.test.mjs`. Las que tocan la base corren dentro de una tr
 - **Boleta electrónica de venta (39):** el robot no existe. Construirlo es un trabajo aparte y necesita el visto bueno de Felipe.
 - **MiGrup con API:** si existe, el conector va en `src/services/migrup/` con su token en `MIGRUP_*`.
 - **Concurrencia real:** las pruebas van por una sola conexión. El `FOR UPDATE` y el UPDATE condicional de la factura son los mecanismos, pero dos conexiones simultáneas no se probaron.
+
+---
+
+## 6. Agregado el 21-10-2026
+
+### Modo prueba (`OV_MODO_PRUEBA=1` en Railway)
+- **El pago se omite:** sin Flow, la solicitud queda pagada y el cliente sigue directo a los datos. Arriba de la página sale una franja amarilla y el botón dice «Continuar sin pagar (modo prueba)».
+- **El código es `PRUEBA-AAAA-NNNN`:** así se reconoce en el módulo y en las tareas.
+- **No deja nada real:** no emite factura en el SII y no se da de alta en el CRM.
+- **Apágalo después de probar** (`0` o borrar la variable). Mientras esté encendido, **cualquiera** pasa sin pagar.
+
+### Alta automática en el CRM
+Al subir el PDF firmado, el cliente queda dado de alta solo: empresa con el plan OFICINA VIRTUAL ONLINE, persona del representante y el cobro del año. No se espera al correo final.
+
+- **Si la empresa ya tenía otro plan o un honorario propio:** igual se da de alta, y llega un aviso a la campana para revisarla.
+- **Si el alta falla:** llega un aviso y el botón «Dar de alta en el CRM» queda para hacerlo a mano.
+- **Las solicitudes de prueba:** nunca se dan de alta.
+
+### Aviso de renovación (`src/services/ov/renovacion.js`)
+El contrato **no se renueva solo** (cláusula 7ª), pero el plan es anual y el Cobro del Mes lo vuelve a incluir a los 12 meses. Por eso hay dos avisos:
+
+- **60 días antes del último día:**
+  - un correo al cliente («no se renueva solo; responde para renovar»);
+  - una tarea para Matías: confirmar si renueva y, si no renueva, sacarlo del Cobro del Mes;
+  - un aviso en la campana.
+- **15 días antes:** un segundo correo y un aviso en la campana.
+
+Lo corre el barrido de cada 10 minutos. Cada aviso queda en el historial y no se repite. Pruebas: `qa/casos/ov-renovacion.test.mjs`.
+
+**Pendiente de decidir:**
+- ¿El Cobro del Mes debe facturar solo la renovación a los 12 meses, o solo si el cliente confirmó?
+- ~~¿Los 3 clientes actuales también reciben el aviso?~~ **Resuelto (Felipe, 21-10):** JESÚSTEAMA, SYMMES y CAREGIVER se mantienen como están (plan OFICINA VIRTUAL, su precio y su cobro de siempre). No reciben el aviso: es solo para las ventas online.

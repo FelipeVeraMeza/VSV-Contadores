@@ -49,6 +49,15 @@ async function entregada(correo, datos, { factura = true, hasta = 'entregada' } 
   return fila(r.token);
 }
 
+/** Lo que dejó el alta automática (al subir el firmado), leído de la base. */
+async function altaDe(id) {
+  const { rows: [x] } = await q(
+    `SELECT s.empresa_id AS "empresaId", s.persona_id AS "personaId", s.alta_at AS "altaAt", p.cobro_id AS "cobroId"
+       FROM ov_solicitud s LEFT JOIN pago_flow p ON p.id = s.pago_flow_id WHERE s.id = $1`, [id]);
+  return x;
+}
+const eventoCon = async (id, texto) => (await q(`SELECT 1 FROM ov_evento WHERE solicitud_id = $1 AND detalle ILIKE $2`, [id, `%${texto}%`])).rows.length > 0;
+
 /** ¿El Cobro del Mes la cobraría en el mes `n` meses después del contrato? */
 async function cobraEnMes(empresaId, n) {
   const { rows: [r] } = await q(
@@ -77,9 +86,11 @@ describe('Alta de una empresa facturada', () => {
     const a = await entregada('qa-crm-sinfirma@ejemplo.invalid', DATOS_EMPRESA, { hasta: 'aceptada', factura: false });
     await falla(adm.darDeAlta(org, a.id, EQUIPO), 409, /firmado/);
   });
-  test('C02 P · se da de alta: empresa, persona y cobro', async () => {
-    alta = await adm.darDeAlta(org, s.id, EQUIPO);
+  test('C02 P · al subir el firmado queda dado de alta SOLO: empresa, persona y cobro', async () => {
+    alta = await altaDe(s.id);
+    assert.ok(alta.altaAt, 'no se dio de alta automáticamente');
     assert.ok(alta.empresaId && alta.personaId && alta.cobroId);
+    assert.equal(await eventoCon(s.id, 'Dado de alta en el CRM'), true);
   });
   test('C03 P · la empresa es la misma que creó la factura (no se duplica)', async () => {
     const { rows } = await q(`SELECT id FROM empresa WHERE rut_hash = $1 AND organizacion_id = $2`, [hash(RUT_EMPRESA), org]);
@@ -117,7 +128,8 @@ describe('Alta sin factura (boleta o sin inicio de actividades)', () => {
   let s; let alta;
   before(async () => { s = await entregada('qa-crm-boleta@ejemplo.invalid', DATOS_PERSONA('segunda')); });
   test('C21 P · se crea la empresa (persona) con el plan nuevo', async () => {
-    alta = await adm.darDeAlta(org, s.id, EQUIPO);
+    alta = await altaDe(s.id);
+    assert.ok(alta.altaAt, 'no se dio de alta automáticamente');
     const { rows: [e] } = await q(`SELECT e.tipo_cliente, e.precio_mensual, p.nombre FROM empresa e JOIN plan p ON p.id = e.plan_id WHERE e.id = $1`, [alta.empresaId]);
     assert.equal(e.tipo_cliente, 'Persona'); assert.equal(e.nombre, 'OFICINA VIRTUAL ONLINE'); assert.equal(e.precio_mensual, null);
   });
@@ -141,14 +153,15 @@ describe('Alta sin factura (boleta o sin inicio de actividades)', () => {
 
 describe('Alta de un cliente que ya estaba en el CRM', () => {
   test('C26 P · si el Cobro del Mes ya le había creado un cobro POR_EMITIR del mes, se usa ese (sin duplicar)', async () => {
-    const s = await entregada('qa-crm-poremitir@ejemplo.invalid', DATOS_PERSONA('sin_inicio'));
-    // El Cobro del Mes corrió antes del alta: ya hay una empresa con un cobro por emitir.
+    const s = await entregada('qa-crm-poremitir@ejemplo.invalid', DATOS_PERSONA('sin_inicio'), { hasta: 'aceptada' });
+    // El Cobro del Mes corrió antes de la firma: ya hay una empresa con un cobro por emitir.
     const rut = DATOS_PERSONA('sin_inicio').repRut;
     let { rows: [e] } = await q(`SELECT id FROM empresa WHERE rut_hash = $1 AND organizacion_id = $2`, [hash(rut), org]);
     if (!e) ({ rows: [e] } = await q(`INSERT INTO empresa (razon_social, rut_hash, organizacion_id) VALUES ('Juan Prueba Rojas', $1, $2) RETURNING id`, [hash(rut), org]));
     await q(`DELETE FROM cobro_mensual WHERE empresa_id = $1`, [e.id]);
     const { rows: [c] } = await q(`INSERT INTO cobro_mensual (organizacion_id, empresa_id, periodo, monto_esperado, estado) VALUES ($1, $2, date_trunc('month', $3::date)::date, 0, 'POR_EMITIR') RETURNING id`, [org, e.id, hoy]);
-    const alta = await adm.darDeAlta(org, s.id, EQUIPO);
+    await adm.subirFirmado(org, s.id, { pdf: PDF }, EQUIPO);
+    const alta = await altaDe(s.id);
     assert.equal(alta.empresaId, e.id); assert.equal(alta.cobroId, c.id);
     const { rows: [x] } = await q(`SELECT estado, monto_esperado FROM cobro_mensual WHERE id = $1`, [c.id]);
     assert.equal(x.estado, 'PAGADA'); assert.equal(Number(x.monto_esperado), 45000);
@@ -158,17 +171,17 @@ describe('Alta de un cliente que ya estaba en el CRM', () => {
     const { rows: [plan] } = await q(`SELECT id FROM plan WHERE nombre = 'GO'`);
     await q(`INSERT INTO empresa (razon_social, rut_hash, organizacion_id, plan_id) VALUES ('CLIENTE ACTUAL QA SPA', $1, $2, $3)`, [hash(otroRut), org, plan.id]);
     const s = await entregada('qa-crm-otroplan@ejemplo.invalid', { ...DATOS_EMPRESA, razonSocial: 'CLIENTE ACTUAL QA SPA', rutEmpresa: otroRut }, { factura: false });
-    const alta = await adm.darDeAlta(org, s.id, EQUIPO);
+    const alta = await altaDe(s.id);
     const { rows: [e] } = await q(`SELECT plan_id FROM empresa WHERE id = $1`, [alta.empresaId]);
     assert.equal(e.plan_id, plan.id);
-    assert.ok(alta.avisos.some((a) => /otro plan/.test(a)));
+    assert.equal(await eventoCon(s.id, 'otro plan'), true);
   });
   test('C28 P · una empresa con honorario propio queda avisada (el Cobro del Mes la cobraría cada mes)', async () => {
     const otroRut = rutPrueba(77990444);
     await q(`INSERT INTO empresa (razon_social, rut_hash, organizacion_id, precio_mensual) VALUES ('CON HONORARIO QA SPA', $1, $2, 10000)`, [hash(otroRut), org]);
     const s = await entregada('qa-crm-honorario@ejemplo.invalid', { ...DATOS_EMPRESA, razonSocial: 'CON HONORARIO QA SPA', rutEmpresa: otroRut }, { factura: false });
-    const alta = await adm.darDeAlta(org, s.id, EQUIPO);
-    assert.ok(alta.avisos.some((a) => /honorario propio/.test(a)));
+    assert.ok((await altaDe(s.id)).altaAt);
+    assert.equal(await eventoCon(s.id, 'honorario propio'), true);
   });
   test('C29 P · la persona que ya existía por RUT se reutiliza', async () => {
     const { rows } = await q(`SELECT id FROM persona WHERE rut_hash = $1 AND organizacion_id = $2`, [hash(RUT_REP), org]);
@@ -179,8 +192,8 @@ describe('Alta de un cliente que ya estaba en el CRM', () => {
     assert.equal(Number(p.precio_base), 70000); assert.equal(p.periodicidad, 'anual');
   });
   test('C31 C · otra organización no puede dar de alta el expediente', async () => {
-    const { rows: [s] } = await q(`SELECT id FROM ov_solicitud WHERE estado = 'entregada' AND alta_at IS NULL LIMIT 1`);
+    const { rows: [s] } = await q(`SELECT id FROM ov_solicitud WHERE estado = 'entregada' LIMIT 1`);
     const { rows: [otra] } = await q(`SELECT id FROM organizacion WHERE id <> $1 LIMIT 1`, [org]);
-    if (s) await falla(adm.darDeAlta(otra.id, s.id, EQUIPO), 404);
+    await falla(adm.darDeAlta(otra.id, s.id, EQUIPO), 404);
   });
 });

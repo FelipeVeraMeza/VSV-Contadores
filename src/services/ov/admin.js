@@ -17,6 +17,7 @@ import { mezclarContenido, validarValorContenido } from '../../lib/ovContenido.j
 import { enTransaccion, bloquearPorId, transicionar, actualizar, anotar, datosDe, dia, ErrorOv, tokenDe, esPrueba } from './solicitudes.js';
 import { sha256 } from './contratoPdf.js';
 import * as correos from './correos.js';
+import { avisarEquipo } from './avisos.js';
 
 const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const exigirUuid = (id) => { if (!ES_UUID.test(String(id || ''))) throw new ErrorOv('Identificador inválido.', 400); };
@@ -136,7 +137,33 @@ export async function subirFirmado(organizacionId, id, { pdf: archivo }, usuario
       [s.id, Number(v.v), s.contrato_version, dia(s.fecha_contrato), hash, pdf, pdf.length, usuario?.nombre || 'Equipo']);
     await transicionar(c, s, 'firmada', { ...quien(usuario), detalle: `PDF firmado subido (sha256 ${hash.slice(0, 12)}…)`, campos: { migrup_estado: 'firmado', firmado_at: new Date() } });
   });
+  // Con el contrato firmado ya es cliente: queda en el CRM solo, sin esperar
+  // al correo final («hay que guardarlo como cliente, se debe crear en
+  // automático», Felipe, 21-10-2026). Si algo no calza, se avisa y el botón
+  // «Dar de alta» queda para hacerlo a mano.
+  await altaAutomatica(organizacionId, id, usuario);
   return enviarCorreoFinal(organizacionId, id, usuario, deps);
+}
+
+/** El alta en el CRM sin que nadie la pida. Nunca lanza. */
+export async function altaAutomatica(organizacionId, id, usuario) {
+  try {
+    const { rows: [s] } = await pool.query(
+      `SELECT codigo, alta_at FROM ov_solicitud WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`, [id, organizacionId]);
+    if (!s || s.alta_at || esPrueba(s)) return null;
+    const r = await darDeAlta(organizacionId, id, usuario || { nombre: 'Sistema' });
+    if (r.avisos?.length) {
+      await avisarEquipo(organizacionId, { titulo: `Oficina virtual ${s.codigo}: cliente dado de alta, revisar`, descripcion: r.avisos.join(' '), solicitudId: id });
+    }
+    return r;
+  } catch (e) {
+    console.warn(`⚠️ [OV] Alta automática en el CRM (${id}):`, e.message);
+    await avisarEquipo(organizacionId, {
+      titulo: 'Oficina virtual: no se pudo dar de alta en el CRM', descripcion: `${e.message} Hazlo con el botón «Dar de alta en el CRM» de la solicitud.`,
+      solicitudId: id, prioridad: 'alta',
+    });
+    return null;
+  }
 }
 
 /**
