@@ -8,7 +8,7 @@
 // =====================================================================
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, ChevronDown, X, Loader2, Calendar, Check } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, ChevronsUpDown, X, Loader2, Calendar, Check, Download } from 'lucide-react';
 import {
     DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
 } from '@/components/ui/dropdown-menu';
@@ -186,13 +186,14 @@ export const inputCls = 'w-full border border-slate-300 rounded-md px-2.5 py-1.5
  * Pide lo que un cambio de estado necesita: motivo (si retrocede o excluye),
  * fecha de pago y folio (si se marca pagado).
  */
-export const ModalEstado = ({ titulo, subtitulo, pideMotivo, pidePago, onConfirmar, onCerrar, textoBoton = 'Confirmar' }) => {
+export const ModalEstado = ({ titulo, subtitulo, pideMotivo, pidePago, onConfirmar, onCerrar, textoBoton = 'Confirmar', minFecha, nota }) => {
     const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
     const [motivo, setMotivo] = useState('');
     const [fecha, setFecha] = useState(hoy);
     const [folio, setFolio] = useState('');
     const [enviando, setEnviando] = useState(false);
-    const listo = (!pideMotivo || motivo.trim().length >= 5) && (!pidePago || fecha);
+    const fechaFuera = pidePago && fecha && ((minFecha && fecha < minFecha) || fecha > hoy);
+    const listo = (!pideMotivo || motivo.trim().length >= 5) && (!pidePago || (fecha && !fechaFuera));
     const confirmar = async () => {
         setEnviando(true);
         try { await onConfirmar({ motivo: motivo.trim(), fechaPago: pidePago ? fecha : null, folio: folio.trim() || null }); }
@@ -207,7 +208,8 @@ export const ModalEstado = ({ titulo, subtitulo, pideMotivo, pidePago, onConfirm
             {pidePago && (
                 <div className="grid grid-cols-2 gap-3">
                     <Campo label="Fecha de pago">
-                        <input type="date" value={fecha} max={hoy} onChange={(e) => setFecha(e.target.value)} className={inputCls} />
+                        <input type="date" value={fecha} min={minFecha} max={hoy} onChange={(e) => setFecha(e.target.value)} className={inputCls} />
+                        {fechaFuera && <span className="block text-[11px] text-red-600 mt-1">Entre el {minFecha ? fechaCorta(minFecha) : 'inicio del mes'} y hoy.</span>}
                     </Campo>
                     <Campo label="Folio" ayuda="opcional">
                         <input value={folio} onChange={(e) => setFolio(e.target.value)} maxLength={30} className={inputCls} />
@@ -220,7 +222,8 @@ export const ModalEstado = ({ titulo, subtitulo, pideMotivo, pidePago, onConfirm
                         placeholder="Por qué se hace este cambio" className={`${inputCls} resize-none`} />
                 </Campo>
             )}
-            {!pideMotivo && !pidePago && <p className="text-[12px] text-slate-600">¿Confirmas el cambio?</p>}
+            {nota && <p className="text-[12px] text-slate-600">{nota}</p>}
+            {!pideMotivo && !pidePago && !nota && <p className="text-[12px] text-slate-600">¿Confirmas el cambio?</p>}
         </Modal>
     );
 };
@@ -615,3 +618,233 @@ export const Vacio = ({ icono: Icono, titulo, texto, children }) => (
         {children && <div className="flex gap-2 mt-5">{children}</div>}
     </div>
 );
+
+// =====================================================================
+// VISTA MENSUAL Y MESES PENDIENTES · 22-10-2026
+// ---------------------------------------------------------------------
+// Retroalimentación: «visualizar la información de manera mensual con los
+// datos de cada mes y ver si tiene algo pendiente». Un cliente por fila y
+// un mes por columna; cada celda dice el estado y el monto de ese mes, y
+// un clic la abre.
+// =====================================================================
+
+const mesCorto = (p) => {
+    const t = nombrePeriodo(p);
+    return `${t.slice(0, 3)} ${t.slice(-2)}`;
+};
+
+/** «2 meses sin cerrar»: los meses anteriores que siguen abiertos. */
+export const MesesPendientes = ({ periodos = [], onClick }) => {
+    if (!periodos?.length) return null;
+    const texto = periodos.map(p => nombrePeriodo(p)).join(', ');
+    return (
+        <button type="button" onClick={(e) => { e.stopPropagation(); onClick?.(); }} title={`Sin cerrar: ${texto}`}
+            className="inline-flex items-center gap-1 rounded-md bg-red-50 border border-red-200 px-1.5 py-0.5 text-[11px] text-red-700 whitespace-nowrap hover:bg-red-100">
+            {periodos.length} {periodos.length === 1 ? 'mes anterior' : 'meses anteriores'} sin cerrar
+        </button>
+    );
+};
+
+/**
+ * La matriz cliente × mes.
+ * @param estados     mapa estado → { label, punto, badge }
+ * @param cerrados    estados que no cuentan como pendientes
+ * @param onAbrir     (celda, periodo) → abre el detalle de ese mes
+ */
+export const VistaMensual = ({ meses = [], filas = [], estados, cerrados, onAbrir, cargando, busqueda = '', nMeses = 6, onMeses, onExportar }) => {
+    const [soloPendientes, setSoloPendientes] = React.useState(false);
+    const q = busqueda.trim().toLowerCase();
+    const visibles = filas.filter(f => (!soloPendientes || f.pendientes > 0)
+        && (!q || `${f.razonSocial} ${f.rut || ''}`.toLowerCase().includes(q)));
+    const conPendientes = filas.filter(f => f.pendientes > 0).length;
+    // Los meses recientes son los que importan: la tabla se abre mostrando el
+    // final (con 12 meses, si no, quedaban fuera de la vista a la derecha).
+    const caja = React.useRef(null);
+    React.useEffect(() => {
+        const el = caja.current;
+        if (el) el.scrollLeft = el.scrollWidth;
+    }, [meses.length, filas.length, cargando]);
+    return (
+        <div className="flex-1 min-h-0 flex flex-col rounded-xl border border-[#efe8dd] bg-white shadow-sm overflow-hidden">
+            <div className="flex items-center gap-3 px-4 py-2.5 border-b border-[#f5f0e8] flex-wrap">
+                <p className="text-[13px] text-slate-600">
+                    <span className="font-medium text-slate-900">{conPendientes}</span> de {filas.length} clientes con algún mes sin cerrar
+                </p>
+                <label className="ml-auto flex items-center gap-2 text-[13px] text-slate-600 cursor-pointer">
+                    <input type="checkbox" checked={soloPendientes} onChange={(e) => setSoloPendientes(e.target.checked)} className="h-4 w-4 accent-slate-900" />
+                    Solo con pendientes
+                </label>
+                {onMeses && (
+                    <select value={nMeses} onChange={(e) => onMeses(Number(e.target.value))}
+                        className="h-8 rounded-lg border border-[#efe8dd] bg-white text-[12px] text-slate-600 px-2 focus:outline-none">
+                        <option value={6}>Últimos 6 meses</option>
+                        <option value={12}>Últimos 12 meses</option>
+                    </select>
+                )}
+                {onExportar && (
+                    <button onClick={() => onExportar(visibles)} disabled={!visibles.length}
+                        className="h-8 px-3 rounded-lg border border-[#efe8dd] bg-white text-[12px] text-slate-600 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-40">
+                        <Download size={13} /> Exportar
+                    </button>
+                )}
+            </div>
+            {cargando ? (
+                <div className="flex items-center justify-center py-20"><Loader2 className="h-5 w-5 text-slate-400 animate-spin" /></div>
+            ) : (
+                <div ref={caja} className="flex-1 min-h-0 overflow-auto">
+                    <table className="w-full text-left border-collapse" style={{ minWidth: 300 + meses.length * 130 }}>
+                        <thead className="bg-slate-50 sticky top-0 z-10">
+                            <tr className="border-b border-[#efe8dd] text-[12px] text-slate-500">
+                                <th className="pl-4 pr-3 py-2.5 font-medium sticky left-0 bg-slate-50 min-w-[240px]">Cliente</th>
+                                {meses.map(m => <th key={m} className="px-2 py-2.5 font-medium text-center capitalize">{mesCorto(m)}</th>)}
+                                <th className="px-3 py-2.5 font-medium text-right whitespace-nowrap">Por pagar</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {visibles.map(f => (
+                                <tr key={f.empresaId} className="border-b border-[#f5f0e8] last:border-0">
+                                    <td className="pl-4 pr-3 py-2.5 sticky left-0 bg-white max-w-[260px]">
+                                        <span className="block text-[13px] font-medium text-slate-900 truncate" title={f.razonSocial}>{f.razonSocial}</span>
+                                        <span className="block text-[11px] text-slate-500">
+                                            {f.rut || 'Sin RUT'}
+                                            {f.pendientes > 0 && <span className="text-red-600"> · {f.pendientes} sin cerrar</span>}
+                                        </span>
+                                    </td>
+                                    {meses.map(m => {
+                                        const c = f.celdas?.[m];
+                                        if (!c) {
+                                            return <td key={m} className="px-2 py-2.5 text-center text-[12px] text-slate-300">—</td>;
+                                        }
+                                        const info = estados[c.estado] || {};
+                                        const abierta = !cerrados.has(c.estado);
+                                        return (
+                                            <td key={m} className="px-1.5 py-1.5 text-center">
+                                                <button onClick={() => onAbrir(c, m)} title={`${nombrePeriodo(m)} · ${info.label || c.estado}`}
+                                                    className={`w-full rounded-lg px-2 py-1.5 transition-colors ring-1 ring-inset ${
+                                                        abierta ? `${info.badge || 'bg-slate-50 ring-slate-200'} hover:brightness-95` : 'bg-white ring-slate-100 hover:bg-slate-50'}`}>
+                                                    <span className="flex items-center justify-center gap-1 text-[11px] font-medium whitespace-nowrap">
+                                                        <span className={`h-1.5 w-1.5 rounded-full ${info.punto || 'bg-slate-400'}`} />
+                                                        <span className={abierta ? '' : 'text-slate-500'}>{info.label || c.estado}</span>
+                                                    </span>
+                                                    <span className={`block text-[11px] tabular-nums ${abierta ? 'text-slate-800' : 'text-slate-400'}`}>{clp(c.totalPagar)}</span>
+                                                </button>
+                                            </td>
+                                        );
+                                    })}
+                                    <td className={`px-3 py-2.5 text-right text-[13px] font-semibold tabular-nums whitespace-nowrap ${f.porPagar > 0 ? 'text-slate-900' : 'text-slate-300'}`}>{clp(f.porPagar)}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                        {visibles.length > 0 && (
+                            <tfoot className="bg-slate-50 sticky bottom-0">
+                                <tr className="border-t border-[#efe8dd] text-[12px] text-slate-600">
+                                    <td className="pl-4 pr-3 py-2.5 sticky left-0 bg-slate-50 font-medium">{visibles.length} cliente{visibles.length === 1 ? '' : 's'}</td>
+                                    {meses.map(m => {
+                                        const abiertas = visibles.filter(f => f.celdas?.[m] && !cerrados.has(f.celdas[m].estado)).length;
+                                        return <td key={m} className={`px-2 py-2.5 text-center tabular-nums ${abiertas ? 'text-red-600' : 'text-slate-400'}`}>{abiertas ? `${abiertas} sin cerrar` : 'al día'}</td>;
+                                    })}
+                                    <td className="px-3 py-2.5 text-right text-[13px] font-semibold tabular-nums text-slate-900 whitespace-nowrap">{clp(visibles.reduce((t, f) => t + (Number(f.porPagar) || 0), 0))}</td>
+                                </tr>
+                            </tfoot>
+                        )}
+                    </table>
+                    {!visibles.length && (
+                        <Vacio icono={Calendar} titulo={filas.length ? 'Ningún cliente con meses pendientes.' : 'Todavía no hay meses cargados.'}
+                            texto={filas.length ? 'Todos los meses de este rango están cerrados.' : 'Los meses aparecen acá a medida que se generan.'} />
+                    )}
+                </div>
+            )}
+        </div>
+    );
+};
+
+/** Elegir entre la lista del mes y la vista por cliente. */
+export const SelectorVista = ({ valor, onChange, nMeses = 6 }) => (
+    <div className="inline-flex rounded-lg border border-[#efe8dd] bg-white p-0.5 flex-shrink-0">
+        {[['mes', 'Mes seleccionado'], ['clientes', `Por cliente · ${nMeses} meses`]].map(([id, t]) => (
+            <button key={id} onClick={() => onChange(id)}
+                className={`h-8 px-3 rounded-md text-[13px] transition-colors ${valor === id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}>
+                {t}
+            </button>
+        ))}
+    </div>
+);
+
+// =====================================================================
+// MEJORAS DE USO · 22-10-2026
+// =====================================================================
+
+/** Encabezado de columna que ordena al hacer clic (asc → desc → sin orden). */
+export const ColumnaOrden = ({ campo, orden, onOrden, children, className = '', derecha = false }) => {
+    const activo = orden?.campo === campo;
+    const Icono = !activo ? ChevronsUpDown : orden.dir === 'asc' ? ChevronUp : ChevronDown;
+    return (
+        <th className={`px-3 py-2.5 font-medium ${className}`}>
+            <button onClick={() => onOrden(activo && orden.dir === 'desc' ? null : { campo, dir: activo ? 'desc' : 'asc' })}
+                className={`inline-flex items-center gap-1 hover:text-slate-900 ${activo ? 'text-slate-900' : ''} ${derecha ? 'flex-row-reverse' : ''}`}>
+                {children}<Icono size={13} className={activo ? '' : 'text-slate-300'} />
+            </button>
+        </th>
+    );
+};
+
+/** Ordena una lista por el campo elegido (números, fechas ISO o texto). */
+export const ordenar = (lista, orden, valor = (x, c) => x[c]) => {
+    if (!orden) return lista;
+    const k = orden.dir === 'asc' ? 1 : -1;
+    return [...lista].sort((a, b) => {
+        const va = valor(a, orden.campo), vb = valor(b, orden.campo);
+        if (typeof va === 'number' || typeof vb === 'number') return ((Number(va) || 0) - (Number(vb) || 0)) * k;
+        return String(va ?? '').localeCompare(String(vb ?? ''), 'es') * k;
+    });
+};
+
+/** Filas grises mientras carga: la tabla no salta cuando llegan los datos. */
+export const FilasCargando = ({ filas = 6, columnas = 7 }) => (
+    <div className="divide-y divide-[#f5f0e8] animate-pulse" aria-label="Cargando">
+        {Array.from({ length: filas }, (_, i) => (
+            <div key={i} className="flex items-center gap-4 px-4 py-4">
+                <span className="h-4 w-4 rounded bg-slate-100" />
+                <span className="flex-1 space-y-1.5"><span className="block h-3 w-2/5 rounded bg-slate-100" /><span className="block h-2.5 w-1/5 rounded bg-slate-100" /></span>
+                {Array.from({ length: columnas - 2 }, (_, j) => <span key={j} className="h-3 w-20 rounded bg-slate-100 hidden md:block" />)}
+            </div>
+        ))}
+    </div>
+);
+
+/** Un valor que se recuerda entre visitas (ej. cuántas filas por página). */
+export const useRecordado = (clave, inicial) => {
+    const [v, setV] = useState(() => {
+        try { const g = localStorage.getItem(clave); return g !== null ? JSON.parse(g) : inicial; } catch { return inicial; }
+    });
+    const set = (n) => { setV(n); try { localStorage.setItem(clave, JSON.stringify(n)); } catch { /* sin almacenamiento */ } };
+    return [v, set];
+};
+
+/** Recorrer los meses del mismo cliente desde el detalle, y sus meses sin cerrar. */
+export const NavegacionMeses = ({ vecinos = {}, pendientes = [], estados, onIr }) => {
+    const ant = vecinos.anterior, sig = vecinos.siguiente;
+    if (!ant && !sig && !pendientes.length) return null;
+    const btn = 'h-8 px-2.5 rounded-lg border border-[#efe8dd] bg-white text-[12px] text-slate-600 hover:bg-slate-50 flex items-center gap-1 disabled:opacity-30';
+    return (
+        <div className="flex items-center gap-2 flex-wrap">
+            <button disabled={!ant} onClick={() => onIr(ant.id)} className={btn} title={ant ? `Ir a ${nombrePeriodo(ant.periodo)}` : 'No hay mes anterior'}>
+                <ChevronLeft size={14} /> {ant ? mesLargo(ant.periodo) : 'Mes anterior'}
+            </button>
+            <button disabled={!sig} onClick={() => onIr(sig.id)} className={btn} title={sig ? `Ir a ${nombrePeriodo(sig.periodo)}` : 'No hay mes siguiente'}>
+                {sig ? mesLargo(sig.periodo) : 'Mes siguiente'} <ChevronRight size={14} />
+            </button>
+            {pendientes.length > 0 && (
+                <span className="flex items-center gap-1.5 flex-wrap text-[12px] text-red-700">
+                    <span className="ml-1">Otros meses sin cerrar:</span>
+                    {pendientes.map(x => (
+                        <button key={x.id} onClick={() => onIr(x.id)} title={estados[x.estado]?.label}
+                            className="rounded-md bg-red-50 border border-red-200 px-1.5 py-0.5 hover:bg-red-100">
+                            {mesLargo(x.periodo)}
+                        </button>
+                    ))}
+                </span>
+            )}
+        </div>
+    );
+};

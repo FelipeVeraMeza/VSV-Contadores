@@ -6,13 +6,14 @@ import { uuidValido } from '../middleware/uuid.middleware.js';
 import {
     listarF29, generarF29, detalleF29, recalcularF29, editarF29, cambiarEstadoF29, estadoMasivoF29,
     vistaAvisoF29, avisarF29, progresoAvisosF29, extraerF29, progresoExtraccionF29,
-    leerFicha, guardarFicha, leerIndicadores, guardarIndicadores,
+    leerFicha, guardarFicha, leerIndicadores, guardarIndicadores, comenzarF29, mesesF29,
 } from '../controllers/iva.controllers.js';
 
 const router = Router();
 
 router.get('/', listarF29);
 router.post('/generar', generarF29);
+router.get('/meses', mesesF29);
 router.post('/estado-masivo', estadoMasivoF29);
 router.post('/avisar', avisarF29);
 router.get('/avisar/progreso', progresoAvisosF29);
@@ -29,6 +30,7 @@ router.put('/ficha/:empresaId', uuidValido('empresaId'), guardarFicha);
 router.get('/:id', uuidValido('id'), detalleF29);
 router.patch('/:id', uuidValido('id'), editarF29);
 router.post('/:id/recalcular', uuidValido('id'), recalcularF29);
+router.post('/:id/comenzar', uuidValido('id'), comenzarF29);
 router.post('/:id/estado', uuidValido('id'), cambiarEstadoF29);
 router.get('/:id/aviso', uuidValido('id'), vistaAvisoF29);
 

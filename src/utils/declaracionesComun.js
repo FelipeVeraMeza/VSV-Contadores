@@ -141,6 +141,19 @@ export const anotarEvento = async (cliente, tabla, columna, id, req, {
 export const anotarF29 = (cliente, id, req, datos) => anotarEvento(cliente, 'f29_evento', 'declaracion_id', id, req, datos);
 export const anotarPrevired = (cliente, id, req, datos) => anotarEvento(cliente, 'previred_evento', 'planilla_id', id, req, datos);
 
+/**
+ * ¿Es razonable esta fecha de pago? Devuelve el motivo si no, o null.
+ * QA 22-10-2026: el servidor aceptaba cualquier fecha —una de 2030 o una de
+ * antes del mes declarado— y con ella se calcula «pagado fuera de plazo».
+ */
+export const errorFechaPago = (fecha, periodo) => {
+    if (!fecha) return null;
+    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+    if (fecha > hoy) return 'La fecha de pago no puede ser futura.';
+    if (periodo && fecha < `${periodo}-01`) return 'La fecha de pago es anterior al mes que se declara.';
+    return null;
+};
+
 /** Correos de aviso de una empresa: los de la ficha o el corporativo. */
 export const correosDeAviso = (fila) => {
     const crudo = [fila.correos_aviso, fila.email_corporativo].find(v => v && String(v).trim()) || '';

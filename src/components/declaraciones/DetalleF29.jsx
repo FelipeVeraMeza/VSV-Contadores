@@ -8,18 +8,18 @@
 // (src/lib/f29Calculo.js), así lo que se ve es lo que se guarda.
 // =====================================================================
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, RefreshCw, Copy, Check, AlertCircle, DownloadCloud, Send, CheckCheck } from 'lucide-react';
+import { Loader2, RefreshCw, Copy, Check, AlertCircle, DownloadCloud, Send, CheckCheck, Play } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
 import { calcularF29, lineasSii, ETIQUETA_CAMPO_F29 } from '@/lib/f29Calculo';
 import { ESTADO_F29, nombrePeriodo, diasHasta, esRetrocesoF29 } from '@/lib/declaraciones';
 import {
     detalleF29Api, recalcularF29Api, editarF29Api, estadoF29Api, guardarFichaApi, vistaAvisoF29Api,
-    avisarF29Api, extraerF29Api, leerOFallar,
+    avisarF29Api, extraerF29Api, leerOFallar, comenzarF29Api,
 } from '@/services/declaracionesService';
 import {
     clp, fechaCorta, PanelLateral, Seccion, Boton, ModalEstado, ModalAviso, Historial,
-    FichaTributaria, Campo, inputCls, EtiquetaEstado,
+    FichaTributaria, Campo, inputCls, EtiquetaEstado, NavegacionMeses,
 } from './comunes';
 
 const FUENTE = {
@@ -56,7 +56,7 @@ const leerInput = (k, txt) => {
     return Number(s.replace(/\./g, '').replace(',', '.')) || 0;
 };
 
-const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio }) => {
+const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr }) => {
     const { user } = useAuth();
     const sid = user?.sessionId;
     const [d, setD] = useState(null);
@@ -127,6 +127,20 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio }) => {
         } catch (e) {
             toast({ variant: 'destructive', title: 'No se pudo recalcular', description: e.message });
         } finally { setRecalculando(false); }
+    };
+
+    const [comenzando, setComenzando] = useState(false);
+    const comenzar = async () => {
+        setComenzando(true);
+        try {
+            const r = await leerOFallar(comenzarF29Api(sid, id));
+            actualizar(r.declaracion);
+            toast({ title: 'Proceso comenzado', description: r.conDocumentos
+                ? 'Se cargaron las cifras que el sistema ya tenía. Revísalas.'
+                : 'No hay documentos del SII de este mes: extráelos o ingresa las cifras a mano.' });
+        } catch (e) {
+            toast({ variant: 'destructive', title: 'No se pudo comenzar', description: e.message });
+        } finally { setComenzando(false); }
     };
 
     const extraer = async () => {
@@ -219,8 +233,9 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio }) => {
     // LOS BOTONES según el estado: uno principal y los demás como enlaces.
     const pasos = {
         pendiente: [
-            esAdmin && { t: 'Extraer del SII', i: DownloadCloud, on: extraer, primario: true },
-            { t: 'Recalcular', i: RefreshCw, on: recalcular, cargando: recalculando, primario: !esAdmin },
+            { t: 'Comenzar proceso', i: Play, on: comenzar, cargando: comenzando, primario: true },
+            esAdmin && { t: 'Extraer del SII', i: DownloadCloud, on: extraer },
+            { t: 'Recalcular', i: RefreshCw, on: recalcular, cargando: recalculando },
             { t: 'No declarar este mes', on: () => pedirEstado('no_declarar', 'Excluir') },
         ],
         datos_listos: [
@@ -238,12 +253,12 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio }) => {
             { t: 'Volver a datos listos', on: () => pedirEstado('datos_listos', 'Volver') },
         ],
         notificado: [
-            { t: 'Registrar pago', i: CheckCheck, on: () => pedirEstado('declarado', 'Registrar pago'), primario: true },
+            { t: 'Marcar declarado', i: CheckCheck, on: () => pedirEstado('declarado', 'Marcar declarado'), primario: true },
             { t: 'Reenviar aviso', on: () => abrirAviso('disponible') },
             { t: 'Volver a guardado', on: () => pedirEstado('guardado', 'Volver') },
         ],
         vencido: [
-            { t: 'Registrar pago', i: CheckCheck, on: () => pedirEstado('declarado', 'Registrar pago'), primario: true },
+            { t: 'Marcar declarado', i: CheckCheck, on: () => pedirEstado('declarado', 'Marcar declarado'), primario: true },
             { t: 'Reenviar aviso', on: () => abrirAviso('disponible') },
         ],
         declarado: [
@@ -262,8 +277,8 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio }) => {
         pendiente: 'Junta las cifras del mes: extráelas del SII o ingrésalas a mano.',
         datos_listos: 'Revisa las cifras y guarda la declaración en el SII.',
         guardado: total > 0 ? `Avísale al cliente que debe pagar ${clp(total)} antes del ${fechaCorta(d.vencimiento)}.` : 'No tiene impuesto: avísale que quedó declarada y se cierra.',
-        notificado: 'El cliente ya fue avisado. Cuando pague, registra la fecha de pago.',
-        vencido: 'Venció sin pago registrado. Si ya pagó, registra la fecha; si no, reenvía el aviso.',
+        notificado: 'El cliente ya fue avisado. Cuando pague, márcala como declarada con la fecha de pago.',
+        vencido: 'Venció sin pago registrado. Si ya pagó, márcala como declarada; si no, reenvía el aviso.',
         declarado: 'Listo: este mes quedó cerrado.',
         no_declarar: 'Este mes no se declara para este cliente.',
     }[d.estado];
@@ -295,6 +310,7 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio }) => {
                 <EtiquetaEstado info={ESTADO_F29[d.estado]} />
             </>}>
             <div className="p-5 space-y-4">
+                {onIr && <NavegacionMeses vecinos={d.vecinos} pendientes={d.otrosPendientes} estados={ESTADO_F29} onIr={onIr} />}
                 {/* Avance y próximo paso */}
                 <section className="bg-white border border-[#efe8dd] rounded-xl p-4 shadow-sm">
                     {d.estado !== 'no_declarar' && (
@@ -462,9 +478,10 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio }) => {
                                     <thead>
                                         <tr className="text-[11px] text-slate-400 text-right">
                                             <th className="text-left font-normal pb-1.5">Mes</th>
+                                            <th className="text-left font-normal pb-1.5">Estado</th>
                                             <th className="font-normal pb-1.5">Ventas netas</th>
                                             <th className="font-normal pb-1.5">Compras netas</th>
-                                            <th className="font-normal pb-1.5">Total pagado</th>
+                                            <th className="font-normal pb-1.5">Total</th>
                                             <th className="font-normal pb-1.5">Remanente</th>
                                         </tr>
                                     </thead>
@@ -472,6 +489,7 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio }) => {
                                         {d.historial.slice(0, 6).map(h => (
                                             <tr key={h.periodo} className="text-right tabular-nums text-slate-600 border-t border-[#f5f0e8]">
                                                 <td className="text-left py-1.5">{nombrePeriodo(h.periodo)}</td>
+                                                <td className="text-left"><EtiquetaEstado info={ESTADO_F29[h.estado]} /></td>
                                                 <td>{clp(h.ventasNetas)}</td><td>{clp(h.comprasNetas)}</td>
                                                 <td className="text-slate-900">{clp(h.totalPagar)}</td><td>{clp(h.remanenteSiguiente)}</td>
                                             </tr>
@@ -515,7 +533,7 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio }) => {
 
             {modal?.tipo === 'estado' && (
                 <ModalEstado titulo={`${modal.textoBoton} · ${ESTADO_F29[modal.estado].label}`} subtitulo={d.empresa?.razonSocial}
-                    pideMotivo={modal.pideMotivo} pidePago={modal.pidePago} textoBoton={modal.textoBoton}
+                    pideMotivo={modal.pideMotivo} pidePago={modal.pidePago} textoBoton={modal.textoBoton} minFecha={`${d.periodo}-01`}
                     onConfirmar={(x) => cambiarEstado(modal.estado, x)} onCerrar={() => setModal(null)} />
             )}
             {modal?.tipo === 'aviso' && (

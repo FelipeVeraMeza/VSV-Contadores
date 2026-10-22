@@ -6,15 +6,75 @@
 // nunca la oficina virtual. La región sale de la comuna.
 // La validación es la misma del servidor (src/lib/ovSolicitud.js).
 import React, { useMemo, useState } from 'react';
-import { Loader2 } from 'lucide-react';
-import { validarDatos, ETIQUETA_CATEGORIA } from '@/lib/ovSolicitud';
+import { Loader2, Search, X } from 'lucide-react';
+import { validarDatos, ETIQUETA_CATEGORIA, MAX_ACTIVIDADES } from '@/lib/ovSolicitud';
+import { buscarActividades, actividadPorCodigo } from '@/lib/actividadesSii';
 import { COMUNAS, buscarComuna } from '@/lib/comunasChile';
 import { BOTON, BOTON_SECUNDARIO, CAMPO } from './OvMarco';
 
 const VACIO = {
   tipoCliente: '', categoriaSii: '', razonSocial: '', rutEmpresa: '', repNombre: '', repRut: '', repDireccion: '',
-  repComuna: '', repCorreo: '', repTelefono: '', giro: '', codigoActividad: '', situacion: '', domicilioActual: '',
+  repComuna: '', repCorreo: '', repTelefono: '', actividades: [], situacion: '', domicilioActual: '',
 };
+
+// GIROS DE LA LISTA DEL SII (Matías, 22-10-2026): se buscan por palabras o por
+// código, el código va solo y se pueden agregar varios. El primero es el
+// principal. Lo que se guarda es la lista de códigos: la glosa la pone el SII.
+function SelectorGiros({ valor = [], onChange, error }) {
+  const [q, setQ] = useState('');
+  const [abierto, setAbierto] = useState(false);
+  const elegidos = valor.map((a) => (typeof a === 'string' ? actividadPorCodigo(a) : actividadPorCodigo(a?.codigo) || a)).filter(Boolean);
+  const resultados = useMemo(() => buscarActividades(q, 12).filter((a) => !elegidos.some((e) => e.codigo === a.codigo)), [q, valor]);
+  const agregar = (a) => { if (elegidos.length >= MAX_ACTIVIDADES) return; onChange([...elegidos, { codigo: a.codigo, glosa: a.glosa }]); setQ(''); setAbierto(false); };
+  const quitar = (codigo) => onChange(elegidos.filter((e) => e.codigo !== codigo));
+  const principal = (codigo) => { const e = elegidos.find((x) => x.codigo === codigo); onChange([e, ...elegidos.filter((x) => x.codigo !== codigo)]); };
+  return (
+    <div>
+      <label htmlFor="ov-actividades" className="block text-[14px] font-medium text-[#2f3a40]">Giro o actividad económica</label>
+      <p className="mt-0.5 text-[12px] text-slate-500">Búscalo en la lista del SII por palabras o por código. El código se completa solo. Puedes agregar más de uno.</p>
+      {elegidos.length > 0 && (
+        <ul className="mt-2 space-y-1.5">
+          {elegidos.map((a, i) => (
+            <li key={a.codigo} className="flex items-start gap-2 rounded-lg border border-[#1fa34a]/30 bg-[#1fa34a]/5 px-3 py-2">
+              <span className="mt-0.5 shrink-0 rounded bg-white px-1.5 py-px font-mono text-[12px] text-[#188a3e] ring-1 ring-[#1fa34a]/30">{a.codigo}</span>
+              <span className="min-w-0 flex-1 text-[13px] leading-snug text-[#2f3a40]">
+                {a.glosa}
+                {i === 0 ? <span className="ml-1.5 text-[11px] font-medium text-[#188a3e]">· Principal</span>
+                  : <button type="button" onClick={() => principal(a.codigo)} className="ml-1.5 text-[11px] text-slate-500 underline-offset-2 hover:underline">hacer principal</button>}
+              </span>
+              <button type="button" onClick={() => quitar(a.codigo)} aria-label={`Quitar ${a.glosa}`} className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-white hover:text-rose-600"><X size={15} /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {elegidos.length < MAX_ACTIVIDADES && (
+        <div className="relative mt-2">
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input id="ov-actividades" className={`${CAMPO} pl-9`} value={q} autoComplete="off"
+            onChange={(e) => { setQ(e.target.value); setAbierto(true); }} onFocus={() => setAbierto(true)}
+            onBlur={() => setTimeout(() => setAbierto(false), 150)}
+            placeholder={elegidos.length ? 'Agregar otro giro' : 'Ej.: consultoría, venta por internet, 620200'} aria-describedby="ov-actividades-error" />
+          {abierto && q.trim().length >= 2 && (
+            <ul className="absolute z-20 mt-1 max-h-72 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg" role="listbox">
+              {resultados.length ? resultados.map((a) => (
+                <li key={a.codigo}>
+                  <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => agregar(a)} className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-[#1fa34a]/5" role="option" aria-selected="false">
+                    <span className="mt-0.5 shrink-0 font-mono text-[12px] text-[#188a3e]">{a.codigo}</span>
+                    <span className="min-w-0">
+                      <span className="block text-[13px] leading-snug text-[#2f3a40]">{a.glosa}</span>
+                      <span className="block truncate text-[11px] text-slate-400">{a.rubro}</span>
+                    </span>
+                  </button>
+                </li>
+              )) : <li className="px-3 py-2 text-[13px] text-slate-500">No encontramos ese giro. Prueba con otra palabra o con el código del SII.</li>}
+            </ul>
+          )}
+        </div>
+      )}
+      {error && <p className="mt-1 text-[12px] text-rose-700" id="ov-actividades-error">{error}</p>}
+    </div>
+  );
+}
 
 function Campo({ id, etiqueta, ayuda, error, children }) {
   return (
@@ -125,12 +185,9 @@ export default function FormularioDatosOv({ inicial, correoPago, onEnviar, onCan
 
           <fieldset className="grid gap-4 sm:grid-cols-2">
             <legend className="mb-3 text-[16px] font-semibold text-[#2f3a40] sm:col-span-2">La actividad</legend>
-            <Campo id="ov-giro" etiqueta="Giro o actividad económica" error={errores.giro}>
-              <input id="ov-giro" className={CAMPO} value={d.giro} onChange={set('giro')} />
-            </Campo>
-            <Campo id="ov-codigoActividad" etiqueta="Código de actividad del SII" error={errores.codigoActividad} ayuda="6 dígitos, como aparece en el SII.">
-              <input id="ov-codigoActividad" className={CAMPO} value={d.codigoActividad} onChange={(e) => set('codigoActividad')(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" placeholder="620200" />
-            </Campo>
+            <div className="sm:col-span-2">
+              <SelectorGiros valor={d.actividades} onChange={(lista) => setD((x) => ({ ...x, actividades: lista }))} error={errores.actividades} />
+            </div>
             <div className="space-y-2 sm:col-span-2">
               <p className="text-[14px] font-medium text-[#2f3a40]">¿Es una empresa nueva o un traslado?</p>
               <Opciones nombre="situacion" valor={d.situacion} onChange={set('situacion')} error={errores.situacion}

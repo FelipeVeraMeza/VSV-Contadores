@@ -14,11 +14,6 @@ import { useAuth } from '@/hooks/useAuth.jsx';
 import IvaMensual from '@/components/declaraciones/IvaMensual';
 import PreviredMensual from '@/components/declaraciones/PreviredMensual';
 
-const TITULOS = {
-    iva: { title: 'IVA · F29', sub: 'Declaración mensual de cada cliente: cifras, aviso y pago' },
-    previred: { title: 'Previred', sub: 'Cotizaciones previsionales del mes por cliente' },
-};
-
 const Declaraciones = () => {
     const { user } = useAuth();
     const [params] = useSearchParams();
@@ -28,17 +23,10 @@ const Declaraciones = () => {
     if (sub === 'iva' && !puedeIva) sub = 'previred';
     if (sub === 'previred' && !puedePrevired) sub = 'iva';
     if (!puedeIva && !puedePrevired) return <Navigate to="/dashboard" replace />;
-    const info = TITULOS[sub] || TITULOS.iva;
 
     return (
         <div className="h-full flex flex-col gap-3 relative">
-            {/* El IVA trae su propio encabezado (con el mes a la derecha). */}
-            {sub !== 'iva' && (
-                <div className="flex items-baseline gap-3 flex-shrink-0 flex-wrap">
-                    <h1 className="text-lg md:text-xl font-black text-slate-900 uppercase tracking-tight">{info.title}</h1>
-                    <p className="text-slate-400 text-[11px]">{info.sub}</p>
-                </div>
-            )}
+            {/* IVA y Previred traen su propio encabezado (con el mes a la derecha). */}
             <div className="flex-1 min-h-0">
                 <AnimatePresence mode="wait">
                     <motion.div key={sub} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}

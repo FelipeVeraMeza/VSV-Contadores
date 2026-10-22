@@ -6,6 +6,7 @@ import {
     listarPrevired, generarPrevired, crearPlanilla, detallePrevired, recargarLiquidaciones,
     agregarLineas, editarLinea, borrarLinea, validarPlanilla, archivoPrevired, cambiarEstadoPrevired,
     editarPlanilla, avisarPrevired, progresoAvisosPrevired, leerCredencialesPrevired, guardarCredencialesPrevired,
+    comenzarPrevired, estadoMasivoPrevired, mesesPrevired,
 } from '../controllers/previred.controllers.js';
 // La ficha tributaria también trae lo de Previred (día de vencimiento, caja):
 // quien trabaja Remuneraciones la necesita aunque no vea Contabilidad.
@@ -16,6 +17,8 @@ const router = Router();
 router.get('/', listarPrevired);
 router.post('/generar', generarPrevired);
 router.post('/planillas', crearPlanilla);
+router.get('/meses', mesesPrevired);
+router.post('/estado-masivo', estadoMasivoPrevired);
 router.post('/avisar', avisarPrevired);
 router.get('/avisar/progreso', progresoAvisosPrevired);
 router.get('/credenciales/:empresaId', uuidValido('empresaId'), leerCredencialesPrevired);
@@ -28,6 +31,7 @@ router.delete('/lineas/:lineaId', uuidValido('lineaId'), borrarLinea);
 router.get('/:id', uuidValido('id'), detallePrevired);
 router.patch('/:id', uuidValido('id'), editarPlanilla);
 router.post('/:id/liquidaciones', uuidValido('id'), recargarLiquidaciones);
+router.post('/:id/comenzar', uuidValido('id'), comenzarPrevired);
 router.post('/:id/lineas', uuidValido('id'), agregarLineas);
 router.post('/:id/validar', uuidValido('id'), validarPlanilla);
 router.get('/:id/archivo', uuidValido('id'), archivoPrevired);

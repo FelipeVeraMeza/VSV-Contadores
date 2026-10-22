@@ -213,7 +213,8 @@ function PasoContrato({ s, token, setS, corregir }) {
         <div><dt className="text-slate-500">RUT</dt><dd className="font-medium tabular-nums">{d.rutEmpresa}</dd></div>
         {d.tipoCliente !== 'persona' && <div><dt className="text-slate-500">Representante</dt><dd className="font-medium">{d.repNombre} · {d.repRut}</dd></div>}
         <div><dt className="text-slate-500">Domicilio</dt><dd className="font-medium">{d.repDireccion}, {d.repComuna}</dd></div>
-        <div><dt className="text-slate-500">Giro</dt><dd className="font-medium">{d.giro} ({d.codigoActividad})</dd></div>
+        <div className="sm:col-span-2"><dt className="text-slate-500">{(d.actividades || []).length > 1 ? 'Giros' : 'Giro'}</dt>
+          <dd className="font-medium">{(d.actividades?.length ? d.actividades : [{ codigo: d.codigoActividad, glosa: d.giro }]).map((a) => <span key={a.codigo} className="block">{a.codigo} · {a.glosa}</span>)}</dd></div>
         <div><dt className="text-slate-500">Correo</dt><dd className="font-medium break-all">{d.repCorreo}</dd></div>
       </dl>
       <label className="mt-5 flex cursor-pointer items-start gap-2.5 text-[14px]">

@@ -10,20 +10,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { read, utils } from 'xlsx';
 import {
-    Loader2, Download, Upload, Plus, Trash2, Eye, EyeOff, AlertCircle, ChevronDown, ChevronRight, Copy, Check, Send,
+    Loader2, Download, Upload, Plus, Trash2, Eye, EyeOff, AlertCircle, ChevronDown, ChevronRight, Copy, Check, Send, ExternalLink,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
 import { ESTADO_PREVIRED, nombrePeriodo, diasHasta, esRetrocesoPrevired } from '@/lib/declaraciones';
 import {
     detallePreviredApi, recargarLiquidacionesApi, agregarLineasApi, editarLineaApi, borrarLineaApi, validarPlanillaApi,
     archivoPreviredApi, estadoPreviredApi, editarPlanillaApi, avisarPreviredApi, leerCredencialesPreviredApi,
-    guardarCredencialesPreviredApi, guardarFichaApi, leerFichaApi, leerOFallar,
+    guardarCredencialesPreviredApi, guardarFichaApi, leerFichaApi, leerOFallar, comenzarPreviredApi,
 } from '@/services/declaracionesService';
 import { descargarCsv } from '@/services/rrhhReportes';
 import {
-    clp, fechaCorta, PuntoEstado, PanelLateral, Seccion, Boton, Modal, ModalEstado, ModalAviso, Historial,
-    FichaTributaria, Campo, inputCls,
+    clp, fechaCorta, PanelLateral, Seccion, Boton, Modal, ModalEstado, ModalAviso, Historial,
+    FichaTributaria, Campo, inputCls, EtiquetaEstado, NavegacionMeses,
 } from './comunes';
 
 // Las columnas de una línea, en snake_case: así las espera el servidor.
@@ -77,8 +78,9 @@ const FormLinea = ({ inicial = {}, movimientos = {}, onGuardar, onCerrar, titulo
     );
 };
 
-const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio }) => {
-    const { user } = useAuth();
+const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio, onIr }) => {
+    const { user, setSelectedCompany } = useAuth();
+    const navigate = useNavigate();
     const sid = user?.sessionId;
     const [p, setP] = useState(null);
     const [modal, setModal] = useState(null);
@@ -112,6 +114,8 @@ const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio }) => {
 
     const cargarLiquidaciones = () => accion('liq', () => leerOFallar(recargarLiquidacionesApi(sid, id)),
         (r) => r.cargadas ? `${r.cargadas} trabajador(es) desde las liquidaciones aprobadas` : 'No hay liquidaciones aprobadas de este mes');
+    const comenzar = () => accion('comenzar', () => leerOFallar(comenzarPreviredApi(sid, id)),
+        (r) => r.cargadas ? `Proceso comenzado: ${r.cargadas} trabajador(es) desde las liquidaciones aprobadas` : 'Proceso comenzado. No hay liquidaciones aprobadas de este mes: agrega los trabajadores a mano o apruébalas en Remuneraciones.');
     const validar = () => accion('validar', () => leerOFallar(validarPlanillaApi(sid, id)),
         (r) => r.planilla.errores ? `Quedan ${r.planilla.errores} error(es)` : 'Sin errores');
     const descargar = async () => {
@@ -209,7 +213,7 @@ const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio }) => {
     const t = p.totales || {};
     const pasos = {
         pendiente: [
-            { t: 'Cargar liquidaciones', on: cargarLiquidaciones, k: 'liq', primario: true },
+            { t: 'Comenzar proceso', on: comenzar, k: 'comenzar', primario: true },
             { t: 'Agregar trabajador', i: Plus, on: () => setModal({ tipo: 'linea' }) },
             { t: 'Importar Excel', i: Upload, on: () => archivoRef.current?.click(), k: 'excel' },
             { t: 'Sin trabajadores este mes', on: () => pedirEstado('sin_trabajadores', 'Confirmar') },
@@ -245,6 +249,36 @@ const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio }) => {
         sin_trabajadores: [{ t: 'Volver a pendiente', on: () => pedirEstado('pendiente', 'Reactivar'), primario: true }],
     }[p.estado] || [];
 
+    const principal = pasos.find(x => x.primario);
+    const otros = pasos.filter(x => x !== principal);
+    const cerrada = ['pagada', 'sin_trabajadores'].includes(p.estado);
+    const queToca = {
+        pendiente: 'Comienza el proceso: se cargan los trabajadores desde las liquidaciones aprobadas del mes.',
+        datos_listos: p.errores > 0 ? `Corrige los ${p.errores} error(es) de la planilla y valídala.` : 'Revisa los trabajadores y valida la planilla.',
+        validada: 'Descarga el archivo y cárgalo en Previred (o usa la vista para carga manual).',
+        cargada: `Avísale al cliente que debe pagar ${clp(p.totalPagar)} antes del ${fechaCorta(p.vencimiento)}.`,
+        notificada: 'El cliente ya fue avisado. Cuando pague, márcala como pagada.',
+        dnp: 'Declarada sin pago: el pago quedó postergado. Cuando pague, márcala como pagada.',
+        vencida: 'Venció sin pago registrado. Si ya pagó, márcala; si no, declárala sin pago (DNP).',
+        pagada: 'Listo: este mes quedó pagado.',
+        sin_trabajadores: 'Este mes el cliente no tuvo trabajadores.',
+    }[p.estado];
+    const ETAPAS = [
+        { t: 'Liquidaciones', hasta: 1 }, { t: 'Validada', hasta: 2 }, { t: 'Cargada en Previred', hasta: 3 },
+        { t: 'Aviso al cliente', hasta: 4 }, { t: 'Pagada', hasta: 5 },
+    ];
+    const NIVEL = { pendiente: 0, datos_listos: 1, validada: 2, cargada: 3, notificada: 4, dnp: 4, vencida: 4, pagada: 5 };
+    const nivel = NIVEL[p.estado] ?? 0;
+
+    // Ir a las liquidaciones de ESTE cliente en Remuneraciones.
+    const irALiquidaciones = () => {
+        const empresa = { id: p.empresaId, razon_social: p.empresa?.razonSocial, razonSocial: p.empresa?.razonSocial };
+        setSelectedCompany?.(empresa);
+        // Igual que el selector global: elegir una empresa deja de ser «Todas las empresas».
+        try { localStorage.setItem('selectedCompany', JSON.stringify(empresa)); localStorage.removeItem('companyScope'); } catch { /* */ }
+        navigate('/rrhh?sub=liquidaciones');
+    };
+
     const erroresLineas = (p.lineas || []).flatMap(l => (l.errores || []).map(e => ({ ...e, quien: `${l.nombres || ''} ${l.apellidoPaterno || ''}`.trim() || l.rut })));
     const avisosLineas = (p.lineas || []).flatMap(l => (l.advertencias || []).map(e => ({ ...e, quien: `${l.nombres || ''} ${l.apellidoPaterno || ''}`.trim() || l.rut })));
 
@@ -254,27 +288,68 @@ const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio }) => {
             subtitulo={<>
                 <span className="tabular-nums">{p.empresa?.rut}</span><span className="text-slate-300">·</span>
                 <span>Remuneraciones de {nombrePeriodo(p.periodo)}</span><span className="text-slate-300">·</span>
-                <PuntoEstado info={ESTADO_PREVIRED[p.estado]} /><span className="text-slate-300">·</span>
-                <span className={faltan !== null && faltan < 0 && !['pagada', 'sin_trabajadores'].includes(p.estado) ? 'text-red-600' : ''}>vence {fechaCorta(p.vencimiento)}</span>
+                <EtiquetaEstado info={ESTADO_PREVIRED[p.estado]} />
             </>}>
             <input ref={archivoRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={(e) => importar(e.target.files?.[0])} />
-            <div className="p-4 space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                    {pasos.map(s => (
-                        <Boton key={s.t} primario={s.primario} onClick={s.on} cargando={s.k && trabajando === s.k}>
-                            {s.i && trabajando !== s.k && <s.i size={13} />} {s.t}
-                        </Boton>
-                    ))}
-                    <div className="ml-auto flex items-center gap-1.5">
-                        <span className="text-[11px] text-slate-400">Responsable</span>
-                        <select value={p.responsableId || ''}
-                            onChange={(e) => accion('resp', () => leerOFallar(editarPlanillaApi(sid, id, { responsableId: e.target.value || null })), 'Responsable cambiado')}
-                            className="bg-white border border-[#efe8dd] rounded-md text-xs text-slate-700 px-2 py-1 focus:outline-none">
-                            <option value="">Sin asignar</option>
-                            {equipo.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}
-                        </select>
+            <div className="p-5 space-y-4">
+                {onIr && <NavegacionMeses vecinos={p.vecinos} pendientes={p.otrosPendientes} estados={ESTADO_PREVIRED} onIr={onIr} />}
+
+                <section className="bg-white border border-[#efe8dd] rounded-xl p-4 shadow-sm">
+                    {p.estado !== 'sin_trabajadores' && (
+                        <ol className="flex items-center mb-4">
+                            {ETAPAS.map((e, i) => {
+                                const hecha = nivel >= e.hasta;
+                                const enCurso = !hecha && nivel === e.hasta - 1;
+                                return (
+                                    <li key={e.t} className={`flex items-center ${i < ETAPAS.length - 1 ? 'flex-1' : ''}`}>
+                                        <span className="flex items-center gap-2">
+                                            <span className={`h-6 w-6 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${
+                                                hecha ? 'bg-emerald-500 text-white' : enCurso ? (p.estado === 'vencida' ? 'bg-red-500 text-white' : 'bg-slate-900 text-white') : 'bg-slate-100 text-slate-400'}`}>
+                                                {hecha ? <Check size={13} /> : i + 1}
+                                            </span>
+                                            <span className={`text-[12px] whitespace-nowrap ${enCurso ? 'font-semibold text-slate-900' : hecha ? 'text-slate-600' : 'text-slate-400'}`}>{e.t}</span>
+                                        </span>
+                                        {i < ETAPAS.length - 1 && <span className={`flex-1 h-px mx-2 ${hecha ? 'bg-emerald-300' : 'bg-slate-200'}`} />}
+                                    </li>
+                                );
+                            })}
+                        </ol>
+                    )}
+                    <div className="flex items-start gap-4 flex-wrap">
+                        <div className="flex-1 min-w-[220px]">
+                            <p className="text-[11px] font-medium text-slate-400 uppercase tracking-wide">Próximo paso</p>
+                            <p className="text-[14px] text-slate-800 mt-0.5">{queToca}</p>
+                            {!cerrada && (
+                                <p className={`text-[12px] mt-1 ${faltan !== null && faltan < 0 ? 'text-red-600' : 'text-slate-500'}`}>
+                                    {p.estado === 'dnp' ? 'Pago postergado (DNP)' : `Vence el ${fechaCorta(p.vencimiento)}`}
+                                    {p.estado !== 'dnp' && faltan !== null && (faltan < 0 ? ` · venció hace ${-faltan} día${faltan === -1 ? '' : 's'}` : faltan === 0 ? ' · hoy' : ` · en ${faltan} día${faltan === 1 ? '' : 's'}`)}
+                                </p>
+                            )}
+                        </div>
+                        {principal && (
+                            <Boton primario onClick={principal.on} cargando={principal.k && trabajando === principal.k} className="h-9 px-4 text-[13px]">
+                                {principal.i && trabajando !== principal.k && <principal.i size={15} />} {principal.t}
+                            </Boton>
+                        )}
                     </div>
-                </div>
+                    <div className="flex items-center gap-x-4 gap-y-1 flex-wrap mt-3 pt-3 border-t border-[#f5f0e8]">
+                        {otros.map(x => (
+                            <button key={x.t} onClick={x.on} disabled={x.k && trabajando === x.k}
+                                className="text-[12px] text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2 disabled:opacity-50">
+                                {x.k && trabajando === x.k ? 'Trabajando…' : x.t}
+                            </button>
+                        ))}
+                        <div className="ml-auto flex items-center gap-2">
+                            <span className="text-[12px] text-slate-400">Responsable</span>
+                            <select value={p.responsableId || ''}
+                                onChange={(e) => accion('resp', () => leerOFallar(editarPlanillaApi(sid, id, { responsableId: e.target.value || null })), 'Responsable cambiado')}
+                                className="h-8 bg-white border border-[#efe8dd] rounded-lg text-[12px] text-slate-700 px-2 focus:outline-none">
+                                <option value="">Sin asignar</option>
+                                {equipo.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}
+                            </select>
+                        </div>
+                    </div>
+                </section>
 
                 {/* Credenciales de ESTE cliente */}
                 <Seccion titulo="Acceso a Previred del cliente"
@@ -313,6 +388,9 @@ const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio }) => {
                     En Remuneraciones: {liq.vigentes} trabajador{liq.vigentes === 1 ? '' : 'es'} vigente{liq.vigentes === 1 ? '' : 's'} ·{' '}
                     {liq.aprobadas} de {liq.total} liquidaci{liq.total === 1 ? 'ón' : 'ones'} aprobada{liq.aprobadas === 1 ? '' : 's'}.
                     {liq.vigentes > liq.aprobadas && <span className="text-amber-700"> Faltan liquidaciones por aprobar: esos trabajadores no entran a la planilla.</span>}
+                    {' '}<button onClick={irALiquidaciones} className="inline-flex items-center gap-1 text-slate-700 hover:text-slate-900 underline decoration-dotted underline-offset-2">
+                        Ir a las liquidaciones de este cliente <ExternalLink size={11} />
+                    </button>
                     {p.topes?.afp ? <span className="text-slate-400"> · Tope imponible {clp(p.topes.afp)}</span> : null}
                     {!p.topes?.mutual && <span className="text-amber-700"> · Sin mutualidad configurada en RRHH.</span>}
                 </p>
@@ -421,7 +499,7 @@ const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio }) => {
             )}
             {modal?.tipo === 'estado' && (
                 <ModalEstado titulo={`${modal.textoBoton} · ${ESTADO_PREVIRED[modal.estado].label}`} subtitulo={p.empresa?.razonSocial}
-                    pideMotivo={modal.pideMotivo} pidePago={modal.pidePago} textoBoton={modal.textoBoton}
+                    pideMotivo={modal.pideMotivo} pidePago={modal.pidePago} textoBoton={modal.textoBoton} minFecha={`${p.periodo}-01`}
                     onConfirmar={(x) => cambiarEstado(modal.estado, x)} onCerrar={() => setModal(null)} />
             )}
             {modal?.tipo === 'aviso' && (

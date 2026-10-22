@@ -35,7 +35,7 @@ import {
 } from '../lib/declaraciones.js';
 import {
     leerPeriodo, fechaPeriodo, feriados, indicadoresDe, tasaRetencionDe, alcance, filaPermitida,
-    anotarF29, correosDeAviso, aEntero, aTasa, aDecimal, equipoDe,
+    anotarF29, correosDeAviso, aEntero, aTasa, aDecimal, equipoDe, errorFechaPago,
 } from '../utils/declaracionesComun.js';
 import { correoF29, lanzarAvisos, progresoAvisos } from '../utils/avisosDeclaracion.js';
 import { ejecutarRobotSII } from '../components/contabilidad/scripts/sincronizador_sii.mjs';
@@ -187,7 +187,15 @@ export const listarF29 = async (req, res) => {
                     d.responsable_id, u.nombre AS responsable_nombre,
                     e.razon_social, e.rut_encrypted, e.email_corporativo, e.estado_pago,
                     f.correos_aviso, f.canal_aviso,
-                    (SELECT max(ev.created_at) FROM f29_evento ev WHERE ev.declaracion_id = d.id) AS ultimo_evento
+                    (SELECT max(ev.created_at) FROM f29_evento ev WHERE ev.declaracion_id = d.id) AS ultimo_evento,
+                    EXISTS (SELECT 1 FROM f29_evento ev WHERE ev.declaracion_id = d.id AND ev.tipo = 'inicio') AS iniciado,
+                    -- MESES ANTERIORES SIN CERRAR (22-10-2026): «ver si tiene algo
+                    -- pendiente» sin abrir mes por mes. Hasta 24 meses atrás.
+                    ARRAY(SELECT to_char(p.periodo, 'YYYY-MM') FROM f29_declaracion p
+                           WHERE p.empresa_id = d.empresa_id AND p.vigente AND p.periodo < d.periodo
+                             AND p.periodo >= (d.periodo - interval '24 months')
+                             AND p.estado NOT IN ('declarado', 'no_declarar')
+                           ORDER BY p.periodo) AS periodos_pendientes
                FROM f29_declaracion d
                JOIN empresa e ON e.id = d.empresa_id
                LEFT JOIN usuario u ON u.id = d.responsable_id
@@ -264,7 +272,7 @@ export const generarF29 = async (req, res) => {
 const leerDetalle = async (req, d) => {
     const periodo = periodoDeFila(d);
     const anteriorP = sumarMesesPeriodo(periodo, -1);
-    const [{ rows: [emp] }, { rows: eventos }, { rows: historial }, { rows: [ficha] }, { rows: [resp] }] = await Promise.all([
+    const [{ rows: [emp] }, { rows: eventos }, { rows: historial }, { rows: [ficha] }, { rows: [resp] }, { rows: vecinos }, { rows: pendientes }] = await Promise.all([
         pool.query(`SELECT razon_social, rut_encrypted, email_corporativo, estado_pago, giro, regimen_tributario, es_principal
                       FROM empresa WHERE id = $1`, [d.empresa_id]),
         pool.query(`SELECT id, tipo, estado_desde, estado_hasta, motivo, detalle, usuario_nombre, created_at
@@ -276,6 +284,20 @@ const leerDetalle = async (req, d) => {
                      ORDER BY periodo DESC LIMIT 12`, [d.empresa_id, fechaPeriodo(periodo)]),
         pool.query(`SELECT * FROM empresa_ficha_tributaria WHERE empresa_id = $1`, [d.empresa_id]),
         pool.query(`SELECT nombre FROM usuario WHERE id = $1`, [d.responsable_id]),
+        // El mes anterior y el siguiente del MISMO cliente, para recorrerlos
+        // desde el detalle sin volver a la lista (22-10-2026).
+        pool.query(`(SELECT 'anterior' AS lado, id, to_char(periodo, 'YYYY-MM') AS periodo, estado FROM f29_declaracion
+                      WHERE empresa_id = $1 AND vigente AND periodo < $2::date ORDER BY periodo DESC LIMIT 1)
+                    UNION ALL
+                    (SELECT 'siguiente', id, to_char(periodo, 'YYYY-MM'), estado FROM f29_declaracion
+                      WHERE empresa_id = $1 AND vigente AND periodo > $2::date ORDER BY periodo ASC LIMIT 1)`,
+            [d.empresa_id, fechaPeriodo(periodo)]),
+        // Los OTROS meses sin cerrar de este cliente (24 meses atrás y hacia adelante).
+        pool.query(`SELECT id, to_char(periodo, 'YYYY-MM') AS periodo, estado, total_pagar FROM f29_declaracion
+                     WHERE empresa_id = $1 AND vigente AND id <> $2
+                       AND periodo >= ($3::date - interval '24 months')
+                       AND estado NOT IN ('declarado', 'no_declarar')
+                     ORDER BY periodo`, [d.empresa_id, d.id, fechaPeriodo(periodo)]),
     ]);
     const anterior = historial.find(h => periodoDeFila(h) === anteriorP) || null;
     return {
@@ -290,6 +312,8 @@ const leerDetalle = async (req, d) => {
         } : null,
         correos: correosDeAviso({ correos_aviso: ficha?.correos_aviso, email_corporativo: emp?.email_corporativo }),
         ficha: ficha || null,
+        vecinos: Object.fromEntries(vecinos.map(v => [v.lado, { id: v.id, periodo: v.periodo, estado: v.estado }])),
+        otros_pendientes: pendientes.map(x => ({ ...x, total_pagar: Number(x.total_pagar) || 0 })),
         eventos,
         historial: historial.map(h => ({ ...h, periodo: periodoDeFila(h) })),
         anterior: anterior ? { ...anterior, periodo: periodoDeFila(anterior) } : null,
@@ -635,6 +659,8 @@ export const aplicarEstadoF29 = async (d, hasta, req, { motivo = '', fechaPago =
         if (!puedeIrF29(desde, hasta)) falla(409, `No se puede pasar de «${ESTADO_F29[desde].label}» a «${ESTADO_F29[hasta].label}».`);
         if (esRetrocesoF29(desde, hasta) && String(motivo).trim().length < 5) falla(400, 'Volver atrás pide motivo.');
         if (hasta === 'no_declarar' && String(motivo).trim().length < 5) falla(400, 'Excluir un mes pide motivo.');
+        const fechaMala = errorFechaPago(fechaPago, periodoDeFila(d));
+        if (fechaMala) falla(400, fechaMala);
         if (hasta === 'declarado' && Number(d.total_pagar) > 0 && !fechaPago) {
             falla(400, 'Para marcarla declarada, indica la fecha de pago del cliente.');
         }
@@ -696,16 +722,19 @@ export const cambiarEstadoF29 = async (req, res) => {
 /** Varias a la vez (p. ej. «marcar guardadas» después de guardarlas en el SII). */
 export const estadoMasivoF29 = async (req, res) => {
     try {
-        const { ids, estado, motivo } = req.body || {};
+        const { ids, estado, motivo, fechaPago, folio } = req.body || {};
         if (!Array.isArray(ids) || !ids.length || ids.length > 500) {
             return res.status(400).json({ success: false, message: 'Elige entre 1 y 500 declaraciones.' });
         }
+        // «Notificado → declarado» de varias a la vez (22-10-2026): la fecha de
+        // pago se pide una vez y vale para todas las elegidas.
+        const fp = fechaPago && /^\d{4}-\d{2}-\d{2}$/.test(fechaPago) ? fechaPago : null;
         const ok = [], fallas = [];
         for (const id of ids) {
             const d = await filaPermitida(req, 'f29_declaracion', id);
             if (!d) { fallas.push({ id, motivo: 'No existe.' }); continue; }
             try {
-                await aplicarEstadoF29(d, estado, req, { motivo });
+                await aplicarEstadoF29(d, estado, req, { motivo, fechaPago: fp, folio });
                 ok.push(id);
             } catch (e) {
                 fallas.push({ id, motivo: e.message });
@@ -715,6 +744,100 @@ export const estadoMasivoF29 = async (req, res) => {
     } catch (error) {
         console.error('❌ [IVA] Error en el cambio masivo:', error.message);
         return res.status(500).json({ success: false, message: 'No se pudo aplicar el cambio.' });
+    }
+};
+
+// ---------------------------------------------------------------------------
+// COMENZAR EL PROCESO · 22-10-2026
+// ---------------------------------------------------------------------------
+// El botón «Comenzar proceso» de una declaración pendiente: quien lo aprieta la
+// toma (si no tenía responsable), se traen las cifras que el sistema ya tiene
+// (SII cargado, Remuneraciones, mes anterior) y queda anotado en el historial
+// que el mes se empezó a trabajar. No entra al SII: eso es «Extraer del SII».
+export const comenzarF29 = async (req, res) => {
+    const cli = await pool.connect();
+    try {
+        const d = await filaPermitida(req, 'f29_declaracion', req.params.id);
+        if (!d) return res.status(404).json({ success: false, message: 'Esa declaración no existe.' });
+        if (!['pendiente', 'datos_listos'].includes(d.estado)) {
+            return res.status(409).json({ success: false, message: 'Esta declaración ya está en curso.' });
+        }
+        const r = await recalcularDeclaracion(d, req);
+        await cli.query('BEGIN');
+        await guardarCalculo(cli, d.id, r);
+        if (!d.responsable_id && req.user?.usuarioId) {
+            await cli.query(`UPDATE f29_declaracion SET responsable_id = $2 WHERE id = $1 AND responsable_id IS NULL`, [d.id, req.user.usuarioId]);
+        }
+        let nuevo = d.estado;
+        if (d.estado === 'pendiente' && r.hayDocs) {
+            nuevo = 'datos_listos';
+            await cli.query(`UPDATE f29_declaracion SET estado = 'datos_listos' WHERE id = $1`, [d.id]);
+        }
+        await anotarF29(cli, d.id, req, {
+            tipo: 'inicio', desde: d.estado, hasta: nuevo,
+            detalle: { con_documentos: r.hayDocs, total_pagar: r.calc.total_pagar },
+        });
+        await cli.query('COMMIT');
+        if (nuevo !== d.estado) await reflejarEnEmpresa(d.empresa_id, periodoDeFila(d), nuevo, { ...r.entrada, ...r.calc });
+        const { rows: [actual] } = await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [d.id]);
+        return res.json({ success: true, conDocumentos: r.hayDocs, declaracion: await leerDetalle(req, actual) });
+    } catch (error) {
+        await cli.query('ROLLBACK').catch(() => {});
+        console.error('❌ [IVA] Error comenzando el proceso:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudo comenzar el proceso.' });
+    } finally {
+        cli.release();
+    }
+};
+
+// ---------------------------------------------------------------------------
+// VISTA MENSUAL POR CLIENTE · 22-10-2026
+// ---------------------------------------------------------------------------
+// Cliente por fila y un mes por columna: el estado y el monto de cada mes, para
+// ver de un vistazo qué quedó pendiente atrás.
+export const mesesF29 = async (req, res) => {
+    try {
+        const hasta = leerPeriodo(req.query.hasta);
+        const n = Math.min(12, Math.max(3, parseInt(req.query.meses, 10) || 6));
+        if (!hasta) return res.status(400).json({ success: false, message: 'Período inválido (YYYY-MM).' });
+        const meses = Array.from({ length: n }, (_, i) => sumarMesesPeriodo(hasta, i - n + 1));
+        const s = await alcance(req, 'd', 3);
+        const { rows } = await pool.query(
+            `SELECT d.id, d.empresa_id, to_char(d.periodo, 'YYYY-MM') AS periodo, d.estado, d.total_pagar,
+                    d.iva_pagar, d.ppm, d.remanente_siguiente, d.vencimiento, d.fecha_pago,
+                    e.razon_social, e.rut_encrypted, u.nombre AS responsable_nombre, d.responsable_id
+               FROM f29_declaracion d
+               JOIN empresa e ON e.id = d.empresa_id
+               LEFT JOIN usuario u ON u.id = d.responsable_id
+              WHERE d.vigente AND d.periodo BETWEEN $1::date AND $2::date AND ${s.sql}
+              ORDER BY e.razon_social, d.periodo`,
+            [fechaPeriodo(meses[0]), fechaPeriodo(hasta), ...s.params]);
+        const porEmpresa = new Map();
+        for (const r of rows) {
+            if (!porEmpresa.has(r.empresa_id)) {
+                porEmpresa.set(r.empresa_id, {
+                    empresa_id: r.empresa_id, razon_social: r.razon_social, rut: descifrarRut(r.rut_encrypted),
+                    responsable_nombre: null, celdas: {}, pendientes: 0, por_pagar: 0,
+                });
+            }
+            const f = porEmpresa.get(r.empresa_id);
+            f.responsable_nombre = r.responsable_nombre || f.responsable_nombre;
+            f.responsable_id = r.responsable_id || f.responsable_id || null;
+            f.celdas[r.periodo] = {
+                id: r.id, estado: r.estado, total_pagar: Number(r.total_pagar) || 0,
+                iva_pagar: Number(r.iva_pagar) || 0, ppm: Number(r.ppm) || 0,
+                remanente_siguiente: Number(r.remanente_siguiente) || 0,
+                vencimiento: iso(r.vencimiento), fecha_pago: iso(r.fecha_pago),
+            };
+            if (!['declarado', 'no_declarar'].includes(r.estado)) {
+                f.pendientes++;
+                f.por_pagar += Number(r.total_pagar) || 0;
+            }
+        }
+        return res.json({ success: true, meses, filas: [...porEmpresa.values()] });
+    } catch (error) {
+        console.error('❌ [IVA] Error en la vista mensual:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudo cargar la vista mensual.' });
     }
 };
 

@@ -28,6 +28,9 @@ export async function abrirTransaccion() {
   await c.query('BEGIN');
   const { rows: [t] } = await c.query(`SELECT to_regclass('public.ov_solicitud') AS t`);
   if (!t.t) await c.query(readFileSync(MIGRACION, 'utf8'));
+  // Varios giros (22-10-2026): si la columna no está todavía, se agrega acá
+  // dentro (y se deshace con todo lo demás).
+  await c.query(readFileSync(fileURLToPath(new URL('../src/DatabaseThings/migrations/2026-10-22_ov_actividades.sql', import.meta.url)), 'utf8'));
 
   const original = { query: pool.query.bind(pool), connect: pool.connect.bind(pool) };
   let n = 0;

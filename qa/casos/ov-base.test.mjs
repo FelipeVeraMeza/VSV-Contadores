@@ -24,6 +24,7 @@ import {
 } from '../../src/lib/ovSolicitud.js';
 import { armarContrato, textoDelContrato, VERSION_CONTRATO, formatearTelefono } from '../../src/lib/ovContrato.js';
 import { generarContratoPdf } from '../../src/services/ov/contratoPdf.js';
+import { ACTIVIDADES, RUBROS, actividadPorCodigo, buscarActividades } from '../../src/lib/actividadesSii.js';
 
 const EMPRESA = {
   tipoCliente: 'empresa', razonSocial: 'COMERCIAL EJEMPLO SPA', rutEmpresa: '76.123.456-0', repNombre: 'Juana Pérez Soto',
@@ -65,8 +66,8 @@ describe('Formulario del paso 3', () => {
   test('B22 C · teléfono de 6 dígitos', () => assert.ok(errores({ ...EMPRESA, repTelefono: '123456' }).repTelefono));
   test('B23 P · teléfono sin +56 se completa', () => assert.equal(normalizarTelefono('9 1234 5678'), '+56912345678'));
   test('B24 C · teléfono de 13 dígitos', () => assert.equal(normalizarTelefono('+56 9 1234 5678 99'), null));
-  test('B25 C · código de actividad de 5 dígitos', () => assert.ok(errores({ ...EMPRESA, codigoActividad: '62020' }).codigoActividad));
-  test('B26 C · sin giro', () => assert.ok(errores({ ...EMPRESA, giro: ' ' }).giro));
+  test('B25 C · un código que no está en la lista del SII', () => assert.match(errores({ ...EMPRESA, codigoActividad: '999999' }).actividades, /no está en la lista del SII/));
+  test('B26 C · sin giro', () => assert.match(errores({ ...EMPRESA, codigoActividad: '', actividades: [] }).actividades, /al menos un giro/));
   test('B27 C · traslado sin domicilio actual', () => assert.ok(errores({ ...EMPRESA, situacion: 'traslado' }).domicilioActual));
   test('B28 P · traslado con domicilio actual pasa', () => assert.equal(validarDatos({ ...EMPRESA, situacion: 'traslado', domicilioActual: 'Calle 1, Santiago' }).ok, true));
   test('B29 C · sin decir empresa o persona', () => assert.ok(errores({ ...EMPRESA, tipoCliente: undefined }).tipoCliente));
@@ -202,7 +203,8 @@ describe('El contrato', () => {
     assert.ok(esPdf(a.pdf));
   });
   test('B92 C · otro dato, otro sha256', async () => {
-    const a = await generarContratoPdf(datosPdf); const b = await generarContratoPdf({ ...datosPdf, giro: 'Otro giro' });
+    // Otro giro de la lista del SII (el giro escrito a mano ya no cuenta: manda la lista).
+    const a = await generarContratoPdf(datosPdf); const b = await generarContratoPdf({ ...datosPdf, actividades: [actividadPorCodigo('702000')] });
     assert.notEqual(a.sha256, b.sha256);
   });
   test('B93 P · el PDF trae los datos, la vigencia y el pie con el total de páginas', async () => {
@@ -216,5 +218,50 @@ describe('El contrato', () => {
   test('B94 P · el PDF pesa menos de 150 KB (el logo va una sola vez)', async () => {
     const { pdf } = await generarContratoPdf(datosPdf);
     assert.ok(pdf.length < 150 * 1024, `${pdf.length} bytes`);
+  });
+});
+
+describe('Giros de la lista del SII (Matías, 22-10-2026)', () => {
+  test('G01 P · la lista trae los 674 códigos del SII en 21 rubros', () => { assert.equal(ACTIVIDADES.length, 674); assert.equal(RUBROS.length, 21); });
+  test('G02 P · ningún código repetido y todos de 6 dígitos', () => {
+    assert.equal(new Set(ACTIVIDADES.map((a) => a.codigo)).size, 674);
+    assert.ok(ACTIVIDADES.every((a) => /^\d{6}$/.test(a.codigo)));
+  });
+  test('G03 P · el código pone la glosa oficial', () => assert.match(actividadPorCodigo('620200').glosa, /^ACTIVIDADES DE CONSULTORÍA DE INFORMÁTICA/));
+  test('G04 P · el código sin el cero inicial también se encuentra', () => assert.equal(actividadPorCodigo('11101').codigo, '011101'));
+  for (const [i, [busqueda, codigo]] of [
+    ['consultoría informática', '620200'], ['CONSULTORIA INFORMATICA', '620200'], ['venta por internet', '479100'],
+    ['contador', '692000'], ['abogado', '691001'], ['peluquería', '960200'], ['marketing digital', '731001'],
+    ['restaurant', '561000'], ['6202', '620200'],
+  ].entries()) {
+    test(`G${String(5 + i).padStart(2, '0')} P · «${busqueda}» encuentra ${codigo}`, () => assert.ok(buscarActividades(busqueda, 12).some((a) => a.codigo === codigo), buscarActividades(busqueda, 5).map((a) => a.codigo).join(',')));
+  }
+  test('G14 C · algo que no existe no encuentra nada', () => assert.deepEqual(buscarActividades('xyzwq'), []));
+  test('G15 C · una sola letra no busca', () => assert.deepEqual(buscarActividades('a'), []));
+  test('G16 P · varios giros: todos quedan, en orden, el primero es el principal', () => {
+    const d = validarDatos({ ...EMPRESA, codigoActividad: undefined, actividades: ['702000', '620200'] }).datos;
+    assert.deepEqual(d.actividades.map((a) => a.codigo), ['702000', '620200']);
+    assert.equal(d.codigoActividad, '702000');
+    assert.match(d.giro, /CONSULTORÍA DE GESTIÓN; ACTIVIDADES DE CONSULTORÍA DE INFORMÁTICA/);
+  });
+  test('G17 P · un giro repetido se cuenta una vez', () => assert.equal(validarDatos({ ...EMPRESA, actividades: ['620200', '620200'] }).datos.actividades.length, 1));
+  test('G18 C · la glosa que mande el cliente se ignora: manda la del SII', () => {
+    const d = validarDatos({ ...EMPRESA, actividades: [{ codigo: '620200', glosa: 'LO QUE YO QUIERA' }] }).datos;
+    assert.doesNotMatch(d.giro, /LO QUE YO QUIERA/);
+  });
+  test('G19 C · más de 10 giros', () => {
+    const muchos = ACTIVIDADES.slice(0, 11).map((a) => a.codigo);
+    assert.match(errores({ ...EMPRESA, actividades: muchos }).actividades, /hasta 10/);
+  });
+  test('G20 C · un código inventado entre varios buenos', () => assert.match(errores({ ...EMPRESA, actividades: ['620200', '123456'] }).actividades, /123456/));
+  test('G21 P · el contrato lista los dos giros y los dos códigos en la 4ª', () => {
+    const d = validarDatos({ ...EMPRESA, actividades: ['702000', '620200'] }).datos;
+    const texto = textoDelContrato(armarContrato({ ...d, fechaContrato: '2026-10-20', inicioVigencia: '2026-10-20', finVigencia: '2027-10-19' }));
+    assert.match(texto, /Giro o actividad económica: ACTIVIDADES DE CONSULTORÍA DE GESTIÓN; ACTIVIDADES DE CONSULTORÍA DE INFORMÁTICA/);
+    assert.match(texto, /Código de actividad SII: 702000, 620200/);
+  });
+  test('G22 P · con un solo giro, el contrato queda igual que antes', () => {
+    const texto = textoDelContrato(contrato(EMPRESA));
+    assert.match(texto, /Código de actividad SII: 620200\n/);
   });
 });

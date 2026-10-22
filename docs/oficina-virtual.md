@@ -216,3 +216,28 @@ Lo corre el barrido de cada 10 minutos. Cada aviso queda en el historial y no se
 **Pendiente de decidir:**
 - ¿El Cobro del Mes debe facturar solo la renovación a los 12 meses, o solo si el cliente confirmó?
 - ~~¿Los 3 clientes actuales también reciben el aviso?~~ **Resuelto (Felipe, 21-10):** JESÚSTEAMA, SYMMES y CAREGIVER se mantienen como están (plan OFICINA VIRTUAL, su precio y su cobro de siempre). No reciben el aviso: es solo para las ventas online.
+
+---
+
+## 7. Agregado el 22-10-2026
+
+### Giros de la lista del SII (pedido de Matías)
+- **Cómo se elige:** el giro se busca en la lista oficial del SII y el código se completa solo. Se pueden elegir **hasta 10 giros**; el primero es el principal.
+- **De dónde sale la lista:** `src/lib/actividadesSii.js`, con 674 códigos en 21 rubros, descargada el 22-10-2026 de https://www.sii.cl/ayudas/ayudas_por_servicios/1956-codigos-1959.html.
+- **El buscador:** encuentra por palabras (sin tildes, por su raíz y con sinónimos como «contador» → contabilidad o «abogado» → jurídica) o por código.
+- **Lo que valida el servidor:**
+  - el código tiene que estar en la lista;
+  - la glosa la pone el SII, nunca la que escriba el cliente.
+- **Lo que se guarda:**
+  - la lista, en `ov_solicitud.actividades`;
+  - `giro`, con las glosas juntas;
+  - `codigo_actividad`, con el giro principal.
+- **El contrato:** la 4ª lista todos los giros y códigos en sus dos líneas. El texto de la plantilla no cambió (versión `OV-2026-10-20`).
+- **Migración:** `2026-10-22_ov_actividades.sql`, que agrega la columna `actividades`. Sin ella el formulario sigue funcionando, pero guarda un solo giro.
+
+### «El cliente ya pagó» en la factura única
+En *Facturación → Emitir DTE → Factura única* hay una casilla para marcar que el cliente ya pagó, con el medio de pago y la fecha.
+
+- **Al emitir:** apenas sale el folio, la factura queda PAGADA en el Cobro del Mes y la bitácora registra quién lo dijo.
+- **Antes de emitir:** se validan los datos del pago. Si vienen mal, no se emite.
+- **Pruebas:** `qa/casos/factura-ya-pagada.test.mjs`.

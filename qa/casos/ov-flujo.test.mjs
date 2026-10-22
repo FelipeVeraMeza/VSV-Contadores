@@ -180,7 +180,7 @@ describe('Paso 3 y 4 · datos, borrador y aceptación', () => {
   });
   test('F19 C · datos inválidos: 400 con el error de cada campo', async () => {
     await assert.rejects(sol.guardarDatos(token, { ...DATOS_EMPRESA, repDireccion: 'Padre Mariano 103', codigoActividad: '12' }), (e) => {
-      assert.equal(e.status, 400); assert.ok(e.extra.errores.repDireccion); assert.ok(e.extra.errores.codigoActividad); return true;
+      assert.equal(e.status, 400); assert.ok(e.extra.errores.repDireccion); assert.ok(e.extra.errores.actividades); return true;
     });
   });
   test('F20 P · datos correctos → borrador listo, versión 1 vigente', async () => {
@@ -206,9 +206,20 @@ describe('Paso 3 y 4 · datos, borrador y aceptación', () => {
   });
   test('F23 P · corregir genera la versión 2; la 1 deja de estar vigente', async () => {
     const s = await fila(token);
-    await sol.guardarDatos(token, { ...DATOS_EMPRESA, giro: 'Servicios de consultoría en informática' }, { hoy });
+    // Corrige agregando un segundo giro de la lista del SII.
+    await sol.guardarDatos(token, { ...DATOS_EMPRESA, actividades: ['620200', '702000'] }, { hoy });
     const docs = await documentos(s.id, 'borrador');
     assert.equal(docs.length, 2); assert.deepEqual(docs.map((d) => d.vigente), [false, true]);
+  });
+  test('F23b P · los dos giros quedan guardados, con la glosa oficial, y en el contrato', async () => {
+    const s = await fila(token);
+    assert.deepEqual(s.actividades.map((a) => a.codigo), ['620200', '702000']);
+    assert.equal(s.codigo_actividad, '620200');
+    const v = await sol.verSolicitud(token);
+    assert.equal(v.datos.actividades.length, 2);
+    const { default: pdfParse } = await import('pdf-parse/lib/pdf-parse.js');
+    const texto = (await pdfParse((await sol.contratoPublico(token)).contenido)).text.replace(/\s+/g, ' ');
+    assert.match(texto, /Código de actividad SII: 620200, 702000/);
   });
   test('F24 P · el PDF que ve el cliente es el borrador vigente', async () => {
     const s = await fila(token);

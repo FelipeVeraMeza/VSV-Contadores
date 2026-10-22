@@ -12,7 +12,7 @@ import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
     Loader2, Search, AlertTriangle, RefreshCw, Download, Send, DownloadCloud, CheckCheck, AlertCircle, Info,
-    FileText, FileEdit, Eye, Clock, CheckCircle2, MoreHorizontal, PlusCircle,
+    FileText, FileEdit, Eye, Clock, CheckCircle2, MoreHorizontal, PlusCircle, Play,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
@@ -24,12 +24,15 @@ import { ESTADO_F29, periodoQueToca, periodoValido, nombrePeriodo, diasHasta } f
 import {
     listarF29Api, generarF29Api, estadoMasivoF29Api, avisarF29Api, progresoAvisosF29Api,
     extraerF29Api, progresoExtraccionF29Api, vistaAvisoF29Api, leerIndicadoresApi, guardarIndicadoresApi, leerOFallar,
+    comenzarF29Api, mesesF29Api,
 } from '@/services/declaracionesService';
 import { descargarCsv } from '@/services/rrhhReportes';
 import {
     clp, fechaCorta, claveCamel, Boton, ModalEstado, ModalAviso, BarraProgreso, Modal, Campo, inputCls,
     Encabezado, TarjetaResumen, EtiquetaEstado, Persona, MenuMes, Aviso, Filtros, Paginacion, Vacio,
+    MesesPendientes, VistaMensual, SelectorVista, ColumnaOrden, ordenar, FilasCargando, useRecordado,
 } from './comunes';
+import { F29_CERRADO } from '@/lib/declaraciones';
 import DetalleF29 from './DetalleF29';
 
 // LA UTM DE LOS DOS MESES · sin ella el remanente no se reajusta. Es un dato
@@ -68,6 +71,7 @@ const FILTROS = [
     { id: 'vencido', label: 'Vencidas', estados: ['vencido'] },
     { id: 'declarado', label: 'Declaradas', estados: ['declarado'] },
     { id: 'alertas', label: 'Con alertas' },
+    { id: 'atrasados', label: 'Con meses sin cerrar' },
     { id: 'no_declarar', label: 'No declarar', estados: ['no_declarar'] },
 ];
 
@@ -78,13 +82,13 @@ const aptaParaAviso = (d, tipo) => (tipo === 'disponible'
 // El próximo paso de cada fila, en palabras de quien trabaja el F29.
 const proximoPaso = (d) => {
     switch (d.estado) {
-        case 'pendiente': return { t: 'Preparar', accion: 'detalle' };
+        case 'pendiente': return { t: 'Comenzar proceso', accion: 'comenzar', primario: true };
         case 'datos_listos': return { t: 'Revisar', accion: 'detalle' };
         case 'guardado': return Number(d.totalPagar) > 0
             ? { t: 'Avisar', accion: 'disponible', primario: true }
             : { t: 'Avisar y cerrar', accion: 'declarado', primario: true };
-        case 'notificado': return { t: 'Registrar pago', accion: 'detalle' };
-        case 'vencido': return { t: 'Registrar pago', accion: 'detalle', primario: true };
+        case 'notificado': return { t: 'Marcar declarado', accion: 'declarar' };
+        case 'vencido': return { t: 'Marcar declarado', accion: 'declarar', primario: true };
         default: return { t: 'Ver', accion: 'detalle' };
     }
 };
@@ -138,7 +142,8 @@ const IvaMensual = () => {
 
     const [datos, setDatos] = useState(null);
     const [cargando, setCargando] = useState(true);
-    const [filtro, setFiltro] = useState('todos');
+    const filtro = FILTROS.some(f => f.id === params.get('filtro')) ? params.get('filtro') : 'todos';
+    const setFiltro = (f) => { const n = new URLSearchParams(params); if (f === 'todos') n.delete('filtro'); else n.set('filtro', f); setParams(n, { replace: true }); };
     const [busqueda, setBusqueda] = useState('');
     const [responsable, setResponsable] = useState('todos');
     const [seleccion, setSeleccion] = useState(() => new Set());
@@ -148,7 +153,17 @@ const IvaMensual = () => {
     const [extraccion, setExtraccion] = useState(null);
     const [avisos, setAvisos] = useState(null);
     const [pagina, setPagina] = useState(1);
-    const [porPagina, setPorPagina] = useState(50);
+    // LA VISTA POR CLIENTE (22-10-2026): cliente × últimos 6 meses.
+    const vista = params.get('vista') === 'clientes' ? 'clientes' : 'mes';
+    const setVista = (v) => { const n = new URLSearchParams(params); if (v === 'mes') n.delete('vista'); else n.set('vista', v); setParams(n, { replace: true }); };
+    // 6 · cuántos meses muestra la vista por cliente (recordado).
+    const [nMeses, setNMeses] = useRecordado('f29_vista_meses', 6);
+    // 5 · orden de la tabla
+    const [orden, setOrden] = useState(null);
+    const [matriz, setMatriz] = useState(null);
+    const [cargandoMatriz, setCargandoMatriz] = useState(false);
+    const [comenzando, setComenzando] = useState(null);
+    const [porPagina, setPorPagina] = useRecordado('f29_por_pagina', 50);
 
     const cargar = useCallback(async () => {
         if (!sid) return;
@@ -221,13 +236,16 @@ const IvaMensual = () => {
         return declaraciones.filter(d => {
             if (f?.estados && !f.estados.includes(d.estado)) return false;
             if (filtro === 'alertas' && !(d.alertas || []).length) return false;
+            if (filtro === 'atrasados' && !(d.periodosPendientes || []).length) return false;
             if (responsable !== 'todos' && (d.responsableId || '') !== (responsable === 'sin' ? '' : responsable)) return false;
             if (q && !`${d.razonSocial} ${d.rut || ''} ${d.responsableNombre || ''}`.toLowerCase().includes(q)) return false;
             return true;
         });
     }, [declaraciones, filtro, busqueda, responsable]);
+    const ordenadas = useMemo(() => ordenar(filtradas, orden, (d, c) => (
+        c === 'totalPagar' ? Number(d.totalPagar) : c === 'pendientes' ? (d.periodosPendientes || []).length : d[c])), [filtradas, orden]);
     useEffect(() => { setPagina(1); }, [filtro, busqueda, responsable, porPagina]);
-    const visibles = filtradas.slice((pagina - 1) * porPagina, pagina * porPagina);
+    const visibles = ordenadas.slice((pagina - 1) * porPagina, pagina * porPagina);
 
     const elegidas = filtradas.filter(d => seleccion.has(d.id));
     const todasMarcadas = visibles.length > 0 && visibles.every(d => seleccion.has(d.id));
@@ -303,24 +321,101 @@ const IvaMensual = () => {
         }
     };
 
+    const cargarMatriz = useCallback(async () => {
+        if (!sid) return;
+        setCargandoMatriz(true);
+        try { setMatriz(await leerOFallar(mesesF29Api(sid, periodo, nMeses))); }
+        catch (e) { toast({ variant: 'destructive', title: 'No se pudo cargar la vista por cliente', description: e.message }); }
+        finally { setCargandoMatriz(false); }
+    }, [sid, periodo, nMeses]);
+    useEffect(() => { if (vista === 'clientes') cargarMatriz(); }, [vista, cargarMatriz]);
+
+    // COMENZAR PROCESO: toma la declaración, trae las cifras que ya hay y la abre.
+    const comenzar = async (d) => {
+        setComenzando(d.id);
+        try {
+            const r = await leerOFallar(comenzarF29Api(sid, d.id));
+            toast({
+                title: 'Proceso comenzado',
+                description: r.conDocumentos ? 'Se cargaron las cifras que el sistema ya tenía. Revísalas.'
+                    : 'No hay documentos del SII de este mes: extráelos o ingresa las cifras a mano.',
+            });
+            await cargar();
+            setAbierto(d.id);
+        } catch (e) {
+            toast({ variant: 'destructive', title: 'No se pudo comenzar', description: e.message });
+        } finally { setComenzando(null); }
+    };
+
+    // MARCAR DECLARADO: el paso de «notificado» a «declarado», una o varias.
+    const declarar = async ({ fechaPago, folio }) => {
+        try {
+            const d = await leerOFallar(estadoMasivoF29Api(sid, modal.ids, 'declarado', null, { fechaPago, folio }));
+            toast({ title: `${d.cambiadas} marcada(s) como declaradas`,
+                description: d.fallas?.length ? `${d.fallas.length} no: ${d.fallas[0].motivo}` : undefined });
+            setModal(null);
+            setSeleccion(new Set());
+            cargar();
+        } catch (e) {
+            toast({ variant: 'destructive', title: 'No se pudo marcar', description: e.message });
+        }
+    };
+    const comenzarVarias = async (lista) => {
+        const aptas = lista.filter(d => d.estado === 'pendiente');
+        if (!aptas.length) { toast({ title: 'Nada que comenzar', description: 'Solo se comienzan las declaraciones pendientes.' }); return; }
+        let ok = 0; const fallas = [];
+        for (const d of aptas) {
+            setComenzando(d.id);
+            try { await leerOFallar(comenzarF29Api(sid, d.id)); ok++; } catch (e) { fallas.push(`${d.razonSocial}: ${e.message}`); }
+        }
+        setComenzando(null);
+        setSeleccion(new Set());
+        toast({ title: `${ok} proceso(s) comenzado(s)`, description: fallas.length ? fallas[0] : 'Quedaron a tu nombre si no tenían responsable.' });
+        cargar();
+    };
+
+    const pedirDeclarar = (lista) => {
+        const aptas = lista.filter(d => ['notificado', 'vencido', 'guardado'].includes(d.estado));
+        if (!aptas.length) { toast({ title: 'Nada que marcar', description: 'Se marca declarado lo que ya está guardado o notificado.' }); return; }
+        setModal({
+            tipo: 'declarar', ids: aptas.map(d => d.id),
+            nombre: aptas.length === 1 ? aptas[0].razonSocial : `${aptas.length} declaraciones`,
+            pidePago: aptas.some(d => Number(d.totalPagar) > 0),
+        });
+    };
+
     const ejecutarPaso = (d) => {
         const p = proximoPaso(d);
         if (p.accion === 'detalle') setAbierto(d.id);
+        else if (p.accion === 'comenzar') comenzar(d);
+        else if (p.accion === 'declarar') pedirDeclarar([d]);
         else abrirAviso(p.accion, [d]);
     };
+
+    const exportarMatriz = (filas) => descargarCsv(
+        `f29_por_cliente_hasta_${periodo}.csv`,
+        ['Empresa', 'RUT', 'Responsable', ...(matriz?.meses || []).map(m => `${nombrePeriodo(m)} estado`),
+         ...(matriz?.meses || []).map(m => `${nombrePeriodo(m)} monto`), 'Meses sin cerrar', 'Por pagar'],
+        filas.map(f => [f.razonSocial, f.rut, f.responsableNombre || '',
+            ...(matriz?.meses || []).map(m => (f.celdas?.[m] ? ESTADO_F29[f.celdas[m].estado]?.label : '')),
+            ...(matriz?.meses || []).map(m => (f.celdas?.[m] ? f.celdas[m].totalPagar : '')),
+            f.pendientes, f.porPagar])
+    );
 
     const exportar = () => descargarCsv(
         `f29_${periodo}.csv`,
         ['Empresa', 'RUT', 'Estado', 'Vence', 'Ventas netas', 'Ventas exentas', 'Compras netas', 'Compras exentas',
          'DTE emitidos', 'DTE recibidos', 'IVA a pagar', 'Remanente siguiente', 'Tasa PPM', 'PPM', 'Retención honorarios',
-         'Impuesto único', 'Total a pagar', 'Responsable', 'Correos'],
+         'Impuesto único', 'Total a pagar', 'Responsable', 'Correos', 'Meses anteriores sin cerrar'],
         filtradas.map(d => [d.razonSocial, d.rut, ESTADO_F29[d.estado]?.label, d.vencimiento, d.ventasNetas, d.ventasExentas,
             d.comprasNetas, d.comprasExentas, d.dteEmitidos, d.dteRecibidos, d.ivaPagar, d.remanenteSiguiente,
             String(d.tasaPpm).replace('.', ','), d.ppm, d.retencionHonorarios, d.impuestoUnico, d.totalPagar,
-            d.responsableNombre || '', (d.correos || []).join(' ')])
+            d.responsableNombre || '', (d.correos || []).join(' '), (d.periodosPendientes || []).join(' ')])
     );
 
     const listosParaGuardar = elegidas.filter(d => d.estado === 'datos_listos').length;
+    const porComenzar = elegidas.filter(d => d.estado === 'pendiente').length;
+    const porDeclarar = elegidas.filter(d => ['notificado', 'vencido', 'guardado'].includes(d.estado)).length;
     const procesoActivo = extraccion?.activo || avisos?.activo;
     const opcionesResponsable = [
         { value: 'todos', label: 'Todos los responsables' },
@@ -333,7 +428,10 @@ const IvaMensual = () => {
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-4 h-full min-h-0">
             <Encabezado icono={FileText} titulo="IVA · F29"
                 subtitulo="Declaración mensual de cada cliente: cifras, aviso y pago."
-                derecha={<MenuMes periodo={periodo} onChange={setPeriodo} prefijo="F29 de " />} />
+                derecha={<div className="flex items-center gap-2 flex-wrap">
+                    <SelectorVista valor={vista} onChange={setVista} nMeses={nMeses} />
+                    <MenuMes periodo={periodo} onChange={setPeriodo} prefijo={vista === 'clientes' ? 'Hasta ' : 'F29 de '} />
+                </div>} />
 
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
                 <TarjetaResumen icono={FileEdit} tono="sky" titulo="Por preparar" valor={n('pendiente') + n('datos_listos')}
@@ -355,7 +453,7 @@ const IvaMensual = () => {
 
             {resumen.sinGenerar > 0 && (
                 <Aviso icono={Info} tono="sky"
-                    accion={<Boton onClick={generar} cargando={generando}>{!generando && <RefreshCw size={13} />} Generar {resumen.sinGenerar}</Boton>}>
+                    accion={<Boton primario onClick={generar} cargando={generando}>{!generando && <Play size={13} />} Comenzar proceso del mes</Boton>}>
                     <span className="font-medium">{resumen.sinGenerar} cliente{resumen.sinGenerar === 1 ? '' : 's'} de la cartera</span> sin declaración de {nombrePeriodo(periodo)}.
                 </Aviso>
             )}
@@ -388,10 +486,19 @@ const IvaMensual = () => {
                 <Boton onClick={() => { setCargando(true); cargar(); }} title="Recargar" className="h-9 w-9 px-0"><RefreshCw size={14} /></Boton>
             </div>
 
+            {vista === 'clientes' ? (
+                <VistaMensual meses={matriz?.meses || []} cargando={cargandoMatriz && !matriz}
+                    filas={(matriz?.filas || []).filter(f => responsable === 'todos'
+                        || (f.responsableId || '') === (responsable === 'sin' ? '' : responsable))}
+                    estados={ESTADO_F29} cerrados={F29_CERRADO} busqueda={busqueda}
+                    nMeses={nMeses} onMeses={setNMeses} onExportar={exportarMatriz}
+                    onAbrir={(c) => setAbierto(c.id)} />
+            ) : (<>
             <Filtros valor={filtro} onChange={setFiltro}
                 opciones={FILTROS.map(f => ({ ...f, n: f.id === 'todos' ? declaraciones.length
                     : f.id === 'alertas' ? declaraciones.filter(d => (d.alertas || []).length).length
-                        : (f.estados || []).reduce((s, e) => s + n(e), 0) }))} />
+                        : f.id === 'atrasados' ? declaraciones.filter(d => (d.periodosPendientes || []).length).length
+                            : (f.estados || []).reduce((s, e) => s + n(e), 0) }))} />
 
             {elegidas.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2 bg-slate-900 text-white rounded-xl px-4 py-2.5 shadow-sm flex-shrink-0">
@@ -402,10 +509,22 @@ const IvaMensual = () => {
                             <DownloadCloud size={14} /> Extraer del SII
                         </button>
                     )}
+                    {porComenzar > 0 && (
+                        <button onClick={() => comenzarVarias(elegidas)} disabled={!!comenzando}
+                            className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white text-slate-900 hover:bg-slate-100 font-medium disabled:opacity-60">
+                            <Play size={14} /> {comenzando ? 'Comenzando…' : `Comenzar proceso (${porComenzar})`}
+                        </button>
+                    )}
                     {listosParaGuardar > 0 && (
                         <button onClick={() => setModal({ tipo: 'guardado' })}
                             className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20">
                             <CheckCheck size={14} /> Marcar guardadas en el SII ({listosParaGuardar})
+                        </button>
+                    )}
+                    {porDeclarar > 0 && (
+                        <button onClick={() => pedirDeclarar(elegidas)}
+                            className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white text-slate-900 hover:bg-slate-100 font-medium">
+                            <CheckCircle2 size={14} /> Marcar declaradas ({porDeclarar})
                         </button>
                     )}
                     <button onClick={() => abrirAviso('disponible', elegidas)} disabled={procesoActivo}
@@ -422,7 +541,7 @@ const IvaMensual = () => {
 
             <div className="flex-1 min-h-0 flex flex-col rounded-xl border border-[#efe8dd] bg-white shadow-sm overflow-hidden">
                 {cargando ? (
-                    <div className="flex items-center justify-center py-20"><Loader2 className="h-5 w-5 text-slate-400 animate-spin" /></div>
+                    <FilasCargando columnas={8} />
                 ) : (
                     <>
                         <div className="flex-1 min-h-0 overflow-auto">
@@ -433,12 +552,12 @@ const IvaMensual = () => {
                                             <input type="checkbox" checked={todasMarcadas} onChange={alternarTodas} disabled={!visibles.length}
                                                 className="h-4 w-4 accent-slate-900 align-middle" aria-label="Seleccionar todas" />
                                         </th>
-                                        <th className="px-3 py-2.5 font-medium">Cliente / Empresa</th>
+                                        <ColumnaOrden campo="razonSocial" orden={orden} onOrden={setOrden}>Cliente / Empresa</ColumnaOrden>
                                         <th className="px-3 py-2.5 font-medium">Responsable</th>
                                         <th className="px-3 py-2.5 font-medium min-w-[190px]">Conceptos</th>
                                         <th className="px-3 py-2.5 font-medium">Estado</th>
-                                        <th className="px-3 py-2.5 font-medium">Vencimiento</th>
-                                        <th className="px-3 py-2.5 font-medium text-right whitespace-nowrap">Monto a pagar</th>
+                                        <ColumnaOrden campo="vencimiento" orden={orden} onOrden={setOrden}>Vencimiento</ColumnaOrden>
+                                        <ColumnaOrden campo="totalPagar" orden={orden} onOrden={setOrden} className="text-right whitespace-nowrap">Monto a pagar</ColumnaOrden>
                                         <th className="pl-3 pr-4 py-2.5 font-medium text-right">Acciones</th>
                                     </tr>
                                 </thead>
@@ -470,6 +589,9 @@ const IvaMensual = () => {
                                                         {d.rut || 'Sin RUT'}
                                                         {d.moroso && <span className="text-amber-700"> · honorarios impagos</span>}
                                                     </span>
+                                                    {(d.periodosPendientes || []).length > 0 && (
+                                                        <span className="block mt-1"><MesesPendientes periodos={d.periodosPendientes} onClick={() => setVista('clientes')} /></span>
+                                                    )}
                                                 </td>
                                                 <td className="px-3 py-3 max-w-[150px]"><Persona nombre={d.responsableNombre} corto /></td>
                                                 <td className="px-3 py-3"><Conceptos d={d} /></td>
@@ -481,10 +603,10 @@ const IvaMensual = () => {
                                                 <td className="px-3 py-3 text-right text-[14px] font-semibold tabular-nums text-slate-900 whitespace-nowrap">{clp(d.totalPagar)}</td>
                                                 <td className="pl-3 pr-4 py-3" onClick={(e) => e.stopPropagation()}>
                                                     <div className="flex items-center justify-end gap-1.5">
-                                                        <button onClick={() => ejecutarPaso(d)}
-                                                            className={`h-8 px-3 rounded-lg text-[12px] font-medium whitespace-nowrap transition-colors ${
+                                                        <button onClick={() => ejecutarPaso(d)} disabled={comenzando === d.id}
+                                                            className={`h-8 px-3 disabled:opacity-60 rounded-lg text-[12px] font-medium whitespace-nowrap transition-colors ${
                                                                 paso.primario ? 'bg-slate-900 text-white hover:bg-slate-700' : 'border border-[#efe8dd] bg-white text-slate-700 hover:bg-slate-50'}`}>
-                                                            {paso.t}
+                                                            {comenzando === d.id ? 'Comenzando…' : paso.t}
                                                         </button>
                                                         <DropdownMenu>
                                                             <DropdownMenuTrigger asChild>
@@ -497,6 +619,11 @@ const IvaMensual = () => {
                                                                 <DropdownMenuItem className={accionMenu} onSelect={() => setAbierto(d.id)}>
                                                                     <FileText size={14} /> Abrir detalle
                                                                 </DropdownMenuItem>
+                                                                {['guardado', 'notificado', 'vencido'].includes(d.estado) && (
+                                                                    <DropdownMenuItem className={accionMenu} onSelect={() => pedirDeclarar([d])}>
+                                                                        <CheckCircle2 size={14} /> Marcar declarado
+                                                                    </DropdownMenuItem>
+                                                                )}
                                                                 {avisable && (
                                                                     <DropdownMenuItem className={accionMenu} onSelect={() => abrirAviso(avisable, [d])}>
                                                                         <Send size={14} /> {avisable === 'disponible' ? 'Avisar «disponible»' : 'Avisar «declarado»'}
@@ -521,9 +648,9 @@ const IvaMensual = () => {
                             </table>
                             {!declaraciones.length && (
                                 <Vacio icono={FileText} titulo={`No hay declaraciones de ${nombrePeriodo(periodo)}.`}
-                                    texto="Se crean solas cada mañana para la cartera con F29. También puedes generarlas ahora.">
+                                    texto="Crea la declaración de cada cliente de la cartera con F29 para este mes y empieza a trabajarlas.">
                                     <Boton primario onClick={generar} cargando={generando} className="h-9 px-4">
-                                        {!generando && <PlusCircle size={15} />} Generar el mes
+                                        {!generando && <Play size={15} />} Comenzar proceso del mes
                                     </Boton>
                                 </Vacio>
                             )}
@@ -538,10 +665,11 @@ const IvaMensual = () => {
                     </>
                 )}
             </div>
+            </>)}
 
             {abierto && (
-                <DetalleF29 id={abierto} equipo={equipo} esAdmin={esAdmin}
-                    onCerrar={() => setAbierto(null)} onCambio={cargar} />
+                <DetalleF29 key={abierto} id={abierto} equipo={equipo} esAdmin={esAdmin} onIr={setAbierto}
+                    onCerrar={() => setAbierto(null)} onCambio={() => { cargar(); if (vista === 'clientes') cargarMatriz(); }} />
             )}
             {modal?.tipo === 'aviso' && (
                 <ModalAviso titulo={modal.aviso === 'disponible' ? 'Avisar «F29 disponible para pago»' : 'Avisar «F29 declarado»'}
@@ -551,6 +679,13 @@ const IvaMensual = () => {
             {modal?.tipo === 'guardado' && (
                 <ModalEstado titulo="Marcar guardadas en el SII" subtitulo={`${listosParaGuardar} declaración(es) con datos listos`}
                     pideMotivo={false} textoBoton="Marcar guardadas" onConfirmar={marcarGuardadas} onCerrar={() => setModal(null)} />
+            )}
+            {modal?.tipo === 'declarar' && (
+                <ModalEstado titulo="Marcar como declarado" subtitulo={modal.nombre}
+                    pideMotivo={false} pidePago={modal.pidePago} minFecha={`${periodo}-01`}
+                    nota={modal.pidePago ? null : 'No tienen impuesto a pagar: quedan declaradas sin fecha de pago.'}
+                    textoBoton="Marcar declarado"
+                    onConfirmar={declarar} onCerrar={() => setModal(null)} />
             )}
             {modal?.tipo === 'utm' && indicadores && (
                 <ModalUtm indicadores={indicadores} onGuardar={guardarUtm} onCerrar={() => setModal(null)} />

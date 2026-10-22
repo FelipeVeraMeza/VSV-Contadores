@@ -70,15 +70,15 @@ export const F29_CERRADO = new Set(['declarado', 'no_declarar']);
 export const ESTADOS_PREVIRED = ['pendiente', 'datos_listos', 'validada', 'cargada', 'notificada', 'pagada', 'sin_trabajadores', 'dnp', 'vencida'];
 
 export const ESTADO_PREVIRED = {
-    pendiente:        { label: 'Pendiente',           punto: 'bg-slate-400',   texto: 'text-slate-600' },
-    datos_listos:     { label: 'Datos listos',        punto: 'bg-sky-500',     texto: 'text-slate-700' },
-    validada:         { label: 'Validada',            punto: 'bg-indigo-500',  texto: 'text-slate-700' },
-    cargada:          { label: 'Cargada en Previred', punto: 'bg-violet-500',  texto: 'text-slate-700' },
-    notificada:       { label: 'Notificada',          punto: 'bg-amber-500',   texto: 'text-slate-700' },
-    pagada:           { label: 'Pagada',              punto: 'bg-emerald-500', texto: 'text-slate-600' },
-    sin_trabajadores: { label: 'Sin trabajadores',    punto: 'bg-slate-300',   texto: 'text-slate-400' },
-    dnp:              { label: 'Declarada sin pago',  punto: 'bg-orange-500',  texto: 'text-orange-700' },
-    vencida:          { label: 'Vencida',             punto: 'bg-red-500',     texto: 'text-red-600 font-medium' },
+    pendiente:        { label: 'Pendiente',           punto: 'bg-slate-400',   texto: 'text-slate-600', badge: 'bg-slate-100 text-slate-700 ring-slate-200' },
+    datos_listos:     { label: 'Datos listos',        punto: 'bg-sky-500',     texto: 'text-slate-700', badge: 'bg-sky-50 text-sky-700 ring-sky-200' },
+    validada:         { label: 'Validada',            punto: 'bg-indigo-500',  texto: 'text-slate-700', badge: 'bg-indigo-50 text-indigo-700 ring-indigo-200' },
+    cargada:          { label: 'Cargada en Previred', punto: 'bg-violet-500',  texto: 'text-slate-700', badge: 'bg-violet-50 text-violet-700 ring-violet-200' },
+    notificada:       { label: 'Notificada',          punto: 'bg-amber-500',   texto: 'text-slate-700', badge: 'bg-amber-50 text-amber-700 ring-amber-200' },
+    pagada:           { label: 'Pagada',              punto: 'bg-emerald-500', texto: 'text-slate-600', badge: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
+    sin_trabajadores: { label: 'Sin trabajadores',    punto: 'bg-slate-300',   texto: 'text-slate-400', badge: 'bg-white text-slate-400 ring-slate-200' },
+    dnp:              { label: 'Declarada sin pago',  punto: 'bg-orange-500',  texto: 'text-orange-700', badge: 'bg-orange-50 text-orange-700 ring-orange-200' },
+    vencida:          { label: 'Vencida',             punto: 'bg-red-500',     texto: 'text-red-600 font-medium', badge: 'bg-red-50 text-red-700 ring-red-200' },
 };
 
 export const TRANSICIONES_PREVIRED = {

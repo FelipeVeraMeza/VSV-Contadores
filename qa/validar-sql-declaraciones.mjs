@@ -164,6 +164,43 @@ const CONSULTAS = {
         FROM previred_planilla p JOIN empresa e ON e.id = p.empresa_id
         WHERE p.vencimiento = $1::date AND p.estado IN ('pendiente', 'datos_listos', 'validada', 'cargada', 'notificada') AND p.responsable_id IS NOT NULL`,
 
+    // ── 22-10-2026: meses pendientes, vista por cliente, comenzar y detalle
+    f29_pendientes_lista: `SELECT d.id,
+        EXISTS (SELECT 1 FROM f29_evento ev WHERE ev.declaracion_id = d.id AND ev.tipo = 'inicio') AS iniciado,
+        ARRAY(SELECT to_char(p.periodo, 'YYYY-MM') FROM f29_declaracion p
+               WHERE p.empresa_id = d.empresa_id AND p.vigente AND p.periodo < d.periodo
+                 AND p.periodo >= (d.periodo - interval '24 months') AND p.estado NOT IN ('declarado', 'no_declarar')
+               ORDER BY p.periodo) AS periodos_pendientes
+        FROM f29_declaracion d WHERE d.periodo = $1::date`,
+    f29_meses: `SELECT d.id, d.empresa_id, to_char(d.periodo, 'YYYY-MM') AS periodo, d.estado, d.total_pagar, d.responsable_id
+        FROM f29_declaracion d JOIN empresa e ON e.id = d.empresa_id
+        WHERE d.vigente AND d.periodo BETWEEN $1::date AND $2::date AND d.organizacion_id IS NOT DISTINCT FROM $3::uuid`,
+    f29_vecinos: `(SELECT 'anterior' AS lado, id, to_char(periodo, 'YYYY-MM') AS periodo, estado FROM f29_declaracion
+          WHERE empresa_id = $1 AND vigente AND periodo < $2::date ORDER BY periodo DESC LIMIT 1)
+        UNION ALL
+        (SELECT 'siguiente', id, to_char(periodo, 'YYYY-MM'), estado FROM f29_declaracion
+          WHERE empresa_id = $1 AND vigente AND periodo > $2::date ORDER BY periodo ASC LIMIT 1)`,
+    f29_otros_pendientes: `SELECT id, to_char(periodo, 'YYYY-MM') AS periodo, estado, total_pagar FROM f29_declaracion
+        WHERE empresa_id = $1 AND vigente AND id <> $2 AND periodo >= ($3::date - interval '24 months')
+          AND estado NOT IN ('declarado', 'no_declarar') ORDER BY periodo`,
+    f29_tomar: `UPDATE f29_declaracion SET responsable_id = $2 WHERE id = $1 AND responsable_id IS NULL`,
+    previred_control: `SELECT p.id,
+        (SELECT count(*) FROM rem_trabajador t WHERE t.empresa_id = p.empresa_id
+            AND (t.fecha_ingreso IS NULL OR t.fecha_ingreso <= (p.periodo + interval '1 month' - interval '1 day'))
+            AND (t.fecha_termino IS NULL OR t.fecha_termino >= p.periodo))::int AS liq_vigentes,
+        (SELECT count(*) FROM rem_liquidacion l WHERE l.empresa_id = p.empresa_id AND l.periodo = p.periodo
+            AND l.estado IN ('aprobada', 'pagada'))::int AS liq_aprobadas,
+        EXISTS (SELECT 1 FROM previred_evento ev WHERE ev.planilla_id = p.id AND ev.estado_hasta = 'dnp') AS tuvo_dnp,
+        ARRAY(SELECT to_char(q.periodo, 'YYYY-MM') FROM previred_planilla q WHERE q.empresa_id = p.empresa_id
+               AND q.periodo < p.periodo AND q.periodo >= (p.periodo - interval '24 months')
+               AND q.estado NOT IN ('pagada', 'sin_trabajadores') ORDER BY q.periodo) AS periodos_pendientes
+        FROM previred_planilla p WHERE p.periodo = $1::date`,
+    previred_vecinos: `(SELECT 'anterior' AS lado, id, to_char(periodo, 'YYYY-MM') AS periodo, estado FROM previred_planilla
+          WHERE empresa_id = $1 AND periodo < $2::date ORDER BY periodo DESC LIMIT 1)
+        UNION ALL
+        (SELECT 'siguiente', id, to_char(periodo, 'YYYY-MM'), estado FROM previred_planilla
+          WHERE empresa_id = $1 AND periodo > $2::date ORDER BY periodo ASC LIMIT 1)`,
+
     // ── CRM y cargador
     crm_lista_previred: `SELECT (to_jsonb(ec)->>'previred_password_encrypted') AS previred_password_encrypted FROM empresa_credenciales ec LIMIT 1`,
     resumen_con_periodo: `UPDATE documentos_emitidos_empresa SET monto_neto = $1, monto_iva = $2, monto_total = $3, fecha_emision = $4,
@@ -171,14 +208,23 @@ const CONSULTAS = {
 };
 
 let malas = 0;
+// Cada PREPARE va dentro de su propia transacción y con un nombre único por
+// corrida (22-10-2026): el pooler de Supabase reparte las sentencias sueltas
+// entre conexiones, así que un DEALLOCATE podía caer en otra conexión y la
+// corrida siguiente fallaba con «prepared statement already exists».
+const sufijo = Date.now().toString(36);
 const cli = await pool.connect();
 try {
     for (const [nombre, sql] of Object.entries(CONSULTAS)) {
+        const q = `q_${nombre}_${sufijo}`;
         try {
-            await cli.query(`PREPARE q_${nombre} AS ${sql}`);
-            await cli.query(`DEALLOCATE q_${nombre}`);
+            await cli.query('BEGIN');
+            await cli.query(`PREPARE ${q} AS ${sql}`);
+            await cli.query(`DEALLOCATE ${q}`);
+            await cli.query('ROLLBACK');
             console.log(`  ✔ ${nombre}`);
         } catch (e) {
+            await cli.query('ROLLBACK').catch(() => {});
             malas++;
             console.log(`  ✖ ${nombre}: ${e.message}`);
         }

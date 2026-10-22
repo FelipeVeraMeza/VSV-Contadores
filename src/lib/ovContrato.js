@@ -63,8 +63,10 @@ export function variablesDelContrato(d = {}) {
     repRegion: regionOficial(d.repRegion),
     repCorreo: d.repCorreo.trim(),
     repTelefono: formatearTelefono(d.repTelefono),
-    giro: d.giro.trim(),
-    codigoActividad: String(d.codigoActividad).trim(),
+    // Varios giros (Matías, 22-10-2026): las dos líneas de la 4ª los listan
+    // todos, en el mismo orden. El texto de la plantilla no cambia.
+    giro: Array.isArray(d.actividades) && d.actividades.length ? d.actividades.map((a) => a.glosa).join('; ') : d.giro.trim(),
+    codigoActividad: Array.isArray(d.actividades) && d.actividades.length ? d.actividades.map((a) => a.codigo).join(', ') : String(d.codigoActividad).trim(),
     fecha: fechaEnPalabras(d.fechaContrato),
     inicio: fechaEnPalabras(d.inicioVigencia),
     fin: fechaEnPalabras(d.finVigencia),

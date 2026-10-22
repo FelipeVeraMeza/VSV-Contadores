@@ -99,7 +99,7 @@ const COLUMNAS = new Set([
   'doc_error', 'doc_intentos', 'doc_tomado_at', 'contrato_version', 'fecha_contrato', 'inicio_vigencia', 'fin_vigencia',
   'aceptado_at', 'aceptado_ip', 'aceptado_ua', 'migrup_estado', 'migrup_enviado_at', 'firmado_at', 'correo_entregado_at',
   'correo_resultado', 'devolucion_solicitada_at', 'devolucion_datos_enc', 'devolucion_hecha_at', 'rechazo_motivo',
-  'empresa_id', 'persona_id', 'tarea_id', 'alta_at', 'vencida_at',
+  'empresa_id', 'persona_id', 'tarea_id', 'alta_at', 'vencida_at', 'actividades',
 ]);
 
 function sets(campos, desde) {
@@ -110,6 +110,19 @@ function sets(campos, desde) {
     partes.push(`${k} = $${desde + valores.length}`);
   }
   return { partes, valores };
+}
+
+// La columna `actividades` llega con la migración del 22-10-2026. Hasta que se
+// aplique, se guarda un solo giro (en `giro` y `codigo_actividad`) y el
+// formulario no se cae. Se recuerda solo el «sí»: al aplicar la migración se
+// nota sin reiniciar el servidor.
+let hayColumnaActividades = false;
+export async function tieneColumnaActividades(c = pool) {
+  if (hayColumnaActividades) return true;
+  const { rows } = await c.query(
+    `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ov_solicitud' AND column_name = 'actividades'`);
+  hayColumnaActividades = rows.length > 0;
+  return hayColumnaActividades;
 }
 
 /** Escribe columnas sin cambiar el estado. */
@@ -168,6 +181,11 @@ export function datosDe(s) {
     repDireccion: s.rep_direccion, repComuna: s.rep_comuna, repRegion: s.rep_region, repCorreo: s.rep_correo,
     repTelefono: s.rep_telefono, giro: s.giro, codigoActividad: s.codigo_actividad, situacion: s.situacion,
     domicilioActual: s.domicilio_actual,
+    // Varios giros del SII (22-10-2026). Un expediente anterior, o sin la
+    // migración, tiene uno solo: el de `giro` y `codigo_actividad`.
+    actividades: Array.isArray(s.actividades) && s.actividades.length
+      ? s.actividades
+      : (s.codigo_actividad ? [{ codigo: s.codigo_actividad, glosa: s.giro }] : []),
   };
 }
 
@@ -498,6 +516,7 @@ export async function guardarDatos(token, entrada, { hoy = hoyChile() } = {}) {
       rep_direccion: d.repDireccion, rep_comuna: d.repComuna, rep_region: d.repRegion,
       rep_correo: d.repCorreo, rep_telefono: d.repTelefono, giro: d.giro, codigo_actividad: d.codigoActividad,
       situacion: d.situacion, domicilio_actual: d.domicilioActual,
+      ...(await tieneColumnaActividades(c) ? { actividades: JSON.stringify(d.actividades) } : {}),
     };
     const corrige = s.estado !== 'pagada';
     s = s.estado === 'pagada'

@@ -13,6 +13,9 @@
 // ============================================================================
 import { cleanRut, validateRut, formatRut } from './rut.js';
 import { buscarComuna, normalizarNombre } from './comunasChile.js';
+import { actividadPorCodigo } from './actividadesSii.js';
+
+export const MAX_ACTIVIDADES = 10;
 
 // ---------------------------------------------------------------------------
 // PRECIO · «$45.000 + IVA por 12 meses, para siempre» (Matías, 20-10-2026).
@@ -240,10 +243,25 @@ export function validarDatos(entrada = {}) {
   const repTelefono = normalizarTelefono(entrada.repTelefono);
   if (!repTelefono) e.repTelefono = 'El teléfono debe tener entre 8 y 12 dígitos (por ejemplo +56 9 1234 5678).';
 
-  const giro = texto(entrada.giro, 250);
-  if (giro.length < 3) e.giro = 'Escribe el giro o actividad económica.';
-  const codigoActividad = String(entrada.codigoActividad ?? '').replace(/\D/g, '');
-  if (!/^\d{6}$/.test(codigoActividad)) e.codigoActividad = 'El código de actividad del SII tiene 6 dígitos.';
+  // GIROS DE LA LISTA DEL SII (Matías, 22-10-2026): se eligen de la lista,
+  // el código va solo y puede haber más de uno. La glosa es la OFICIAL del
+  // SII (actividadesSii.js), nunca la que escriba el cliente. El primero es el
+  // principal. `codigoActividad` suelto sigue sirviendo (un solo giro).
+  const pedidas = Array.isArray(entrada.actividades) && entrada.actividades.length
+    ? entrada.actividades.map((a) => (a && typeof a === 'object' ? a.codigo : a))
+    : (entrada.codigoActividad ? [entrada.codigoActividad] : []);
+  const actividades = [];
+  const desconocidos = [];
+  for (const c of pedidas) {
+    const a = actividadPorCodigo(c);
+    if (!a) { desconocidos.push(String(c ?? '').slice(0, 10)); continue; }
+    if (!actividades.some((x) => x.codigo === a.codigo)) actividades.push({ codigo: a.codigo, glosa: a.glosa });
+  }
+  if (desconocidos.length) e.actividades = `El código ${desconocidos[0]} no está en la lista del SII.`;
+  else if (!actividades.length) e.actividades = 'Busca y elige al menos un giro de la lista del SII.';
+  else if (actividades.length > MAX_ACTIVIDADES) e.actividades = `Puedes elegir hasta ${MAX_ACTIVIDADES} giros.`;
+  const giro = actividades.map((a) => a.glosa).join('; ').slice(0, 2000);
+  const codigoActividad = actividades[0]?.codigo || '';
 
   const situacion = SITUACIONES.includes(entrada.situacion) ? entrada.situacion : null;
   if (!situacion) e.situacion = 'Indica si es una empresa nueva o un traslado.';
@@ -254,7 +272,7 @@ export function validarDatos(entrada = {}) {
     tipoCliente, categoriaSii, razonSocial,
     rutEmpresa: rutEmpresaLimpio, repNombre, repRut: repRutLimpio,
     repDireccion, repComuna: comuna?.comuna || null, repRegion: comuna?.region || null,
-    repCorreo, repTelefono, giro, codigoActividad, situacion, domicilioActual,
+    repCorreo, repTelefono, giro, codigoActividad, actividades, situacion, domicilioActual,
   };
   return { ok: Object.keys(e).length === 0, datos, errores: e };
 }

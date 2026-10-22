@@ -28,10 +28,11 @@ import {
 } from '../lib/previredLayout.js';
 import {
     puedeIrPrevired, esRetrocesoPrevired, ESTADO_PREVIRED, ESTADOS_PREVIRED, vencimientoDelPeriodo, nombrePeriodo,
+    sumarMesesPeriodo,
 } from '../lib/declaraciones.js';
 import {
     leerPeriodo, fechaPeriodo, feriados, parametrosVigentes, alcance, filaPermitida, anotarPrevired,
-    correosDeAviso, aEntero, aDecimal, equipoDe,
+    correosDeAviso, aEntero, aDecimal, equipoDe, errorFechaPago,
 } from '../utils/declaracionesComun.js';
 import { correoPrevired, lanzarAvisos, progresoAvisos } from '../utils/avisosDeclaracion.js';
 
@@ -267,7 +268,21 @@ export const listarPrevired = async (req, res) => {
                     p.totales, p.total_pagar, p.archivo_at, p.cargada_at, p.notificada_at, p.pagada_at, p.fecha_pago,
                     p.responsable_id, u.nombre AS responsable_nombre, p.updated_at,
                     e.razon_social, e.rut_encrypted, e.email_corporativo, f.correos_aviso,
-                    (c.previred_password_encrypted IS NOT NULL AND c.previred_password_encrypted <> '') AS tiene_clave
+                    (c.previred_password_encrypted IS NOT NULL AND c.previred_password_encrypted <> '') AS tiene_clave,
+                    -- LISTA DE CONTROL DEL MES (22-10-2026): liquidaciones del mes,
+                    -- carga a Previred, aviso al cliente, DNP y meses sin cerrar.
+                    (SELECT count(*) FROM rem_trabajador t WHERE t.empresa_id = p.empresa_id
+                        AND (t.fecha_ingreso IS NULL OR t.fecha_ingreso <= (p.periodo + interval '1 month' - interval '1 day'))
+                        AND (t.fecha_termino IS NULL OR t.fecha_termino >= p.periodo))::int AS liq_vigentes,
+                    (SELECT count(*) FROM rem_liquidacion l WHERE l.empresa_id = p.empresa_id AND l.periodo = p.periodo
+                        AND l.estado IN ('aprobada', 'pagada'))::int AS liq_aprobadas,
+                    EXISTS (SELECT 1 FROM previred_evento ev WHERE ev.planilla_id = p.id AND ev.estado_hasta = 'dnp') AS tuvo_dnp,
+                    EXISTS (SELECT 1 FROM previred_evento ev WHERE ev.planilla_id = p.id AND ev.tipo = 'inicio') AS iniciado,
+                    ARRAY(SELECT to_char(q.periodo, 'YYYY-MM') FROM previred_planilla q
+                           WHERE q.empresa_id = p.empresa_id AND q.periodo < p.periodo
+                             AND q.periodo >= (p.periodo - interval '24 months')
+                             AND q.estado NOT IN ('pagada', 'sin_trabajadores')
+                           ORDER BY q.periodo) AS periodos_pendientes
                FROM previred_planilla p
                JOIN empresa e ON e.id = p.empresa_id
                LEFT JOIN usuario u ON u.id = p.responsable_id
@@ -348,7 +363,7 @@ export const crearPlanilla = async (req, res) => {
 
 const leerDetalle = async (p) => {
     const periodo = periodoDeFila(p);
-    const [{ rows: lineas }, { rows: eventos }, { rows: [emp] }, { rows: [liq] }, ctx, { rows: [resp] }] = await Promise.all([
+    const [{ rows: lineas }, { rows: eventos }, { rows: [emp] }, { rows: [liq] }, ctx, { rows: [resp] }, { rows: vecinos }, { rows: pendientes }] = await Promise.all([
         pool.query(`SELECT * FROM previred_linea WHERE planilla_id = $1 ORDER BY orden, created_at`, [p.id]),
         pool.query(`SELECT id, tipo, estado_desde, estado_hasta, motivo, detalle, usuario_nombre, created_at
                       FROM previred_evento WHERE planilla_id = $1 ORDER BY created_at DESC LIMIT 100`, [p.id]),
@@ -366,6 +381,16 @@ const leerDetalle = async (p) => {
                       FROM rem_liquidacion WHERE empresa_id = $1 AND periodo = $2::date`, [p.empresa_id, fechaPeriodo(periodo)]),
         contexto(p),
         pool.query(`SELECT nombre FROM usuario WHERE id = $1`, [p.responsable_id]),
+        pool.query(`(SELECT 'anterior' AS lado, id, to_char(periodo, 'YYYY-MM') AS periodo, estado FROM previred_planilla
+                      WHERE empresa_id = $1 AND periodo < $2::date ORDER BY periodo DESC LIMIT 1)
+                    UNION ALL
+                    (SELECT 'siguiente', id, to_char(periodo, 'YYYY-MM'), estado FROM previred_planilla
+                      WHERE empresa_id = $1 AND periodo > $2::date ORDER BY periodo ASC LIMIT 1)`,
+            [p.empresa_id, fechaPeriodo(periodo)]),
+        pool.query(`SELECT id, to_char(periodo, 'YYYY-MM') AS periodo, estado, total_pagar FROM previred_planilla
+                     WHERE empresa_id = $1 AND id <> $2 AND periodo >= ($3::date - interval '24 months')
+                       AND estado NOT IN ('pagada', 'sin_trabajadores')
+                     ORDER BY periodo`, [p.empresa_id, p.id, fechaPeriodo(periodo)]),
     ]);
     return {
         ...p, periodo, vencimiento: iso(p.vencimiento), fecha_pago: iso(p.fecha_pago),
@@ -380,6 +405,8 @@ const leerDetalle = async (p) => {
             movimiento_desde: iso(l.movimiento_desde), movimiento_hasta: iso(l.movimiento_hasta),
         })),
         eventos,
+        vecinos: Object.fromEntries(vecinos.map(v => [v.lado, { id: v.id, periodo: v.periodo, estado: v.estado }])),
+        otros_pendientes: pendientes.map(x => ({ ...x, total_pagar: Number(x.total_pagar) || 0 })),
         liquidaciones: liq || { total: 0, aprobadas: 0, vigentes: 0 },
         topes: { afp: ctx.topeAfp, cesantia: ctx.topeCesantia, mutual: ctx.mutual },
         layout: { version: LAYOUT_VERSION, validado: LAYOUT_VALIDADO },
@@ -570,6 +597,8 @@ export const aplicarEstadoPrevired = async (p, hasta, req, { motivo = '', fechaP
         if (hasta === 'validada' && (p.errores > 0 || !p.trabajadores)) falla(409, 'Solo se valida una planilla con trabajadores y sin errores.');
         if (hasta === 'sin_trabajadores' && String(motivo).trim().length < 5) falla(400, 'Indica por qué no tiene trabajadores este mes.');
         if (hasta === 'pagada' && !fechaPago) falla(400, 'Indica la fecha de pago.');
+        const fechaMala = errorFechaPago(fechaPago, periodoDeFila(p));
+        if (fechaMala) falla(400, fechaMala);
     }
     const sets = ['estado = $2', 'updated_at = now()'];
     const vals = [p.id, hasta];
@@ -640,6 +669,108 @@ export const editarPlanilla = async (req, res) => {
     } catch (error) {
         console.error('❌ [PREVIRED] Error editando la planilla:', error.message);
         return res.status(500).json({ success: false, message: 'No se pudo guardar.' });
+    }
+};
+
+// ---------------------------------------------------------------------------
+// COMENZAR EL PROCESO · 22-10-2026
+// ---------------------------------------------------------------------------
+// Quien lo aprieta toma la planilla (si no tenía responsable), se cargan los
+// trabajadores desde las liquidaciones aprobadas y se valida. Queda en el
+// historial que el mes se empezó a trabajar.
+export const comenzarPrevired = async (req, res) => {
+    try {
+        const p = await filaPermitida(req, 'previred_planilla', req.params.id);
+        if (!p) return res.status(404).json({ success: false, message: 'Esa planilla no existe.' });
+        if (!['pendiente', 'datos_listos'].includes(p.estado)) {
+            return res.status(409).json({ success: false, message: 'Esta planilla ya está en curso.' });
+        }
+        if (!p.responsable_id && req.user?.usuarioId) {
+            await pool.query(`UPDATE previred_planilla SET responsable_id = $2 WHERE id = $1 AND responsable_id IS NULL`, [p.id, req.user.usuarioId]);
+        }
+        const cargadas = await cargarDesdeLiquidaciones(p, req);
+        const act = await validarYResumir(p.id);
+        await anotarPrevired(null, p.id, req, {
+            tipo: 'inicio', desde: p.estado, hasta: act?.estado || p.estado,
+            detalle: { lineas: cargadas, errores: act?.errores || 0 },
+        });
+        const { rows: [fin] } = await pool.query(`SELECT * FROM previred_planilla WHERE id = $1`, [p.id]);
+        return res.json({ success: true, cargadas, planilla: await leerDetalle(fin) });
+    } catch (error) {
+        console.error('❌ [PREVIRED] Error comenzando el proceso:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudo comenzar el proceso.' });
+    }
+};
+
+/** Varias a la vez: «cargadas en Previred», «pagadas», «declaradas sin pago». */
+export const estadoMasivoPrevired = async (req, res) => {
+    try {
+        const { ids, estado, motivo, fechaPago, folio } = req.body || {};
+        if (!Array.isArray(ids) || !ids.length || ids.length > 500) {
+            return res.status(400).json({ success: false, message: 'Elige entre 1 y 500 planillas.' });
+        }
+        const fp = fechaPago && /^\d{4}-\d{2}-\d{2}$/.test(fechaPago) ? fechaPago : null;
+        const ok = [], fallas = [];
+        for (const id of ids) {
+            const p = await filaPermitida(req, 'previred_planilla', id);
+            if (!p) { fallas.push({ id, motivo: 'No existe.' }); continue; }
+            try {
+                await aplicarEstadoPrevired(p, estado, req, { motivo, fechaPago: fp, folio });
+                ok.push(id);
+            } catch (e) {
+                fallas.push({ id, motivo: e.message });
+            }
+        }
+        return res.json({ success: true, cambiadas: ok.length, fallas });
+    } catch (error) {
+        console.error('❌ [PREVIRED] Error en el cambio masivo:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudo aplicar el cambio.' });
+    }
+};
+
+/** Cliente por fila y un mes por columna, con el estado de cada planilla. */
+export const mesesPrevired = async (req, res) => {
+    try {
+        const hasta = leerPeriodo(req.query.hasta);
+        const n = Math.min(12, Math.max(3, parseInt(req.query.meses, 10) || 6));
+        if (!hasta) return res.status(400).json({ success: false, message: 'Período inválido (YYYY-MM).' });
+        const meses = Array.from({ length: n }, (_, i) => sumarMesesPeriodo(hasta, i - n + 1));
+        const s = await alcance(req, 'p', 3);
+        const { rows } = await pool.query(
+            `SELECT p.id, p.empresa_id, to_char(p.periodo, 'YYYY-MM') AS periodo, p.estado, p.total_pagar,
+                    p.trabajadores, p.errores, p.vencimiento, p.fecha_pago,
+                    e.razon_social, e.rut_encrypted, u.nombre AS responsable_nombre, p.responsable_id
+               FROM previred_planilla p
+               JOIN empresa e ON e.id = p.empresa_id
+               LEFT JOIN usuario u ON u.id = p.responsable_id
+              WHERE p.periodo BETWEEN $1::date AND $2::date AND ${s.sql}
+              ORDER BY e.razon_social, p.periodo`,
+            [fechaPeriodo(meses[0]), fechaPeriodo(hasta), ...s.params]);
+        const porEmpresa = new Map();
+        for (const r of rows) {
+            if (!porEmpresa.has(r.empresa_id)) {
+                porEmpresa.set(r.empresa_id, {
+                    empresa_id: r.empresa_id, razon_social: r.razon_social, rut: rutVisible(r.rut_encrypted),
+                    responsable_nombre: null, celdas: {}, pendientes: 0, por_pagar: 0,
+                });
+            }
+            const f = porEmpresa.get(r.empresa_id);
+            f.responsable_nombre = r.responsable_nombre || f.responsable_nombre;
+            f.responsable_id = r.responsable_id || f.responsable_id || null;
+            f.celdas[r.periodo] = {
+                id: r.id, estado: r.estado, total_pagar: Number(r.total_pagar) || 0,
+                trabajadores: Number(r.trabajadores) || 0, errores: Number(r.errores) || 0,
+                vencimiento: iso(r.vencimiento), fecha_pago: iso(r.fecha_pago),
+            };
+            if (!['pagada', 'sin_trabajadores'].includes(r.estado)) {
+                f.pendientes++;
+                f.por_pagar += Number(r.total_pagar) || 0;
+            }
+        }
+        return res.json({ success: true, meses, filas: [...porEmpresa.values()] });
+    } catch (error) {
+        console.error('❌ [PREVIRED] Error en la vista mensual:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudo cargar la vista mensual.' });
     }
 };
 

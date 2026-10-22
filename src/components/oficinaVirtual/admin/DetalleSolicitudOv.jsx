@@ -99,7 +99,9 @@ export default function DetalleSolicitudOv({ id, onCerrar, onCambio }) {
                 <Fila etiqueta="Domicilio">{s.repDireccion}, {s.repComuna} ({s.repRegion})</Fila>
                 <Fila etiqueta="Correo">{s.repCorreo}</Fila>
                 <Fila etiqueta="Teléfono">{s.repTelefono}</Fila>
-                <Fila etiqueta="Giro">{s.giro} · {s.codigoActividad}</Fila>
+                <Fila etiqueta={(s.actividades || []).length > 1 ? 'Giros' : 'Giro'}>
+                  {(s.actividades?.length ? s.actividades : [{ codigo: s.codigoActividad, glosa: s.giro }]).map((a) => <span key={a.codigo} className="block">{a.codigo} · {a.glosa}</span>)}
+                </Fila>
                 <Fila etiqueta="Situación">{s.situacion === 'traslado' ? `Traslado desde ${s.domicilioActual}` : 'Empresa nueva'}</Fila>
               </dl>
             ) : <p className="text-[13px] text-slate-400">Todavía no completa los datos. Correo del pago: {s.correo}</p>}
