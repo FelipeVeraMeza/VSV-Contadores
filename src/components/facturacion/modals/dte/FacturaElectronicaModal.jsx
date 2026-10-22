@@ -201,6 +201,11 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
     setItem(prev => (esGlosaAutomatica(prev.descripcionProducto) ? { ...prev, descripcionProducto: glosa } : prev));
     setBulkRows(prev => prev.map(r => (esGlosaAutomatica(r.observacion) ? { ...r, observacion: glosa } : r)));
   };
+  // «EL CLIENTE YA PAGÓ» · 22-10-2026. Con la casilla marcada, la factura queda
+  // pagada apenas se emite (fecha y medio), sin ir después al Cobro del Mes.
+  const hoyLocal = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+  const [yaPagada, setYaPagada] = useState({ activo: false, medio: 'transferencia', fecha: hoyLocal() });
+  const [resultadoPago, setResultadoPago] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
   const [folioGenerado, setFolioGenerado] = useState(null);
@@ -300,6 +305,8 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
     if (!isOpen) return;
     setIsFinished(false);
     setFolioGenerado(null);
+    setYaPagada({ activo: false, medio: 'transferencia', fecha: hoyLocal() });
+    setResultadoPago(null);
     setEmpresaEncontrada(null); 
     setSearchTerm("");
     setShowSuggestions(false);
@@ -822,15 +829,17 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
           unidad: '1',
           precio: String(item.precio).replace(/[^0-9]/g, ''),
           descripcion: item.descripcionProducto
-        }
+        },
+        pagoPrevio: yaPagada.activo ? { medio: yaPagada.medio, fecha: yaPagada.fecha } : null,
       };
 
       const res = await apiDTE.emitirManual(payload);
 
       const data = await res.json();
       if (!res.ok || data?.ok === false) throw new Error(data?.error || "Error SII");
-      
+
       setFolioGenerado(data.folio);
+      setResultadoPago(yaPagada.activo ? { pagada: data.pagada === true, aviso: data.avisoPago || null } : null);
       setIsFinished(true);
     } catch (err) {
       toast({ variant: "destructive", title: "Fallo de Emisión", description: err.message });
@@ -898,6 +907,9 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                 <div>
                   <h3 className="text-3xl font-black uppercase italic tracking-tighter mb-1">¡Proceso Finalizado!</h3>
                   <p className="font-mono text-xl text-emerald-600 font-bold">Folio N° {folioGenerado}</p>
+                  {resultadoPago && (resultadoPago.pagada
+                    ? <p className="mt-2 text-sm text-emerald-400">Quedó marcada como pagada en el Cobro del Mes.</p>
+                    : <p className="mt-2 text-sm text-amber-300">{resultadoPago.aviso || 'No quedó marcada como pagada: márcala en Cobro del Mes.'}</p>)}
                 </div>
                 {/* Descargar va PRIMERO: es lo que se quiere hacer estando acá.
                     «Volver al CRM» cierra el cuadro y, con él, la última
@@ -1046,6 +1058,37 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                       <div className="md:col-span-2 space-y-2">
                         <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Observaciones / Mes</Label>
                         <Input value={cleanStr(item.descripcionProducto)} onChange={(e) => setItem({ ...item, descripcionProducto: e.target.value })} className="h-12 bg-slate-50 border-[#efe8dd] rounded-xl uppercase" placeholder="EJ: SERVICIOS CORRESPONDIENTES A..." />
+                      </div>
+                      {/* EL CLIENTE YA PAGÓ · 22-10-2026: la factura queda pagada al emitirse. */}
+                      <div className={`md:col-span-2 rounded-xl border px-4 py-3 transition-colors ${yaPagada.activo ? 'border-emerald-300 bg-emerald-50/60' : 'border-[#efe8dd] bg-white'}`}>
+                        <label className="flex cursor-pointer items-start gap-3">
+                          <input type="checkbox" checked={yaPagada.activo} onChange={(e) => setYaPagada((p) => ({ ...p, activo: e.target.checked }))}
+                            className="mt-0.5 h-4 w-4 accent-emerald-600" />
+                          <span>
+                            <span className="block text-[13px] font-medium text-slate-800">El cliente ya pagó esta factura</span>
+                            <span className="block text-[11px] text-slate-500">Queda como pagada apenas se emita: no hay que marcarla después en el Cobro del Mes. Queda registrado que tú lo indicaste.</span>
+                          </span>
+                        </label>
+                        {yaPagada.activo && (
+                          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                            <div className="space-y-1">
+                              <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Medio de pago</Label>
+                              <select value={yaPagada.medio} onChange={(e) => setYaPagada((p) => ({ ...p, medio: e.target.value }))}
+                                className="h-10 w-full rounded-xl border border-[#efe8dd] bg-white px-3 text-sm text-slate-800 outline-none focus:border-emerald-400">
+                                <option value="transferencia">Transferencia</option>
+                                <option value="tarjeta">Tarjeta (Flow, Webpay)</option>
+                                <option value="efectivo">Efectivo</option>
+                                <option value="cheque">Cheque</option>
+                                <option value="otro">Otro</option>
+                              </select>
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Fecha del pago</Label>
+                              <input type="date" value={yaPagada.fecha} max={hoyLocal()} onChange={(e) => setYaPagada((p) => ({ ...p, fecha: e.target.value }))}
+                                className="h-10 w-full rounded-xl border border-[#efe8dd] bg-white px-3 text-sm text-slate-800 outline-none focus:border-emerald-400" />
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>

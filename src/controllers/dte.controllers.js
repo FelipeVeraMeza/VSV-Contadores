@@ -191,6 +191,58 @@ const tomarSiiPara = async (req, res, etiqueta) => {
     return { credenciales, clave };
 };
 
+// ============================================================================
+// «EL CLIENTE YA PAGÓ» AL EMITIR · 22-10-2026
+// ----------------------------------------------------------------------------
+// Felipe: «aquí también puedo colocar que ya fue pagada… se hace al tiro y
+// todos los demás pasos en automático». Pasa con la oficina virtual que se paga
+// por adelantado: el cliente pagó antes de que exista la factura, y había que
+// emitirla y después ir al Cobro del Mes a buscar el folio para marcarla.
+//
+// Hace lo mismo que marcar «Pagada» a mano (cobros.controllers.js ·
+// cambiarEstadoCobro): estado PAGADA y fecha de pago. Además guarda el medio de
+// pago y deja la línea en la bitácora con quién lo declaró. Ese es el visto
+// bueno registrado de la regla del 06-10: una persona dice «este cliente pagó».
+// Solo toca el cobro de ESTE folio, y solo si estaba pendiente.
+// ============================================================================
+export const MEDIOS_PAGO = ['transferencia', 'efectivo', 'cheque', 'tarjeta', 'otro'];
+
+/** Valida lo que manda la pantalla. Devuelve { medio, fecha } o lanza con el motivo. */
+export function leerPagoPrevio(p, hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' })) {
+    if (!p) return null;
+    const medio = String(p.medio || '').toLowerCase();
+    if (!MEDIOS_PAGO.includes(medio)) throw new Error('Elige con qué pagó el cliente.');
+    const fecha = String(p.fecha || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || Number.isNaN(new Date(`${fecha}T12:00:00Z`).getTime())) throw new Error('La fecha del pago no es válida.');
+    if (fecha > hoy) throw new Error('La fecha del pago no puede ser futura.');
+    return { medio, fecha };
+}
+
+export async function marcarPagadaAlEmitir(req, { folio, organizacionId, pago }, cliente = pool) {
+    const { rows } = await cliente.query(
+        `UPDATE cobro_mensual c
+            SET estado = 'PAGADA',
+                fecha_pago = ($3::date::timestamp + interval '12 hours') AT TIME ZONE 'America/Santiago',
+                medio_pago = $4,
+                updated_at = NOW()
+          WHERE TRIM(c.folio) = $1
+            AND c.organizacion_id IS NOT DISTINCT FROM $2::uuid
+            AND c.estado IN ('PENDIENTE_PAGO', 'POR_EMITIR')
+          RETURNING c.id, c.folio, c.periodo, COALESCE(c.monto_facturado, c.monto_esperado) AS monto,
+                    (SELECT razon_social FROM empresa e WHERE e.id = c.empresa_id) AS razon_social`,
+        [String(folio).trim(), organizacionId || null, pago.fecha, pago.medio]);
+    const c = rows[0];
+    if (!c) return { pagada: false, motivo: `No se encontró el cobro pendiente de la factura N° ${folio}: márcala pagada en Cobro del Mes.` };
+    const monto = Number(c.monto || 0);
+    await registrar(req, {
+        modulo: 'cobros', accion: 'cambiar_estado', entidad: 'cobro', entidadId: c.id,
+        descripcion: `Cobro PENDIENTE_PAGO → PAGADA al emitir · factura ${c.folio} de ${c.razon_social || '(empresa desconocida)'}`
+            + `${monto ? ` · $${monto.toLocaleString('es-CL')}` : ''} · ${pago.medio}, pagado el ${pago.fecha.split('-').reverse().join('-')}`,
+        detalle: { estado: 'PAGADA', estadoAnterior: 'PENDIENTE_PAGO', folio: c.folio, razonSocial: c.razon_social, monto, medio: pago.medio, fechaPago: pago.fecha, alEmitir: true },
+    });
+    return { pagada: true, cobroId: c.id };
+}
+
 export const emitirManualController = async (req, res) => {
     try {
         const datosFactura = req.body; 
@@ -205,6 +257,11 @@ export const emitirManualController = async (req, res) => {
         if (await empresaAjena(req, empresaId)) {
             return res.status(403).json({ ok: false, error: 'Esa empresa no es de tu organización.' });
         }
+        // «El cliente ya pagó»: se valida ANTES de abrir el robot, para que un
+        // dato mal escrito no deje una factura emitida y el pago sin anotar.
+        let pagoPrevio = null;
+        try { pagoPrevio = leerPagoPrevio(req.body.pagoPrevio); }
+        catch (e) { return res.status(400).json({ ok: false, error: e.message }); }
 
         const sii = await tomarSiiPara(req, res, 'factura afecta (33)');
         if (!sii) return;
@@ -222,6 +279,19 @@ export const emitirManualController = async (req, res) => {
             resultado: result?.ok === false ? 'error' : 'ok',
             detalle: { tipoDte: 33, rutReceptor: datosFactura.rutReceptor, empresaId },
         });
+        if (pagoPrevio && result?.ok !== false && result?.folio) {
+            // La factura ya está emitida ante el SII: si esto falla, no se
+            // deshace nada; se avisa para marcarla a mano.
+            try {
+                const p = await marcarPagadaAlEmitir(req, { folio: result.folio, organizacionId: orgDe(req), pago: pagoPrevio });
+                result.pagada = p.pagada;
+                if (!p.pagada) result.avisoPago = p.motivo;
+            } catch (e) {
+                console.error('❌ No se pudo marcar pagada al emitir:', e.message);
+                result.pagada = false;
+                result.avisoPago = `La factura N° ${result.folio} se emitió, pero no quedó marcada como pagada: márcala en Cobro del Mes.`;
+            }
+        }
         return res.status(200).json(result);
         } finally {
             soltarCuenta(sii.clave);
