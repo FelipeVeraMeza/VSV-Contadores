@@ -136,7 +136,9 @@ describe('Alta sin factura (boleta o sin inicio de actividades)', () => {
   test('C22 P · con un cobro PAGADO del mes del contrato, por $45.000 neto, sin folio', async () => {
     const { rows: [c] } = await q(`SELECT estado, monto_esperado, folio, to_char(periodo, 'YYYY-MM') AS periodo, nota_precio, medio_pago FROM cobro_mensual WHERE id = $1`, [alta.cobroId]);
     assert.equal(c.estado, 'PAGADA'); assert.equal(Number(c.monto_esperado), 45000); assert.equal(c.folio, null);
-    assert.equal(c.periodo, hoy.slice(0, 7)); assert.match(c.nota_precio, /boleta pendiente/); assert.equal(c.medio_pago, 'tarjeta');
+    assert.equal(c.periodo, hoy.slice(0, 7)); assert.match(c.nota_precio, /boleta pendiente/);
+    // Desde el 23-10-2026 un pago por Flow queda como 'flow' (antes 'tarjeta').
+    assert.equal(c.medio_pago, 'flow');
   });
   test('C23 P · el pago de Flow queda ligado a ese cobro', async () => {
     const { rows: [p] } = await q(`SELECT cobro_id FROM pago_flow WHERE id = $1`, [s.pago_flow_id]);
