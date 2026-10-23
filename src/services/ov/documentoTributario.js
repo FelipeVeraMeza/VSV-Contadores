@@ -31,35 +31,49 @@ import { pool } from '../../database/db.js';
 import { credencialesDelSistema, puedeUsarCuentaDelSistema } from '../../utils/credencialesFacturacion.js';
 import { claveDeCuenta, cuentaOcupada, tomarCuenta, soltarCuenta } from '../../utils/candadoSii.js';
 import { cleanRut } from '../../lib/rut.js';
+import { mesPagoPorDefecto } from '../../lib/vencimiento.js';
 import { PRECIO_NETO, PRECIO_TOTAL, PLAN_OV_ONLINE, fechaCorta, pesos, rutParaMostrar } from '../../lib/ovSolicitud.js';
-import { enTransaccion, actualizar, anotar, datosDe, dia, esPrueba } from './solicitudes.js';
+import { enTransaccion, actualizar, anotar, datosDe, dia, esPrueba, ErrorOv } from './solicitudes.js';
 import { crearTarea, avisarEquipo } from './avisos.js';
 
 export const MINUTOS_EMITIENDO = 20;
 const ESTADOS_SIN_FACTURA = ['devolucion_solicitada', 'devuelta', 'rechazada'];
 
-/** Lo que recibe el robot (mismo formato que el formulario de factura). */
-export function datosParaRobot(s, datos, organizacionId) {
+/**
+ * Lo que recibe el robot: EXACTAMENTE lo que manda «Facturación → Emitir DTE →
+ * Factura Única» (FacturaElectronicaModal.jsx · handleSubmitUnica), para que la
+ * factura de la venta online sea una factura manual más, «con el RUT de la
+ * empresa, como siempre se ha hecho» (Felipe, 22-10-2026):
+ *   · la empresa del Búnker si ya está (por su RUT); si no, 'EXTERNO' y el
+ *     robot la crea, igual que al facturar a mano a un RUT nuevo;
+ *   · plan como concepto, $45.000 neto, mes del servicio = el del contrato y
+ *     mes de pago = el sugerido (el siguiente);
+ *   · y queda PAGADA (el «el cliente ya pagó» de esa pantalla): ver pagarConFlow.
+ */
+export function datosParaRobot(s, datos, organizacionId, empresaId = null) {
   const [cuerpo, dv] = cleanRut(datos.rutEmpresa).split('-');
   const inicio = dia(s.inicio_vigencia); const fin = dia(s.fin_vigencia);
+  const periodo = (dia(s.fecha_contrato) || '').slice(0, 7) || null;
   return {
-    empresa_id: 'EXTERNO',
-    organizacion_id: organizacionId,
-    tipo_documento: '33',
+    empresa_id: empresaId || 'EXTERNO',
+    periodoServicio: periodo,
+    mesPago: periodo ? mesPagoPorDefecto(periodo) : null,
+    razonSocial: datos.razonSocial,
     rutReceptor: cuerpo,
     dvReceptor: dv,
-    razonSocial: datos.razonSocial,
-    contactoReceptor: datos.repCorreo,
     ciudadEmisor: 'Santiago',
+    telefonoEmisor: '56978278733',
     ciudadReceptor: 'Santiago',
-    periodoServicio: (dia(s.fecha_contrato) || '').slice(0, 7) || null,
+    contactoReceptor: datos.repCorreo,
     producto: {
-      nombre: 'Oficina virtual anual',
+      nombre: PLAN_OV_ONLINE,
       cantidad: '1',
       unidad: '1',
       precio: String(PRECIO_NETO),
-      descripcion: `Subarriendo de oficina virtual para domicilio tributario en Padre Mariano 103, oficina 201, Providencia. Vigencia del ${fechaCorta(inicio)} al ${fechaCorta(fin)}. Solicitud ${s.codigo}.`,
+      descripcion: `OFICINA VIRTUAL ANUAL · VIGENCIA ${fechaCorta(inicio)} AL ${fechaCorta(fin)} · ${s.codigo}`,
     },
+    tipo_documento: '33',
+    organizacion_id: organizacionId,
   };
 }
 
@@ -113,6 +127,21 @@ export async function emitirDocumento(id, deps = {}) {
     if (!s) return { omitida: true };
     const datos = datosDe(s);
 
+    // SIN PAGO CONFIRMADO DE FLOW, NO HAY FACTURA (22-10-2026). La OV-2026-0092
+    // quedó «pagada» por el modo prueba sin serlo y el robot salió a emitir una
+    // factura REAL por datos de prueba; se salvó porque el SII cortó la conexión.
+    // La factura de una venta online solo sale contra un pago real.
+    const { rows: [pagoFlow] } = await pool.query(
+      `SELECT estado FROM pago_flow WHERE id = $1::uuid`, [s.pago_flow_id]);
+    if (pagoFlow?.estado !== 'pagado') {
+      const motivo = 'no hay un pago confirmado en Flow para esta solicitud';
+      await enTransaccion(async (c) => {
+        const x = await actualizar(c, id, { doc_estado: 'tarea_manual', doc_error: `No se emite: ${motivo}.` });
+        await anotar(c, x, `Factura no emitida: ${motivo}.`);
+      });
+      return { ok: false, motivo };
+    }
+
     if (!credenciales?.DTE_RUT || !credenciales?.DTE_PASS || !(await puedeUsar(s.organizacion_id))) {
       const motivo = 'la cuenta del SII del sistema no está configurada o no es de esta organización';
       await aTareaManual(id, motivo, { titulo: `Oficina virtual ${s.codigo}: emitir la factura a mano`, descripcion: `No se pudo emitir sola: ${motivo}.\n\n${datosFacturaTexto(s, datos)}` });
@@ -136,7 +165,11 @@ export async function emitirDocumento(id, deps = {}) {
     candado.tomarCuenta(clave, `factura de la oficina virtual ${s.codigo}`, 'Oficina virtual');
     let resultado = null; let error = null;
     try {
-      resultado = await robot(datosParaRobot(tomada, datos, tomada.organizacion_id), credenciales);
+      // La empresa del Búnker por su RUT, como la busca el Facturador.
+      const { rows: [emp] } = await pool.query(
+        `SELECT id FROM empresa WHERE rut_hash = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid LIMIT 1`,
+        [tomada.rut_empresa_hash, tomada.organizacion_id]);
+      resultado = await robot(datosParaRobot(tomada, datos, tomada.organizacion_id, emp?.id || null), credenciales);
     } catch (e) {
       error = e;
     } finally {
@@ -159,7 +192,9 @@ export async function emitirDocumento(id, deps = {}) {
       await anotar(c, x, `Factura N° ${folio} emitida${resultado.correoEnviado ? ' y enviada al cliente por el SII' : ''}`);
       x = await ligarFacturaAlCrm(c, x, folio);
     });
-    return { ok: true, folio };
+    // El cliente ya pagó por Flow: la factura nace PAGADA (Felipe, 22-10-2026).
+    const pagada = await pagarConFlow(id);
+    return { ok: true, folio, pagada };
   } catch (e) {
     console.error(`❌ [OV] emitirDocumento(${id}):`, e.message);
     return { ok: false, motivo: e.message };
@@ -211,6 +246,72 @@ export async function ligarFacturaAlCrm(c, s, folio) {
     await anotar(c, x, `Empresa ligada en el CRM con el plan «${PLAN_OV_ONLINE}»; el pago de Flow quedó ligado a la factura N° ${folio} para aprobarlo en «Pagos por aprobar».`);
   }
   return x;
+}
+
+/**
+ * LA FACTURA DE UNA VENTA YA PAGADA, PAGADA · 22-10-2026
+ * «Como está pagada, debería ser una factura ya pagada» (Felipe). Usa la MISMA
+ * aprobación de la bandeja de Bancos (pagosFlow.aprobar): cobro PAGADA con la
+ * fecha y el medio de Flow, la conciliación con el pago, y el pago de Flow
+ * aprobado. Así no queda nada suelto en «Pagos por aprobar». El visto bueno lo
+ * da el propio pago confirmado por Flow (firmado con nuestra clave), contra la
+ * factura que se emitió para él: no hay nada que adivinar.
+ * Nunca lanza: si falla, la factura queda en «Pagos por aprobar» como antes.
+ */
+export async function pagarConFlow(id, { aprobar = null } = {}) {
+  try {
+    const { rows: [s] } = await pool.query(
+      `SELECT s.codigo, s.organizacion_id, s.pago_flow_id, s.doc_folio, p.estado AS pago_estado, p.revision, p.monto,
+              (SELECT c.id FROM cobro_mensual c WHERE TRIM(c.folio) = TRIM(s.doc_folio)
+                  AND c.organizacion_id IS NOT DISTINCT FROM s.organizacion_id ORDER BY c.created_at DESC LIMIT 1) AS cobro_id
+         FROM ov_solicitud s JOIN pago_flow p ON p.id = s.pago_flow_id
+        WHERE s.id = $1::uuid`, [id]);
+    if (!s || !s.doc_folio || !s.cobro_id || s.pago_estado !== 'pagado') return false;
+    if (s.revision !== 'por_revisar') return false;          // alguien ya lo revisó en la bandeja
+    const fn = aprobar || (await import('../flow/pagosFlow.js')).aprobar;
+    await fn({
+      organizacionId: s.organizacion_id, usuario: { id: null, nombre: 'Sistema · oficina virtual (pagado por Flow)' },
+      origen: 'flow', id: s.pago_flow_id, aplicaciones: [{ cobroId: s.cobro_id, monto: Number(s.monto) }],
+      via: 'orden', confianza: 'exacta', nota: `Venta online ${s.codigo}: factura N° ${s.doc_folio} emitida contra el pago de Flow.`,
+    });
+    await enTransaccion(async (c) => {
+      const { rows: [x] } = await c.query('SELECT * FROM ov_solicitud WHERE id = $1', [id]);
+      await anotar(c, x, `Factura N° ${s.doc_folio} marcada PAGADA con el pago de Flow (conciliada en «Pagos por aprobar»).`);
+    });
+    return true;
+  } catch (e) {
+    console.warn(`⚠️ [OV] ${id}: la factura no quedó pagada sola:`, e.message);
+    return false;
+  }
+}
+
+/**
+ * REINTENTAR LA FACTURA desde el módulo (22-10-2026). Solo con el visto bueno de
+ * quien revisó en el SII que la anterior NO salió: el robot pudo caerse
+ * después de firmar, y reintentar a ciegas emitiría dos facturas.
+ */
+export async function reintentarFactura(organizacionId, id, usuario, { revisadoSii = false, emitir = null } = {}) {
+  if (!revisadoSii) {
+    throw new ErrorOv('Antes de reintentar, revisa en el SII que la factura no haya salido y confírmalo.', 400);
+  }
+  const s = await enTransaccion(async (c) => {
+    const { rows: [x] } = await c.query(
+      `SELECT * FROM ov_solicitud WHERE id = $1::uuid AND organizacion_id IS NOT DISTINCT FROM $2::uuid FOR UPDATE`, [id, organizacionId]);
+    const falla = (m, st = 409) => { throw new ErrorOv(m, st); };
+    if (!x) falla('No existe esa solicitud.', 404);
+    if (esPrueba(x)) falla('Es una solicitud de prueba: no se emite factura.');
+    if (x.doc_tipo !== 'factura') falla('A esta solicitud no le corresponde factura.');
+    if (!['error', 'tarea_manual'].includes(x.doc_estado)) falla(x.doc_estado === 'emitido' ? `Ya tiene la factura N° ${x.doc_folio}.` : 'La factura ya se está emitiendo.');
+    if (['devolucion_solicitada', 'devuelta', 'rechazada'].includes(x.estado)) falla('La solicitud no siguió: no se emite factura.');
+    const y = await actualizar(c, x.id, { doc_estado: 'pendiente', doc_error: null });
+    await anotar(c, y, `Reintento de la factura pedido por ${usuario?.nombre || 'el equipo'} (revisó en el SII que la anterior no salió).`,
+      { actor: usuario?.nombre || 'Equipo', usuarioId: usuario?.usuarioId || null });
+    return y;
+  });
+  // El robot tarda un minuto: no se espera. La pantalla vuelve a mirar el estado.
+  const lanzar = emitir || ((sid) => emitirDocumento(sid));
+  setImmediate(() => { Promise.resolve(lanzar(s.id)).catch((e) => console.error(`❌ [OV] ${s.codigo}: reintento de la factura:`, e.message)); });
+  return s;
 }
 
 /** Barrido: lo pendiente que no salió (cuenta ocupada) y lo que quedó colgado. */

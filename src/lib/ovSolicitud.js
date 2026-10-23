@@ -53,14 +53,26 @@ export function finDeVigencia(inicio) {
 }
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+// pg entrega las columnas `date` como Date a medianoche LOCAL: sin esto el
+// correo de aceptación decía «aceptaste el .» (22-10-2026).
+const aDia = (v) => {
+  if (v instanceof Date && !Number.isNaN(v.getTime())) {
+    return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`;
+  }
+  return String(v || '').slice(0, 10);
+};
 /** «2026-10-20» → «20 de octubre de 2026», el formato del contrato. */
-export function fechaEnPalabras(dia) {
-  if (!ES_DIA.test(String(dia || ''))) return '';
+export function fechaEnPalabras(valor) {
+  const dia = aDia(valor);
+  if (!ES_DIA.test(dia)) return '';
   const [a, m, d] = dia.split('-').map(Number);
   return `${d} de ${MESES[m - 1]} de ${a}`;
 }
 /** «2026-10-20» → «20-10-2026». */
-export const fechaCorta = (dia) => (ES_DIA.test(String(dia || '')) ? dia.split('-').reverse().join('-') : '');
+export const fechaCorta = (valor) => {
+  const dia = aDia(valor);
+  return ES_DIA.test(dia) ? dia.split('-').reverse().join('-') : '';
+};
 
 // ---------------------------------------------------------------------------
 // ESTADOS
@@ -228,6 +240,13 @@ export function validarDatos(entrada = {}) {
   } else {
     if (razonSocial.length < 2) e.razonSocial = 'Escribe la razón social de la empresa.';
     if (!validateRut(rutEmpresaLimpio)) e.rutEmpresa = 'El RUT de la empresa no es válido (revisa el dígito verificador).';
+    // Una empresa tiene su propio RUT. Con el mismo del representante, el
+    // contrato salía «qsdqs, RUT 20.724.432-5, representada por Felipe Vera
+    // Meza, cédula 20.724.432-5» (prueba del 22-10-2026): quien contrata a su
+    // nombre es una persona natural.
+    else if (rutEmpresaLimpio === repRutLimpio) {
+      e.rutEmpresa = 'El RUT de la empresa no puede ser el mismo del representante. Si contratas a tu nombre, elige «Una persona natural».';
+    }
   }
 
   const repDireccion = texto(entrada.repDireccion, 255);

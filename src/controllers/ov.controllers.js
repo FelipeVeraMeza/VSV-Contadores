@@ -47,6 +47,11 @@ export const firmado = accion('subir_firmado', (req) => adm.subirFirmado(org(req
 export const reenviarCorreo = accion('reenviar_correo', (req) => adm.enviarCorreoFinal(org(req), req.params.id, usuario(req)), (s) => `correo final reenviado: ${s?.correo_resultado || '—'}`);
 export const rechazar = accion('rechazar', (req) => adm.rechazar(org(req), req.params.id, req.body?.motivo, usuario(req)), (_s, req) => `rechazada: ${String(req.body?.motivo || '').slice(0, 120)}`);
 export const devolucionHecha = accion('devolucion_hecha', (req) => adm.devolucionHecha(org(req), req.params.id, usuario(req)), () => 'devolución hecha');
+// Reintentar la factura que falló, con el visto bueno de quien revisó el SII (22-10-2026).
+export const reintentarFactura = accion('reintentar_factura', async (req) => {
+  const { reintentarFactura: reintentar } = await import('../services/ov/documentoTributario.js');
+  return reintentar(org(req), req.params.id, usuario(req), { revisadoSii: req.body?.revisadoSii === true });
+}, () => 'reintento de la factura (revisó el SII)');
 export const darDeAlta = accion('alta_crm', (req) => adm.darDeAlta(org(req), req.params.id, usuario(req)), () => 'dado de alta en el CRM');
 
 export const reenviarEnlace = async (req, res) => {

@@ -132,6 +132,7 @@ Vas a continuar el módulo **«Oficina Virtual»** (venta online) del CRM «VSV 
 - **El robot de factura:** con `empresa_id = 'EXTERNO'` crea la empresa sin plan. Después de emitir, el módulo le asigna el plan.
 - **Los PDF suben como binario:** van como `application/pdf` y no como JSON, porque el parser JSON global tiene tope de 10 MB.
 - **Los adjuntos del correo:** el mailer los lee desde disco (`path`). Por eso van a una carpeta temporal y se borran después del envío.
+- **`OV_URL_PUBLICA` NO debe estar en Railway** (o debe ser `https://vsv-contadores.vercel.app`). El 22-10 quedó en `https://simple-pyme.cl` y los correos mandaban al cliente a un servidor ajeno que respondía «Internal Server Error». Sin la variable, los enlaces van a vsv-contadores.vercel.app.
 - **Las fechas de Postgres:** pg arma las columnas `date` a medianoche local. Usa el helper `dia()` de `solicitudes.js`.
 - **`mapperToCamel`:** convierte también las claves de los objetos. Por ejemplo, los conteos por estado se calculan en la pantalla.
 - **El correo en las pruebas:** `correos.envioDePrueba.fn` evita que salgan correos de verdad.

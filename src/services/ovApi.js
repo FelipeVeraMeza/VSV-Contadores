@@ -35,6 +35,8 @@ export const ovPublico = {
   aceptar: (token, sha256) => json('POST', `/solicitudes/${t(token)}/aceptar`, { sha256 }),
   devolucion: (token, cuenta) => json('POST', `/solicitudes/${t(token)}/devolucion`, cuenta),
   chat: (sesion, mensaje, token) => json('POST', '/chat', { sesion, mensaje, token: token || undefined }),
+  /** La dirección del PDF, para abrirlo con un enlace normal (sin esperar una descarga). */
+  urlContratoPdf: (token) => `${PUB}/solicitudes/${t(token)}/contrato.pdf`,
   /** El PDF del contrato como blob (la vista previa no usa un iframe a la API). */
   contratoPdf: async (token) => {
     const r = await fetch(`${PUB}/solicitudes/${t(token)}/contrato.pdf`);
@@ -76,6 +78,7 @@ export const ovAdmin = {
   rechazar: (sid, id, motivo) => priv(sid, `/solicitudes/${id}/rechazar`, { method: 'POST', body: { motivo } }),
   devolucionHecha: (sid, id) => priv(sid, `/solicitudes/${id}/devolucion-hecha`, { method: 'POST' }),
   darDeAlta: (sid, id) => priv(sid, `/solicitudes/${id}/dar-de-alta`, { method: 'POST' }),
+  reintentarFactura: (sid, id) => priv(sid, `/solicitudes/${id}/reintentar-factura`, { method: 'POST', body: { revisadoSii: true } }),
   documento: (sid, id) => bajarPdf(sid, `/documentos/${id}/pdf`),
   contenido: (sid) => priv(sid, '/contenido'),
   guardarContenido: (sid, cambios) => priv(sid, '/contenido', { method: 'PUT', body: { cambios } }),

@@ -128,7 +128,7 @@ export default function SolicitudesOv() {
                     <td className="max-w-[200px] truncate px-3 py-2.5 text-[13px] text-slate-600" title={s.correo}>{s.correo}</td>
                     <td className="px-3 py-2.5 text-[13px] text-slate-600">{s.canal}</td>
                     <td className="px-3 py-2.5"><EstadoOv estado={s.estado} /></td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-[12px] text-slate-600">{textoDocumento(s.docTipo, s.docEstado, s.docFolio)}</td>
+                    <td className={`whitespace-nowrap px-3 py-2.5 text-[12px] ${s.docEstado === 'error' ? 'font-medium text-rose-700' : 'text-slate-600'}`}>{textoDocumento(s.docTipo, s.docEstado, s.docFolio)}</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-[12px] text-slate-600">{fechaHora(s.createdAt)}</td>
                     <td className="whitespace-nowrap py-2.5 pl-3 pr-4 text-right text-[13px] tabular-nums text-slate-900">{clp(s.monto)}</td>
                   </tr>

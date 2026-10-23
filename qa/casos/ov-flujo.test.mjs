@@ -296,12 +296,87 @@ describe('Paso 3 y 4 · datos, borrador y aceptación', () => {
       const { rows: [p] } = await q(`SELECT p.cobro_id, c.folio FROM pago_flow p JOIN cobro_mensual c ON c.id = p.cobro_id WHERE p.id = $1`, [x.pago_flow_id]);
       assert.equal(p.folio, x.doc_folio);
     });
+    test('F35b P · la factura nace PAGADA y el pago de Flow queda aprobado y conciliado (sin pasar por la bandeja)', async () => {
+      const x = await fila(token);
+      const { rows: [c] } = await q(`SELECT estado, medio_pago FROM cobro_mensual WHERE TRIM(folio) = $1`, [x.doc_folio]);
+      assert.equal(c.estado, 'PAGADA');
+      const { rows: [p] } = await q(`SELECT revision, revisado_nombre FROM pago_flow WHERE id = $1`, [x.pago_flow_id]);
+      assert.equal(p.revision, 'aprobado'); assert.match(p.revisado_nombre, /oficina virtual/);
+      const { rows: conc } = await q(`SELECT via, marco_pagada FROM conciliacion_pago WHERE pago_flow_id = $1`, [x.pago_flow_id]);
+      assert.equal(conc.length, 1); assert.equal(conc[0].marco_pagada, true);
+    });
+    test('F35c P · los datos son los de «Emitir DTE → Factura Única»: plan, mes del servicio, mes de pago y teléfono del emisor', async () => {
+      const s = await fila(token);
+      // Se vuelve a armar lo que recibió el robot en F33 (misma función).
+      const { datosParaRobot } = await import('../../src/services/ov/documentoTributario.js');
+      const d = datosParaRobot(s, sol.datosDe(s), org, null);
+      assert.equal(d.producto.nombre, 'OFICINA VIRTUAL ONLINE');
+      assert.equal(d.periodoServicio, hoy.slice(0, 7));
+      assert.match(d.mesPago, /^\d{4}-\d{2}$/); assert.notEqual(d.mesPago, d.periodoServicio);
+      assert.equal(d.telefonoEmisor, '56978278733'); assert.match(d.producto.descripcion, /^OFICINA VIRTUAL ANUAL · VIGENCIA/);
+    });
     test('F36 C · volver a emitir no emite otra factura', async () => {
       const s = await fila(token);
       const r = robotDeMentira(q);
       const res = await emitirDocumento(s.id, robotDeps({ robot: r.robot }));
       assert.equal(res.omitida, true); assert.equal(r.llamadas.length, 0);
     });
+  });
+});
+
+describe('Factura como en el Facturador (22-10-2026)', () => {
+  async function aceptadaCon(correo, datos = DATOS_EMPRESA, { prueba = false } = {}) {
+    const r = await sol.crearSolicitud({ correo }, { crearEnlace: flow.crearEnlace, modoPrueba: prueba });
+    const s0 = await fila(r.token);
+    if (!prueba) { await flowConfirma(q, s0.pago_flow_id, 'pagado'); await sol.verSolicitud(r.token); }
+    const v = await sol.guardarDatos(r.token, datos, { hoy });
+    await sol.aceptar(r.token, { sha256: v.borrador.sha256 }, { hoy, emitir: async () => {} });
+    return fila(r.token);
+  }
+  test('F36b P · si la empresa ya está en el Búnker, se le factura por su RUT (no como EXTERNO)', async () => {
+    const s = await aceptadaCon('qa-busca-rut@ejemplo.invalid');   // misma empresa que F33: ya existe
+    const r = robotDeMentira(q);
+    await emitirDocumento(s.id, robotDeps({ robot: r.robot }));
+    const { rows: [e] } = await q(`SELECT id FROM empresa WHERE rut_hash = $1 AND organizacion_id = $2`, [s.rut_empresa_hash, org]);
+    assert.equal(r.llamadas[0].datos.empresa_id, e.id);
+  });
+  test('F36c C · sin pago confirmado en Flow NO se emite factura (y no se abre el robot)', async () => {
+    const s = await aceptadaCon('qa-sinpagoflow@ejemplo.invalid');
+    await q(`UPDATE pago_flow SET estado = 'pendiente' WHERE id = $1`, [s.pago_flow_id]);
+    const r = robotDeMentira(q);
+    const res = await emitirDocumento(s.id, robotDeps({ robot: r.robot }));
+    assert.equal(res.ok, false); assert.equal(r.llamadas.length, 0);
+    const x = await q('SELECT doc_estado, doc_error FROM ov_solicitud WHERE id = $1', [s.id]);
+    assert.equal(x.rows[0].doc_estado, 'tarea_manual'); assert.match(x.rows[0].doc_error, /pago confirmado/);
+  });
+  test('F36d C · modo prueba NO reutiliza una solicitud normal (lo que pasó con la OV-2026-0092)', async () => {
+    const normal = await sol.crearSolicitud({ correo: 'qa-0092@ejemplo.invalid' }, { crearEnlace: flow.crearEnlace, modoPrueba: false });
+    const r = await sol.crearSolicitud({ correo: 'qa-0092@ejemplo.invalid', tokenPrevio: normal.token }, { crearEnlace: flow.crearEnlace, modoPrueba: true });
+    assert.notEqual(r.token, normal.token); assert.match(r.codigo, /^PRUEBA-/);
+    assert.equal((await fila(normal.token)).estado, 'pago_pendiente', 'la normal no se marca pagada');
+  });
+  test('F36e C · reintentar sin confirmar que se revisó el SII', async () => {
+    const { reintentarFactura } = await import('../../src/services/ov/documentoTributario.js');
+    const s = await aceptadaCon('qa-reintento@ejemplo.invalid');
+    await emitirDocumento(s.id, robotDeps({ robot: robotDeMentira(q, { falla: 'ERR_CONNECTION_RESET' }).robot }));
+    await falla(reintentarFactura(org, s.id, EQUIPO, { revisadoSii: false }), 400, /revisa en el SII/);
+  });
+  test('F36f P · reintentar con el SII revisado: vuelve a «pendiente», queda anotado y lanza el robot', async () => {
+    const { reintentarFactura } = await import('../../src/services/ov/documentoTributario.js');
+    const { rows: [s] } = await q(`SELECT * FROM ov_solicitud WHERE correo = 'qa-reintento@ejemplo.invalid'`);
+    let lanzado = null;
+    await reintentarFactura(org, s.id, EQUIPO, { revisadoSii: true, emitir: async (id) => { lanzado = id; } });
+    await new Promise((x) => setImmediate(x));
+    assert.equal(lanzado, s.id);
+    assert.equal((await q('SELECT doc_estado FROM ov_solicitud WHERE id = $1', [s.id])).rows[0].doc_estado, 'pendiente');
+    assert.equal((await q(`SELECT 1 FROM ov_evento WHERE solicitud_id = $1 AND detalle LIKE 'Reintento de la factura%'`, [s.id])).rows.length, 1);
+  });
+  test('F36g C · no se reintenta una factura ya emitida ni la de una prueba', async () => {
+    const { reintentarFactura } = await import('../../src/services/ov/documentoTributario.js');
+    const { rows: [emitida] } = await q(`SELECT id FROM ov_solicitud WHERE doc_estado = 'emitido' LIMIT 1`);
+    await falla(reintentarFactura(org, emitida.id, EQUIPO, { revisadoSii: true, emitir: async () => {} }), 409, /Ya tiene la factura/);
+    const p = await aceptadaCon('qa-prueba-reintento@ejemplo.invalid', DATOS_EMPRESA, { prueba: true });
+    await falla(reintentarFactura(org, p.id, EQUIPO, { revisadoSii: true, emitir: async () => {} }), 409, /prueba/);
   });
 });
 
@@ -535,6 +610,10 @@ describe('Modo prueba (OV_MODO_PRUEBA=1): sin pago, sin factura, sin CRM', () =>
   test('F71 C · firmada y entregada, igual NO se da de alta en el CRM', async () => {
     await adm.subirFirmado(org, id, { pdf: PDF_FIRMADO }, EQUIPO);
     await falla(adm.darDeAlta(org, id, EQUIPO), 409, /prueba/);
+  });
+  test('F71b P · en modo prueba, el mismo correo puede repetir la compra (no bloquea «ya tienes una pagada»)', async () => {
+    const otra = await sol.crearSolicitud({ correo: 'qa-prueba@ejemplo.invalid' }, { crearEnlace: flow.crearEnlace, modoPrueba: true });
+    assert.notEqual(otra.codigo, r.codigo); assert.equal(otra.prueba, true);
   });
   test('F72 P · sin el modo prueba, la solicitud es normal y va a Flow', async () => {
     const antes = flow.llamadas.length;

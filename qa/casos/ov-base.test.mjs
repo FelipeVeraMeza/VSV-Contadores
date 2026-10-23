@@ -77,6 +77,9 @@ describe('Formulario del paso 3', () => {
     assert.equal(d.razonSocial, 'Juan Pérez Rojas');
     assert.equal(d.rutEmpresa, '22222222-2');
   });
+  test('B31b C · una empresa con el MISMO RUT del representante se rechaza (es una persona natural)', () =>
+    assert.match(errores({ ...EMPRESA, rutEmpresa: '20.724.432-5', repRut: '20724432-5' }).rutEmpresa, /persona natural/));
+  test('B31c P · la persona natural sí usa su propio RUT', () => assert.equal(validarDatos({ ...PERSONA, repRut: '20.724.432-5' }).ok, true));
   test('B32 C · nombre de una sola palabra', () => assert.ok(errores({ ...EMPRESA, repNombre: 'Juana' }).repNombre));
   test('B33 C · comuna que no está en la lista', () => assert.ok(errores({ ...EMPRESA, repComuna: 'Ciudad Gótica' }).repComuna));
 });
@@ -105,6 +108,10 @@ describe('Precio, vigencia y fechas', () => {
   test('B52 C · fecha mal escrita no da vigencia', () => assert.equal(finDeVigencia('20-10-2026'), null));
   test('B53 P · «20 de octubre de 2026»', () => assert.equal(fechaEnPalabras('2026-10-20'), '20 de octubre de 2026'));
   test('B54 P · «1 de enero de 2027» (sin cero a la izquierda)', () => assert.equal(fechaEnPalabras('2027-01-01'), '1 de enero de 2027'));
+  test('B54b P · una columna date de pg (Date a medianoche local) también sale en palabras: el correo decía «aceptaste el .»', () => {
+    assert.equal(fechaEnPalabras(new Date(2026, 9, 22)), '22 de octubre de 2026');
+  });
+  test('B54c C · sin fecha no inventa una', () => assert.equal(fechaEnPalabras(null), ''));
 });
 
 describe('Estados', () => {

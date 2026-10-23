@@ -229,14 +229,15 @@ function PasoContrato({ s, token, setS, corregir }) {
   );
 }
 
+// UN ENLACE, NO UN BOTÓN QUE DESCARGA Y DESPUÉS ABRE (22-10-2026). Abrir la
+// ventana después de esperar la descarga deja de ser «un clic del usuario» y el
+// navegador la bloquea: el botón quedaba girando y no pasaba nada.
 function BotonPdf({ token, codigo, texto }) {
-  const [cargando, setCargando] = useState(false);
-  const abrir = async () => {
-    setCargando(true);
-    try { const b = await ovPublico.contratoPdf(token); const u = URL.createObjectURL(b); window.open(u, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(u), 60000); }
-    finally { setCargando(false); }
-  };
-  return <button type="button" onClick={abrir} disabled={cargando} className={BOTON_SECUNDARIO} aria-label={`${texto} (${codigo})`}>{cargando ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} />} {texto}</button>;
+  return (
+    <a href={ovPublico.urlContratoPdf(token)} target="_blank" rel="noopener noreferrer" className={BOTON_SECUNDARIO} aria-label={`${texto} (${codigo})`}>
+      <FileText size={16} /> {texto}
+    </a>
+  );
 }
 
 function PasoFirma({ s, token }) {

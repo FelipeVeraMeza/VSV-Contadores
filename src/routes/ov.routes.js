@@ -19,6 +19,7 @@ router.post('/solicitudes/:id/reenviar-enlace', c.reenviarEnlace);
 router.post('/solicitudes/:id/rechazar', c.rechazar);
 router.post('/solicitudes/:id/devolucion-hecha', c.devolucionHecha);
 router.post('/solicitudes/:id/dar-de-alta', c.darDeAlta);
+router.post('/solicitudes/:id/reintentar-factura', c.reintentarFactura);
 router.get('/documentos/:id/pdf', c.documento);
 router.get('/contenido', c.leerContenido);
 router.put('/contenido', c.guardarContenido);

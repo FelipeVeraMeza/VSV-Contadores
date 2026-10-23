@@ -28,6 +28,7 @@ export default function DetalleSolicitudOv({ id, onCerrar, onCambio }) {
   const [ocupado, setOcupado] = useState('');
   const [rechazando, setRechazando] = useState(false);
   const [motivo, setMotivo] = useState('');
+  const [revisado, setRevisado] = useState(false);
   const archivo = useRef(null);
 
   const cargar = useCallback(async () => {
@@ -35,6 +36,13 @@ export default function DetalleSolicitudOv({ id, onCerrar, onCambio }) {
     catch (e) { toast({ variant: 'destructive', title: 'No se pudo abrir la solicitud', description: e.message }); onCerrar(); }
   }, [sid, id, onCerrar]);
   useEffect(() => { setD(null); cargar(); }, [cargar]);
+  // Mientras el robot emite la factura, se vuelve a mirar cada 5 segundos.
+  const emitiendo = ['pendiente', 'emitiendo'].includes(d?.solicitud?.docEstado);
+  useEffect(() => {
+    if (!emitiendo) return undefined;
+    const t = setTimeout(cargar, 5000);
+    return () => clearTimeout(t);
+  }, [emitiendo, d, cargar]);
 
   const hacer = async (clave, fn, exito) => {
     setOcupado(clave);
@@ -122,9 +130,29 @@ export default function DetalleSolicitudOv({ id, onCerrar, onCambio }) {
               <Fila etiqueta="Aceptado">{s.aceptadoAt ? `${fechaHora(s.aceptadoAt)} · IP ${s.aceptadoIp || '—'}` : null}</Fila>
               <Fila etiqueta="Firma (MiGrup)">{s.migrupEstado ? `${s.migrupEstado}${s.firmadoAt ? ` · ${fechaHora(s.firmadoAt)}` : ''}` : null}</Fila>
               <Fila etiqueta="Correo final">{s.correoResultado}</Fila>
-              <Fila etiqueta="Documento tributario">{textoDocumento(s.docTipo, s.docEstado, s.docFolio)}{s.docError ? ` · ${s.docError}` : ''}</Fila>
+              <Fila etiqueta="Documento tributario">{textoDocumento(s.docTipo, s.docEstado, s.docFolio)}{s.docEstado === 'emitiendo' ? ' · el robot del SII está trabajando (1 a 2 minutos)' : ''}</Fila>
               <Fila etiqueta="CRM">{s.altaAt ? `Dado de alta el ${fechaHora(s.altaAt)}` : 'Pendiente'}</Fila>
             </dl>
+            {/* LA FACTURA QUE FALLÓ SE VE Y SE REINTENTA DESDE ACÁ (22-10-2026).
+                Antes el error quedaba como una línea más del texto. Reintentar pide
+                confirmar que se revisó el SII: el robot pudo caerse después de firmar. */}
+            {s.docTipo === 'factura' && ['error', 'tarea_manual'].includes(s.docEstado) && !String(s.codigo).startsWith('PRUEBA-') && (
+              <div className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2.5 text-[12px] text-rose-900">
+                <p className="font-semibold">La factura no se emitió</p>
+                {s.docError && <p className="mt-0.5 break-words text-rose-800">{s.docError}</p>}
+                <label className="mt-2 flex cursor-pointer items-start gap-2 text-[12px] text-rose-900">
+                  <input type="checkbox" checked={revisado} onChange={(e) => setRevisado(e.target.checked)} className="mt-0.5 accent-rose-600" />
+                  <span>Revisé en el SII que esta factura no salió (si salió, no la reintentes: anota el folio).</span>
+                </label>
+                <button className={`${BTN.primario} mt-2`} disabled={!revisado || !!ocupado}
+                  onClick={() => hacer('factura', () => ovAdmin.reintentarFactura(sid, id), () => 'Reintentando la factura: el robot tarda 1 a 2 minutos').then(() => setRevisado(false))}>
+                  {ocupado === 'factura' ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />} Reintentar factura
+                </button>
+              </div>
+            )}
+            {s.docEstado === 'emitido' && s.docFolio && (
+              <p className="mt-2 rounded-md bg-emerald-50 px-3 py-2 text-[12px] text-emerald-800">Factura N° {s.docFolio} emitida. Si el pago de Flow está confirmado, queda pagada y conciliada sola.</p>
+            )}
             {d.documentos.length > 0 && (
               <ul className="mt-2 divide-y divide-slate-100 rounded-md border border-slate-100">
                 {d.documentos.map((x) => (

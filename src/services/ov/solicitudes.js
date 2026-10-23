@@ -352,12 +352,18 @@ export async function crearSolicitud({ correo, utm, tokenPrevio = null, otra = f
   let sol = null; let token = null;
   if (tokenPrevio) {
     const s = await buscarPorToken(pool, tokenPrevio);
-    if (s && s.organizacion_id === org && ESTADOS_DE_PAGO.includes(s.estado) && s.correo === email && !s.vencida_at) {
+    // En modo prueba NO se reutiliza una solicitud normal (OV-…): quedaría
+    // «pagada» sin pago y sin la marca PRUEBA, y el robot saldría a emitir una
+    // factura real (pasó con la OV-2026-0092, 22-10-2026). Se abre una PRUEBA-….
+    if (s && s.organizacion_id === org && ESTADOS_DE_PAGO.includes(s.estado) && s.correo === email && !s.vencida_at
+        && (!prueba || esPrueba(s))) {
       sol = s; token = tokenPrevio;
     }
   }
   if (!sol) {
-    if (!otra) {
+    // En modo prueba se repite la compra con el mismo correo muchas veces: el
+    // «ya tienes una pagada» solo estorba (Felipe, 22-10-2026).
+    if (!otra && !prueba) {
       const { rows: [previa] } = await pool.query(
         `SELECT * FROM ov_solicitud
           WHERE organizacion_id = $1::uuid AND lower(correo) = $2 AND estado = ANY($3::text[])

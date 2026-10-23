@@ -126,7 +126,9 @@ export function robotDeMentira(q, { falla = null } = {}) {
     await q(
       `INSERT INTO cobro_mensual (organizacion_id, empresa_id, periodo, monto_esperado, monto_facturado, folio, tipo_dte, estado, fecha_emision)
        VALUES ($1, $2, ($3 || '-01')::date, $4, $5, $6, '33', 'PENDIENTE_PAGO', now())`,
-      [datos.organizacion_id, e.id, datos.periodoServicio, neto, Math.round(neto * 1.19), String(folio)]);
+      // El cobro guarda el NETO en los dos montos, como asegurarCobroDeFactura
+      // (cobroDeFactura.js: «el cobro guarda el neto, no el total con IVA»).
+      [datos.organizacion_id, e.id, datos.periodoServicio, neto, neto, String(folio)]);
     return { ok: true, folio: String(folio), correoEnviado: true };
   };
   return { robot, llamadas };
