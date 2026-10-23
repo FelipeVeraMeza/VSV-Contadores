@@ -24,6 +24,7 @@ import { useAuth } from '@/hooks/useAuth.jsx';
 import * as apiDTE from '@/services/apiDTE.js';
 import { conciliarCobranzaApi } from '@/services/cobrosService';
 import { saldoDeCobro, clp } from '@/lib/montosCobro';
+import { NOMBRE_MEDIO } from '@/lib/pagoDeCobro';
 
 // ESTADO DEL PAGO DE CADA FACTURA · 30-09-2026
 // Antes había uno solo, «Debe», para todo lo impago: la factura emitida anoche,
@@ -117,6 +118,26 @@ const CorreoMasivo = () => {
     const params = new URLSearchParams(searchParams);
     params.set('pago', id);
     setSearchParams(params, { replace: true });
+  };
+  // MÁS FILTROS · 23-10-2026 («en envíos de facturas faltan filtros que me
+  // ayuden a entender mejor el panel», Felipe). Viven en la URL, como `pago`:
+  // se mantienen al cambiar de pantalla y se pueden compartir.
+  const filtroEnvio = searchParams.get('envio') || '';
+  const filtroMedio = searchParams.get('medio') || '';
+  const filtroPlan = searchParams.get('plan') || '';
+  const filtroResp = searchParams.get('resp') || '';
+  const filtroCorreo = searchParams.get('correo') || '';
+  const setFiltro = (clave, valor) => {
+    const params = new URLSearchParams(searchParams);
+    if (valor) params.set(clave, valor); else params.delete(clave);
+    setSearchParams(params, { replace: true });
+  };
+  const limpiarFiltros = () => {
+    const params = new URLSearchParams(searchParams);
+    ['envio', 'medio', 'plan', 'resp', 'correo'].forEach((k) => params.delete(k));
+    params.set('pago', 'todos');
+    setSearchParams(params, { replace: true });
+    setBusqueda('');
   };
 
   const [correosLog, setCorreosLog] = useState([]);
@@ -629,10 +650,27 @@ const CorreoMasivo = () => {
     );
   };
 
+  const CORREO_OK = /^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/;
+  const coincideExtra = (c) =>
+    (!filtroEnvio || c.estado === filtroEnvio)
+    && (!filtroMedio || (filtroMedio === 'sin' ? (c.estadoPago === 'PAGADA' && !c.medioPago) : c.medioPago === filtroMedio))
+    && (!filtroPlan || (c.plan || 'Sin plan') === filtroPlan)
+    && (!filtroResp || (c.responsable || 'Sin responsable') === filtroResp)
+    && (!filtroCorreo || (filtroCorreo === 'sin'
+      ? !String(c.correo || '').split(/[;,\s]+/).some((x) => CORREO_OK.test(x))
+      : String(c.correo || '').split(/[;,\s]+/).some((x) => CORREO_OK.test(x))));
+
   const filas = useMemo(
-    () => correosLog.filter(c => coincideFiltro(c, filtroPago) && coincideBusqueda(c, busqueda)),
-    [correosLog, filtroPago, busqueda]
+    () => correosLog.filter(c => coincideFiltro(c, filtroPago) && coincideBusqueda(c, busqueda) && coincideExtra(c)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [correosLog, filtroPago, busqueda, filtroEnvio, filtroMedio, filtroPlan, filtroResp, filtroCorreo]
   );
+  // Las opciones salen de lo que hay en el mes: un filtro sin resultados no se ofrece.
+  const opcionesDe = (fn) => [...new Set(correosLog.map(fn))].sort((a, b) => String(a).localeCompare(String(b), 'es'));
+  const planesVistos = useMemo(() => opcionesDe((c) => c.plan || 'Sin plan'), [correosLog]);
+  const responsablesVistos = useMemo(() => opcionesDe((c) => c.responsable || 'Sin responsable'), [correosLog]);
+  const mediosVistos = useMemo(() => opcionesDe((c) => c.medioPago).filter(Boolean), [correosLog]);
+  const hayFiltrosExtra = !!(filtroEnvio || filtroMedio || filtroPlan || filtroResp || filtroCorreo || busqueda || filtroPago !== 'todos');
 
   const cuentaFiltro = (id) => correosLog.filter(c => coincideFiltro(c, id)).length;
 
@@ -667,15 +705,25 @@ const CorreoMasivo = () => {
       <div className="flex items-center justify-between mb-3 flex-shrink-0 gap-4 flex-wrap">
         <div className="flex gap-6 text-[10px] font-bold uppercase tracking-widest">
           <span className="text-slate-500">Mostrando: <span className="text-slate-700">{filas.length}</span> de {correosLog.length}</span>
-          <span className="text-emerald-600 flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />Enviados: {cuenta('enviado')}</span>
-          <span className="text-red-500 flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-red-500" />Fallidos: {cuenta('fallido')}</span>
-          <span className="text-slate-400 flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-gray-500" />Omitidos: {cuenta('omitido')}</span>
+          {/* Clicables (23-10-2026): filtran por el estado del ENVÍO. */}
+          {[
+            { id: 'enviado', label: 'Enviados', color: 'text-emerald-600', punto: 'bg-emerald-500' },
+            { id: 'fallido', label: 'Fallidos', color: 'text-red-500', punto: 'bg-red-500' },
+            { id: 'omitido', label: 'Omitidos', color: 'text-slate-400', punto: 'bg-gray-500' },
+          ].map((x) => (
+            <button key={x.id} type="button" onClick={() => setFiltro('envio', filtroEnvio === x.id ? '' : x.id)}
+              title={filtroEnvio === x.id ? 'Quitar este filtro' : `Ver solo los ${x.label.toLowerCase()}`}
+              className={`${x.color} flex items-center gap-1 uppercase ${filtroEnvio === x.id ? 'underline underline-offset-4' : 'hover:underline underline-offset-4'}`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${x.punto}`} />{x.label}: {cuenta(x.id)}
+            </button>
+          ))}
           {/* Facturas emitidas sin correo: si no se cuentan, pasan inadvertidas
               —no son un fallo, simplemente nunca se intentó enviarlas—. */}
           {cuenta('pendiente') > 0 && (
-            <span className="text-amber-600 flex items-center gap-1 font-semibold">
+            <button type="button" onClick={() => setFiltro('envio', filtroEnvio === 'pendiente' ? '' : 'pendiente')}
+              className={`text-amber-600 flex items-center gap-1 font-semibold uppercase ${filtroEnvio === 'pendiente' ? 'underline underline-offset-4' : 'hover:underline underline-offset-4'}`}>
               <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />Sin enviar: {cuenta('pendiente')}
-            </span>
+            </button>
           )}
         </div>
         <div className="flex items-center gap-2">
@@ -821,6 +869,46 @@ const CorreoMasivo = () => {
             {conciliando ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />} Cargar planilla
           </Button>
         </div>
+      </div>
+
+      {/* FILTROS DEL PANEL · 23-10-2026: envío, medio de pago, plan,
+          responsable y correo. Las opciones salen de lo que hay en el mes. */}
+      <div className="flex items-center gap-2 mb-2 flex-shrink-0 flex-wrap text-[11px]">
+        <select value={filtroEnvio} onChange={(e) => setFiltro('envio', e.target.value)}
+          className="h-7 px-2 bg-white border border-[#efe8dd] rounded-md text-slate-700 focus:outline-none focus:border-slate-400">
+          <option value="">Envío: todos</option>
+          <option value="enviado">Enviados</option>
+          <option value="fallido">Fallidos</option>
+          <option value="omitido">Omitidos</option>
+          <option value="pendiente">Sin enviar</option>
+        </select>
+        <select value={filtroMedio} onChange={(e) => setFiltro('medio', e.target.value)}
+          className="h-7 px-2 bg-white border border-[#efe8dd] rounded-md text-slate-700 focus:outline-none focus:border-slate-400">
+          <option value="">Medio de pago: todos</option>
+          {mediosVistos.map((m) => <option key={m} value={m}>{NOMBRE_MEDIO[m] || m}</option>)}
+          <option value="sin">Pagadas sin medio registrado</option>
+        </select>
+        <select value={filtroPlan} onChange={(e) => setFiltro('plan', e.target.value)}
+          className="h-7 px-2 bg-white border border-[#efe8dd] rounded-md text-slate-700 focus:outline-none focus:border-slate-400 max-w-[200px]">
+          <option value="">Plan: todos</option>
+          {planesVistos.map((p) => <option key={p} value={p}>{p}</option>)}
+        </select>
+        <select value={filtroResp} onChange={(e) => setFiltro('resp', e.target.value)}
+          className="h-7 px-2 bg-white border border-[#efe8dd] rounded-md text-slate-700 focus:outline-none focus:border-slate-400 max-w-[200px]">
+          <option value="">Responsable: todos</option>
+          {responsablesVistos.map((r) => <option key={r} value={r}>{r}</option>)}
+        </select>
+        <select value={filtroCorreo} onChange={(e) => setFiltro('correo', e.target.value)}
+          className="h-7 px-2 bg-white border border-[#efe8dd] rounded-md text-slate-700 focus:outline-none focus:border-slate-400">
+          <option value="">Correo: todos</option>
+          <option value="con">Con correo válido</option>
+          <option value="sin">Sin correo válido</option>
+        </select>
+        {hayFiltrosExtra && (
+          <button type="button" onClick={limpiarFiltros} className="text-slate-500 hover:text-slate-900 underline underline-offset-2">
+            Limpiar filtros
+          </button>
+        )}
       </div>
 
       {/* Resultado de cruzar la planilla. No cambia nada por sí solo. */}

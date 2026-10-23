@@ -19,6 +19,10 @@ import { sha256 } from './contratoPdf.js';
 import * as correos from './correos.js';
 import { avisarEquipo } from './avisos.js';
 
+// La huella del RUT de una prueba se arma sobre el RUT limpio, para que
+// «76.123.456-7» y «761234567» den la misma (ver darDeAlta).
+const cleanRutSeguro = (r) => String(r || '').replace(/[^0-9kK]/g, '').toUpperCase();
+
 const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const exigirUuid = (id) => { if (!ES_UUID.test(String(id || ''))) throw new ErrorOv('Identificador inválido.', 400); };
 const quien = (u) => ({ actor: u?.nombre || 'Equipo', usuarioId: u?.usuarioId || null });
@@ -150,7 +154,8 @@ export async function altaAutomatica(organizacionId, id, usuario) {
   try {
     const { rows: [s] } = await pool.query(
       `SELECT codigo, alta_at FROM ov_solicitud WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`, [id, organizacionId]);
-    if (!s || s.alta_at || esPrueba(s)) return null;
+    // Una prueba también se da de alta (23-10-2026), marcada es_prueba: ver darDeAlta.
+    if (!s || s.alta_at) return null;
     const r = await darDeAlta(organizacionId, id, usuario || { nombre: 'Sistema' });
     if (r.avisos?.length) {
       await avisarEquipo(organizacionId, { titulo: `Oficina virtual ${s.codigo}: cliente dado de alta, revisar`, descripcion: r.avisos.join(' '), solicitudId: id });
@@ -253,8 +258,15 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
     if (!s) throw new ErrorOv('No existe esa solicitud.', 404);
     if (!['entregada', 'firmada', 'error'].includes(s.estado)) throw new ErrorOv('Se da de alta un cliente con el contrato firmado.', 409);
     if (s.alta_at) throw new ErrorOv('Ya está dado de alta en el CRM.', 409);
-    // Una prueba no deja empresas, personas ni cobros en el CRM (21-10-2026).
-    if (esPrueba(s)) throw new ErrorOv('Es una solicitud de prueba: no se da de alta en el CRM.', 409);
+    // MODO PRUEBA (23-10-2026): una prueba SÍ se da de alta, para probar el
+    // flujo entero, pero todo lo que crea queda marcado `es_prueba`:
+    //   · nunca toca una empresa o persona real, aunque el RUT coincida (la
+    //     huella del RUT de una prueba es otra: no choca con el índice único
+    //     ni la encuentra quien busca por RUT);
+    //   · el nombre lleva «[PRUEBA]» y no entra al Cobro del Mes ni a Bancos;
+    //   · «Borrar datos de prueba» lo elimina todo.
+    const prueba = esPrueba(s);
+    const huella = (rut) => generateHash(prueba ? `PRUEBA:${cleanRutSeguro(rut)}` : rut);
     const d = datosDe(s);
     if (!d?.rutEmpresa || !d?.repRut) throw new ErrorOv('No se pueden leer los RUT del expediente (revisa ENCRYPTION_KEY).', 503);
     const avisos = [];
@@ -263,19 +275,20 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
     if (!plan) throw new ErrorOv(`No existe el plan «${PLAN_OV_ONLINE}» en el catálogo (¿se aplicó la migración?).`, 409);
 
     // 1. La empresa: la que ligó la factura, o la del mismo RUT, o una nueva.
-    const rutHash = generateHash(d.rutEmpresa);
+    const rutHash = huella(d.rutEmpresa);
     let { rows: [emp] } = await c.query(
       `SELECT id, plan_id, precio_mensual FROM empresa
         WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND (id = $2::uuid OR rut_hash = $3)
-        ORDER BY (id = $2::uuid) DESC LIMIT 1`, [organizacionId, s.empresa_id, rutHash]);
+          AND es_prueba = $4
+        ORDER BY (id = $2::uuid) DESC LIMIT 1`, [organizacionId, s.empresa_id, rutHash, prueba]);
     if (!emp) {
       ({ rows: [emp] } = await c.query(
         `INSERT INTO empresa (razon_social, rut_encrypted, rut_hash, giro, tipo_cliente, email_corporativo, telefono_corporativo,
-                              nombre_rep, rut_rep_encrypted, rut_rep_hash, organizacion_id, plan_id, activo, en_cartera, es_nuevo)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::uuid, $12::uuid, true, true, true)
+                              nombre_rep, rut_rep_encrypted, rut_rep_hash, organizacion_id, plan_id, activo, en_cartera, es_nuevo, es_prueba)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::uuid, $12::uuid, true, true, true, $13)
          RETURNING id, plan_id, precio_mensual`,
-        [d.razonSocial, encrypt(d.rutEmpresa), rutHash, d.giro, d.tipoCliente === 'persona' ? 'Persona' : 'Empresa',
-         d.repCorreo, d.repTelefono, d.repNombre, encrypt(d.repRut), generateHash(d.repRut), organizacionId, plan.id]));
+        [prueba ? `[PRUEBA] ${d.razonSocial}` : d.razonSocial, encrypt(d.rutEmpresa), rutHash, d.giro, d.tipoCliente === 'persona' ? 'Persona' : 'Empresa',
+         d.repCorreo, d.repTelefono, d.repNombre, encrypt(d.repRut), huella(d.repRut), organizacionId, plan.id, prueba]));
     } else {
       if (!emp.plan_id) await c.query('UPDATE empresa SET plan_id = $2 WHERE id = $1', [emp.id, plan.id]);
       else if (emp.plan_id !== plan.id) avisos.push('La empresa ya tenía otro plan: no se cambió. La oficina virtual queda registrada por su cobro; revisa si corresponde agregarla como servicio.');
@@ -288,17 +301,18 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
     }
 
     // 2. La persona del representante (o la persona natural).
-    const repHash = generateHash(d.repRut);
+    const repHash = huella(d.repRut);
     let { rows: [per] } = await c.query(
-      `SELECT id FROM persona WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND rut_hash = $2 LIMIT 1`, [organizacionId, repHash]);
+      `SELECT id FROM persona WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND rut_hash = $2 AND es_prueba = $3 LIMIT 1`,
+      [organizacionId, repHash, prueba]);
     if (!per) {
       const n = partirNombre(d.repNombre);
       ({ rows: [per] } = await c.query(
         `INSERT INTO persona (nombre, segundo_nombre, apellidos, rut_encrypted, rut_hash, estado, origen, direccion, comuna, region,
-                              organizacion_id, creado_por, rubro)
-         VALUES ($1, $2, $3, $4, $5, 'activo', 'web', $6, $7, $8, $9::uuid, $10::uuid, $11) RETURNING id`,
-        [n.nombre || d.repNombre, n.segundoNombre || null, n.apellidos || null, encrypt(d.repRut), repHash,
-         d.repDireccion, d.repComuna, d.repRegion, organizacionId, usuario?.usuarioId || null, 'Oficina virtual']));
+                              organizacion_id, creado_por, rubro, es_prueba)
+         VALUES ($1, $2, $3, $4, $5, 'activo', 'web', $6, $7, $8, $9::uuid, $10::uuid, $11, $12) RETURNING id`,
+        [prueba ? `[PRUEBA] ${n.nombre || d.repNombre}` : (n.nombre || d.repNombre), n.segundoNombre || null, n.apellidos || null,
+         encrypt(d.repRut), repHash, d.repDireccion, d.repComuna, d.repRegion, organizacionId, usuario?.usuarioId || null, 'Oficina virtual', prueba]));
       // $2::text en las dos: el mismo parámetro como columna y dentro de lower()
       // da «inconsistent types deduced» (como en crm.controllers.js).
       await c.query(`INSERT INTO persona_correo (persona_id, correo, correo_norm, tipo, principal) VALUES ($1, $2::text, lower($2::text), 'personal', true)`, [per.id, d.repCorreo]);
@@ -330,20 +344,22 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
         [emp.id, periodo]);
       if (porEmitir) {
         await c.query(
-          `UPDATE cobro_mensual SET estado = 'PAGADA', monto_esperado = $2, fecha_pago = $3, medio_pago = 'tarjeta',
+          `UPDATE cobro_mensual SET estado = 'PAGADA', monto_esperado = $2, fecha_pago = $3, medio_pago = 'flow',
                   servicio_desde = $4::date, servicio_hasta = $5::date, nota_precio = $6 WHERE id = $1`,
           [porEmitir.id, PRECIO_NETO, s.pagado_at || new Date(), dia(s.inicio_vigencia), dia(s.fin_vigencia), nota]);
         cobroId = porEmitir.id;
       } else {
+        // En una prueba el cobro lleva el folio simulado («P-NNNN») y la marca.
         const { rows: [nuevo] } = await c.query(
           `INSERT INTO cobro_mensual (organizacion_id, empresa_id, periodo, monto_esperado, estado, fecha_pago, medio_pago,
-                                      servicio_desde, servicio_hasta, nota_precio)
-           VALUES ($1::uuid, $2, $3::date, $4, 'PAGADA', $5, 'tarjeta', $6::date, $7::date, $8) RETURNING id`,
-          [organizacionId, emp.id, periodo, PRECIO_NETO, s.pagado_at || new Date(), dia(s.inicio_vigencia), dia(s.fin_vigencia), nota]);
+                                      servicio_desde, servicio_hasta, nota_precio, es_prueba, folio, monto_facturado)
+           VALUES ($1::uuid, $2, $3::date, $4, 'PAGADA', $5, 'flow', $6::date, $7::date, $8, $9, $10, $11) RETURNING id`,
+          [organizacionId, emp.id, periodo, PRECIO_NETO, s.pagado_at || new Date(), dia(s.inicio_vigencia), dia(s.fin_vigencia),
+           prueba ? `[PRUEBA] ${nota}` : nota, prueba, prueba ? (s.doc_folio || null) : null, prueba && s.doc_folio ? PRECIO_NETO : null]);
         cobroId = nuevo.id;
       }
     }
-    if (s.pago_flow_id && cobroId) {
+    if (s.pago_flow_id && cobroId && !prueba) {
       await c.query(`UPDATE pago_flow SET cobro_id = COALESCE(cobro_id, $2), empresa_id = COALESCE(empresa_id, $3) WHERE id = $1`, [s.pago_flow_id, cobroId, emp.id]);
     }
 
@@ -514,4 +530,47 @@ export async function reenviarEnlace(organizacionId, id) {
   if (!t) throw new ErrorOv('No se puede leer el acceso del cliente (revisa ENCRYPTION_KEY).', 503);
   await correos.correoEnlaceSolicitud(s, t);
   return { ok: true, enviadoA: s.correo, fecha: fechaCorta(new Date().toISOString().slice(0, 10)) };
+}
+
+// ---------------------------------------------------------------------------
+// MODO PRUEBA · borrar lo que dejaron las pruebas (23-10-2026)
+// ---------------------------------------------------------------------------
+// Todo lo de una prueba queda marcado `es_prueba` (empresa, persona, cobro,
+// tarea) o con código PRUEBA-… (solicitud). Las tablas hijas se borran en
+// cascada (empresa_plan, persona_correo, cobro_abono, ov_evento…). Las tareas
+// de pruebas anteriores al 23-10 no tienen la marca: se reconocen por el
+// código PRUEBA-… en el título, que lo pone el propio sistema.
+const SQL_TAREAS_PRUEBA = `organizacion_id IS NOT DISTINCT FROM $1::uuid
+  AND (es_prueba OR (tipo = 'ticket' AND titulo ~ 'PRUEBA-[0-9]{4}-[0-9]+')
+       OR id IN (SELECT tarea_id FROM ov_solicitud WHERE codigo LIKE 'PRUEBA-%' AND organizacion_id IS NOT DISTINCT FROM $1::uuid))`;
+
+export async function datosDePrueba(organizacionId, cliente = pool) {
+  const { rows: [r] } = await cliente.query(
+    `SELECT (SELECT count(*) FROM ov_solicitud WHERE codigo LIKE 'PRUEBA-%' AND organizacion_id IS NOT DISTINCT FROM $1::uuid)::int AS solicitudes,
+            (SELECT count(*) FROM empresa WHERE es_prueba AND organizacion_id IS NOT DISTINCT FROM $1::uuid)::int AS empresas,
+            (SELECT count(*) FROM persona WHERE es_prueba AND organizacion_id IS NOT DISTINCT FROM $1::uuid)::int AS personas,
+            (SELECT count(*) FROM cobro_mensual WHERE es_prueba AND organizacion_id IS NOT DISTINCT FROM $1::uuid)::int AS cobros,
+            (SELECT count(*) FROM tarea WHERE ${SQL_TAREAS_PRUEBA})::int AS tareas`, [organizacionId]);
+  return r;
+}
+
+export async function borrarDatosDePrueba(organizacionId, usuario, { confirmar = false } = {}) {
+  if (!confirmar) throw new ErrorOv('Confirma que quieres borrar los datos de prueba.');
+  return enTransaccion(async (c) => {
+    const antes = await datosDePrueba(organizacionId, c);
+    await c.query(`DELETE FROM tarea WHERE ${SQL_TAREAS_PRUEBA}`, [organizacionId]);
+    await c.query(`DELETE FROM cobro_mensual WHERE es_prueba AND organizacion_id IS NOT DISTINCT FROM $1::uuid`, [organizacionId]);
+    // Los contratos aceptados/firmados son inmutables (trigger); el de una
+    // PRUEBA-… se deja borrar solo con esta marca, dentro de esta transacción.
+    await c.query(`SELECT set_config('ov.borrar_pruebas', 'on', true)`);
+    await c.query(
+      `DELETE FROM ov_documento WHERE solicitud_id IN (
+         SELECT id FROM ov_solicitud WHERE codigo LIKE 'PRUEBA-%' AND organizacion_id IS NOT DISTINCT FROM $1::uuid)`, [organizacionId]);
+    await c.query(`SELECT set_config('ov.borrar_pruebas', 'off', true)`);
+    await c.query(`DELETE FROM ov_solicitud WHERE codigo LIKE 'PRUEBA-%' AND organizacion_id IS NOT DISTINCT FROM $1::uuid`, [organizacionId]);
+    await c.query(`DELETE FROM persona WHERE es_prueba AND organizacion_id IS NOT DISTINCT FROM $1::uuid`, [organizacionId]);
+    await c.query(`DELETE FROM empresa WHERE es_prueba AND organizacion_id IS NOT DISTINCT FROM $1::uuid`, [organizacionId]);
+    console.log(`🧹 [OV] ${usuario?.nombre || 'Alguien'} borró los datos de prueba:`, JSON.stringify(antes));
+    return antes;
+  });
 }

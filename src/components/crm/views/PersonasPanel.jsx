@@ -14,6 +14,7 @@ import { numeroParaWhatsapp } from '@/lib/whatsapp';
 import { soloFecha, diasHasta, enCarrera as estaEnCarrera, estaAtrasado } from '@/lib/prospectoAtrasado';
 import PersonaDetailDrawer from '../modals/PersonaDetailDrawer';
 import ConvertirClienteModal from '../modals/ConvertirClienteModal';
+import ProspectosWhatsapp from './ProspectosWhatsapp';
 
 const getUser = () => {
     try { return JSON.parse(localStorage.getItem('user') || '{}'); }
@@ -528,6 +529,9 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
 
     return (
         <div className="flex-1 min-h-0 flex flex-col gap-3 lg:gap-4 h-full">
+            {/* WhatsApp → Prospectos con IA (23-10-2026): sugerencias por
+                confirmar y limpieza de los creados sin interés real. */}
+            <ProspectosWhatsapp sessionId={getSessionId()} esAdmin={esAdmin} onCambio={cargar} />
             {/* Toolbar */}
             <div className="flex flex-col lg:flex-row lg:items-center gap-2 lg:gap-3 flex-shrink-0">
                 <div className="flex items-center gap-2 flex-wrap flex-1">

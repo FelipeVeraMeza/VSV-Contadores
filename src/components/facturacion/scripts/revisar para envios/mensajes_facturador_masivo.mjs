@@ -276,7 +276,10 @@ async function extraerDatosDelPDF(rutaPDF) {
         let enTabla = false;
         
         for (let i = 0; i < lineas.length; i++) {
-            let L = lineas[i].replace(/[|-]/g, '').trim();
+            // Se sacan los bordes de la tabla («|», «-----»), NO los guiones de
+            // adentro: borrarlos dejaba «Vigencia del 22102026 al 21102027.
+            // Solicitud OV20260023» en el correo (factura 1615, 22-10-2026).
+            let L = lineas[i].replace(/\|/g, '').replace(/^[-_\s]+|[-_\s]+$/g, '').trim();
             let upperL = L.toUpperCase();
             
             if (!enTabla && (upperL === 'VALOR' || upperL === 'VALOR $' || upperL.endsWith('VALOR'))) {
@@ -582,7 +585,28 @@ export function armarCorreoFactura(datosFactura = {}, datosExtraidos = {}) {
     const hoy = new Date();
     const mesVencimiento = MESES[(hoy.getMonth() + 1) % 12];
 
-    const asunto = `Factura N°${datosFactura.folio} - Servicio Contabilidad ${plan} - Simple Pyme`;
+    const asunto = datosFactura.pagada
+        ? `Factura N°${datosFactura.folio} (pagada) - ${plan} - Simple Pyme`
+        : `Factura N°${datosFactura.folio} - Servicio Contabilidad ${plan} - Simple Pyme`;
+
+    // FACTURA YA PAGADA · 23-10-2026. La de la oficina virtual se emite DESPUÉS
+    // de que el cliente pagó por Flow: decirle «disponible para pago», con
+    // vencimiento y enlace de pago, era pedirle que pagara dos veces.
+    if (datosFactura.pagada) {
+        const textoPagada = `Estimados ${razonSocial}${rutEmpresa ? `, RUT ${rutEmpresa}` : ""}
+
+Junto con saludar, adjuntamos la factura N°${datosFactura.folio} correspondiente a ${plan}.
+
+✅ Esta factura ya se encuentra PAGADA. No tiene que realizar ningún pago.
+
+VALOR: $${fmtMoneda(netoNum)} + IVA ($${fmtMoneda(ivaNum)}) = $${fmtMoneda(brutoNum)}
+
+Muchas gracias por su confianza. Ante cualquier duda sobre esta factura, responda este correo y lo revisamos.
+
+Saludos cordiales,
+Simple Pyme`;
+        return { asunto, textoCorreo: textoPagada };
+    }
 
     // EL DETALLE DEL HONORARIO · 29-09-2026
     // Viene de la planilla mensual, ya redactado para el cliente (ver
@@ -758,7 +782,14 @@ export async function enviarCorreoFacturaEnSesion(page, folio, datos = {}) {
 
         if (datos.razonSocial) docInfo.razonSocial = datos.razonSocial;
         docInfo.rut = datos.rut || docInfo.rut || '';
-        docInfo.planContable = datos.planContable || '';
+        // El concepto que se facturó, tal como se escribió (23-10-2026). Leído
+        // del PDF del SII llega cortado en líneas y sin formato.
+        docInfo.planContable = datos.planContable
+            || [datos.producto?.nombre, datos.producto?.descripcion].filter((x) => String(x || '').trim()).join(' · ')
+            || '';
+        // Una factura que ya se pagó (venta online por Flow, o «el cliente ya
+        // pagó» en el Facturador) no se cobra en el correo.
+        docInfo.pagada = datos.pagada === true || !!datos.pagoPrevio;
         docInfo.neto = datos.neto || '';
         docInfo.bruto = datos.bruto || '';
         docInfo.compras = datos.compras || '';

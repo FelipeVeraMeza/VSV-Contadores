@@ -319,3 +319,73 @@ export async function extraerFicha({ historial = [], mensaje = '', respuesta = '
   }
   return ficha
 }
+
+// ---------------------------------------------------------------------------
+// ¿ES UN PROSPECTO? · 23-10-2026
+// ---------------------------------------------------------------------------
+// Una segunda llamada, aparte de la conversación: lee el chat y dice qué es el
+// contacto. La regla de qué se hace con eso está en src/lib/calificacionWhatsapp.js.
+// Corre también en las sesiones con la IA apagada (el WhatsApp personal):
+// ahí no contesta nada, solo califica.
+const ESQUEMA_CALIFICACION = {
+  type: 'object',
+  properties: {
+    tipo: { type: 'string', enum: ['personal', 'cliente', 'proveedor', 'interes', 'spam', 'sin_datos'] },
+    confianza: { type: 'string', enum: ['alta', 'media', 'baja'] },
+    necesidad: { type: 'string', nullable: true },
+    razon: { type: 'string' },
+    proximo_contacto_dias: { type: 'integer', nullable: true },
+    nombre: { type: 'string', nullable: true },
+  },
+  required: ['tipo', 'confianza', 'razon'],
+}
+
+const INSTRUCCION_CALIFICACION = `
+Eres el asistente comercial de Simple Pyme, una oficina contable chilena
+(contabilidad mensual, creación de empresas, oficina virtual / domicilio
+tributario, remuneraciones y Previred, F29, renta, patentes, marcas).
+Te paso una conversación de WhatsApp con un número que NO está en el CRM.
+Algunos números son de la oficina y otros son personales del ejecutivo:
+muchos contactos son amigos, familia o conocidos.
+
+Clasifica al contacto:
+- interes: pregunta por un servicio, un precio o una cotización, quiere
+  crear una empresa, contratar contabilidad u oficina virtual, pide una
+  reunión o llamada para eso, o dice que sí a una propuesta.
+- cliente: ya es cliente y escribe por algo de su cuenta.
+- proveedor: vende algo, es un banco, un trámite, un repartidor, un colega.
+- personal: conversación personal o social (saludos de amigos, familia,
+  coordinar algo que no es un servicio contable).
+- spam: publicidad, cadenas, estafas.
+- sin_datos: todavía no hay suficiente para saber (por ejemplo, solo «hola»).
+
+confianza: alta solo si la conversación lo deja claro; media si hay indicios;
+baja si es una suposición.
+necesidad: si es interes, en UNA línea y en español de Chile, qué necesita
+(ej. «Crear una SpA y llevar la contabilidad desde el primer mes»). Si no, null.
+razon: en una línea, por qué lo clasificaste así.
+proximo_contacto_dias: si es interes, en cuántos días conviene volver a
+escribirle según lo conversado (0 = hoy, 1 = mañana; si pidió una fecha,
+respétala). Si no, null.
+nombre: el nombre completo de la persona si lo dijo; si no, null.
+No inventes nada que no esté en la conversación. Nunca copies claves.
+`.trim()
+
+export async function calificarConversacion({ texto = '', modelo = MODELO_POR_DEFECTO } = {}) {
+  const pedir = (m) => cliente().models.generateContent({
+    model: m,
+    contents: [{ role: 'user', parts: [{ text: texto || '(sin mensajes)' }] }],
+    config: {
+      systemInstruction: INSTRUCCION_CALIFICACION,
+      responseMimeType: 'application/json',
+      responseSchema: ESQUEMA_CALIFICACION,
+      maxOutputTokens: 400,
+      ...(aceptaSinRazonar(m) ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+    },
+  })
+  const respaldo = process.env.GEMINI_MODELO_RESPALDO || MODELO_RESPALDO
+  const res = await pedir(modelo).catch((e) =>
+    (/\b(503|429)\b|UNAVAILABLE|high demand|overloaded|RESOURCE_EXHAUSTED/i.test(String(e?.message)) && respaldo !== modelo)
+      ? pedir(respaldo) : Promise.reject(e))
+  try { return JSON.parse(res.text || '{}') } catch { return {} }
+}

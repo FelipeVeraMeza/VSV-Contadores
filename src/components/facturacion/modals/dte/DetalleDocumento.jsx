@@ -18,6 +18,7 @@ import {
 import { toast } from '@/components/ui/use-toast';
 import { obtenerDetalleDocumento } from '@/services/dteConsultasService';
 import BotonWhatsappFactura from './BotonWhatsappFactura';
+import { comoSePago } from '@/lib/pagoDeCobro';
 
 const NOMBRES_DTE = {
   33: 'Factura electrónica', 34: 'Factura exenta', 39: 'Boleta electrónica',
@@ -334,7 +335,7 @@ const DetalleDocumento = ({ documentoId, libro, sessionId, onClose, onDescargarP
                       </Dato>
                       {datos.empresa && doc.origen === 'firma' && esVenta && (
                         <>
-                          <Dato label="Plan del cliente">{datos.empresa.plan || <span className="text-amber-700">sin plan asignado</span>}</Dato>
+                          <Dato label="Plan del cliente">{datos.empresa.planes || datos.empresa.plan || <span className="text-amber-700">sin plan asignado · asígnalo en su ficha del CRM</span>}</Dato>
                           <Dato label="Responsable">{datos.empresa.responsable || <span className="text-slate-400">sin asignar</span>}</Dato>
                         </>
                       )}
@@ -418,7 +419,15 @@ const DetalleDocumento = ({ documentoId, libro, sessionId, onClose, onDescargarP
                               <Dato label="Pagada el">
                                 {fechaDia(datos.cobro.fecha_pago)}
                                 {datos.cobro.pagado_por_nombre && <span className="text-slate-500"> · por {datos.cobro.pagado_por_nombre}</span>}
-                                {datos.cobro.medio_pago && <span className="text-slate-500"> · {datos.cobro.medio_pago}</span>}
+                              </Dato>
+                            )}
+                            {datos.cobro.estado === 'PAGADA' && (
+                              <Dato label="Cómo se pagó">
+                                {comoSePago({
+                                  medioPago: datos.cobro.medio_pago, flowOrden: datos.cobro.flow_orden,
+                                  pagoRegistradoPor: datos.cobro.pago_registrado_nombre,
+                                }) || <span className="text-amber-700">sin registrar</span>}
+                                {datos.cobro.pago_nota && <span className="block text-[11px] text-slate-500">{datos.cobro.pago_nota}</span>}
                               </Dato>
                             )}
                             <Dato label="Honorario del mes" mono>{clp(datos.cobro.monto_facturado ?? datos.cobro.monto_esperado)} <span className="font-sans text-slate-400">+ IVA</span></Dato>

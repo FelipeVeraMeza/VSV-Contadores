@@ -799,9 +799,18 @@ export async function crearTareaDeTraspaso({ sesion, conv, motivo, ultimos = [] 
 // Se compara por los últimos 8 dígitos, igual que clienteDelTelefono en el
 // controlador: el CRM guarda los números de mil formas.
 // `cliente` permite correrla dentro de una transacción (las pruebas la revierten).
-export async function asegurarProspectoDesdeWhatsapp({ sesion, conv, nombre = null, telefono }, cliente = pool) {
+//
+// 23-10-2026 · YA NO SE LLAMA CON CADA NÚMERO NUEVO. La crea la calificación
+// (calificarConversacionSiCorresponde) cuando hay interés real, o alguien con
+// «Es prospecto». Ahora recibe lo que dijo la IA: qué necesita, por qué y
+// cuándo volver a escribirle (en vez de «hoy» a todos). Un número de la lista
+// de exclusión («no es prospecto») nunca se crea.
+export async function asegurarProspectoDesdeWhatsapp({
+  sesion, conv, nombre = null, telefono, necesidad = null, razon = null, proximo = null, motivo = 'Llegó por WhatsApp', usuario = null,
+}, cliente = pool) {
   const digitos = String(telefono || '').replace(/\D/g, '')
   if (!sesion || sesion.empresa_id || conv?.empresa_id || digitos.length < 8) return { creado: false }
+  if (await estaExcluido(sesion.organizacion_id, digitos, cliente)) return { creado: false, excluido: true }
 
   const { rows: existe } = await cliente.query(
     `SELECT p.id FROM persona_telefono pt
@@ -813,21 +822,187 @@ export async function asegurarProspectoDesdeWhatsapp({ sesion, conv, nombre = nu
   if (existe.length) return { creado: false, personaId: existe[0].id }
 
   const limpio = String(nombre || '').trim().slice(0, 100) || null
+  // Próximo contacto: el día que dijo la IA (a las 10:00 de Chile), o ahora.
   const { rows: [p] } = await cliente.query(
     `INSERT INTO persona (nombre, estado, origen, ejecutivo_id, organizacion_id, creado_por,
-                          proximo_contacto, observaciones, fecha_ultimo_contacto)
-     VALUES ($1, 'prospecto', 'whatsapp', $2, $3, $2, NOW(), $4, NOW())
+                          proximo_contacto, observaciones, fecha_ultimo_contacto, necesidad)
+     VALUES ($1, 'prospecto', 'whatsapp', $2, $3, $2,
+             COALESCE(($5::date + time '10:00') AT TIME ZONE 'America/Santiago', NOW()), $4, NOW(), $6)
      RETURNING id`,
     [limpio, sesion.creado_por || null, sesion.organizacion_id,
-     `Escribió por primera vez al WhatsApp «${sesion.nombre || 'de la oficina'}».`])
+     razon ? `Desde el WhatsApp «${sesion.nombre || 'de la oficina'}»: ${razon}`
+           : `Escribió por primera vez al WhatsApp «${sesion.nombre || 'de la oficina'}».`,
+     proximo || null, necesidad ? String(necesidad).slice(0, 500) : null])
   await cliente.query(
     `INSERT INTO persona_telefono (persona_id, telefono, telefono_norm, principal) VALUES ($1, $2, $2, true)`,
     [p.id, digitos])
   await cliente.query(
     `INSERT INTO persona_estado_historial (persona_id, estado_anterior, estado_nuevo, motivo, usuario_id, usuario_nombre)
-     VALUES ($1, NULL, 'prospecto', 'Llegó por WhatsApp', NULL, 'WhatsApp')`,
-    [p.id])
+     VALUES ($1, NULL, 'prospecto', $2, $3::uuid, $4)`,
+    [p.id, String(motivo || 'Llegó por WhatsApp').slice(0, 300), usuario?.usuarioId || null, usuario?.nombre || 'WhatsApp'])
   return { creado: true, personaId: p.id }
+}
+
+// ----------------------------------------------------------------
+// ¿ES PROSPECTO? CALIFICACIÓN CON IA · 23-10-2026
+// ----------------------------------------------------------------
+// Ver src/lib/calificacionWhatsapp.js (la regla) e ia.js · calificarConversacion.
+const diaDeFecha = (v) => {
+  if (!v) return null
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null
+    : `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`
+  return /^\d{4}-\d{2}-\d{2}/.test(String(v)) ? String(v).slice(0, 10) : null
+}
+const ULTIMOS_8 = `RIGHT(REGEXP_REPLACE($2, '\\D', '', 'g'), 8)`
+
+/** ¿Alguien marcó este número como «no es prospecto»? */
+export async function estaExcluido(organizacionId, telefono, cliente = pool) {
+  const digitos = String(telefono || '').replace(/\D/g, '')
+  if (digitos.length < 8) return false
+  const { rows } = await cliente.query(
+    `SELECT 1 FROM whatsapp_excluido
+      WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND telefono8 = ${ULTIMOS_8} LIMIT 1`,
+    [organizacionId || null, digitos])
+  return rows.length > 0
+}
+
+/** El número ya está en el CRM (persona activa, o empresa con ese WhatsApp/teléfono). */
+export async function numeroEnCrm(organizacionId, telefono, cliente = pool) {
+  const digitos = String(telefono || '').replace(/\D/g, '')
+  if (digitos.length < 8) return false
+  const { rows } = await cliente.query(
+    `SELECT 1 FROM persona_telefono pt JOIN persona p ON p.id = pt.persona_id
+      WHERE p.activo AND p.organizacion_id IS NOT DISTINCT FROM $1::uuid
+        AND RIGHT(REGEXP_REPLACE(pt.telefono_norm, '\\D', '', 'g'), 8) = ${ULTIMOS_8}
+     UNION ALL
+     SELECT 1 FROM empresa e
+      WHERE e.organizacion_id IS NOT DISTINCT FROM $1::uuid
+        AND (RIGHT(REGEXP_REPLACE(COALESCE(e.whatsapp, ''), '\\D', '', 'g'), 8) = ${ULTIMOS_8}
+             OR RIGHT(REGEXP_REPLACE(COALESCE(e.telefono_corporativo, ''), '\\D', '', 'g'), 8) = ${ULTIMOS_8})
+     LIMIT 1`,
+    [organizacionId || null, digitos])
+  return rows.length > 0
+}
+
+/** Suma el mensaje entrante y devuelve la conversación con sus datos de calificación. */
+export async function contarMensajeParaCalificar(conversacionId, cliente = pool) {
+  const { rows: [c] } = await cliente.query(
+    `UPDATE whatsapp_conversacion SET calif_mensajes = calif_mensajes + 1
+      WHERE id = $1 RETURNING id, calif_estado, calif_at, calif_mensajes, calif_tipo`, [conversacionId])
+  return c || null
+}
+
+export async function guardarCalificacion(conversacionId, cal, estado, cliente = pool) {
+  await cliente.query(
+    `UPDATE whatsapp_conversacion
+        SET calif_tipo = $2, calif_confianza = $3, calif_necesidad = $4, calif_razon = $5,
+            calif_proximo = $6::date, calif_at = now(),
+            calif_estado = CASE WHEN calif_estado IN ('confirmado', 'descartado') THEN calif_estado ELSE $7 END
+      WHERE id = $1`,
+    [conversacionId, cal.tipo, cal.confianza, cal.necesidad, cal.razon, cal.proximo || null, estado])
+}
+
+export async function mensajesParaCalificar(conversacionId, n = 20, cliente = pool) {
+  const { rows } = await cliente.query(
+    `SELECT direccion, cuerpo FROM (
+        SELECT direccion, cuerpo, created_at FROM whatsapp_mensaje
+         WHERE conversacion_id = $1 AND cuerpo IS NOT NULL AND cuerpo <> '[mensaje no de texto]'
+         ORDER BY created_at DESC LIMIT $2) t
+      ORDER BY created_at`, [conversacionId, n])
+  return rows
+}
+
+export async function setProspectosModo(sesionId, modo) {
+  await pool.query(`UPDATE whatsapp_sesion SET prospectos_modo = $2, updated_at = now() WHERE id = $1`, [sesionId, modo])
+  limpiarCacheIA(`sesion:${sesionId}`)
+}
+
+/** Las conversaciones que la IA cree que son prospecto y esperan un sí o un no. */
+export async function listarPorConfirmar(scope) {
+  if (scope.rol !== 'Administrador' || !scope.usuarioId) return []
+  const { rows } = await pool.query(
+    `SELECT c.id, c.telefono, c.nombre_contacto, c.calif_tipo, c.calif_confianza, c.calif_necesidad,
+            c.calif_razon, to_char(c.calif_proximo, 'YYYY-MM-DD') AS calif_proximo, c.calif_at,
+            c.ultimo_mensaje_preview, c.ultimo_mensaje_at, s.id AS sesion_id, s.nombre AS sesion_nombre
+       FROM whatsapp_conversacion c
+       JOIN whatsapp_sesion s ON s.id = c.sesion_id
+      WHERE c.calif_estado = 'por_confirmar' AND s.organizacion_id = $1 AND s.creado_por = $2 AND s.activo
+      ORDER BY c.ultimo_mensaje_at DESC NULLS LAST
+      LIMIT 200`, [scope.organizacionId, scope.usuarioId])
+  return rows
+}
+
+/** «Es prospecto»: crea la persona con lo que dijo la IA (o lo corregido). */
+export async function confirmarProspecto({ conv, sesion, usuario, necesidad = null, proximo = null }, cliente = pool) {
+  const r = await asegurarProspectoDesdeWhatsapp({
+    sesion, conv, nombre: conv.nombre_contacto, telefono: conv.telefono,
+    necesidad: necesidad || conv.calif_necesidad, razon: conv.calif_razon,
+    // pg entrega la columna date como Date a medianoche local: se lee con los getters locales.
+    proximo: proximo || diaDeFecha(conv.calif_proximo),
+    motivo: `Confirmado como prospecto por ${usuario?.nombre || 'el equipo'} (sugerido por la IA desde WhatsApp)`, usuario,
+  }, cliente)
+  await cliente.query(`UPDATE whatsapp_conversacion SET calif_estado = 'confirmado' WHERE id = $1`, [conv.id])
+  return r
+}
+
+/**
+ * «No es prospecto»: la conversación queda descartada y el número va a la
+ * lista de exclusión (no vuelve a aparecer). Si ya se había creado como
+ * prospecto desde WhatsApp y nadie lo trabajó, se archiva (activo = false).
+ */
+export async function descartarProspecto({ organizacionId, conv = null, telefono, usuario, motivo = 'No es prospecto (contacto personal)' }, cliente = pool) {
+  const digitos = String(telefono || conv?.telefono || '').replace(/\D/g, '')
+  if (conv) await cliente.query(`UPDATE whatsapp_conversacion SET calif_estado = 'descartado' WHERE id = $1`, [conv.id])
+  if (digitos.length >= 8) {
+    await cliente.query(
+      `INSERT INTO whatsapp_excluido (organizacion_id, telefono8, motivo, creado_por, creado_nombre)
+       VALUES ($1::uuid, RIGHT($2, 8), $3, $4::uuid, $5)
+       ON CONFLICT DO NOTHING`,
+      [organizacionId || null, digitos, String(motivo).slice(0, 300), usuario?.usuarioId || null, usuario?.nombre || null])
+  }
+  return { excluido: digitos.length >= 8 }
+}
+
+/** Archiva prospectos (activo = false), con la razón en sus observaciones y su número excluido. */
+export async function archivarProspectos({ organizacionId, personaIds = [], usuario, motivo = 'No es prospecto (contacto personal)' }, cliente = pool) {
+  const ids = personaIds.filter((x) => /^[0-9a-f-]{36}$/i.test(String(x)))
+  if (!ids.length) return { archivados: 0 }
+  const { rows } = await cliente.query(
+    `UPDATE persona SET activo = false, updated_at = now(),
+            observaciones = CONCAT_WS(E'\n', NULLIF(observaciones, ''), $3::text)
+      WHERE id = ANY($1::uuid[]) AND organizacion_id IS NOT DISTINCT FROM $2::uuid AND estado = 'prospecto' AND activo
+      RETURNING id`,
+    [ids, organizacionId || null, `[Archivado ${new Date().toLocaleDateString('es-CL', { timeZone: 'America/Santiago' })} por ${usuario?.nombre || 'el equipo'}] ${motivo}`])
+  const { rows: tels } = await cliente.query(
+    `SELECT DISTINCT telefono_norm FROM persona_telefono WHERE persona_id = ANY($1::uuid[])`, [rows.map((r) => r.id)])
+  for (const t of tels) await descartarProspecto({ organizacionId, telefono: t.telefono_norm, usuario, motivo }, cliente)
+  return { archivados: rows.length }
+}
+
+/**
+ * Los prospectos que creó el WhatsApp sin que nadie los trabajara (sin notas,
+ * sin acciones, sin cambios de estado, sin «qué necesita»), con su
+ * conversación: son los candidatos a revisar con la IA.
+ */
+export async function prospectosWhatsappSinGestion(organizacionId, cliente = pool) {
+  const { rows } = await cliente.query(
+    `SELECT p.id, TRIM(CONCAT_WS(' ', p.nombre, p.apellidos)) AS nombre, p.created_at,
+            (SELECT pt.telefono_norm FROM persona_telefono pt WHERE pt.persona_id = p.id ORDER BY pt.principal DESC NULLS LAST LIMIT 1) AS telefono,
+            (SELECT c.id FROM whatsapp_conversacion c JOIN whatsapp_sesion s ON s.id = c.sesion_id
+              WHERE s.organizacion_id IS NOT DISTINCT FROM $1::uuid
+                AND RIGHT(REGEXP_REPLACE(COALESCE(c.telefono, ''), '\\D', '', 'g'), 8) =
+                    RIGHT(REGEXP_REPLACE(COALESCE((SELECT pt.telefono_norm FROM persona_telefono pt WHERE pt.persona_id = p.id LIMIT 1), ''), '\\D', '', 'g'), 8)
+              ORDER BY c.ultimo_mensaje_at DESC NULLS LAST LIMIT 1) AS conversacion_id
+       FROM persona p
+      WHERE p.activo AND p.estado = 'prospecto' AND p.origen = 'whatsapp'
+        AND p.organizacion_id IS NOT DISTINCT FROM $1::uuid
+        AND COALESCE(TRIM(p.necesidad), '') = ''
+        AND NOT EXISTS (SELECT 1 FROM nota n WHERE n.persona_id = p.id)
+        AND NOT EXISTS (SELECT 1 FROM persona_accion a WHERE a.persona_id = p.id)
+        AND (SELECT count(*) FROM persona_estado_historial h WHERE h.persona_id = p.id) <= 1
+      ORDER BY p.created_at DESC
+      LIMIT 300`, [organizacionId || null])
+  return rows
 }
 
 // QUÉ BUSCA EL CLIENTE, EN SU FICHA · 05-10-2026

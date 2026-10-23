@@ -29,6 +29,18 @@ export const setAutoSesionApi = (sessionId, sesionId, activo) =>
   });
 
 // ----- Conversaciones y mensajes -----
+// ¿Es prospecto? · 23-10-2026 (ver src/lib/calificacionWhatsapp.js).
+export const decidirProspectoWaApi = (sessionId, conversacionId, { decision, necesidad, proximo, motivo } = {}) =>
+  fetchWithAuth(`/whatsapp/conversaciones/${conversacionId}/prospecto`, sessionId, { method: 'POST', body: { decision, necesidad, proximo, motivo } });
+export const setProspectosModoApi = (sessionId, sesionId, modo) =>
+  fetchWithAuth(`/whatsapp/sesiones/${sesionId}/prospectos-modo`, sessionId, { method: 'PATCH', body: { modo } });
+export const prospectosPorConfirmarApi = (sessionId) =>
+  fetchWithAuth('/whatsapp/prospectos/por-confirmar', sessionId);
+export const revisarProspectosWaApi = (sessionId) =>
+  fetchWithAuth('/whatsapp/prospectos/revisar', sessionId, { method: 'POST', body: {} });
+export const archivarProspectosWaApi = (sessionId, personaIds, motivo) =>
+  fetchWithAuth('/whatsapp/prospectos/archivar', sessionId, { method: 'POST', body: { personaIds, motivo } });
+
 export const getConversacionesApi = (sessionId, sesionId) =>
   fetchWithAuth(`/whatsapp/sesiones/${sesionId}/conversaciones`, sessionId);
 

@@ -8,7 +8,8 @@ import {
   listarAbonos, registrarAbono, eliminarAbono,
   previsualizarFacturacion, facturarCobrosMasivo, progresoFacturacion, vincularFolios,
   sincronizarNotasCredito, registrarPagoCliente, conciliarCobranza,
-  listarPlanesConTramos, cambiarPlanDesdeCobro, historicoCobros, controlDelMes
+  listarPlanesConTramos, cambiarPlanDesdeCobro, historicoCobros, controlDelMes,
+  descargarRevisionExcel, previsualizarRevisionExcel, aplicarRevisionExcel,
 } from '../controllers/cobros.controllers.js';
 
 const router = Router();
@@ -64,6 +65,10 @@ router.put('/empresa/:empresaId/pagar', uuidValido('empresaId'), registrarPagoCl
 router.post('/conciliar', conciliarCobranza);
 
 // Facturación masiva (robot SII): previsualizar, disparar, seguir progreso y vincular folios
+// Excel de revisión antes de facturar (23-10-2026): bajar, ver cambios, aplicar.
+router.get('/revision-excel', descargarRevisionExcel);
+router.post('/revision-excel/previsualizar', previsualizarRevisionExcel);
+router.post('/revision-excel/aplicar', aplicarRevisionExcel);
 router.get('/previsualizar-facturacion', previsualizarFacturacion);
 router.post('/facturar-masivo', facturarCobrosMasivo);
 router.get('/progreso', progresoFacturacion);

@@ -74,6 +74,8 @@ export function datosParaRobot(s, datos, organizacionId, empresaId = null) {
     },
     tipo_documento: '33',
     organizacion_id: organizacionId,
+    // Ya está pagada por Flow: el correo de la factura no la cobra (23-10-2026).
+    pagada: true,
   };
 }
 
@@ -113,10 +115,14 @@ export async function emitirDocumento(id, deps = {}) {
     const s = await enTransaccion(async (c) => {
       const { rows: [x] } = await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [id]);
       if (!x || x.doc_tipo !== 'factura' || x.doc_estado !== 'pendiente') return null;
-      // Una solicitud de prueba nunca llega al SII (modo prueba, 21-10-2026).
+      // Una solicitud de prueba NUNCA llega al SII (modo prueba, 21-10-2026).
+      // Desde el 23-10 se simula: folio «P-NNNN», PDF marcado «sin validez» y
+      // el correo de la factura con [PRUEBA], para probar el flujo completo.
       if (esPrueba(x)) {
-        await actualizar(c, x.id, { doc_estado: 'tarea_manual', doc_error: 'Modo prueba: no se emite documento tributario.' });
-        return null;
+        const folio = folioDePrueba(x);
+        const y = await actualizar(c, x.id, { doc_estado: 'emitido', doc_folio: folio, doc_emitido_at: new Date(), doc_error: null });
+        await anotar(c, y, `Factura SIMULADA N° ${folio} (modo prueba: no se abrió el SII ni se emitió nada)`);
+        return { simulada: y, folio };
       }
       if (ESTADOS_SIN_FACTURA.includes(x.estado)) {
         await actualizar(c, x.id, { doc_estado: 'tarea_manual', doc_error: 'La solicitud no siguió: no se emite factura.' });
@@ -125,6 +131,7 @@ export async function emitirDocumento(id, deps = {}) {
       return x;
     });
     if (!s) return { omitida: true };
+    if (s.simulada) return simularFactura(s.simulada, s.folio, deps);
     const datos = datosDe(s);
 
     // SIN PAGO CONFIRMADO DE FLOW, NO HAY FACTURA (22-10-2026). La OV-2026-0092
@@ -161,6 +168,16 @@ export async function emitirDocumento(id, deps = {}) {
       return x || null;
     });
     if (!tomada) return { omitida: true };
+    // Segundo candado (23-10-2026): justo antes de abrir el SII se vuelve a
+    // mirar. Una prueba no llega acá (se simula arriba), pero si algo la
+    // cambiara en el camino, el robot igual no se abre.
+    if (esPrueba(tomada)) {
+      await enTransaccion(async (c) => {
+        const x = await actualizar(c, id, { doc_estado: 'tarea_manual', doc_error: 'Modo prueba: no se emite documento tributario.' });
+        await anotar(c, x, 'Se detuvo la emisión: es una solicitud de prueba.');
+      });
+      return { ok: false, motivo: 'solicitud de prueba' };
+    }
 
     candado.tomarCuenta(clave, `factura de la oficina virtual ${s.codigo}`, 'Oficina virtual');
     let resultado = null; let error = null;
@@ -199,6 +216,52 @@ export async function emitirDocumento(id, deps = {}) {
     console.error(`❌ [OV] emitirDocumento(${id}):`, e.message);
     return { ok: false, motivo: e.message };
   }
+}
+
+// ---------------------------------------------------------------------------
+// MODO PRUEBA · la factura simulada (23-10-2026)
+// ---------------------------------------------------------------------------
+// «Que todo esté ligado a prueba, no se emita nada, solo se envíe el correo»
+// (Felipe). El folio «P-NNNN» no existe en el SII y no se parece a uno real.
+export const folioDePrueba = (s) => `P-${String(s.numero || 0).padStart(4, '0')}`;
+
+/** El PDF de la factura de prueba: dice en grande que no vale. */
+export async function facturaPruebaPdf(s, folio) {
+  const PDFDocument = (await import('pdfkit')).default;
+  const datos = datosDe(s) || {};
+  const doc = new PDFDocument({ size: 'LETTER', margin: 64, info: { Title: `Factura de prueba ${folio}` } });
+  const partes = [];
+  doc.on('data', (b) => partes.push(b));
+  const fin = new Promise((ok) => doc.on('end', ok));
+  doc.fontSize(26).fillColor('#b45309').text('PRUEBA — SIN VALIDEZ TRIBUTARIA', { align: 'center' });
+  doc.moveDown(0.5).fontSize(11).fillColor('#92400e')
+    .text('Documento generado en modo prueba. No fue emitido en el SII y no corresponde a ningún cobro.', { align: 'center' });
+  doc.moveDown(1.5).fillColor('#111827').fontSize(16).text(`Factura simulada N° ${folio}`);
+  doc.moveDown(0.8).fontSize(11);
+  const filas = [
+    ['Solicitud', s.codigo],
+    ['Razón social', datos.razonSocial || '—'],
+    ['RUT', datos.rutEmpresa ? rutParaMostrar(datos.rutEmpresa) : '—'],
+    ['Detalle', `Oficina virtual anual · vigencia ${fechaCorta(dia(s.inicio_vigencia))} al ${fechaCorta(dia(s.fin_vigencia))}`],
+    ['Neto', pesos(PRECIO_NETO)],
+    ['Total con IVA', pesos(PRECIO_TOTAL)],
+  ];
+  for (const [k, v] of filas) doc.font('Helvetica-Bold').text(`${k}: `, { continued: true }).font('Helvetica').text(String(v));
+  doc.end();
+  await fin;
+  return Buffer.concat(partes);
+}
+
+/** Deja la factura simulada y manda su correo. Nunca abre el SII. */
+async function simularFactura(s, folio, deps = {}) {
+  try {
+    const pdf = await facturaPruebaPdf(s, folio);
+    const correos = await import('./correos.js');
+    await (deps.correoFactura || correos.correoFacturaSimulada)(s, { folio, pdf });
+  } catch (e) {
+    console.warn(`⚠️ [OV] ${s.codigo}: no salió el correo de la factura de prueba:`, e.message);
+  }
+  return { ok: true, folio, simulada: true };
 }
 
 /**

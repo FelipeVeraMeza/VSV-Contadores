@@ -29,6 +29,9 @@ import { getCrmDataApi } from "@/services/crmService.js";
 import * as apiDTE from "@/services/apiDTE.js";
 import { mesPagoPorDefecto } from "@/lib/vencimiento";
 import SelectorMesPago from "@/components/facturacion/SelectorMesPago";
+import SelectorPlanFactura, { OTRO_CONCEPTO } from './SelectorPlanFactura';
+import { decidirPlan, textoDecision, precioSugerido, planesQueCuentan } from '@/lib/planDeFactura';
+import { catalogoApi } from '@/services/crmService';
 
 // --- CONFIGURACIONES ---
 const DOC_CONFIG = {
@@ -214,6 +217,13 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
   const [avanceManual, setAvanceManual] = useState({ numero: 0, total: 11, paso: '' });
   const [segundosEmitiendo, setSegundosEmitiendo] = useState(0);
 
+  // PLAN / CONCEPTO DESDE EL CATÁLOGO · 23-10-2026 (ver SelectorPlanFactura).
+  const [planesCatalogo, setPlanesCatalogo] = useState([]);
+  const [planId, setPlanId] = useState(null);          // id del catálogo, OTRO_CONCEPTO o null
+  const [planAccion, setPlanAccion] = useState(null);  // adicional | cambiar | puntual
+  const [conceptoLibre, setConceptoLibre] = useState('');
+  const [resultadoPlan, setResultadoPlan] = useState(null);
+
   const [allClientes, setAllClientes] = useState([]); 
   const [searchTerm, setSearchTerm] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -235,6 +245,27 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
 
   const empresaEfectiva = selectedCompany || empresaEncontrada;
   const isExternal = empresaEncontrada?.id === 'EXTERNO';
+  // Los planes vigentes de la empresa elegida, como los manda el CRM.
+  const planesEmpresa = useMemo(() => {
+    if (!empresaEfectiva || isExternal) return [];
+    const propios = empresaEfectiva.planes
+      || allClientes.find((c) => c.id === empresaEfectiva.id)?.planes || [];
+    return Array.isArray(propios) ? propios : [];
+  }, [empresaEfectiva, isExternal, allClientes]);
+  const elegirPlanPorDefecto = (planes) => {
+    const principal = planesQueCuentan(planes)[0];
+    setPlanId(principal?.planId || null);
+    setPlanAccion(null);
+  };
+  const cambiarPlan = (id) => {
+    setPlanId(id);
+    setPlanAccion(null);
+    if (id === OTRO_CONCEPTO) { setItem((prev) => ({ ...prev, name: conceptoLibre })); return; }
+    const plan = planesCatalogo.find((x) => x.id === id);
+    if (!plan) return;
+    const sugerido = precioSugerido(plan, planesEmpresa);
+    setItem((prev) => ({ ...prev, name: plan.nombre, precio: sugerido ? String(sugerido) : prev.precio }));
+  };
   const razonSocialSegura = empresaEfectiva?.razon_social || empresaEfectiva?.razonSocial || (searchTerm.length > 0 ? 'Buscando...' : '---');
 
   // ====================================================
@@ -307,6 +338,8 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
     setFolioGenerado(null);
     setYaPagada({ activo: false, medio: 'transferencia', fecha: hoyLocal() });
     setResultadoPago(null);
+    setResultadoPlan(null);
+    setPlanId(null); setPlanAccion(null); setConceptoLibre('');
     setEmpresaEncontrada(null); 
     setSearchTerm("");
     setShowSuggestions(false);
@@ -320,6 +353,10 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
     // 🔥 Siempre cargamos la lista del CRM: la pestaña MASIVA la necesita para
     // cruzar los RUT del Excel y saber qué empresas ya están registradas (no son externas).
     if (user?.sessionId) {
+      catalogoApi(user.sessionId)
+        .then((r) => r.json())
+        .then((d) => { if (d?.planes) setPlanesCatalogo(d.planes); })
+        .catch(() => {});
       setIsLoadingCrm(true);
       getCrmDataApi(user.sessionId, null)
         .then(res => res.json())
@@ -344,6 +381,11 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
       setItem(createEmptyItem());
     }
   }, [isOpen, selectedCompany, user]);
+
+  useEffect(() => {
+    if (isOpen && selectedCompany && planId === null && planesEmpresa.length) elegirPlanPorDefecto(planesEmpresa);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, selectedCompany, planesEmpresa]);
 
   // ====================================================
   // 🔗 RE-VINCULACIÓN AUTOMÁTICA CON EL CRM
@@ -412,6 +454,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
 
   const onSelectCliente = (cliente) => {
     setEmpresaEncontrada(cliente);
+    elegirPlanPorDefecto(cliente.planes || []);
     setSearchTerm(cliente.razon_social || cliente.razonSocial);
     setShowSuggestions(false);
     
@@ -436,6 +479,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
     if (!rutParaAgregar.includes('-')) return toast({ variant: "destructive", title: "RUT Incompleto", description: "Ingresa el RUT con guion." });
     
     setEmpresaEncontrada({ id: 'EXTERNO', razon_social: 'CLIENTE EXTERNO (NUEVO)', rut: rutParaAgregar });
+    setPlanId(null); setPlanAccion(null);
     setItem(prev => ({ ...prev, rutFacturar: rutParaAgregar, contactoReceptor: "" }));
     setShowSuggestions(false);
     toast({ title: "Modo Externo", description: "Puedes ingresar un correo (opcional) o emitir directamente." });
@@ -806,6 +850,13 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
     if (item.contactoReceptor && !item.contactoReceptor.includes('@')) {
         return toast({ variant: "destructive", title: "Correo Inválido", description: "Si ingresas un correo, debe tener formato válido." });
     }
+    // El plan se decide ANTES de abrir el SII (el servidor vuelve a validarlo).
+    const libre = planId === OTRO_CONCEPTO;
+    const decision = decidirPlan({ planesActuales: planesEmpresa, planId: libre ? null : planId, accion: planAccion, concepto: libre ? conceptoLibre : '' });
+    if (!decision.ok) {
+      return toast({ variant: "destructive", title: "Falta el plan", description: decision.error });
+    }
+    const planElegido = libre ? null : planesCatalogo.find((x) => x.id === planId);
 
     setIsSubmitting(true);
     try {
@@ -823,8 +874,10 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
         telefonoEmisor: '56978278733',
         ciudadReceptor: item.ciudadReceptor,
         contactoReceptor: item.contactoReceptor, 
+        planId: libre ? null : planId,
+        planAccion: decision.accion,
         producto: {
-          nombre: item.name,
+          nombre: libre ? conceptoLibre.trim() : (planElegido?.nombre || item.name),
           cantidad: '1',
           unidad: '1',
           precio: String(item.precio).replace(/[^0-9]/g, ''),
@@ -840,6 +893,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
 
       setFolioGenerado(data.folio);
       setResultadoPago(yaPagada.activo ? { pagada: data.pagada === true, aviso: data.avisoPago || null } : null);
+      setResultadoPlan(data.plan || data.avisoPlan ? { ...(data.plan || {}), aviso: data.avisoPlan || data.plan?.aviso || null } : null);
       setIsFinished(true);
     } catch (err) {
       toast({ variant: "destructive", title: "Fallo de Emisión", description: err.message });
@@ -907,6 +961,10 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                 <div>
                   <h3 className="text-3xl font-black uppercase italic tracking-tighter mb-1">¡Proceso Finalizado!</h3>
                   <p className="font-mono text-xl text-emerald-600 font-bold">Folio N° {folioGenerado}</p>
+                  {resultadoPlan && (resultadoPlan.plan && ['asignar', 'adicional', 'cambiar'].includes(resultadoPlan.accion)
+                    ? <p className="mt-2 text-sm text-emerald-400">{textoDecision(resultadoPlan.accion, { planNuevo: resultadoPlan.plan, planActual: 'su plan' })}</p>
+                    : null)}
+                  {resultadoPlan?.aviso && <p className="mt-2 text-sm text-amber-300">{resultadoPlan.aviso}</p>}
                   {resultadoPago && (resultadoPago.pagada
                     ? <p className="mt-2 text-sm text-emerald-400">Quedó marcada como pagada en el Cobro del Mes.</p>
                     : <p className="mt-2 text-sm text-amber-300">{resultadoPago.aviso || 'No quedó marcada como pagada: márcala en Cobro del Mes.'}</p>)}
@@ -1025,11 +1083,17 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                       <div className="space-y-2">
-                        <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Plan / Concepto</Label>
-                        <div className="relative">
-                          <Tag className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                          <Input value={cleanStr(item.name)} onChange={(e) => setItem({...item, name: e.target.value})} className="pl-11 h-12 bg-slate-50 border-[#efe8dd] rounded-xl uppercase" placeholder="EJ: PLAN CONTABLE" />
-                        </div>
+                        <SelectorPlanFactura
+                          planes={planesCatalogo}
+                          planesEmpresa={planesEmpresa}
+                          planId={planId}
+                          onPlan={cambiarPlan}
+                          accion={planAccion}
+                          onAccion={setPlanAccion}
+                          concepto={conceptoLibre}
+                          onConcepto={(v) => { setConceptoLibre(v); setItem((prev) => ({ ...prev, name: v })); }}
+                          esNueva={isExternal}
+                        />
                       </div>
                       <div className="space-y-2">
                         <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Valor Neto ($)</Label>

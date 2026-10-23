@@ -6,6 +6,7 @@ import {
   obtenerIaConfig, guardarIaConfig,
   buscarContactos, iniciarConversacion, vincularCliente,
   listarPlantillas, guardarPlantilla, borrarPlantilla, descargarAdjunto,
+  prospectosPorConfirmar, decidirProspectoConversacion, setProspectosModo, revisarProspectosWhatsapp, archivarProspectos,
 } from '../controllers/whatsapp.controllers.js'
 import { requireSession, requireAdmin } from '../middleware/auth.js'
 import { uuidValido, validarUuidParams } from '../middleware/uuid.middleware.js'
@@ -43,6 +44,14 @@ router.delete('/plantillas/:id', requireSession, uuidValido('id'), borrarPlantil
 router.get('/conversaciones/:convId/mensajes', requireSession, getMensajes)
 router.post('/conversaciones/:convId/mensajes', requireSession, enviarMensaje)
 router.patch('/conversaciones/:convId/auto', requireSession, setAutoConversacion)
+
+// ¿Es prospecto? (23-10-2026): la IA califica cada número nuevo; el dueño del
+// WhatsApp confirma o descarta. Revisar y archivar los viejos: solo administrador.
+router.get('/prospectos/por-confirmar', requireSession, prospectosPorConfirmar)
+router.post('/conversaciones/:convId/prospecto', requireSession, uuidValido('convId'), decidirProspectoConversacion)
+router.patch('/sesiones/:id/prospectos-modo', requireSession, uuidValido('id'), setProspectosModo)
+router.post('/prospectos/revisar', requireSession, requireAdmin, revisarProspectosWhatsapp)
+router.post('/prospectos/archivar', requireSession, requireAdmin, archivarProspectos)
 
 // ---------------------------------------------------------------------------
 // Conocimiento y configuración de la IA

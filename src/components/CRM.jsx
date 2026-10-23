@@ -431,6 +431,28 @@ const CRM = () => {
       `Sus cobros pendientes quedarán como PAGADOS y dejarán de aparecer en la cobranza.\n\n¿Continuar?`
     )) return;
 
+    // CÓMO PAGARON · 23-10-2026: el pago queda registrado con su medio. Flow no
+    // va acá: un pago de Flow se liga factura por factura desde «Marcar pagada»
+    // en el Cobro del Mes, para que salga de la bandeja de Bancos.
+    const MEDIOS_BLOQUE = ['transferencia', 'efectivo', 'cheque', 'tarjeta', 'otro'];
+    const eleccion = window.prompt(
+      '¿Cómo pagaron?\n\n1 · Transferencia\n2 · Efectivo\n3 · Cheque\n4 · Tarjeta\n5 · Otro\n\n' +
+      'Escribe el número. Si fue por Flow, márcalas desde Cobro del Mes → «Marcar pagada».', '1');
+    if (eleccion === null) return;
+    const medioPago = MEDIOS_BLOQUE[Number(String(eleccion).trim()) - 1];
+    if (!medioPago) {
+      toast({ variant: 'destructive', title: 'No se registró', description: 'Elige un número del 1 al 5.' });
+      return;
+    }
+    let nota = '';
+    if (medioPago === 'otro') {
+      nota = (window.prompt('¿Cuál fue el medio de pago?') || '').trim();
+      if (!nota) {
+        toast({ variant: 'destructive', title: 'No se registró', description: 'Con «Otro» hay que escribir cuál fue el medio.' });
+        return;
+      }
+    }
+
     // Los que fallan se juntan y se nombran: antes se tragaban en silencio y el
     // aviso decía «Pagos registrados» aunque a alguno no se le hubiera marcado.
     // El total del aviso final se suma con la MISMA cuenta que se confirmó
@@ -441,7 +463,7 @@ const CRM = () => {
     const fallidos = [];
     for (const c of conDeuda) {
       try {
-        const r = await registrarPagoClienteApi(user.sessionId, c.id);
+        const r = await registrarPagoClienteApi(user.sessionId, c.id, false, { medioPago, nota });
         const d = await r.json();
         if (d.success) { ok++; marcados += d.marcados || 0; total += debeDe(c); }
         else fallidos.push(c.razon_social || c.razonSocial || c.id);

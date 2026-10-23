@@ -214,3 +214,39 @@ export const enlaceDeCobro = async (req, res) => {
     return res.json({ success: true, enlace: r.enlace, monto: Number(r.pago.monto), reutilizado: r.reutilizado, vence: r.pago.vence_at })
   } catch (e) { return responderError(res, e, 'enlace de cobro') }
 }
+
+// «Marcar pagada» desde el Cobro del Mes (23-10-2026): los pagos sin dueño que
+// pueden ser de esta factura, con la sugerencia «¿es este?».
+export const candidatosDeCobro = async (req, res) => {
+  try {
+    if (!ES_UUID.test(String(req.params.cobroId || ''))) throw new pf.ErrorPago('Factura inválida.')
+    const r = await pf.candidatosDeCobro({ organizacionId: org(req), cobroId: req.params.cobroId })
+    return res.json({ success: true, ...r })
+  } catch (e) { return responderError(res, e, 'candidatos de cobro') }
+}
+
+export const pagarCobro = async (req, res) => {
+  try {
+    if (!ES_UUID.test(String(req.params.cobroId || ''))) throw new pf.ErrorPago('Factura inválida.')
+    const b = req.body || {}
+    const r = await pf.pagarCobro({
+      organizacionId: org(req), usuario: usuarioDe(req), cobroId: req.params.cobroId,
+      medio: b.medio, pago: b.pago || null, fecha: b.fecha || null, pagadoPor: b.pagadoPor || null,
+      nota: b.nota || null, aceptarDiferencia: b.aceptarDiferencia === true,
+    })
+    const quePaso = r.ligado
+      ? `${r.aplicado?.[0]?.pagada ? 'Marcó pagada' : 'Abonó'} la factura ${r.folio || '(sin folio)'} de ${r.empresa} ligándola a un pago de ${b.pago.origen === 'flow' ? 'Flow' : 'la cartola'}`
+      : `Marcó pagada la factura ${r.folio || '(sin folio)'} de ${r.empresa} · medio: ${r.medio}`
+    await registrar(req, {
+      modulo: 'cobros', accion: 'registrar_pago', entidad: 'cobro', entidadId: req.params.cobroId,
+      descripcion: `${quePaso}${b.nota ? ` · nota: ${String(b.nota).slice(0, 120)}` : ''}.`,
+      detalle: { medio: b.medio, pago: b.pago || null, fecha: b.fecha || null, pagadoPor: b.pagadoPor || null, aceptarDiferencia: b.aceptarDiferencia === true },
+    })
+    return res.json({ success: true, ...r })
+  } catch (e) {
+    if (e instanceof pf.ErrorPago && e.diferencia) {
+      return res.status(409).json({ success: false, message: e.message, diferencia: e.diferencia })
+    }
+    return responderError(res, e, 'pagar cobro')
+  }
+}

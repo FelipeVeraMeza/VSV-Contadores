@@ -13,6 +13,7 @@ import { montosDeCobro, saldoDeCobro } from '../lib/montosCobro.js';
 import { mesDe } from '../lib/vencimiento.js';
 import { esFechaValida, hoyChile, mesChile, diaDe } from '../lib/hoyChile.js';
 import { sqlPlanTocaEnMes } from '../utils/planPeriodico.js';
+import { errorDePagoManual } from '../lib/pagoDeCobro.js';
 
 // ============================================================================
 // CICLO DE COBRO MENSUAL (honorarios del despacho a sus clientes)
@@ -33,6 +34,11 @@ const DIA_AVISO_FACTURACION = 26; // desde este día se avisa que hay que factur
 //   3. 0                      → plan FREE o sin plan
 // Se usa como SQL escalar; las tablas se referencian como `e` (empresa) y `p` (plan).
 const SQL_PRECIO_MENSUAL = `COALESCE(e.precio_mensual, p.precio_base, 0)`;
+// MODO PRUEBA (23-10-2026): lo que deja una solicitud PRUEBA-… de la oficina
+// virtual no se cobra, no se factura y no cuenta en los números del mes.
+// Requiere la migración 2026-10-23_pagos_prueba_prospectos.sql.
+const SIN_PRUEBA_CM = `cm.es_prueba IS NOT TRUE`;
+const SIN_PRUEBA_E = `e.es_prueba IS NOT TRUE`;
 // El día 1 del mes en curso, en hora de Chile.
 const MES_EN_CURSO_SQL = `date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date`;
 
@@ -48,7 +54,8 @@ const MES_EN_CURSO_SQL = `date_trunc('month', (now() AT TIME ZONE 'America/Santi
 //   · NO tuvo servicios y todos inactivos (si tuvo y ninguno sigue activo → baja)
 // La tabla empresa se referencia siempre como `e`.
 const SQL_EMPRESA_FACTURABLE = `
-    e.en_cartera IS NOT FALSE
+    e.es_prueba IS NOT TRUE
+    AND e.en_cartera IS NOT FALSE
     AND e.activo IS NOT FALSE
     AND (
         SELECT u.rol::text FROM audita a JOIN usuario u ON a.usuario_id = u.id
@@ -97,6 +104,8 @@ export const listarCobros = async (req, res) => {
         const where = [];
 
         if (organizacionId) { params.push(organizacionId); where.push(`cm.organizacion_id = $${params.length}`); }
+        // Lo de una prueba de la oficina virtual no es cobranza (23-10-2026).
+        where.push(SIN_PRUEBA_CM);
 
         // Al pedir los vencidos NO se filtra por mes: la mora se arrastra de períodos
         // anteriores y acotarla al mes elegido la dejaba invisible.
@@ -129,6 +138,11 @@ export const listarCobros = async (req, res) => {
                     -- servicio de agosto. Son dos columnas porque un servicio
                     -- puede cubrir varios meses (una regularización enero-marzo).
                     cm.servicio_desde, cm.servicio_hasta,
+                    -- CÓMO SE PAGÓ (23-10-2026): medio, quién lo registró, la
+                    -- nota y, si fue por Flow, la orden del pago ligado.
+                    cm.medio_pago, cm.pagado_por_nombre, cm.pago_registrado_nombre, cm.pago_nota,
+                    (SELECT pf.commerce_order FROM conciliacion_pago cp JOIN pago_flow pf ON pf.id = cp.pago_flow_id
+                      WHERE cp.cobro_id = cm.id ORDER BY cp.created_at DESC LIMIT 1) AS flow_orden,
                     -- Pagos parciales (17-09-2026). Va como subconsulta y no como
                     -- JOIN + GROUP BY: la consulta ya agrupa por nada y agregar un
                     -- GROUP BY obligaría a listar las 30 columnas de arriba.
@@ -255,6 +269,11 @@ export const listarCobros = async (req, res) => {
                 fechaEmision: r.fecha_emision,
                 fechaVencimiento: r.fecha_vencimiento,
                 fechaPago: r.fecha_pago,
+                medioPago: r.medio_pago || null,
+                pagadoPor: r.pagado_por_nombre || null,
+                pagoRegistradoPor: r.pago_registrado_nombre || null,
+                pagoNota: r.pago_nota || null,
+                flowOrden: r.flow_orden || null,
                 // Datos de facturación. NULL significa «no se registró», y se
                 // muestra como vacío: no se inventa un valor por omisión.
                 ordenCompra: r.orden_compra || '',
@@ -317,6 +336,7 @@ export const resumenCobros = async (req, res) => {
         const params = [organizacionId];
         const where = [];
         if (organizacionId) where.push(`organizacion_id = $1`);
+        where.push(`es_prueba IS NOT TRUE`);   // modo prueba (23-10-2026)
         if (per) { params.push(per); where.push(`periodo = $${params.length}::date`); }
         else where.push(`periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date`);
 
@@ -1300,6 +1320,12 @@ export const cambiarEstadoCobro = async (req, res) => {
         if (!ESTADOS_MANUALES.includes(estado)) {
             return res.status(400).json({ success: false, message: 'Estado no válido.' });
         }
+        // «PAGADA» ya no se pone a secas (23-10-2026): hay que decir cómo se
+        // pagó y, si fue por Flow, cuál pago. Eso lo hace POST
+        // /conciliacion/cobros/:id/pagar (botón «Marcar pagada»).
+        if (estado === 'PAGADA') {
+            return res.status(400).json({ success: false, message: 'Para marcarla pagada usa «Marcar pagada»: hay que indicar cómo se pagó.' });
+        }
 
         // Se devuelve DE QUIÉN y POR CUÁNTO era el cobro, no solo su id: hace
         // falta para la bitácora (ver abajo).
@@ -1379,10 +1405,20 @@ export const registrarPagoCliente = async (req, res) => {
 
         const filtroVencidos = soloVencidos ? `AND cm.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date` : '';
 
+        // CÓMO SE PAGÓ · 23-10-2026. También el pago en bloque del CRM dice el
+        // medio. Flow no se acepta acá: un pago de Flow se liga uno a uno desde
+        // «Marcar pagada» (Cobro del Mes), que lo saca de la bandeja de Bancos.
+        const medio = String(req.body?.medioPago || '').trim();
+        const error = errorDePagoManual({ medio, nota: req.body?.nota }, hoyChile());
+        if (error) return res.status(400).json({ success: false, message: error });
+        const nota = String(req.body?.nota || '').trim().slice(0, 500) || 'Pago registrado en bloque desde el CRM';
+
         const { rows } = await pool.query(
             `UPDATE cobro_mensual cm
                 SET estado = 'PAGADA',
                     fecha_pago = COALESCE(cm.fecha_pago, NOW()),
+                    medio_pago = $3, pago_nota = $4,
+                    pago_registrado_por = $5::uuid, pago_registrado_nombre = $6,
                     updated_at = NOW()
               FROM empresa e
               WHERE cm.empresa_id = e.id
@@ -1392,7 +1428,7 @@ export const registrarPagoCliente = async (req, res) => {
                 ${filtroVencidos}
               RETURNING cm.id, cm.folio, to_char(cm.periodo,'YYYY-MM') AS periodo,
                         COALESCE(cm.monto_facturado, cm.monto_esperado) AS monto`,
-            [empresaId, organizacionId]
+            [empresaId, organizacionId, medio, nota, req.user?.usuarioId || null, req.user?.nombre || null]
         );
 
         const total = rows.reduce((s, r) => s + Number(r.monto || 0), 0);
@@ -1402,7 +1438,7 @@ export const registrarPagoCliente = async (req, res) => {
                 modulo: 'cobros', accion: 'registrar_pago',
                 entidad: 'empresa', entidadId: empresaId,
                 descripcion: `Pago registrado: ${rows.length} cobro(s) por $${total.toLocaleString('es-CL')}`,
-                detalle: { periodos: rows.map(r => r.periodo), folios: rows.map(r => r.folio), total },
+                detalle: { periodos: rows.map(r => r.periodo), folios: rows.map(r => r.folio), total, medio },
             });
         }
 
@@ -2547,5 +2583,65 @@ export const controlDelMes = async (req, res) => {
     } catch (err) {
         console.error('❌ Error en el control del mes:', err.message);
         return res.status(500).json({ success: false, message: 'Error al obtener el control del mes.' });
+    }
+};
+
+// ============================================================================
+// EXCEL DE REVISIÓN ANTES DE FACTURAR · 23-10-2026
+// Ver src/lib/revisionExcel.js y src/services/revisionCobros.js.
+// ============================================================================
+const archivoDe = (req) => {
+    const b64 = String(req.body?.archivo || '').replace(/^data:[^,]*,/, '');
+    if (!b64) throw Object.assign(new Error('Falta el archivo.'), { status: 400 });
+    const buf = Buffer.from(b64, 'base64');
+    if (buf.length > 8 * 1024 * 1024) throw Object.assign(new Error('El archivo pesa más de 8 MB.'), { status: 400 });
+    return buf;
+};
+
+export const descargarRevisionExcel = async (req, res) => {
+    try {
+        const { cobrosParaRevision, armarExcel } = await import('../services/revisionCobros.js');
+        const periodo = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.periodo || '')) ? req.query.periodo : mesChile();
+        const filas = await cobrosParaRevision(req.user?.organizacionId || null, { periodo, soloPorEmitir: req.query.todos !== '1' });
+        const buf = armarExcel(filas, { periodo });
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename="revision-cobro-${periodo}.xlsx"`);
+        return res.send(buf);
+    } catch (err) {
+        console.error('❌ Error armando el Excel de revisión:', err.message);
+        return res.status(500).json({ success: false, message: 'No se pudo armar el Excel.' });
+    }
+};
+
+export const previsualizarRevisionExcel = async (req, res) => {
+    try {
+        const { previsualizar } = await import('../services/revisionCobros.js');
+        const { cambios, rechazos, sinCambios, filas } = await previsualizar(req.user?.organizacionId || null, archivoDe(req));
+        return res.json({ success: true, cambios, rechazos, sinCambios, filas });
+    } catch (err) {
+        if (err.status || /columna|hojas|Excel/.test(err.message)) return res.status(err.status || 400).json({ success: false, message: err.message });
+        console.error('❌ Error leyendo el Excel de revisión:', err.message);
+        return res.status(400).json({ success: false, message: 'No se pudo leer el archivo. ¿Es el Excel que descargaste del Cobro del Mes?' });
+    }
+};
+
+export const aplicarRevisionExcel = async (req, res) => {
+    try {
+        const { aplicarRevision } = await import('../services/revisionCobros.js');
+        const r = await aplicarRevision(req.user?.organizacionId || null, archivoDe(req));
+        for (const x of r.aplicados) {
+            await registrar(req, {
+                modulo: 'cobros', accion: 'revision_excel', entidad: 'cobro', entidadId: x.id,
+                descripcion: `Revisión por Excel · ${x.empresa}: ${x.campo} ${x.campo === 'monto'
+                    ? `$${Number(x.antes).toLocaleString('es-CL')} → $${Number(x.despues).toLocaleString('es-CL')}`
+                    : `«${String(x.antes).slice(0, 60)}» → «${String(x.despues).slice(0, 60)}»`}`,
+                detalle: x,
+            }).catch(() => {});
+        }
+        return res.json({ success: true, aplicados: r.aplicados.length, rechazos: r.rechazos });
+    } catch (err) {
+        if (err.status || /ya no está por emitir|columna|hojas/.test(err.message)) return res.status(err.status || 409).json({ success: false, message: err.message });
+        console.error('❌ Error aplicando el Excel de revisión:', err.message);
+        return res.status(500).json({ success: false, message: 'No se aplicaron los cambios.' });
     }
 };

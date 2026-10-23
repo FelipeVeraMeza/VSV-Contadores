@@ -131,3 +131,13 @@ export const sincronizarNotasCreditoApi = (sessionId) => {
 // Arranca simulando: sin `simular: false` el servidor no escribe nada.
 export const conciliarCobranzaApi = (sessionId, rutsQueDeben, { simular = true, periodo } = {}) =>
   fetchWithAuth('/cobros/conciliar', sessionId, { method: 'POST', body: { rutsQueDeben, simular, periodo } });
+
+// Excel de revisión antes de facturar · 23-10-2026.
+export const descargarRevisionExcelApi = (sessionId, periodo) =>
+  fetchWithAuth(`/cobros/revision-excel${periodo ? `?periodo=${encodeURIComponent(periodo)}` : ''}`, sessionId);
+
+export const previsualizarRevisionExcelApi = (sessionId, archivo) =>
+  fetchWithAuth('/cobros/revision-excel/previsualizar', sessionId, { method: 'POST', body: { archivo } });
+
+export const aplicarRevisionExcelApi = (sessionId, archivo) =>
+  fetchWithAuth('/cobros/revision-excel/aplicar', sessionId, { method: 'POST', body: { archivo } });

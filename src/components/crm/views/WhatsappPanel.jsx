@@ -6,12 +6,11 @@ import {
     ClipboardList, CalendarDays, AlertTriangle, Zap, UserPlus
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { crearPersonaApi } from '@/services/personaService';
 import { Button } from '@/components/ui/button';
 import {
     getSesionesApi, crearSesionApi, iniciarSesionApi, eliminarSesionApi, setAutoSesionApi,
     getConversacionesApi, getMensajesApi, enviarMensajeApi, setAutoConversacionApi,
-    getPlantillasWaApi
+    getPlantillasWaApi, decidirProspectoWaApi, setProspectosModoApi,
 } from '@/services/whatsappService';
 import { NuevoChatModal, VincularClienteModal, PlantillasModal, aplicarMarcas, AdjuntoWa, esEtiquetaDeArchivo } from './WhatsappExtras';
 import { crearTareaApi } from '@/services/crmService';
@@ -271,6 +270,28 @@ const WhatsappPanel = () => {
     // Para los chats que llegaron antes de que el bot creara prospectos solo, o
     // cuando el número llegó oculto (@lid) y el bot no pudo saber cuál era.
     // El sondeo de cada 3 s trae el prospecto al encabezado apenas se crea.
+    const descartarProspecto = async () => {
+        if (!detalle?.id) return;
+        try {
+            const r = await decidirProspectoWaApi(authSid, detalle.id, { decision: 'no' });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.message || 'No se pudo guardar.');
+            toast({ title: 'Listo', description: 'Este número no vuelve a aparecer como posible prospecto.' });
+            // El chat se refresca solo cada 3 s: ahí aparece el cambio.
+        } catch (e) {
+            toast({ variant: 'destructive', title: 'No se pudo guardar', description: e.message });
+        }
+    };
+    const cambiarModoProspectos = async (modo) => {
+        const previo = sesion?.prospectosModo || 'aprobacion';
+        setSesiones(prev => prev.map(s => s.id === sesion.id ? { ...s, prospectosModo: modo } : s));
+        try { await conExito(setProspectosModoApi(authSid, sesion.id, modo)); }
+        catch (e) {
+            setSesiones(prev => prev.map(s => s.id === sesion.id ? { ...s, prospectosModo: previo } : s));
+            toast({ variant: 'destructive', title: 'No se pudo cambiar', description: e.message });
+        }
+    };
+
     const crearProspecto = async () => {
         const tel = String(detalle?.telefono || '').replace(/\D/g, '');
         if (tel.length < 8) {
@@ -280,18 +301,15 @@ const WhatsappPanel = () => {
         setCreandoProspecto(true);
         try {
             // El nombre de WhatsApp sirve si es un nombre: si es el mismo número, mejor sin nombre.
-            const nombre = detalle?.nombre && detalle.nombre.replace(/\D/g, '') !== tel ? detalle.nombre : undefined;
-            const h = new Date();
-            const hoy = `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}-${String(h.getDate()).padStart(2, '0')}`;
-            const r = await crearPersonaApi(authSid, { nombre, telefonos: [tel], origen: 'whatsapp', proximoContacto: hoy });
+            // 23-10-2026: va por la misma vía que la sugerencia de la IA, así
+            // queda con «qué necesita» y la fecha de contacto que ella propuso.
+            const r = await decidirProspectoWaApi(authSid, detalle.id, { decision: 'si' });
             const d = await r.json().catch(() => ({}));
-            if (r.status === 409) {
-                toast({ title: 'Ya estaba en el CRM', description: 'Ese número ya es de una persona registrada.' });
-            } else if (!r.ok || !d.success) {
-                throw new Error(d.message || 'No se pudo crear el prospecto.');
-            } else {
-                toast({ title: 'Prospecto creado', description: 'Quedó en tu cartera, con contacto para hoy.' });
-            }
+            if (!r.ok) throw new Error(d.message || 'No se pudo crear el prospecto.');
+            toast(d.creado
+                ? { title: 'Prospecto creado', description: 'Quedó en tu cartera, en «A quién contactar».' }
+                : { title: 'Ya estaba en el CRM', description: 'Ese número ya es de una persona registrada.' });
+            // El chat se refresca solo cada 3 s: ahí aparece el cambio.
         } catch (e) {
             toast({ variant: 'destructive', title: 'No se pudo crear', description: e.message });
         } finally {
@@ -547,6 +565,15 @@ const WhatsappPanel = () => {
                             <Bot size={13} /> IA {sesion.autoIa ? 'activada' : 'pausada'}
                         </button>
                     )}
+                    {sesion && !sesion.empresaId && (
+                        <select value={sesion.prospectosModo || 'aprobacion'} onChange={(e) => cambiarModoProspectos(e.target.value)}
+                            title="Cuándo un número nuevo pasa a Prospectos"
+                            className="h-8 px-2 rounded-lg border border-[#efe8dd] bg-white text-[11px] text-slate-600 focus:outline-none focus:border-slate-400">
+                            <option value="aprobacion">Prospectos: los confirmo yo</option>
+                            <option value="automatico">Prospectos: automático si la IA está segura</option>
+                            <option value="nunca">Prospectos: nunca (número personal)</option>
+                        </select>
+                    )}
                     {esAdmin && sesion && (
                         <button onClick={handleEliminarSesion} title="Eliminar número" className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10">
                             <Trash2 size={14} />
@@ -649,6 +676,12 @@ const WhatsappPanel = () => {
                                                         {creandoProspecto ? <Loader2 size={10} className="animate-spin" /> : <UserPlus size={10} />} Crear prospecto
                                                     </button>
                                                 )}
+                                                {!detalle.personaId && detalle.calificacion?.estado !== 'descartado' && (
+                                                    <button onClick={descartarProspecto} title="No vuelve a aparecer como posible prospecto"
+                                                        className="text-slate-400 hover:text-red-600 flex items-center gap-1">
+                                                        <X size={10} /> No es prospecto
+                                                    </button>
+                                                )}
                                                 <button onClick={() => setShowVincular(true)} className="text-slate-400 hover:text-slate-600 flex items-center gap-1">
                                                     <Building2 size={10} /> ¿Ya es cliente? Vincular
                                                 </button>
@@ -665,6 +698,20 @@ const WhatsappPanel = () => {
                                     </button>
                                 </div>
 
+                                {!detalle.personaId && !detalle.empresaNombre && detalle.calificacion?.estado === 'por_confirmar' && (
+                                    <div className="px-4 py-2 border-b border-amber-200 bg-amber-50/70 flex items-center gap-3 text-[12px] shrink-0">
+                                        <Sparkles size={13} className="text-amber-600 shrink-0" />
+                                        <span className="flex-1 min-w-0 text-amber-900">
+                                            <strong className="font-semibold">La IA cree que es prospecto</strong>
+                                            {detalle.calificacion.necesidad ? `: ${detalle.calificacion.necesidad}` : ''}
+                                            {detalle.calificacion.razon && <span className="block text-[11px] text-amber-800/80 truncate">{detalle.calificacion.razon}</span>}
+                                        </span>
+                                        <button onClick={crearProspecto} disabled={creandoProspecto}
+                                            className="px-2.5 py-1 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50">Sí, es prospecto</button>
+                                        <button onClick={descartarProspecto}
+                                            className="px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 hover:border-red-300 hover:text-red-700">No</button>
+                                    </div>
+                                )}
                                 <div ref={mensajesRef} className="flex-1 overflow-y-auto p-4 space-y-3 scrollbar-thin scrollbar-thumb-white/10">
                                     {detalle.mensajes.map(m => (
                                         <div key={m.id} className={`flex ${m.direccion === 'out' ? 'justify-end' : 'justify-start'}`}>

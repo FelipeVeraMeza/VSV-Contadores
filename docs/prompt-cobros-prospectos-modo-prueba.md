@@ -4,6 +4,16 @@
 > como primer mensaje. Está pensado para que quien lo lea no tenga que adivinar
 > nada: dice qué está mal, dónde está el código, qué se quiere y cómo se prueba.
 
+> **ESTADO 23-10-2026 (tarde): implementado en este repo, sin desplegar.**
+> Bloques 2, 3, 4, 5, 6 y 8 hechos, más la tarea madre de la oficina virtual.
+> Falta: aplicar la migración `2026-10-23_pagos_prueba_prospectos.sql` ANTES de
+> desplegar (el código nuevo la necesita), commit + push, y decidir el
+> backfill de planes (`node src/DatabaseThings/backfill_planes_sin_plan.mjs
+> --aplicar`). MiGrup (7) sigue para la reunión. Pruebas nuevas:
+> `pago-de-cobro`, `plan-de-factura`, `revision-excel`, `prospectos-whatsapp`,
+> `correo-factura-pagada`, `humo-23-10` (con la migración aplicada corren
+> solas; antes, `QA_MIGRAR=1` y en corrida corta).
+
 ---
 
 ## 0. Cómo trabajar (obligatorio, leer antes de tocar nada)
@@ -78,6 +88,13 @@ mismo RUT para empresa y representante.
   `qa/casos/ov-base.test.mjs`.
 
 ### 1.3 Pendientes operativos (los hace Felipe o Matías, no el código)
+
+> **Actualización 23-10 (Felipe):** `OV_URL_PUBLICA` ya se borró en Railway.
+> La factura 1615 ya tiene nota de crédito. **Todas las solicitudes de oficina
+> virtual hechas hasta hoy son pruebas**, también las `OV-…`: ninguna es una
+> venta real. En Railway está `OV_MODO_PRUEBA=1` (encendido): mientras siga
+> así, cualquiera que entre a la landing pasa sin pagar. Hay que apagarlo antes
+> de publicar la venta online.
 
 1. **El enlace de los correos da «Internal Server Error».** Verificado el
    23-10: `https://simple-pyme.cl/` es la web estática de marketing en un

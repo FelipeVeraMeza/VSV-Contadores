@@ -583,14 +583,17 @@ export async function aceptar(token, { sha256, ip = null, ua = null } = {}, { ho
        VALUES ($1, 'aceptado', $2, $3, $4::date, $5, $6, $7, true, 'Cliente')`,
       [s.id, version, b.contrato_version, dia(b.fecha_contrato), b.sha256, b.contenido, b.tamano]);
     const doc = documentoTributario({ tipoCliente: s.tipo_cliente, categoriaSii: s.categoria_sii });
-    // Una solicitud de prueba NUNCA emite un documento tributario real.
+    // Una solicitud de prueba NUNCA emite un documento tributario real. Desde
+    // el 23-10-2026 su factura queda «pendiente» igual que una real, pero
+    // emitirDocumento la SIMULA (folio P-NNNN, sin abrir el SII) y manda el
+    // correo con [PRUEBA]: así se prueba el flujo completo.
     const prueba = esPrueba(s);
     s = await transicionar(c, s, 'aceptada', {
       actor: 'Cliente', detalle: `Contrato aceptado (versión ${b.contrato_version}, sha256 ${b.sha256.slice(0, 12)}…)`,
       campos: {
         aceptado_at: new Date(), aceptado_ip: ip ? String(ip).slice(0, 64) : null, aceptado_ua: ua ? String(ua).slice(0, 500) : null,
-        doc_tipo: doc, doc_estado: doc === 'factura' && !prueba ? 'pendiente' : 'tarea_manual', migrup_estado: 'pendiente',
-        ...(prueba ? { doc_error: 'Modo prueba: no se emite documento tributario.' } : {}),
+        doc_tipo: doc, doc_estado: doc === 'factura' ? 'pendiente' : 'tarea_manual', migrup_estado: 'pendiente',
+        ...(prueba && doc !== 'factura' ? { doc_error: 'Modo prueba: no se emite documento tributario.' } : {}),
       },
     });
 

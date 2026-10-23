@@ -41,8 +41,49 @@ export default function SolicitudesOv() {
 
   const abrir = (id) => { const p = new URLSearchParams(params); if (id) p.set('sol', id); else p.delete('sol'); setParams(p, { replace: true }); };
 
+  // MODO PRUEBA (23-10-2026): aviso mientras esté encendido (cualquiera pasa
+  // sin pagar) y el botón para borrar todo lo que dejaron las pruebas.
+  const [prueba, setPrueba] = useState(null);
+  const [borrando, setBorrando] = useState(false);
+  const cargarPrueba = useCallback(async () => {
+    try { setPrueba(await ovAdmin.prueba(sid)); } catch { setPrueba(null); }
+  }, [sid]);
+  useEffect(() => { cargarPrueba(); }, [cargarPrueba, filas]);
+  const datosPrueba = prueba?.datos || {};
+  const hayDatosPrueba = ['solicitudes', 'empresas', 'personas', 'cobros', 'tareas'].some((k) => datosPrueba[k] > 0);
+  const borrarPrueba = async () => {
+    const d = datosPrueba;
+    if (!window.confirm(`Se borrarán ${d.solicitudes} solicitudes PRUEBA-…, ${d.empresas} empresas, ${d.personas} personas, ${d.cobros} cobros y ${d.tareas} tareas de prueba.\n\nNo se toca nada real. ¿Borrar?`)) return;
+    setBorrando(true);
+    try {
+      const r = await ovAdmin.borrarPrueba(sid);
+      toast({ title: 'Datos de prueba borrados', description: `${r.borrados.solicitudes} solicitudes, ${r.borrados.empresas} empresas, ${r.borrados.cobros} cobros, ${r.borrados.tareas} tareas.` });
+      await cargar();
+    } catch (e) {
+      toast({ variant: 'destructive', title: 'No se borraron', description: e.message });
+    } finally { setBorrando(false); cargarPrueba(); }
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
+      {(prueba?.modoPrueba || hayDatosPrueba) && (
+        <div className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-[12px] ${prueba?.modoPrueba ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-[#efe8dd] bg-white text-slate-600'}`}>
+          {prueba?.modoPrueba ? (
+            <span className="min-w-0 flex-1">
+              <strong className="font-semibold">Modo prueba encendido.</strong> Quien entre a la página de venta pasa sin pagar, no se emite nada en el SII y todo queda marcado «PRUEBA». Apágalo en Railway (OV_MODO_PRUEBA) antes de vender.
+            </span>
+          ) : (
+            <span className="min-w-0 flex-1">Quedan datos de pruebas anteriores.</span>
+          )}
+          {hayDatosPrueba && (
+            <button type="button" onClick={borrarPrueba} disabled={borrando}
+              className="shrink-0 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[12px] text-slate-700 hover:border-red-300 hover:text-red-700 disabled:opacity-50"
+              title={`${datosPrueba.solicitudes} solicitudes · ${datosPrueba.empresas} empresas · ${datosPrueba.personas} personas · ${datosPrueba.cobros} cobros · ${datosPrueba.tareas} tareas`}>
+              {borrando ? 'Borrando…' : 'Borrar datos de prueba'}
+            </button>
+          )}
+        </div>
+      )}
       <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [&>button]:shrink-0 sm:flex-wrap sm:overflow-visible">
         <button type="button" onClick={() => setF((x) => ({ ...x, estado: '' }))}
           className={`rounded-md border px-2.5 py-1 text-[12px] ${!f.estado ? 'border-slate-400 bg-white text-slate-900' : 'border-[#efe8dd] bg-white text-slate-500 hover:text-slate-800'}`}>

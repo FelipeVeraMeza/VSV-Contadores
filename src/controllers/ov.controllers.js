@@ -129,3 +129,23 @@ export const embudo = async (req, res) => {
   try { return res.json({ success: true, ...(await adm.embudo(org(req), { desde: req.query.desde, hasta: req.query.hasta })) }); }
   catch (e) { return responderError(res, e, 'embudo'); }
 };
+
+// MODO PRUEBA (23-10-2026): si está encendido y cuánto dejaron las pruebas.
+export const prueba = async (req, res) => {
+  try {
+    const { modoPrueba } = await import('../services/ov/solicitudes.js');
+    return res.json({ success: true, modoPrueba: modoPrueba(), datos: await adm.datosDePrueba(org(req)) });
+  } catch (e) { return responderError(res, e, 'prueba'); }
+};
+
+export const borrarPrueba = async (req, res) => {
+  try {
+    const r = await adm.borrarDatosDePrueba(org(req), usuario(req), { confirmar: req.body?.confirmar === true });
+    await registrar(req, {
+      modulo: 'oficina_virtual', accion: 'borrar_datos_prueba',
+      descripcion: `Borró los datos de prueba: ${r.solicitudes} solicitudes, ${r.empresas} empresas, ${r.personas} personas, ${r.cobros} cobros y ${r.tareas} tareas.`,
+      detalle: r,
+    });
+    return res.json({ success: true, borrados: r });
+  } catch (e) { return responderError(res, e, 'borrar datos de prueba'); }
+};

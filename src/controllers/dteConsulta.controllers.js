@@ -715,7 +715,11 @@ export const detalleDocumentoController = async (req, res) => {
         let empresa = null;
         if (doc.empresa_id) {
             const { rows: [e] } = await pool.query(
-                `SELECT e.id, e.razon_social, e.email_corporativo AS correo, p.nombre AS plan, u.nombre AS responsable
+                `SELECT e.id, e.razon_social, e.email_corporativo AS correo, p.nombre AS plan, u.nombre AS responsable,
+                        -- Todos los planes vigentes (23-10-2026): GO + Oficina Virtual, no solo el principal.
+                        (SELECT string_agg(pl.nombre, ' + ' ORDER BY ep.principal DESC, pl.nombre)
+                           FROM empresa_plan ep JOIN plan pl ON pl.id = ep.plan_id
+                          WHERE ep.empresa_id = e.id AND ep.fecha_termino IS NULL) AS planes
                    FROM empresa e
                    LEFT JOIN plan p ON p.id = e.plan_id
                    LEFT JOIN usuario u ON u.id = e.responsable_id
@@ -752,13 +756,17 @@ export const detalleDocumentoController = async (req, res) => {
         let cobro = null;
         if (libro === 'VENTAS' && origen === 'firma' && folioTxt) {
             const { rows: [c] } = await pool.query(
-                `SELECT periodo, estado, monto_esperado, monto_facturado, monto_anulado, fecha_vencimiento,
-                        fecha_pago, pagado_por_nombre, medio_pago, forma_pago, orden_compra, nota_precio,
-                        servicio_desde, servicio_hasta
-                   FROM cobro_mensual
-                  WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND folio = $2
-                    AND (tipo_dte IS NULL OR tipo_dte = $3)
-                  ORDER BY created_at DESC LIMIT 1`, [org, folioTxt, String(tipo)]);
+                `SELECT cm.periodo, cm.estado, cm.monto_esperado, cm.monto_facturado, cm.monto_anulado, cm.fecha_vencimiento,
+                        cm.fecha_pago, cm.pagado_por_nombre, cm.medio_pago, cm.forma_pago, cm.orden_compra, cm.nota_precio,
+                        cm.servicio_desde, cm.servicio_hasta,
+                        -- Cómo se pagó (23-10-2026): quién lo registró, la nota y la orden de Flow ligada.
+                        cm.pago_registrado_nombre, cm.pago_nota,
+                        (SELECT pf.commerce_order FROM conciliacion_pago cp JOIN pago_flow pf ON pf.id = cp.pago_flow_id
+                          WHERE cp.cobro_id = cm.id ORDER BY cp.created_at DESC LIMIT 1) AS flow_orden
+                   FROM cobro_mensual cm
+                  WHERE cm.organizacion_id IS NOT DISTINCT FROM $1::uuid AND cm.folio = $2
+                    AND (cm.tipo_dte IS NULL OR cm.tipo_dte = $3)
+                  ORDER BY cm.created_at DESC LIMIT 1`, [org, folioTxt, String(tipo)]);
             cobro = c || null;
         }
 

@@ -19,6 +19,7 @@ import { usePostgresAuthState, limpiarCredenciales } from './authStatePg.js'
 import { responder, iaDisponible, construirConocimiento, extraerTraspaso, extraerFicha, motivoDeReunion, MODELO_POR_DEFECTO } from './ia.js'
 import { notificarA } from '../../utils/notificaciones.js'
 import * as repo from './whatsappRepo.js'
+import { calificarSiCorresponde, prospectoPorVenta } from './calificacion.js'
 import { mediaDe } from './media.js'
 import { graficasPara, leerGrafica, cuerpoDeGrafica, dioPrecio } from './graficas.js'
 import { datosDePago, montoDe, medioElegido, HUELLA_DEL_MEDIO, HUELLAS_DE_PAGO, COMPROBANTE_RECIBIDO, PIDE_CORREO, mensajeEnlace } from './cierre.js'
@@ -521,16 +522,17 @@ async function procesarEntrante(sesionId, msg, jid) {
   // El número de verdad del contacto (null si llegó oculto como @lid).
   const telUtil = telefono || (jid.endsWith('@s.whatsapp.net') ? jid.split('@')[0].split(':')[0] : null)
 
-  // Número nuevo que escribe = prospecto (ver asegurarProspectoDesdeWhatsapp).
-  // Va ANTES de la puerta de la IA: el prospecto existe aunque la IA esté
-  // apagada. Si falla, el chat sigue: perder el alta es menos grave que
-  // perder el mensaje.
-  try {
-    const p = await repo.asegurarProspectoDesdeWhatsapp({ sesion, conv, nombre, telefono: telUtil })
-    if (p.creado) console.log(`🌱 [WA:${String(sesionId).slice(0, 8)}] Prospecto nuevo desde WhatsApp.`)
-  } catch (e) {
-    console.error('[WA] No se pudo crear el prospecto:', e.message)
-  }
+  // ¿ES PROSPECTO? · 23-10-2026. Un número nuevo ya NO es prospecto por
+  // escribir: la IA califica la conversación (también con la IA de respuestas
+  // apagada) y solo el interés real pasa a prospecto, o queda «por confirmar»
+  // para el dueño del WhatsApp. Ver services/whatsapp/calificacion.js.
+  // No se espera: calificar no puede atrasar la respuesta al cliente.
+  calificarSiCorresponde({ sesion, conv, nombre, telefono: telUtil, texto: texto || '' })
+    .then((r) => {
+      if (r.personaId) console.log(`🌱 [WA:${String(sesionId).slice(0, 8)}] Prospecto nuevo (la IA lo calificó como interés).`)
+      else if (r.estado === 'por_confirmar') console.log(`🤔 [WA:${String(sesionId).slice(0, 8)}] Posible prospecto: queda por confirmar.`)
+    })
+    .catch(() => {})
 
   // PUERTA ÚNICA para toda respuesta automática. Si la IA está apagada (a nivel
   // de número o de este chat), el bot no envía NADA — ni el aviso de "solo
@@ -617,6 +619,9 @@ async function procesarEntrante(sesionId, msg, jid) {
     // quien reciba la tarea ya vea la ficha al día. Si falla, la respuesta ya
     // salió: al cliente no le pasa nada.
     if (servicios.length || cotizado || Object.keys(datos).length || Object.keys(ficha).length) {
+      // La IA de ventas detectó interés de verdad: el prospecto se crea ahora
+      // (si no existía), para que la ficha quede donde guardar lo que avanzó.
+      await prospectoPorVenta({ sesion, conv, nombre, telefono: telUtil, servicios })
       await repo.registrarVentaDesdeWhatsapp({ sesion, telefono: telUtil, servicios, cotizado, datos, ficha })
         .catch((e) => console.error('[WA] No se pudo registrar el avance de la venta:', e.message))
     }

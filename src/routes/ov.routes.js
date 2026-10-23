@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import * as c from '../controllers/ov.controllers.js';
+import { requireAdmin } from '../middleware/auth.js';
 
 // OFICINA VIRTUAL · MÓDULO INTERNO · 20-10-2026
 // Montado en server.js con requireSession + requireModulo('crm').
@@ -32,5 +33,8 @@ router.get('/anexos/:id/pdf', c.anexoPdf);
 router.get('/chats', c.chats);
 router.get('/chats/:id', c.mensajesChat);
 router.get('/embudo', c.embudo);
+// Modo prueba (23-10-2026): estado y «Borrar datos de prueba» (solo administrador).
+router.get('/prueba', c.prueba);
+router.post('/prueba/borrar', requireAdmin, c.borrarPrueba);
 
 export default router;

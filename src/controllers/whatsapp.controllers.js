@@ -87,6 +87,8 @@ export const getSesiones = async (req, res) => {
         empresaId: s.empresa_id,
         empresaNombre: s.empresa_nombre,
         autoIa: s.auto_ia,
+        // Cuándo un número nuevo pasa a Prospectos (23-10-2026).
+        prospectosModo: s.prospectos_modo || 'aprobacion',
         ...bot.estadoDe(s.id),
       }))
     )
@@ -253,6 +255,11 @@ export const getMensajes = async (req, res) => {
     nombre: auth.conv.nombre_contacto || tel || 'Contacto de WhatsApp',
     telefono: tel || 'número no informado',
     autoIa: auth.conv.auto_ia,
+    // Lo que dijo la IA de este número (23-10-2026): ¿es prospecto?
+    calificacion: auth.conv.calif_tipo ? {
+      tipo: auth.conv.calif_tipo, confianza: auth.conv.calif_confianza, necesidad: auth.conv.calif_necesidad,
+      razon: auth.conv.calif_razon, estado: auth.conv.calif_estado,
+    } : (auth.conv.calif_estado ? { estado: auth.conv.calif_estado } : null),
     personaId: cliente.personaId,
     personaNombre: cliente.personaNombre,
     // prospecto | activo | inactivo | perdido: el encabezado del chat dice qué es.
@@ -548,4 +555,114 @@ export const guardarIaConfig = async (req, res) => {
 
   const cfg = await repo.guardarIaConfig(req.user.organizacionId, { instrucciones, modelo, activo })
   res.json({ config: cfg })
+}
+
+// ----------------------------------------------------------------
+// ¿ES PROSPECTO? · 23-10-2026
+// ----------------------------------------------------------------
+// Ver src/lib/calificacionWhatsapp.js. Las sugerencias son del dueño de cada
+// WhatsApp (como los chats): cada uno ve y decide las de sus números.
+const usuarioDeReq = (req) => ({ usuarioId: req.user?.usuarioId || null, nombre: req.user?.nombre || null })
+
+// GET /api/whatsapp/prospectos/por-confirmar
+export const prospectosPorConfirmar = async (req, res) => {
+  try {
+    const scope = await repo.resolverScope(req.user)
+    res.json({ conversaciones: await repo.listarPorConfirmar(scope) })
+  } catch (e) {
+    console.error('❌ prospectosPorConfirmar:', e.message)
+    res.status(500).json({ message: 'No se pudieron cargar las sugerencias.' })
+  }
+}
+
+// POST /api/whatsapp/conversaciones/:convId/prospecto  { decision: 'si'|'no', necesidad?, proximo?, motivo? }
+export const decidirProspectoConversacion = async (req, res) => {
+  try {
+    const ok = await conversacionAutorizada(req, res, req.params.convId)
+    if (!ok) return
+    const { conv } = ok
+    const sesion = await repo.obtenerSesion(conv.sesion_id)
+    const b = req.body || {}
+    if (b.decision === 'si') {
+      const proximo = /^\d{4}-\d{2}-\d{2}$/.test(String(b.proximo || '')) ? b.proximo : null
+      const r = await repo.confirmarProspecto({ conv, sesion, usuario: usuarioDeReq(req), necesidad: String(b.necesidad || '').trim() || null, proximo })
+      if (r.excluido) return res.status(409).json({ message: 'Ese número está marcado como «no es prospecto».' })
+      return res.json({ ok: true, personaId: r.personaId || null, creado: !!r.creado })
+    }
+    if (b.decision === 'no') {
+      await repo.descartarProspecto({ organizacionId: sesion.organizacion_id, conv, usuario: usuarioDeReq(req), motivo: String(b.motivo || '').trim() || undefined })
+      return res.json({ ok: true })
+    }
+    return res.status(400).json({ message: 'Falta decidir: «si» o «no».' })
+  } catch (e) {
+    console.error('❌ decidirProspectoConversacion:', e.message)
+    res.status(500).json({ message: 'No se pudo guardar la decisión.' })
+  }
+}
+
+// PATCH /api/whatsapp/sesiones/:id/prospectos-modo  { modo }
+export const setProspectosModo = async (req, res) => {
+  try {
+    const ok = await sesionAutorizada(req, res, req.params.id)
+    if (!ok) return
+    const { MODOS_PROSPECTOS } = await import('../lib/calificacionWhatsapp.js')
+    if (!MODOS_PROSPECTOS.includes(req.body?.modo)) return res.status(400).json({ message: 'Modo no válido.' })
+    await repo.setProspectosModo(req.params.id, req.body.modo)
+    res.json({ ok: true, modo: req.body.modo })
+  } catch (e) {
+    console.error('❌ setProspectosModo:', e.message)
+    res.status(500).json({ message: 'No se pudo cambiar.' })
+  }
+}
+
+// POST /api/whatsapp/prospectos/revisar → la IA revisa los prospectos que creó
+// el WhatsApp y nadie trabajó, y propone cuáles archivar. NO cambia nada.
+export const revisarProspectosWhatsapp = async (req, res) => {
+  try {
+    const { calificarConversacion, iaDisponible } = await import('../services/whatsapp/ia.js')
+    const L = await import('../lib/calificacionWhatsapp.js')
+    const org = req.user?.organizacionId || null
+    const lista = (await repo.prospectosWhatsappSinGestion(org)).slice(0, 150)
+    const resultados = []
+    const revisar = async (p) => {
+      let cal = { tipo: 'sin_datos', confianza: 'baja', razon: 'No hay conversación guardada para este número.' }
+      if (p.conversacion_id) {
+        const mensajes = await repo.mensajesParaCalificar(p.conversacion_id)
+        if (!mensajes.some((m) => m.direccion === 'in' && !L.esSoloSaludo(m.cuerpo))) {
+          cal = { tipo: 'sin_datos', confianza: 'media', razon: 'Solo saludó o no escribió nada que hable de un servicio.' }
+        } else if (iaDisponible()) {
+          try { cal = L.normalizarCalificacion(await calificarConversacion({ texto: L.transcripcion(mensajes) })) } catch { cal = L.calificacionHeuristica(mensajes) }
+        } else cal = L.calificacionHeuristica(mensajes)
+      }
+      resultados.push({
+        personaId: p.id, nombre: p.nombre || '(sin nombre)', telefono: p.telefono, creado: p.created_at,
+        tipo: cal.tipo, confianza: cal.confianza, necesidad: cal.necesidad || null, razon: cal.razon || null,
+        propuesta: L.propuestaParaExistente(cal),
+      })
+    }
+    // De a cinco: 75 conversaciones con la IA tardan ~20 s, no 2 minutos.
+    for (let i = 0; i < lista.length; i += 5) await Promise.all(lista.slice(i, i + 5).map(revisar))
+    const ORDEN = ['archivar', 'revisar', 'vincular', 'mantener']
+    resultados.sort((a, b) => ORDEN.indexOf(a.propuesta) - ORDEN.indexOf(b.propuesta))
+    res.json({ total: lista.length, resultados })
+  } catch (e) {
+    console.error('❌ revisarProspectosWhatsapp:', e.message)
+    res.status(500).json({ message: 'No se pudo revisar.' })
+  }
+}
+
+// POST /api/whatsapp/prospectos/archivar  { personaIds, motivo? }
+export const archivarProspectos = async (req, res) => {
+  try {
+    const ids = Array.isArray(req.body?.personaIds) ? req.body.personaIds : []
+    if (!ids.length) return res.status(400).json({ message: 'Elige al menos un prospecto.' })
+    const r = await repo.archivarProspectos({
+      organizacionId: req.user?.organizacionId || null, personaIds: ids, usuario: usuarioDeReq(req),
+      motivo: String(req.body?.motivo || '').trim() || undefined,
+    })
+    res.json({ ok: true, ...r })
+  } catch (e) {
+    console.error('❌ archivarProspectos:', e.message)
+    res.status(500).json({ message: 'No se pudieron archivar.' })
+  }
 }

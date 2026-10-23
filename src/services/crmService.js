@@ -303,9 +303,11 @@ export const arbolDelProyectoApi = (sessionId, id) =>
 // ---- Cobranza desde el CRM ----
 // «Este cliente pagó» se traduce en el servidor a marcar sus cobros pendientes.
 // El estado de pago que muestra la ficha se calcula desde ahí: no se edita a mano.
-export const registrarPagoClienteApi = (sessionId, empresaId, soloVencidos = false) =>
+// `medioPago` es obligatorio desde el 23-10-2026 (transferencia, efectivo,
+// cheque, tarjeta u otro; con «otro», `nota` dice cuál).
+export const registrarPagoClienteApi = (sessionId, empresaId, soloVencidos = false, { medioPago, nota } = {}) =>
   fetchWithAuth(`/cobros/empresa/${empresaId}/pagar${soloVencidos ? '?soloVencidos=1' : ''}`,
-    sessionId, { method: 'PUT', body: {} });
+    sessionId, { method: 'PUT', body: { medioPago, nota } });
 
 // ---- Integrantes del proyecto ----
 // Pertenecer al proyecto es lo que da acceso a ver sus tareas, así que esto no

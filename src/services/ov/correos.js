@@ -69,8 +69,16 @@ async function conAdjuntos(adjuntos, fn) {
 // flujo completo y ningún correo puede salir de verdad a un cliente.
 export const envioDePrueba = { fn: null };
 
-const enviar = (opciones, adjuntos = [], envio = null) => conAdjuntos(adjuntos, (attachments) =>
-  (envio || envioDePrueba.fn || enviarCorreo)({ ...opciones, from: REMITENTE(), replyTo: RESPONDER_A(), ...(attachments.length ? { attachments } : {}) }));
+// MODO PRUEBA (23-10-2026): lo único que sale de verdad en una prueba son los
+// correos, y salen marcados: asunto con «[PRUEBA]» y una franja arriba.
+export const esSolicitudDePrueba = (s) => /^PRUEBA-/.test(String(s?.codigo || ''));
+const FRANJA_PRUEBA = `<div style="background:#fef3c7;border:1px solid #f59e0b;color:#92400e;padding:8px 12px;border-radius:6px;font:600 13px system-ui,Arial,sans-serif;margin-bottom:12px">PRUEBA · Este correo es de una solicitud de prueba. No hubo cobro y no se emitió ningún documento tributario.</div>`;
+export const marcarPrueba = (opciones, s) => (esSolicitudDePrueba(s)
+  ? { ...opciones, subject: `[PRUEBA] ${opciones.subject}`, html: `${FRANJA_PRUEBA}${opciones.html || ''}` }
+  : opciones);
+
+const enviar = (opciones, adjuntos = [], envio = null, s = null) => conAdjuntos(adjuntos, (attachments) =>
+  (envio || envioDePrueba.fn || enviarCorreo)({ ...marcarPrueba(opciones, s), from: REMITENTE(), replyTo: RESPONDER_A(), ...(attachments.length ? { attachments } : {}) }));
 
 export function correoPagoRecibido(s, token, envio) {
   return enviar({
@@ -81,7 +89,7 @@ export function correoPagoRecibido(s, token, envio) {
       <p>Ahora completa los datos para el contrato. Te toma unos minutos: razón social, RUT, representante, giro y código de actividad.</p>
       ${boton(enlaceSolicitud(token), 'Completar mis datos')}
       <p>Tu código de solicitud es <strong>${esc(s.codigo)}</strong>. Guarda este correo: el enlace es tu acceso a la solicitud.</p>`),
-  }, [], envio);
+  }, [], envio, s);
 }
 
 export function correoEnlaceSolicitud(s, token, envio) {
@@ -92,7 +100,7 @@ export function correoEnlaceSolicitud(s, token, envio) {
       <p>Pediste continuar con tu solicitud <strong>${esc(s.codigo)}</strong>. Entra desde aquí:</p>
       ${boton(enlaceSolicitud(token), 'Ver mi solicitud')}
       <p>Si no fuiste tú, ignora este correo: nadie puede entrar sin este enlace.</p>`),
-  }, [], envio);
+  }, [], envio, s);
 }
 
 export function correoAceptado(s, token, pdfAceptado, envio) {
@@ -104,7 +112,7 @@ export function correoAceptado(s, token, pdfAceptado, envio) {
       <p><strong>Próximo paso, la firma:</strong> te llegará un correo de <strong>MiGrup</strong> para firmar el contrato electrónicamente. La firma está incluida en el precio. Simple Pyme nunca te pedirá claves.</p>
       <p>Cuando firmen las dos partes te enviaremos el contrato firmado y sus anexos.</p>
       ${boton(enlaceSolicitud(token), 'Ver el estado de mi solicitud')}`),
-  }, pdfAceptado ? [{ nombre: `Contrato oficina virtual ${s.codigo} (aceptado).pdf`, contenido: pdfAceptado }] : [], envio);
+  }, pdfAceptado ? [{ nombre: `Contrato oficina virtual ${s.codigo} (aceptado).pdf`, contenido: pdfAceptado }] : [], envio, s);
 }
 
 export function correoDevolucion(s, venceDia, envio) {
@@ -114,7 +122,7 @@ export function correoDevolucion(s, venceDia, envio) {
     html: marco('Recibimos tu solicitud de devolución', `
       <p>Te devolveremos <strong>${esc(pesos(s.monto || PRECIO_TOTAL))}</strong> a la cuenta que indicaste, en un plazo de <strong>10 días hábiles</strong> (a más tardar el ${esc(fechaEnPalabras(venceDia))}).</p>
       <p>Si quieres retomar la contratación antes de eso, responde este correo.</p>`),
-  }, [], envio);
+  }, [], envio, s);
 }
 
 /** «Tu oficina virtual vence…»: 60 y 15 días antes (renovacion.js). No se renueva sola. */
@@ -130,7 +138,7 @@ export function correoRenovacion(s, { fin, dias }, envio) {
       <p>El contrato <strong>no se renueva solo</strong>. Para seguir usando la dirección sin interrupción, la renovación tiene que quedar acordada y pagada antes de esa fecha. El precio sigue siendo <strong>${esc(pesos(PRECIO_TOTAL))}</strong> al año, IVA incluido.</p>
       <p><strong>¿Quieres renovar?</strong> Responde este correo y te enviamos el contrato del nuevo período.</p>
       ${urgente ? '<p>Si no vas a renovar, recuerda cambiar el domicilio ante el SII y la municipalidad antes del vencimiento.</p>' : ''}`),
-  }, [], envio);
+  }, [], envio, s);
 }
 
 /** El correo FINAL: solo con el contrato firmado (RF-11). */
@@ -153,5 +161,20 @@ export function correoFinal(s, { firmado, anexos = [] }, envio) {
   }, [
     { nombre: `Contrato oficina virtual ${s.codigo} (firmado).pdf`, contenido: firmado.contenido },
     ...anexos.map((a) => ({ nombre: /\.pdf$/i.test(a.nombre) ? a.nombre : `${a.nombre}.pdf`, contenido: a.contenido })),
-  ], envio);
+  ], envio, s);
+}
+
+/**
+ * MODO PRUEBA · la «factura» de una solicitud PRUEBA-… (23-10-2026). No pasa
+ * por el SII: es un PDF marcado «sin validez tributaria» para poder probar el
+ * correo de punta a punta. Ver documentoTributario.js · simularFactura.
+ */
+export function correoFacturaSimulada(s, { folio, pdf }, envio) {
+  return enviar({
+    to: destinatarios(s),
+    subject: `Factura N° ${folio} · oficina virtual Simple Pyme (${s.codigo})`,
+    html: marco('Tu factura', `
+      <p>Adjuntamos la factura N° <strong>${esc(folio)}</strong> por la oficina virtual (12 meses), <strong>pagada</strong> con Flow.</p>
+      <p>No tienes que pagar nada más.</p>`),
+  }, pdf ? [{ nombre: `Factura ${folio} (PRUEBA, sin validez).pdf`, contenido: pdf }] : [], envio, s);
 }

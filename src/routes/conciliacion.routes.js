@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import {
     verBandeja, sincronizar, aprobar, aprobarEnBloque, vincularYaPagada, deshacer, descartar,
-    marcarDeposito, archivarAnteriores, enlaceDeCobro,
+    marcarDeposito, archivarAnteriores, enlaceDeCobro, candidatosDeCobro, pagarCobro,
 } from '../controllers/flow.controllers.js';
 
 // Pagos por aprobar (Flow y transferencias) y enlaces de pago. Se monta con
@@ -18,5 +18,8 @@ router.post('/descartar', descartar);
 router.post('/deposito-flow', marcarDeposito);
 router.post('/archivar-anteriores', archivarAnteriores);
 router.post('/cobros/:cobroId/enlace', enlaceDeCobro);
+// «Marcar pagada» desde el Cobro del Mes, con el medio y el pago que corresponde (23-10-2026).
+router.get('/cobros/:cobroId/candidatos', candidatosDeCobro);
+router.post('/cobros/:cobroId/pagar', pagarCobro);
 
 export default router;

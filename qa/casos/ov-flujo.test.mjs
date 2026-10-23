@@ -254,6 +254,10 @@ describe('Paso 3 y 4 · datos, borrador y aceptación', () => {
     assert.equal(aceptado.sha256, vigente.sha256);
     assert.equal(x.doc_tipo, 'factura'); assert.equal(x.doc_estado, 'pendiente');
     assert.ok(x.tarea_id); assert.match((await q('SELECT titulo FROM tarea WHERE id = $1', [x.tarea_id])).rows[0].titulo, /MiGrup/);
+    // 23-10-2026: cuelga de la tarea madre «Oficina virtual · ventas online».
+    const { rows: [madre] } = await q(
+      `SELECT m.titulo, m.origen, m.estado FROM tarea t JOIN tarea m ON m.id = t.parent_id WHERE t.id = $1`, [x.tarea_id]);
+    assert.deepEqual([madre?.titulo, madre?.origen, madre?.estado], ['Oficina virtual · ventas online', 'oficina_virtual', 'en_proceso']);
     const correo = enviados.slice(antes).find((m) => /Aceptaste tu contrato/.test(m.subject));
     assert.ok(correo && correo.adjuntos.length === 1 && correo.adjuntos[0].bytes.subarray(0, 5).toString() === '%PDF-');
   });
@@ -576,7 +580,7 @@ describe('Módulo interno y accesos (RF-13, RF-17)', () => {
   });
 });
 
-describe('Modo prueba (OV_MODO_PRUEBA=1): sin pago, sin factura, sin CRM', () => {
+describe('Modo prueba total (23-10-2026): sin pago, factura simulada, todo marcado PRUEBA', () => {
   let r; let id;
   test('F67 P · crea la solicitud ya pagada, sin pasar por Flow', async () => {
     const antes = flow.llamadas.length;
@@ -590,26 +594,75 @@ describe('Modo prueba (OV_MODO_PRUEBA=1): sin pago, sin factura, sin CRM', () =>
     assert.equal(s.estado, 'pagada'); assert.equal(s.pago_flow_id, null); assert.ok(s.pagado_at);
   });
   test('F68 P · la vista del cliente dice que es de prueba', async () => assert.equal((await sol.verSolicitud(r.token)).prueba, true));
-  test('F69 C · al aceptar NO queda factura por emitir ni tareas de boleta', async () => {
+  test('F69 P · al aceptar, la factura se SIMULA: folio P-NNNN, el robot del SII nunca se abre, correo con [PRUEBA]', async () => {
     const v = await sol.guardarDatos(r.token, DATOS_EMPRESA, { hoy });
-    let lanzadas = 0;
-    await sol.aceptar(r.token, { sha256: v.borrador.sha256 }, { hoy, emitir: async () => { lanzadas++; } });
-    await new Promise((x) => setImmediate(x));
+    const robot = robotDeMentira(q);
+    const antes = enviados.length;
+    await sol.aceptar(r.token, { sha256: v.borrador.sha256 }, { hoy, emitir: (sid) => emitirDocumento(sid, robotDeps({ robot: robot.robot })) });
+    await new Promise((x) => setTimeout(x, 300));
     const s = await fila(r.token);
-    assert.equal(s.doc_estado, 'tarea_manual'); assert.match(s.doc_error, /Modo prueba/);
-    assert.equal(lanzadas, 0, 'no debe lanzar el robot');
+    assert.equal(s.doc_estado, 'emitido'); assert.match(s.doc_folio, /^P-\d{4}$/);
+    assert.equal(robot.llamadas.length, 0, 'el robot del SII no se abre en una prueba');
+    const correos = enviados.slice(antes);
+    assert.ok(correos.length >= 2, 'aceptación + factura simulada');
+    assert.ok(correos.every((m) => m.subject.startsWith('[PRUEBA] ')), correos.map((m) => m.subject).join(' | '));
+    assert.ok(correos.every((m) => /PRUEBA · Este correo es de una solicitud de prueba/.test(m.html)));
+    const factura = correos.find((m) => /Factura N° P-/.test(m.subject));
+    assert.ok(factura, 'sale el correo de la factura simulada');
+    assert.match(factura.adjuntos[0].nombre, /PRUEBA, sin validez/);
+    assert.equal(String(factura.adjuntos[0].bytes.slice(0, 5)), '%PDF-');
     assert.equal((await tareas(`%${s.codigo}: emitir boleta%`)).length, 0);
   });
   test('F70 C · aunque alguien la deje «pendiente», el robot no la emite', async () => {
     await q(`UPDATE ov_solicitud SET doc_estado = 'pendiente' WHERE id = $1`, [id]);
     const robot = robotDeMentira(q);
-    const res = await emitirDocumento(id, robotDeps({ robot: robot.robot }));
-    assert.equal(res.omitida, true); assert.equal(robot.llamadas.length, 0);
-    assert.equal((await q('SELECT doc_estado FROM ov_solicitud WHERE id = $1', [id])).rows[0].doc_estado, 'tarea_manual');
+    await emitirDocumento(id, robotDeps({ robot: robot.robot }));
+    assert.equal(robot.llamadas.length, 0);
+    assert.equal((await q('SELECT doc_estado FROM ov_solicitud WHERE id = $1', [id])).rows[0].doc_estado, 'emitido');
   });
-  test('F71 C · firmada y entregada, igual NO se da de alta en el CRM', async () => {
+  test('F71 P · firmada: se da de alta en el CRM MARCADA como prueba, sin tocar nada real', async () => {
     await adm.subirFirmado(org, id, { pdf: PDF_FIRMADO }, EQUIPO);
-    await falla(adm.darDeAlta(org, id, EQUIPO), 409, /prueba/);
+    const s = (await q('SELECT * FROM ov_solicitud WHERE id = $1', [id])).rows[0];
+    assert.ok(s.alta_at, 'se dio de alta sola');
+    const { rows: [e] } = await q('SELECT razon_social, es_prueba, rut_hash FROM empresa WHERE id = $1', [s.empresa_id]);
+    assert.equal(e.es_prueba, true); assert.match(e.razon_social, /^\[PRUEBA\] /);
+    const { rows: [pe] } = await q('SELECT nombre, es_prueba FROM persona WHERE id = $1', [s.persona_id]);
+    assert.equal(pe.es_prueba, true); assert.match(pe.nombre, /^\[PRUEBA\] /);
+    const { rows: cobros } = await q('SELECT estado, es_prueba, folio, medio_pago FROM cobro_mensual WHERE empresa_id = $1', [s.empresa_id]);
+    assert.equal(cobros.length, 1);
+    assert.deepEqual([cobros[0].estado, cobros[0].es_prueba, cobros[0].folio, cobros[0].medio_pago], ['PAGADA', true, s.doc_folio, 'flow']);
+    const t = await tareas(`%${s.codigo}%`);
+    assert.ok(t.length > 0 && t.every((x) => x.es_prueba && x.titulo.startsWith('[PRUEBA] ')), t.map((x) => x.titulo).join(' | '));
+    const { rows: madres } = await q(`SELECT DISTINCT m.titulo FROM tarea t JOIN tarea m ON m.id = t.parent_id WHERE t.id = ANY($1::uuid[])`, [t.map((x) => x.id)]);
+    assert.deepEqual(madres.map((m) => m.titulo), ['[PRUEBA] Oficina virtual · pruebas'], 'las de prueba cuelgan de la madre de pruebas');
+  });
+  test('F71c C · la huella del RUT de la prueba no es la del RUT real (no choca con un cliente)', async () => {
+    const s = (await q('SELECT empresa_id FROM ov_solicitud WHERE id = $1', [id])).rows[0];
+    const { rows: [e] } = await q('SELECT rut_hash FROM empresa WHERE id = $1', [s.empresa_id]);
+    const { generateHash } = await import('../../src/utils/crypto.js');
+    assert.notEqual(e.rut_hash, generateHash(DATOS_EMPRESA.rutEmpresa));
+  });
+  test('F71d P · «Borrar datos de prueba» deja todo como antes', async () => {
+    const antes = await adm.datosDePrueba(org);
+    assert.ok(antes.solicitudes >= 1 && antes.empresas >= 1 && antes.cobros >= 1 && antes.tareas >= 1, JSON.stringify(antes));
+    await falla(adm.borrarDatosDePrueba(org, EQUIPO, {}), 400, /Confirma/);
+    const r2 = await adm.borrarDatosDePrueba(org, EQUIPO, { confirmar: true });
+    assert.deepEqual(r2, antes);
+    assert.deepEqual(await adm.datosDePrueba(org), { solicitudes: 0, empresas: 0, personas: 0, cobros: 0, tareas: 0 });
+    // Lo normal (OV-…) sigue ahí.
+    assert.ok((await q(`SELECT count(*)::int AS n FROM ov_solicitud WHERE codigo LIKE 'OV-%'`)).rows[0].n > 0);
+  });
+  test('F71e C · el contrato aceptado de una solicitud REAL sigue inmutable, aunque se encienda la marca de borrado', async () => {
+    const { rows: [d] } = await q(
+      `SELECT d.id FROM ov_documento d JOIN ov_solicitud s ON s.id = d.solicitud_id
+        WHERE d.tipo = 'aceptado' AND s.codigo LIKE 'OV-%' LIMIT 1`);
+    assert.ok(d, 'hay un contrato aceptado de una OV- en esta corrida');
+    await q(`SELECT set_config('ov.borrar_pruebas', 'on', false)`);
+    try {
+      await assert.rejects(q('DELETE FROM ov_documento WHERE id = $1', [d.id]), /inmutable/);
+    } finally {
+      await q(`SELECT set_config('ov.borrar_pruebas', 'off', false)`);
+    }
   });
   test('F71b P · en modo prueba, el mismo correo puede repetir la compra (no bloquea «ya tienes una pagada»)', async () => {
     const otra = await sol.crearSolicitud({ correo: 'qa-prueba@ejemplo.invalid' }, { crearEnlace: flow.crearEnlace, modoPrueba: true });

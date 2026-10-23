@@ -29,8 +29,26 @@ export async function abrirTransaccion() {
   const { rows: [t] } = await c.query(`SELECT to_regclass('public.ov_solicitud') AS t`);
   if (!t.t) await c.query(readFileSync(MIGRACION, 'utf8'));
   // Varios giros (22-10-2026): si la columna no está todavía, se agrega acá
-  // dentro (y se deshace con todo lo demás).
-  await c.query(readFileSync(fileURLToPath(new URL('../src/DatabaseThings/migrations/2026-10-22_ov_actividades.sql', import.meta.url)), 'utf8'));
+  // dentro (y se deshace con todo lo demás). SOLO si falta: un ALTER TABLE,
+  // aunque no cambie nada, toma la tabla en exclusiva hasta el ROLLBACK y
+  // dejaba esperando a producción mientras corrían las pruebas (23-10-2026).
+  const { rows: [col] } = await c.query(
+    `SELECT 1 FROM information_schema.columns WHERE table_name = 'ov_solicitud' AND column_name = 'actividades'`);
+  if (!col) await c.query(readFileSync(fileURLToPath(new URL('../src/DatabaseThings/migrations/2026-10-22_ov_actividades.sql', import.meta.url)), 'utf8'));
+  // Pagos, modo prueba y prospectos (23-10-2026). Sin esa migración el código
+  // nuevo no corre. QA_MIGRAR=1 la aplica acá dentro, pero toma empresa,
+  // persona, cobro_mensual, tarea y las de WhatsApp en exclusiva hasta el
+  // ROLLBACK: solo para una corrida corta, con producción tranquila.
+  const { rows: [mig] } = await c.query(
+    `SELECT 1 FROM information_schema.columns WHERE table_name = 'empresa' AND column_name = 'es_prueba'`);
+  if (!mig) {
+    if (process.env.QA_MIGRAR !== '1') {
+      await c.query('ROLLBACK'); c.release();
+      throw new Error('Falta aplicar la migración 2026-10-23_pagos_prueba_prospectos.sql (o correr con QA_MIGRAR=1).');
+    }
+    await c.query(`SET LOCAL lock_timeout = '5s'`);
+    await c.query(readFileSync(fileURLToPath(new URL('../src/DatabaseThings/migrations/2026-10-23_pagos_prueba_prospectos.sql', import.meta.url)), 'utf8'));
+  }
 
   const original = { query: pool.query.bind(pool), connect: pool.connect.bind(pool) };
   let n = 0;

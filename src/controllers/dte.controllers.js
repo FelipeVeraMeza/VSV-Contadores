@@ -26,6 +26,8 @@ import { emitirLoteExentaPuppeteer, estadoRobotExenta, detenerRobotExenta } from
 // Robot para Notas (DTE 61 y 56)
 import { emitirNotaCDPuppeteer } from '../components/facturacion/scripts/nota_credito_debito.mjs';
 import { sincronizarAnulaciones } from './cobros.controllers.js';
+import { validarPlanAntesDeEmitir, aplicarPlanDeFactura, empresaPorRut, ErrorPlan } from '../services/planDeFactura.js';
+import { generateHash } from '../utils/crypto.js';
 
 // ==========================================
 // 🚀 CONTROLADORES DTE 33 (FACTURA ELECTRÓNICA)
@@ -142,6 +144,14 @@ export const detenerLoteExentaController = (req, res) => {
 // dentro de la organización de quien factura.
 // ============================================================================
 const SIN_EMPRESA = ['EXTERNO', 'SIN_ID'];
+
+// MODO PRUEBA (23-10-2026): candado duro. Lo que deja una solicitud PRUEBA-…
+// de la oficina virtual está marcado es_prueba y nunca se factura en el SII.
+const esEmpresaDePrueba = async (empresaId) => {
+    if (!ES_UUID.test(String(empresaId || ''))) return false;
+    const { rows: [e] } = await pool.query('SELECT es_prueba FROM empresa WHERE id = $1', [empresaId]);
+    return e?.es_prueba === true;
+};
 const empresaAjena = async (req, empresaId) => {
     if (empresaId === undefined || empresaId === null || empresaId === '' || SIN_EMPRESA.includes(empresaId)) return false;
     return !await empresaPermitida(req, empresaId);
@@ -224,13 +234,14 @@ export async function marcarPagadaAlEmitir(req, { folio, organizacionId, pago },
             SET estado = 'PAGADA',
                 fecha_pago = ($3::date::timestamp + interval '12 hours') AT TIME ZONE 'America/Santiago',
                 medio_pago = $4,
+                pago_registrado_por = $5::uuid, pago_registrado_nombre = $6, pago_nota = 'Marcada pagada al emitir',
                 updated_at = NOW()
           WHERE TRIM(c.folio) = $1
             AND c.organizacion_id IS NOT DISTINCT FROM $2::uuid
             AND c.estado IN ('PENDIENTE_PAGO', 'POR_EMITIR')
           RETURNING c.id, c.folio, c.periodo, COALESCE(c.monto_facturado, c.monto_esperado) AS monto,
                     (SELECT razon_social FROM empresa e WHERE e.id = c.empresa_id) AS razon_social`,
-        [String(folio).trim(), organizacionId || null, pago.fecha, pago.medio]);
+        [String(folio).trim(), organizacionId || null, pago.fecha, pago.medio, req.user?.usuarioId || null, req.user?.nombre || null]);
     const c = rows[0];
     if (!c) return { pagada: false, motivo: `No se encontró el cobro pendiente de la factura N° ${folio}: márcala pagada en Cobro del Mes.` };
     const monto = Number(c.monto || 0);
@@ -263,6 +274,26 @@ export const emitirManualController = async (req, res) => {
         try { pagoPrevio = leerPagoPrevio(req.body.pagoPrevio); }
         catch (e) { return res.status(400).json({ ok: false, error: e.message }); }
 
+        // MODO PRUEBA (23-10-2026): a una empresa de prueba nunca se le emite
+        // un documento real en el SII.
+        if (await esEmpresaDePrueba(empresaId)) {
+            return res.status(409).json({ ok: false, error: 'Es una empresa de prueba: no se le emite nada en el SII.' });
+        }
+
+        // EL PLAN / CONCEPTO (23-10-2026): se decide ANTES de abrir el SII. Si
+        // la empresa ya tiene otro plan, la pantalla tiene que haber preguntado
+        // si se suma, reemplaza o es solo esta factura (src/lib/planDeFactura.js).
+        let decisionPlan;
+        try {
+            decisionPlan = await validarPlanAntesDeEmitir({
+                organizacionId: orgDe(req), empresaId, planId: req.body.planId || null,
+                accion: req.body.planAccion || null, concepto: req.body.producto?.nombre,
+            });
+        } catch (e) {
+            if (e instanceof ErrorPlan) return res.status(e.status).json({ ok: false, error: e.message, ...e.extra });
+            throw e;
+        }
+
         const sii = await tomarSiiPara(req, res, 'factura afecta (33)');
         if (!sii) return;
         duenoRobot.manual33 = orgDe(req);
@@ -290,6 +321,25 @@ export const emitirManualController = async (req, res) => {
                 console.error('❌ No se pudo marcar pagada al emitir:', e.message);
                 result.pagada = false;
                 result.avisoPago = `La factura N° ${result.folio} se emitió, pero no quedó marcada como pagada: márcala en Cobro del Mes.`;
+            }
+        }
+        // El plan queda en la ficha. La factura ya existe: si esto falla, se
+        // avisa para arreglarlo en la ficha y no se deshace nada.
+        if (result?.ok !== false && result?.folio && req.body.planId) {
+            try {
+                const idEmpresa = ES_UUID.test(String(empresaId))
+                    ? empresaId
+                    : await empresaPorRut(orgDe(req), generateHash(`${datosFactura.rutReceptor}-${datosFactura.dvReceptor}`));
+                if (!idEmpresa) throw new Error('no se encontró la empresa creada por el robot');
+                const r = await aplicarPlanDeFactura({
+                    organizacionId: orgDe(req), empresaId: idEmpresa, planId: req.body.planId, accion: decisionPlan.accion,
+                    precio: String(datosFactura.producto?.precio || '').replace(/[^0-9]/g, ''),
+                    periodoServicio: datosFactura.periodoServicio, folio: result.folio, usuario: req.user,
+                });
+                result.plan = r;
+            } catch (e) {
+                console.error('❌ No se pudo dejar el plan en la ficha:', e.message);
+                result.avisoPlan = `La factura N° ${result.folio} se emitió, pero el plan no quedó en la ficha de la empresa (${e.message}). Asígnalo desde el CRM.`;
             }
         }
         return res.status(200).json(result);
@@ -332,6 +382,12 @@ export const emitirMasivoController = async (req, res) => {
         const ajenas = await empresasAjenasDelLote(req, facturas);
         if (ajenas.length) {
             return res.status(403).json({ ok: false, error: `${ajenas.length} fila(s) apuntan a una empresa que no es de tu organización. No se emitió nada.` });
+        }
+        // Modo prueba (23-10-2026): ninguna fila puede ir a una empresa de prueba.
+        for (const f of facturas) {
+            if (await esEmpresaDePrueba(f?.empresa_id)) {
+                return res.status(409).json({ ok: false, error: 'Una fila es de una empresa de prueba: no se le emite nada en el SII. No se emitió nada.' });
+            }
         }
 
         // Se resuelve ANTES de responder: después de `res.json` ya no hay a quién
@@ -435,12 +491,21 @@ export const getCorreosLogController = async (req, res) => {
                     cm.tipo_dte                     AS "tipoDte",
                     cm.monto_esperado               AS "montoEsperado",
                     cm.monto_anulado                AS "montoAnulado",
-                    cm.pagado                       AS "montoPagado"
+                    cm.pagado                       AS "montoPagado",
+                    -- Para los filtros del panel (23-10-2026).
+                    cm.medio_pago                   AS "medioPago",
+                    cm.plan                         AS "plan",
+                    cm.responsable                  AS "responsable"
                FROM correos_facturas cf
                LEFT JOIN LATERAL (
                     SELECT c.estado, c.monto_facturado, c.periodo, c.fecha_vencimiento, c.tipo_dte,
-                           c.monto_esperado, c.monto_anulado,
-                           COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = c.id), 0) AS pagado
+                           c.monto_esperado, c.monto_anulado, c.medio_pago,
+                           COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = c.id), 0) AS pagado,
+                           (SELECT COALESCE((SELECT string_agg(pl2.nombre, ' + ' ORDER BY ep.principal DESC, pl2.nombre)
+                                               FROM empresa_plan ep JOIN plan pl2 ON pl2.id = ep.plan_id
+                                              WHERE ep.empresa_id = em.id AND ep.fecha_termino IS NULL), pl.nombre)
+                              FROM empresa em LEFT JOIN plan pl ON pl.id = em.plan_id WHERE em.id = c.empresa_id) AS plan,
+                           (SELECT u.nombre FROM empresa em JOIN usuario u ON u.id = em.responsable_id WHERE em.id = c.empresa_id) AS responsable
                       FROM cobro_mensual c
                      WHERE TRIM(c.folio) = TRIM(cf.folio)
                        -- El folio solo no basta: cada firma tiene su serie.
@@ -506,13 +571,21 @@ export const getCorreosLogController = async (req, res) => {
                     cm.tipo_dte             AS "tipoDte",
                     cm.monto_esperado       AS "montoEsperado",
                     cm.monto_anulado        AS "montoAnulado",
-                    cm.pagado               AS "montoPagado"
+                    cm.pagado               AS "montoPagado",
+                    cm.medio_pago           AS "medioPago",
+                    cm.plan                 AS "plan",
+                    cm.responsable          AS "responsable"
                FROM documentos_emitidos de
                JOIN empresa e ON e.id = de.empresa_id
                LEFT JOIN LATERAL (
                     SELECT c.estado, c.monto_facturado, c.periodo, c.fecha_vencimiento, c.tipo_dte,
-                           c.monto_esperado, c.monto_anulado,
-                           COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = c.id), 0) AS pagado
+                           c.monto_esperado, c.monto_anulado, c.medio_pago,
+                           COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = c.id), 0) AS pagado,
+                           (SELECT COALESCE((SELECT string_agg(pl2.nombre, ' + ' ORDER BY ep.principal DESC, pl2.nombre)
+                                               FROM empresa_plan ep JOIN plan pl2 ON pl2.id = ep.plan_id
+                                              WHERE ep.empresa_id = em.id AND ep.fecha_termino IS NULL), pl.nombre)
+                              FROM empresa em LEFT JOIN plan pl ON pl.id = em.plan_id WHERE em.id = c.empresa_id) AS plan,
+                           (SELECT u.nombre FROM empresa em JOIN usuario u ON u.id = em.responsable_id WHERE em.id = c.empresa_id) AS responsable
                       FROM cobro_mensual c
                      WHERE TRIM(c.folio) = de.folio::text
                        AND c.organizacion_id IS NOT DISTINCT FROM $1::uuid
@@ -759,6 +832,12 @@ export const emitirExentaMasivaController = async (req, res) => {
         const ajenas = await empresasAjenasDelLote(req, facturas);
         if (ajenas.length) {
             return res.status(403).json({ ok: false, error: `${ajenas.length} fila(s) apuntan a una empresa que no es de tu organización. No se emitió nada.` });
+        }
+        // Modo prueba (23-10-2026): ninguna fila puede ir a una empresa de prueba.
+        for (const f of facturas) {
+            if (await esEmpresaDePrueba(f?.empresa_id)) {
+                return res.status(409).json({ ok: false, error: 'Una fila es de una empresa de prueba: no se le emite nada en el SII. No se emitió nada.' });
+            }
         }
 
         const sii = await tomarSiiPara(req, res, `lote de ${facturas.length} factura(s) exenta(s)`);

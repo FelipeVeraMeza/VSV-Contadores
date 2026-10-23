@@ -90,6 +90,9 @@ export const ovAdmin = {
   anexoPdf: (sid, id) => bajarPdf(sid, `/anexos/${id}/pdf`),
   chats: (sid, sinRespuesta) => priv(sid, `/chats${sinRespuesta ? '?sinRespuesta=1' : ''}`),
   mensajes: (sid, id) => priv(sid, `/chats/${id}`),
+  // Modo prueba (23-10-2026): si está encendido, cuánto dejaron las pruebas y borrarlo.
+  prueba: (sid) => priv(sid, '/prueba'),
+  borrarPrueba: (sid) => priv(sid, '/prueba/borrar', { method: 'POST', body: { confirmar: true } }),
   embudo: (sid, filtros = {}) => {
     const qs = new URLSearchParams(Object.entries(filtros).filter(([, v]) => v)).toString();
     return priv(sid, `/embudo${qs ? `?${qs}` : ''}`);

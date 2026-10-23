@@ -31,3 +31,10 @@ export const archivarAnterioresApi = (sessionId, hasta) =>
 
 export const enlacePagoCobroApi = (sessionId, cobroId) =>
   fetchWithAuth(`/conciliacion/cobros/${cobroId}/enlace`, sessionId, { method: 'POST' });
+
+// «Marcar pagada» desde el Cobro del Mes · 23-10-2026.
+export const candidatosDeCobroApi = (sessionId, cobroId) =>
+  fetchWithAuth(`/conciliacion/cobros/${cobroId}/candidatos`, sessionId);
+
+export const pagarCobroApi = (sessionId, cobroId, datos) =>
+  fetchWithAuth(`/conciliacion/cobros/${cobroId}/pagar`, sessionId, { method: 'POST', body: datos });

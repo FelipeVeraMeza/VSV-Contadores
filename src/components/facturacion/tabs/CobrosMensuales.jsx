@@ -24,6 +24,9 @@ import { hoyChile, mesChile } from '@/lib/hoyChile';
 import { mesPagoPorDefecto, vencimientoDe, textoFecha } from '@/lib/vencimiento';
 import SelectorMesPago from '@/components/facturacion/SelectorMesPago';
 import { enlacePagoCobroApi } from '@/services/conciliacionService';
+import RegistrarPagoCobro from '@/components/facturacion/modals/RegistrarPagoCobro';
+import RevisionExcelCobros from '@/components/facturacion/tabs/RevisionExcelCobros';
+import { comoSePago } from '@/lib/pagoDeCobro';
 
 const clp = (n) => `$${Number(n || 0).toLocaleString('es-CL')}`;
 const mesActual = () => mesChile(); // YYYY-MM
@@ -514,6 +517,7 @@ const CobrosMensuales = () => {
   const [montoTmp, setMontoTmp] = useState('');
   const [datosDe, setDatosDe] = useState(null);     // cobro con el panel de datos abierto
   const [pagosDe, setPagosDe] = useState(null);     // cobro con el panel de pagos abierto
+  const [pagarDe, setPagarDe] = useState(null);     // cobro con «Marcar pagada» abierto (23-10-2026)
   // Facturación masiva (robot SII)
   const [showConfirm, setShowConfirm] = useState(false);
   const [facturando, setFacturando] = useState(false);
@@ -1152,8 +1156,18 @@ const CobrosMensuales = () => {
                ? `La más antigua venció el ${new Date(resumen.vencidoMasAntiguo).toLocaleDateString('es-CL')}`
                : undefined}
              onClick={() => setFiltro('VENCIDOS')} activo={filtro === 'VENCIDOS'} />
+        {/* CÓMO SE SUMA (23-10-2026): «$5.474.940 · 107 empresas» junto a «Por
+            emitir 99 · $4.829.940» no cuadraba a la vista. Son COBROS (una
+            empresa puede tener dos facturas en el mes) y la cifra es lo por
+            emitir más lo ya emitido, sin anuladas ni los de $0. */}
         <Kpi label="Honorarios del mes" value={clp(resumen?.montoEsperado)}
-             sub={`neto · ${resumen?.total ?? 0} empresas`} />
+             sub={`neto · ${resumen?.total ?? 0} cobros`}
+             title={`Neto de todos los cobros del mes, sin anuladas ni los de $0:
+`
+               + `· por emitir ${clp(resumen?.montoPorEmitir)} (${resumen?.porEmitir ?? 0}`
+               + `${resumen?.bloqueadosMora ? `, de ellos ${resumen.bloqueadosMora} con deuda que no entran al lote` : ''})
+`
+               + `· ya emitido ${clp(Math.max(0, (Number(resumen?.montoEsperado) || 0) - (Number(resumen?.montoPorEmitir) || 0)))}`} />
       </div>
 
       {/* UNA LÍNEA EN VEZ DE DOS FRANJAS · 29-09-2026
@@ -1291,6 +1305,7 @@ const CobrosMensuales = () => {
             className="w-full pl-9 pr-3 py-1.5 bg-white border border-[#efe8dd] rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-400"
           />
         </div>
+        <RevisionExcelCobros sessionId={user.sessionId} periodo={periodo} onAplicado={() => cargar()} />
         <button onClick={generar} disabled={generando || facturando}
           title="Sincroniza con el CRM: genera el cobro de cada cliente activo y depura los que ya no lo son"
           className="flex items-center justify-center gap-1.5 bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-600 px-3 py-1.5 rounded-lg text-xs transition-colors disabled:opacity-60">
@@ -1411,11 +1426,14 @@ const CobrosMensuales = () => {
                           {/* Solo si YA VENCIÓ: una factura emitida ayer no es un
                               impago, y marcarla «¿ya pagó?» ponía la duda sobre
                               clientes que todavía tienen plazo (30-09-2026). */}
+                          {/* Clicable (23-10-2026): abre «Marcar pagada», que busca
+                              solo el pago de Flow o de la cartola que calza. */}
                           {c.estado === 'PENDIENTE_PAGO' && c.vencido && esMoraSospechosa(c) && (
-                            <span className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded shrink-0"
-                              title={motivoMoraSospechosa(c)}>
+                            <button type="button" onClick={(e) => { e.stopPropagation(); setPagarDe(c); }}
+                              className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 hover:bg-amber-100 px-1.5 py-0.5 rounded shrink-0"
+                              title={`${motivoMoraSospechosa(c)} Clic para buscar su pago.`}>
                               ¿ya pagó?
-                            </span>
+                            </button>
                           )}
                         </span>
                         {/* RUT y con quién se habla, en gris bajo el nombre. Al cobrar
@@ -1574,6 +1592,14 @@ const CobrosMensuales = () => {
                                   pagada el {f(c.fechaPago)}
                                 </span>
                               )}
+                              {/* CÓMO SE PAGÓ (23-10-2026): Flow con su orden,
+                                  transferencia, efectivo… y quién lo registró. */}
+                              {c.estado === 'PAGADA' && (
+                                <span className={`block text-[10px] truncate max-w-[180px] ${c.medioPago ? 'text-slate-500' : 'text-amber-600'}`}
+                                  title={[comoSePago(c), c.pagoNota].filter(Boolean).join(' · ') || 'Se marcó pagada sin decir cómo (antes del 23-10-2026).'}>
+                                  {comoSePago(c) || 'medio sin registrar'}
+                                </span>
+                              )}
                             </>
                           );
                         })()}
@@ -1639,7 +1665,7 @@ const CobrosMensuales = () => {
                           {/* Con fondo y borde propios: en texto plano se leían
                               como parte de la fila y no como algo clicable. */}
                           {c.estado !== 'PAGADA' && c.estado !== 'POR_EMITIR' && c.estado !== 'ANULADA' && (
-                            <button onClick={() => marcar(c, 'PAGADA')}
+                            <button onClick={() => setPagarDe(c)}
                               className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 hover:border-emerald-300 px-2.5 py-1 rounded-md transition-colors">
                               Marcar pagada
                             </button>
@@ -1692,8 +1718,12 @@ const CobrosMensuales = () => {
         {/* Mismo conteo que la tarjeta «Honorarios del mes»: sin los de $0, que
             van aparte. Decía «109 cobros» junto a «104 empresas». */}
         {(() => {
+          // «111 de 106 cobros» (23-10-2026): «Todas» muestra también los de
+          // $0, pero el total los restaba. El total es TODO lo del mes; los de
+          // $0 se dicen aparte, y las empresas también (una puede tener dos).
           const enCero = cobros.filter(noSeFactura).length;
-          return <>{filtrados.length} de {cobros.length - enCero} cobros{enCero > 0 ? ` · ${enCero} en $0` : ''} · Refleja los clientes activos del CRM</>;
+          const empresas = new Set(cobros.map((c) => c.empresaId)).size;
+          return <>{filtrados.length} de {cobros.length} cobros{enCero > 0 ? ` · ${enCero} en $0 (no se facturan)` : ''}{empresas !== cobros.length ? ` · ${empresas} empresas` : ''} · Refleja los clientes activos del CRM</>;
         })()}
       </p>
 
@@ -2160,6 +2190,14 @@ const CobrosMensuales = () => {
       {/* Los pagos parciales de UNA factura. Recarga la lista al cerrar porque un
           abono puede haber cerrado el cobro: si la fila se quedara en «pendiente»
           después de completarlo, habría que recargar la página para creerle. */}
+      {pagarDe && (
+        <RegistrarPagoCobro
+          key={pagarDe.id}
+          cobro={pagarDe}
+          sessionId={user.sessionId}
+          onListo={() => cargar()}
+          onCerrar={() => setPagarDe(null)} />
+      )}
       {pagosDe && (
         <PanelPagosParciales
           key={pagosDe.id}
