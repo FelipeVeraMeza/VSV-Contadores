@@ -66,6 +66,9 @@ const credencialesDe = async (req) => {
 // que NO impide emitir. Antes sí lo hacía, y mandar los 92 recordatorios dejaba
 // la facturación parada media hora sin necesidad.
 let correoEnCurso = false;
+// Para los recordatorios programados (utils/recordatoriosProgramados.js): no
+// arrancan si ya hay un envío de correos en curso.
+export const correoOcupado = () => correoEnCurso || estadoRecordatorio.activo || estadoRobot.activo;
 
 // Progreso del reenvío masivo, consultable desde la pantalla.
 //

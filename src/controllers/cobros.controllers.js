@@ -109,14 +109,15 @@ export const listarCobros = async (req, res) => {
 
         // Búsqueda por folio (27-10-2026): quien busca «1576» no sabe de qué mes
         // es la factura, así que se busca en TODOS los períodos. Igualdad exacta:
-        // un prefijo («15») traería medio libro de ventas.
-        const folioBuscado = String(folio || '').replace(/\D/g, '');
+        // un prefijo («15») traería medio libro de ventas. Acepta varios
+        // separados por coma o espacio: «1576, 1580».
+        const foliosBuscados = [...new Set(String(folio || '').split(/[^0-9]+/).filter(Boolean))].slice(0, 50);
         // Al pedir los vencidos NO se filtra por mes: la mora se arrastra de períodos
         // anteriores y acotarla al mes elegido la dejaba invisible.
         const soloVencidos = String(vencidos) === 'true';
-        if (folioBuscado) {
-            params.push(folioBuscado);
-            where.push(`cm.folio::text = $${params.length}`);
+        if (foliosBuscados.length) {
+            params.push(foliosBuscados);
+            where.push(`TRIM(cm.folio) = ANY($${params.length}::text[])`);
         } else if (soloVencidos) {
             where.push(`cm.estado = 'PENDIENTE_PAGO'`);
             where.push(`cm.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date`);
@@ -1007,7 +1008,7 @@ export { revisarFechaFacturacion };
 
 // Trae el cobro con lo abonado. Filtra por organización: a un abono se llega por
 // su cobro, así que el aislamiento se comprueba acá, en un solo lugar.
-const cobroConAbonos = async (cobroId, organizacionId) => {
+export const cobroConAbonos = async (cobroId, organizacionId) => {
     const { rows } = await pool.query(
         `SELECT cm.id, cm.empresa_id, cm.estado, cm.periodo, cm.folio, cm.tipo_dte,
                 cm.monto_esperado, cm.monto_facturado, cm.monto_anulado,
@@ -1030,7 +1031,7 @@ const cobroConAbonos = async (cobroId, organizacionId) => {
 };
 
 // Deja el estado que corresponde a lo abonado y lo devuelve.
-const ajustarEstadoPorAbonos = async (cobroId) => {
+export const ajustarEstadoPorAbonos = async (cobroId) => {
     const { rows } = await pool.query(
         `SELECT cm.id, cm.estado, cm.tipo_dte, cm.monto_esperado, cm.monto_facturado, cm.monto_anulado,
                 COALESCE(SUM(a.monto), 0) AS abonado, COUNT(a.id)::int AS n_abonos
@@ -1135,14 +1136,26 @@ export const registrarAbono = async (req, res) => {
         // un dígito de más al escribir; dejarlo pasar deja el mes cuadrando con
         // plata que nadie recibió, y eso se descubre en la conciliación bancaria
         // semanas después, cuando ya nadie se acuerda.
+        //
+        // SALDO A FAVOR (27-10-2026): cuando el cliente SÍ pagó de más, quien
+        // registra lo confirma (`excedenteASaldoFavor`) y la diferencia queda
+        // como saldo a favor del cliente, para aplicarla a otra factura.
+        let excedente = 0;
+        let montoAbono = limpio;
         if (bruto > 0 && yaAbonado + limpio > bruto) {
             const falta = Math.max(0, bruto - yaAbonado);
-            return res.status(400).json({
-                success: false,
-                message: falta === 0
-                    ? 'Este cobro ya está pagado por completo.'
-                    : `El pago se pasa del total: faltan $${falta.toLocaleString('es-CL')} de $${bruto.toLocaleString('es-CL')} con IVA.`,
-            });
+            if (req.body?.excedenteASaldoFavor === true && falta > 0) {
+                excedente = yaAbonado + limpio - bruto;
+                montoAbono = falta;
+            } else {
+                return res.status(400).json({
+                    success: false,
+                    excede: falta > 0 ? { falta, sobra: yaAbonado + limpio - bruto } : null,
+                    message: falta === 0
+                        ? 'Este cobro ya está pagado por completo.'
+                        : `El pago se pasa del total: faltan $${falta.toLocaleString('es-CL')} de $${bruto.toLocaleString('es-CL')} con IVA.`,
+                });
+            }
         }
 
         // La fecha puede ser anterior —el pago se carga después— pero no futura:
@@ -1160,8 +1173,15 @@ export const registrarAbono = async (req, res) => {
             `INSERT INTO cobro_abono (cobro_id, monto, fecha, medio_pago, nota, registrado_por, registrado_nombre)
              VALUES ($1, $2, COALESCE($3::date, (now() AT TIME ZONE 'America/Santiago')::date), $4, $5, $6, $7)
              RETURNING id, monto, fecha`,
-            [cobro.id, limpio, fechaPago, (medioPago || '').slice(0, 30) || null,
+            [cobro.id, montoAbono, fechaPago, (medioPago || '').slice(0, 30) || null,
              (nota || '').slice(0, 500) || null, req.user?.usuarioId || null, req.user?.nombre || null]);
+        if (excedente > 0) {
+            await pool.query(
+                `INSERT INTO saldo_favor (organizacion_id, empresa_id, monto, origen_cobro_id, nota, usuario_nombre)
+                 VALUES ($1, $2, $3, $4, $5, $6)`,
+                [organizacionId, cobro.empresa_id, excedente, cobro.id,
+                 `Pagó de más en la factura ${cobro.folio || '(sin folio)'}`, req.user?.nombre || null]);
+        }
 
         const estadoFinal = await ajustarEstadoPorAbonos(cobro.id);
         const saldo = saldoDeCobro({ ...(await cobroConAbonos(cobro.id, organizacionId)), estado: estadoFinal });
@@ -1182,9 +1202,11 @@ export const registrarAbono = async (req, res) => {
 
         return res.json({
             success: true,
-            message: saldo.falta === 0
+            message: (saldo.falta === 0
                 ? 'Pago registrado. El cobro queda pagado por completo.'
-                : `Pago registrado. Quedan $${saldo.falta.toLocaleString('es-CL')} por cobrar.`,
+                : `Pago registrado. Quedan $${saldo.falta.toLocaleString('es-CL')} por cobrar.`)
+                + (excedente > 0 ? ` Quedan $${excedente.toLocaleString('es-CL')} como saldo a favor del cliente.` : ''),
+            excedente,
             abono: { id: rows[0].id, monto: limpio, fecha: rows[0].fecha },
             saldo, estado: estadoFinal,
         });
@@ -1323,6 +1345,10 @@ export const cambiarEstadoCobro = async (req, res) => {
         const { id } = req.params;
         const { estado } = req.body;
         const organizacionId = req.user?.organizacionId || null;
+        // REVERTIR CON MOTIVO (27-10-2026): deshacer un «pagada» es tocar plata
+        // registrada. Se pide por qué, queda en la bitácora y en el seguimiento
+        // del cliente, y se borra el cómo-se-pagó, que ya no es cierto.
+        const motivo = String(req.body?.motivo || '').trim().slice(0, 500);
 
         if (!ESTADOS_MANUALES.includes(estado)) {
             return res.status(400).json({ success: false, message: 'Estado no válido.' });
@@ -1336,19 +1362,40 @@ export const cambiarEstadoCobro = async (req, res) => {
 
         // Se devuelve DE QUIÉN y POR CUÁNTO era el cobro, no solo su id: hace
         // falta para la bitácora (ver abajo).
+        const { rows: [previo] } = await pool.query(
+            `SELECT estado FROM cobro_mensual WHERE id = $1 AND ($2::uuid IS NULL OR organizacion_id = $2)`,
+            [id, organizacionId]);
+        const revierte = previo?.estado === 'PAGADA' && estado !== 'PAGADA';
+        if (revierte && motivo.length < 5) {
+            return res.status(400).json({ success: false, message: 'Para revertir un pago escribe el motivo (por ejemplo: «se marcó por error, el pago era de otra empresa»).' });
+        }
+
         const { rows } = await pool.query(
             `UPDATE cobro_mensual c
              SET estado = $2::text,
                  fecha_pago = CASE WHEN $2::text IN ('PAGADA','PENDIENTE_RECIBO') THEN COALESCE(fecha_pago, NOW()) ELSE NULL END,
+                 medio_pago = CASE WHEN $4 THEN NULL ELSE medio_pago END,
+                 pago_nota = CASE WHEN $4 THEN NULL ELSE pago_nota END,
+                 pagado_por_nombre = CASE WHEN $4 THEN NULL ELSE pagado_por_nombre END,
+                 pago_registrado_por = CASE WHEN $4 THEN NULL ELSE pago_registrado_por END,
+                 pago_registrado_nombre = CASE WHEN $4 THEN NULL ELSE pago_registrado_nombre END,
                  updated_at = NOW()
-             FROM (SELECT id, estado AS antes FROM cobro_mensual WHERE id = $1) v
+             FROM (SELECT id, estado AS antes, medio_pago AS medio_antes FROM cobro_mensual WHERE id = $1) v
              WHERE c.id = v.id
                AND ($3::uuid IS NULL OR c.organizacion_id = $3)
-             RETURNING c.id, c.folio, c.periodo, c.monto_facturado, c.monto_esperado,
-                       v.antes,
+             RETURNING c.id, c.folio, c.periodo, c.monto_facturado, c.monto_esperado, c.empresa_id,
+                       v.antes, v.medio_antes,
                        (SELECT razon_social FROM empresa e WHERE e.id = c.empresa_id) AS razon_social`,
-            [id, estado, organizacionId]
+            [id, estado, organizacionId, revierte]
         );
+        if (rows.length && revierte) {
+            await pool.query(
+                `INSERT INTO cobro_gestion (organizacion_id, empresa_id, cobro_id, tipo, texto, usuario_id, usuario_nombre)
+                 VALUES ($1, $2, $3, 'reversion', $4, $5, $6)`,
+                [organizacionId, rows[0].empresa_id, id,
+                 `Pago revertido${rows[0].medio_antes ? ` (era ${rows[0].medio_antes})` : ''}: ${motivo}`,
+                 req.user?.usuarioId || null, req.user?.nombre || null]).catch((e) => console.warn('⚠️ No se anotó la reversión en el seguimiento:', e.message));
+        }
 
         if (rows.length) {
             // LA BITÁCORA TIENE QUE DECIR QUÉ COBRO, NO SOLO QUE HUBO UNO.
@@ -1374,11 +1421,13 @@ export const cambiarEstadoCobro = async (req, res) => {
                     `Cobro ${c.antes} → ${estado}` +
                     ` · factura ${c.folio || '(sin folio)'}` +
                     ` de ${c.razon_social || '(empresa desconocida)'}` +
-                    (monto ? ` · $${monto.toLocaleString('es-CL')}` : ''),
+                    (monto ? ` · $${monto.toLocaleString('es-CL')}` : '') +
+                    (revierte ? ` · motivo: ${motivo}` : ''),
                 detalle: {
                     estado, estadoAnterior: c.antes, folio: c.folio,
                     razonSocial: c.razon_social, monto,
                     periodo: c.periodo,
+                    ...(revierte ? { motivo, medioAnterior: c.medio_antes } : {}),
                 },
             });
         }

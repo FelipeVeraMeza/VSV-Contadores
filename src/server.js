@@ -56,6 +56,7 @@ import { iniciarCicloDeclaraciones } from './utils/cicloDeclaraciones.js';
 import ovPublicoRoutes from './routes/ovPublico.routes.js';
 import ovRoutes from './routes/ov.routes.js';
 import { iniciarBarridoOficinaVirtual } from './utils/barridoOficinaVirtual.js';
+import { iniciarRecordatoriosProgramados } from './utils/recordatoriosProgramados.js';
 import { cerrarCampanasZombi } from "./controllers/correos.controllers.js";
 import { reconectarSesionesGuardadas } from "./services/whatsapp/whatsappBot.js";
 
@@ -531,6 +532,9 @@ if (!SOLO_API) {
     // Oficina virtual: pagos de Flow sin aviso y facturas pendientes, cada 10
     // minutos (ver utils/barridoOficinaVirtual.js). Se apaga con OV_BARRIDO=0.
     iniciarBarridoOficinaVirtual();
+    // Recordatorios de pago los días que cada organización eligió (27-10-2026).
+    // Revisa a las 10:00, pero no manda nada a quien no los activó.
+    iniciarRecordatoriosProgramados();
 }
 
 // `/static` servía la carpeta `tmp` SIN sesión: ahí se escriben los adjuntos de

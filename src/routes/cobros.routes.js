@@ -11,6 +11,11 @@ import {
   listarPlanesConTramos, cambiarPlanDesdeCobro, historicoCobros, controlDelMes,
   descargarRevisionExcel, previsualizarRevisionExcel, aplicarRevisionExcel,
 } from '../controllers/cobros.controllers.js';
+import {
+  resumenGestion, fichaEmpresa, registrarGestion, cerrarPromesa, aplicarSaldoFavor,
+  sugerenciasDePago, indicadoresCobranza, leerConfigRecordatorios, guardarConfigRecordatorios,
+  posibleDuplicado,
+} from '../controllers/cobranza.controllers.js';
 
 const router = Router();
 // Un id que no es UUID salta la ruta (404) en vez de reventar en Postgres (500).
@@ -29,7 +34,20 @@ router.use(requireSession, (req, res, next) => (req.user?.organizacionId
 // Ciclo de cobro mensual (solo administradores: es la facturación del despacho)
 router.use(requireSession, requireAdmin);
 
-router.get('/', listarCobros);                     // ?periodo=YYYY-MM&estado=...
+router.get('/', listarCobros);                     // ?periodo=YYYY-MM&estado=... | ?folio=1576,1580
+
+// GESTIÓN DE COBRANZA · 27-10-2026 (ver controllers/cobranza.controllers.js).
+// Van antes de las rutas con :id para que «gestion» no se lea como un id.
+router.get('/gestion/resumen', resumenGestion);              // último contacto, promesa, saldo a favor por empresa
+router.get('/gestion/empresa/:empresaId', uuidValido('empresaId'), fichaEmpresa);
+router.post('/gestion', registrarGestion);                   // nota, llamada, WhatsApp, correo o promesa
+router.put('/gestion/:id/promesa', uuidValido('id'), cerrarPromesa);
+router.post('/saldo-favor/:id/aplicar', uuidValido('id'), aplicarSaldoFavor);
+router.get('/sugerencias-pago', sugerenciasDePago);          // qué pago por aprobar calza con cada factura
+router.get('/indicadores', indicadoresCobranza);
+router.get('/recordatorios-config', leerConfigRecordatorios);
+router.put('/recordatorios-config', guardarConfigRecordatorios);
+router.get('/posible-duplicado', posibleDuplicado);          // ?empresaId&periodo=YYYY-MM
 router.get('/resumen', resumenCobros);             // KPIs + aviso del día 26
 router.get('/historico', historicoCobros);         // últimos meses, para el dashboard
 router.get('/control', controlDelMes);             // correos del mes + por emitir de meses anteriores

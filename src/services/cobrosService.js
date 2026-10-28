@@ -41,10 +41,31 @@ export const emitirCobroApi = (sessionId, cobroId, data) => {
   return fetchWithAuth(`/cobros/${cobroId}/emitir`, sessionId, { method: 'PUT', body: data });
 };
 
-// Marca pagada / pendiente de recibo / pendiente de pago
-export const cambiarEstadoCobroApi = (sessionId, cobroId, estado) => {
-  return fetchWithAuth(`/cobros/${cobroId}/estado`, sessionId, { method: 'PUT', body: { estado } });
+// Marca pagada / pendiente de recibo / pendiente de pago.
+// `motivo` es obligatorio al revertir una pagada (27-10-2026).
+export const cambiarEstadoCobroApi = (sessionId, cobroId, estado, motivo) => {
+  return fetchWithAuth(`/cobros/${cobroId}/estado`, sessionId, { method: 'PUT', body: { estado, ...(motivo ? { motivo } : {}) } });
 };
+
+// ---- GESTIÓN DE COBRANZA · 27-10-2026 ----
+// Último contacto, promesa abierta, saldo a favor, teléfono y responsable por empresa.
+export const getResumenGestionApi = (sessionId) => fetchWithAuth('/cobros/gestion/resumen', sessionId);
+// Ficha del cliente: todos sus cobros, el seguimiento y el saldo a favor.
+export const getFichaCobranzaApi = (sessionId, empresaId) => fetchWithAuth(`/cobros/gestion/empresa/${empresaId}`, sessionId);
+// { empresaId, cobroId?, tipo: nota|llamada|whatsapp|correo|promesa|suspension, texto, promesaFecha?, promesaMonto? }
+export const registrarGestionApi = (sessionId, datos) =>
+  fetchWithAuth('/cobros/gestion', sessionId, { method: 'POST', body: datos });
+export const cerrarPromesaApi = (sessionId, id, estado) =>
+  fetchWithAuth(`/cobros/gestion/${id}/promesa`, sessionId, { method: 'PUT', body: { estado } });
+export const aplicarSaldoFavorApi = (sessionId, saldoId, cobroId) =>
+  fetchWithAuth(`/cobros/saldo-favor/${saldoId}/aplicar`, sessionId, { method: 'POST', body: { cobroId } });
+export const getSugerenciasPagoApi = (sessionId) => fetchWithAuth('/cobros/sugerencias-pago', sessionId);
+export const getIndicadoresCobranzaApi = (sessionId, meses = 6) => fetchWithAuth(`/cobros/indicadores?meses=${meses}`, sessionId);
+export const getConfigRecordatoriosApi = (sessionId) => fetchWithAuth('/cobros/recordatorios-config', sessionId);
+export const guardarConfigRecordatoriosApi = (sessionId, config) =>
+  fetchWithAuth('/cobros/recordatorios-config', sessionId, { method: 'PUT', body: config });
+export const posibleDuplicadoApi = (sessionId, empresaId, periodo) =>
+  fetchWithAuth(`/cobros/posible-duplicado?empresaId=${encodeURIComponent(empresaId)}&periodo=${encodeURIComponent(periodo)}`, sessionId);
 
 // Orden de compra, crédito/débito y fecha de facturación (11-09-2026).
 //
@@ -71,9 +92,10 @@ export const guardarFormaPagoDefaultApi = (sessionId, formaPago) => {
 export const getAbonosApi = (sessionId, cobroId) =>
   fetchWithAuth(`/cobros/${cobroId}/abonos`, sessionId);
 
-export const registrarAbonoApi = (sessionId, cobroId, { monto, fecha, medioPago, nota } = {}) =>
+// `excedenteASaldoFavor`: el cliente pagó de más y lo que sobra queda a su favor.
+export const registrarAbonoApi = (sessionId, cobroId, { monto, fecha, medioPago, nota, excedenteASaldoFavor } = {}) =>
   fetchWithAuth(`/cobros/${cobroId}/abonos`, sessionId,
-    { method: 'POST', body: { monto, fecha, medioPago, nota } });
+    { method: 'POST', body: { monto, fecha, medioPago, nota, ...(excedenteASaldoFavor ? { excedenteASaldoFavor: true } : {}) } });
 
 export const eliminarAbonoApi = (sessionId, cobroId, abonoId) =>
   fetchWithAuth(`/cobros/${cobroId}/abonos/${abonoId}`, sessionId, { method: 'DELETE' });
