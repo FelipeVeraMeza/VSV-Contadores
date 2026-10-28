@@ -4,6 +4,7 @@ import { useAuth } from '@/hooks/useAuth.jsx';
 import { Toaster } from '@/components/ui/toaster';
 import { Loader2 } from 'lucide-react';
 import { esDominioOficinaVirtual, esRutaPublicaOv } from '@/lib/ovDominio';
+import ErrorDePantalla from '@/components/ui/ErrorDePantalla';
 
 const LoginPage = lazy(() => import('../components/autenticacion/LoginPage.jsx'));
 const RegisterPage = lazy(() => import('../components/autenticacion/RegisterPage'));
@@ -77,6 +78,9 @@ function App() {
   return (
     <>
       <ScrollToTop />
+      {/* La de afuera cubre el login, las públicas y el propio MainPage; cada
+          sección tiene además la suya dentro de MainPage, con el menú a salvo. */}
+      <ErrorDePantalla>
       <Suspense fallback={esRutaPublicaOv(window.location.pathname) || esDominioOficinaVirtual() ? (
         // Quien llega desde un anuncio no ve la pantalla negra del CRM.
         <div className="h-screen w-full flex items-center justify-center bg-[#f6f7f5]">
@@ -168,6 +172,7 @@ function App() {
         
         </Routes>
       </Suspense>
+      </ErrorDePantalla>
       <Toaster />
     </>
   );

@@ -6,6 +6,14 @@ import '@/index.css';
 import { AuthProvider } from '@/hooks/useAuth.jsx';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { recargarPorVersionNueva } from '@/lib/versionNueva';
+
+// Vite avisa con este evento cuando no pudo bajar un archivo que la sección
+// necesita (típico: se publicó una versión nueva y el viejo ya no existe).
+// Ver lib/versionNueva.js.
+window.addEventListener('vite:preloadError', (event) => {
+  if (recargarPorVersionNueva()) event.preventDefault();
+});
 
 // ============================================================================
 // CUÁNDO SE VUELVEN A PEDIR LOS DATOS

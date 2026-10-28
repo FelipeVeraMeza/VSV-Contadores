@@ -26,6 +26,7 @@ import { LlamadaProvider } from '@/contexts/LlamadaContext.jsx';
 // volver.
 import PanelAsistente from '@/components/asistente/PanelAsistente';
 import DelayedLoader from './ui/DelayedLoader';
+import ErrorDePantalla from './ui/ErrorDePantalla';
 import GlobalCompanySelector from '@/components/ui/GlobalCompanySelector'; // Importación del nuevo selector
 import AvisoFacturacion from '@/components/ui/AvisoFacturacion';
 import CampanaNotificaciones from '@/components/ui/CampanaNotificaciones';
@@ -442,9 +443,11 @@ function MainPage() {
           <main className="flex-1 overflow-y-auto custom-scrollbar p-3 sm:p-5 lg:p-8">
             <div className="max-w-[1600px] mx-auto h-full">
               <SiiProvider>
-                <Suspense fallback={<DelayedLoader />}>
-                  <Outlet />
-                </Suspense>
+                <ErrorDePantalla key={location.pathname}>
+                  <Suspense fallback={<DelayedLoader />}>
+                    <Outlet />
+                  </Suspense>
+                </ErrorDePantalla>
               </SiiProvider>
             </div>
           </main>
