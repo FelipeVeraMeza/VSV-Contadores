@@ -593,6 +593,10 @@ const CRM = () => {
                 {selectedClient && (
                     <ClientDetailDrawer
                         client={selectedClient}
+                        // Los planes vigentes salen de la cartera RECARGADA (28-10-2026):
+                        // al agregar o dar de baja un plan se recarga la lista, y la
+                        // ficha abierta no se reinicia (perdería lo que se esté editando).
+                        planesVigentes={clients.find((x) => x.id === selectedClient.id)?.planes}
                         onClose={() => setSelectedClient(null)}
                         onUpdateClient={handleUpdateClient}
                         onDelete={handleDeleteClient}

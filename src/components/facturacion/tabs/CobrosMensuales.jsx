@@ -42,6 +42,14 @@ import { comoSePago } from '@/lib/pagoDeCobro';
 
 const clp = (n) => `$${Number(n || 0).toLocaleString('es-CL')}`;
 const mesActual = () => mesChile(); // YYYY-MM
+// «2026-10-01» → «octubre de 2026». El aviso de segunda factura decía «agosto»
+// fijo (28-10-2026). Día 2 a mediodía para que GMT-3 no lo corra al mes anterior.
+const nombreMesDe = (periodo) => {
+    const p = String(periodo || '').slice(0, 7);
+    return /^\d{4}-\d{2}$/.test(p)
+        ? new Date(`${p}-02T12:00:00Z`).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' })
+        : 'este mes';
+};
 
 // Un periodo ('2026-08-01' o '2026-08') escrito como «ago 2026».
 // El día 2 y no el 1: '2026-03-01' leído como fecha cae en febrero en GMT-3,
@@ -2410,7 +2418,7 @@ const CobrosMensuales = () => {
                                 </span>
                               : marcada
                                 ? <span className={`inline-flex items-center gap-1.5 text-[11px] ${it.folioDelMes ? 'text-amber-700' : 'text-slate-600'}`}
-                                    title={it.folioDelMes ? `Se le emitirá una SEGUNDA factura de agosto (ya tiene la ${it.folioDelMes})` : ''}>
+                                    title={it.folioDelMes ? `Se le emitirá una SEGUNDA factura de ${it.plan || 'este plan'} en ${nombreMesDe(it.periodo)} (ya tiene la ${it.folioDelMes})` : ''}>
                                     <span className={`w-1.5 h-1.5 rounded-full ${it.folioDelMes ? 'bg-amber-500' : 'bg-emerald-500'}`} />
                                     {it.folioDelMes ? '2ª factura' : 'Se emite'}
                                   </span>

@@ -12,6 +12,7 @@ import { createNotaApi, editarNotaApi, eliminarNotaApi, cambiarPlanApi, addServi
 import UltimasFacturas from './UltimasFacturas';
 import TareasDelCliente from './TareasDelCliente';
 import ContactosEmpresa from './ContactosEmpresa';
+import PlanesContratados from './PlanesContratados';
 import CompletarDatosSii from './CompletarDatosSii';
 import { useAuth } from '@/hooks/useAuth';
 import { estadoF29 as leerF29, nombreMesF29 } from '@/lib/f29Periodo';
@@ -56,7 +57,7 @@ const validarRutDV = (rut) => {
 };
 const validarCorreo = (c) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(c || '').trim());
 
-const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes = [], serviciosDisponibles = [], preciosPlanTramo = [], onRefresh }) => {
+const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, onDelete, planes = [], serviciosDisponibles = [], preciosPlanTramo = [], onRefresh }) => {
     const navigate = useNavigate();
     const [isEditing, setIsEditing] = useState(false);
     const [formData, setFormData] = useState(client);
@@ -1335,51 +1336,17 @@ const ClientDetailDrawer = ({ client, onClose, onUpdateClient, onDelete, planes 
                     )}
                 </div>
 
-                {/* PLANES · el negocio vende más de uno a la vez.
-                    ANTES ESTA TARJETA SOLO SALÍA CON MÁS DE UN PLAN («con uno solo
-                    ya está en la cabecera»), y eso escondía justo el caso malo: el
-                    aviso de que la suma no calza con el honorario vivía adentro, así
-                    que un cliente con UN plan a otro precio no avisaba nada.
-                    Medido el 17-09-2026: los 17 clientes cuyo precio de plan difiere
-                    del que se factura tienen UN SOLO plan. Los 17 quedaban mudos.
-                    Ejemplo real: JFAY mostraba el plan en $120.000 y se le facturan
-                    $60.500 (folio 1428, pagada).
-                    Ahora la tarjeta aparece también con un plan cuando hay
-                    diferencia; con un plan que sí calza se sigue omitiendo, para no
-                    repetir en pantalla lo que ya dice la cabecera. */}
-                {Array.isArray(client.planes) && client.planes.length > 0 && (
-                    client.planes.length > 1 ||
-                    Math.round(client.planes.reduce((s, p) => s + (Number(p.precio) || 0), 0)) !== Math.round(Number(honorario) || 0)
-                ) && (
-                    <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
-                        <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2">
-                            <Layers size={14} /> Planes contratados ({client.planes.length})
-                        </h3>
-                        <div className="space-y-1.5">
-                            {client.planes.map(p => (
-                                <div key={p.id} className="flex items-center gap-2 border border-[#efe8dd] rounded-lg px-3 py-2">
-                                    <span className="text-[9px] font-black text-slate-300 w-4">{p.principal ? '★' : ''}</span>
-                                    <span className="text-xs font-bold text-slate-700 flex-1 truncate">{p.nombre}</span>
-                                    <span className="text-xs font-black text-slate-900 tabular-nums">{fmt(p.precio)}</span>
-                                </div>
-                            ))}
-                            <div className="flex items-center gap-2 px-3 pt-2 border-t border-[#efe8dd]">
-                                <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest flex-1">Suma de planes</span>
-                                <span className="text-xs font-black text-emerald-700 tabular-nums">
-                                    {fmt(client.planes.reduce((s, p) => s + (Number(p.precio) || 0), 0))}
-                                </span>
-                            </div>
-                        </div>
-                        {/* Si la suma no calza con lo que se cobra, hay que verlo. */}
-                        {Math.round(client.planes.reduce((s, p) => s + (Number(p.precio) || 0), 0)) !== Math.round(Number(honorario) || 0) && (
-                            <p className="text-[10px] text-amber-700 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5 mt-2">
-                                Lo que se le factura es <strong>{fmt(honorario)}</strong>, no el precio del plan.
-                                El precio del plan quedó registrado al contratar y no se actualiza solo;
-                                el honorario es el que manda en la facturación.
-                            </p>
-                        )}
-                    </div>
-                )}
+                {/* PLANES CONTRATADOS · 28-10-2026. Desde que el cobro del mes sale
+                    de cada plan (GO mensual, oficina virtual anual…), esta tarjeta es
+                    donde se agrega, se cambia el precio o se da de baja UN plan sin
+                    dar de baja al cliente. Antes era de solo lectura y aparecía solo
+                    cuando la suma no calzaba con el honorario (caso JFAY, 17-09). */}
+                <PlanesContratados
+                    empresaId={formData.id}
+                    planes={Array.isArray(planesVigentes) ? planesVigentes : (Array.isArray(client.planes) ? client.planes : [])}
+                    catalogo={planes}
+                    onRefresh={onRefresh}
+                />
 
                 {/* PERSONAS DE LA EMPRESA · quién paga, el contador, a quién llamar.
                     Distinto del representante legal de arriba, que es quien firma

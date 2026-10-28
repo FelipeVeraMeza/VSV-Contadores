@@ -69,6 +69,16 @@ export const cambiarPlanApi = (sessionId, empresaId, planId, motivo = '') => {
   });
 };
 
+// Planes contratados, uno por uno (28-10-2026): cada plan genera su cobro.
+export const agregarPlanApi = (sessionId, empresaId, planId, precioPactado = null) =>
+  fetchWithAuth(`/clientes/crm/${empresaId}/planes`, sessionId, { method: 'POST', body: { planId, precioPactado } });
+
+export const precioPlanApi = (sessionId, empresaPlanId, precioPactado) =>
+  fetchWithAuth(`/clientes/crm/planes/${empresaPlanId}`, sessionId, { method: 'PATCH', body: { precioPactado } });
+
+export const bajaPlanApi = (sessionId, empresaPlanId, motivo = '') =>
+  fetchWithAuth(`/clientes/crm/planes/${empresaPlanId}/baja`, sessionId, { method: 'POST', body: { motivo } });
+
 /**
  * ¿El RUT ya es representante legal de otra empresa? Devuelve las empresas y,
  * si el mismo RUT figura con nombres distintos, lo marca: eso es un error de
