@@ -15,6 +15,7 @@ import { obtenerHistorialBunker } from '@/services/dteConsultasService';
 // La emisión de la nota moría con "apiDTE is not defined" porque faltaba este import
 // (mismo bug que tuvo la factura electrónica).
 import * as apiDTE from "@/services/apiDTE.js";
+import { falloDeConexion, leerRespuestaEmision } from "@/lib/falloEmision";
 
 // ==========================================
 // 🛠️ UTILIDADES DE BÚSQUEDA Y FORMATO
@@ -242,10 +243,11 @@ export default function NotaCreditoDebitoModal({ isOpen, setIsOpen, prefillData 
       });
 
       // 3. Enviamos al Backend
-      const res = await apiDTE.emitirNota(payload);
-      const data = await res.json();
-      
-      if (!data.ok) throw new Error(data.error || "Error de comunicación con el SII.");
+      // Si el SII falla antes de firmar, el servidor reintenta solo; si no, dice
+      // el motivo y si la nota alcanzó a enviarse (27-10-2026).
+      let res;
+      try { res = await apiDTE.emitirNota(payload); } catch { throw falloDeConexion(); }
+      const data = await leerRespuestaEmision(res);
       
       // 4. Éxito
       toast({

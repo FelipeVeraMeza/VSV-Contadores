@@ -126,7 +126,9 @@ export const indicadoresDe = (cobros = []) => {
 export const telefonoWhatsapp = (tel) => {
   let d = String(tel || '').replace(/\D/g, '');
   if (!d) return null;
-  if (d.startsWith('56')) d = d.slice(2);
+  // El 56 es código de país solo si el número lo trae ADEMÁS de sus 8 o 9
+  // dígitos: «56547490» es un celular antiguo de 8 dígitos, no «+56 547490».
+  if (d.startsWith('56') && (d.length === 11 || d.length === 10)) d = d.slice(2);
   if (d.length === 8) d = `9${d}`;
   return d.length === 9 ? `56${d}` : null;
 };

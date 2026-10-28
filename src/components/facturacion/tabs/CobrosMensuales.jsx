@@ -33,7 +33,7 @@ import { exportarCobrosExcel, enviarRecordatorioFolios } from '@/components/fact
 // como número daría 59,5 —el punto es separador de MILES, no decimal—.
 import { soloDigitos, formatearMiles } from '@/components/facturacion/utils/montos';
 import { hoyChile, mesChile } from '@/lib/hoyChile';
-import { mesPagoPorDefecto, vencimientoDe, textoFecha } from '@/lib/vencimiento';
+import { mesPagoSugerido, vencimientoDe, textoFecha } from '@/lib/vencimiento';
 import SelectorMesPago from '@/components/facturacion/SelectorMesPago';
 import { enlacePagoCobroApi } from '@/services/conciliacionService';
 import RegistrarPagoCobro from '@/components/facturacion/modals/RegistrarPagoCobro';
@@ -595,7 +595,7 @@ const CobrosMensuales = () => {
   const [aceptaDesvio, setAceptaDesvio] = useState(false); // aprobó los montos fuera de lo pactado
   // MES DE PAGO DEL LOTE · 06-10-2026: vencen el día 5 de ese mes. Por defecto,
   // el siguiente al mes que se factura (septiembre → 5 de octubre).
-  const [mesPago, setMesPago] = useState(() => mesPagoPorDefecto(periodo));
+  const [mesPago, setMesPago] = useState(() => mesPagoSugerido(periodo, hoyChile()));
   // El enlace de pago de Flow de una factura (06-10-2026).
   const [enlaceDe, setEnlaceDe] = useState(null);
   const copiarEnlacePago = async (c) => {
@@ -615,7 +615,7 @@ const CobrosMensuales = () => {
       setEnlaceDe(null);
     }
   };
-  useEffect(() => { setMesPago(mesPagoPorDefecto(periodo)); }, [periodo]);
+  useEffect(() => { setMesPago(mesPagoSugerido(periodo, hoyChile())); }, [periodo]);
   // Deudores que se decidió facturar igual (_key). Por defecto ninguno.
   const [autorizadasMora, setAutorizadasMora] = useState(new Set());
 

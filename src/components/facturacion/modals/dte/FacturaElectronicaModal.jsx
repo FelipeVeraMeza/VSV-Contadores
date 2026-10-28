@@ -27,7 +27,10 @@ import { getCrmDataApi } from "@/services/crmService.js";
 // masivo, consultar el progreso y detener— y al no estar importado, emitir una
 // factura moría con "apiDTE is not defined" antes de llegar al servidor.
 import * as apiDTE from "@/services/apiDTE.js";
-import { mesPagoPorDefecto } from "@/lib/vencimiento";
+import { mesPagoSugerido } from "@/lib/vencimiento";
+import { hoyChile } from "@/lib/hoyChile";
+import { falloDeConexion, leerRespuestaEmision } from "@/lib/falloEmision";
+import { confirmarSiYaEmitida } from "./confirmarDuplicado";
 import SelectorMesPago from "@/components/facturacion/SelectorMesPago";
 import SelectorPlanFactura, { OTRO_CONCEPTO } from './SelectorPlanFactura';
 import { decidirPlan, textoDecision, precioSugerido, planesQueCuentan } from '@/lib/planDeFactura';
@@ -196,10 +199,10 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
   // MES DE PAGO · 06-10-2026: la factura vence el día 5 de ese mes. Por
   // defecto el siguiente al del servicio (septiembre → 5 de octubre); si se
   // cambia el mes del servicio, vuelve a su sugerido.
-  const [mesPago, setMesPago] = useState(() => mesPagoPorDefecto(mesISO()));
+  const [mesPago, setMesPago] = useState(() => mesPagoSugerido(mesISO(), hoyChile()));
   const cambiarPeriodoServicio = (p) => {
     setPeriodoServicio(p);
-    setMesPago(mesPagoPorDefecto(p));
+    setMesPago(mesPagoSugerido(p, hoyChile()));
     const glosa = glosaMes(p);
     setItem(prev => (esGlosaAutomatica(prev.descripcionProducto) ? { ...prev, descripcionProducto: glosa } : prev));
     setBulkRows(prev => prev.map(r => (esGlosaAutomatica(r.observacion) ? { ...r, observacion: glosa } : r)));
@@ -349,6 +352,10 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
     setActiveTab(TABS.UNICA);
     setIsBulkSubmitting(false);
     setPeriodoServicio(mesISO());
+    // El mes de pago se reinicia con el mes del servicio. Antes quedaba el de la
+    // vez anterior: con la página abierta desde septiembre, una factura de
+    // octubre salía «vence el 5 de octubre» y nacía vencida (27-10-2026).
+    setMesPago(mesPagoSugerido(mesISO(), hoyChile()));
 
     // 🔥 Siempre cargamos la lista del CRM: la pestaña MASIVA la necesita para
     // cruzar los RUT del Excel y saber qué empresas ya están registradas (no son externas).
@@ -886,29 +893,13 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
         pagoPrevio: yaPagada.activo ? { medio: yaPagada.medio, fecha: yaPagada.fecha } : null,
       };
 
-      // «Error SII» a secas no decía nada (27-10-2026). Si el servidor se cae a
-      // media emisión, Railway responde su propio JSON con `message` y sin
-      // `error`; y si se corta la red, ni siquiera hay respuesta. Cada caso
-      // dice ahora qué pasó y qué hacer.
+      // ¿Ya tiene factura de este mes? Se pregunta antes de abrir el SII.
+      if (!(await confirmarSiYaEmitida(user?.sessionId, empresaEfectiva.id, periodoServicio))) return;
+
+      // «Error SII» a secas no decía nada (27-10-2026): ver src/lib/falloEmision.js.
       let res;
-      try {
-        res = await apiDTE.emitirManual(payload);
-      } catch {
-        throw new Error('Se cortó la conexión con el servidor mientras se emitía. '
-          + 'Antes de volver a intentar, revisa en Cobro del Mes si la factura alcanzó a emitirse.');
-      }
-      const data = await res.json().catch(() => null);
-      if (!res.ok || data?.ok === false) {
-        if (!data?.error) {
-          throw new Error(`El servidor no respondió bien (HTTP ${res.status}${data?.message ? `: ${data.message}` : ''}). `
-            + 'Puede haberse reiniciado a media emisión: revisa en Cobro del Mes si la factura alcanzó a emitirse antes de reintentar.');
-        }
-        const intentos = data.intentos > 1 ? ` Se intentó ${data.intentos} veces de forma automática.` : '';
-        const enviado = data.enviadoAlSii
-          ? ' OJO: el robot ya había enviado la factura al SII cuando falló, así que NO se reintentó para no duplicarla. Revisa en el SII si quedó emitida antes de volver a emitirla.'
-          : '';
-        throw new Error(`${data.paso ? `En el paso «${data.paso}»: ` : ''}${data.error}${intentos}${enviado}`);
-      }
+      try { res = await apiDTE.emitirManual(payload); } catch { throw falloDeConexion(); }
+      const data = await leerRespuestaEmision(res);
 
       setFolioGenerado(data.folio);
       setResultadoPago(yaPagada.activo ? { pagada: data.pagada === true, aviso: data.avisoPago || null } : null);

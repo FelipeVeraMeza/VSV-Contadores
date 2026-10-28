@@ -61,6 +61,9 @@ export async function emitirNotaCDPuppeteer(datos, credSii = credencialesDelSist
     let page;
     let client;
     let montoRescatado = 0; // Guardaremos el monto original aquí
+    // Desde «Confirmar firma» la nota puede existir en el SII: un fallo posterior
+    // NO se reintenta, o se acreditaría dos veces (ver dte.controllers.js).
+    let enviadoAlSii = false;
 
     try {
         console.log("=========================================");
@@ -280,6 +283,7 @@ export async function emitirNotaCDPuppeteer(datos, credSii = credencialesDelSist
 
         // 3. Confirmar Firma
         console.log("   🚀 Enviando documento...");
+        enviadoAlSii = true;
         await Promise.all([
             page.waitForNavigation({ waitUntil: "networkidle2", timeout: 60000 }).catch(() => {}),
             clickByText(page, "Firmar")
@@ -438,6 +442,7 @@ export async function emitirNotaCDPuppeteer(datos, credSii = credencialesDelSist
 
     } catch (err) {
         console.error("❌ ERROR FATAL ROBOT:", err.message);
+        err.enviadoAlSii = enviadoAlSii;
         throw err;
     } finally {
         // Cierre Seguro

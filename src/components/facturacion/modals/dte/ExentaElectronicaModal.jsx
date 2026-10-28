@@ -19,8 +19,10 @@ import { useAuth } from "@/hooks/useAuth.jsx";
 import { getCrmDataApi } from "@/services/crmService.js";
 // Faltaba este import: sin él la emisión moría con "apiDTE is not defined".
 import * as apiDTE from "@/services/apiDTE.js";
-import { mesPagoPorDefecto, sumarMeses, textoMes } from "@/lib/vencimiento";
-import { mesChile } from "@/lib/hoyChile";
+import { mesPagoSugerido, sumarMeses, textoMes } from "@/lib/vencimiento";
+import { falloDeConexion, leerRespuestaEmision } from "@/lib/falloEmision";
+import { confirmarSiYaEmitida as confirmarDuplicado } from "./confirmarDuplicado";
+import { mesChile, hoyChile } from "@/lib/hoyChile";
 import SelectorMesPago from "@/components/facturacion/SelectorMesPago";
 
 // --- CONFIGURACIONES ---
@@ -119,8 +121,8 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
   // servicio. Sin esto vencía según la fecha de emisión.
   const mesesServicio = useMemo(() => Array.from({ length: 13 }, (_, i) => sumarMeses(mesChile(), -i)), []);
   const [periodoServicio, setPeriodoServicio] = useState(() => mesChile());
-  const [mesPago, setMesPago] = useState(() => mesPagoPorDefecto(mesChile()));
-  const cambiarServicio = (m) => { setPeriodoServicio(m); setMesPago(mesPagoPorDefecto(m)); };
+  const [mesPago, setMesPago] = useState(() => mesPagoSugerido(mesChile(), hoyChile()));
+  const cambiarServicio = (m) => { setPeriodoServicio(m); setMesPago(mesPagoSugerido(m, hoyChile())); };
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
   const [folioGenerado, setFolioGenerado] = useState(null);
@@ -461,15 +463,17 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
         producto: { nombre: item.name, cantidad: '1', unidad: '1', precio: String(item.precio).replace(/[^0-9]/g, ''), descripcion: item.descripcionProducto }
       };
       
-      // 🔥 Endpoint individual exenta
-      const res = await apiDTE.emitirExentaManual(payload);
-      const data = await res.json();
-      if (!res.ok || data?.ok === false) throw new Error(data?.error || "Error SII");
-      
+      // 🔥 Endpoint individual exenta. El servidor reintenta solo si el SII
+      // falla antes de firmar; si no, dice el motivo real (27-10-2026).
+      if (!(await confirmarDuplicado(user?.sessionId, empresaEfectiva.id, periodoServicio))) return;
+      let res;
+      try { res = await apiDTE.emitirExentaManual(payload); } catch { throw falloDeConexion(); }
+      const data = await leerRespuestaEmision(res);
+
       setFolioGenerado(data.folio);
       setIsFinished(true);
     } catch (err) {
-      toast({ variant: "destructive", title: "Fallo de Emisión", description: err.message });
+      toast({ variant: "destructive", title: "No se pudo emitir la exenta", description: err.message, duration: 30000 });
     } finally {
       setIsSubmitting(false);
     }

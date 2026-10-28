@@ -41,6 +41,20 @@ export function sumarMeses(mes, n = 1) {
 /** El mes de pago por defecto: el siguiente al mes del servicio. */
 export const mesPagoPorDefecto = (mesServicio) => sumarMeses(mesServicio, 1)
 
+/**
+ * El mes de pago que SUGIERE la pantalla (27-10-2026): el de por defecto, salvo
+ * que su día 5 ya haya pasado; entonces el primer mes cuyo día 5 no pasó. Un
+ * servicio de agosto facturado el 27 de octubre sugiere el 5 de noviembre, no
+ * el 5 de septiembre. Se puede elegir otro a mano; la factura sigue pudiendo
+ * nacer vencida si alguien lo decide (regla del 06-10), pero no por omisión.
+ */
+export function mesPagoSugerido(mesServicio, hoy) {
+  let mes = mesPagoPorDefecto(mesServicio)
+  if (!mes || !hoy) return mes
+  for (let i = 0; i < 24 && naceVencida(vencimientoDe(mes), hoy); i++) mes = sumarMeses(mes, 1)
+  return mes
+}
+
 /** El día del vencimiento dentro del mes de pago: 'YYYY-MM-05'. */
 export function vencimientoDe(mesPago, dia = DIA_VENCIMIENTO) {
   const m = mesDe(mesPago)

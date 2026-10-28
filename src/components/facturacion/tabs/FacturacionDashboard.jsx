@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Loader2, ArrowRight, AlertTriangle, RefreshCw, Mail, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { getResumenCobrosApi, getCobrosApi, getHistoricoCobrosApi, getControlCobrosApi } from '@/services/cobrosService';
+import IndicadoresCobranza from '@/components/facturacion/cobranza/IndicadoresCobranza';
 
 // ===============================================================
 // DASHBOARD DE FACTURACIÓN · 29-09-2026
@@ -297,6 +298,9 @@ const FacturacionDashboard = () => {
                     )}
                 </Tarjeta>
             </div>
+
+            {/* Tasa de cobro, proyección y quién se atrasa (27-10-2026). */}
+            <IndicadoresCobranza sessionId={user?.sessionId} />
 
             <button onClick={cargar} className="self-end text-[11px] text-slate-400 hover:text-slate-700 flex items-center gap-1">
                 <RefreshCw size={11} className={cargando ? 'animate-spin' : ''} /> Actualizar

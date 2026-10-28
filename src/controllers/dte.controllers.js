@@ -262,6 +262,39 @@ export async function marcarPagadaAlEmitir(req, { folio, organizacionId, pago },
 const INTENTOS_EMISION = 3;
 const ESPERA_REINTENTO_MS = 10_000;
 
+/**
+ * El mismo reintento de la factura 33, para la exenta y las notas (27-10-2026).
+ * Reintenta solo si el robot NO alcanzó a enviar el documento al SII
+ * (`error.enviadoAlSii`). Si se rinde, lanza el último error con `intentos` y
+ * `fallos` (el motivo de cada intento) para que la pantalla los muestre.
+ */
+const conReintentos = async (etiqueta, emitir) => {
+    const fallos = [];
+    for (let intento = 1; intento <= INTENTOS_EMISION; intento++) {
+        try {
+            return await emitir();
+        } catch (e) {
+            fallos.push(`Intento ${intento}: ${mensajeSeguro(e)}`);
+            if (e.enviadoAlSii || intento === INTENTOS_EMISION) {
+                e.intentos = intento;
+                e.fallos = fallos;
+                throw e;
+            }
+            console.log(`🔁 ${etiqueta}: falló el intento ${intento}/${INTENTOS_EMISION} (${e.message}). Reintentando en ${ESPERA_REINTENTO_MS / 1000}s...`);
+            await new Promise(r => setTimeout(r, ESPERA_REINTENTO_MS));
+        }
+    }
+};
+
+/** La respuesta de error de una emisión, con lo que la pantalla necesita para explicarla. */
+const respuestaFalloEmision = (error) => ({
+    ok: false,
+    error: mensajeSeguro(error),
+    intentos: error.intentos || 1,
+    fallos: error.fallos || [],
+    enviadoAlSii: !!error.enviadoAlSii,
+});
+
 export const emitirManualController = async (req, res) => {
     try {
         const datosFactura = req.body; 
@@ -844,7 +877,8 @@ export const emitirExentaManualController = async (req, res) => {
 
         console.log("🤖 Iniciando Robot para FACTURA EXENTA (34)...");
         try {
-        const result = await emitirExentaPuppeteer({ ...datosFactura, organizacion_id: req.user?.organizacionId || null }, sii.credenciales);
+        const result = await conReintentos('Exenta 34',
+            () => emitirExentaPuppeteer({ ...datosFactura, organizacion_id: req.user?.organizacionId || null }, sii.credenciales));
         await registrar(req, {
             modulo: 'facturacion', accion: 'emitir_exenta',
             entidad: 'documento', entidadId: result?.folio || null,
@@ -859,7 +893,7 @@ export const emitirExentaManualController = async (req, res) => {
 
     } catch(error) {
         console.error("❌ Error en emitirExentaManualController:", error);
-        return res.status(500).json({ ok: false, error: mensajeSeguro(error) });
+        return res.status(500).json(respuestaFalloEmision(error));
     }
 };
 
@@ -980,7 +1014,8 @@ export const emitirNotaController = async (req, res) => {
 
         console.log(`🚀 Iniciando motor Puppeteer en modo directo...`);
         try {
-        const resultado = await emitirNotaCDPuppeteer({ ...datos, organizacion_id: orgDe(req) }, sii.credenciales);
+        const resultado = await conReintentos(`Nota ${datos.tipo_documento}`,
+            () => emitirNotaCDPuppeteer({ ...datos, organizacion_id: orgDe(req) }, sii.credenciales));
         await registrar(req, {
             modulo: 'facturacion', accion: 'emitir_nota',
             entidad: 'documento', entidadId: resultado?.folio || null,
@@ -1007,7 +1042,7 @@ export const emitirNotaController = async (req, res) => {
 
     } catch (error) {
         console.error("❌ Error en emitirNotaController:", error.message);
-        return res.status(500).json({ ok: false, error: mensajeSeguro(error) });
+        return res.status(500).json(respuestaFalloEmision(error));
     }
 };
 

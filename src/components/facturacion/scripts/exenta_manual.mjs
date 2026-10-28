@@ -57,6 +57,9 @@ export async function emitirExentaPuppeteer(datos, credSii = credencialesDelSist
     
     let razonSocialCapturadaDelSII = null;
     let browser, page, client;
+    // Desde el clic en «Firmar y enviar» la exenta puede existir en el SII:
+    // el controlador NO reintenta un fallo posterior (ver factura_manual.mjs).
+    let enviadoAlSii = false;
 
     // 1. INICIAMOS LA CONEXIÓN A LA BASE DE DATOS
     client = new Client({
@@ -247,6 +250,7 @@ export async function emitirExentaPuppeteer(datos, credSii = credencialesDelSist
         await page.focus('#myPass');
         await page.type('#myPass', credSii.SII_PFX_PASS, { delay: 50 });
         await delay(500); 
+        enviadoAlSii = true;
         await Promise.all([
             page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 60000 }).catch(() => {}),
             page.evaluate(() => {
@@ -356,6 +360,7 @@ export async function emitirExentaPuppeteer(datos, credSii = credencialesDelSist
 
     } catch (error) {
         console.error(`❌ Error durante el proceso: ${error.message}`);
+        error.enviadoAlSii = enviadoAlSii;
         throw error;
     } finally {
         if (page && !page.isClosed()) {
