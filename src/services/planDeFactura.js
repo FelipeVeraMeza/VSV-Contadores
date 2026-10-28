@@ -62,10 +62,30 @@ export async function validarPlanAntesDeEmitir({ organizacionId, empresaId, plan
  * deshace nada (la pantalla lo muestra para arreglarlo en la ficha).
  * @returns {{ accion, plan, aviso }}
  */
+// LA FACTURA QUEDA LIGADA A SU PLAN · 28-10-2026
+// Con el cobro por plan (services/cobrosPorPlan.js), un plan anual sabe que ya
+// se cobró porque tiene un cobro suyo. Una oficina virtual facturada a mano
+// sin esta liga quedaba «sin cobrar» y la generación del mes siguiente la
+// volvía a facturar. Solo se liga un cobro sin plan: nunca se le cambia el
+// plan a uno que ya lo tenía.
+async function ligarFolioAlPlan(c, { empresaId, planId, folio }) {
+  if (!folio) return;
+  await c.query(
+    `UPDATE cobro_mensual cm SET empresa_plan_id = ep.id
+       FROM empresa_plan ep
+      WHERE ep.empresa_id = $1 AND ep.plan_id = $2 AND ep.fecha_termino IS NULL
+        AND cm.empresa_id = $1 AND TRIM(cm.folio) = $3 AND cm.empresa_plan_id IS NULL`,
+    [empresaId, planId, String(folio).trim()]);
+}
+
 export async function aplicarPlanDeFactura({
   organizacionId, empresaId, planId, accion, precio, periodoServicio, folio = null, usuario = null,
 }) {
-  if (!planId || ['puntual', 'libre', 'ya_tiene'].includes(accion)) return { accion, plan: null, aviso: null };
+  if (planId && accion === 'ya_tiene') {
+    await ligarFolioAlPlan(pool, { empresaId, planId, folio }).catch((e) => console.error('⚠️ No se pudo ligar la factura a su plan:', e.message));
+    return { accion, plan: null, aviso: null };
+  }
+  if (!planId || ['puntual', 'libre'].includes(accion)) return { accion, plan: null, aviso: null };
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
@@ -83,7 +103,11 @@ export async function aplicarPlanDeFactura({
     // Se vuelve a decidir con lo que hay AHORA (otra persona pudo cambiar la ficha).
     const d = decidirPlan({ planesActuales: actuales, planId, accion });
     if (!d.ok) throw new ErrorPlan(d.error);
-    if (['ya_tiene', 'puntual', 'libre'].includes(d.accion)) { await c.query('ROLLBACK'); return { accion: d.accion, plan: plan.nombre, aviso: null }; }
+    if (['ya_tiene', 'puntual', 'libre'].includes(d.accion)) {
+      if (d.accion === 'ya_tiene') await ligarFolioAlPlan(c, { empresaId: emp.id, planId: plan.id, folio });
+      await c.query('COMMIT');
+      return { accion: d.accion, plan: plan.nombre, aviso: null };
+    }
 
     // Empresa vieja con plan_id y sin filas en empresa_plan: se deja la fila de
     // su plan antes de sumar o reemplazar, o el CRM mostraría solo el nuevo.
@@ -164,6 +188,7 @@ export async function aplicarPlanDeFactura({
         [emp.id, plan.id, honorario]);
       await historial(anterior, `Cambio de plan al emitir una factura manual${factura}, desde ${desde.slice(5, 7)}-${desde.slice(0, 4)}`);
     }
+    await ligarFolioAlPlan(c, { empresaId: emp.id, planId: plan.id, folio });
     await c.query('COMMIT');
     return { accion: d.accion, plan: plan.nombre, aviso };
   } catch (e) {

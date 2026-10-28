@@ -4,7 +4,7 @@ import {
     getCredencialesCliente,
     cambiarPlanCRM, addServicioCRM, removeServicioCRM, reactivarServicioCRM,
     actualizarServicioCRM, representanteExistente, toggleTicketCRM,
-    crearEmpresaCRM, eliminarEmpresaCRM
+    crearEmpresaCRM, eliminarEmpresaCRM, agregarPlanCRM, precioPlanCRM, bajaPlanCRM,
 } from '../controllers/clientes.controllers.js';
 import {
     listarCatalogo, crearPlan, actualizarPlan, eliminarPlan, guardarTramos,
@@ -93,6 +93,11 @@ router.post('/interacciones', requireSession, registrarInteraccion);
 
 // Administración de planes
 router.put('/crm/:empresaId/plan', requireSession, cambiarPlanCRM);
+// Planes contratados, uno por uno (28-10-2026): cada plan genera su cobro y se
+// da de baja por separado. Dar de baja el último deja al cliente «De baja».
+router.post('/crm/:empresaId/planes', requireSession, agregarPlanCRM);
+router.patch('/crm/planes/:empresaPlanId', requireSession, precioPlanCRM);
+router.post('/crm/planes/:empresaPlanId/baja', requireSession, bajaPlanCRM);
 
 // ¿El RUT que se está cargando ya es representante de otra empresa? Solo avisa;
 // tener un representante en varias empresas es normal. Lo que previene es el

@@ -19,14 +19,20 @@ export async function cobrosParaRevision(organizacionId, { periodo, soloPorEmiti
     `SELECT cm.id, cm.estado, cm.monto_esperado, cm.monto_facturado, cm.monto_anulado, cm.tipo_dte::text AS tipo_dte,
             to_char(cm.periodo, 'YYYY-MM') AS periodo, cm.fecha_vencimiento, cm.nota_precio,
             e.razon_social, e.rut_encrypted, e.email_corporativo, e.nombre_rep,
-            COALESCE((SELECT string_agg(pl.nombre, ' + ' ORDER BY ep.principal DESC, pl.nombre)
+            -- El plan de ESTE cobro (28-10-2026: un cobro por plan contratado).
+            COALESCE((SELECT pl.nombre FROM empresa_plan ep JOIN plan pl ON pl.id = ep.plan_id
+                       WHERE ep.id = cm.empresa_plan_id),
+                     (SELECT string_agg(pl.nombre, ' + ' ORDER BY ep.principal DESC, pl.nombre)
                         FROM empresa_plan ep JOIN plan pl ON pl.id = ep.plan_id
                        WHERE ep.empresa_id = e.id AND ep.fecha_termino IS NULL), p.nombre) AS plan,
             COALESCE(e.precio_mensual, p.precio_base) AS precio_plan,
             (SELECT COALESCE(SUM(COALESCE(v.monto_facturado, v.monto_esperado)), 0) FROM cobro_mensual v
               WHERE v.empresa_id = cm.empresa_id AND v.id <> cm.id AND v.estado = 'PENDIENTE_PAGO'
                 AND v.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date) AS mora,
+            -- Duplicado = otro cobro DEL MISMO PLAN en el mes. La oficina virtual
+            -- y la mensualidad de un mismo cliente no son duplicado.
             (SELECT count(*) FROM cobro_mensual d WHERE d.empresa_id = cm.empresa_id AND d.periodo = cm.periodo
+                AND d.empresa_plan_id IS NOT DISTINCT FROM cm.empresa_plan_id
                 AND d.estado <> 'ANULADA')::int AS en_el_mes
        FROM cobro_mensual cm
        JOIN empresa e ON e.id = cm.empresa_id

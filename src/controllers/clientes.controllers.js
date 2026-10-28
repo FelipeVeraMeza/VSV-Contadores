@@ -6,6 +6,10 @@ import { ES_UUID } from '../middleware/uuid.middleware.js';
 import { empresaPermitida } from '../utils/scope.js';
 import { esFechaValida } from '../lib/hoyChile.js';
 import { sumaAlMes } from '../lib/periodicidades.js';
+import {
+    agregarPlan, cambiarPlanPrincipal, cambiarPrecioPlan, cerrarPlanesDeEmpresa, darDeBajaPlan,
+    reabrirPlanPrincipal, sincronizarFicha,
+} from '../services/cobrosPorPlan.js';
 import { completarDesdeSiiEnFondo } from './siiDatos.controllers.js';
 // El F29 cambiado desde la ficha también mueve la declaración del mes (20-10-2026).
 import { seguirCambioDelCrm } from './iva.controllers.js';
@@ -981,6 +985,7 @@ export const updateClienteCRM = async (req, res) => {
         if (b.activo !== undefined) {
             sets.push(`activo = $${i++}`); vals.push(b.activo === true || b.activo === 'activo' || b.activo === 'Activo');
         }
+        let planNuevoId = null;
         if (plan) {
             // Acotado a la organización de quien pide. Los nombres de plan se
             // repiten entre dueños —FREE, GO, EXECUTIVE— así que sin este filtro
@@ -999,6 +1004,7 @@ export const updateClienteCRM = async (req, res) => {
                 return res.status(400).json({ success: false, message: `El plan «${plan}» no existe en tu catálogo.` });
             }
             sets.push(`plan_id = $${i++}`); vals.push(planResult.rows[0].id);
+            planNuevoId = planResult.rows[0].id;
         }
 
         // DAR DE BAJA / REACTIVAR QUEDA REGISTRADO · 30-09-2026
@@ -1042,18 +1048,52 @@ export const updateClienteCRM = async (req, res) => {
                 }
             }
 
+            // PLANES CONTRATADOS · 28-10-2026. La ficha manda el cliente
+            // entero en cada guardado, así que cada paso actúa solo si el dato
+            // CAMBIÓ: guardar un correo no puede tocar los planes.
+            //   · plan nuevo        → cambia el plan contratado principal;
+            //   · honorario nuevo   → es el precio del plan principal (menos lo
+            //                          que sumen otros planes mensuales);
+            //   · dar de baja       → se cierran TODOS sus planes;
+            //   · reactivar         → vuelve con el plan de su ficha.
+            if (planNuevoId) await cambiarPlanPrincipal(tx, { empresaId, planId: planNuevoId });
+            const honorarioNuevo = b.honorario !== undefined ? parseNum(b.honorario) : undefined;
+            const honorarioCambio = honorarioNuevo !== undefined && precioAntes !== null
+                && (honorarioNuevo === null || Math.round(honorarioNuevo) !== Math.round(precioAntes));
+            if (honorarioCambio) {
+                await tx.query(
+                    `UPDATE empresa_plan ep
+                        SET precio_pactado = CASE WHEN $2::numeric IS NULL THEN NULL
+                                 ELSE GREATEST(0, $2::numeric - COALESCE((
+                                     SELECT SUM(COALESCE(o.precio_pactado, op.precio_base, 0))
+                                       FROM empresa_plan o JOIN plan op ON op.id = o.plan_id
+                                      WHERE o.empresa_id = ep.empresa_id AND o.id <> ep.id AND o.fecha_termino IS NULL
+                                        AND COALESCE(to_jsonb(op)->>'periodicidad', 'mensual') = 'mensual'), 0)) END,
+                            updated_at = NOW()
+                      WHERE ep.empresa_id = $1 AND ep.principal AND ep.fecha_termino IS NULL`,
+                    [empresaId, honorarioNuevo]);
+            }
+            const activoAhora = b.activo === undefined ? null : (b.activo === true || b.activo === 'activo' || b.activo === 'Activo');
+            if (activoAhora === false && activoAntes?.activo === true) await cerrarPlanesDeEmpresa(tx, empresaId);
+            if (activoAhora === true && activoAntes?.activo === false) await reabrirPlanPrincipal(tx, empresaId);
+            if (planNuevoId || honorarioCambio || activoAhora === true) await sincronizarFicha(tx, empresaId);
+
             // El cobro del mes AÚN NO EMITIDO sigue al honorario nuevo, igual
             // que al cambiar de plan: solo si su monto venía del precio anterior
-            // (un monto editado a mano en el Cobro del Mes se respeta).
+            // (un monto editado a mano en el Cobro del Mes se respeta). Desde el
+            // 28-10-2026, solo el del plan PRINCIPAL o uno sin plan: el
+            // honorario no es el precio de su oficina virtual.
             if (precioAntes !== null) {
                 await tx.query(
                     `UPDATE cobro_mensual cm
-                        SET monto_esperado = COALESCE(e.precio_mensual, p.precio_base, 0), updated_at = NOW()
-                       FROM empresa e LEFT JOIN plan p ON p.id = e.plan_id
-                      WHERE e.id = cm.empresa_id AND cm.empresa_id = $1
-                        AND cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date
-                        AND cm.estado = 'POR_EMITIR'
-                        AND cm.monto_esperado = $2`,
+                        SET monto_esperado = CASE WHEN ep.id IS NOT NULL THEN COALESCE(ep.precio_pactado, p.precio_base, 0)
+                                             ELSE COALESCE(e.precio_mensual, p.precio_base, 0) END, updated_at = NOW()
+                       FROM empresa e
+                       LEFT JOIN empresa_plan ep ON ep.empresa_id = e.id AND ep.principal AND ep.fecha_termino IS NULL
+                       LEFT JOIN plan p ON p.id = COALESCE(ep.plan_id, e.plan_id)
+                      WHERE e.id = cm.empresa_id AND cm.empresa_id = $1 AND cm.estado = 'POR_EMITIR'
+                        AND cm.monto_esperado = $2 AND (cm.empresa_plan_id IS NULL OR cm.empresa_plan_id = ep.id)
+                        AND cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date`,
                     [empresaId, precioAntes]);
             }
 
@@ -1383,6 +1423,10 @@ export const cambiarPlanCRM = async (req, res) => {
             `UPDATE empresa SET plan_id = $1, fecha_cambio_plan = NOW(), updated_at = NOW() WHERE id = $2`,
             [planId, empresaId]
         );
+        // El plan contratado principal también cambia (28-10-2026): de ahí sale
+        // el cobro del mes. Antes este botón solo tocaba empresa.plan_id y la
+        // tabla de planes quedaba diciendo otro plan (6 clientes así al 28-10).
+        const principalId = await cambiarPlanPrincipal(client, { empresaId, planId });
 
         // EL COBRO DEL MES TAMBIÉN TIENE QUE MOVERSE.
         //
@@ -1396,21 +1440,27 @@ export const cambiarPlanCRM = async (req, res) => {
         // emitida es un documento real, no se reescribe— y solo si su monto venía
         // del plan (estaba en 0, o valía justo el precio del plan viejo). Un monto
         // editado a mano se respeta: ahí alguien decidió otra cosa a propósito.
+        // Desde el 28-10-2026 se mueve el cobro DEL PLAN PRINCIPAL (o uno sin
+        // plan, anterior a la regla), con el precio de ese plan contratado: la
+        // oficina virtual de un cliente con GO no se toca al cambiarle el GO.
         const recalculo = await client.query(
             `UPDATE cobro_mensual cm
-                SET monto_esperado = COALESCE(e.precio_mensual, pn.precio_base, 0),
+                SET monto_esperado = COALESCE(ep.precio_pactado, pn.precio_base, 0),
+                    empresa_plan_id = COALESCE(cm.empresa_plan_id, ep.id),
                     updated_at = NOW()
-               FROM empresa e
+               FROM empresa_plan ep
                     LEFT JOIN plan pn ON pn.id = $2
                     LEFT JOIN plan pa ON pa.id = $3
-              WHERE e.id = cm.empresa_id
+              WHERE ep.id = $4
                 AND cm.empresa_id = $1
+                AND (cm.empresa_plan_id = ep.id OR cm.empresa_plan_id IS NULL)
                 AND cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date
                 AND cm.estado = 'POR_EMITIR'
                 AND (cm.monto_esperado = 0 OR cm.monto_esperado = pa.precio_base)
               RETURNING cm.monto_esperado`,
-            [empresaId, planId, planAnteriorId]
+            [empresaId, planId, planAnteriorId, principalId]
         );
+        await sincronizarFicha(client, empresaId);
         const montoNuevo = recalculo.rows[0]?.monto_esperado ?? null;
 
         // Registra en el historial
@@ -1743,6 +1793,106 @@ export const removeServicioCRM = async (req, res) => {
     } catch (error) {
         console.error('❌ Error quitando servicio CRM:', error.message);
         return res.status(500).json({ success: false, message: 'No se pudo quitar el servicio.' });
+    }
+};
+
+// ============================================================================
+// PLANES CONTRATADOS DESDE LA FICHA · 28-10-2026
+// ----------------------------------------------------------------------------
+// «Debería darse de baja el plan que tiene contratado, no el cliente completo»
+// (Felipe). Cada plan genera su propio cobro (services/cobrosPorPlan.js), así
+// que agregar, cambiar el precio o dar de baja se hace plan por plan. Dar de
+// baja el último plan deja al cliente «De baja».
+// ============================================================================
+const conTransaccion = async (fn) => {
+    const tx = await pool.connect();
+    try {
+        await tx.query('BEGIN');
+        const r = await fn(tx);
+        await tx.query(r?.error ? 'ROLLBACK' : 'COMMIT');
+        return r;
+    } catch (e) {
+        await tx.query('ROLLBACK').catch(() => {});
+        throw e;
+    } finally {
+        tx.release();
+    }
+};
+const notaEnFicha = (empresaId, req, texto) => pool.query(
+    `INSERT INTO bitacora_gestion (empresa_id, usuario_id, texto, tipo_mensaje, usuario_nombre, leido)
+     VALUES ($1, $2, $3, 'cambio_plan', $4, TRUE)`,
+    [empresaId, req.user?.usuarioId || null, texto, req.user?.nombre || null]).catch(() => {});
+const pesos = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
+
+export const agregarPlanCRM = async (req, res) => {
+    try {
+        if (await cortaPorOrganizacion(req, res)) return;
+        const { empresaId } = req.params;
+        const { planId, precioPactado } = req.body || {};
+        if (!ES_UUID.test(String(planId || ''))) return res.status(400).json({ success: false, message: 'Elige el plan que se agrega.' });
+        const r = await conTransaccion((tx) => agregarPlan(tx, {
+            empresaId, planId, precioPactado, organizacionId: req.user?.organizacionId || null }));
+        if (r.error) return res.status(r.status || 400).json({ success: false, message: r.error });
+        const texto = `Plan agregado: ${r.plan}${precioPactado !== undefined && precioPactado !== '' && precioPactado !== null ? ` por ${pesos(precioPactado)}` : ''}`
+            + (r.reactivado ? ' · el cliente vuelve a Activos' : '');
+        await notaEnFicha(empresaId, req, texto);
+        await registrar(req, { modulo: 'clientes', accion: 'agregar_plan', entidad: 'empresa', entidadId: empresaId,
+            descripcion: `${r.razonSocial}: ${texto}`, detalle: { empresaPlanId: r.id, planId, precioPactado: precioPactado ?? null } }).catch(() => {});
+        return res.json({ success: true, id: r.id, message: texto });
+    } catch (error) {
+        console.error('❌ Error agregando plan:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudo agregar el plan.' });
+    }
+};
+
+// El id del plan contratado no dice de quién es: se sube a la empresa.
+const empresaDelPlan = async (req, res, empresaPlanId) => {
+    if (!ES_UUID.test(String(empresaPlanId || ''))) { res.status(404).json({ success: false, message: 'Plan no encontrado.' }); return null; }
+    const { rows: [ep] } = await pool.query(`SELECT empresa_id FROM empresa_plan WHERE id = $1`, [empresaPlanId]);
+    if (!ep || await cortaPorOrganizacion(req, res, ep.empresa_id)) {
+        if (!res.headersSent) res.status(404).json({ success: false, message: 'Plan no encontrado.' });
+        return null;
+    }
+    return ep.empresa_id;
+};
+
+export const precioPlanCRM = async (req, res) => {
+    try {
+        const empresaId = await empresaDelPlan(req, res, req.params.empresaPlanId);
+        if (!empresaId) return;
+        const r = await conTransaccion((tx) => cambiarPrecioPlan(tx, {
+            empresaPlanId: req.params.empresaPlanId, precio: req.body?.precioPactado, organizacionId: req.user?.organizacionId || null }));
+        if (r.error) return res.status(r.status || 400).json({ success: false, message: r.error });
+        const texto = `Precio de ${r.plan}: ${pesos(r.antes)} → ${pesos(r.ahora)}`;
+        await notaEnFicha(empresaId, req, texto);
+        await registrar(req, { modulo: 'clientes', accion: 'precio_plan', entidad: 'empresa', entidadId: empresaId,
+            descripcion: `${r.razonSocial}: ${texto}`, detalle: { empresaPlanId: req.params.empresaPlanId, antes: r.antes, ahora: r.ahora } }).catch(() => {});
+        return res.json({ success: true, message: texto });
+    } catch (error) {
+        console.error('❌ Error cambiando el precio del plan:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudo cambiar el precio del plan.' });
+    }
+};
+
+export const bajaPlanCRM = async (req, res) => {
+    try {
+        const empresaId = await empresaDelPlan(req, res, req.params.empresaPlanId);
+        if (!empresaId) return;
+        const motivo = String(req.body?.motivo || '').trim().slice(0, 300);
+        const r = await conTransaccion((tx) => darDeBajaPlan(tx, {
+            empresaPlanId: req.params.empresaPlanId, organizacionId: req.user?.organizacionId || null }));
+        if (!r) return res.status(404).json({ success: false, message: 'Ese plan ya no está vigente.' });
+        const texto = `Plan dado de baja: ${r.plan}${motivo ? ` (${motivo})` : ''}`
+            + (r.cobrosBorrados.length ? ` · se quitó su cobro por emitir de este mes (${pesos(r.cobrosBorrados[0].monto)})` : '')
+            + (r.clienteDeBaja ? ' · era su último plan: el cliente pasa a De baja' : '');
+        await notaEnFicha(empresaId, req, texto);
+        await registrar(req, { modulo: 'clientes', accion: r.clienteDeBaja ? 'dar_de_baja_cliente' : 'baja_plan', entidad: 'empresa', entidadId: empresaId,
+            descripcion: `${r.razonSocial}: ${texto}`,
+            detalle: { empresaPlanId: req.params.empresaPlanId, cobrosBorrados: r.cobrosBorrados, clienteDeBaja: r.clienteDeBaja, motivo: motivo || null } }).catch(() => {});
+        return res.json({ success: true, clienteDeBaja: r.clienteDeBaja, message: texto });
+    } catch (error) {
+        console.error('❌ Error dando de baja el plan:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudo dar de baja el plan.' });
     }
 };
 

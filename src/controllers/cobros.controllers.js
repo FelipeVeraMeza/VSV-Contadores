@@ -12,7 +12,7 @@ import { reservarLote33, liberarLote33, progresoLoteController } from './dte.con
 import { montosDeCobro, saldoDeCobro } from '../lib/montosCobro.js';
 import { mesDe } from '../lib/vencimiento.js';
 import { esFechaValida, hoyChile, mesChile, diaDe } from '../lib/hoyChile.js';
-import { sqlPlanTocaEnMes } from '../utils/planPeriodico.js';
+import { SQL_PRECIO_PLAN, generarCobrosDelMes, sincronizarFicha } from '../services/cobrosPorPlan.js';
 import { errorDePagoManual } from '../lib/pagoDeCobro.js';
 
 // ============================================================================
@@ -52,19 +52,8 @@ const MES_EN_CURSO_SQL = `date_trunc('month', (now() AT TIME ZONE 'America/Santi
 //   · su creador NO es un usuario Cliente (esas empresas van a la pestaña
 //     "usuarios" del CRM; no son clientes del despacho y no se facturan)
 //   · NO tuvo servicios y todos inactivos (si tuvo y ninguno sigue activo → baja)
-// La tabla empresa se referencia siempre como `e`.
-const SQL_EMPRESA_FACTURABLE = `
-    e.es_prueba IS NOT TRUE
-    AND e.en_cartera IS NOT FALSE
-    AND e.activo IS NOT FALSE
-    AND (
-        SELECT u.rol::text FROM audita a JOIN usuario u ON a.usuario_id = u.id
-        WHERE a.empresa_id = e.id ORDER BY a.fecha_asignacion ASC LIMIT 1
-    ) IS DISTINCT FROM 'Cliente'
-    AND NOT (
-        EXISTS (SELECT 1 FROM empresa_servicio es WHERE es.empresa_id = e.id)
-        AND NOT EXISTS (SELECT 1 FROM empresa_servicio es WHERE es.empresa_id = e.id AND es.estado = 'Activo')
-    )`;
+// La tabla empresa se referencia siempre como `e`. Vive en services/cobrosPorPlan.js
+// (28-10-2026), que es quien genera los cobros por plan.
 
 // periodo: 'YYYY-MM' → primer día del mes. Sin parámetro, el mes en curso.
 // El periodo llega como «YYYY-MM» y se convierte en el día 1 de ese mes, que es
@@ -157,7 +146,9 @@ export const listarCobros = async (req, res) => {
                     COALESCE((SELECT SUM(a.monto) FROM cobro_abono a
                                WHERE a.cobro_id = cm.id), 0) AS monto_pagado,
                     (SELECT COUNT(*) FROM cobro_abono a WHERE a.cobro_id = cm.id)::int AS n_abonos,
-                    e.razon_social, p.nombre AS plan,
+                    -- El plan de ESTE cobro (28-10-2026); sin plan = puntual o anterior.
+                    e.razon_social, COALESCE(pc.nombre, p.nombre) AS plan,
+                    (cm.empresa_plan_id IS NULL) AS sin_plan,
                     e.rut_encrypted, e.email_corporativo, e.nombre_rep,
                     (e.activo IS FALSE OR e.en_cartera IS FALSE) AS suspendida,
                     -- DEUDA VENCIDA DEL CLIENTE (29-09-2026). Un cobro «por emitir»
@@ -230,6 +221,8 @@ export const listarCobros = async (req, res) => {
              FROM cobro_mensual cm
              JOIN empresa e ON e.id = cm.empresa_id
              LEFT JOIN plan p ON p.id = e.plan_id
+             LEFT JOIN empresa_plan epc ON epc.id = cm.empresa_plan_id
+             LEFT JOIN plan pc ON pc.id = epc.plan_id
              ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
              ORDER BY e.razon_social ASC`,
             params
@@ -256,6 +249,8 @@ export const listarCobros = async (req, res) => {
                 nombreRep: r.nombre_rep || '',
                 personas: r.personas || [],
                 plan: r.plan || 'Sin plan',
+                // Factura puntual: no es de ningún plan contratado (28-10-2026)
+                sinPlan: r.sin_plan === true,
                 // Cliente dado de baja que aún debe: sigue en cobranza, ya no en cartera
                 suspendida: r.suspendida === true,
                 moraMonto: Math.round(parseFloat(r.mora_monto) || 0),
@@ -595,66 +590,21 @@ export const resumenCobros = async (req, res) => {
 
 // Genera los cobros POR_EMITIR del periodo en curso y los reconcilia con el CRM.
 // Es idempotente y actúa como "sincronizar con el CRM":
-//   1. Da de alta un cobro POR_EMITIR por cada cliente facturable (= activos del CRM).
-//   2. Da de baja los cobros AÚN NO EMITIDOS de empresas que ya no son facturables
-//      (archivadas, dadas de baja, creadas por clientes o con el servicio suspendido).
-//      Nunca se tocan las facturas ya emitidas o pagadas.
+//   1. Da de alta un cobro POR_EMITIR por cada PLAN VIGENTE al que le toque este
+//      mes (28-10-2026: antes era uno por cliente, y una factura extra en el mes
+//      dejaba al cliente sin su mensualidad — AMIL e Inversiones AYE en octubre).
+//   2. Da de baja los cobros AÚN NO EMITIDOS cuyo plan se cerró o cuyo cliente ya
+//      no es facturable. Nunca se tocan las facturas ya emitidas o pagadas.
+// La regla vive en services/cobrosPorPlan.js.
 export const generarCobros = async (req, res) => {
     const client = await pool.connect();
     try {
         const organizacionId = req.user?.organizacionId || null;
         await client.query('BEGIN');
 
-        // 1. ALTA: un cobro por cada cliente que el CRM muestra como activo
-        const ins = await client.query(
-            `INSERT INTO cobro_mensual
-                (organizacion_id, empresa_id, periodo, monto_esperado, estado, fecha_vencimiento)
-             SELECT
-                e.organizacion_id, e.id,
-                date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date,
-                ${SQL_PRECIO_MENSUAL},
-                'POR_EMITIR',
-                (date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date) + INTERVAL '1 month' + INTERVAL '4 days')::date
-             FROM empresa e
-             LEFT JOIN plan p ON p.id = e.plan_id
-             WHERE ($1::uuid IS NULL OR e.organizacion_id = $1)
-               AND ${SQL_EMPRESA_FACTURABLE}
-               -- PLAN ANUAL (Oficina Virtual, 07-10-2026): se cobra una vez
-               -- por período, no todos los meses. Ver utils/planPeriodico.js.
-               AND ${sqlPlanTocaEnMes(MES_EN_CURSO_SQL)}
-               -- YA TIENE COBRO ESTE MES → NO SE TOCA · 30-09-2026
-               -- La regla única (empresa_id, periodo) se cambió por dos índices
-               -- parciales —con folio y sin folio— para admitir más de una
-               -- factura al mes. El «ON CONFLICT (empresa_id, periodo)» quedó
-               -- apuntando a una regla que ya no existe y Postgres rechazaba
-               -- la consulta entera: «Sincronizar con CRM» fallaba siempre.
-               -- Y aunque se apuntara al índice «sin folio», al cliente ya
-               -- facturado (su cobro tiene folio) se le crearía un segundo
-               -- cobro POR_EMITIR. Por eso se pregunta por CUALQUIER cobro.
-               AND NOT EXISTS (
-                   SELECT 1 FROM cobro_mensual c
-                    WHERE c.empresa_id = e.id
-                      AND c.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date)
-             ON CONFLICT DO NOTHING`,
-            [organizacionId]
-        );
-
-        // 2. BAJA: depura los cobros sin emitir de empresas que el CRM ya no
-        //    considera clientes activos. Solo POR_EMITIR (las facturas emitidas
-        //    o pagadas se conservan: corresponden a un documento real).
-        const del = await client.query(
-            `DELETE FROM cobro_mensual cm
-             WHERE cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date
-               AND cm.estado = 'POR_EMITIR'
-               AND ($1::uuid IS NULL OR cm.organizacion_id = $1)
-               AND NOT EXISTS (
-                   SELECT 1 FROM empresa e
-                   LEFT JOIN plan p ON p.id = e.plan_id
-                   WHERE e.id = cm.empresa_id AND ${SQL_EMPRESA_FACTURABLE}
-                     AND ${sqlPlanTocaEnMes(MES_EN_CURSO_SQL)}
-               )`,
-            [organizacionId]
-        );
+        const { generados, removidos } = await generarCobrosDelMes(client, { organizacionId, mes: MES_EN_CURSO_SQL });
+        const ins = { rowCount: generados };
+        const del = { rowCount: removidos };
 
         await client.query('COMMIT');
 
@@ -665,7 +615,7 @@ export const generarCobros = async (req, res) => {
             modulo: 'cobros', accion: 'generar_ciclo',
             entidad: 'periodo', entidadId: null,
             descripcion: `Ciclo del mes generado: ${ins.rowCount} cobro(s) creado(s)`
-                       + (del.rowCount ? `, ${del.rowCount} depurado(s) por baja del cliente` : ''),
+                       + (del.rowCount ? `, ${del.rowCount} depurado(s) por baja del plan o del cliente` : ''),
             detalle: { generados: ins.rowCount, removidos: del.rowCount },
         });
 
@@ -674,7 +624,7 @@ export const generarCobros = async (req, res) => {
             generados: ins.rowCount,
             removidos: del.rowCount,
             message: `${ins.rowCount} cobros generados` +
-                     (del.rowCount ? `, ${del.rowCount} depurados (ya no son clientes activos)` : '') + '.'
+                     (del.rowCount ? `, ${del.rowCount} depurados (plan dado de baja o cliente inactivo)` : '') + '.'
         });
     } catch (err) {
         await client.query('ROLLBACK');
@@ -693,14 +643,20 @@ export const recalcularMontos = async (req, res) => {
         const { periodo } = req.body || {};
         const per = periodo ? `${periodo}-01` : null;
 
+        // Cada cobro toma el precio de SU plan (28-10-2026). Los cobros sin plan
+        // (anteriores a la regla) siguen con el honorario de la ficha.
         const { rowCount } = await pool.query(
             `UPDATE cobro_mensual cm
-             SET monto_esperado = sub.precio, updated_at = NOW()
+             SET monto_esperado = CASE WHEN cm.empresa_plan_id IS NOT NULL THEN sub.precio_plan ELSE sub.precio_ficha END,
+                 updated_at = NOW()
              FROM (
-                SELECT e.id AS empresa_id, ${SQL_PRECIO_MENSUAL} AS precio
-                FROM empresa e LEFT JOIN plan p ON p.id = e.plan_id
+                SELECT e.id AS empresa_id, ${SQL_PRECIO_MENSUAL} AS precio_ficha,
+                       (SELECT ${SQL_PRECIO_PLAN} FROM empresa_plan ep JOIN plan p ON p.id = ep.plan_id
+                         WHERE ep.id = c.empresa_plan_id) AS precio_plan,
+                       c.id AS cobro_id
+                FROM cobro_mensual c JOIN empresa e ON e.id = c.empresa_id LEFT JOIN plan p ON p.id = e.plan_id
              ) sub
-             WHERE cm.empresa_id = sub.empresa_id
+             WHERE cm.id = sub.cobro_id
                AND cm.estado = 'POR_EMITIR'
                AND cm.periodo = COALESCE($1::date, date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date)
                AND ($2::uuid IS NULL OR cm.organizacion_id = $2)`,
@@ -1615,7 +1571,9 @@ const cobrosDelMesParaFacturar = async (organizacionId, periodo = null) => {
                 -- El detalle del honorario que va en el correo (29-09-2026)
                 cm.nota_precio,
                 e.id AS empresa_id, e.razon_social, e.rut_encrypted, e.email_corporativo,
-                p.nombre AS plan,
+                -- El plan de ESTE cobro (28-10-2026): un cliente con GO y
+                -- oficina virtual tiene dos cobros, y cada factura dice el suyo.
+                COALESCE(pc.nombre, p.nombre) AS plan,
                 COALESCE(mora.n, 0)     AS mora_n,
                 COALESCE(mora.monto, 0) AS mora_monto,
                 mora.mas_antiguo        AS mora_mas_antiguo,
@@ -1623,13 +1581,19 @@ const cobrosDelMesParaFacturar = async (organizacionId, periodo = null) => {
                 -- mira el cobro del período, no la fecha de emisión, para que
                 -- funcione igual al facturar un mes pasado). La pantalla la
                 -- muestra y no la marca por defecto.
+                -- Desde el 28-10-2026 solo cuenta una factura DEL MISMO PLAN:
+                -- la oficina virtual de A&R (1617) o una factura puntual no
+                -- convierten su mensualidad en «ya facturada».
                 (SELECT TRIM(c2.folio) FROM cobro_mensual c2
                   WHERE c2.empresa_id = e.id AND c2.periodo = cm.periodo
+                    AND (cm.empresa_plan_id IS NULL OR c2.empresa_plan_id = cm.empresa_plan_id)
                     AND COALESCE(TRIM(c2.folio), '') <> '' AND c2.estado <> 'ANULADA'
                   ORDER BY c2.fecha_emision DESC NULLS LAST LIMIT 1) AS folio_del_mes
          FROM cobro_mensual cm
          JOIN empresa e ON e.id = cm.empresa_id
          LEFT JOIN plan p ON p.id = e.plan_id
+         LEFT JOIN empresa_plan epc ON epc.id = cm.empresa_plan_id
+         LEFT JOIN plan pc ON pc.id = epc.plan_id
          LEFT JOIN (
             -- Deuda vencida del cliente, de CUALQUIER período anterior.
             SELECT v.empresa_id,
@@ -2065,7 +2029,14 @@ export const vincularFoliosDeOrganizacion = async (organizacionId) => {
          WHERE cm.empresa_id = de.empresa_id
            AND cm.periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date
            AND cm.estado = 'POR_EMITIR'
-           AND ($1::uuid IS NULL OR cm.organizacion_id = $1)`,
+           AND ($1::uuid IS NULL OR cm.organizacion_id = $1)
+           -- UN SOLO COBRO POR EMITIR · 28-10-2026. Con el cobro por plan, un
+           -- cliente puede tener dos (GO + oficina virtual) y no hay forma de
+           -- saber a cuál corresponde el folio: los dos recibirían el mismo. El
+           -- robot ya escribe el folio en su cobro (cobroId); esto queda como
+           -- respaldo solo para el caso que no es ambiguo.
+           AND (SELECT COUNT(*) FROM cobro_mensual x
+                 WHERE x.empresa_id = cm.empresa_id AND x.periodo = cm.periodo AND x.estado = 'POR_EMITIR') = 1`,
         [organizacionId]
     );
     return rowCount;
@@ -2461,11 +2432,17 @@ export const cambiarPlanDesdeCobro = async (req, res) => {
     try {
         await client.query('BEGIN');
         // Solo un cobro AÚN NO EMITIDO: una factura emitida es un documento real.
+        // El plan que se cambia es el DE ESTE COBRO (28-10-2026): en un cliente con
+        // GO y oficina virtual, cambiar la fila de la oficina no toca su GO.
         const { rows: [cobro] } = await client.query(
-            `SELECT cm.id, cm.empresa_id, cm.monto_esperado, e.plan_id, e.razon_social, p.nombre AS plan_nombre
+            `SELECT cm.id, cm.empresa_id, cm.monto_esperado, cm.empresa_plan_id,
+                    COALESCE(epc.plan_id, e.plan_id) AS plan_id, e.razon_social,
+                    COALESCE(pc.nombre, p.nombre) AS plan_nombre
                FROM cobro_mensual cm
                JOIN empresa e ON e.id = cm.empresa_id
                LEFT JOIN plan p ON p.id = e.plan_id
+               LEFT JOIN empresa_plan epc ON epc.id = cm.empresa_plan_id
+               LEFT JOIN plan pc ON pc.id = epc.plan_id
               WHERE cm.id = $1 AND cm.estado = 'POR_EMITIR'
                 AND ($2::uuid IS NULL OR cm.organizacion_id = $2)
               FOR UPDATE OF cm`,
@@ -2490,22 +2467,35 @@ export const cambiarPlanDesdeCobro = async (req, res) => {
             montoActual: cobro.monto_esperado, precioBaseNuevo: nuevo.precioBase,
         });
 
-        await client.query(
-            `UPDATE empresa SET plan_id = $2, precio_mensual = $3, honorario_neto = $3,
-                    fecha_cambio_plan = NOW(), updated_at = NOW()
-              WHERE id = $1`,
-            [cobro.empresa_id, planId, precio]);
-        // El plan principal de la ficha. Si el cliente ya tenía el plan nuevo como
-        // secundario, se deja como está: el índice único no admite dos iguales.
-        await client.query(
+        // El plan contratado de este cobro (o el principal, si el cobro es
+        // anterior a la regla por plan) pasa al plan nuevo con su precio.
+        const { rows: [ya] } = await client.query(
+            `SELECT 1 FROM empresa_plan WHERE empresa_id = $1 AND plan_id = $2 AND fecha_termino IS NULL`,
+            [cobro.empresa_id, planId]);
+        if (ya) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({ success: false, message: `${cobro.razon_social} ya tiene contratado ${nuevo.nombre}. Da de baja este plan desde la ficha si ya no corresponde.` });
+        }
+        const { rows: [ep] } = await client.query(
             `UPDATE empresa_plan SET plan_id = $2, precio_pactado = $3, updated_at = NOW()
-              WHERE empresa_id = $1 AND principal AND fecha_termino IS NULL
-                AND NOT EXISTS (SELECT 1 FROM empresa_plan x
-                                 WHERE x.empresa_id = $1 AND x.plan_id = $2 AND x.fecha_termino IS NULL)`,
-            [cobro.empresa_id, planId, precio]);
+              WHERE id = COALESCE($4::uuid, (SELECT id FROM empresa_plan WHERE empresa_id = $1 AND principal AND fecha_termino IS NULL))
+                AND fecha_termino IS NULL
+             RETURNING id, principal`,
+            [cobro.empresa_id, planId, precio, cobro.empresa_plan_id]);
         await client.query(
-            `UPDATE cobro_mensual SET monto_esperado = $2, updated_at = NOW() WHERE id = $1`,
-            [cobro.id, precio]);
+            `UPDATE cobro_mensual SET monto_esperado = $2, empresa_plan_id = COALESCE(empresa_plan_id, $3), updated_at = NOW() WHERE id = $1`,
+            [cobro.id, precio, ep?.id || null]);
+        if (ep) {
+            await sincronizarFicha(client, cobro.empresa_id);
+            if (ep.principal) await client.query(`UPDATE empresa SET fecha_cambio_plan = NOW() WHERE id = $1`, [cobro.empresa_id]);
+        } else {
+            // Sin planes registrados: como antes, la ficha manda.
+            await client.query(
+                `UPDATE empresa SET plan_id = $2, precio_mensual = $3, honorario_neto = $3,
+                        fecha_cambio_plan = NOW(), updated_at = NOW()
+                  WHERE id = $1`,
+                [cobro.empresa_id, planId, precio]);
+        }
         const motivo = `Cambio desde Cobro del Mes · ${tramo ? `tramo ${tramo}` : 'sin tramo'}`
                      + (inferido ? '' : ' (el precio anterior no calzaba con ningún tramo: se usó el primero)');
         await client.query(
