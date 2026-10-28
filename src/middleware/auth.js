@@ -1,5 +1,29 @@
 import { pool } from "../database/db.js";
 
+// =============================================================================
+// EL CLIENTE ENTRA SOLO AL PORTAL · 28-10-2026
+// -----------------------------------------------------------------------------
+// Para el equipo el recorte es por módulo y SIN fila en admin_modulos se permite
+// todo (ver requireModulo). Para un cliente esa regla es al revés de lo que
+// sirve: el CRM, Comunicaciones, Tickets y Bancos no tienen bandera propia, así
+// que un Cliente sin configurar habría visto la cartera completa de la firma.
+//
+// Por eso al Cliente se le niega TODO salvo esta lista, y se decide acá, en el
+// único paso por el que pasa cualquier ruta con sesión. Una ruta nueva que
+// alguien agregue mañana queda cerrada para el cliente sin tener que acordarse.
+// =============================================================================
+const RUTAS_DEL_CLIENTE = [
+  '/api/portal',                // su portal: inicio, mi empresa, facturas
+  '/api/credenciales/global',   // sus claves del SII (Mi perfil)
+  '/api/users/me',              // su propio perfil
+  '/api/auth',                  // cerrar sesión
+];
+
+const clientePuedeEntrar = (req) => {
+  const ruta = String(req.originalUrl || '').split('?')[0];
+  return RUTAS_DEL_CLIENTE.some((base) => ruta === base || ruta.startsWith(`${base}/`));
+};
+
 export async function requireSession(req, res, next) {
   // Se puede montar dos veces en la misma peticion (a nivel de servidor y dentro
   // del router). Si ya resolvio al usuario, no se vuelve a consultar la base.
@@ -96,7 +120,14 @@ export async function requireSession(req, res, next) {
         console.warn("⚠️ Error cargando módulos:", err.message);
       }
     }
-   
+
+    if (req.user.rol === 'Cliente' && !clientePuedeEntrar(req)) {
+      return res.status(403).json({
+        success: false,
+        message: "Tu cuenta de cliente solo tiene acceso al portal.",
+      });
+    }
+
     next();
   } catch (error) {
     console.error("❌ Error de Seguridad en requireSession:", error.message);

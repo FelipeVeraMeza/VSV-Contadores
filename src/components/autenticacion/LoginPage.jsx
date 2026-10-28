@@ -222,15 +222,14 @@ const LoginPage = ({ onLogin }) => {
                     Regístrate aquí
                   </Link>
                 </p>
-                {/* El dominio vsv.cl NO EXISTE: quien escribiera a «soporte@vsv.cl»
-                    mandaba su pedido al vacío y se quedaba esperando respuesta, sin
-                    poder entrar. Se apunta al administrador de la oficina, que es
-                    quien de verdad puede reponer una clave. */}
+                {/* 28-10-2026: antes solo decía «pídele al administrador». Ahora
+                    manda un enlace al correo que la cuenta ya tenía registrado. */}
                 <button
-                  onClick={() => toast({ title: "Recuperación de clave", description: "Pídele al administrador del sistema que te reponga la clave desde Administración › Usuarios." })}
+                  type="button"
+                  onClick={() => navigate('/recuperar-clave')}
                   className="block w-full text-slate-400 hover:text-slate-600 text-[10px] font-bold uppercase tracking-widest transition-colors"
                 >
-                  ¿Olvidaste tus credenciales?
+                  ¿Olvidaste tu clave?
                 </button>
               </div>
             </div>

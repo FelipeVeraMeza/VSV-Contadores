@@ -132,7 +132,7 @@ const CredencialesSII = ({ embedded = false }) => {
                 <div className="relative flex-1">
                   <Fingerprint className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                   <input
-                    name="dteRut" value={form.dteRut} onChange={handleChange} placeholder="11030124"
+                    name="dteRut" value={form.dteRut} onChange={handleChange} placeholder="12345678"
                     className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-[#efe8dd] rounded-xl text-sm text-slate-900 placeholder-gray-600 focus:outline-none focus:border-emerald-500/60 transition-all"
                   />
                 </div>

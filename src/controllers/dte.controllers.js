@@ -48,7 +48,8 @@ const mensajeSeguro = (error) => {
 };
 
 const credencialesDe = async (req) => {
-    const resuelto = await credencialesParaFacturar(req.user?.usuarioId, req.user?.nombre, req.user?.organizacionId || null);
+    const resuelto = await credencialesParaFacturar(req.user?.usuarioId, req.user?.nombre, req.user?.organizacionId || null,
+        { soloPropias: req.user?.rol === 'Cliente' });
     console.log(describirCredenciales(resuelto, req.user?.nombre));
     return resuelto.credenciales;
 };

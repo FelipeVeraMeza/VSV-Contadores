@@ -110,6 +110,19 @@ export const loginIpLimiter = rateLimit({
   message: { message: 'Demasiados intentos fallidos desde esta conexión. Espera 15 minutos.' }
 });
 
+// «¿Olvidaste tu clave?» es público y manda un correo: sin tope, un script
+// gasta el cupo diario de Resend (100) en minutos y nadie más recibe nada.
+// Cubre los dos pasos —pedir el enlace y usarlo—, así que también frena a
+// quien intente adivinar enlaces.
+export const recuperarClaveLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(req.ip),
+  message: { success: false, message: 'Demasiados intentos. Espera 15 minutos antes de volver a intentar.' }
+});
+
 // El registro es público y crea una cuenta activa: sin tope, un script crea
 // miles. Cinco por hora por IP alcanza para quien se registra de verdad.
 export const registroLimiter = rateLimit({

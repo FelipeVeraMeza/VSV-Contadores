@@ -172,7 +172,26 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
             // 78306207-0, VOLLAIRE Y OLIVOS. NO se le pasa credSii.DTE_RUT —ese
             // es el RUT de la PERSONA que inicia sesión, y no figura entre las
             // empresas del desplegable.
-            await seleccionarEmpresaEmisora(page);
+            //
+            // En el PORTAL DEL CLIENTE (`datos.portal`) la que emite es SU
+            // empresa, no la firma. `undefined` deja el valor por omisión.
+            const eligioEmisora = await seleccionarEmpresaEmisora(page, datos.portal?.rutEmisor);
+
+            // Si la cuenta tiene una sola empresa el SII no pregunta, y entra
+            // directo con esa. Para el portal eso no alcanza: un representante
+            // con UNA empresa que no es la del portal (una asignación mal hecha)
+            // emitiría a nombre de esa otra. Se comprueba que el RUT de la
+            // empresa del portal esté en la pantalla antes de escribir nada.
+            if (datos.portal && !eligioEmisora) {
+                const cuerpo = String(datos.portal.rutEmisor).split('-')[0].replace(/\D/g, '');
+                const aparece = await page.evaluate((c) => {
+                    const texto = document.body.innerText.replace(/\./g, '');
+                    return texto.includes(c);
+                }, cuerpo);
+                if (!aparece) {
+                    throw new Error(`Tu cuenta del SII no entró con la empresa ${datos.portal.rutEmisor}. No se emitió nada: revisa con Simple Pyme qué empresas tienes asignadas.`);
+                }
+            }
         }
 
         // =======================================================================
@@ -234,7 +253,9 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
         console.log('⏩ Llenando datos secundarios...');
 
         await limpiarYTipar(page, 'input[name="EFXP_CIUDAD_ORIGEN"]', datos.ciudadEmisor || 'Santiago');
-        await limpiarYTipar(page, 'input[name="EFXP_FONO_EMISOR"]', datos.telefonoEmisor || '56978278733');
+        // El teléfono por omisión es el de la firma: en el portal emite otra
+        // empresa, así que va el suyo o ninguno (queda el que tenga el SII).
+        await limpiarYTipar(page, 'input[name="EFXP_FONO_EMISOR"]', datos.portal ? datos.telefonoEmisor : (datos.telefonoEmisor || '56978278733'));
         await limpiarYTipar(page, 'input[name="EFXP_CIUDAD_RECEP"]', datos.ciudadReceptor || 'Santiago');
         if (datos.contactoReceptor) await limpiarYTipar(page, 'input[name="EFXP_CONTACTO"]', datos.contactoReceptor);
         
@@ -460,6 +481,40 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
         // fallaba —como el 06-08 con el timeout del SII— la factura quedaba
         // emitida y sin ningún archivo en el computador.
         let rutaPdf = null;
+
+        // PORTAL DEL CLIENTE: la factura va al libro de SU empresa y ahí
+        // termina. No se baja el PDF ni se manda el correo —los dos ayudantes
+        // eligen la empresa 78306207 (la firma) en el SII y bajarían o
+        // mandarían un documento de otra empresa con el mismo folio—, no se
+        // crea al receptor en el CRM de la firma y no se registra ningún cobro:
+        // nada de eso es de la oficina.
+        if (datos.portal) {
+            paso(10, 'Guardando el documento');
+            const montoNeto = parseInt(datos.producto.precio);
+            const montoIva = Math.round(montoNeto * 0.19);
+            // La factura YA existe en el SII: si guardar falla, no es un error
+            // de emisión (se reintentaría y saldría duplicada), es un aviso.
+            let avisoGuardado = null;
+            await client.query(
+                `INSERT INTO documentos_emitidos_empresa
+                    (empresa_id, rut_cliente, razon_social_cliente, tipo_dte, folio,
+                     monto_neto, monto_iva, monto_total, fecha_emision, periodo_tributario)
+                 VALUES ($1, $2, $3, 33, $4, $5, $6, $7, (NOW() AT TIME ZONE 'America/Santiago')::date,
+                         date_trunc('month', (NOW() AT TIME ZONE 'America/Santiago'))::date)
+                 ON CONFLICT (empresa_id, tipo_dte, folio, rut_cliente) DO NOTHING`,
+                [datos.portal.empresaId, `${datos.rutReceptor}-${datos.dvReceptor}`,
+                 razonSocialCapturadaDelSII || datos.razonSocial || null,
+                 folio, montoNeto, montoIva, montoNeto + montoIva])
+                .then(() => console.log(`✅ Factura ${folio} guardada en el libro de la empresa del portal.`))
+                .catch((e) => {
+                    console.error(`❌ Factura ${folio} emitida pero no guardada en el libro: ${e.message}`);
+                    avisoGuardado = `La factura N° ${folio} se emitió en el SII, pero no quedó en tu historial. Avísale a Simple Pyme.`;
+                });
+            return { ok: true, folio, correoEnviado: false, rutaPdf: null, avisoGuardado,
+                     razonSocialReceptor: razonSocialCapturadaDelSII || null,
+                     montoNeto, montoIva, montoTotal: montoNeto + montoIva };
+        }
+
         try {
             paso(9, 'Descargando el PDF de la factura');
             const pdf = await descargarDocumentoSii(page, folio, 33);

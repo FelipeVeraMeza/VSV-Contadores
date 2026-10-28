@@ -15,7 +15,7 @@ import { hoyChile } from '@/lib/hoyChile';
 const TITULOS = {
   compras: 'Compras', ventas: 'Ventas', honorarios: 'Honorarios',
   recaudaciones: 'Recaudaciones', pagos: 'Pagos', centralizacion: 'Centralización',
-  traspaso: 'Traspaso Apertura', reportes: 'Reportes',
+  traspaso: 'Traspaso Apertura', reportes: 'Reportería',
 };
 
 const hoy = () => hoyChile();

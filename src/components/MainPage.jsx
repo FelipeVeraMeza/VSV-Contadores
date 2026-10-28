@@ -56,7 +56,7 @@ function MainPage() {
     { id: 'pagos',          name: 'Pagos',             icon: CreditCard },
     { id: 'centralizacion', name: 'Centralización',    icon: BookCopy },
     { id: 'traspaso',       name: 'Traspaso Apertura', icon: ArrowRightLeft },
-    { id: 'reportes',       name: 'Reportes',          icon: FileBarChart },
+    { id: 'reportes',       name: 'Reportería',        icon: FileBarChart },
   ];
 
   // Varias secciones son de la firma completa y no de una empresa, así que se

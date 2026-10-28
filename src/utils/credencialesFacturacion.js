@@ -72,11 +72,17 @@ export const puedeUsarCuentaDelSistema = async (organizacionId) => {
  * las del sistema. `origen` sirve para dejarlo escrito en el log y saber después
  * con qué cuenta salió cada documento.
  */
-export const credencialesParaFacturar = async (usuarioId, nombreUsuario = null, organizacionId = null) => {
+//
+// `soloPropias` (28-10-2026): un CLIENTE del portal factura por su empresa con
+// SU cuenta y nada más. Está en la misma organización que la firma, así que la
+// regla de arriba le habría prestado la cuenta del sistema —y la clave del
+// certificado de la firma— para emitir a nombre ajeno. Con `soloPropias` o le
+// alcanzan las suyas, o no factura.
+export const credencialesParaFacturar = async (usuarioId, nombreUsuario = null, organizacionId = null, { soloPropias = false } = {}) => {
     const sistema = credencialesDelSistema();
     // Las del sistema, solo para la organización dueña de esa cuenta. Si no,
     // `credenciales: null` y quien llama le pide al usuario cargar las suyas.
-    const delSistema = async (motivo) => (await puedeUsarCuentaDelSistema(organizacionId)
+    const delSistema = async (motivo) => (!soloPropias && await puedeUsarCuentaDelSistema(organizacionId)
         ? { credenciales: sistema, origen: 'sistema', motivo }
         : { credenciales: null, origen: 'ninguna', motivo });
 
@@ -98,6 +104,7 @@ export const credencialesParaFacturar = async (usuarioId, nombreUsuario = null, 
     // La clave del certificado puede faltar aunque el resto esté: se completa
     // con la del sistema para no dejar el documento sin firmar.
     if (!propias.SII_PFX_PASS) {
+        if (soloPropias) return { credenciales: null, origen: 'ninguna', motivo: 'falta la clave del certificado' };
         propias.SII_PFX_PASS = sistema.SII_PFX_PASS;
     }
     if (!propias.DTE_CIUDAD) {

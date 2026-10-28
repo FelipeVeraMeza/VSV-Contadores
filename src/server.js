@@ -34,6 +34,7 @@ import crmRoutes from './routes/crm.routes.js';
 import reunionesRoutes from './routes/reuniones.routes.js';
 import dteRoutes from "./routes/dte.routes.js";
 import accountingRoutes from './routes/accounting.routes.js';
+import reporteriaRoutes from './routes/reporteria.routes.js';
 import rrhhRoutes from './routes/rrhh.routes.js';
 import rentaRoutes from './routes/renta.routes.js';
 import bancoRoutes from './routes/bancos.routes.js';
@@ -45,6 +46,7 @@ import whatsappRoutes from "./routes/whatsapp.routes.js";
 import correosRoutes from "./routes/correos.routes.js";
 import bajaRoutes from "./routes/baja.routes.js";
 import asistenteRoutes from "./routes/asistente.routes.js";
+import portalRoutes from "./routes/portal.routes.js";
 import documentacionRoutes from "./routes/documentacion.routes.js";
 import flowRoutes from "./routes/flow.routes.js";
 import conciliacionRoutes from "./routes/conciliacion.routes.js";
@@ -159,6 +161,8 @@ app.use('/api/reuniones', apiLimiter, requireSession, reunionesRoutes);
 // router no vuelve a consultar la base.
 // ============================================================================
 app.use('/api/accounting', apiLimiter, requireSession, requireModulo('contabilidad'), accountingRoutes);
+// REPORTERÍA · 28-10-2026. Dashboard y libros auxiliares de Contabilidad: mismo candado de módulo.
+app.use('/api/reporteria', apiLimiter, requireSession, requireModulo('contabilidad'), reporteriaRoutes);
 app.use('/api/rrhh', apiLimiter, requireSession, requireModulo('rrhh'), rrhhRoutes);
 app.use('/api/renta', apiLimiter, requireSession, requireModulo('operacion_renta'), rentaRoutes);
 app.use('/api/bancos', apiLimiter, bancoRoutes);
@@ -200,6 +204,10 @@ app.use('/api/baja', apiLimiter, bajaRoutes);
 // detrás de la misma autenticación que todo lo demás. Ver
 // asistente.controllers.js para el porqué de la separación.
 app.use('/api/asistente', apiLimiter, asistenteRoutes);
+
+// PORTAL DEL CLIENTE (28-10-2026) · lo único que ve una cuenta con rol Cliente.
+// El candado que le cierra el resto de la API está en middleware/auth.js.
+app.use('/api/portal', apiLimiter, portalRoutes);
 
 // DOCUMENTACION · lo que hoy vive en docs/*.md, servido dentro de la pagina
 // para que el equipo pueda consultarlo sin preguntar. Solo lectura.

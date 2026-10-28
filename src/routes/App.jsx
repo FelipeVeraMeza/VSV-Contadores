@@ -10,6 +10,8 @@ const RegisterPage = lazy(() => import('../components/autenticacion/RegisterPage
 // Página pública de cancelar suscripción (enlace al pie de los correos).
 const BajaCorreo = lazy(() => import('../components/publico/BajaCorreo.jsx'));
 const PagoResultado = lazy(() => import('../components/publico/PagoResultado.jsx'));
+const RecuperarClave = lazy(() => import('../components/autenticacion/RecuperarClave.jsx').then(m => ({ default: m.RecuperarClave })));
+const RestablecerClave = lazy(() => import('../components/autenticacion/RecuperarClave.jsx').then(m => ({ default: m.RestablecerClave })));
 // Eliminamos la importación de CompanyGuard y SelectionPage
 const MainPage = lazy(() => import('../components/MainPage'));
 const Dashboard = lazy(() => import('../components/Dashboard'));
@@ -34,6 +36,12 @@ const LandingOficinaVirtual = lazy(() => import('../components/oficinaVirtual/pu
 const ContratarOficinaVirtual = lazy(() => import('../components/oficinaVirtual/publico/ContratarOficinaVirtual.jsx'));
 const SolicitudOficinaVirtual = lazy(() => import('../components/oficinaVirtual/publico/SolicitudOficinaVirtual.jsx'));
 const OficinaVirtual = lazy(() => import('../components/OficinaVirtual.jsx'));
+// Portal del cliente · 28-10-2026. Lo único que ve una cuenta con rol Cliente.
+const PortalCliente = lazy(() => import('../components/portal/PortalCliente.jsx'));
+const InicioPortal = lazy(() => import('../components/portal/InicioPortal.jsx'));
+const MiEmpresaPortal = lazy(() => import('../components/portal/MiEmpresaPortal.jsx'));
+const FacturasPortal = lazy(() => import('../components/portal/FacturasPortal.jsx'));
+const PerfilPortal = lazy(() => import('../components/portal/PerfilPortal.jsx'));
 
 const ScrollToTop = () => {
   const { pathname } = useLocation();
@@ -59,7 +67,12 @@ const ProtectedRoute = ({ isAdminRequired = false }) => {
 };
 
 function App() {
-  const { isAuthenticated, login, register } = useAuth();
+  const { isAuthenticated, login, register, user } = useAuth();
+  // Un Cliente vive en /portal: la oficina (MainPage y sus módulos) no se le
+  // monta nunca. El servidor igual le cierra el resto de la API; esto es para
+  // que no aterrice en pantallas que responderían 403.
+  const esCliente = user?.rol === 'Cliente';
+  const inicio = esCliente ? '/portal' : '/dashboard';
 
   return (
     <>
@@ -79,12 +92,12 @@ function App() {
           {/* --- 🔓 RUTAS PÚBLICAS --- */}
           <Route 
             path="/login" 
-            element={!isAuthenticated ? <LoginPage onLogin={login} /> : <Navigate to="/dashboard" replace />} 
+            element={!isAuthenticated ? <LoginPage onLogin={login} /> : <Navigate to={inicio} replace />}
           />
-          
+
           <Route
             path="/register"
-            element={!isAuthenticated ? <RegisterPage onRegister={register} /> : <Navigate to="/dashboard" replace />}
+            element={!isAuthenticated ? <RegisterPage onRegister={register} /> : <Navigate to={inicio} replace />}
           />
 
           {/* Cancelar suscripción. Es donde aterriza el cliente que pulsa el
@@ -93,6 +106,11 @@ function App() {
               ProtectedRoute, y sin el `!isAuthenticated` de login/register —
               tiene que funcionar igual esté o no la sesión iniciada. */}
           <Route path="/baja" element={<BajaCorreo />} />
+
+          {/* ¿Olvidaste tu clave? (28-10-2026). Públicas: quien las usa no puede
+              entrar. El enlace del correo apunta a /restablecer-clave. */}
+          <Route path="/recuperar-clave" element={<RecuperarClave />} />
+          <Route path="/restablecer-clave" element={<RestablecerClave />} />
 
           {/* La vuelta del cliente después de pagar en Flow (06-10-2026). Pública
               igual que /baja: quien paga no tiene cuenta en el sistema. */}
@@ -105,9 +123,22 @@ function App() {
           <Route path="/oficina-virtual/solicitud/:token" element={<SolicitudOficinaVirtual />} />
           {esDominioOficinaVirtual() && <Route path="/" element={<Navigate to={`/oficina-virtual${window.location.search}`} replace />} />}
 
+          {/* --- 🔐 PORTAL DEL CLIENTE --- */}
+          {esCliente && (
+            <Route element={<ProtectedRoute isAdminRequired={false} />}>
+              <Route path="/portal" element={<PortalCliente />}>
+                <Route index element={<InicioPortal />} />
+                <Route path="empresa" element={<MiEmpresaPortal />} />
+                <Route path="facturas" element={<FacturasPortal />} />
+                <Route path="perfil" element={<PerfilPortal />} />
+              </Route>
+            </Route>
+          )}
+
           {/* --- 🔐 RUTAS PRIVADAS --- */}
+          {!esCliente && (
           <Route element={<ProtectedRoute isAdminRequired={false} />}>
-            
+
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
             
             {/* Si por alguna razón el sistema intenta ir a select-company, lo rebotamos al dashboard */}
@@ -145,8 +176,10 @@ function App() {
               </Route>
             </Route>
           </Route>
+          )}
 
-          <Route path="*" element={<Navigate to="/" replace />} />
+          {/* Un Cliente no tiene la ruta "/": mandarlo ahí lo dejaría girando. */}
+          <Route path="*" element={<Navigate to={esCliente ? '/portal' : '/'} replace />} />
         
         </Routes>
       </Suspense>
