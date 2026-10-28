@@ -91,6 +91,7 @@ export const listCompaniesLista = async (req, res) => {
              WHERE e.organizacion_id IS NOT DISTINCT FROM $1::uuid
                AND (e.es_principal = true
                     OR (e.en_cartera IS NOT FALSE AND e.activo IS NOT FALSE))
+               ${req.user?.rol === 'Cliente' ? 'AND e.es_principal IS NOT TRUE' : ''}
              ORDER BY e.es_principal DESC, e.razon_social ASC`,
             params
         );

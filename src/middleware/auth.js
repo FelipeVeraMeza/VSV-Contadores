@@ -12,16 +12,33 @@ import { pool } from "../database/db.js";
 // único paso por el que pasa cualquier ruta con sesión. Una ruta nueva que
 // alguien agregue mañana queda cerrada para el cliente sin tener que acordarse.
 // =============================================================================
+//
+// El cliente usa la MISMA página que la oficina con menos pestañas (Dashboard,
+// CRM › Clientes, Facturación › Emitir e Historial, Mi Perfil). Por eso se le
+// abren unas pocas lecturas de la oficina —que ya recortan por `audita`— y
+// nada de escritura salvo emitir y su perfil.
+//   · `prefijo`: la ruta y todo lo que cuelga de ella.
+//   · `exacta`:  solo esa ruta. /api/clientes/crm sí; /api/clientes/crm/:id/
+//                credenciales (las claves del SII de la empresa) no.
 const RUTAS_DEL_CLIENTE = [
-  '/api/portal',                // su portal: inicio, mi empresa, facturas
-  '/api/credenciales/global',   // sus claves del SII (Mi perfil)
-  '/api/users/me',              // su propio perfil
-  '/api/auth',                  // cerrar sesión
+  { prefijo: '/api/portal' },                                     // sus datos: resumen, ficha, emitir
+  { prefijo: '/api/credenciales/global', metodos: ['GET', 'PUT'] }, // sus claves del SII
+  { prefijo: '/api/users/me', metodos: ['PUT'] },                 // su propio perfil
+  { prefijo: '/api/auth' },                                       // cerrar sesión
+  { exacta: '/api/clientes/crm', metodos: ['GET'] },              // CRM › Clientes: sus empresas
+  { exacta: '/api/companies/lista', metodos: ['GET'] },           // el selector de empresa
+  { exacta: '/api/dte-consulta/historial', metodos: ['GET'] },    // Historial de documentos
+  { exacta: '/api/dte-consulta/compras', metodos: ['GET'] },
+  { prefijo: '/api/dte-consulta/documento', metodos: ['GET'] },
 ];
 
 const clientePuedeEntrar = (req) => {
-  const ruta = String(req.originalUrl || '').split('?')[0];
-  return RUTAS_DEL_CLIENTE.some((base) => ruta === base || ruta.startsWith(`${base}/`));
+  const ruta = String(req.originalUrl || '').split('?')[0].replace(/\/+$/, '');
+  return RUTAS_DEL_CLIENTE.some(({ prefijo, exacta, metodos }) => {
+    if (metodos && !metodos.includes(req.method)) return false;
+    if (exacta) return ruta === exacta;
+    return ruta === prefijo || ruta.startsWith(`${prefijo}/`);
+  });
 };
 
 export async function requireSession(req, res, next) {

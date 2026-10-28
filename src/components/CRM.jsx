@@ -13,6 +13,7 @@ import CrmErrorBoundary from './crm/CrmErrorBoundary';
 import CrmTableList from './crm/views/CrmTableList';
 import CrmAnalytics from './crm/modals/CrmAnalytics';
 import ClientDetailDrawer from './crm/modals/ClientDetailDrawer';
+import FichaClienteLectura from './crm/modals/FichaClienteLectura';
 import InteraccionesPanel from './crm/views/InteraccionesPanel';
 import CrearClienteModal from './crm/modals/CrearClienteModal';
 import CrearEmpresaModal from './crm/modals/CrearEmpresaModal';
@@ -118,12 +119,15 @@ const loadFilters = () => {
 const CRM = () => {
   // La navegación de sub-páginas vive en el menú lateral (?sub=...)
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = searchParams.get('sub') || 'dashboard';
-  const setActiveTab = (id) => setSearchParams({ sub: id });
-
   // El administrador de la organización ve quién creó cada empresa
   const { user, selectedCompany, setSelectedCompany } = useAuth();
   const esAdminMaster = user?.rol === 'Administrador';
+  // Una cuenta de CLIENTE (28-10-2026) ve solo «Clientes» con SUS empresas, sin
+  // crear, importar ni editar: el servidor le niega toda escritura del CRM.
+  const esCliente = user?.rol === 'Cliente';
+
+  const activeTab = esCliente ? 'list' : (searchParams.get('sub') || 'dashboard');
+  const setActiveTab = (id) => setSearchParams({ sub: id });
   // Qué universo de empresas se está mirando. '' es la cartera vigente; 'fuera'
   // son las que salieron de la planilla y hasta ahora no aparecían en ninguna
   // pestaña —eran 81— así que un ex cliente que volvía resultaba inencontrable.
@@ -370,7 +374,7 @@ const CRM = () => {
     (async () => {
       try {
         const user = JSON.parse(localStorage.getItem('user') || '{}');
-        if (!user.sessionId) return;
+        if (!user.sessionId || user.rol === 'Cliente') return;   // el equipo no es cosa del cliente
         const r = await getCatalogosApi(user.sessionId);
         const d = await r.json();
         if (d.success) setEjecutivos(d.ejecutivos || []);
@@ -522,7 +526,7 @@ const CRM = () => {
               gana el que va después en el DOM: el contenido. Resultado, en
               teléfono los botones «Importar» y «Crear cliente» se dibujaban
               ENCIMA del menú abierto. */}
-          <div className="flex flex-wrap items-center gap-3">
+          {!esCliente && <div className="flex flex-wrap items-center gap-3">
               {activeTab === 'list' && (
                 <button
                     onClick={() => setShowImport(true)}
@@ -545,7 +549,7 @@ const CRM = () => {
               >
                   <UserPlus size={14} /> {activeTab === 'prospectos' ? 'Crear Prospecto' : 'Crear Cliente'}
               </button>
-          </div>
+          </div>}
         </div>
       )}
 
@@ -583,14 +587,18 @@ const CRM = () => {
                 onBulkRegistrarPago={handleBulkRegistrarPago}
                 onBulkAsignarResponsable={handleBulkAsignarResponsable}
                 ejecutivos={ejecutivos}
-                onCrear={() => setShowCrearEmpresa(true)}
+                onCrear={esCliente ? undefined : () => setShowCrearEmpresa(true)}
+                soloLectura={esCliente}
                 esAdminMaster={esAdminMaster}
                 getCompletitud={completitudFicha}
                 getFaltantes={camposFaltantes}
             />
 
             <AnimatePresence>
-                {selectedClient && (
+                {selectedClient && esCliente && (
+                    <FichaClienteLectura empresaId={selectedClient.id} onClose={() => setSelectedClient(null)} />
+                )}
+                {selectedClient && !esCliente && (
                     <ClientDetailDrawer
                         client={selectedClient}
                         // Los planes vigentes salen de la cartera RECARGADA (28-10-2026):

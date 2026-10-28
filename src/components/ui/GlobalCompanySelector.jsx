@@ -145,13 +145,15 @@ const GlobalCompanySelector = () => {
                         <div className="max-h-60 overflow-y-auto custom-scrollbar">
                             {/* Vista consolidada: TODAS las empresas de la organización.
                                 Es una vista, no una empresa — por eso va aparte y rotulada como tal. */}
-                            <button
+                            {/* Al cliente no: el consolidado mezcla sus empresas y
+                                los módulos que usa piden una concreta. */}
+                            {user?.rol !== 'Cliente' && <button
                                 onClick={elegirConsolidado}
                                 className="w-full text-left px-4 py-2 text-xs text-slate-600 hover:bg-slate-100 rounded-lg border-b border-[#efe8dd] font-bold uppercase tracking-widest flex items-center justify-between gap-2"
                             >
                                 <span className="flex items-center gap-2"><Layers size={12} />{LABEL_CONSOLIDADO}</span>
                                 {!selectedCompany && <CheckCircle2 size={12} className="text-[#199b4d]" />}
-                            </button>
+                            </button>}
 
                             {error && (
                                 <div className="px-4 py-4 text-[11px] text-amber-700 bg-amber-50 rounded-lg m-1 flex gap-2">

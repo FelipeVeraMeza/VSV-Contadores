@@ -72,6 +72,7 @@ const formatDisplay = (str) => {
 
 const DocumentosDTE = () => {
   const { user, selectedCompany } = useAuth();
+  const esCliente = user?.rol === 'Cliente';
   const { principal } = useEmpresasLista();
   // Con la empresa principal seleccionada el backend devuelve el libro de la firma
   // —sus facturas a TODOS los clientes—, que es la vista global de facturación.
@@ -247,6 +248,7 @@ const DocumentosDTE = () => {
   // Sin esto, alguien que la lanzó y se fue a otra sección volvía y veía el
   // botón como si nada estuviera pasando, y la lanzaba de nuevo.
   useEffect(() => {
+    if (esCliente) return;
     (async () => {
       try {
         const r = await fetch(`${API_BASE_URL}/sincronizar-sii/progreso`, {
@@ -642,6 +644,9 @@ const DocumentosDTE = () => {
               Cada mes extra son más páginas que recorrer en el portal del SII,
               que es lento y corta sesiones largas; por eso el aviso en las
               opciones grandes y por eso 1 mes sigue siendo lo normal. */}
+          {/* El cliente no sincroniza: el robot entra con las claves de la
+              empresa y la ruta es solo del Administrador. Lo hace la oficina. */}
+          {!esCliente && (<>
           <select
             value={meses}
             onChange={(e) => setMeses(Number(e.target.value))}
@@ -678,6 +683,7 @@ const DocumentosDTE = () => {
                 <><Globe size={14} className="mr-2 text-indigo-400" /> Sincronizar el SII</>
             )}
           </Button>
+          </>)}
         </div>
       </div>
 
@@ -814,10 +820,13 @@ const DocumentosDTE = () => {
                             <div className="inline-flex items-center gap-2" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                             {/* Solo en VENTAS: una factura que nos emitieron (compra)
                                 no se le manda a nadie. */}
-                            {tipoVista === 'VENTAS' && dte.rut_cliente && (
+                            {/* WhatsApp y el PDF salen con la cuenta del SII de la
+                                FIRMA (78306207): a un cliente le bajarían otro
+                                documento con el mismo folio. Al cliente, no. */}
+                            {!esCliente && tipoVista === 'VENTAS' && dte.rut_cliente && (
                               <BotonWhatsappFactura dte={dte} sessionId={user?.sessionId} />
                             )}
-                            <button
+                            {!esCliente && <button
                               onClick={() => bajarPdf(dte)}
                               disabled={bajando === String(dte.folio)}
                               title={bajando === String(dte.folio)
@@ -828,7 +837,7 @@ const DocumentosDTE = () => {
                               {bajando === String(dte.folio)
                                 ? <Loader2 size={16} className="animate-spin text-blue-600" />
                                 : <Download size={16} />}
-                            </button>
+                            </button>}
                             </div>
                           </td>
                         </motion.tr>

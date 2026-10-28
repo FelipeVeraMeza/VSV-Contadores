@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 // IMPORTACIONES
 import SIILoginModal from '@/components/facturacion/modals/SIILoginModal';
 import EmisionDTE from '@/components/facturacion/tabs/EmisionDTE';
+import EmisionCliente from '@/components/facturacion/tabs/EmisionCliente';
 import DocumentosDTE from '@/components/facturacion/tabs/DocumentosDTE';
 import CobrosMensuales from '@/components/facturacion/tabs/CobrosMensuales';
 import FacturacionDashboard from '@/components/facturacion/tabs/FacturacionDashboard';
@@ -36,6 +37,7 @@ const Facturacion = () => {
   const { selectedCompany, user } = useAuth();
   const navigate = useNavigate();
   const isAdmin = user?.rol === 'Administrador';
+  const esCliente = user?.rol === 'Cliente';
   // Para distinguir "no eligió empresa" de "no tiene ninguna".
   const { empresas, isLoading: cargandoEmpresas } = useEmpresasLista();
   const empresaId = selectedCompany?.id;
@@ -77,6 +79,10 @@ const Facturacion = () => {
 
         {cargandoEmpresas ? (
           <p className="text-slate-400 text-xs mt-3 font-bold uppercase tracking-widest">Cargando tus empresas…</p>
+        ) : sinNinguna && esCliente ? (
+          <p className="text-slate-500 text-xs md:text-sm mt-3 font-medium max-w-md leading-relaxed">
+            Tu cuenta todavía no tiene una empresa vinculada. Escríbele a Simple Pyme y la dejamos lista.
+          </p>
         ) : sinNinguna ? (
           <>
             <p className="text-slate-500 text-xs md:text-sm mt-3 font-medium max-w-md leading-relaxed">
@@ -159,7 +165,10 @@ const Facturacion = () => {
               transition={{ duration: 0.2 }}
               className="h-full min-h-0"
             >
-              {activeTab === 'emision' && (
+              {/* El cliente emite a nombre de SU empresa con sus claves; el
+                  emisor de la oficina está atado al Cobro del Mes y a los planes. */}
+              {activeTab === 'emision' && esCliente && <EmisionCliente />}
+              {activeTab === 'emision' && !esCliente && (
                 <EmisionDTE
                   onEmitir={(tipo) => {
                     setTipoDocumentoSeleccionado(tipo);

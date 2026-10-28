@@ -505,11 +505,28 @@ const updateOwnProfileEnTx = async (tx, req, res) => {
 
         await tx.query('BEGIN');
 
-        const checkUser = await tx.query('SELECT id FROM usuario WHERE id = $1', [id]);
+        const checkUser = await tx.query('SELECT id, email_hash, rut_hash FROM usuario WHERE id = $1', [id]);
 
         if (checkUser.rows.length === 0) {
             await tx.query('ROLLBACK');
             return res.status(404).json({ success: false, message: "Usuario no encontrado." });
+        }
+
+        // EL CLIENTE NO CAMBIA SU CORREO NI SU RUT (28-10-2026). El enlace de
+        // «¿Olvidaste tu clave?» va al correo registrado, y el RUT es con lo que
+        // entra: si los pudiera cambiar con la sesión abierta, quien la tuviera
+        // (un equipo prestado) se quedaba con la cuenta. Los cambia Simple Pyme.
+        if (sessionUser.rol === 'Cliente') {
+            const actual = checkUser.rows[0];
+            const cambiaCorreo = email && generateHash(String(email).toLowerCase().trim()) !== actual.email_hash;
+            const cambiaRut = rut && String(rut).trim() && generateHash(cleanRut(rut)) !== actual.rut_hash;
+            if (cambiaCorreo || cambiaRut) {
+                await tx.query('ROLLBACK');
+                return res.status(403).json({
+                    success: false,
+                    message: 'Tu correo y tu RUT los cambia Simple Pyme. Escríbenos y lo actualizamos.',
+                });
+            }
         }
 
         // Validar que email no esté vacío

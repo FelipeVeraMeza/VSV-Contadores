@@ -1,13 +1,15 @@
 // ============================================================================
-// PORTAL DEL CLIENTE · primera versión (28-10-2026)
+// LO PROPIO DE UNA CUENTA DE CLIENTE (28-10-2026)
 // ----------------------------------------------------------------------------
-// Lo que ve un usuario con rol Cliente, y nada más (el candado general está en
-// middleware/auth.js: al Cliente se le niega toda ruta fuera de /api/portal).
+// El cliente usa la misma página que la oficina con menos pestañas. Lo que esa
+// página no tenía para él vive acá:
 //
-//   · Inicio      — compras y ventas del período, del libro de SU empresa.
-//   · Mi empresa  — su ficha: plan contratado y sus facturas con Simple Pyme.
-//   · Facturas    — sus últimas 20 facturas emitidas, y emitir una nueva.
+//   · resumen — el Dashboard: compras y ventas del período de SU empresa.
+//   · ficha   — CRM › Mis empresas: su ficha en solo lectura (plan y su cuenta
+//               con Simple Pyme), sin nada interno de la oficina.
+//   · emitir  — Facturación › Emitir DTE a nombre de su empresa.
 //
+// El candado general está en middleware/auth.js (RUTAS_DEL_CLIENTE).
 // SUS EMPRESAS son las de `audita`: un representante legal puede tener varias.
 // Cada endpoint que recibe una empresa pasa por `empresaDelPortal`, que exige
 // que sea suya y que no sea la de la firma.
@@ -27,8 +29,6 @@ import { credencialesParaFacturar, describirCredenciales } from '../utils/creden
 import { claveDeCuenta, cuentaOcupada, tomarCuenta, soltarCuenta, motivoOcupada } from '../utils/candadoSii.js';
 import { emitirFacturaPuppeteer, estadoFacturaManual } from '../components/facturacion/scripts/factura_manual.mjs';
 
-// Cuántas facturas muestra el historial del portal.
-export const LIMITE_HISTORIAL = 20;
 
 // Mismo criterio que el panel de inicio de la oficina (dashboard.controllers.js):
 // la nota de crédito (61) resta, la de débito (56) suma.
@@ -66,27 +66,6 @@ const empresaDelPortal = async (req, empresaId) => {
 };
 
 const noEsTuya = (res) => res.status(404).json({ success: false, message: 'Esa empresa no está en tu cuenta.' });
-
-// ── GET /api/portal/empresas ────────────────────────────────────────────────
-export const misEmpresas = async (req, res) => {
-    try {
-        const { rows } = await pool.query(
-            `SELECT e.id, e.razon_social, e.rut_encrypted, e.giro
-               FROM empresa e
-               JOIN audita a ON a.empresa_id = e.id AND a.usuario_id = $1
-              WHERE e.organizacion_id IS NOT DISTINCT FROM $2::uuid
-                AND e.es_principal IS NOT TRUE
-              ORDER BY e.razon_social`,
-            [req.user.usuarioId, req.user.organizacionId || null]);
-        return res.json({
-            success: true,
-            empresas: rows.map(e => ({ id: e.id, razonSocial: e.razon_social, rut: rutLegible(e.rut_encrypted), giro: e.giro })),
-        });
-    } catch (error) {
-        console.error('❌ Portal · mis empresas:', error.message);
-        return res.status(500).json({ success: false, message: 'No se pudieron cargar tus empresas.' });
-    }
-};
 
 // ── GET /api/portal/empresas/:id/resumen?periodo=YYYY-MM ────────────────────
 // El panel de inicio: ventas y compras del período contra el mes anterior, los
@@ -213,35 +192,6 @@ export const ficha = async (req, res) => {
     } catch (error) {
         console.error('❌ Portal · ficha:', error.message);
         return res.status(500).json({ success: false, message: 'No se pudo cargar la ficha.' });
-    }
-};
-
-// ── GET /api/portal/empresas/:id/facturas ───────────────────────────────────
-export const historial = async (req, res) => {
-    const empresa = await empresaDelPortal(req, req.params.id).catch(() => null);
-    if (!empresa) return noEsTuya(res);
-
-    try {
-        const { rows } = await pool.query(
-            `SELECT tipo_dte, folio, fecha_emision, rut_cliente, razon_social_cliente,
-                    monto_neto, monto_iva, monto_total
-               FROM documentos_emitidos_empresa
-              WHERE empresa_id = $1
-              ORDER BY fecha_emision DESC NULLS LAST, folio DESC
-              LIMIT ${LIMITE_HISTORIAL}`, [empresa.id]);
-        return res.json({
-            success: true,
-            limite: LIMITE_HISTORIAL,
-            facturas: rows.map(r => ({
-                tipoDte: r.tipo_dte, folio: Number(r.folio), fechaEmision: r.fecha_emision,
-                rutReceptor: r.rut_cliente, receptor: r.razon_social_cliente,
-                neto: Math.round(Number(r.monto_neto) || 0), iva: Math.round(Number(r.monto_iva) || 0),
-                total: Math.round(Number(r.monto_total) || 0),
-            })),
-        });
-    } catch (error) {
-        console.error('❌ Portal · historial:', error.message);
-        return res.status(500).json({ success: false, message: 'No se pudo cargar el historial.' });
     }
 };
 

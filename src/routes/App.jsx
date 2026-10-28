@@ -36,12 +36,6 @@ const LandingOficinaVirtual = lazy(() => import('../components/oficinaVirtual/pu
 const ContratarOficinaVirtual = lazy(() => import('../components/oficinaVirtual/publico/ContratarOficinaVirtual.jsx'));
 const SolicitudOficinaVirtual = lazy(() => import('../components/oficinaVirtual/publico/SolicitudOficinaVirtual.jsx'));
 const OficinaVirtual = lazy(() => import('../components/OficinaVirtual.jsx'));
-// Portal del cliente · 28-10-2026. Lo único que ve una cuenta con rol Cliente.
-const PortalCliente = lazy(() => import('../components/portal/PortalCliente.jsx'));
-const InicioPortal = lazy(() => import('../components/portal/InicioPortal.jsx'));
-const MiEmpresaPortal = lazy(() => import('../components/portal/MiEmpresaPortal.jsx'));
-const FacturasPortal = lazy(() => import('../components/portal/FacturasPortal.jsx'));
-const PerfilPortal = lazy(() => import('../components/portal/PerfilPortal.jsx'));
 
 const ScrollToTop = () => {
   const { pathname } = useLocation();
@@ -66,13 +60,19 @@ const ProtectedRoute = ({ isAdminRequired = false }) => {
   return <Outlet />;
 };
 
+// LA OFICINA NO ES DEL CLIENTE · 28-10-2026
+// Una cuenta Cliente usa la misma página con cuatro secciones: Dashboard, CRM
+// (sus empresas), Facturación (emitir e historial) y Mi Perfil. Cualquier otra
+// sección, escrita a mano en la barra de direcciones, lo devuelve al Dashboard
+// en vez de mostrarle una pantalla que el servidor respondería con 403.
+const SoloEquipo = ({ children }) => {
+  const { user } = useAuth();
+  return user?.rol === 'Cliente' ? <Navigate to="/dashboard" replace /> : children;
+};
+
 function App() {
-  const { isAuthenticated, login, register, user } = useAuth();
-  // Un Cliente vive en /portal: la oficina (MainPage y sus módulos) no se le
-  // monta nunca. El servidor igual le cierra el resto de la API; esto es para
-  // que no aterrice en pantallas que responderían 403.
-  const esCliente = user?.rol === 'Cliente';
-  const inicio = esCliente ? '/portal' : '/dashboard';
+  const { isAuthenticated, login, register } = useAuth();
+  const inicio = '/dashboard';
 
   return (
     <>
@@ -123,20 +123,7 @@ function App() {
           <Route path="/oficina-virtual/solicitud/:token" element={<SolicitudOficinaVirtual />} />
           {esDominioOficinaVirtual() && <Route path="/" element={<Navigate to={`/oficina-virtual${window.location.search}`} replace />} />}
 
-          {/* --- 🔐 PORTAL DEL CLIENTE --- */}
-          {esCliente && (
-            <Route element={<ProtectedRoute isAdminRequired={false} />}>
-              <Route path="/portal" element={<PortalCliente />}>
-                <Route index element={<InicioPortal />} />
-                <Route path="empresa" element={<MiEmpresaPortal />} />
-                <Route path="facturas" element={<FacturasPortal />} />
-                <Route path="perfil" element={<PerfilPortal />} />
-              </Route>
-            </Route>
-          )}
-
           {/* --- 🔐 RUTAS PRIVADAS --- */}
-          {!esCliente && (
           <Route element={<ProtectedRoute isAdminRequired={false} />}>
 
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
@@ -155,31 +142,29 @@ function App() {
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/perfil" element={<ProfileEditor />} />
               <Route path="/CRM" element={<CRM />} />
-              <Route path="/documentacion" element={<Documentacion />} />
-              <Route path="/comunicaciones" element={<Comunicaciones />} />
-              <Route path="/tareas" element={<Tareas />} />
-              <Route path="/contabilidad" element={<Contabilidad />} />
-              <Route path="/rrhh" element={<RecursosHumanos />} />
+              <Route path="/documentacion" element={<SoloEquipo><Documentacion /></SoloEquipo>} />
+              <Route path="/comunicaciones" element={<SoloEquipo><Comunicaciones /></SoloEquipo>} />
+              <Route path="/tareas" element={<SoloEquipo><Tareas /></SoloEquipo>} />
+              <Route path="/contabilidad" element={<SoloEquipo><Contabilidad /></SoloEquipo>} />
+              <Route path="/rrhh" element={<SoloEquipo><RecursosHumanos /></SoloEquipo>} />
               <Route path="/facturacion" element={<Facturacion />} />
-              <Route path="/declaraciones" element={<Declaraciones />} />
-              <Route path="/operacion-renta" element={<OperacionRenta />} />
-              <Route path="/bancos" element={<Bancos />} />
-              <Route path="/oficina-virtual-admin" element={<OficinaVirtual />} />
+              <Route path="/declaraciones" element={<SoloEquipo><Declaraciones /></SoloEquipo>} />
+              <Route path="/operacion-renta" element={<SoloEquipo><OperacionRenta /></SoloEquipo>} />
+              <Route path="/bancos" element={<SoloEquipo><Bancos /></SoloEquipo>} />
+              <Route path="/oficina-virtual-admin" element={<SoloEquipo><OficinaVirtual /></SoloEquipo>} />
 
               {/* Administración accesible a todos los roles: el recorte de
                   módulos se hace por usuario en la BD, no rebotando por rol.
                   Antes un Cliente que entraba acá era devuelto al dashboard. */}
               <Route path="/admin">
-                <Route index element={<Administracion />} />
-                <Route path="usuarios" element={<GestionUsuarios />} />
-                <Route path="empresas" element={<GestionEmpresas />} />
+                <Route index element={<SoloEquipo><Administracion /></SoloEquipo>} />
+                <Route path="usuarios" element={<SoloEquipo><GestionUsuarios /></SoloEquipo>} />
+                <Route path="empresas" element={<SoloEquipo><GestionEmpresas /></SoloEquipo>} />
               </Route>
             </Route>
           </Route>
-          )}
 
-          {/* Un Cliente no tiene la ruta "/": mandarlo ahí lo dejaría girando. */}
-          <Route path="*" element={<Navigate to={esCliente ? '/portal' : '/'} replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         
         </Routes>
       </Suspense>

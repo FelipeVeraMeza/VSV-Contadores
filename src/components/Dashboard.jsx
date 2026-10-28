@@ -10,8 +10,9 @@ import { useAuth } from '@/hooks/useAuth.jsx';
 import { useQuery } from '@tanstack/react-query';
 import { getDashboardApi } from '@/services/dashboardService';
 import { useNavigate } from 'react-router-dom';
+import ResumenCliente from '@/components/dashboard/ResumenCliente';
 
-const Dashboard = () => { 
+const DashboardEquipo = () => { 
   const navigate = useNavigate();
   const { user, selectedCompany, logout } = useAuth();
 
@@ -278,6 +279,13 @@ const Dashboard = () => {
       </div>
     </div>
   );
+};
+
+// El cliente (28-10-2026) entra al mismo Dashboard, pero ve las compras y
+// ventas del período de SU empresa en vez del panel de la oficina.
+const Dashboard = () => {
+  const { user } = useAuth();
+  return user?.rol === 'Cliente' ? <ResumenCliente /> : <DashboardEquipo />;
 };
 
 export default Dashboard;

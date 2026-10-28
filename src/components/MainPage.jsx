@@ -64,6 +64,9 @@ function MainPage() {
   // haga clic y aterrice en otra pantalla sin explicación—; el candado de verdad
   // está en el backend, que responde 403.
   const esAdministrador = user?.rol === 'Administrador';
+  // Una cuenta de CLIENTE (28-10-2026) usa esta misma página con menos
+  // pestañas: ver `menu` más abajo. El candado de verdad está en el servidor.
+  const esCliente = user?.rol === 'Cliente';
 
   // El CRM es la CARTERA: quiénes son los clientes y cómo va la relación.
   // Hablarles —correo, WhatsApp— se mudó a Comunicaciones, que es su propio
@@ -259,6 +262,16 @@ function MainPage() {
     return user.modulos[bandera] !== false;
   });
 
+  // EL MENÚ DEL CLIENTE: Dashboard (sus compras y ventas), CRM (solo sus
+  // empresas, para mirar), Facturación (emitir e historial: el submenú ya
+  // esconde lo del Administrador) y Mi Perfil (sus datos y claves del SII).
+  const SUB_DEL_CLIENTE = { CRM: [{ id: 'list', name: 'Mis empresas', icon: Building2 }] };
+  const menu = esCliente
+    ? modules
+        .filter((m) => ['dashboard', 'CRM', 'facturacion', 'perfil'].includes(m.id))
+        .map((m) => (SUB_DEL_CLIENTE[m.id] ? { ...m, sub: SUB_DEL_CLIENTE[m.id] } : m))
+    : modulosVisibles;
+
   // El modo "rail" (solo íconos) aplica únicamente en escritorio.
   const rail = railCollapsed && windowWidth >= 1024;
 
@@ -315,7 +328,7 @@ function MainPage() {
 
               {/* Navegación (con scroll propio) */}
               <nav className="flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar p-3 space-y-1.5">
-                {modulosVisibles.map((m) => {
+                {menu.map((m) => {
                   const Icon = m.icon;
                   const isActive = location.pathname.startsWith(m.path);
                   const tieneSub = Array.isArray(m.sub) && m.sub.length > 0;
@@ -399,6 +412,10 @@ function MainPage() {
             <div className="flex items-center gap-1 sm:gap-4 flex-shrink-0">
               {/* Se marca en verde cuando está abierto: sin eso, con el panel
                   cerrado en móvil no hay forma de saber si sigue activo. */}
+              {/* Asistente, quién está conectado, avisos y facturación pendiente
+                  son del equipo: al cliente no se le muestran (y el servidor
+                  igual se los negaría). */}
+              {!esCliente && (<>
               <button
                 onClick={alternarAsistente}
                 title="Asistente VSV AI"
@@ -413,6 +430,7 @@ function MainPage() {
               <QuienEstaConectado />
               <CampanaNotificaciones />
               <AvisoFacturacion />
+              </>)}
               <div className="hidden md:block text-right mr-2">
                 <p className="text-[#1a1c1e] text-sm font-bold italic uppercase">{user?.nombre}</p>
                 <p className="text-[9px] font-black uppercase text-[#199b4d] tracking-widest">{user?.rol}</p>
@@ -436,7 +454,7 @@ function MainPage() {
             escritorio le quita ancho al contenido —que se reacomoda— en vez de
             taparlo. Consultarlo casi siempre es para contrastar con lo que hay
             en pantalla, y un panel que tapa obliga a cerrarlo para comparar. */}
-        <PanelAsistente abierto={asistenteAbierto} onCerrar={alternarAsistente} />
+        {!esCliente && <PanelAsistente abierto={asistenteAbierto} onCerrar={alternarAsistente} />}
       </div>
     </LlamadaProvider>
   );

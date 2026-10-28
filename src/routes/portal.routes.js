@@ -1,26 +1,28 @@
 import { Router } from 'express';
 import { requireSession } from '../middleware/auth.js';
 import { envioMasivoLimiter } from '../config/security.js';
-import { misEmpresas, resumen, ficha, historial, emitirFactura, progreso } from '../controllers/portal.controllers.js';
+import { resumen, ficha, emitirFactura, progreso } from '../controllers/portal.controllers.js';
 
+// Lo que la página necesita para una cuenta de CLIENTE y no existía para la
+// oficina: el resumen de compras y ventas del Dashboard, la ficha en solo
+// lectura del CRM y emitir a nombre de su propia empresa. El resto (la lista
+// de empresas, el CRM, el historial) usa las rutas de siempre, que ya recortan
+// por `audita` (ver RUTAS_DEL_CLIENTE en middleware/auth.js).
 const router = Router();
 
-// El portal es SOLO del rol Cliente. El equipo tiene sus módulos; abrirle esto
-// también le dejaría emitir a nombre de un cliente desde una pantalla pensada
-// para el cliente, con sus propias claves del SII.
+// Solo del rol Cliente. Abrirle esto al equipo le dejaría emitir a nombre de un
+// cliente desde una pantalla pensada para el cliente.
 const soloCliente = (req, res, next) => {
     if (req.user?.rol !== 'Cliente') {
-        return res.status(403).json({ success: false, message: 'El portal es para las cuentas de cliente.' });
+        return res.status(403).json({ success: false, message: 'Esta sección es para las cuentas de cliente.' });
     }
     next();
 };
 
 router.use(requireSession, soloCliente);
 
-router.get('/empresas', misEmpresas);
 router.get('/empresas/:id/resumen', resumen);
 router.get('/empresas/:id/ficha', ficha);
-router.get('/empresas/:id/facturas', historial);
 // Emitir es un documento tributario real: mismo freno que los envíos masivos.
 router.post('/empresas/:id/facturas', envioMasivoLimiter, emitirFactura);
 router.get('/progreso', progreso);

@@ -49,6 +49,15 @@ const DOCUMENTOS = [
         resumen: 'Cómo se trabaja el mes: estados, de dónde sale cada cifra, avisos al cliente y la planilla de Previred.',
         modulo: 'Declaraciones',
     },
+    // Acceso de clientes · 28-10-2026. Los 200 requerimientos (100 funcionales,
+    // 100 no funcionales) con su estado, para ir marcando el avance.
+    {
+        id: 'acceso-clientes',
+        titulo: 'Acceso de clientes · requerimientos',
+        archivo: 'cliente-requerimientos.md',
+        resumen: 'El cliente entra a la misma página con menos pestañas: qué ve, qué no, qué está hecho y qué falta.',
+        modulo: 'Administración',
+    },
     {
         id: 'crm',
         titulo: 'CRM · Clientes y Prospectos',

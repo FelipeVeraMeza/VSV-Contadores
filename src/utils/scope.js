@@ -77,11 +77,16 @@ export const empresaPermitida = async (req, empresaId) => {
     if (!empresaEsValida(empresaId) || !RE_UUID.test(String(empresaId))) return null;
 
     const { rows } = await pool.query(
-        'SELECT id, organizacion_id FROM empresa WHERE id = $1',
+        'SELECT id, organizacion_id, es_principal FROM empresa WHERE id = $1',
         [empresaId]
     );
     const empresa = rows[0];
     if (!empresa) return null;
+
+    // Un CLIENTE nunca ve la empresa de la firma (28-10-2026): su libro son las
+    // ventas de Simple Pyme a toda la cartera. Aunque alguien se la asigne en
+    // `audita` por error, acá se corta.
+    if (req.user?.rol === 'Cliente' && empresa.es_principal === true) return null;
 
     // 1 · Aislamiento entre organizaciones. No se negocia.
     if ((empresa.organizacion_id || null) !== (req.user?.organizacionId || null)) return null;

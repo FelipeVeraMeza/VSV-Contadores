@@ -135,6 +135,18 @@ const SQL_FALTA_COBRO = (alias, extra) => `
                  FROM cobro_mensual cm
                 WHERE cm.empresa_id = e.id AND cm.estado = 'PENDIENTE_PAGO' ${extra}) AS falta_${alias}`;
 
+// Lo que de la fila del CRM NO viaja a una cuenta Cliente (ver getClientesCRM).
+const SOLO_DE_LA_OFICINA = [
+    'rut_encrypted', 'notas', 'importante', 'responsableId', 'responsableNombre', 'score',
+    'precioSugerido', 'tieneClaveWeb', 'tieneClaveSII', 'tieneClavePrevired',
+    'pagadores', 'ultimoPagador', 'contactosNombres', 'ultimaModificacion', 'planHistorial',
+];
+const paraElCliente = (fila) => {
+    const limpia = { ...fila };
+    for (const campo of SOLO_DE_LA_OFICINA) delete limpia[campo];
+    return limpia;
+};
+
 export const getClientesCRM = async (req, res) => {
     try {
         // Multi-tenant por organización:
@@ -199,6 +211,9 @@ export const getClientesCRM = async (req, res) => {
             empresaParams.push(req.user.usuarioId);
             auditaJoin = ` JOIN audita a ON a.empresa_id = e.id AND a.usuario_id = $${empresaParams.length} `;
         }
+        // Un cliente nunca ve la empresa de la firma, aunque se la asignen por
+        // error (mismo corte que empresaPermitida en utils/scope.js).
+        if (esCliente) whereClauses.push('e.es_principal IS NOT TRUE');
 
         // Para el administrador: subconsulta con el creador (primer usuario en audita)
         // y su rol, para poder distinguir empresas creadas por clientes.
@@ -757,6 +772,19 @@ export const getClientesCRM = async (req, res) => {
             precioNeto: parseFloat(r.precio_neto) || 0,
             rrhhGratis: parseInt(r.rrhh_gratis) || 0,
         }));
+
+        // EL CLIENTE VE SU FICHA, NO LA DE LA OFICINA (28-10-2026). Sus empresas
+        // ya vienen recortadas por `audita`; acá se le quita lo interno: notas y
+        // bitácora, la nota urgente, quién lo atiende, el score, el precio que
+        // «debería» pagar, qué claves tiene cargadas, y el tarifario completo.
+        if (esCliente) {
+            return res.json({
+                success: true,
+                clients: clients.map(paraElCliente),
+                planes: [], serviciosDisponibles: [], preciosPlanTramo: [],
+                total: clients.length,
+            });
+        }
 
         return res.json({
             success: true,

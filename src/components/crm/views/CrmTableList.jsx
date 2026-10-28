@@ -49,6 +49,7 @@ const CrmTableList = ({
     // que pueden hacerse cargo de un cliente.
     onBulkAsignarResponsable, ejecutivos = [],
     esAdminMaster = false, // Solo el Administrador master ve la columna "Creado por"
+    soloLectura = false,   // Cuenta de cliente: mira sus empresas, sin acciones masivas
     getCompletitud = () => 0, // Medidor de completitud de ficha (0-100)
     getFaltantes = () => []   // Qué campos faltan, para poder decirlo
 }) => {
@@ -529,7 +530,7 @@ const CrmTableList = ({
                     <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
                         Mostrando <span className="text-slate-900">{sortedClients.length}</span> {sortedClients.length === 1 ? 'cliente' : 'clientes'}
                     </span>
-                    {!selectMode ? (
+                    {soloLectura ? null : !selectMode ? (
                         <button onClick={() => setSelectMode(true)} className="flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900 transition-colors">
                             <CheckSquare size={12} /> Seleccionar
                         </button>
