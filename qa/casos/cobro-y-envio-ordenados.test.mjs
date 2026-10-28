@@ -18,7 +18,7 @@ import { pool, cerrar } from '../arnes.mjs';
 import { resumenCobros } from '../../src/controllers/cobros.controllers.js';
 import { getCorreosLogController } from '../../src/controllers/dte.controllers.js';
 import { saldoDeCobro } from '../../src/lib/montosCobro.js';
-import { sqlPlanTocaEnMes } from '../../src/utils/planPeriodico.js';
+import { generarCobrosDelMes } from '../../src/services/cobrosPorPlan.js';
 
 after(cerrar);
 
@@ -106,17 +106,22 @@ describe('Sincronizar con CRM', () => {
   test('no depende de una regla única que ya no existe, y no duplica al ya facturado', async () => {
     const ctrl = await leer('controllers/cobros.controllers.js');
     assert.doesNotMatch(ctrl, /ON CONFLICT \(empresa_id, periodo\) DO/);
-    const bloque = ctrl.slice(ctrl.indexOf('export const generarCobros'), ctrl.indexOf('// 2. BAJA'));
-    assert.match(bloque, /NOT EXISTS \(\s*SELECT 1 FROM cobro_mensual c\s*WHERE c\.empresa_id = e\.id/);
-    // La consulta de verdad, pero solo EXPLAIN: no inserta nada.
-    const sql = bloque.match(/`(\s*INSERT INTO cobro_mensual[\s\S]*?)`,/)[1]
-      .replace('${SQL_PRECIO_MENSUAL}', 'COALESCE(e.precio_mensual, p.precio_base, 0)')
-      .replace('${SQL_EMPRESA_FACTURABLE}', ctrl.match(/const SQL_EMPRESA_FACTURABLE = `([\s\S]*?)`;/)[1])
-      // Plan anual (07-10-2026): la regla de periodicidad del plan.
-      .replace('${sqlPlanTocaEnMes(MES_EN_CURSO_SQL)}',
-               sqlPlanTocaEnMes(ctrl.match(/const MES_EN_CURSO_SQL = `([\s\S]*?)`;/)[1]));
-    assert.doesNotMatch(sql, /\$\{/, 'quedó un ${…} sin reemplazar en la consulta');
-    await pool.query(`EXPLAIN ${sql}`, [await org()]);
+    // Desde el 28-10-2026 la generación es por PLAN (services/cobrosPorPlan.js):
+    // «ya facturado» se pregunta por cualquier cobro DE ESE PLAN en el mes.
+    // Antes era por cualquier cobro del cliente, y una factura extra lo dejaba
+    // sin mensualidad (AMIL, octubre 2026; ver cobro-por-plan.test.mjs).
+    assert.match(ctrl.slice(ctrl.indexOf('export const generarCobros')), /generarCobrosDelMes\(client, \{ organizacionId, mes: MES_EN_CURSO_SQL \}\)/);
+    const servicio = await leer('services/cobrosPorPlan.js');
+    assert.match(servicio, /NOT EXISTS \(SELECT 1 FROM cobro_mensual c WHERE c\.empresa_plan_id = ep\.id AND c\.periodo = \$\{mes\}\)/);
+    // La consulta de verdad, acotada a NINGUNA empresa y deshecha al final.
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      const r = await generarCobrosDelMes(c, {
+        organizacionId: await org(), empresaIds: [],
+        mes: ctrl.match(/const MES_EN_CURSO_SQL = `([\s\S]*?)`;/)[1] });
+      assert.deepEqual(r, { generados: 0, removidos: 0 });
+    } finally { await c.query('ROLLBACK'); c.release(); }
   });
 
   test('si falla, la pantalla no dice «✅»', async () => {
