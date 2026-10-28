@@ -613,6 +613,29 @@ const CobrosMensuales = () => {
 
   useEffect(() => { cargar(); }, [cargar]);
 
+  // BÚSQUEDA POR FOLIO · 27-10-2026
+  //
+  // «Quiero filtrar por número de factura y no aparece» (Felipe). La lista solo
+  // tiene el mes elegido, y la factura 1576 puede ser de cualquier otro. Cuando
+  // lo escrito es un número de 3+ dígitos se pregunta al servidor por ese folio
+  // en todos los períodos y lo que vuelva se suma a la lista (la columna de
+  // período aparece sola si mezcla meses). Depende de `cobros` para refrescarse
+  // después de cada `cargar()`: así un pago marcado sobre esa fila se ve al tiro.
+  const [cobrosPorFolio, setCobrosPorFolio] = useState([]);
+  const folioBuscado = /^\d{3,}$/.test(busqueda.trim()) ? busqueda.trim() : '';
+  useEffect(() => {
+    if (!folioBuscado || !user?.sessionId) { setCobrosPorFolio([]); return; }
+    let cancelado = false;
+    const t = setTimeout(async () => {
+      try {
+        const r = await getCobrosApi(user.sessionId, { folio: folioBuscado });
+        const d = await r.json();
+        if (!cancelado) setCobrosPorFolio(d?.success ? (d.cobros || []) : []);
+      } catch { if (!cancelado) setCobrosPorFolio([]); }
+    }, 350);
+    return () => { cancelado = true; clearTimeout(t); };
+  }, [folioBuscado, user?.sessionId, cobros]);
+
   const generar = async () => {
     setGenerando(true);
     try {
@@ -1006,8 +1029,13 @@ const CobrosMensuales = () => {
     // "12.345.678-9" indistintamente y ambas formas tienen que encontrar la fila.
     const term = busqueda.trim().toLowerCase();
     const termRut = term.replace(/[.\-\s]/g, '');
-    return cobros.filter(c => {
-      // Se busca por empresa, RUT, correo y por las personas asociadas
+    // Lo encontrado por folio en otros meses se suma sin repetir lo que ya está.
+    const ids = new Set(cobros.map(c => c.id));
+    const base = cobrosPorFolio.length
+      ? [...cobros, ...cobrosPorFolio.filter(c => !ids.has(c.id))]
+      : cobros;
+    return base.filter(c => {
+      // Se busca por empresa, RUT, folio, correo y por las personas asociadas
       // (representante legal, contacto o tercero): en la práctica uno se acuerda
       // del nombre de quien atiende, no siempre de la razón social.
       const personas = (c.personas || [])
@@ -1015,6 +1043,7 @@ const CobrosMensuales = () => {
       const heno = `${c.razonSocial || ''} ${c.correo || ''} ${c.nombreRep || ''} ${personas}`.toLowerCase();
       const matchTexto = !term
         || heno.includes(term)
+        || (!!c.folio && String(c.folio).includes(term))
         || (!!termRut && String(c.rut || '').replace(/[.\-\s]/g, '').toLowerCase().includes(termRut));
       if (!matchTexto) return false;
       if (filtro === 'TODOS') return true;
@@ -1025,7 +1054,7 @@ const CobrosMensuales = () => {
       if (filtro === 'EN_CERO') return noSeFactura(c);
       return c.estado === filtro;
     });
-  }, [cobros, filtro, busqueda]);
+  }, [cobros, cobrosPorFolio, filtro, busqueda]);
 
   // ¿LA LISTA MEZCLA MESES? · 24-09-2026
   //
@@ -1301,7 +1330,7 @@ const CobrosMensuales = () => {
         <div className="relative flex-1 min-w-[180px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
           <input
-            placeholder="Buscar empresa, RUT, correo o persona..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar empresa, RUT, folio, correo o persona..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
             className="w-full pl-9 pr-3 py-1.5 bg-white border border-[#efe8dd] rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-400"
           />
         </div>
@@ -1705,7 +1734,12 @@ const CobrosMensuales = () => {
                     pasó a ser condicional. */}
                 {filtrados.length === 0 && (
                   <tr><td colSpan={variosMeses ? 9 : 8} className="p-10 text-center text-slate-400 text-xs">
-                    No hay cobros que coincidan con el filtro.
+                    {folioBuscado && filtro !== 'TODOS' && cobrosPorFolio.length > 0
+                      ? <>La factura {folioBuscado} existe, pero no está en «{FILTROS.find(f => f.id === filtro)?.label}».{' '}
+                          <button onClick={() => setFiltro('TODOS')} className="underline text-slate-600">Ver en Todos</button></>
+                      : folioBuscado
+                        ? `No hay ninguna factura con folio ${folioBuscado} en ningún mes, ni empresa o RUT que coincida.`
+                        : 'No hay cobros que coincidan con el filtro.'}
                   </td></tr>
                 )}
               </tbody>

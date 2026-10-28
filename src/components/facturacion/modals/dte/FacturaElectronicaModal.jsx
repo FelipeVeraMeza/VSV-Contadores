@@ -886,17 +886,36 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
         pagoPrevio: yaPagada.activo ? { medio: yaPagada.medio, fecha: yaPagada.fecha } : null,
       };
 
-      const res = await apiDTE.emitirManual(payload);
-
-      const data = await res.json();
-      if (!res.ok || data?.ok === false) throw new Error(data?.error || "Error SII");
+      // «Error SII» a secas no decía nada (27-10-2026). Si el servidor se cae a
+      // media emisión, Railway responde su propio JSON con `message` y sin
+      // `error`; y si se corta la red, ni siquiera hay respuesta. Cada caso
+      // dice ahora qué pasó y qué hacer.
+      let res;
+      try {
+        res = await apiDTE.emitirManual(payload);
+      } catch {
+        throw new Error('Se cortó la conexión con el servidor mientras se emitía. '
+          + 'Antes de volver a intentar, revisa en Cobro del Mes si la factura alcanzó a emitirse.');
+      }
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.ok === false) {
+        if (!data?.error) {
+          throw new Error(`El servidor no respondió bien (HTTP ${res.status}${data?.message ? `: ${data.message}` : ''}). `
+            + 'Puede haberse reiniciado a media emisión: revisa en Cobro del Mes si la factura alcanzó a emitirse antes de reintentar.');
+        }
+        const intentos = data.intentos > 1 ? ` Se intentó ${data.intentos} veces de forma automática.` : '';
+        const enviado = data.enviadoAlSii
+          ? ' OJO: el robot ya había enviado la factura al SII cuando falló, así que NO se reintentó para no duplicarla. Revisa en el SII si quedó emitida antes de volver a emitirla.'
+          : '';
+        throw new Error(`${data.paso ? `En el paso «${data.paso}»: ` : ''}${data.error}${intentos}${enviado}`);
+      }
 
       setFolioGenerado(data.folio);
       setResultadoPago(yaPagada.activo ? { pagada: data.pagada === true, aviso: data.avisoPago || null } : null);
       setResultadoPlan(data.plan || data.avisoPlan ? { ...(data.plan || {}), aviso: data.avisoPlan || data.plan?.aviso || null } : null);
       setIsFinished(true);
     } catch (err) {
-      toast({ variant: "destructive", title: "Fallo de Emisión", description: err.message });
+      toast({ variant: "destructive", title: "No se pudo emitir la factura", description: err.message, duration: 30000 });
     } finally {
       setIsSubmitting(false);
     }
@@ -946,6 +965,13 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                     <p className="text-sm text-white font-bold text-center min-h-[1.4em]">
                       {avanceManual.paso || 'Preparando…'}
                     </p>
+                    {/* Reintento automático: qué falló y que se está intentando de nuevo solo. */}
+                    {avanceManual.fallosPrevios?.length > 0 && (
+                      <div className="mt-3 rounded-lg bg-amber-500/15 border border-amber-400/30 px-3 py-2 text-[11px] text-amber-100 leading-relaxed">
+                        <b>Reintentando automáticamente · intento {avanceManual.intento} de {avanceManual.intentos}.</b>
+                        {avanceManual.fallosPrevios.map((f, i) => <div key={i} className="mt-1 opacity-90">{f}</div>)}
+                      </div>
+                    )}
                   </div>
 
                   <p className="text-slate-500 text-[11px] text-center mt-4 leading-relaxed">

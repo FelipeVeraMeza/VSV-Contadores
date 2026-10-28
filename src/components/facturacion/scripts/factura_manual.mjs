@@ -75,6 +75,10 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
     
     let razonSocialCapturadaDelSII = null;
     let browser, page, client;
+    // ¿Ya se apretó «Firmar y enviar»? Desde ese clic la factura puede existir
+    // en el SII aunque el robot no alcance a leer el folio, y reintentar la
+    // duplicaría. El controlador solo reintenta solo si esto sigue en false.
+    let enviadoAlSii = false;
 
     // 1. INICIAMOS LA CONEXIÓN A LA BASE DE DATOS
     client = new Client({
@@ -422,7 +426,8 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
         console.log('🔒 Ingresando clave y enviando factura...');
         await page.focus('#myPass');
         await page.type('#myPass', credSii.SII_PFX_PASS, { delay: 50 });
-        await delay(500); 
+        await delay(500);
+        enviadoAlSii = true;
         await Promise.all([
             page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 60000 }).catch(() => {}),
             page.evaluate(() => {
@@ -703,6 +708,9 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
         // Se guarda el motivo para que la pantalla pueda decir QUÉ falló y en
         // qué paso, en vez de solo apagarse.
         estadoFacturaManual.error = error.message;
+        error.enviadoAlSii = enviadoAlSii;
+        error.paso = estadoFacturaManual.paso;
+        error.numeroPaso = estadoFacturaManual.numero;
         throw error;
     } finally {
         // Pase lo que pase, el proceso deja de estar activo: si no, la pantalla

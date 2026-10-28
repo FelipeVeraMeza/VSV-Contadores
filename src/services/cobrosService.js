@@ -3,9 +3,11 @@ import { fetchWithAuth } from './apiClient';
 // Cobros del periodo (por defecto, el mes en curso)
 // vencidos:true trae la mora de TODOS los períodos (ignora el mes elegido), porque
 // una factura vencida hay que cobrarla venga del mes que venga.
-export const getCobrosApi = (sessionId, { periodo, estado, vencidos } = {}) => {
+// folio busca esa factura en TODOS los períodos (también ignora el mes elegido).
+export const getCobrosApi = (sessionId, { periodo, estado, vencidos, folio } = {}) => {
   const qs = new URLSearchParams();
-  if (vencidos) qs.set('vencidos', 'true');
+  if (folio) qs.set('folio', folio);
+  else if (vencidos) qs.set('vencidos', 'true');
   else {
     if (periodo) qs.set('periodo', periodo);
     if (estado) qs.set('estado', estado);

@@ -254,6 +254,11 @@ export async function marcarPagadaAlEmitir(req, { folio, organizacionId, pago },
     return { pagada: true, cobroId: c.id };
 }
 
+// Factura individual: cuántas veces se intenta antes de rendirse y cuánto se
+// espera entre una y otra (el SII suele recuperarse en segundos).
+const INTENTOS_EMISION = 3;
+const ESPERA_REINTENTO_MS = 10_000;
+
 export const emitirManualController = async (req, res) => {
     try {
         const datosFactura = req.body; 
@@ -300,9 +305,53 @@ export const emitirManualController = async (req, res) => {
 
         console.log("🤖 Iniciando Robot para FACTURA AFECTA (33)...");
         try {
-        // La organización del usuario viaja al robot: si crea un cliente externo,
-        // la empresa nueva debe quedar en la misma organización o el CRM no la mostrará.
-        const result = await emitirFacturaPuppeteer({ ...datosFactura, organizacion_id: req.user?.organizacionId || null }, sii.credenciales);
+        // REINTENTO AUTOMÁTICO · 27-10-2026
+        // «salió error SII, debe volver a intentar y ver qué pasa en automático,
+        // indicar qué error salió y decir que se hará de nuevo» (Felipe).
+        // Casi todos los fallos son el SII lento antes de firmar: ahí se vuelve a
+        // intentar solo, con navegador limpio. Si el robot YA apretó «Firmar y
+        // enviar» no se reintenta nunca: la factura puede existir y saldría
+        // duplicada; se avisa para revisar antes de emitirla de nuevo.
+        let result = null, ultimoError = null, intentosHechos = 0;
+        const fallos = [];
+        for (let intento = 1; intento <= INTENTOS_EMISION; intento++) {
+            intentosHechos = intento;
+            Object.assign(estadoFacturaManual, { intento, intentos: INTENTOS_EMISION, fallosPrevios: [...fallos] });
+            try {
+                // La organización del usuario viaja al robot: si crea un cliente externo,
+                // la empresa nueva debe quedar en la misma organización o el CRM no la mostrará.
+                result = await emitirFacturaPuppeteer({ ...datosFactura, organizacion_id: req.user?.organizacionId || null }, sii.credenciales);
+                ultimoError = null;
+                break;
+            } catch (e) {
+                ultimoError = e;
+                fallos.push(`Intento ${intento}${e.paso ? ` (${e.paso})` : ''}: ${mensajeSeguro(e)}`);
+                if (e.enviadoAlSii || intento === INTENTOS_EMISION) break;
+                console.log(`🔁 Factura 33: falló el intento ${intento}/${INTENTOS_EMISION} (${e.message}). Reintentando en ${ESPERA_REINTENTO_MS / 1000}s...`);
+                Object.assign(estadoFacturaManual, {
+                    activo: true, numero: 0,
+                    paso: `Falló el intento ${intento}: se reintenta solo en ${ESPERA_REINTENTO_MS / 1000} s`,
+                    fallosPrevios: [...fallos],
+                });
+                await new Promise(r => setTimeout(r, ESPERA_REINTENTO_MS));
+            }
+        }
+        if (ultimoError) {
+            await registrar(req, {
+                modulo: 'facturacion', accion: 'emitir_factura', entidad: 'documento', entidadId: null,
+                descripcion: `Factura afecta (33) a ${datosFactura.rutReceptor} · falló tras ${intentosHechos} intento(s)`,
+                resultado: 'error',
+                detalle: { tipoDte: 33, rutReceptor: datosFactura.rutReceptor, empresaId, fallos, enviadoAlSii: !!ultimoError.enviadoAlSii },
+            }).catch(() => {});
+            return res.status(502).json({
+                ok: false,
+                error: mensajeSeguro(ultimoError),
+                paso: ultimoError.paso || null,
+                intentos: intentosHechos,
+                fallos,
+                enviadoAlSii: !!ultimoError.enviadoAlSii,
+            });
+        }
         await registrar(req, {
             modulo: 'facturacion', accion: 'emitir_factura',
             entidad: 'documento', entidadId: result?.folio || result?.numeroDocumento || null,

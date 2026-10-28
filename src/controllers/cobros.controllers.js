@@ -98,7 +98,7 @@ export const periodoFacturable = (periodo) => {
 export const listarCobros = async (req, res) => {
     try {
         const organizacionId = req.user?.organizacionId || null;
-        const { periodo, estado, vencidos } = req.query;
+        const { periodo, estado, vencidos, folio } = req.query;
 
         const params = [];
         const where = [];
@@ -107,10 +107,17 @@ export const listarCobros = async (req, res) => {
         // Lo de una prueba de la oficina virtual no es cobranza (23-10-2026).
         where.push(SIN_PRUEBA_CM);
 
+        // Búsqueda por folio (27-10-2026): quien busca «1576» no sabe de qué mes
+        // es la factura, así que se busca en TODOS los períodos. Igualdad exacta:
+        // un prefijo («15») traería medio libro de ventas.
+        const folioBuscado = String(folio || '').replace(/\D/g, '');
         // Al pedir los vencidos NO se filtra por mes: la mora se arrastra de períodos
         // anteriores y acotarla al mes elegido la dejaba invisible.
         const soloVencidos = String(vencidos) === 'true';
-        if (soloVencidos) {
+        if (folioBuscado) {
+            params.push(folioBuscado);
+            where.push(`cm.folio::text = $${params.length}`);
+        } else if (soloVencidos) {
             where.push(`cm.estado = 'PENDIENTE_PAGO'`);
             where.push(`cm.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date`);
         } else {
