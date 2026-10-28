@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Loader2, Search, AlertTriangle, RefreshCw, Zap, X, ChevronLeft, ChevronRight, FileText } from 'lucide-react';
+import { Loader2, Search, AlertTriangle, RefreshCw, Zap, X, ChevronLeft, ChevronRight, FileText,
+  MessageCircle, Mail, Download, ArrowUpDown, Layers, User as UserRound } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
 // Distinguir al moroso del pago que nadie registró. La regla vive aparte para
@@ -15,8 +16,19 @@ import {
   // Pagos parciales (17-09-2026): el cliente que abona una parte.
   getAbonosApi, registrarAbonoApi, eliminarAbonoApi,
   previsualizarFacturacionApi, facturarMasivoApi, progresoFacturacionApi, vincularFoliosApi,
-  getPlanesTramosApi, cambiarPlanCobroApi
+  getPlanesTramosApi, cambiarPlanCobroApi,
+  // Gestión de cobranza (27-10-2026).
+  getResumenGestionApi, getSugerenciasPagoApi, registrarGestionApi,
 } from '@/services/cobrosService';
+import { pagarCobroApi } from '@/services/conciliacionService';
+import {
+  diasDeAtraso, TRAMOS, tramoDe, resumenTramos, agruparPorEmpresa, motivoSuspension,
+  estadoPromesa, telefonoWhatsapp, mensajeWhatsappCobro,
+} from '@/lib/cobranza';
+import { enlaceWhatsapp } from '@/lib/whatsapp';
+import FichaCobranza from '@/components/facturacion/cobranza/FichaCobranza';
+import RecordatoriosProgramados from '@/components/facturacion/cobranza/RecordatoriosProgramados';
+import { exportarCobrosExcel, enviarRecordatorioFolios } from '@/components/facturacion/cobranza/utilsCobranza';
 // El campo de plata se dibuja con puntos y guarda solo dígitos: "59.500" leído
 // como número daría 59,5 —el punto es separador de MILES, no decimal—.
 import { soloDigitos, formatearMiles } from '@/components/facturacion/utils/montos';
@@ -276,9 +288,19 @@ const PanelPagosParciales = ({ cobro, sessionId, onCambio, onCerrar }) => {
     if (!soloDigitos(monto)) return;
     setGuardando(true);
     try {
-      const res = await registrarAbonoApi(sessionId, cobro.id, {
+      let res = await registrarAbonoApi(sessionId, cobro.id, {
         monto: soloDigitos(monto), fecha, medioPago: medio || null });
-      const d = await res.json();
+      let d = await res.json();
+      // PAGÓ DE MÁS (27-10-2026): si el cliente de verdad transfirió más, lo
+      // que sobra queda como saldo a favor para su próxima factura.
+      if (!d?.success && d?.excede?.sobra > 0 && window.confirm(
+        `El pago se pasa por ${clp(d.excede.sobra)}: la factura debía ${clp(d.excede.falta)}.\n\n`
+        + `¿El cliente de verdad pagó de más? Aceptar = la factura queda pagada y ${clp(d.excede.sobra)} quedan como saldo a favor del cliente.\n`
+        + 'Cancelar = revisar el monto (si fue un dígito de más).')) {
+        res = await registrarAbonoApi(sessionId, cobro.id, {
+          monto: soloDigitos(monto), fecha, medioPago: medio || null, excedenteASaldoFavor: true });
+        d = await res.json();
+      }
       if (d?.success) {
         setMonto('');
         toast({ title: '✅ Pago registrado', description: d.message });
@@ -501,23 +523,59 @@ const CobrosMensuales = () => {
   const [resumen, setResumen] = useState(null);
   // El filtro puede llegar desde el Resumen (?filtro=VENCIDOS): cada bloque del
   // dashboard lleva a la lista ya filtrada en lo que muestra.
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const FILTROS_VALIDOS = ['TODOS', 'POR_EMITIR', 'PENDIENTE_PAGO', 'VENCIDOS', 'PAGADA', 'ANULADA'];
+  const FILTROS_VALIDOS = ['TODOS', 'POR_EMITIR', 'PENDIENTE_PAGO', 'VENCIDOS', 'PAGADA', 'ANULADA', 'EN_CERO'];
   const filtroUrl = searchParams.get('filtro');
   const [filtro, setFiltro] = useState(FILTROS_VALIDOS.includes(filtroUrl) ? filtroUrl : 'TODOS');
   useEffect(() => {
     if (FILTROS_VALIDOS.includes(filtroUrl)) setFiltro(filtroUrl);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtroUrl]);
-  const [busqueda, setBusqueda] = useState('');
+  // La búsqueda también se lee de la dirección (?q=): volver atrás o compartir el
+  // enlace deja la pantalla como estaba.
+  const [busqueda, setBusqueda] = useState(() => searchParams.get('q') || '');
   const [loading, setLoading] = useState(true);
+
+  // RECORDAR DÓNDE SE ESTABA · 27-10-2026
+  // Mes, filtro y búsqueda quedan en la dirección: al volver de otra sección o
+  // recargar la página, la lista vuelve igual. `replace` para no llenar el
+  // historial del navegador con cada letra; se conservan los otros parámetros
+  // (la pestaña de Facturación vive en ?sub=).
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setSearchParams((prev) => {
+        const p = new URLSearchParams(prev);
+        const poner = (k, v) => (v ? p.set(k, v) : p.delete(k));
+        poner('periodo', periodo !== mesActual() ? periodo : '');
+        poner('filtro', filtro !== 'TODOS' ? filtro : '');
+        poner('q', busqueda.trim());
+        return p.toString() === prev.toString() ? prev : p;
+      }, { replace: true });
+    }, 400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [periodo, filtro, busqueda]);
   const [generando, setGenerando] = useState(false);
   const [editando, setEditando] = useState(null);   // id del cobro en edición
   const [montoTmp, setMontoTmp] = useState('');
   const [datosDe, setDatosDe] = useState(null);     // cobro con el panel de datos abierto
   const [pagosDe, setPagosDe] = useState(null);     // cobro con el panel de pagos abierto
   const [pagarDe, setPagarDe] = useState(null);     // cobro con «Marcar pagada» abierto (23-10-2026)
+  // GESTIÓN DE COBRANZA · 27-10-2026
+  const [gestion, setGestion] = useState({});         // por empresa: último contacto, promesa, saldo a favor, teléfono, responsable
+  const [sugerencias, setSugerencias] = useState({}); // por cobro: pagos por aprobar que calzan
+  const [fichaDe, setFichaDe] = useState(null);       // empresaId con la ficha de cobranza abierta
+  const [marcados, setMarcados] = useState(new Set()); // ids de cobros marcados en la tabla (acciones masivas)
+  const [ordenTabla, setOrdenTabla] = useState({ campo: '', dir: 'asc' });
+  const [filtroPlan, setFiltroPlan] = useState('');
+  const [filtroResp, setFiltroResp] = useState('');
+  const [filtroTramo, setFiltroTramo] = useState('');
+  const [soloSuspender, setSoloSuspender] = useState(false);
+  const [soloPromesas, setSoloPromesas] = useState(false);
+  const [agrupar, setAgrupar] = useState(false);
+  const [pagoMasivo, setPagoMasivo] = useState(null);  // { medio, fecha, nota } con el panel abierto
+  const [trabajandoMasivo, setTrabajandoMasivo] = useState(false);
   // Facturación masiva (robot SII)
   const [showConfirm, setShowConfirm] = useState(false);
   const [facturando, setFacturando] = useState(false);
@@ -604,6 +662,12 @@ const CobrosMensuales = () => {
       const dr = await rr.json();
       if (dc?.success) setCobros(dc.cobros || []);
       if (dr?.success) setResumen(dr);
+      // El seguimiento y los pagos que calzan van aparte y sin bloquear: si
+      // fallan, la lista se ve igual, solo sin esas marcas.
+      getResumenGestionApi(user.sessionId).then(r => r.json())
+        .then(d => { if (d?.success) setGestion(d.porEmpresa || {}); }).catch(() => {});
+      getSugerenciasPagoApi(user.sessionId).then(r => r.json())
+        .then(d => { if (d?.success) setSugerencias(d.porCobro || {}); }).catch(() => {});
     } catch {
       toast({ variant: 'destructive', title: 'Error', description: 'No se pudieron cargar los cobros.' });
     } finally {
@@ -622,7 +686,9 @@ const CobrosMensuales = () => {
   // período aparece sola si mezcla meses). Depende de `cobros` para refrescarse
   // después de cada `cargar()`: así un pago marcado sobre esa fila se ve al tiro.
   const [cobrosPorFolio, setCobrosPorFolio] = useState([]);
-  const folioBuscado = /^\d{3,}$/.test(busqueda.trim()) ? busqueda.trim() : '';
+  // Uno o varios folios: «1576» o «1576, 1580». Un monto con puntos
+  // («107.100») no cuenta como folio: se busca por monto en la lista.
+  const folioBuscado = /^\d{3,}([\s,;]+\d{3,})*$/.test(busqueda.trim()) ? busqueda.trim().replace(/[\s,;]+/g, ',') : '';
   useEffect(() => {
     if (!folioBuscado || !user?.sessionId) { setCobrosPorFolio([]); return; }
     let cancelado = false;
@@ -669,7 +735,13 @@ const CobrosMensuales = () => {
   const yaFacturadoEsteMes = (it) => Boolean(it.folioDelMes);
 
   // Abre la previsualización: trae TODO lo del periodo y lo deja listo para revisar.
-  const abrirPreview = async () => {
+  // `soloRuts` (27-10-2026): al reintentar las que fallaron en un lote, la
+  // revisión se abre con SOLO esas marcadas. Desde el botón llega el evento
+  // del clic, que no es un Set y se ignora.
+  // Solo el cuerpo del RUT: el robot reporta «12345678» y la revisión «12.345.678-9».
+  const rutLimpio = (r) => String(r || '').split('-')[0].replace(/\D/g, '');
+  const abrirPreview = async (soloRuts = null) => {
+    const ruts = soloRuts instanceof Set ? soloRuts : null;
     setPreparando(true);
     try {
       // EL MES QUE SE ESTÁ MIRANDO · 29-09-2026: antes la revisión traía siempre
@@ -700,8 +772,10 @@ const CobrosMensuales = () => {
       // olvido— los deudores y quienes ya tienen factura de este mes: ambos se
       // ven en la lista, y la segunda factura se marca a mano si corresponde.
       setSeleccion(new Set(
-        todas.filter(it => esEmitible(it) && !yaFacturadoEsteMes(it)).map(it => it._key)
+        todas.filter(it => esEmitible(it) && !yaFacturadoEsteMes(it)
+          && (!ruts || ruts.has(rutLimpio(it.rut)))).map(it => it._key)
       ));
+      if (ruts) setBuscarModal('');
       setResumenMora({ morosos: d.morosos || 0, monto: d.montoMoroso || 0 });
       setAutorizadasMora(new Set());
       setBuscarModal('');
@@ -943,8 +1017,17 @@ const CobrosMensuales = () => {
   };
 
   const marcar = async (cobro, estado) => {
+    // REVERTIR CON MOTIVO (27-10-2026): deshacer un pago registrado pide por qué.
+    let motivo;
+    if (cobro.estado === 'PAGADA' && estado !== 'PAGADA') {
+      motivo = window.prompt(`¿Por qué se revierte el pago de la factura ${cobro.folio || ''} de ${cobro.razonSocial}?\n(queda en la bitácora y en el seguimiento del cliente)`);
+      if (motivo === null) return;
+      if (motivo.trim().length < 5) {
+        return toast({ variant: 'destructive', title: 'Falta el motivo', description: 'Escribe por qué se revierte (al menos 5 letras).' });
+      }
+    }
     try {
-      const res = await cambiarEstadoCobroApi(user.sessionId, cobro.id, estado);
+      const res = await cambiarEstadoCobroApi(user.sessionId, cobro.id, estado, motivo?.trim());
       const d = await res.json();
       if (d?.success) {
         setCobros(prev => prev.map(c => c.id === cobro.id ? { ...c, estado, vencido: false } : c));
@@ -1024,6 +1107,18 @@ const CobrosMensuales = () => {
     }
   };
 
+  // CANDIDATOS A SUSPENDER · 27-10-2026: dos o más facturas vencidas, o una con
+  // más de 60 días (src/lib/cobranza.js). Solo se ve completo en «Vencidas»,
+  // que es la vista que trae la mora de todos los meses.
+  const candidatosSuspender = useMemo(() => {
+    const m = new Map();
+    for (const g of agruparPorEmpresa(cobros.filter(c => c.vencido), hoyChile())) {
+      const motivo = motivoSuspension(g);
+      if (motivo) m.set(g.empresaId, motivo);
+    }
+    return m;
+  }, [cobros]);
+
   const filtrados = useMemo(() => {
     // El RUT se compara sin puntos ni guion: quien busca escribe "12345678" o
     // "12.345.678-9" indistintamente y ambas formas tienen que encontrar la fila.
@@ -1034,18 +1129,33 @@ const CobrosMensuales = () => {
     const base = cobrosPorFolio.length
       ? [...cobros, ...cobrosPorFolio.filter(c => !ids.has(c.id))]
       : cobros;
-    return base.filter(c => {
-      // Se busca por empresa, RUT, folio, correo y por las personas asociadas
-      // (representante legal, contacto o tercero): en la práctica uno se acuerda
-      // del nombre de quien atiende, no siempre de la razón social.
+    // Varios folios («1576, 1580»): cada uno tiene que calzar exacto.
+    const folios = folioBuscado ? folioBuscado.split(',') : null;
+    // BUSCAR POR MONTO (27-10-2026): «107.100» o «$107100» encuentra la fila
+    // por su neto, su total con IVA o lo que falta. Desde 4 dígitos, para que
+    // un «12» no traiga media lista.
+    const termMonto = /^\$?\s*[\d.]+$/.test(term) ? term.replace(/\D/g, '') : '';
+    const porMonto = termMonto.length >= 4 ? Number(termMonto) : null;
+    const lista = base.filter(c => {
+      // Se busca por empresa, RUT, folio, monto, correo y por las personas
+      // asociadas (representante legal, contacto o tercero): en la práctica uno
+      // se acuerda del nombre de quien atiende, no siempre de la razón social.
       const personas = (c.personas || [])
         .map(p => `${p?.nombre || ''} ${p?.cargo || ''} ${p?.correo || ''}`).join(' ');
       const heno = `${c.razonSocial || ''} ${c.correo || ''} ${c.nombreRep || ''} ${personas}`.toLowerCase();
       const matchTexto = !term
         || heno.includes(term)
-        || (!!c.folio && String(c.folio).includes(term))
+        || (folios ? folios.includes(String(c.folio || '').trim()) : (!!c.folio && String(c.folio).includes(term)))
+        || (porMonto !== null && [c.montoEsperado, c.montoBruto, c.falta, c.montoFacturado].some(v => Math.round(Number(v) || 0) === porMonto))
         || (!!termRut && String(c.rut || '').replace(/[.\-\s]/g, '').toLowerCase().includes(termRut));
       if (!matchTexto) return false;
+      // Filtros de la línea de abajo: plan, responsable, tramo de mora,
+      // candidatos a suspender y promesas abiertas.
+      if (filtroPlan && c.plan !== filtroPlan) return false;
+      if (filtroResp && (gestion[c.empresaId]?.responsable || 'Sin responsable') !== filtroResp) return false;
+      if (filtroTramo && tramoDe(diasDeAtraso(c, hoyChile())) !== filtroTramo) return false;
+      if (soloSuspender && !candidatosSuspender.has(c.empresaId)) return false;
+      if (soloPromesas && !gestion[c.empresaId]?.promesa) return false;
       if (filtro === 'TODOS') return true;
       if (filtro === 'VENCIDOS') return c.vencido;
       // «Por emitir» es lo que de verdad falta emitir: sin los de $0, igual
@@ -1054,7 +1164,104 @@ const CobrosMensuales = () => {
       if (filtro === 'EN_CERO') return noSeFactura(c);
       return c.estado === filtro;
     });
-  }, [cobros, cobrosPorFolio, filtro, busqueda]);
+    // ORDENAR POR COLUMNA (27-10-2026). Sin columna elegida, el orden del
+    // servidor (razón social). Agrupado por cliente, el que más debe arriba.
+    const { campo, dir } = ordenTabla;
+    const valor = (c) => campo === 'atraso' ? diasDeAtraso(c, hoyChile())
+      : campo === 'vence' ? String(c.fechaVencimiento || '')
+      : campo === 'folio' ? Number(c.folio) || 0
+      : campo === 'razonSocial' ? String(c.razonSocial || '').toLowerCase()
+      : Number(c[campo]) || 0;
+    const ordenada = campo ? [...lista].sort((a, b) => {
+      const va = valor(a), vb = valor(b);
+      const r = typeof va === 'string' ? va.localeCompare(vb) : va - vb;
+      return dir === 'asc' ? r : -r;
+    }) : lista;
+    if (!agrupar) return ordenada;
+    const deuda = {};
+    for (const c of ordenada) deuda[c.empresaId] = (deuda[c.empresaId] || 0) + (Number(c.falta) || 0);
+    return [...ordenada].sort((a, b) => (deuda[b.empresaId] - deuda[a.empresaId])
+      || String(a.razonSocial).localeCompare(String(b.razonSocial)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cobros, cobrosPorFolio, filtro, busqueda, filtroPlan, filtroResp, filtroTramo, soloSuspender, soloPromesas,
+      ordenTabla, agrupar, gestion, candidatosSuspender]);
+
+  // Los tramos de la mora y las promesas de pago que vencieron sin pago.
+  const tramos = useMemo(() => resumenTramos(cobros, hoyChile()), [cobros]);
+  const promesasVencidas = useMemo(() => Object.values(gestion)
+    .filter(g => g.promesa && estadoPromesa({ promesaFecha: g.promesa.fecha, promesaEstado: 'pendiente' }, hoyChile()) === 'vencida').length,
+  [gestion]);
+  const nPromesas = useMemo(() => Object.values(gestion).filter(g => g.promesa).length, [gestion]);
+  const marcadosLista = filtrados.filter(c => marcados.has(c.id));
+  const toggleMarcado = (id) => setMarcados(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const todosMarcados = filtrados.length > 0 && filtrados.every(c => marcados.has(c.id));
+  const marcarTodos = () => setMarcados(todosMarcados ? new Set() : new Set(filtrados.map(c => c.id)));
+  const ordenarTabla = (campo) => setOrdenTabla(prev => ({ campo, dir: prev.campo === campo && prev.dir === 'asc' ? 'desc' : 'asc' }));
+  const planesDisponibles = useMemo(() => [...new Set(cobros.map(c => c.plan).filter(Boolean))].sort(), [cobros]);
+  const responsables = useMemo(() => [...new Set(Object.values(gestion).map(g => g.responsable || 'Sin responsable'))].sort(), [gestion]);
+
+  // Deja anotado en el seguimiento lo que se hizo desde la fila.
+  const anotarGestion = async (c, tipo, texto) => {
+    try {
+      await registrarGestionApi(user.sessionId, { empresaId: c.empresaId, cobroId: c.id, tipo, texto });
+      getResumenGestionApi(user.sessionId).then(r => r.json())
+        .then(d => { if (d?.success) setGestion(d.porEmpresa || {}); }).catch(() => {});
+    } catch { /* la acción ya se hizo; el seguimiento es lo de menos */ }
+  };
+
+  // WHATSAPP DE COBRANZA DESDE LA FILA: abre el chat con el mensaje ya escrito.
+  const whatsappFila = (c) => {
+    const numero = telefonoWhatsapp(gestion[c.empresaId]?.telefono);
+    if (!numero) {
+      return toast({ variant: 'destructive', title: 'Sin teléfono',
+        description: `${c.razonSocial} no tiene un teléfono chileno válido en la ficha. Agrégalo en el CRM.` });
+    }
+    const cont = (c.personas || [])[0];
+    window.open(enlaceWhatsapp(numero, mensajeWhatsappCobro({ ...c, contacto: cont?.nombre || c.nombreRep })), '_blank', 'noopener');
+    anotarGestion(c, 'whatsapp', `WhatsApp de cobranza · factura ${c.folio}`);
+  };
+
+  // RECORDATORIO POR CORREO: el mismo de Correo Masivo, solo a estas facturas.
+  const recordatorioCorreo = async (lista) => {
+    const conFolio = lista.filter(c => c.estado === 'PENDIENTE_PAGO' && c.folio);
+    if (!conFolio.length) return toast({ title: 'Nada que recordar', description: 'Solo se recuerdan facturas emitidas y pendientes de pago.' });
+    if (!window.confirm(conFolio.length === 1
+      ? `Mandar el recordatorio de pago a ${conFolio[0].razonSocial} por la factura ${conFolio[0].folio}?`
+      : `Mandar el recordatorio de pago por correo a ${conFolio.length} facturas (${new Set(conFolio.map(c => c.empresaId)).size} clientes)?`)) return;
+    setTrabajandoMasivo(true);
+    try {
+      await enviarRecordatorioFolios(conFolio.map(c => c.folio));
+      await Promise.all(conFolio.map(c => anotarGestion(c, 'correo', `Recordatorio de pago por correo · factura ${c.folio}`)));
+      toast({ title: `Recordatorio enviado a ${conFolio.length} factura(s)`, description: 'El avance se ve en Correo Masivo.' });
+    } catch (e) {
+      toast({ variant: 'destructive', title: 'No se envió el recordatorio', description: e.message });
+    }
+    setTrabajandoMasivo(false);
+  };
+
+  // UN PAGO PARA VARIAS FACTURAS: marca pagadas las seleccionadas con el mismo
+  // medio y fecha. Se hace una por una con el mismo endpoint de «Marcar
+  // pagada», así cada factura deja su línea en la bitácora.
+  const pagarMarcadas = async () => {
+    const lista = marcadosLista.filter(c => c.estado === 'PENDIENTE_PAGO' || c.estado === 'PENDIENTE_RECIBO');
+    if (!lista.length) return toast({ title: 'Nada que marcar', description: 'Ninguna de las seleccionadas está pendiente de pago.' });
+    setTrabajandoMasivo(true);
+    const fallas = [];
+    for (const c of lista) {
+      try {
+        const r = await pagarCobroApi(user.sessionId, c.id, { medio: pagoMasivo.medio, fecha: pagoMasivo.fecha, nota: pagoMasivo.nota || null });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d?.success) fallas.push(`${c.folio || c.razonSocial}: ${d?.message || r.status}`);
+      } catch (e) { fallas.push(`${c.folio || c.razonSocial}: ${e.message}`); }
+    }
+    setTrabajandoMasivo(false);
+    setPagoMasivo(null);
+    setMarcados(new Set());
+    toast(fallas.length
+      ? { variant: 'destructive', title: `${lista.length - fallas.length} de ${lista.length} quedaron pagadas`, description: fallas.join(' · ') }
+      : { title: `${lista.length} factura(s) marcadas pagadas` });
+    cargar();
+  };
 
   // ¿LA LISTA MEZCLA MESES? · 24-09-2026
   //
@@ -1265,6 +1472,49 @@ const CobrosMensuales = () => {
         );
       })()}
 
+      {/* LA MORA POR TRAMOS · 27-10-2026
+          Cuánto hay en cada tramo de atraso, y un clic filtra. Lo de 1-30 días
+          se cobra con un correo; lo de 90+ ya es otra conversación. Al lado,
+          los clientes que conviene revisar para suspender y las promesas de
+          pago que vencieron sin pago. */}
+      {filtro === 'VENCIDOS' && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] flex-shrink-0">
+          <span className="text-slate-500 mr-1">Atraso:</span>
+          {TRAMOS.map(t => (
+            <button key={t.id} onClick={() => setFiltroTramo(filtroTramo === t.id ? '' : t.id)}
+              className={`px-2 py-0.5 rounded-md border tabular-nums ${filtroTramo === t.id
+                ? 'bg-slate-900 text-white border-slate-900'
+                : tramos[t.id].n ? 'bg-white border-[#efe8dd] text-slate-700 hover:border-slate-300' : 'bg-white border-[#efe8dd] text-slate-300'}`}>
+              {t.label} · {tramos[t.id].n} · {clp(tramos[t.id].falta)}
+            </button>
+          ))}
+          {candidatosSuspender.size > 0 && (
+            <button onClick={() => setSoloSuspender(v => !v)}
+              title="Dos o más facturas vencidas, o una con más de 60 días de atraso. No suspende a nadie: dice a quién revisar."
+              className={`px-2 py-0.5 rounded-md border ${soloSuspender ? 'bg-red-600 text-white border-red-600' : 'bg-red-50 border-red-200 text-red-700 hover:bg-red-100'}`}>
+              {candidatosSuspender.size} candidatos a suspender
+            </button>
+          )}
+          <label className="ml-auto inline-flex items-center gap-1 text-slate-600 cursor-pointer select-none">
+            <input type="checkbox" checked={agrupar} onChange={(e) => setAgrupar(e.target.checked)} />
+            <Layers size={12} /> Agrupar por cliente
+          </label>
+        </div>
+      )}
+      {nPromesas > 0 && (
+        <button onClick={() => setSoloPromesas(v => !v)}
+          className={`flex items-center gap-2 text-xs rounded-lg px-3 py-1.5 border flex-shrink-0 text-left ${
+            soloPromesas ? 'bg-violet-600 text-white border-violet-600'
+            : promesasVencidas > 0 ? 'bg-red-50 border-red-200 text-red-800' : 'bg-violet-50 border-violet-200 text-violet-800'}`}>
+          <AlertTriangle size={13} className="shrink-0" />
+          <span>
+            <b>{nPromesas} promesa{nPromesas === 1 ? '' : 's'} de pago abierta{nPromesas === 1 ? '' : 's'}</b>
+            {promesasVencidas > 0 && <> · <b>{promesasVencidas} vencida{promesasVencidas === 1 ? '' : 's'} sin pago</b>: toca volver a llamar</>}
+            {' '}· {soloPromesas ? 'clic para ver todos' : 'clic para ver solo esos'}
+          </span>
+        </button>
+      )}
+
       {/* COBROS QUE NO VE NADIE.
           `organizacion_id` en NULL los deja fuera del filtro de su dueño y del de
           todos: no salen en esta lista y no suman al «Total del mes». El 15-09
@@ -1285,7 +1535,7 @@ const CobrosMensuales = () => {
       )}
 
       {/* Barra de control */}
-      <div className="flex flex-col lg:flex-row lg:items-center gap-2.5 flex-shrink-0">
+      <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
         {/* Navegación por mes con flechas. El `<input type="month">` abría el
             calendario del sistema —una rejilla gris de 12 meses que no combina
             con nada— para algo que casi siempre es «el mes anterior». */}
@@ -1330,10 +1580,31 @@ const CobrosMensuales = () => {
         <div className="relative flex-1 min-w-[180px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
           <input
-            placeholder="Buscar empresa, RUT, folio, correo o persona..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Empresa, RUT, folio(s), monto, correo o persona..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
+            title="Varios folios separados por coma: 1576, 1580 · Monto: 107.100"
             className="w-full pl-9 pr-3 py-1.5 bg-white border border-[#efe8dd] rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-400"
           />
         </div>
+        {/* Plan y responsable: «los de Contabilidad Executive», «los que lleva Mati». */}
+        <select value={filtroPlan} onChange={(e) => setFiltroPlan(e.target.value)}
+          className="bg-white border border-[#efe8dd] rounded-lg text-xs text-slate-700 px-2 py-1.5 max-w-[150px]" aria-label="Filtrar por plan">
+          <option value="">Todos los planes</option>
+          {planesDisponibles.map(p => <option key={p} value={p}>{p}</option>)}
+        </select>
+        {responsables.length > 1 && (
+          <select value={filtroResp} onChange={(e) => setFiltroResp(e.target.value)}
+            className="bg-white border border-[#efe8dd] rounded-lg text-xs text-slate-700 px-2 py-1.5 max-w-[150px]" aria-label="Filtrar por responsable">
+            <option value="">Todos los responsables</option>
+            {responsables.map(p => <option key={p} value={p}>{p}</option>)}
+          </select>
+        )}
+        <button onClick={() => exportarCobrosExcel(marcadosLista.length ? marcadosLista : filtrados, gestion, `cobranza_${filtro.toLowerCase()}_${periodo}`)}
+          disabled={!filtrados.length}
+          title={marcadosLista.length ? 'Excel de las filas marcadas' : 'Excel de lo que se ve en la lista, con contacto y teléfono'}
+          className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-600 px-3 py-1.5 rounded-lg text-xs disabled:opacity-40">
+          <Download size={13} /> Excel{marcadosLista.length ? ` (${marcadosLista.length})` : ''}
+        </button>
+        <RecordatoriosProgramados sessionId={user.sessionId} />
         <RevisionExcelCobros sessionId={user.sessionId} periodo={periodo} onAplicado={() => cargar()} />
         <button onClick={generar} disabled={generando || facturando}
           title="Sincroniza con el CRM: genera el cobro de cada cliente activo y depura los que ya no lo son"
@@ -1382,6 +1653,60 @@ const CobrosMensuales = () => {
         </div>
       )}
 
+      {/* ACCIONES SOBRE LAS MARCADAS · 27-10-2026
+          Marcar pagadas varias de una vez (un depósito que paga tres meses),
+          mandarles el recordatorio o bajarlas a Excel. */}
+      {marcadosLista.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 bg-slate-900 text-white rounded-lg px-3 py-2 text-xs flex-shrink-0">
+          <span className="font-medium">{marcadosLista.length} marcada{marcadosLista.length === 1 ? '' : 's'}</span>
+          <span className="text-slate-300 tabular-nums">· faltan {clp(marcadosLista.reduce((a, c) => a + (Number(c.falta) || 0), 0))} c/IVA</span>
+          <span className="flex-1" />
+          <button onClick={() => setPagoMasivo({ medio: 'transferencia', fecha: hoyChile(), nota: '' })} disabled={trabajandoMasivo}
+            className="bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 rounded-md disabled:opacity-50">Marcar pagadas</button>
+          <button onClick={() => recordatorioCorreo(marcadosLista)} disabled={trabajandoMasivo}
+            className="bg-sky-600 hover:bg-sky-500 px-2.5 py-1 rounded-md inline-flex items-center gap-1 disabled:opacity-50">
+            {trabajandoMasivo ? <Loader2 size={12} className="animate-spin" /> : <Mail size={12} />} Recordatorio por correo
+          </button>
+          <button onClick={() => exportarCobrosExcel(marcadosLista, gestion, `cobranza_marcadas_${periodo}`)}
+            className="bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded-md inline-flex items-center gap-1"><Download size={12} /> Excel</button>
+          <button onClick={() => setMarcados(new Set())} className="text-slate-300 hover:text-white px-1.5">Quitar marcas</button>
+        </div>
+      )}
+      {pagoMasivo && createPortal(
+        <div className="fixed inset-0 z-[140] bg-black/40 flex items-center justify-center p-4" onClick={() => !trabajandoMasivo && setPagoMasivo(null)}>
+          <div className="w-full max-w-md bg-white rounded-xl border border-slate-200 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="px-5 py-3.5 border-b border-slate-200">
+              <h3 className="text-[13px] font-semibold text-slate-900">Marcar pagadas {marcadosLista.length} facturas</h3>
+              <p className="text-[11px] text-slate-500">Mismo medio y fecha para todas · {clp(marcadosLista.reduce((a, c) => a + (Number(c.falta) || 0), 0))} con IVA</p>
+            </div>
+            <div className="px-5 py-4 space-y-3">
+              <div className="max-h-32 overflow-auto text-[11px] text-slate-600 border border-slate-100 rounded p-2">
+                {marcadosLista.map(c => <div key={c.id}>{c.folio || 'sin folio'} · {c.razonSocial} · {clp(c.falta)}</div>)}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <select value={pagoMasivo.medio} onChange={(e) => setPagoMasivo(p => ({ ...p, medio: e.target.value }))}
+                  className="border border-slate-300 rounded-md px-2 py-1.5 text-[13px]" aria-label="Medio de pago">
+                  <option value="transferencia">Transferencia</option><option value="efectivo">Efectivo</option>
+                  <option value="cheque">Cheque</option><option value="tarjeta">Tarjeta</option><option value="otro">Otro</option>
+                </select>
+                <input type="date" value={pagoMasivo.fecha} max={hoyChile()} onChange={(e) => setPagoMasivo(p => ({ ...p, fecha: e.target.value }))}
+                  className="border border-slate-300 rounded-md px-2 py-1.5 text-[13px]" aria-label="Fecha del pago" />
+              </div>
+              <input value={pagoMasivo.nota} onChange={(e) => setPagoMasivo(p => ({ ...p, nota: e.target.value }))}
+                placeholder={pagoMasivo.medio === 'otro' ? 'Cuál fue el medio (obligatorio)' : 'Nota (opcional): un depósito por los 3 meses…'}
+                className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px]" />
+              <p className="text-[10px] text-slate-400">Para ligar un pago de Flow o de la cartola usa «Marcar pagada» en cada fila: ahí se elige el pago exacto.</p>
+            </div>
+            <div className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2">
+              <button onClick={() => setPagoMasivo(null)} disabled={trabajandoMasivo} className="text-[12px] text-slate-500 px-3 py-1.5">Cancelar</button>
+              <button onClick={pagarMarcadas} disabled={trabajandoMasivo || (pagoMasivo.medio === 'otro' && !pagoMasivo.nota.trim())}
+                className="text-[12px] font-medium bg-emerald-600 text-white px-3.5 py-1.5 rounded-md disabled:opacity-50 inline-flex items-center gap-1.5">
+                {trabajandoMasivo && <Loader2 size={12} className="animate-spin" />} Marcar pagadas
+              </button>
+            </div>
+          </div>
+        </div>, document.body)}
+
       {/* Tabla — ocupa el alto disponible y hace scroll cuando sobran filas.
           El borde envuelve solo las filas reales (va en el hijo, no acá): con 8
           de 93 filas, un recuadro a pantalla completa dejaba media hoja en blanco
@@ -1396,7 +1721,14 @@ const CobrosMensuales = () => {
             <table className="w-full min-w-[720px] text-left border-collapse">
               <thead className="bg-slate-50/80 sticky top-0 z-10 backdrop-blur">
                 <tr className="border-b border-[#efe8dd] text-[11px] text-slate-500">
-                  <th className="px-4 py-2 font-medium">Empresa</th>
+                  <th className="pl-3 pr-0 py-2 w-[1%]">
+                    <input type="checkbox" checked={todosMarcados} onChange={marcarTodos} aria-label="Marcar todas las filas visibles" />
+                  </th>
+                  <th className="px-4 py-2 font-medium">
+                    <button onClick={() => ordenarTabla('razonSocial')} className="inline-flex items-center gap-1 hover:text-slate-900">
+                      Empresa <ArrowUpDown size={10} className={ordenTabla.campo === 'razonSocial' ? 'text-slate-900' : 'text-slate-300'} />
+                    </button>
+                  </th>
                   {/* DE QUÉ MES ES CADA FILA · 24-09-2026
                       Solo cuando la lista mezcla meses, que en la práctica es
                       la vista de vencidos: ahí se pide la mora completa y el
@@ -1407,35 +1739,104 @@ const CobrosMensuales = () => {
                       condiciona y la otra no, la tabla queda corrida. */}
                   {variosMeses && <th className="px-4 py-2 font-medium">Periodo</th>}
                   <th className="px-4 py-2 font-medium">Plan</th>
-                  <th className="px-4 py-2 font-medium text-right">Monto</th>
-                  <th className="px-4 py-2 font-medium text-right">Folio</th>
+                  <th className="px-4 py-2 font-medium text-right">
+                    <button onClick={() => ordenarTabla('montoEsperado')} className="inline-flex items-center gap-1 hover:text-slate-900">
+                      Monto <ArrowUpDown size={10} className={ordenTabla.campo === 'montoEsperado' ? 'text-slate-900' : 'text-slate-300'} />
+                    </button>
+                  </th>
+                  <th className="px-4 py-2 font-medium text-right">
+                    <button onClick={() => ordenarTabla('folio')} className="inline-flex items-center gap-1 hover:text-slate-900">
+                      Folio <ArrowUpDown size={10} className={ordenTabla.campo === 'folio' ? 'text-slate-900' : 'text-slate-300'} />
+                    </button>
+                  </th>
                   {/* SIN FECHAS NO SE PUEDE COBRAR · 16-09-2026
                       La lista no mostraba ninguna: ni cuándo se emitió la factura
                       ni hasta cuándo tiene el cliente para pagarla. Al llamar a
                       cobrar, esas dos son las primeras dos preguntas, y había que
                       salir a buscarlas a otra pantalla. */}
-                  <th className="px-4 py-2 font-medium">Emitida · vence</th>
+                  <th className="px-4 py-2 font-medium">
+                    <button onClick={() => ordenarTabla('atraso')} title="Ordenar por días de atraso"
+                      className="inline-flex items-center gap-1 hover:text-slate-900">
+                      Emitida · vence <ArrowUpDown size={10} className={ordenTabla.campo === 'atraso' ? 'text-slate-900' : 'text-slate-300'} />
+                    </button>
+                  </th>
                   {/* CUÁNTO ENTRÓ Y CUÁNTO FALTA · 17-09-2026
                       Antes la lista solo sabía decir «pagada» o «pendiente»: el
                       cliente que abonó la mitad no tenía dónde quedar, así que o
                       se le daba por pagado —y se dejaba de perseguir el resto— o
                       se le dejaba impago y el recordatorio le pedía el total a
                       alguien que ya había transferido. */}
-                  <th className="px-4 py-2 font-medium text-right" title="En pesos con IVA: lo que transfiere el cliente">Pagado · falta <span className="text-slate-400 font-normal">c/IVA</span></th>
+                  <th className="px-4 py-2 font-medium text-right" title="En pesos con IVA: lo que transfiere el cliente">
+                    <button onClick={() => ordenarTabla('falta')} className="inline-flex items-center gap-1 hover:text-slate-900">
+                      Pagado · falta <span className="text-slate-400 font-normal">c/IVA</span>
+                      <ArrowUpDown size={10} className={ordenTabla.campo === 'falta' ? 'text-slate-900' : 'text-slate-300'} />
+                    </button>
+                  </th>
                   <th className="px-4 py-2 font-medium">Estado</th>
                   <th className="pl-4 pr-2 py-2 font-medium text-right w-[1%]"></th>
                 </tr>
               </thead>
               <tbody>
-                {filtrados.map(c => {
+                {filtrados.map((c, i) => {
                   const st = estiloEstado(c);
+                  const g = gestion[c.empresaId] || {};
+                  const sug = (sugerencias[c.id] || [])[0];
+                  // Agrupado por cliente: un encabezado antes de su primera fila,
+                  // con lo que debe en total y si conviene revisarlo para suspender.
+                  const nuevoGrupo = agrupar && (i === 0 || filtrados[i - 1].empresaId !== c.empresaId);
+                  const delGrupo = nuevoGrupo ? filtrados.filter(x => x.empresaId === c.empresaId) : null;
                   return (
-                    <tr key={c.id} className="border-b border-[#f5f0e8] last:border-0 hover:bg-slate-50/60 transition-colors group">
+                    <React.Fragment key={c.id}>
+                    {nuevoGrupo && (
+                      <tr className="bg-slate-50 border-b border-[#efe8dd]">
+                        <td colSpan={variosMeses ? 10 : 9} className="px-4 py-1.5 text-[11px]">
+                          <button onClick={() => setFichaDe(c.empresaId)} className="font-semibold text-slate-800 hover:underline">{c.razonSocial}</button>
+                          <span className="text-slate-500"> · {delGrupo.length} factura{delGrupo.length === 1 ? '' : 's'} · debe </span>
+                          <span className="font-semibold text-red-700 tabular-nums">{clp(delGrupo.reduce((a, x) => a + (Number(x.falta) || 0), 0))}</span>
+                          {candidatosSuspender.has(c.empresaId) && (
+                            <span className="ml-2 text-[10px] text-red-700 bg-red-50 border border-red-200 px-1.5 py-0.5 rounded">revisar suspensión · {candidatosSuspender.get(c.empresaId)}</span>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                    <tr className={`border-b border-[#f5f0e8] last:border-0 hover:bg-slate-50/60 transition-colors group ${marcados.has(c.id) ? 'bg-sky-50/50' : ''}`}>
+                      <td className="pl-3 pr-0 py-2 align-top">
+                        <input type="checkbox" checked={marcados.has(c.id)} onChange={() => toggleMarcado(c.id)} aria-label={`Marcar ${c.razonSocial}`} className="mt-1" />
+                      </td>
                       <td className="px-4 py-2">
                         <span className="flex items-center gap-2 min-w-0">
-                          <span className="text-[13px] text-slate-800 truncate max-w-[260px]" title={c.razonSocial}>
+                          {/* El nombre abre la ficha de cobranza del cliente: todos sus
+                              cobros, el seguimiento y los atajos (27-10-2026). */}
+                          <button onClick={() => setFichaDe(c.empresaId)}
+                            className="text-[13px] text-slate-800 truncate max-w-[260px] text-left hover:underline decoration-dotted underline-offset-2" title={`${c.razonSocial} · ver ficha de cobranza`}>
                             {c.razonSocial}
-                          </span>
+                          </button>
+                          {/* Un pago por aprobar (Flow o cartola) calza con esta
+                              factura: un clic abre «Marcar pagada» para ligarlo. */}
+                          {sug && c.estado === 'PENDIENTE_PAGO' && (
+                            <button type="button" onClick={() => setPagarDe(c)}
+                              className="text-[10px] text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 px-1.5 py-0.5 rounded shrink-0"
+                              title={`Hay un pago ${sug.origen === 'flow' ? 'de Flow' : 'en la cartola'} por ${clp(sug.monto)} del ${sug.fecha}${sug.detalle ? ` (${sug.detalle})` : ''} que calza con esta factura. Clic para ligarlo.`}>
+                              pago que calza
+                            </button>
+                          )}
+                          {g.saldoFavor > 0 && (
+                            <button type="button" onClick={() => setFichaDe(c.empresaId)}
+                              className="text-[10px] text-emerald-700 bg-white border border-emerald-200 px-1.5 py-0.5 rounded shrink-0"
+                              title="Pagó de más antes: ese saldo se puede aplicar a esta factura desde la ficha">
+                              a favor {clp(g.saldoFavor)}
+                            </button>
+                          )}
+                          {g.promesa && c.estado === 'PENDIENTE_PAGO' && (() => {
+                            const vencida = estadoPromesa({ promesaFecha: g.promesa.fecha, promesaEstado: 'pendiente' }, hoyChile()) === 'vencida';
+                            return (
+                              <button type="button" onClick={() => setFichaDe(c.empresaId)}
+                                className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 border ${vencida ? 'text-red-700 bg-red-50 border-red-200' : 'text-violet-700 bg-violet-50 border-violet-200'}`}
+                                title={`Prometió pagar el ${g.promesa.fecha}${g.promesa.monto ? ` ${clp(g.promesa.monto)}` : ''}${g.promesa.usuario ? ` (anotó ${g.promesa.usuario})` : ''}`}>
+                                {vencida ? 'promesa vencida' : `promete ${new Date(`${g.promesa.fecha}T12:00:00`).toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit' })}`}
+                              </button>
+                            );
+                          })()}
                           {/* Cliente dado de baja que todavía debe: se le cobra igual,
                               pero ya no es cartera y conviene verlo al llamar. */}
                           {c.suspendida && (
@@ -1485,6 +1886,15 @@ const CobrosMensuales = () => {
                             </span>
                           );
                         })()}
+                        {/* ÚLTIMO CONTACTO · 27-10-2026: cuándo se le habló por
+                            última vez y por dónde. Solo en lo que se está cobrando:
+                            en una pagada no aporta. */}
+                        {g.ultimo && c.estado === 'PENDIENTE_PAGO' && (
+                          <span className="block text-[10px] text-slate-400 truncate max-w-[300px]" title={g.ultimo.texto || ''}>
+                            últ. contacto {new Date(g.ultimo.fecha).toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit' })}
+                            {' · '}{g.ultimo.tipo}{g.ultimo.usuario ? ` · ${g.ultimo.usuario}` : ''}
+                          </span>
+                        )}
                       </td>
                       {/* EL MES AL QUE PERTENECE ESTE COBRO · 24-09-2026
                           Cuelga de `variosMeses`, la misma bandera que su <th>.
@@ -1722,9 +2132,31 @@ const CobrosMensuales = () => {
                               Revertir
                             </button>
                           )}
+                          {/* COBRAR DESDE LA FILA · 27-10-2026: WhatsApp con el
+                              mensaje escrito y recordatorio por correo. Los dos
+                              quedan en el seguimiento del cliente. */}
+                          {c.estado === 'PENDIENTE_PAGO' && c.folio && (
+                            <>
+                              <button onClick={() => whatsappFila(c)}
+                                aria-label="WhatsApp de cobranza"
+                                className="text-[11px] font-medium text-emerald-700 bg-white border border-emerald-200 hover:bg-emerald-50 px-2 py-1 rounded-md inline-flex items-center">
+                                <MessageCircle size={12} />
+                              </button>
+                              <button onClick={() => recordatorioCorreo([c])} disabled={trabajandoMasivo}
+                                aria-label="Recordatorio de pago por correo"
+                                className="text-[11px] font-medium text-sky-700 bg-white border border-sky-200 hover:bg-sky-50 px-2 py-1 rounded-md inline-flex items-center disabled:opacity-50">
+                                <Mail size={12} />
+                              </button>
+                            </>
+                          )}
+                          <button onClick={() => setFichaDe(c.empresaId)} aria-label="Ficha de cobranza del cliente"
+                            className="text-[11px] font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 px-2 py-1 rounded-md inline-flex items-center">
+                            <UserRound size={12} />
+                          </button>
                         </div>
                       </td>
                     </tr>
+                    </React.Fragment>
                   );
                 })}
                 {/* colSpan = las columnas de la cabecera. Con un número menor el
@@ -1733,7 +2165,7 @@ const CobrosMensuales = () => {
                     número fijo dejó de servir el 24-09-2026, cuando esa columna
                     pasó a ser condicional. */}
                 {filtrados.length === 0 && (
-                  <tr><td colSpan={variosMeses ? 9 : 8} className="p-10 text-center text-slate-400 text-xs">
+                  <tr><td colSpan={variosMeses ? 10 : 9} className="p-10 text-center text-slate-400 text-xs">
                     {folioBuscado && filtro !== 'TODOS' && cobrosPorFolio.length > 0
                       ? <>La factura {folioBuscado} existe, pero no está en «{FILTROS.find(f => f.id === filtro)?.label}».{' '}
                           <button onClick={() => setFiltro('TODOS')} className="underline text-slate-600">Ver en Todos</button></>
@@ -2195,7 +2627,20 @@ const CobrosMensuales = () => {
                 {resultado.vinc && <p className="text-[11px] text-slate-500">{resultado.vinc}</p>}
               </div>
 
-              <div className="flex items-center justify-end px-6 py-3.5 border-t border-[#efe8dd] bg-slate-50/60 flex-shrink-0">
+              <div className="flex items-center justify-end gap-2 px-6 py-3.5 border-t border-[#efe8dd] bg-slate-50/60 flex-shrink-0">
+                {/* REINTENTAR LAS QUE FALLARON · 27-10-2026: abre la revisión
+                    con solo esas marcadas. Las emitidas ya tienen folio y la
+                    revisión no las vuelve a marcar. */}
+                {(() => {
+                  const fallaron = resultado.detalle.filter(r => r.estado === 'error' && r.rut);
+                  if (!fallaron.length) return null;
+                  return (
+                    <button onClick={() => { const ruts = new Set(fallaron.map(r => rutLimpio(r.rut))); setResultado(null); abrirPreview(ruts); }}
+                      className="bg-white border border-[#efe8dd] hover:bg-slate-50 text-slate-700 px-4 py-1.5 rounded-lg text-xs font-medium">
+                      Reintentar las {fallaron.length} que fallaron
+                    </button>
+                  );
+                })()}
                 <button onClick={() => setResultado(null)}
                   className="bg-slate-900 hover:bg-slate-700 text-white px-4 py-1.5 rounded-lg text-xs font-medium transition-colors">
                   Cerrar
@@ -2231,6 +2676,14 @@ const CobrosMensuales = () => {
           sessionId={user.sessionId}
           onListo={() => cargar()}
           onCerrar={() => setPagarDe(null)} />
+      )}
+      {fichaDe && (
+        <FichaCobranza
+          key={fichaDe}
+          empresaId={fichaDe}
+          sessionId={user.sessionId}
+          onCambio={cargar}
+          onCerrar={() => setFichaDe(null)} />
       )}
       {pagosDe && (
         <PanelPagosParciales
