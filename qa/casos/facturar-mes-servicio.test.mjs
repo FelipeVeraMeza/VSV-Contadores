@@ -61,7 +61,26 @@ describe('El mes que se factura', () => {
       `SELECT COUNT(*)::int n FROM cobro_mensual WHERE organizacion_id = $1 AND estado = 'POR_EMITIR' AND periodo = $2::date`,
       [o, `${anterior}-01`]);
     assert.ok(n > 0);
-    assert.equal(todos.length, n, 'la revisión no trae exactamente los por emitir del mes elegido');
+    // Los cobros en $0 («no se factura este mes») se cuentan aparte, no como filas.
+    assert.equal(todos.length + cuerpo.enCero, n, 'la revisión no trae exactamente los por emitir del mes elegido');
+  });
+
+  test('el cobro en $0 no aparece en la revisión ni cuenta como deudor', async () => {
+    // 28-10-2026: Mauricio Silva y Oftato (deben, y octubre no se les factura)
+    // salían como «Monto inválido» y en el aviso de deudores. Felipe: «no debería
+    // aparecer, hace ruido».
+    const o = await org();
+    const { cuerpo } = await llamar(previsualizarFacturacion, { user: { organizacionId: o }, query: {} });
+    assert.equal(cuerpo.success, true);
+    const { rows: [{ n }] } = await pool.query(
+      `SELECT COUNT(*)::int n FROM cobro_mensual
+        WHERE organizacion_id = $1 AND estado = 'POR_EMITIR' AND NOT (monto_esperado > 0)
+          AND periodo = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)::date`, [o]);
+    if (!n) return;   // sin cobros en $0 este mes no hay qué probar
+    assert.equal(cuerpo.enCero, n);
+    const filas = [...cuerpo.facturar, ...cuerpo.omitidas];
+    assert.equal(filas.filter(it => !(it.monto > 0)).length, 0, 'un cobro en $0 viajó como fila de la revisión');
+    assert.equal(cuerpo.morosos, cuerpo.omitidas.filter(it => it.moraCobros > 0).length);
   });
 
   test('un mes futuro se rechaza', async () => {

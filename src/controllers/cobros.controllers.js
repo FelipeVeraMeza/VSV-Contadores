@@ -1645,7 +1645,10 @@ const cobrosDelMesParaFacturar = async (organizacionId, periodo = null) => {
 
 // PREVISUALIZACIÓN: devuelve lo que se facturaría para revisarlo antes de emitir.
 //   facturar → listos (monto > 0, RUT válido y cliente al día)
-//   omitidas → hay que decidirlos a mano (sin RUT, monto $0, o con deuda vencida)
+//   omitidas → hay que decidirlos a mano (sin RUT o con deuda vencida)
+//   enCero   → cuántos cobros están en $0: ese mes no se les factura (decisión
+//              tomada en Cobro del Mes). No viajan como filas: en la revisión
+//              salían como «Monto inválido» y confundían (Felipe, 28-10-2026).
 //
 // Los morosos NO se descartan: viajan en `omitidas` con su motivo y su deuda para
 // que la pantalla los muestre desmarcados. Excluir en silencio a un cliente que
@@ -1664,9 +1667,10 @@ export const previsualizarFacturacion = async (req, res) => {
         }
         const items = await cobrosDelMesParaFacturar(organizacionId, periodo);
         const facturar = [], omitidas = [];
+        let enCero = 0;
         for (const it of items) {
-            if (!it.rut)            omitidas.push({ ...it, motivo: 'Sin RUT' });
-            else if (it.monto <= 0) omitidas.push({ ...it, motivo: 'Monto $0' });
+            if (it.monto <= 0)      enCero++;
+            else if (!it.rut)       omitidas.push({ ...it, motivo: 'Sin RUT' });
             else if (it.moraCobros > 0) {
                 omitidas.push({
                     ...it,
@@ -1677,7 +1681,7 @@ export const previsualizarFacturacion = async (req, res) => {
         }
         const conMora = omitidas.filter(o => o.moraCobros > 0);
         return res.json({
-            success: true, facturar, omitidas,
+            success: true, facturar, omitidas, enCero,
             // Resumen de la mora, para el aviso de la pantalla
             morosos: conMora.length,
             montoMoroso: conMora.reduce((s, o) => s + o.moraMonto, 0),
