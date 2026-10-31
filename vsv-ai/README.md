@@ -134,6 +134,7 @@ python tests/test_api.py          # 31 · autenticación, aislamiento, errores
 python tests/test_robustez.py     # 44 · qué pasa cuando algo sale mal
 python tests/test_voz.py          # 29 · micrófono → texto, sin red
 python tests/test_acciones.py     # 60 · acciones con confirmación y resumen del día
+python tests/test_modulos.py      # 63 · todos los módulos: rutas reales, empresa, privacidad
 node ../tmp/test_puente.mjs       # 36 · el puente en el backend de VSV PRO
 ```
 
@@ -194,6 +195,39 @@ uvicorn api.main:app --reload
 | **Hace cosas** | Crea tareas, agenda reuniones con el equipo y anota en fichas. **Siempre** muestra una tarjeta y espera «Confirmar» o un «sí» | `tools/acciones.py` · `docs/acciones.md` |
 | **Conversa** | Prompt v3: cercano, usa el nombre, ofrece el siguiente paso. Si le hablaste, responde corto y sin listas, para escuchar | `core/prompts.py` |
 | **Sin manos** | Corta solo cuando dejas de hablar. En *Conversación* vuelve a escuchar tras responder. *«Oye VSV»* lo llama desde cualquier pantalla | `src/components/asistente/useVoz.js` |
+
+### Todos los módulos de REQUERIMIENTOS.md
+
+| Requerimiento | Se le puede preguntar | Herramienta | Quién |
+|---|---|---|---|
+| RF-3 Dashboard | «¿cómo va la empresa este mes?» | `consultar_resumen_empresa` | Admin |
+| RF-4 Contabilidad | balance, resultados, asientos, plan de cuentas, libros, cuentas por cobrar/pagar | `consultar_balance`, `consultar_asientos`, `consultar_plan_cuentas`, `consultar_libro`, `consultar_cuentas_por_cobrar_pagar` | módulo contabilidad |
+| RF-5 Facturación | «últimas facturas emitidas», compras recibidas | `consultar_documentos_emitidos`, `consultar_documentos_recibidos` | según cartera |
+| F29 / Previred | «¿cómo van los F29 de octubre?» | `consultar_f29`, `consultar_previred` | módulos contabilidad / rrhh |
+| RF-6 RRHH | trabajadores, liquidaciones, masa salarial | `consultar_rrhh`, `consultar_trabajadores`, `consultar_liquidaciones` | Admin |
+| RF-7 Renta | — el módulo responde «sin implementar»: el asistente lo dice y **no calcula** | — | — |
+| RF-8 CRM | clientes, prospectos, tareas, reuniones | las generales | módulo CRM |
+| RF-9 Bancos | cuentas, cartola, caja | `consultar_cuentas_bancarias`, `consultar_movimientos_bancarios`, `consultar_caja` | según cartera |
+| RF-10/11 Admin | usuarios, empresas incompletas/sin plan | `consultar_usuarios`, `consultar_resumen_administracion` | Admin |
+| RF-12 Planes | precios y tramos | `consultar_catalogo` | — |
+| RF-14 Reportes y auditoría | KPIs por período, «¿quién emitió la 1576?» | `consultar_reportes`, `consultar_auditoria` | Admin |
+
+- **Los permisos los sigue poniendo el backend.** La columna «Quién» es lo que
+  ya exige cada ruta; un Consultor que pregunta por sueldos recibe «no tienes
+  acceso», igual que en la pantalla (matriz de acceso de REQUERIMIENTOS).
+- **La empresa la pone el cliente**, desde el selector: el modelo no puede
+  pedir datos de otra empresa (`empresa_param` en el catálogo).
+- **Privacidad**: cada herramienta declara qué campos llegan al modelo
+  (`campos`). De un trabajador pasan nombre, cargo y contrato; dirección,
+  teléfono, RUT y salud no salen de VSV PRO.
+- **Cuota**: cada pregunta carga solo los módulos que menciona (y los de las
+  dos anteriores, para «¿y el mes pasado?»). Un módulo suma ~220 tokens.
+- **Auditoría (RF-14.4)**: no había forma de leer `bitacora_sistema` sin entrar
+  a la base. Se agregó `GET /api/auditoria` — solo Administrador, solo lectura,
+  filtrable por fecha, módulo, usuario y texto.
+- `tests/test_modulos.py` comprueba que **cada ruta exista en el backend**
+  leyendo `server.js` y `src/routes/` — rechaza, por ejemplo, las tres rutas
+  inventadas de la primera versión del catálogo.
 
 ### Cómo es una acción, de punta a punta
 

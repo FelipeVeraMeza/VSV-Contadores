@@ -578,7 +578,8 @@ export default function PanelAsistente({ abierto, onCerrar, onAbrir }) {
                       Hola{user?.nombre ? `, ${String(user.nombre).split(' ')[0]}` : ''}. ¿En qué te ayudo?
                     </p>
                     <p className="mt-1 text-[13px] leading-relaxed text-slate-500">
-                      Pregúntame por cobros, tareas, reuniones o clientes
+                      Pregúntame por cobros, clientes, tareas, reuniones, contabilidad,
+                      facturas, F29, Previred, sueldos, bancos o auditoría
                       {conAcciones ? ', o pídeme que cree una tarea o agende una reunión' : ''}.
                       {conVoz ? ' También puedes hablarme.' : ''}
                     </p>

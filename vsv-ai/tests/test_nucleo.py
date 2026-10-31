@@ -142,12 +142,18 @@ descripcion = describir_herramientas()
 # Que el valor por omisión sea el seguro es la garantía: quien monte un
 # asistente nuevo y se olvide del parámetro, sale sin poder escribir.
 # El detalle se prueba en tests/test_escritura.py.
-revisar("todas las de lectura se describen",
-        all(h.nombre in descripcion for h in HERRAMIENTAS if not h.escribe))
+# Desde el 31-10-2026 las herramientas de MÓDULO (contabilidad, RRHH, bancos…)
+# se describen aparte, solo cuando la pregunta toca su tema (describir_modulos).
+# La garantía sigue siendo la misma: ninguna de lectura queda sin describir.
+from tools.catalogo import MODULOS, describir_modulos
+de_modulos_todos = describir_modulos(set(MODULOS))
+revisar("todas las de lectura se describen (generales siempre, de módulo con su tema)",
+        all(h.nombre in (descripcion if h.modulo == "general" else de_modulos_todos)
+            for h in HERRAMIENTAS if not h.escribe))
 revisar("las de escritura NO salen por omisión",
         all(h.nombre not in descripcion for h in HERRAMIENTAS if h.escribe))
 revisar("pidiéndolas, se describen todas",
-        all(n in describir_herramientas(incluir_escritura=True) for n in NOMBRES))
+        all(n in describir_herramientas(incluir_escritura=True) + de_modulos_todos for n in NOMBRES))
 # Se buscan con el formato exacto del catálogo ("    - nombre: tipo") para que
 # un parámetro de una letra como "q" no dé positivo por casualidad.
 revisar("con sus parámetros", "- periodo:" in descripcion and "- q:" in descripcion)

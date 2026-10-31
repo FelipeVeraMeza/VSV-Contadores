@@ -36,7 +36,7 @@ from memory.conversation import Conversacion, Memoria
 from models import provider
 from security import validation
 from tools import acciones as modulo_acciones
-from tools.catalogo import ACCIONES_POR_NOMBRE, permitidas
+from tools.catalogo import ACCIONES_POR_NOMBRE, modulos_de, permitidas
 from tools.cliente import ResultadoHerramienta
 
 # Tope de herramientas por pregunta. Hoy ninguna pregunta del dataset necesita
@@ -92,11 +92,27 @@ class Orquestador:
         self.sesion = sesion
         self.usuario = usuario
         self.modo = modo
+        self.modulos: set[str] = set()
         self.permitidas = permitidas(acciones=self.acciones)
+
+    # TODOS LOS MÓDULOS, SIN PAGAR POR TODOS EN CADA PREGUNTA. Hay ~30
+    # herramientas; describirlas todas cada vez gastaría la cuota de Groq. Se
+    # incluyen las de los módulos que tocaron las ÚLTIMAS TRES preguntas: así
+    # «¿y el mes pasado?» después de «¿cuánto pagamos de sueldos?» sigue
+    # teniendo a mano las de RRHH.
+    RECUERDO_MODULOS = 3
+
+    def _activar_modulos(self, conversacion: Conversacion, pregunta: str) -> None:
+        historial = getattr(conversacion, "historial_modulos", [])
+        historial = (historial + [modulos_de(pregunta)])[-self.RECUERDO_MODULOS:]
+        conversacion.historial_modulos = historial
+        self.modulos = set().union(*historial)
+        self.permitidas = permitidas(acciones=self.acciones, modulos=self.modulos)
 
     # ── [1] decidir ──────────────────────────────────────────────────────────
     def _preguntar_al_modelo(self, conversacion: Conversacion, traza: Traza) -> str:
-        sistema = prompt_sistema(acciones=self.acciones, usuario=self.usuario, modo=self.modo)
+        sistema = prompt_sistema(acciones=self.acciones, usuario=self.usuario, modo=self.modo,
+                                 modulos=self.modulos)
         contexto = conversacion.contexto_de_datos()
         if contexto:
             sistema += f"\n\n════════════════════════════════════════════════════════════════════\n{contexto}"
@@ -122,6 +138,7 @@ class Orquestador:
                   usuario: str | None = None) -> RespuestaAsistente:
         conversacion = self.memoria.obtener(id_conversacion, usuario)
         conversacion.agregar("user", pregunta)
+        self._activar_modulos(conversacion, pregunta)
         traza = Traza()
 
         for _ in range(MAXIMO_PASOS):

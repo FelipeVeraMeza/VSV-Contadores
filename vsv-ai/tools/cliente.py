@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -67,7 +68,30 @@ class ClienteVsvPro:
             return ResultadoHerramienta(ok=False, error=f"herramienta desconocida: {nombre}")
 
         metodo, ruta = herramienta.endpoint.split(" ", 1)
-        return self.pedir(metodo, ruta, params=parametros)
+        parametros = dict(parametros or {})
+
+        # Parámetros de RUTA (/libro/:libro). Van en la ruta, no en la query, y
+        # sin ellos la llamada no tiene sentido: se corta antes de salir.
+        for nombre_param in re.findall(r":(\w+)", ruta):
+            valor = parametros.pop(nombre_param, None)
+            if valor in (None, ""):
+                return ResultadoHerramienta(ok=False, error=f"falta el parámetro {nombre_param}")
+            ruta = ruta.replace(f":{nombre_param}", urllib.parse.quote(str(valor), safe=""))
+
+        # LA EMPRESA LA PONE EL CLIENTE, desde el selector del usuario. Si el
+        # modelo la mandara, se ignora: no puede elegir otra empresa.
+        if herramienta.empresa_param:
+            parametros.pop(herramienta.empresa_param, None)
+            if not self.empresa_id:
+                return ResultadoHerramienta(ok=False, error=(
+                    "no hay una empresa seleccionada. Pídele al usuario que elija la "
+                    "empresa en el selector de arriba y vuelva a preguntar"))
+            parametros[herramienta.empresa_param] = self.empresa_id
+
+        r = self.pedir(metodo, ruta, params=parametros)
+        if r.ok:
+            r.datos = depurar(r.datos, herramienta.campos, herramienta.omitir)
+        return r
 
     def pedir(self, metodo: str, ruta: str, *, params: dict[str, Any] | None = None,
               cuerpo: dict[str, Any] | None = None) -> ResultadoHerramienta:
@@ -121,6 +145,28 @@ class ClienteVsvPro:
             return ResultadoHerramienta(ok=False, error=f"la API respondió {e.code}")
         except (urllib.error.URLError, OSError, json.JSONDecodeError) as e:
             return ResultadoHerramienta(ok=False, error=f"no se pudo consultar: {e}")
+
+
+def depurar(datos: Any, campos: tuple[str, ...] | None, omitir: tuple[str, ...] = ()) -> Any:
+    """Deja pasar al modelo solo lo declarado en el catálogo.
+
+    · `omitir`: claves de primer nivel que se descartan enteras.
+    · `campos`: en TODA lista de objetos (a cualquier profundidad), cada
+      elemento se reduce a esos campos. «orig>alias» renombra: sirve para que
+      `descripcion` —que resumir.py descarta por ruido— llegue como `glosa`.
+
+    Es privacidad, no estética: el modelo corre en un servidor externo y no
+    tiene por qué ver la dirección o la previsión de un trabajador para decir
+    cuántos hay."""
+    if isinstance(datos, dict):
+        return {k: depurar(v, campos, ()) for k, v in datos.items() if k not in omitir}
+    if isinstance(datos, list):
+        if campos and any(isinstance(x, dict) for x in datos):
+            pares = [(c.split(">")[0], c.split(">")[-1]) for c in campos]
+            return [{alias: x[orig] for orig, alias in pares if orig in x}
+                    if isinstance(x, dict) else x for x in datos]
+        return [depurar(x, campos, ()) for x in datos]
+    return datos
 
 
 class ClienteSimulado:

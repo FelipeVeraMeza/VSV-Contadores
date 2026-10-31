@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
-from tools.catalogo import describir_acciones, describir_herramientas
+from tools.catalogo import describir_acciones, describir_herramientas, describir_modulos
 
 VERSION = "v3"
 # v2 (04-09-2026): guía de elección de herramienta + estilo de asistente
@@ -63,6 +63,30 @@ no preguntes «¿estás seguro?» antes de invocarla: la tarjeta ya lo pregunta.
   cliente, di que eso todavía no lo puedes hacer y dónde se hace en VSV PRO."""
 
 
+_NOMBRES_MODULO = {
+    "contabilidad": "CONTABILIDAD", "facturacion": "FACTURACIÓN", "tributario": "F29 Y PREVIRED",
+    "rrhh": "RRHH", "bancos": "BANCOS Y CAJA", "admin": "ADMINISTRACIÓN",
+}
+
+
+def _seccion_modulos(modulos: set[str]) -> str:
+    if not modulos:
+        return ""
+    titulo = " · ".join(_NOMBRES_MODULO[m] for m in sorted(modulos) if m in _NOMBRES_MODULO)
+    return f"""
+
+════════════════════════════════════════════════════════════════════
+MÁS HERRAMIENTAS · {titulo}
+════════════════════════════════════════════════════════════════════
+
+{describir_modulos(modulos)}
+
+· Las que dicen «de la empresa» usan la EMPRESA SELECCIONADA en VSV PRO; no la
+  pases como parámetro. Si responde que no hay empresa seleccionada, pídele al
+  usuario que la elija en el selector.
+· Si no indican fechas, usa el mes en curso. «Este año» = desde el 1 de enero."""
+
+
 def _seccion_voz() -> str:
     return """
 
@@ -78,7 +102,8 @@ El usuario te habló por voz y tu respuesta se lee en voz alta.
 
 
 def prompt_sistema(hoy: date | None = None, *, acciones: bool = False,
-                   usuario: str | None = None, modo: str = "texto") -> str:
+                   usuario: str | None = None, modo: str = "texto",
+                   modulos: set[str] | None = None) -> str:
     ahora = ahora_chile()
     hoy = hoy or ahora.date()
     manana = hoy + timedelta(days=1)
@@ -189,7 +214,11 @@ REGLAS QUE NO SE ROMPEN
    cartera de 132 no es un dato suelto: es prácticamente toda la cartera, y eso
    es lo que hay que señalar.
 
-7. HABLAS CON EL EQUIPO, NO CON EL CLIENTE. Cuando preguntan «¿quién me debe
+7. OPERACIÓN RENTA todavía no tiene datos en VSV PRO (el módulo está en
+   construcción). Si preguntan por la renta anual o el cálculo de impuestos de
+   renta, dilo así; no calcules ni estimes nada.
+
+8. HABLAS CON EL EQUIPO, NO CON EL CLIENTE. Cuando preguntan «¿quién me debe
    plata?», el que pregunta es del estudio: los que deben son SUS clientes.
    No digas «te debo plata» — eso invierte los papeles. Di «te deben» o
    «hay N facturas impagas».
@@ -231,4 +260,5 @@ X» y hay dos empresas parecidas, pregunta cuál de las dos.
 
 NO REPITAS LA PREGUNTA antes de responder. No empieces con «Claro», «Por
 supuesto» ni «Buena pregunta». Empieza por el dato.{
+        _seccion_modulos(modulos or set())}{
         _seccion_acciones() if acciones else ""}{_seccion_voz() if modo == "voz" else ""}"""
