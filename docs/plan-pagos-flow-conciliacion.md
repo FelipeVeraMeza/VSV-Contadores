@@ -103,7 +103,7 @@ Alcance:
 | 7 | Plantillas: `{{enlace_pago}}`, `{{vencimiento}}` en vez de «5 de Octubre», pedir N° de factura en la transferencia | ✔ aplicado 06-10 (con ROLLBACK) |
 | 8 | QA: casos, prueba de punta a punta con un pago real chico, documentación | ◐ automatizado lo posible; falta la prueba real en producción (sección 9) |
 | F | Mes de pago: vence el día 5 del mes elegido, en manual, masiva, exenta y lote del Cobro del Mes | ✔ hecho 06-10 (50 casos) |
-| H | Correo de la factura con enlace de pago propio (`/pagar/<código>`): monto exacto, no vence, pago ligado a la factura («exacta») | ✔ hecho 31-10 (`docs/enlace-pago-factura.md`, 21 pruebas) |
+| H | Enlace de pago propio (`/pagar/<código>`) en el correo de la factura (manual, masiva, lote del Cobro del Mes, reenvíos), en el recordatorio (botón y automático) y en la cobranza masiva: monto exacto, no vence, pago «exacta» | ✔ hecho 31-10 (`docs/enlace-pago-factura.md`, 31 pruebas) |
 | G | Datos del cliente desde el SII con la clave de la empresa: botón en la ficha y automático al crear | ✔ hecho 06-10 (50 casos + lectura real de RYG SPA) |
 
 ### Lo que la bandeja muestra con los datos reales (06-10-2026)

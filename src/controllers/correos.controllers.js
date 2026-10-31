@@ -1787,7 +1787,11 @@ export const enviarCampana = async (req, res) => {
                     // mismo del correo de la factura. No vence y cobra el saldo
                     // del día en que el cliente lo abre; no llama a Flow al
                     // enviar. Si no hay clave para firmarlo, se usa el de antes.
-                    if (d.cuerpoFinal.includes(MARCA_ENLACE) || d.asuntoFinal.includes(MARCA_ENLACE)) {
+                    // Una plantilla con el botón genérico de Flow pegado a mano
+                    // (31-10-2026): a quien tiene factura impaga se le cambia por
+                    // el enlace de SU factura, igual que {{enlace_pago}}.
+                    const conGenerico = Boolean(d.cobroImpago) && d.cuerpoFinal.includes(ENLACE_FLOW);
+                    if (conGenerico || d.cuerpoFinal.includes(MARCA_ENLACE) || d.asuntoFinal.includes(MARCA_ENLACE)) {
                         let url = d.cobroImpago ? urlPagoDeFactura(d.cobroImpago) : null;
                         if (!url) try {
                             url = ENLACE_FLOW;
@@ -1801,6 +1805,9 @@ export const enviarCampana = async (req, res) => {
                         }
                         d.cuerpoFinal = ponerEnlace(d.cuerpoFinal, url, enHtml);
                         d.asuntoFinal = ponerEnlace(d.asuntoFinal, url, false);
+                        // La dirección tal cual (en el href y en el texto): sin
+                        // anidar enlaces dentro de un <a> que ya existía.
+                        if (conGenerico && url !== ENLACE_FLOW) d.cuerpoFinal = d.cuerpoFinal.split(ENLACE_FLOW).join(url);
                         await pool.query('UPDATE correo_envio SET cuerpo_final = $2, asunto_final = $3 WHERE id = $1',
                             [d.envioId, d.cuerpoFinal, d.asuntoFinal.slice(0, 300)]).catch(() => {});
                     }

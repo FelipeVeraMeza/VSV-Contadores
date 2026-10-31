@@ -69,7 +69,40 @@ que cambiar `config.js` y `PUBLIC_API_URL`.
 | `…/mensajes_facturador_masivo.mjs` | `cobroDelCorreo` (busca el cobro por folio, y por RUT si hay empate entre una 33 y una 34) y el enlace en el correo |
 | `factura_manual.mjs`, `factura_masiva.mjs` | Pasan el cobro y el tipo de documento al correo |
 | `src/controllers/correos.controllers.js` | `{{enlace_pago}}` del correo masivo de cobranza usa el mismo enlace estable |
-| `qa/casos/enlace-pago-factura.test.mjs` | 21 pruebas: código, correo idéntico, cableado |
+| `…/recordatorio_pago.mjs` | El recordatorio (botón y automático) lleva el enlace de cada factura |
+| `qa/casos/enlace-pago-factura.test.mjs` | 31 pruebas: código, correo y recordatorio idénticos salvo el enlace, cableado de todos los caminos |
+
+## 2 bis · Todos los correos que cobran (revisado el 31-10-2026)
+
+| Correo | Cuándo sale | Antes | Ahora |
+|---|---|---|---|
+| **Factura manual** | Al emitir desde «Factura manual» | Botón genérico | Enlace de esa factura (el robot pasa el cobro recién registrado) |
+| **Facturador masivo** | Al cerrar cada lote | Botón genérico | Enlace de cada factura |
+| **Lote del Cobro del Mes** | «Emitir» en Cobro del Mes (`emitirLotePuppeteer`, la misma función del masivo) | Botón genérico | Enlace de cada factura |
+| **Reenviar correo** (uno o masivo, desde Correo Masivo) | A mano | Botón genérico | Enlace de esa factura, buscada por folio |
+| **Robot por folios** (`ejecutarProcesoMasivo`, a mano por consola) | A mano | Botón genérico | Enlace de esa factura |
+| **Recordatorio de pago** (botón) | A mano desde Facturación | Botón genérico | Enlace de esa factura, con el saldo del día |
+| **Recordatorio automático** (días 5, 10 y 20) | Solo, a las 10:00 | Botón genérico | Ídem: usa el mismo envío que el botón |
+| **Correo masivo de cobranza** con `{{enlace_pago}}` | Campañas | Enlace de Flow de 15 días | Enlace estable de la factura impaga más antigua |
+| **Correo masivo con el botón genérico pegado en la plantilla** | Campañas | Botón genérico | A quien tiene factura impaga se le cambia por el de su factura |
+| **Botón «copiar enlace de pago»** del Cobro del Mes | A mano | Enlace de Flow de 15 días | Enlace estable (el de Flow sigue en la respuesta como `enlaceFlow`) |
+
+**Cómo se garantiza:** todo correo de factura pasa por una sola función,
+`enviarCorreo` → `ponerEnlacePago`, en `mensajes_facturador_masivo.mjs`. Una
+prueba (`W03`) falla si alguien arma ese correo por otro lado.
+
+**Lo que no cambió, a propósito:**
+- **Factura exenta manual** (`exenta_manual.mjs`): hoy **no manda correo** al
+  cliente (se descarga el PDF y nada más). Si se quiere que lo mande, es un
+  cambio aparte: ¿lo hacemos?
+- **WhatsApp de la factura** (botón que abre WhatsApp con el PDF): el mensaje no
+  lleva enlace de pago. Se puede agregar el mismo enlace (mejora M6).
+- **Bot de WhatsApp** (ventas nuevas, sin factura): ya usa su propio enlace de
+  Flow con el monto calculado por el servidor.
+- Scripts viejos de la carpeta `revisar para envios` que **nadie llama** desde
+  el sistema (`recordatorio_pago_lista`, `factura_impaga_masivo`,
+  `aviso_suspension_lista`, `oficina_virtual_masivo`…): siguen con el genérico.
+  Solo se usaban a mano por consola.
 
 ## 3 · Todas las variantes
 
@@ -128,7 +161,11 @@ peor. El correo sigue ofreciendo las dos opciones.
 1. Desplegar backend (Railway) y front (Vercel). No hay migración de base.
 2. Revisar en Railway: `ENCRYPTION_KEY` (ya existe), `FLOW_API_KEY`, `FLOW_SECRET_KEY`.
    Opcionales: `FRONTEND_URL` si el front tiene otro dominio, `ENLACE_PAGO_SECRET`.
-3. Prueba real: en Correo Masivo, **reenviar** el correo de una factura pendiente
-   a una casilla propia → abrir el enlace → comprobar que Flow muestra el monto y
-   el folio → (opcional) pagar una factura chica → ver que llega «exacta» a
-   «Pagos por aprobar».
+3. Prueba real, sin molestar a clientes:
+   - **Correo de factura:** en Correo Masivo, reenviar el correo de una factura
+     pendiente a una casilla propia → abrir el enlace → Flow muestra el monto y el folio.
+   - **Recordatorio:** mandar el recordatorio de UN folio (marcarlo) con la
+     casilla propia como destino, o revisar el texto en «Enviados».
+   - **Cobro del Mes:** «copiar enlace de pago» de una factura → pegarlo en el
+     navegador → lleva a Flow.
+   - (Opcional) pagar una factura chica → ver que llega «exacta» a «Pagos por aprobar».

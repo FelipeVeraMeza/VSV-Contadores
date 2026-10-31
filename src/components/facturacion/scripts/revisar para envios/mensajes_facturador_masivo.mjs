@@ -693,8 +693,25 @@ Simple Pyme`;
     return { asunto, textoCorreo };
 }
 
+// El enlace de pago con el monto de ESTA factura (31-10-2026). Va acá, en el
+// único punto por donde sale todo correo de factura (manual, masivo, lote del
+// Cobro del Mes, reenvío individual y masivo, robot por folios), para que
+// ninguno quede con el botón genérico. Sin cobro en el sistema, el genérico.
+export async function ponerEnlacePago(datosFactura = {}) {
+    if (datosFactura.pagada || datosFactura.enlacePago) return datosFactura;
+    const cobroId = await cobroDelCorreo(datosFactura.folio, {
+        cobroId: datosFactura.cobroId, tipoDte: datosFactura.tipoDte, rut: datosFactura.rut,
+    });
+    datosFactura.enlacePago = cobroId ? urlPagoDeFactura(cobroId) : null;
+    console.log(datosFactura.enlacePago
+        ? `   💳 Enlace de pago de la factura ${datosFactura.folio}: ${datosFactura.enlacePago}`
+        : `   ⚠️ Sin cobro para el folio ${datosFactura.folio}: el correo lleva el enlace genérico de Flow.`);
+    return datosFactura;
+}
+
 async function enviarCorreo(datosFactura, datosExtraidos, rutaPDF) {
     try {
+        await ponerEnlacePago(datosFactura);
         const { asunto, textoCorreo } = armarCorreoFactura(datosFactura, datosExtraidos);
 
         const mailOptions = {
@@ -843,15 +860,9 @@ export async function enviarCorreoFacturaEnSesion(page, folio, datos = {}) {
         docInfo.tramo = datos.tramo || '';
         docInfo.trabajadores = datos.trabajadores || '';
         docInfo.motivoPrecio = datos.motivoPrecio || '';
-        // El enlace de pago con el monto de ESTA factura (31-10-2026). Sin cobro
-        // en el sistema, el correo sale con el botón genérico, como antes.
-        if (!docInfo.pagada) {
-            const cobroId = await cobroDelCorreo(folioStr, datos);
-            docInfo.enlacePago = cobroId ? urlPagoDeFactura(cobroId) : null;
-            console.log(docInfo.enlacePago
-                ? `   💳 Enlace de pago de la factura: ${docInfo.enlacePago}`
-                : `   ⚠️ Sin cobro para el folio ${folioStr}: el correo lleva el enlace genérico de Flow.`);
-        }
+        // Para el enlace de pago de esta factura (lo pone enviarCorreo).
+        docInfo.cobroId = datos.cobroId || null;
+        docInfo.tipoDte = datos.tipoDte || datos.tipo_documento || null;
 
         const esMarcador = (c) =>
             !c || !c.includes('@') || c.includes('No_encontrado') || c.includes('Error_al_leer');

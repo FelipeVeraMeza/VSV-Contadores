@@ -2,7 +2,7 @@
 // Ver src/services/flow/pagosFlow.js y docs/plan-pagos-flow-conciliacion.md.
 import * as pf from '../services/flow/pagosFlow.js'
 import { ErrorFlow } from '../services/flow/flowApi.js'
-import { cobroDeCodigo } from '../services/flow/enlaceFactura.js'
+import { cobroDeCodigo, urlPagoDeFactura } from '../services/flow/enlaceFactura.js'
 import { registrar } from '../utils/bitacora.js'
 import { estadoSincronizacionFlow } from '../utils/sincronizacionFlow.js'
 
@@ -233,7 +233,11 @@ export const enlaceDeCobro = async (req, res) => {
     if (!r.reutilizado) {
       await registrar(req, { modulo: 'cobros', accion: 'enlace_flow', entidad: 'cobro', entidadId: req.params.cobroId, descripcion: `Enlace de pago Flow por $${Math.round(Number(r.pago.monto)).toLocaleString('es-CL')}.` })
     }
-    return res.json({ success: true, enlace: r.enlace, monto: Number(r.pago.monto), reutilizado: r.reutilizado, vence: r.pago.vence_at })
+    // Se copia el enlace estable (/pagar/…, 31-10-2026): el mismo del correo de
+    // la factura, que no vence y cobra el saldo del día. El de Flow directo
+    // queda como `enlaceFlow` por si se necesita.
+    const estable = urlPagoDeFactura(req.params.cobroId)
+    return res.json({ success: true, enlace: estable || r.enlace, enlaceFlow: r.enlace, monto: Number(r.pago.monto), reutilizado: r.reutilizado, vence: estable ? null : r.pago.vence_at })
   } catch (e) { return responderError(res, e, 'enlace de cobro') }
 }
 

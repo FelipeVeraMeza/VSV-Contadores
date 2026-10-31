@@ -13,7 +13,8 @@
 // =====================================================================
 import 'dotenv/config';
 import { pool } from '../../../../database/db.js';
-import { enviarConReintentos } from './mensajes_facturador_masivo.mjs';
+import { enviarConReintentos, ENLACE_FLOW_GENERICO } from './mensajes_facturador_masivo.mjs';
+import { urlPagoDeFactura } from '../../../../services/flow/enlaceFactura.js';
 // Para que estos recordatorios aparezcan en Comunicaciones → Enviados. Antes
 // solo quedaban en la bitácora, y la pantalla de Enviados lee `correo_envio`:
 // se mandaban 40 y en pantalla no se veía ninguno.
@@ -156,6 +157,7 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
 
     const { rows } = await pool.query(
         `SELECT e.razon_social       AS "razonSocial",
+                c.id                 AS "cobroId",
                 c.folio,
                 c.monto_facturado    AS "monto",
                 -- El TOTAL con IVA del documento real: es lo que el cliente
@@ -227,6 +229,7 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
 // PONCE llegan al mismo correo— era imposible saber cuál de las dos pagar.
 export function construirCorreoRecordatorio(razonSocial, {
     fechaLimite = fechaLimitePorDefecto(), folio = null, monto = null, periodo = null,
+    enlacePago = null,
 } = {}) {
     const nombre = razonSocial || 'Estimado cliente';
     const fmt = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
@@ -272,7 +275,7 @@ MATIAS.OLIVOS@VSVCONSULTORES.COM
 
 LINK DE PAGO DEBITO O CREDITO
 
-https://www.flow.cl/btn.php?token=xe78c9acb73c3eff5e917d5c932a4a2f7f971abe
+${enlacePago || ENLACE_FLOW_GENERICO}
 
 Una vez realizado el pago, agradecemos enviar el comprobante por este medio.
 
@@ -350,6 +353,8 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
         const { asunto, html } = construirCorreoRecordatorio(dest.razonSocial, {
             fechaLimite: tope,
             folio: dest.folio, monto: brutoAvisar, periodo: dest.periodo,
+            // El enlace de ESTA factura, con su saldo del día (31-10-2026).
+            enlacePago: urlPagoDeFactura(dest.cobroId),
         });
         const mailOptions = {
             from: `"Matias Olivos" <matias.olivos@vsvconsultores.com>`,

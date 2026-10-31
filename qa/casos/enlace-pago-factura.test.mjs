@@ -11,7 +11,8 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { codigoDeCobro, cobroDeCodigo, urlPagoDeFactura } from '../../src/services/flow/enlaceFactura.js';
-import { armarCorreoFactura, ENLACE_FLOW_GENERICO } from '../../src/components/facturacion/scripts/revisar para envios/mensajes_facturador_masivo.mjs';
+import { armarCorreoFactura, ENLACE_FLOW_GENERICO, ponerEnlacePago } from '../../src/components/facturacion/scripts/revisar para envios/mensajes_facturador_masivo.mjs';
+import { construirCorreoRecordatorio } from '../../src/components/facturacion/scripts/revisar para envios/recordatorio_pago.mjs';
 
 const ID = '3f2a9c1e-7b4d-4e8a-9c0f-1a2b3c4d5e6f';
 const OTRO = '3f2a9c1e-7b4d-4e8a-9c0f-1a2b3c4d5e70';
@@ -112,10 +113,14 @@ describe('Cableado', () => {
     assert.ok(i > 0);
     assert.ok(i < app.indexOf('RUTAS PRIVADAS'));
   });
-  test('W03 · el correo busca el cobro de la factura antes de armarse', async () => {
+  test('W03 · TODO correo de factura pasa por ponerEnlacePago (manual, masivo, lote, reenvíos, robot por folios)', async () => {
     const f = await fuente('src/components/facturacion/scripts/revisar para envios/mensajes_facturador_masivo.mjs');
-    assert.match(f, /cobroDelCorreo\(folioStr, datos\)/);
-    assert.match(f, /urlPagoDeFactura\(cobroId\)/);
+    const cuerpo = f.slice(f.indexOf('async function enviarCorreo('), f.indexOf('export async function enviarCorreoFacturaEnSesion'));
+    assert.match(cuerpo, /await ponerEnlacePago\(datosFactura\);\s*\n\s*const \{ asunto, textoCorreo \} = armarCorreoFactura/);
+    // y nadie arma el correo de factura por fuera de enviarCorreo
+    assert.equal((f.match(/armarCorreoFactura\(/g) || []).length, 2); // la definición y la llamada
+    // los que mandan el correo de factura: todos por enviarCorreoFacturaEnSesion o enviarCorreo
+    assert.equal((f.match(/await enviarCorreo\(/g) || []).length, 2);
   });
   test('W04 · el facturador manual y el masivo pasan el cobro al correo', async () => {
     assert.match(await fuente('src/components/facturacion/scripts/factura_manual.mjs'), /cobroId: cobro\?\.cobroId/);
@@ -124,9 +129,74 @@ describe('Cableado', () => {
   test('W05 · {{enlace_pago}} del correo masivo usa el mismo enlace estable', async () => {
     assert.match(await fuente('src/controllers/correos.controllers.js'), /urlPagoDeFactura\(d\.cobroImpago\)/);
   });
+  test('W07 · el lote del Cobro del Mes emite con la misma función del masivo (y su correo)', async () => {
+    const c = await fuente('src/controllers/cobros.controllers.js');
+    assert.match(c, /import \{ emitirLotePuppeteer[^}]*\} from '\.\.\/components\/facturacion\/scripts\/factura_masiva\.mjs'/);
+    const m = await fuente('src/components/facturacion/scripts/factura_masiva.mjs');
+    const lote = m.slice(m.indexOf('export async function emitirLotePuppeteer'));
+    assert.match(lote, /enviarCorreoFacturaEnSesion\(page, item\.folio, item\.datos\)/);
+  });
+  test('W08 · el recordatorio (botón y automático de los días 5/10/20) lleva el enlace de su factura', async () => {
+    const r = await fuente('src/components/facturacion/scripts/revisar para envios/recordatorio_pago.mjs');
+    assert.match(r, /c\.id\s+AS "cobroId"/);
+    assert.match(r, /enlacePago: urlPagoDeFactura\(dest\.cobroId\)/);
+    assert.match(await fuente('src/utils/recordatoriosProgramados.js'), /enviarRecordatoriosPago/);
+  });
+  test('W09 · el botón del Cobro del Mes copia el enlace estable', async () => {
+    assert.match(await fuente('src/controllers/flow.controllers.js'), /enlace: estable \|\| r\.enlace/);
+  });
+  test('W10 · una plantilla con el botón genérico pegado a mano sale con el enlace de la factura', async () => {
+    const c = await fuente('src/controllers/correos.controllers.js');
+    assert.match(c, /const conGenerico = Boolean\(d\.cobroImpago\) && d\.cuerpoFinal\.includes\(ENLACE_FLOW\)/);
+    assert.match(c, /if \(conGenerico && url !== ENLACE_FLOW\) d\.cuerpoFinal = d\.cuerpoFinal\.split\(ENLACE_FLOW\)\.join\(url\)/);
+  });
   test('W06 · un pago ya recibido y sin aprobar no se vuelve a cobrar', async () => {
     const f = await fuente('src/services/flow/pagosFlow.js');
     assert.match(f, /estado = 'pagado' AND revision = 'por_revisar'/);
     assert.match(f, /estado: 'en_revision'/);
+  });
+});
+
+describe('El recordatorio de pago', () => {
+  const ENLACE = urlPagoDeFactura(ID, { base: 'https://vsv-contadores.vercel.app', secreto: CLAVE });
+  const DEST = { fechaLimite: '5 de noviembre', folio: '1650', monto: 59500, periodo: '2026-10' };
+
+  test('R01 · lleva el enlace de su factura y no el genérico', () => {
+    const { texto, html } = construirCorreoRecordatorio('EMPRESA DE PRUEBA SPA', { ...DEST, enlacePago: ENLACE });
+    assert.ok(texto.includes(ENLACE));
+    assert.ok(html.includes(ENLACE));
+    assert.ok(!texto.includes('btn.php'));
+  });
+  test('R02 · el recordatorio sale TAL CUAL: solo cambia la línea del enlace', () => {
+    const a = construirCorreoRecordatorio('EMPRESA DE PRUEBA SPA', DEST);
+    const b = construirCorreoRecordatorio('EMPRESA DE PRUEBA SPA', { ...DEST, enlacePago: ENLACE });
+    assert.equal(a.asunto, b.asunto);
+    const la = a.texto.split('\n'); const lb = b.texto.split('\n');
+    assert.deepEqual(la.map((l, i) => [l, lb[i]]).filter(([x, y]) => x !== y), [[ENLACE_FLOW_GENERICO, ENLACE]]);
+  });
+  test('R03 · sin enlace (sin clave): el genérico, como antes', () => {
+    assert.ok(construirCorreoRecordatorio('X', DEST).texto.includes(ENLACE_FLOW_GENERICO));
+  });
+});
+
+describe('ponerEnlacePago', () => {
+  test('P01 · la factura pagada no busca ni pone enlace', async () => {
+    const d = await ponerEnlacePago({ folio: '1650', pagada: true });
+    assert.equal(d.enlacePago, undefined);
+  });
+  test('P02 · si ya trae enlace, no lo cambia', async () => {
+    const d = await ponerEnlacePago({ folio: '1650', enlacePago: 'https://x/pagar/abc' });
+    assert.equal(d.enlacePago, 'https://x/pagar/abc');
+  });
+  test('P03 · con el cobroId del robot y sin base de datos, arma el enlace igual', { timeout: 20000 }, async () => {
+    const antes = process.env.ENLACE_PAGO_SECRET;
+    process.env.ENLACE_PAGO_SECRET = CLAVE;
+    try {
+      const d = await ponerEnlacePago({ folio: '1650', cobroId: ID, rut: '76123456-7' });
+      // Si hay base y el folio existe, manda el folio; si no, el cobroId del robot.
+      assert.match(d.enlacePago, /\/pagar\/[A-Za-z0-9_-]{38}$/);
+    } finally {
+      if (antes === undefined) delete process.env.ENLACE_PAGO_SECRET; else process.env.ENLACE_PAGO_SECRET = antes;
+    }
   });
 });
