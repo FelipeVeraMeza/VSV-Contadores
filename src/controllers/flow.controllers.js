@@ -2,6 +2,7 @@
 // Ver src/services/flow/pagosFlow.js y docs/plan-pagos-flow-conciliacion.md.
 import * as pf from '../services/flow/pagosFlow.js'
 import { ErrorFlow } from '../services/flow/flowApi.js'
+import { cobroDeCodigo } from '../services/flow/enlaceFactura.js'
 import { registrar } from '../utils/bitacora.js'
 import { estadoSincronizacionFlow } from '../utils/sincronizacionFlow.js'
 
@@ -86,6 +87,27 @@ export const retorno = async (req, res) => {
     return ir({ estado: pago.estado, monto: String(Math.round(Number(pago.monto) || 0)), asunto: String(pago.asunto || '').slice(0, 120) })
   } catch {
     return ir({ estado: 'desconocido' })
+  }
+}
+
+/**
+ * GET /api/flow/pagar/:codigo
+ * El enlace del correo de la factura (31-10-2026). Lo abre la página pública
+ * /pagar/:codigo. El código va firmado: uno inventado o de otra clave es un 404
+ * sin decir nada más. Ver pagosFlow.pagoPublicoDeFactura.
+ */
+export const pagarFactura = async (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  const cobroId = cobroDeCodigo(req.params.codigo)
+  if (!cobroId) return res.status(404).json({ success: false, estado: 'invalido', message: 'Este enlace de pago no es válido.' })
+  try {
+    const r = await pf.pagoPublicoDeFactura(cobroId)
+    const { reutilizado, ...publico } = r
+    return res.json({ success: true, ...publico })
+  } catch (e) {
+    if (e instanceof pf.ErrorPago && e.status === 404) return res.status(404).json({ success: false, estado: 'invalido', message: e.message })
+    console.error('❌ [FLOW] Enlace de pago de factura:', e.message)
+    return res.status(500).json({ success: false, estado: 'no_disponible', message: 'No pudimos preparar el pago en este momento.' })
   }
 }
 

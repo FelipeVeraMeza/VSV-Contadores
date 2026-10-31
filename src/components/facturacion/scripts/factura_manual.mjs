@@ -745,6 +745,10 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
                 ...datos,
                 razonSocial: nombreCliente,
                 contactoReceptor: correoCliente,
+                // El cobro recién registrado: el correo lleva el enlace de pago
+                // con el monto de ESTA factura (31-10-2026).
+                cobroId: cobro?.cobroId || null,
+                tipoDte,
             });
             correoEnviado = true;
             console.log(`✅ Factura ${folio} enviada a ${datos.contactoReceptor || 'el cliente'}`);

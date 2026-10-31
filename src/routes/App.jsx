@@ -11,6 +11,7 @@ const RegisterPage = lazy(() => import('../components/autenticacion/RegisterPage
 // Página pública de cancelar suscripción (enlace al pie de los correos).
 const BajaCorreo = lazy(() => import('../components/publico/BajaCorreo.jsx'));
 const PagoResultado = lazy(() => import('../components/publico/PagoResultado.jsx'));
+const PagarFactura = lazy(() => import('../components/publico/PagarFactura.jsx'));
 const RecuperarClave = lazy(() => import('../components/autenticacion/RecuperarClave.jsx').then(m => ({ default: m.RecuperarClave })));
 const RestablecerClave = lazy(() => import('../components/autenticacion/RecuperarClave.jsx').then(m => ({ default: m.RestablecerClave })));
 // Eliminamos la importación de CompanyGuard y SelectionPage
@@ -119,6 +120,9 @@ function App() {
           {/* La vuelta del cliente después de pagar en Flow (06-10-2026). Pública
               igual que /baja: quien paga no tiene cuenta en el sistema. */}
           <Route path="/pago" element={<PagoResultado />} />
+          {/* El enlace de pago del correo de la factura (31-10-2026): lleva a
+              Flow con el saldo real de esa factura. Pública como /pago. */}
+          <Route path="/pagar/:codigo" element={<PagarFactura />} />
 
           {/* OFICINA VIRTUAL (20-10-2026). Públicas como /pago: quien compra no
               tiene cuenta. La raíz de simple-pyme.cl es la landing. */}

@@ -972,7 +972,11 @@ export async function emitirLotePuppeteer(facturasFront, credSii = credencialesD
                                 tramo: dc.tramo || '',
                                 trabajadores: dc.trabajadores || '',
                                 // Por qué sube, baja o se mantiene (29-09-2026)
-                                motivoPrecio: dc.motivoPrecio || ''
+                                motivoPrecio: dc.motivoPrecio || '',
+                                // Para el enlace de pago con el monto de esta
+                                // factura (31-10-2026). Sin cobroId se busca por folio.
+                                cobroId: f.cobroId || null,
+                                tipoDte: 33
                             }
                         });
 
