@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url';
 import pdf from 'pdf-parse/lib/pdf-parse.js';
 import { pool } from '../../../../database/db.js';
 import { cerrarSesionSii } from '../../../../utils/siiSesion.js';
-import { urlPagoDeFactura } from '../../../../services/flow/enlaceFactura.js';
+import { enlaceParaCorreo } from '../../../../services/flow/pagosFlow.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -693,25 +693,29 @@ Simple Pyme`;
     return { asunto, textoCorreo };
 }
 
-// El enlace de pago con el monto de ESTA factura (31-10-2026). Va acá, en el
-// único punto por donde sale todo correo de factura (manual, masivo, lote del
-// Cobro del Mes, reenvío individual y masivo, robot por folios), para que
-// ninguno quede con el botón genérico. Sin cobro en el sistema, el genérico.
-export async function ponerEnlacePago(datosFactura = {}) {
+// EL ENLACE DE FLOW DE ESTA FACTURA · 31-10-2026
+// Un cobro creado con la API de Flow por el saldo de la factura, en vez del
+// botón genérico. Sin vencimiento: sirve aunque el cliente pague meses después.
+// Va acá, en el único punto por donde sale todo correo de factura (manual,
+// masivo, lote del Cobro del Mes, reenvío individual y masivo, robot por
+// folios), para que ninguno quede con el genérico. Si no hay cobro en el
+// sistema o Flow no responde, el genérico, como antes.
+export async function ponerEnlacePago(datosFactura = {}, correo = null, { crear = enlaceParaCorreo } = {}) {
     if (datosFactura.pagada || datosFactura.enlacePago) return datosFactura;
     const cobroId = await cobroDelCorreo(datosFactura.folio, {
         cobroId: datosFactura.cobroId, tipoDte: datosFactura.tipoDte, rut: datosFactura.rut,
     });
-    datosFactura.enlacePago = cobroId ? urlPagoDeFactura(cobroId) : null;
+    const r = cobroId ? await crear({ cobroId, correos: correo }) : null;
+    datosFactura.enlacePago = r?.enlace || null;
     console.log(datosFactura.enlacePago
-        ? `   💳 Enlace de pago de la factura ${datosFactura.folio}: ${datosFactura.enlacePago}`
-        : `   ⚠️ Sin cobro para el folio ${datosFactura.folio}: el correo lleva el enlace genérico de Flow.`);
+        ? `   💳 Enlace de Flow de la factura ${datosFactura.folio} por $${fmtMoneda(r.monto)}${r.reutilizado ? ' (el mismo de antes)' : ''}: ${datosFactura.enlacePago}`
+        : `   ⚠️ Sin enlace de Flow para el folio ${datosFactura.folio}${cobroId ? '' : ' (no tiene cobro en el sistema)'}: el correo lleva el botón genérico.`);
     return datosFactura;
 }
 
 async function enviarCorreo(datosFactura, datosExtraidos, rutaPDF) {
     try {
-        await ponerEnlacePago(datosFactura);
+        await ponerEnlacePago(datosFactura, datosExtraidos.correo);
         const { asunto, textoCorreo } = armarCorreoFactura(datosFactura, datosExtraidos);
 
         const mailOptions = {

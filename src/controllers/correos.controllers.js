@@ -33,7 +33,6 @@ import {
 import crypto from 'node:crypto';
 import { montosDeCobro, saldoDeCobro } from '../lib/montosCobro.js';
 import { enlaceDeCobro } from '../services/flow/pagosFlow.js';
-import { urlPagoDeFactura } from '../services/flow/enlaceFactura.js';
 import { ENLACE_FLOW } from '../services/whatsapp/cierre.js';
 
 // EL ENLACE DE PAGO PERSONALIZADO · 06-10-2026
@@ -274,7 +273,7 @@ export const CAMPOS = [
     { marca: 'vencimiento',  etiqueta: 'Vencimiento factura',  ejemplo: '06/09/2026',valor: (e) => dia(e.vence_impago) },
     // El enlace de Flow con el saldo exacto de la factura impaga (06-10-2026).
     // Vacío si no debe nada: la previa lo avisa como cualquier dato vacío (B26).
-    { marca: 'enlace_pago',  etiqueta: 'Enlace de pago (Flow)', ejemplo: 'https://vsv-contadores.vercel.app/pagar/…', valor: (e) => (e.cobro_impago ? MARCA_ENLACE : '') },
+    { marca: 'enlace_pago',  etiqueta: 'Enlace de pago (Flow)', ejemplo: 'https://www.flow.cl/app/web/pay.php?token=…', valor: (e) => (e.cobro_impago ? MARCA_ENLACE : '') },
 ];
 
 export const camposDisponibles = (_req, res) =>
@@ -1783,21 +1782,19 @@ export const enviarCampana = async (req, res) => {
                     // con el botón genérico (el cliente escribe el monto) y queda
                     // el aviso: un cobro sin enlace sigue sirviendo (D11).
                     //
-                    // 31-10-2026: el enlace es el NUESTRO (/pagar/<código>), el
-                    // mismo del correo de la factura. No vence y cobra el saldo
-                    // del día en que el cliente lo abre; no llama a Flow al
-                    // enviar. Si no hay clave para firmarlo, se usa el de antes.
+                    // 31-10-2026: sin vencimiento, igual que el del correo de la
+                    // factura (si ya existe para ese saldo, es el mismo enlace).
                     // Una plantilla con el botón genérico de Flow pegado a mano
                     // (31-10-2026): a quien tiene factura impaga se le cambia por
                     // el enlace de SU factura, igual que {{enlace_pago}}.
                     const conGenerico = Boolean(d.cobroImpago) && d.cuerpoFinal.includes(ENLACE_FLOW);
                     if (conGenerico || d.cuerpoFinal.includes(MARCA_ENLACE) || d.asuntoFinal.includes(MARCA_ENLACE)) {
-                        let url = d.cobroImpago ? urlPagoDeFactura(d.cobroImpago) : null;
-                        if (!url) try {
-                            url = ENLACE_FLOW;
+                        let url = ENLACE_FLOW;
+                        try {
                             const r = await enlaceDeCobro({
                                 organizacionId: org, cobroId: d.cobroImpago,
                                 creadoPor: req.user?.usuarioId || null, email: d.correos[0],
+                                sinVencimiento: true,
                             });
                             url = r.enlace;
                         } catch (e) {

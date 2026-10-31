@@ -14,7 +14,7 @@
 import 'dotenv/config';
 import { pool } from '../../../../database/db.js';
 import { enviarConReintentos, ENLACE_FLOW_GENERICO } from './mensajes_facturador_masivo.mjs';
-import { urlPagoDeFactura } from '../../../../services/flow/enlaceFactura.js';
+import { enlaceParaCorreo } from '../../../../services/flow/pagosFlow.js';
 // Para que estos recordatorios aparezcan en Comunicaciones → Enviados. Antes
 // solo quedaban en la bitácora, y la pantalla de Enviados lee `correo_envio`:
 // se mandaban 40 y en pantalla no se veía ninguno.
@@ -159,6 +159,10 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
         `SELECT e.razon_social       AS "razonSocial",
                 c.id                 AS "cobroId",
                 c.folio,
+                -- Pagó por Flow y falta el visto bueno (31-10-2026): para el
+                -- cliente ya está pagada; no se le recuerda.
+                EXISTS (SELECT 1 FROM pago_flow p WHERE p.cobro_id = c.id AND p.estado = 'pagado'
+                          AND p.revision = 'por_revisar') AS "pagadoPorFlow",
                 c.monto_facturado    AS "monto",
                 -- El TOTAL con IVA del documento real: es lo que el cliente
                 -- tiene que transferir. La columna monto_facturado es neto.
@@ -208,7 +212,9 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
 
     for (const d of rows) {
         const correo = normalizarCorreos(d.correo);
-        if (!correo) {
+        if (d.pagadoPorFlow) {
+            excluidos.push({ ...d, motivo: 'ya pagó por Flow; falta aprobarlo en «Pagos por aprobar»' });
+        } else if (!correo) {
             excluidos.push({ ...d, motivo: 'no tiene correo válido registrado' });
         } else {
             destinatarios.push({ ...d, correo });
@@ -353,8 +359,10 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
         const { asunto, html } = construirCorreoRecordatorio(dest.razonSocial, {
             fechaLimite: tope,
             folio: dest.folio, monto: brutoAvisar, periodo: dest.periodo,
-            // El enlace de ESTA factura, con su saldo del día (31-10-2026).
-            enlacePago: urlPagoDeFactura(dest.cobroId),
+            // El cobro de Flow de ESTA factura por su saldo (31-10-2026). Si ya
+            // se creó para el correo de la factura y el saldo no cambió, es el
+            // mismo enlace. Sin Flow, el botón genérico.
+            enlacePago: (await enlaceParaCorreo({ cobroId: dest.cobroId, correos: dest.correo }))?.enlace || null,
         });
         const mailOptions = {
             from: `"Matias Olivos" <matias.olivos@vsvconsultores.com>`,
