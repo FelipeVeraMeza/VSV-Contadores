@@ -16,9 +16,10 @@
 // ============================================================================
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Sparkles, X, ArrowUp, Trash2, AlertCircle, PanelRightClose } from 'lucide-react';
+import { Sparkles, X, ArrowUp, Trash2, AlertCircle, PanelRightClose, Mic, Square, Volume2, VolumeX, Loader2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
-import { preguntar, olvidarConversacion, estadoAsistente } from '@/services/asistenteService';
+import { preguntar, olvidarConversacion, estadoAsistente, transcribir } from '@/services/asistenteService';
+import { useVoz } from './useVoz';
 
 const ANCHO = 400;
 const SUGERENCIAS = [
@@ -96,12 +97,14 @@ export default function PanelAsistente({ abierto, onCerrar }) {
   const [borrador, setBorrador] = useState('');
   const [pensando, setPensando] = useState(false);
   const [estado, setEstado] = useState({ revisando: true });
+  const [transcribiendo, setTranscribiendo] = useState(false);
 
   const disponible = estado.revisando || estado.disponible;
 
   const finRef = useRef(null);
   const entradaRef = useRef(null);
   const abortRef = useRef(null);
+  const vozRef = useRef(null);
   // Un id por sesión de navegador: identifica el hilo en el servidor.
   const conversacionId = useRef(`web-${Date.now().toString(36)}`).current;
 
@@ -117,7 +120,12 @@ export default function PanelAsistente({ abierto, onCerrar }) {
   // para no interferir con los modales del resto de la aplicación.
   useEffect(() => {
     if (!abierto) return;
-    const alPulsar = (e) => { if (e.key === 'Escape') onCerrar(); };
+    const alPulsar = (e) => {
+      if (e.key !== 'Escape') return;
+      // Con el micrófono abierto, Escape descarta la grabación y nada más.
+      if (vozRef.current?.grabando) vozRef.current.cancelar();
+      else onCerrar();
+    };
     window.addEventListener('keydown', alPulsar);
     return () => window.removeEventListener('keydown', alPulsar);
   }, [abierto, onCerrar]);
@@ -139,7 +147,10 @@ export default function PanelAsistente({ abierto, onCerrar }) {
     return () => { vigente = false; };
   }, [abierto, user?.sessionId]);
 
-  const enviar = useCallback(async (texto) => {
+  // `porVoz`: si la pregunta se dijo en voz alta, la respuesta también se dice.
+  // Si se escribió, se lee en silencio: nadie quiere que la oficina entera oiga
+  // la deuda de un cliente porque escribió una pregunta.
+  const enviar = useCallback(async (texto, { porVoz = false } = {}) => {
     const pregunta = (texto ?? borrador).trim();
     if (!pregunta || pensando) return;
 
@@ -160,6 +171,7 @@ export default function PanelAsistente({ abierto, onCerrar }) {
         rol: 'asistente', texto: r.respuesta,
         herramienta: r.herramienta, ms: r.ms,
       }]);
+      if (porVoz) vozRef.current?.hablar(r.respuesta);
     } catch (error) {
       setMensajes(m => [...m, { rol: 'asistente', texto: error.message, error: true }]);
     } finally {
@@ -167,7 +179,56 @@ export default function PanelAsistente({ abierto, onCerrar }) {
     }
   }, [borrador, pensando, conversacionId, user?.sessionId, selectedCompany?.id]);
 
+  // El audio grabado se transcribe y entra como pregunta. Se envía directo, sin
+  // pasar por la caja de texto: hablarle y tener que apretar «enviar» después
+  // le quita todo el sentido.
+  const alTenerAudio = useCallback(async ({ audioBase64, formato, error }) => {
+    if (error) {
+      setMensajes(m => [...m, { rol: 'asistente', texto: error.message, error: true }]);
+      return;
+    }
+    setTranscribiendo(true);
+    try {
+      const { texto } = await transcribir({
+        audioBase64, formato,
+        sessionId: user?.sessionId,
+        empresaId: selectedCompany?.id,
+      });
+      if (!texto?.trim()) {
+        setMensajes(m => [...m, { rol: 'asistente', texto: 'No te entendí. ¿Puedes repetirlo?', error: true }]);
+        return;
+      }
+      await enviar(texto, { porVoz: true });
+    } catch (e) {
+      setMensajes(m => [...m, { rol: 'asistente', texto: e.message, error: true }]);
+    } finally {
+      setTranscribiendo(false);
+    }
+  }, [enviar, user?.sessionId, selectedCompany?.id]);
+
+  const voz = useVoz({ onAudio: alTenerAudio });
+  // `enviar` se define antes que `voz`; la referencia le da acceso sin
+  // reordenar todo ni meterlo en sus dependencias.
+  vozRef.current = voz;
+  const conVoz = voz.soportada && estado.voz === true;
+
+  const alPulsarMicrofono = async () => {
+    if (voz.grabando) { voz.terminar(); return; }
+    try {
+      await voz.empezar();
+    } catch (e) {
+      setMensajes(m => [...m, { rol: 'asistente', texto: e.message, error: true }]);
+    }
+  };
+
+  // Cerrar el panel apaga el micrófono y calla la voz. El componente sigue
+  // montado (vive en MainPage), así que no basta con el desmontaje.
+  useEffect(() => {
+    if (!abierto) { voz.cancelar(); voz.callar(); }
+  }, [abierto]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const limpiar = () => {
+    voz.callar();
     setMensajes([]);
     olvidarConversacion({ conversacionId, sessionId: user?.sessionId });
   };
@@ -216,6 +277,14 @@ export default function PanelAsistente({ abierto, onCerrar }) {
                   </div>
                 </div>
                 <div className="flex items-center gap-0.5">
+                  {conVoz && voz.puedeHablar && (
+                    <button onClick={voz.alternarSilencio}
+                      title={voz.silenciada ? 'Activar respuestas habladas' : 'Silenciar respuestas habladas'}
+                      className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-slate-100
+                                  ${voz.hablando ? 'text-[#199b4d]' : 'text-slate-400 hover:text-slate-600'}`}>
+                      {voz.silenciada ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                    </button>
+                  )}
                   {mensajes.length > 0 && (
                     <button onClick={limpiar} title="Borrar conversación"
                       className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600">
@@ -275,7 +344,7 @@ export default function PanelAsistente({ abierto, onCerrar }) {
                 )}
 
                 {mensajes.map((m, i) => <Mensaje key={i} mensaje={m} />)}
-                {pensando && <Escribiendo />}
+                {(pensando || transcribiendo) && <Escribiendo />}
                 <div ref={finRef} />
                 </div>
               </div>
@@ -295,11 +364,36 @@ export default function PanelAsistente({ abierto, onCerrar }) {
                       e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
                     }}
                     onKeyDown={alTeclear}
-                    placeholder={disponible ? 'Pregunta algo…' : 'No disponible por ahora'}
-                    disabled={pensando || !disponible}
+                    placeholder={voz.grabando ? 'Te escucho… pulsa ■ para terminar'
+                      : transcribiendo ? 'Transcribiendo…'
+                      : disponible ? (conVoz ? 'Pregunta algo o pulsa el micrófono…' : 'Pregunta algo…')
+                      : 'No disponible por ahora'}
+                    disabled={pensando || transcribiendo || voz.grabando || !disponible}
                     className="max-h-[120px] flex-1 resize-none bg-transparent text-[13px] leading-relaxed
                                text-slate-700 placeholder:text-slate-400 focus:outline-none disabled:opacity-50"
                   />
+                  {conVoz && !borrador.trim() && (
+                    <button
+                      onClick={alPulsarMicrofono}
+                      disabled={pensando || transcribiendo || !disponible}
+                      title={voz.grabando ? 'Terminar y enviar' : 'Hablar'}
+                      className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors
+                                  disabled:opacity-25 ${voz.grabando
+                                    ? 'bg-red-500 text-white'
+                                    : 'text-slate-500 hover:bg-slate-100 hover:text-[#199b4d]'}`}
+                    >
+                      {voz.grabando && (
+                        <motion.span className="absolute inset-0 rounded-lg bg-red-500"
+                          animate={{ scale: [1, 1.35], opacity: [0.5, 0] }}
+                          transition={{ duration: 1.1, repeat: Infinity }} />
+                      )}
+                      {transcribiendo
+                        ? <Loader2 className="h-4 w-4 animate-spin" />
+                        : voz.grabando
+                          ? <Square className="relative h-3.5 w-3.5 fill-current" />
+                          : <Mic className="h-4 w-4" />}
+                    </button>
+                  )}
                   <button
                     onClick={() => enviar()}
                     disabled={!borrador.trim() || pensando || !disponible}

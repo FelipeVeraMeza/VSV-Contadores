@@ -81,3 +81,22 @@ export async function estadoAsistente({ sessionId } = {}) {
     return { disponible: false, motivo: 'servicio_caido' };
   }
 }
+
+/**
+ * Audio del micrófono → texto. El texto que vuelve se manda después por
+ * `preguntar`, como si se hubiera escrito: la voz no es un segundo camino
+ * hacia los datos.
+ */
+export async function transcribir({ audioBase64, formato, sessionId, empresaId, signal }) {
+  const res = await fetchWithAuth('/asistente/transcribir', sessionId, {
+    method: 'POST',
+    body: { audioBase64, formato },
+    signal,
+  }, empresaId);
+
+  if (res.status === 401) throw new Error('Tu sesión expiró. Vuelve a entrar.');
+  if (!res.ok) {
+    throw new Error(await mensajeDeError(res, 'No se pudo transcribir el audio. Inténtalo de nuevo.'));
+  }
+  return await res.json();
+}

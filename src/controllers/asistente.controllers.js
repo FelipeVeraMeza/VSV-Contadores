@@ -140,6 +140,57 @@ export const conversar = async (req, res) => {
   }
 };
 
+// ── POST /api/asistente/transcribir ─────────────────────────────────────────
+// La voz del micrófono, en base64. Se reenvía a VSV AI, que la transcribe con
+// Whisper; el texto vuelve a la pantalla y desde ahí entra por /chat como una
+// pregunta escrita. Así la voz no abre un segundo camino hacia los datos.
+const FORMATOS_AUDIO = /^audio\/(webm|ogg|mp4|mpeg|wav|x-wav)(;.*)?$/i;
+// ~6 MB de audio en base64. El límite real lo pone VSV AI; este evita sacar
+// del servidor algo que igual se va a rechazar.
+const MAX_AUDIO_BASE64 = 8_400_000;
+
+export const transcribir = async (req, res) => {
+  if (!VSV_AI_URL) {
+    return res.status(503).json({ message: 'La voz todavía no está habilitada en este ambiente.' });
+  }
+
+  const { audioBase64, formato } = req.body || {};
+  if (typeof audioBase64 !== 'string' || !audioBase64) {
+    return res.status(400).json({ message: 'Falta el audio.' });
+  }
+  if (typeof formato !== 'string' || !FORMATOS_AUDIO.test(formato)) {
+    return res.status(400).json({ message: 'Formato de audio no soportado.' });
+  }
+  if (audioBase64.length > MAX_AUDIO_BASE64) {
+    return res.status(400).json({ message: 'La grabación es demasiado larga. Prueba con algo más corto.' });
+  }
+
+  try {
+    const r = await llamarAsistente('/api/transcribir', {
+      metodo: 'POST',
+      cuerpo: { audio_base64: audioBase64, formato: formato.slice(0, 80) },
+      req,
+      tiempoLimite: 60_000,
+    });
+    if (!r.ok) {
+      // 400 y 503 traen un mensaje pensado para el usuario (voz.py, ErrorVoz).
+      // Cualquier otro puede traer detalles internos: se registra, no se reenvía.
+      const esperado = r.status === 400 || r.status === 503;
+      if (!esperado) console.error('❌ VSV AI (voz) respondió', r.status, JSON.stringify(r.datos).slice(0, 300));
+      return res.status(esperado ? r.status : 502).json({
+        message: esperado && typeof r.datos?.detail === 'string'
+          ? r.datos.detail
+          : 'No se pudo transcribir el audio. Inténtalo de nuevo.',
+      });
+    }
+    return res.json({ texto: r.datos?.texto ?? '', ms: r.datos?.ms ?? null });
+  } catch (error) {
+    console.error('❌ Error transcribiendo con VSV AI:', error.name, error.message);
+    const { status, message } = explicarFallo(error);
+    return res.status(status).json({ message });
+  }
+};
+
 // ── DELETE /api/asistente/chat/:conversacionId ──────────────────────────────
 export const olvidarConversacion = async (req, res) => {
   if (!VSV_AI_URL) return res.json({ ok: true });   // nada que olvidar
@@ -177,6 +228,8 @@ export const estado = async (req, res) => {
       // distintos y el mensaje al usuario también.
       motivo: disponible ? null : 'modelo_caido',
       modelo: r.datos?.modelo ?? null,
+      // El micrófono se muestra solo si VSV AI puede transcribir.
+      voz: disponible && r.datos?.voz_disponible === true,
     });
   } catch {
     return res.json({ disponible: false, motivo: 'servicio_caido' });

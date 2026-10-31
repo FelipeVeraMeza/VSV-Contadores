@@ -25,7 +25,7 @@ import uuid
 
 from core.orchestrator import Orquestador
 from memory.conversation import Memoria
-from models import provider
+from models import provider, voz
 from tools.cliente import ClienteVsvPro
 
 try:
@@ -108,6 +108,18 @@ class RespuestaChat(BaseModel):
     modelo: str
 
 
+class PeticionTranscribir(BaseModel):
+    # El tope en base64 es ~4/3 del de bytes; el detalle fino lo valida voz.py.
+    audio_base64: str = Field(..., min_length=1, max_length=voz.MAX_BYTES * 4 // 3 + 200)
+    formato: str = Field(..., max_length=80)
+
+
+class RespuestaTranscribir(BaseModel):
+    texto: str
+    ms: int
+    modelo: str
+
+
 class Sesion:
     """La sesión del usuario tal como la maneja VSV PRO."""
 
@@ -168,6 +180,9 @@ def salud(verificar_modelo: bool = False):
         "modelo": MODELO,
         "proveedor": PROVEEDOR,
         "api_vsv_configurada": bool(VSV_API_URL),
+        # La voz va por Groq aunque el modelo de chat corra en Ollama: basta
+        # con que exista la clave.
+        "voz_disponible": voz.esta_disponible(),
         "modelos": ([m["nombre"] for m in provider.modelos_disponibles()]
                     if disponible and PROVEEDOR == "ollama" else []),
     }
@@ -212,6 +227,18 @@ def chat(peticion: PeticionChat, sesion: Sesion = Depends(_sesion)):
         ms=resultado.traza.ms_modelo + resultado.traza.ms_herramienta,
         modelo=MODELO,
     )
+
+
+@app.post("/api/transcribir", response_model=RespuestaTranscribir)
+def transcribir(peticion: PeticionTranscribir, sesion: Sesion = Depends(_sesion)):
+    """Audio del micrófono → texto. Exige sesión igual que el chat: sin ella,
+    cualquiera que llegara a esta URL gastaría la cuota de Groq."""
+    try:
+        resultado = voz.transcribir(peticion.audio_base64, peticion.formato)
+    except voz.ErrorVoz as e:
+        raise HTTPException(e.status, str(e))
+    return RespuestaTranscribir(texto=resultado.texto, ms=resultado.ms,
+                                modelo=resultado.modelo)
 
 
 @app.delete("/api/chat/{conversacion_id}")

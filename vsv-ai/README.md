@@ -132,6 +132,7 @@ python tests/test_nucleo.py       # 50 · validación, memoria, orquestación
 python tests/test_benchmark.py    # 13 · calibra el corredor del benchmark
 python tests/test_api.py          # 31 · autenticación, aislamiento, errores
 python tests/test_robustez.py     # 44 · qué pasa cuando algo sale mal
+python tests/test_voz.py          # 29 · micrófono → texto, sin red
 node ../tmp/test_puente.mjs       # 36 · el puente en el backend de VSV PRO
 ```
 
@@ -178,6 +179,28 @@ uvicorn api.main:app --reload
 | `OLLAMA_HOST` | Dónde corre el modelo | `http://localhost:11434` |
 | `VSV_API_URL` | API de VSV PRO | — |
 | `VSV_AI_MODELO` | Modelo a usar | `qwen2.5:7b` |
+| `GROQ_API_KEY` | Activa la voz (y el modelo, si el proveedor es Groq) | — |
+| `VSV_AI_MODELO_VOZ` | Modelo de transcripción | `whisper-large-v3-turbo` |
+
+---
+
+## Voz · hablarle al asistente
+
+```
+micrófono (MediaRecorder) → /api/asistente/transcribir → VSV AI /api/transcribir
+   → Groq Whisper → texto → /api/asistente/chat (igual que una pregunta escrita)
+   → respuesta → speechSynthesis del navegador la lee en voz alta
+```
+
+- **El texto transcrito entra por el mismo camino que una pregunta escrita.**
+  La voz no abre un acceso nuevo a los datos: mismos permisos, misma validación.
+- **Solo se habla si se preguntó hablando.** Una pregunta escrita se responde en
+  silencio. El botón 🔊 del panel silencia también las habladas.
+- **La respuesta la lee el navegador**, no Groq: gratis, sin cuota y sin espera.
+- El micrófono aparece solo si `GROQ_API_KEY` está puesta en VSV AI (`/salud`
+  → `voz_disponible`). Funciona aunque el modelo de chat corra en Ollama.
+- Whisper «transcribe» frases que nadie dijo ante el silencio («Gracias por ver
+  el video»). `models/voz.py` las descarta para que no lleguen como pregunta.
 
 `GET /salud` informa si el modelo está alcanzable: el servicio puede estar arriba
 y el modelo caído, y eso hay que poder verlo.
