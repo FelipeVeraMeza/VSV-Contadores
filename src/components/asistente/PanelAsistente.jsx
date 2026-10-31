@@ -14,25 +14,109 @@
 //
 // En móvil no hay ancho para eso, así que ahí sí se superpone.
 // ============================================================================
+//
+// LO QUE LO HACE CONVERSAR (31-10-2026)
+//   · Habla primero: al abrirlo por primera vez en el día, da el resumen.
+//   · Hace cosas: crea tareas, agenda reuniones y anota en fichas — siempre con
+//     una tarjeta que se confirma (o diciéndole «sí»).
+//   · Se le habla sin manos: corta solo al dejar de hablar, y en modo
+//     conversación vuelve a escuchar después de responder.
+//   · «Oye VSV» lo abre desde cualquier pantalla (opcional, Chrome y Edge).
+// ============================================================================
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Sparkles, X, ArrowUp, Trash2, AlertCircle, PanelRightClose, Mic, Square, Volume2, VolumeX, Loader2 } from 'lucide-react';
+import {
+  Sparkles, X, ArrowUp, Trash2, AlertCircle, PanelRightClose, Mic, Square,
+  Volume2, VolumeX, Loader2, Check, Ban, Sun, MessagesSquare, Ear,
+} from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
-import { preguntar, olvidarConversacion, estadoAsistente, transcribir } from '@/services/asistenteService';
-import { useVoz } from './useVoz';
+import {
+  preguntar, olvidarConversacion, estadoAsistente, transcribir,
+  confirmarAccion, cancelarAccion, resumenDelDia,
+} from '@/services/asistenteService';
+import { useVoz, useOyeVsv } from './useVoz';
 
 const ANCHO = 400;
 const SUGERENCIAS = [
   '¿Quién me debe?',
-  '¿Cuánto cobramos este mes?',
+  '¿Qué reuniones tengo hoy?',
   '¿Qué tareas están vencidas?',
+];
+const SUGERENCIAS_ACCIONES = [
+  'Créale una tarea a … para mañana',
+  'Agenda una reunión mañana a las 10',
 ];
 
 // Los montos vienen redactados por el modelo dentro del texto. Se resaltan para
 // que la cifra se encuentre de un vistazo sin tener que leer el párrafo entero.
 const RESALTAR_MONTOS = /(\$[\d.,]+)/g;
 
-function Mensaje({ mensaje }) {
+// Respuestas a una tarjeta pendiente, dichas o escritas. Cortas a propósito:
+// «no, mejor el jueves» NO es cancelar a secas — es una corrección, y va al
+// modelo para que arme otra tarjeta.
+const ES_SI = /^(s[ií]+|dale|ya|ok(ey)?|confirm[aoe]?|conf[ií]rm(a|alo|ala)|hazlo|h[aá]galo|de una|perfecto|correcto|claro|por favor|adelante|cr[eé]ala|agr[eé]gala|ag[eé]ndala|gu[aá]rdala)[\s.!,]*(por favor|gracias)?[\s.!]*$/i;
+const ES_NO = /^(no+|cancela(lo|la|r)?|mejor no|d[eé]jalo|olv[ií]dalo|nada)[\s.!,]*(gracias)?[\s.!]*$/i;
+
+const hoyLocal = () => new Date().toLocaleDateString('sv-SE'); // AAAA-MM-DD
+
+// Un «tin» corto al despertar con «Oye VSV»: avisa que ya está escuchando sin
+// usar la voz, que se grabaría junto con la pregunta.
+function tin() {
+  try {
+    const C = window.AudioContext || window.webkitAudioContext;
+    const ctx = new C();
+    const osc = ctx.createOscillator();
+    const gan = ctx.createGain();
+    osc.frequency.value = 880;
+    gan.gain.setValueAtTime(0.08, ctx.currentTime);
+    gan.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.18);
+    osc.connect(gan).connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.2);
+    setTimeout(() => ctx.close(), 400);
+  } catch { /* sin audio, sin tin */ }
+}
+
+function TarjetaAccion({ propuesta, onConfirmar, onCancelar, ocupado }) {
+  const pendiente = propuesta.estado === 'pendiente';
+  return (
+    <div className="max-w-[92%] overflow-hidden rounded-xl border border-[#199b4d]/30 bg-white">
+      <div className="border-b border-[#efe8dd] bg-[#199b4d]/5 px-3.5 py-2">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-[#199b4d]">{propuesta.titulo}</p>
+      </div>
+      <dl className="space-y-1 px-3.5 py-2.5">
+        {propuesta.campos.map((c) => (
+          <div key={c.etiqueta} className="flex gap-3 text-[12.5px]">
+            <dt className="w-[5.5rem] shrink-0 text-slate-400">{c.etiqueta}</dt>
+            <dd className="text-slate-700">{c.valor}</dd>
+          </div>
+        ))}
+      </dl>
+      {pendiente ? (
+        <div className="flex justify-end gap-2 border-t border-[#efe8dd] px-3 py-2">
+          <button onClick={onCancelar} disabled={ocupado}
+            className="rounded-lg px-3 py-1.5 text-[12px] text-slate-500 hover:bg-slate-100 disabled:opacity-40">
+            Cancelar
+          </button>
+          <button onClick={onConfirmar} disabled={ocupado}
+            className="flex items-center gap-1.5 rounded-lg bg-[#199b4d] px-3 py-1.5 text-[12px] font-medium text-white
+                       hover:bg-[#158a43] disabled:opacity-50">
+            {ocupado ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+            Confirmar
+          </button>
+        </div>
+      ) : (
+        <div className={`flex items-center gap-1.5 border-t border-[#efe8dd] px-3.5 py-2 text-[12px]
+                         ${propuesta.estado === 'hecha' ? 'text-[#199b4d]' : 'text-slate-500'}`}>
+          {propuesta.estado === 'hecha' ? <Check className="h-3.5 w-3.5" /> : <Ban className="h-3.5 w-3.5" />}
+          {propuesta.resultado || (propuesta.estado === 'cancelada' ? 'Cancelado.' : '')}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Mensaje({ mensaje, onConfirmar, onCancelar, ocupado }) {
   const esUsuario = mensaje.rol === 'usuario';
 
   if (mensaje.error) {
@@ -48,6 +132,7 @@ function Mensaje({ mensaje }) {
     return (
       <div className="flex justify-end">
         <div className="max-w-[85%] rounded-2xl rounded-br-md bg-[#199b4d] px-3.5 py-2 text-[13px] leading-relaxed text-white">
+          {mensaje.porVoz && <Mic className="mr-1 inline h-3 w-3 opacity-70" />}
           {mensaje.texto}
         </div>
       </div>
@@ -56,15 +141,28 @@ function Mensaje({ mensaje }) {
 
   const partes = mensaje.texto.split(RESALTAR_MONTOS);
   return (
-    <div className="space-y-1">
-      <div className="max-w-[92%] rounded-2xl rounded-bl-md border border-[#efe8dd] bg-white px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-700">
-        {partes.map((parte, i) =>
-          RESALTAR_MONTOS.test(parte)
-            ? <strong key={i} className="font-semibold tabular-nums text-slate-900">{parte}</strong>
-            : <span key={i}>{parte}</span>
+    <div className="space-y-1.5">
+      <div className={`max-w-[92%] rounded-2xl rounded-bl-md border px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-700
+                       ${mensaje.resumen ? 'border-amber-200 bg-amber-50/60' : 'border-[#efe8dd] bg-white'}`}>
+        {mensaje.resumen && (
+          <p className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-amber-600">
+            <Sun className="h-3 w-3" /> Tu día
+          </p>
         )}
+        <span className="whitespace-pre-line">
+          {partes.map((parte, i) =>
+            RESALTAR_MONTOS.test(parte)
+              ? <strong key={i} className="font-semibold tabular-nums text-slate-900">{parte}</strong>
+              : <span key={i}>{parte}</span>
+          )}
+        </span>
       </div>
-      {mensaje.herramienta && (
+      {mensaje.propuesta && (
+        <TarjetaAccion propuesta={mensaje.propuesta} ocupado={ocupado}
+          onConfirmar={() => onConfirmar(mensaje.propuesta.id)}
+          onCancelar={() => onCancelar(mensaje.propuesta.id)} />
+      )}
+      {mensaje.herramienta && !mensaje.propuesta && (
         // Se muestra de dónde salió el dato. En un sistema que responde con
         // cifras del negocio, poder rastrear el origen es parte de la respuesta.
         <p className="pl-1 text-[10px] uppercase tracking-wider text-slate-400">
@@ -76,28 +174,46 @@ function Mensaje({ mensaje }) {
   );
 }
 
-function Escribiendo() {
+function Escribiendo({ etiqueta }) {
   return (
-    <div className="flex w-fit gap-1 rounded-2xl rounded-bl-md border border-[#efe8dd] bg-white px-3.5 py-3">
-      {[0, 1, 2].map(i => (
-        <motion.span
-          key={i}
-          className="h-1.5 w-1.5 rounded-full bg-slate-300"
-          animate={{ opacity: [0.3, 1, 0.3] }}
-          transition={{ duration: 1.2, repeat: Infinity, delay: i * 0.2 }}
-        />
-      ))}
+    <div className="flex w-fit items-center gap-2 rounded-2xl rounded-bl-md border border-[#efe8dd] bg-white px-3.5 py-3">
+      <div className="flex gap-1">
+        {[0, 1, 2].map(i => (
+          <motion.span
+            key={i}
+            className="h-1.5 w-1.5 rounded-full bg-slate-300"
+            animate={{ opacity: [0.3, 1, 0.3] }}
+            transition={{ duration: 1.2, repeat: Infinity, delay: i * 0.2 }}
+          />
+        ))}
+      </div>
+      {etiqueta && <span className="text-[11px] text-slate-400">{etiqueta}</span>}
     </div>
   );
 }
 
-export default function PanelAsistente({ abierto, onCerrar }) {
+function Interruptor({ activo, onClick, icono: Icono, children, title }) {
+  return (
+    <button onClick={onClick} title={title}
+      className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition-colors
+                  ${activo
+                    ? 'border-[#199b4d]/40 bg-[#199b4d]/10 text-[#167a3e]'
+                    : 'border-[#efe8dd] bg-white text-slate-500 hover:text-slate-700'}`}>
+      <Icono className="h-3 w-3" />
+      {children}
+    </button>
+  );
+}
+
+export default function PanelAsistente({ abierto, onCerrar, onAbrir }) {
   const { user, selectedCompany } = useAuth();
   const [mensajes, setMensajes] = useState([]);
   const [borrador, setBorrador] = useState('');
   const [pensando, setPensando] = useState(false);
   const [estado, setEstado] = useState({ revisando: true });
   const [transcribiendo, setTranscribiendo] = useState(false);
+  const [resolviendo, setResolviendo] = useState(false);
+  const [preparandoResumen, setPreparandoResumen] = useState(false);
 
   const disponible = estado.revisando || estado.disponible;
 
@@ -105,12 +221,21 @@ export default function PanelAsistente({ abierto, onCerrar }) {
   const entradaRef = useRef(null);
   const abortRef = useRef(null);
   const vozRef = useRef(null);
+  const abiertoRef = useRef(abierto);
+  abiertoRef.current = abierto;
+  const mensajesRef = useRef(mensajes);
+  mensajesRef.current = mensajes;
+  const despertarPendienteRef = useRef(false);
   // Un id por sesión de navegador: identifica el hilo en el servidor.
   const conversacionId = useRef(`web-${Date.now().toString(36)}`).current;
+  const credenciales = { sessionId: user?.sessionId, empresaId: selectedCompany?.id };
+
+  const agregar = (m) => setMensajes(lista => [...lista, m]);
+  const avisarError = (texto) => agregar({ rol: 'asistente', texto, error: true });
 
   useEffect(() => {
     finRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [mensajes, pensando]);
+  }, [mensajes, pensando, transcribiendo]);
 
   useEffect(() => {
     if (abierto) setTimeout(() => entradaRef.current?.focus(), 250);
@@ -122,8 +247,9 @@ export default function PanelAsistente({ abierto, onCerrar }) {
     if (!abierto) return;
     const alPulsar = (e) => {
       if (e.key !== 'Escape') return;
-      // Con el micrófono abierto, Escape descarta la grabación y nada más.
+      // Con el micrófono abierto o hablando, Escape para eso y nada más.
       if (vozRef.current?.grabando) vozRef.current.cancelar();
+      else if (vozRef.current?.hablando) vozRef.current.callar();
       else onCerrar();
     };
     window.addEventListener('keydown', alPulsar);
@@ -133,20 +259,65 @@ export default function PanelAsistente({ abierto, onCerrar }) {
   // Si el panel se desmonta con una consulta en vuelo, se corta.
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  // Se consulta el estado al abrir, ANTES de dejar escribir. Sin esto el panel
-  // acepta la pregunta, la manda, y recién ahí avisa que no está configurado:
-  // el usuario escribe para nada y el error aparece donde va la respuesta, como
-  // si hubiera fallado su consulta.
+  // Se consulta el estado al montar y al abrir, ANTES de dejar escribir. Sin
+  // esto el panel acepta la pregunta, la manda, y recién ahí avisa que no está
+  // configurado. Al montar, además, para saber si «Oye VSV» puede funcionar
+  // con el panel cerrado.
   useEffect(() => {
-    if (!abierto) return;
+    if (!user?.sessionId) return;
     let vigente = true;
-    setEstado({ revisando: true });
+    if (abierto) setEstado(e => ({ ...e, revisando: !('disponible' in e) }));
     estadoAsistente({ sessionId: user?.sessionId }).then(r => {
       if (vigente) setEstado({ revisando: false, ...r });
     });
     return () => { vigente = false; };
   }, [abierto, user?.sessionId]);
 
+  // ── voz ────────────────────────────────────────────────────────────────────
+  // Después de hablar, en modo conversación, vuelve a escuchar. Solo si el
+  // panel sigue abierto: cerrar el panel corta la conversación.
+  const seguirConversando = useCallback(() => {
+    const v = vozRef.current;
+    if (!v?.conversacion || !abiertoRef.current) return;
+    v.empezar().catch(e => avisarError(e.message));
+  }, []);
+
+  const decir = useCallback((texto, porVoz) => {
+    if (porVoz) vozRef.current?.hablar(texto, { alTerminar: seguirConversando });
+  }, [seguirConversando]);
+
+  // ── acciones ───────────────────────────────────────────────────────────────
+  // La última tarjeta, si sigue esperando respuesta.
+  const propuestaPendiente = () => {
+    const p = [...mensajesRef.current].reverse().find(m => m.propuesta)?.propuesta;
+    return p?.estado === 'pendiente' ? p : null;
+  };
+
+  const actualizarPropuesta = (p) => setMensajes(lista => lista.map(m =>
+    m.propuesta?.id === p.id ? { ...m, propuesta: p } : m));
+
+  // `enChat`: se resolvió diciendo «sí» o «no» en la conversación. Entonces la
+  // respuesta va también como mensaje, debajo de lo que dijo la persona; con
+  // los botones basta con que la tarjeta cambie.
+  const resolver = useCallback(async (id, que, { porVoz = false, enChat = false } = {}) => {
+    setResolviendo(true);
+    try {
+      const fn = que === 'confirmar' ? confirmarAccion : cancelarAccion;
+      const r = await fn(id, credenciales);
+      if (r?.propuesta) actualizarPropuesta(r.propuesta);
+      if (enChat && r?.respuesta) agregar({ rol: 'asistente', texto: r.respuesta });
+      if (porVoz && r?.respuesta) decir(r.respuesta, true);
+    } catch (e) {
+      avisarError(e.message);
+      // Vencida o perdida: la tarjeta deja de ofrecer botones que no sirven.
+      setMensajes(lista => lista.map(m => m.propuesta?.id === id
+        ? { ...m, propuesta: { ...m.propuesta, estado: 'cancelada', resultado: 'Ya no está disponible.' } } : m));
+    } finally {
+      setResolviendo(false);
+    }
+  }, [credenciales.sessionId, credenciales.empresaId, decir]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── enviar ─────────────────────────────────────────────────────────────────
   // `porVoz`: si la pregunta se dijo en voz alta, la respuesta también se dice.
   // Si se escribió, se lee en silencio: nadie quiere que la oficina entera oiga
   // la deuda de un cliente porque escribió una pregunta.
@@ -154,78 +325,127 @@ export default function PanelAsistente({ abierto, onCerrar }) {
     const pregunta = (texto ?? borrador).trim();
     if (!pregunta || pensando) return;
 
-    setMensajes(m => [...m, { rol: 'usuario', texto: pregunta }]);
+    agregar({ rol: 'usuario', texto: pregunta, porVoz });
     setBorrador('');
-    setPensando(true);
 
+    // Con una tarjeta esperando, «sí» la confirma y «no» la cancela. Cualquier
+    // otra cosa la deja de lado y va al modelo como corrección («mejor el
+    // jueves»), que arma una tarjeta nueva.
+    const pendiente = propuestaPendiente();
+    if (pendiente) {
+      if (ES_SI.test(pregunta)) { await resolver(pendiente.id, 'confirmar', { porVoz, enChat: true }); return; }
+      if (ES_NO.test(pregunta)) { await resolver(pendiente.id, 'cancelar', { porVoz, enChat: true }); return; }
+      cancelarAccion(pendiente.id, credenciales).then(r => r?.propuesta && actualizarPropuesta(
+        { ...r.propuesta, resultado: 'Reemplazada por tu corrección.' })).catch(() => {});
+    }
+
+    setPensando(true);
     abortRef.current = new AbortController();
     try {
       const r = await preguntar({
         mensaje: pregunta,
         conversacionId,
-        sessionId: user?.sessionId,
-        empresaId: selectedCompany?.id,
+        modo: porVoz ? 'voz' : 'texto',
+        ...credenciales,
         signal: abortRef.current.signal,
       });
-      setMensajes(m => [...m, {
+      agregar({
         rol: 'asistente', texto: r.respuesta,
-        herramienta: r.herramienta, ms: r.ms,
-      }]);
-      if (porVoz) vozRef.current?.hablar(r.respuesta);
+        herramienta: r.herramienta, ms: r.ms, propuesta: r.propuesta || null,
+      });
+      decir(r.respuesta, porVoz);
     } catch (error) {
-      setMensajes(m => [...m, { rol: 'asistente', texto: error.message, error: true }]);
+      avisarError(error.message);
     } finally {
       setPensando(false);
     }
-  }, [borrador, pensando, conversacionId, user?.sessionId, selectedCompany?.id]);
+  }, [borrador, pensando, conversacionId, credenciales.sessionId, credenciales.empresaId, resolver, decir]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // El audio grabado se transcribe y entra como pregunta. Se envía directo, sin
   // pasar por la caja de texto: hablarle y tener que apretar «enviar» después
   // le quita todo el sentido.
   const alTenerAudio = useCallback(async ({ audioBase64, formato, error }) => {
-    if (error) {
-      setMensajes(m => [...m, { rol: 'asistente', texto: error.message, error: true }]);
-      return;
-    }
+    if (error) { avisarError(error.message); return; }
     setTranscribiendo(true);
     try {
-      const { texto } = await transcribir({
-        audioBase64, formato,
-        sessionId: user?.sessionId,
-        empresaId: selectedCompany?.id,
-      });
+      const { texto } = await transcribir({ audioBase64, formato, ...credenciales });
       if (!texto?.trim()) {
-        setMensajes(m => [...m, { rol: 'asistente', texto: 'No te entendí. ¿Puedes repetirlo?', error: true }]);
+        agregar({ rol: 'asistente', texto: 'No te entendí bien. ¿Me lo repites?' });
+        decir('No te entendí bien. ¿Me lo repites?', true);
         return;
       }
+      setTranscribiendo(false);
       await enviar(texto, { porVoz: true });
     } catch (e) {
-      setMensajes(m => [...m, { rol: 'asistente', texto: e.message, error: true }]);
+      avisarError(e.message);
     } finally {
       setTranscribiendo(false);
     }
-  }, [enviar, user?.sessionId, selectedCompany?.id]);
+  }, [enviar, decir, credenciales.sessionId, credenciales.empresaId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const voz = useVoz({ onAudio: alTenerAudio });
-  // `enviar` se define antes que `voz`; la referencia le da acceso sin
-  // reordenar todo ni meterlo en sus dependencias.
+  // Las funciones de arriba se definen antes que `voz`; la referencia les da
+  // acceso sin meterlo en sus dependencias.
   vozRef.current = voz;
   const conVoz = voz.soportada && estado.voz === true;
+  const conAcciones = estado.acciones === true;
 
   const alPulsarMicrofono = async () => {
     if (voz.grabando) { voz.terminar(); return; }
     try {
       await voz.empezar();
     } catch (e) {
-      setMensajes(m => [...m, { rol: 'asistente', texto: e.message, error: true }]);
+      avisarError(e.message);
     }
   };
 
-  // Cerrar el panel apaga el micrófono y calla la voz. El componente sigue
-  // montado (vive en MainPage), así que no basta con el desmontaje.
+  // ── «Oye VSV» ─────────────────────────────────────────────────────────────
+  const despertar = useOyeVsv({
+    // Se pausa mientras otra cosa usa el micrófono o los parlantes: si no, el
+    // reconocedor oiría al propio asistente hablando.
+    pausado: !conVoz || voz.grabando || voz.hablando || pensando || transcribiendo,
+    onDespertar: () => {
+      tin();
+      if (abiertoRef.current) { voz.empezar().catch(e => avisarError(e.message)); return; }
+      despertarPendienteRef.current = true;
+      onAbrir?.();
+    },
+  });
+
+  // Cerrar el panel apaga el micrófono y calla la voz. Abrirlo con «Oye VSV»
+  // empieza a escuchar en cuanto el panel está a la vista.
   useEffect(() => {
-    if (!abierto) { voz.cancelar(); voz.callar(); }
+    if (!abierto) { voz.cancelar(); voz.callar(); return; }
+    if (despertarPendienteRef.current) {
+      despertarPendienteRef.current = false;
+      setTimeout(() => vozRef.current?.empezar().catch(e => avisarError(e.message)), 350);
+    }
   }, [abierto]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── resumen del día ───────────────────────────────────────────────────────
+  // Una vez por día y por usuario, al abrir el panel con la conversación vacía:
+  // el asistente saluda y cuenta lo importante sin que nadie pregunte.
+  const pedirResumen = useCallback(async ({ hablado = false } = {}) => {
+    setPreparandoResumen(true);
+    try {
+      const r = await resumenDelDia({ conversacionId, modo: hablado ? 'voz' : 'texto', ...credenciales });
+      agregar({ rol: 'asistente', texto: r.respuesta, resumen: true });
+      decir(r.respuesta, hablado);
+    } catch (e) {
+      avisarError(e.message);
+    } finally {
+      setPreparandoResumen(false);
+    }
+  }, [conversacionId, credenciales.sessionId, credenciales.empresaId, decir]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!abierto || estado.revisando || !estado.disponible || mensajes.length) return;
+    const clave = `vsvai.resumen.${user?.id || user?.usuarioId || 'yo'}`;
+    try { if (localStorage.getItem(clave) === hoyLocal()) return; localStorage.setItem(clave, hoyLocal()); } catch { /* */ }
+    // Si lo despertaron con la voz o está en modo conversación, el resumen
+    // también se dice. Si lo abrieron con un clic, se lee en silencio.
+    pedirResumen({ hablado: voz.conversacion && !voz.silenciada });
+  }, [abierto, estado.revisando, estado.disponible]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const limpiar = () => {
     voz.callar();
@@ -241,6 +461,9 @@ export default function PanelAsistente({ abierto, onCerrar }) {
       enviar();
     }
   };
+
+  const ocupado = pensando || transcribiendo || preparandoResumen;
+  const etiquetaEspera = transcribiendo ? 'Transcribiendo…' : preparandoResumen ? 'Revisando tu día…' : null;
 
   return (
     <AnimatePresence>
@@ -277,14 +500,6 @@ export default function PanelAsistente({ abierto, onCerrar }) {
                   </div>
                 </div>
                 <div className="flex items-center gap-0.5">
-                  {conVoz && voz.puedeHablar && (
-                    <button onClick={voz.alternarSilencio}
-                      title={voz.silenciada ? 'Activar respuestas habladas' : 'Silenciar respuestas habladas'}
-                      className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-slate-100
-                                  ${voz.hablando ? 'text-[#199b4d]' : 'text-slate-400 hover:text-slate-600'}`}>
-                      {voz.silenciada ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-                    </button>
-                  )}
                   {mensajes.length > 0 && (
                     <button onClick={limpiar} title="Borrar conversación"
                       className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600">
@@ -298,6 +513,39 @@ export default function PanelAsistente({ abierto, onCerrar }) {
                   </button>
                 </div>
               </header>
+
+              {/* LA VOZ, A LA VISTA. Tres interruptores y no un menú: son
+                  decisiones que se toman según dónde está uno sentado (en la
+                  oficina con gente, sola en la casa) y se cambian seguido. */}
+              {conVoz && (
+                <div className="flex flex-wrap items-center gap-1.5 border-b border-[#efe8dd] bg-white/60 px-4 py-2">
+                  {voz.puedeHablar && (
+                    <Interruptor activo={!voz.silenciada} onClick={voz.alternarSilencio}
+                      icono={voz.silenciada ? VolumeX : Volume2}
+                      title="Si te respondo en voz alta cuando me hablas">
+                      Respondo hablando
+                    </Interruptor>
+                  )}
+                  <Interruptor activo={voz.conversacion} onClick={voz.alternarConversacion} icono={MessagesSquare}
+                    title="Después de responder vuelvo a escucharte, sin tocar el micrófono. Si no dices nada, me quedo callado.">
+                    Conversación
+                  </Interruptor>
+                  {despertar.soportado && (
+                    <Interruptor activo={despertar.activo} onClick={despertar.alternar} icono={Ear}
+                      title="Di «Oye VSV» desde cualquier pantalla para llamarme. Usa el reconocimiento de voz del navegador (procesado por Google) solo para detectar la frase; se pausa en segundo plano.">
+                      «Oye VSV»
+                    </Interruptor>
+                  )}
+                  {(voz.hablando) && (
+                    <button onClick={voz.callar} className="ml-auto text-[11px] text-slate-400 hover:text-slate-600">
+                      Callar
+                    </button>
+                  )}
+                </div>
+              )}
+              {despertar.error && (
+                <p className="border-b border-amber-200/70 bg-amber-50 px-4 py-2 text-[11px] text-amber-800">{despertar.error}</p>
+              )}
 
               {/* Cuando el asistente no está disponible se avisa ACÁ, antes de
                   la caja de escritura y en tono informativo. Antes el aviso
@@ -324,13 +572,31 @@ export default function PanelAsistente({ abierto, onCerrar }) {
                   la conversación crece. */}
               <div className="custom-scrollbar flex flex-1 flex-col overflow-y-auto p-4">
                 <div className="mt-auto space-y-3">
-                {mensajes.length === 0 && !pensando && (
+                {mensajes.length === 0 && !ocupado && (
                   <div>
-                    <p className="text-[13px] leading-relaxed text-slate-500">
-                      Pregunta por deudas, cobros, facturación, tareas o cartera.
-                      Respondo con los datos que <span className="text-slate-700">tú</span> puedes ver.
+                    <p className="text-[13px] leading-relaxed text-slate-700">
+                      Hola{user?.nombre ? `, ${String(user.nombre).split(' ')[0]}` : ''}. ¿En qué te ayudo?
+                    </p>
+                    <p className="mt-1 text-[13px] leading-relaxed text-slate-500">
+                      Pregúntame por cobros, tareas, reuniones o clientes
+                      {conAcciones ? ', o pídeme que cree una tarea o agende una reunión' : ''}.
+                      {conVoz ? ' También puedes hablarme.' : ''}
                     </p>
                     <div className="mt-5 space-y-1.5">
+                      <button onClick={() => pedirResumen()} disabled={!disponible}
+                        className="flex w-full items-center gap-2 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-left text-[13px]
+                                   text-amber-800 transition-colors hover:border-amber-300 disabled:cursor-not-allowed disabled:opacity-40">
+                        <Sun className="h-3.5 w-3.5" /> ¿Cómo viene mi día?
+                      </button>
+                      {conAcciones && SUGERENCIAS_ACCIONES.map(s => (
+                        <button key={s} onClick={() => { setBorrador(s.replace(' … ', ' ')); entradaRef.current?.focus(); }}
+                          disabled={!disponible}
+                          className="block w-full rounded-lg border border-dashed border-[#efe8dd] bg-white px-3 py-2 text-left text-[13px]
+                                     text-slate-500 transition-colors hover:border-[#199b4d]/40 hover:text-slate-900
+                                     disabled:cursor-not-allowed disabled:opacity-40">
+                          {s}
+                        </button>
+                      ))}
                       {SUGERENCIAS.map(s => (
                         <button key={s} onClick={() => enviar(s)} disabled={!disponible}
                           className="block w-full rounded-lg border border-[#efe8dd] bg-white px-3 py-2 text-left text-[13px]
@@ -343,8 +609,12 @@ export default function PanelAsistente({ abierto, onCerrar }) {
                   </div>
                 )}
 
-                {mensajes.map((m, i) => <Mensaje key={i} mensaje={m} />)}
-                {(pensando || transcribiendo) && <Escribiendo />}
+                {mensajes.map((m, i) => (
+                  <Mensaje key={i} mensaje={m} ocupado={resolviendo}
+                    onConfirmar={(id) => resolver(id, 'confirmar')}
+                    onCancelar={(id) => resolver(id, 'cancelar')} />
+                ))}
+                {ocupado && <Escribiendo etiqueta={etiquetaEspera} />}
                 <div ref={finRef} />
                 </div>
               </div>
@@ -364,18 +634,18 @@ export default function PanelAsistente({ abierto, onCerrar }) {
                       e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
                     }}
                     onKeyDown={alTeclear}
-                    placeholder={voz.grabando ? 'Te escucho… pulsa ■ para terminar'
+                    placeholder={voz.grabando ? (voz.escuchandoVoz ? 'Te escucho… corto cuando termines' : 'Habla cuando quieras…')
                       : transcribiendo ? 'Transcribiendo…'
-                      : disponible ? (conVoz ? 'Pregunta algo o pulsa el micrófono…' : 'Pregunta algo…')
+                      : disponible ? (conVoz ? 'Escribe o pulsa el micrófono…' : 'Pregunta algo…')
                       : 'No disponible por ahora'}
-                    disabled={pensando || transcribiendo || voz.grabando || !disponible}
+                    disabled={ocupado || voz.grabando || !disponible}
                     className="max-h-[120px] flex-1 resize-none bg-transparent text-[13px] leading-relaxed
                                text-slate-700 placeholder:text-slate-400 focus:outline-none disabled:opacity-50"
                   />
                   {conVoz && !borrador.trim() && (
                     <button
                       onClick={alPulsarMicrofono}
-                      disabled={pensando || transcribiendo || !disponible}
+                      disabled={ocupado || !disponible}
                       title={voz.grabando ? 'Terminar y enviar' : 'Hablar'}
                       className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors
                                   disabled:opacity-25 ${voz.grabando
@@ -384,7 +654,7 @@ export default function PanelAsistente({ abierto, onCerrar }) {
                     >
                       {voz.grabando && (
                         <motion.span className="absolute inset-0 rounded-lg bg-red-500"
-                          animate={{ scale: [1, 1.35], opacity: [0.5, 0] }}
+                          animate={{ scale: [1, voz.escuchandoVoz ? 1.6 : 1.3], opacity: [0.5, 0] }}
                           transition={{ duration: 1.1, repeat: Infinity }} />
                       )}
                       {transcribiendo
@@ -396,7 +666,7 @@ export default function PanelAsistente({ abierto, onCerrar }) {
                   )}
                   <button
                     onClick={() => enviar()}
-                    disabled={!borrador.trim() || pensando || !disponible}
+                    disabled={!borrador.trim() || ocupado || !disponible}
                     className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#199b4d] text-white
                                transition-opacity disabled:opacity-25"
                   >
@@ -404,7 +674,9 @@ export default function PanelAsistente({ abierto, onCerrar }) {
                   </button>
                 </div>
                 <p className="mt-1.5 px-1 text-[10px] text-slate-400">
-                  Solo consulta. No modifica nada.
+                  {conAcciones
+                    ? 'Antes de crear o agendar algo, te muestro qué voy a hacer y lo confirmas.'
+                    : 'Solo consulta. No modifica nada.'}
                 </p>
               </div>
             </div>

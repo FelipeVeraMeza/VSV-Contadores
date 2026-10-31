@@ -60,12 +60,22 @@ class ClienteVsvPro:
         self.empresa_id = empresa_id
 
     def ejecutar(self, nombre: str, parametros: dict[str, Any]) -> ResultadoHerramienta:
+        # Las ACCIONES no pasan por acá: solo se ejecutan confirmadas, por
+        # tools/acciones.py. Si llegaran a `ejecutar`, se rechazan.
         herramienta = POR_NOMBRE.get(nombre)
         if herramienta is None:
             return ResultadoHerramienta(ok=False, error=f"herramienta desconocida: {nombre}")
 
         metodo, ruta = herramienta.endpoint.split(" ", 1)
+        return self.pedir(metodo, ruta, params=parametros)
 
+    def pedir(self, metodo: str, ruta: str, *, params: dict[str, Any] | None = None,
+              cuerpo: dict[str, Any] | None = None) -> ResultadoHerramienta:
+        """Una llamada a la API de VSV PRO con la sesión del usuario.
+
+        Es lo que usan las consultas (`ejecutar`) y las acciones confirmadas
+        (tools/acciones.py). Las dos pasan por acá para que no haya un segundo
+        camino hacia la API con otras cabeceras o sin la sesión."""
         # VSV_API_URL suele venir con el /api incluido —es la misma dirección
         # que usa el frontend— y las rutas del catálogo también lo llevan. Sin
         # esto queda /api/api/cobros/resumen y TODAS las herramientas dan 404.
@@ -73,10 +83,10 @@ class ClienteVsvPro:
         if base.endswith("/api") and ruta.startswith("/api/"):
             ruta = ruta[4:]
         url = f"{base}{ruta}"
-        if parametros:
+        if params:
             url += "?" + urllib.parse.urlencode(
                 {k: ("true" if v is True else "false" if v is False else v)
-                 for k, v in parametros.items()}
+                 for k, v in params.items()}
             )
 
         cabeceras = {"Accept": "application/json"}
@@ -84,17 +94,30 @@ class ClienteVsvPro:
             cabeceras["x-session-id"] = self.sesion
         if self.empresa_id:
             cabeceras["x-company-id"] = self.empresa_id
+        datos = None
+        if cuerpo is not None:
+            datos = json.dumps(cuerpo).encode("utf-8")
+            cabeceras["Content-Type"] = "application/json"
 
         try:
-            peticion = urllib.request.Request(url, headers=cabeceras, method=metodo)
+            peticion = urllib.request.Request(url, data=datos, headers=cabeceras, method=metodo)
             with urllib.request.urlopen(peticion, timeout=TIEMPO_LIMITE_S) as r:
-                return ResultadoHerramienta(ok=True, datos=json.loads(r.read().decode("utf-8")))
+                return ResultadoHerramienta(ok=True, datos=json.loads(r.read().decode("utf-8") or "{}"))
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
                 return ResultadoHerramienta(
                     ok=False, sin_acceso=True,
                     error="El usuario no tiene acceso a esa información.",
                 )
+            # En una escritura, el 400 trae el motivo de negocio («La fecha de
+            # la reunión ya pasó») y es justo lo que hay que decirle al usuario.
+            mensaje = None
+            try:
+                mensaje = json.loads(e.read().decode("utf-8")).get("message")
+            except Exception:
+                pass
+            if e.code == 400 and isinstance(mensaje, str):
+                return ResultadoHerramienta(ok=False, error=mensaje[:300])
             return ResultadoHerramienta(ok=False, error=f"la API respondió {e.code}")
         except (urllib.error.URLError, OSError, json.JSONDecodeError) as e:
             return ResultadoHerramienta(ok=False, error=f"no se pudo consultar: {e}")

@@ -24,6 +24,8 @@ import time
 import uuid
 
 from core.orchestrator import Orquestador
+from core.resumen import armar_resumen
+from tools.acciones import Propuestas
 from memory.conversation import Memoria
 from models import provider, voz
 from tools.cliente import ClienteVsvPro
@@ -93,12 +95,31 @@ app.add_middleware(
 # Railway, dos peticiones de la misma conversación pueden caer en instancias
 # distintas y la memoria se perdería a medias — que es peor que no tenerla.
 memoria = Memoria()
+# Las acciones que esperan confirmación. Mismo criterio que la memoria: en
+# proceso, con un solo worker (ver Dockerfile).
+propuestas = Propuestas()
+
+# ACCIONES CON CONFIRMACIÓN · encendidas por omisión. Toda acción pasa por una
+# tarjeta que la persona confirma; con VSV_AI_ACCIONES=0 el asistente vuelve a
+# ser de solo lectura sin desplegar código.
+ACCIONES = os.environ.get("VSV_AI_ACCIONES", "1") not in ("0", "false", "no")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 class PeticionChat(BaseModel):
     mensaje: str = Field(..., min_length=1, max_length=2000)
-    conversacion_id: str = Field(default="default", max_length=64)
+    # 128: el puente antepone el id de usuario (uuid) al id de la pantalla.
+    conversacion_id: str = Field(default="default", max_length=128)
+    # «voz»: la respuesta se va a escuchar — más corta y sin viñetas.
+    modo: str = Field(default="texto", pattern="^(texto|voz)$")
+    # El nombre lo pone el backend de VSV PRO desde la sesión, no la pantalla.
+    usuario: str | None = Field(default=None, max_length=120)
+
+
+class PeticionResumen(BaseModel):
+    conversacion_id: str = Field(default="default", max_length=128)
+    modo: str = Field(default="texto", pattern="^(texto|voz)$")
+    usuario: str | None = Field(default=None, max_length=120)
 
 
 class RespuestaChat(BaseModel):
@@ -106,6 +127,8 @@ class RespuestaChat(BaseModel):
     herramienta: str | None = None
     ms: int
     modelo: str
+    # Una acción armada esperando confirmación: la pantalla dibuja la tarjeta.
+    propuesta: dict | None = None
 
 
 class PeticionTranscribir(BaseModel):
@@ -183,6 +206,7 @@ def salud(verificar_modelo: bool = False):
         # La voz va por Groq aunque el modelo de chat corra en Ollama: basta
         # con que exista la clave.
         "voz_disponible": voz.esta_disponible(),
+        "acciones": ACCIONES,
         "modelos": ([m["nombre"] for m in provider.modelos_disponibles()]
                     if disponible and PROVEEDOR == "ollama" else []),
     }
@@ -214,6 +238,11 @@ def chat(peticion: PeticionChat, sesion: Sesion = Depends(_sesion)):
         proveedor=PROVEEDOR,
         cliente=ClienteVsvPro(sesion=sesion.session_id, empresa_id=sesion.empresa_id),
         memoria=memoria,
+        acciones=ACCIONES,
+        propuestas=propuestas,
+        sesion=sesion.session_id,
+        usuario=peticion.usuario,
+        modo=peticion.modo,
     )
     # La conversación se guarda por usuario: si se indexara solo por
     # conversacion_id, dos usuarios con el id "default" compartirían el hilo —y
@@ -226,7 +255,65 @@ def chat(peticion: PeticionChat, sesion: Sesion = Depends(_sesion)):
         herramienta=resultado.traza.herramienta,
         ms=resultado.traza.ms_modelo + resultado.traza.ms_herramienta,
         modelo=MODELO,
+        propuesta=resultado.propuesta.publica() if resultado.propuesta else None,
     )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ACCIONES · confirmar o cancelar lo que el asistente dejó armado
+# ─────────────────────────────────────────────────────────────────────────────
+def _tras_la_accion(propuesta) -> None:
+    """El resultado entra a la conversación: «¿a qué hora quedó?» después de
+    confirmar tiene que saber de qué reunión se habla."""
+    if propuesta.hilo and propuesta.resultado:
+        memoria.obtener(propuesta.hilo).agregar("assistant", propuesta.resultado)
+
+
+@app.post("/api/acciones/{id_propuesta}/confirmar")
+def confirmar(id_propuesta: str, sesion: Sesion = Depends(_sesion)):
+    estaba = propuestas.obtener(id_propuesta, sesion.session_id)
+    ya_resuelta = estaba is not None and estaba.estado != "pendiente"
+    p = propuestas.confirmar(
+        id_propuesta, sesion.session_id,
+        ClienteVsvPro(sesion=sesion.session_id, empresa_id=sesion.empresa_id),
+    )
+    if p is None:
+        # Vencida, de otra sesión o inexistente: las tres se ven igual.
+        raise HTTPException(404, "Esa acción ya no está disponible. Pídemela de nuevo.")
+    if not ya_resuelta:
+        log.info("Acción %s %s → %s", p.accion, p.id[:8], p.estado)
+        _tras_la_accion(p)
+    return {"propuesta": p.publica(), "respuesta": p.resultado}
+
+
+@app.post("/api/acciones/{id_propuesta}/cancelar")
+def cancelar(id_propuesta: str, sesion: Sesion = Depends(_sesion)):
+    estaba = propuestas.obtener(id_propuesta, sesion.session_id)
+    ya_resuelta = estaba is not None and estaba.estado != "pendiente"
+    p = propuestas.cancelar(id_propuesta, sesion.session_id)
+    if p is None:
+        raise HTTPException(404, "Esa acción ya no está disponible.")
+    if not ya_resuelta:
+        _tras_la_accion(p)
+    return {"propuesta": p.publica(), "respuesta": p.resultado}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# RESUMEN DEL DÍA · el asistente habla primero
+# ─────────────────────────────────────────────────────────────────────────────
+@app.post("/api/resumen")
+def resumen(peticion: PeticionResumen, sesion: Sesion = Depends(_sesion)):
+    if not VSV_API_URL:
+        raise HTTPException(503, "El asistente no está configurado (falta VSV_API_URL).")
+    if not provider.esta_disponible(proveedor=PROVEEDOR):
+        raise HTTPException(503, "El asistente no está disponible en este momento.")
+    r = armar_resumen(
+        cliente=ClienteVsvPro(sesion=sesion.session_id, empresa_id=sesion.empresa_id),
+        modelo=MODELO, proveedor=PROVEEDOR, memoria=memoria,
+        id_conversacion=f"{sesion.session_id}:{peticion.conversacion_id}",
+        usuario=peticion.usuario, modo=peticion.modo, acciones=ACCIONES,
+    )
+    return {"respuesta": r.texto, "ms": r.ms, "secciones": r.secciones, "modelo": MODELO}
 
 
 @app.post("/api/transcribir", response_model=RespuestaTranscribir)

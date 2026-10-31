@@ -26,7 +26,7 @@ async function mensajeDeError(res, porOmision) {
   }
 }
 
-export async function preguntar({ mensaje, conversacionId, sessionId, empresaId, signal }) {
+export async function preguntar({ mensaje, conversacionId, modo = 'texto', sessionId, empresaId, signal }) {
   const abortador = new AbortController();
   const temporizador = setTimeout(() => abortador.abort(), TIEMPO_LIMITE_MS);
   // Se combina el corte por tiempo con el que venga de afuera (cerrar el panel).
@@ -35,7 +35,7 @@ export async function preguntar({ mensaje, conversacionId, sessionId, empresaId,
   try {
     const res = await fetchWithAuth('/asistente/chat', sessionId, {
       method: 'POST',
-      body: { mensaje, conversacionId },
+      body: { mensaje, conversacionId, modo },
       signal: abortador.signal,
     }, empresaId);
 
@@ -98,5 +98,28 @@ export async function transcribir({ audioBase64, formato, sessionId, empresaId, 
   if (!res.ok) {
     throw new Error(await mensajeDeError(res, 'No se pudo transcribir el audio. Inténtalo de nuevo.'));
   }
+  return await res.json();
+}
+
+/** Ejecuta o descarta lo que el asistente dejó armado. Se manda solo el id:
+ *  lo que se ejecuta es lo que se mostró, guardado del lado del servidor. */
+async function resolverAccion(id, que, { sessionId, empresaId }) {
+  const res = await fetchWithAuth(`/asistente/acciones/${encodeURIComponent(id)}/${que}`, sessionId, {
+    method: 'POST', body: {},
+  }, empresaId);
+  if (res.status === 401) throw new Error('Tu sesión expiró. Vuelve a entrar.');
+  if (!res.ok) throw new Error(await mensajeDeError(res, 'No se pudo completar la acción.'));
+  return await res.json();
+}
+
+export const confirmarAccion = (id, opciones) => resolverAccion(id, 'confirmar', opciones);
+export const cancelarAccion = (id, opciones) => resolverAccion(id, 'cancelar', opciones);
+
+/** El resumen del día: el asistente habla primero. */
+export async function resumenDelDia({ conversacionId, modo, sessionId, empresaId, signal }) {
+  const res = await fetchWithAuth('/asistente/resumen', sessionId, {
+    method: 'POST', body: { conversacionId, modo }, signal,
+  }, empresaId);
+  if (!res.ok) throw new Error(await mensajeDeError(res, 'No pude armar el resumen del día.'));
   return await res.json();
 }

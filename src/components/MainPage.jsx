@@ -457,7 +457,14 @@ function MainPage() {
             escritorio le quita ancho al contenido —que se reacomoda— en vez de
             taparlo. Consultarlo casi siempre es para contrastar con lo que hay
             en pantalla, y un panel que tapa obliga a cerrarlo para comparar. */}
-        {!esCliente && <PanelAsistente abierto={asistenteAbierto} onCerrar={alternarAsistente} />}
+        {!esCliente && (
+          <PanelAsistente
+            abierto={asistenteAbierto}
+            onCerrar={alternarAsistente}
+            // «Oye VSV» abre el panel aunque esté cerrado.
+            onAbrir={() => { if (!asistenteAbierto) alternarAsistente(); }}
+          />
+        )}
       </div>
     </LlamadaProvider>
   );

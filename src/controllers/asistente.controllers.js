@@ -91,6 +91,63 @@ const hiloDe = (req, id) => {
   return `${req.user?.usuarioId || 'anon'}:${propio}`;
 };
 
+const nombreDe = (req) => (typeof req.user?.nombre === 'string' && req.user.nombre.trim())
+  ? req.user.nombre.trim().slice(0, 120) : null;
+
+/** Respuesta común a los reenvíos simples: errores esperados (400, 404, 503)
+ *  con su mensaje; cualquier otro, registrado y con un texto neutro. */
+async function reenviar(res, ruta, { req, cuerpo, porOmision }) {
+  if (!VSV_AI_URL) {
+    return res.status(503).json({ message: 'El asistente todavía no está habilitado en este ambiente.' });
+  }
+  try {
+    const r = await llamarAsistente(ruta, { metodo: 'POST', cuerpo: cuerpo || {}, req });
+    if (!r.ok) {
+      const esperado = [400, 404, 503].includes(r.status);
+      if (!esperado) console.error('❌ VSV AI respondió', ruta, r.status, JSON.stringify(r.datos).slice(0, 300));
+      return res.status(esperado ? r.status : 502).json({
+        message: esperado && typeof r.datos?.detail === 'string' ? r.datos.detail : porOmision,
+      });
+    }
+    return res.json(r.datos);
+  } catch (error) {
+    console.error('❌ Error consultando a VSV AI:', ruta, error.name, error.message);
+    const { status, message } = explicarFallo(error);
+    return res.status(status).json({ message });
+  }
+}
+
+// ── POST /api/asistente/acciones/:id/(confirmar|cancelar) ───────────────────
+// Lo que el asistente dejó ARMADO se ejecuta acá, y solo acá. La pantalla manda
+// el id, no los datos: lo que se ejecuta es lo que se mostró, guardado en VSV
+// AI. Y se ejecuta con la sesión del usuario, por la misma API que la pantalla.
+const ID_PROPUESTA = /^[a-f0-9]{32}$/;
+
+export const confirmarAccion = (req, res) => {
+  if (!ID_PROPUESTA.test(req.params.id || '')) return res.status(404).json({ message: 'Esa acción ya no está disponible.' });
+  return reenviar(res, `/api/acciones/${req.params.id}/confirmar`, { req, porOmision: 'No se pudo completar la acción.' });
+};
+
+export const cancelarAccion = (req, res) => {
+  if (!ID_PROPUESTA.test(req.params.id || '')) return res.status(404).json({ message: 'Esa acción ya no está disponible.' });
+  return reenviar(res, `/api/acciones/${req.params.id}/cancelar`, { req, porOmision: 'No se pudo cancelar.' });
+};
+
+// ── POST /api/asistente/resumen ─────────────────────────────────────────────
+// El resumen del día: el asistente habla primero.
+export const resumenDelDia = (req, res) => {
+  const { conversacionId, modo } = req.body || {};
+  return reenviar(res, '/api/resumen', {
+    req,
+    cuerpo: {
+      conversacion_id: hiloDe(req, conversacionId),
+      modo: modo === 'voz' ? 'voz' : 'texto',
+      usuario: nombreDe(req),
+    },
+    porOmision: 'No pude armar el resumen del día.',
+  });
+};
+
 // ── POST /api/asistente/chat ────────────────────────────────────────────────
 export const conversar = async (req, res) => {
   if (!VSV_AI_URL) {
@@ -100,7 +157,7 @@ export const conversar = async (req, res) => {
     });
   }
 
-  const { mensaje, conversacionId } = req.body || {};
+  const { mensaje, conversacionId, modo } = req.body || {};
   if (typeof mensaje !== 'string' || !mensaje.trim()) {
     return res.status(400).json({ message: 'Falta el mensaje.' });
   }
@@ -113,7 +170,13 @@ export const conversar = async (req, res) => {
   try {
     const r = await llamarAsistente('/api/chat', {
       metodo: 'POST',
-      cuerpo: { mensaje: mensaje.trim(), conversacion_id: hiloDe(req, conversacionId) },
+      cuerpo: {
+        mensaje: mensaje.trim(),
+        conversacion_id: hiloDe(req, conversacionId),
+        modo: modo === 'voz' ? 'voz' : 'texto',
+        // El nombre sale de la SESIÓN, no de lo que mande la pantalla.
+        usuario: nombreDe(req),
+      },
       req,
     });
 
@@ -230,6 +293,7 @@ export const estado = async (req, res) => {
       modelo: r.datos?.modelo ?? null,
       // El micrófono se muestra solo si VSV AI puede transcribir.
       voz: disponible && r.datos?.voz_disponible === true,
+      acciones: disponible && r.datos?.acciones === true,
     });
   } catch {
     return res.json({ disponible: false, motivo: 'servicio_caido' });

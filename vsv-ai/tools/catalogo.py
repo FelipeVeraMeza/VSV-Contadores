@@ -337,6 +337,113 @@ HERRAMIENTAS: list[Herramienta] = [
     ),
 ]
 
+# =============================================================================
+# CONSULTAS DE AGENDA · agregadas el 31-10-2026 para el resumen del día
+# =============================================================================
+HERRAMIENTAS.append(Herramienta(
+    nombre="consultar_reuniones",
+    descripcion=(
+        "Reuniones agendadas del usuario: título, hora, participantes y "
+        "estado. Úsala para «qué reuniones tengo», «a qué hora es la reunión "
+        "con X» o «qué tengo hoy»."
+    ),
+    parametros={
+        "cuando": Parametro(tipo="string", valores=["proximas", "pasadas"],
+                            descripcion="Por omisión, las próximas."),
+        "desde": Parametro(tipo="string", formato="YYYY-MM-DD",
+                           descripcion="Inicio del rango (inclusive)."),
+        "hasta": Parametro(tipo="string", formato="YYYY-MM-DD",
+                           descripcion="Fin del rango (exclusivo): para «hoy», el día siguiente."),
+    },
+    endpoint="GET /api/reuniones",
+    devuelve="{ reuniones: [{ id, titulo, iniciaAt, duracionMin, estado, participantes }] }",
+    nota="Verificada contra reuniones.controllers.js (listarReuniones) el 31-10-2026.",
+))
+
+
+# =============================================================================
+# ACCIONES CON CONFIRMACIÓN · el asistente interno propone, la persona confirma
+# -----------------------------------------------------------------------------
+# Implementa docs/acciones.md. Van en una lista APARTE de HERRAMIENTAS a
+# propósito: las reglas de WA-002 (tests/test_escritura.py) siguen intactas —
+# `describir_herramientas()` por omisión no ofrece escritura— y estas solo
+# aparecen cuando el orquestador se arma con `acciones=True`.
+#
+# La diferencia con crear_prospecto/agregar_nota es la regla 1 de acciones.md:
+# NUNCA se ejecutan al pedirlas. El modelo elige la acción, tools/acciones.py la
+# PREPARA (resuelve «Matías» a un usuario real, valida fechas) y la persona ve
+# una tarjeta con lo que se va a hacer. Solo al pulsar «Confirmar» se escribe.
+#
+# Los nombres de personas se resuelven en código, no por el modelo: si hay dos
+# Matías, se pregunta cuál — no se elige uno al azar.
+#
+# Rutas y campos verificados contra el backend el 31-10-2026:
+#   crearTarea (crm.controllers.js)        titulo, descripcion, responsableId,
+#                                          venceAt, prioridad, origen:'ia'
+#   crearReunion (reuniones.controllers.js) titulo, descripcion, iniciaAt,
+#                                          duracionMin, participantes[]
+#   agregarNotaPersona (personas.controllers.js) texto, esIa
+# =============================================================================
+ACCIONES: list[Herramienta] = [
+    Herramienta(
+        nombre="crear_tarea",
+        descripcion=(
+            "Crear una tarea o ticket para alguien del equipo. Se le muestra al "
+            "usuario para que confirme antes de crearla."
+        ),
+        parametros={
+            "titulo": Parametro(tipo="string", descripcion="Qué hay que hacer, breve."),
+            "responsable": Parametro(
+                tipo="string",
+                descripcion="Nombre de la persona del equipo, tal como lo dijo. "
+                            "Vacío o «yo» si es para quien pregunta."),
+            "vence": Parametro(tipo="string", formato="YYYY-MM-DD o YYYY-MM-DDTHH:MM",
+                               descripcion="Fecha de entrega, si la dijo."),
+            "prioridad": Parametro(tipo="string", valores=["baja", "media", "alta", "critica"],
+                                   descripcion="Solo si la dijo. «Urgente» es alta."),
+            "descripcion": Parametro(tipo="string", descripcion="Detalle adicional, si lo hay."),
+        },
+        endpoint="POST /api/crm/tareas",
+        devuelve="{ tarea: { id, titulo } }",
+        escribe=True,
+    ),
+    Herramienta(
+        nombre="agendar_reunion",
+        descripcion=(
+            "Agendar una reunión con personas del equipo. Se le muestra al "
+            "usuario para que confirme antes de agendarla."
+        ),
+        parametros={
+            "titulo": Parametro(tipo="string", descripcion="Tema de la reunión."),
+            "inicio": Parametro(tipo="string", formato="YYYY-MM-DDTHH:MM",
+                                descripcion="Fecha y hora de inicio (hora de Chile)."),
+            "duracion_min": Parametro(tipo="number", descripcion="Minutos. Por omisión 30."),
+            "participantes": Parametro(
+                tipo="string",
+                descripcion="Nombres del equipo separados por coma, tal como los dijo."),
+        },
+        endpoint="POST /api/reuniones",
+        devuelve="{ reunion: { id, titulo, iniciaAt } }",
+        escribe=True,
+        nota="No se manda personaId: eso dispara un aviso al cliente por WhatsApp y correo.",
+    ),
+    Herramienta(
+        nombre="anotar_en_ficha",
+        descripcion=(
+            "Dejar una nota en la ficha de un cliente o prospecto (persona). "
+            "Se le muestra al usuario para que confirme antes de guardarla."
+        ),
+        parametros={
+            "persona": Parametro(tipo="string", descripcion="Nombre del cliente o prospecto."),
+            "texto": Parametro(tipo="string", descripcion="La nota, tal como la dictó."),
+        },
+        endpoint="POST /api/personas/:id/notas",
+        devuelve="{ nota: { id, texto } }",
+        escribe=True,
+    ),
+]
+ACCIONES_POR_NOMBRE: dict[str, Herramienta] = {h.nombre: h for h in ACCIONES}
+
 POR_NOMBRE: dict[str, Herramienta] = {h.nombre: h for h in HERRAMIENTAS}
 NOMBRES: list[str] = [h.nombre for h in HERRAMIENTAS]
 
@@ -348,6 +455,30 @@ def solo_lectura() -> list[Herramienta]:
     Las de escritura se habilitan únicamente con una conversación de WhatsApp
     identificada detrás (regla 4 de WA-002)."""
     return [h for h in HERRAMIENTAS if not h.escribe]
+
+
+def permitidas(*, incluir_escritura: bool = False, acciones: bool = False) -> dict[str, Herramienta]:
+    """Lo que el orquestador acepta ejecutar en un contexto. Va de la mano con
+    lo que se describe en el prompt: si el modelo pide algo que NO se le
+    ofreció (una inyección en el texto, un nombre de otro contexto), se rechaza
+    en la validación en vez de llegar a la API."""
+    base = HERRAMIENTAS if incluir_escritura else solo_lectura()
+    todas = list(base) + (ACCIONES if acciones else [])
+    return {h.nombre: h for h in todas}
+
+
+def describir_acciones() -> str:
+    """Formato compacto, una línea por acción. El prompt viaja dos veces por
+    pregunta y la capa gratuita de Groq cuenta tokens por minuto: el formato
+    largo de `describir()` costaba ~350 tokens más por llamada."""
+    def param(n: str, p: Parametro) -> str:
+        tipo = p.formato or ("|".join(p.valores) if p.valores else p.tipo)
+        return f"{n}: {tipo}"
+    return "\n".join(
+        f"· {h.nombre}({', '.join(param(n, p) for n, p in h.parametros.items())})"
+        f" — {h.descripcion.split('. Se le muestra')[0]}."
+        for h in ACCIONES
+    )
 
 
 def describir_herramientas(incluir_escritura: bool = False) -> str:

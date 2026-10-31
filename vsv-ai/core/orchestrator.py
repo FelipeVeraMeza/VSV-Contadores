@@ -35,6 +35,8 @@ from core.resumir import resumir_para_modelo
 from memory.conversation import Conversacion, Memoria
 from models import provider
 from security import validation
+from tools import acciones as modulo_acciones
+from tools.catalogo import ACCIONES_POR_NOMBRE, permitidas
 from tools.cliente import ResultadoHerramienta
 
 # Tope de herramientas por pregunta. Hoy ninguna pregunta del dataset necesita
@@ -64,12 +66,16 @@ class Traza:
 class RespuestaAsistente:
     texto: str
     traza: Traza = field(default_factory=Traza)
+    # Una acción armada y SIN ejecutar, esperando que la persona confirme.
+    propuesta: Any = None
 
 
 class Orquestador:
     def __init__(self, *, modelo: str, cliente: Cliente, memoria: Memoria | None = None,
                  host: str | None = None, temperatura: float = 0.1,
-                 max_tokens: int = 512, proveedor: str = "ollama"):
+                 max_tokens: int = 512, proveedor: str = "ollama",
+                 acciones: bool = False, propuestas: Any = None,
+                 sesion: str = "", usuario: str | None = None, modo: str = "texto"):
         self.modelo = modelo
         self.cliente = cliente
         self.memoria = memoria or Memoria()
@@ -77,10 +83,20 @@ class Orquestador:
         self.temperatura = temperatura
         self.max_tokens = max_tokens
         self.proveedor = proveedor
+        # ACCIONES · apagadas por omisión, igual que la escritura de WA-002. Se
+        # encienden solo en el asistente interno, donde hay una pantalla para
+        # confirmar. Sin almacén de propuestas no hay dónde dejarlas esperando,
+        # así que tampoco se ofrecen.
+        self.acciones = acciones and propuestas is not None
+        self.propuestas = propuestas
+        self.sesion = sesion
+        self.usuario = usuario
+        self.modo = modo
+        self.permitidas = permitidas(acciones=self.acciones)
 
     # ── [1] decidir ──────────────────────────────────────────────────────────
     def _preguntar_al_modelo(self, conversacion: Conversacion, traza: Traza) -> str:
-        sistema = prompt_sistema()
+        sistema = prompt_sistema(acciones=self.acciones, usuario=self.usuario, modo=self.modo)
         contexto = conversacion.contexto_de_datos()
         if contexto:
             sistema += f"\n\n════════════════════════════════════════════════════════════════════\n{contexto}"
@@ -117,7 +133,7 @@ class Orquestador:
                 return RespuestaAsistente(self.ERROR_MODELO, traza)
 
             # [2] validar
-            analisis = validation.analizar(crudo)
+            analisis = validation.analizar(crudo, self.permitidas)
             traza.errores_validacion.extend(analisis.errores)
 
             if not analisis.es_invocacion:
@@ -131,6 +147,34 @@ class Orquestador:
             invocacion = analisis.invocacion
             traza.herramienta = invocacion.herramienta
             traza.parametros = invocacion.parametros
+
+            # [3b] UNA ACCIÓN NO SE EJECUTA: se prepara y se devuelve para que
+            # la persona la confirme (docs/acciones.md, regla 1).
+            if invocacion.herramienta in ACCIONES_POR_NOMBRE:
+                try:
+                    propuesta = modulo_acciones.preparar(
+                        invocacion.herramienta, invocacion.parametros, self.cliente,
+                        sesion=self.sesion, usuario=self.usuario,
+                    )
+                except modulo_acciones.NoSePuedePreparar as e:
+                    # Falta un dato o es ambiguo: el modelo se lo pregunta al
+                    # usuario con sus palabras, en vez de mostrar un error.
+                    conversacion.agregar("user", (
+                        f"No se pudo preparar {invocacion.herramienta}: {e} "
+                        "Pregúntale al usuario lo que falta, en una frase corta. "
+                        "No digas que la acción se hizo."
+                    ))
+                    continue
+                except Exception as e:
+                    log.warning("Preparar %s falló: %s: %s", invocacion.herramienta,
+                                type(e).__name__, e)
+                    texto = "No pude preparar eso ahora. ¿Lo intentamos de nuevo en un rato?"
+                    conversacion.agregar("assistant", texto)
+                    return RespuestaAsistente(texto, traza)
+                propuesta.hilo = id_conversacion
+                self.propuestas.guardar(propuesta)
+                conversacion.agregar("assistant", propuesta.hablado)
+                return RespuestaAsistente(propuesta.hablado, traza, propuesta=propuesta)
 
             import time
             inicio = time.monotonic()

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { requireSession } from '../middleware/auth.js';
-import { conversar, olvidarConversacion, estado, transcribir } from '../controllers/asistente.controllers.js';
+import { conversar, olvidarConversacion, estado, transcribir, confirmarAccion, cancelarAccion, resumenDelDia } from '../controllers/asistente.controllers.js';
 
 const router = Router();
 
@@ -13,6 +13,9 @@ router.use(requireSession);
 router.get('/estado', estado);                              // ¿puede responder ahora?
 router.post('/chat', conversar);                            // la consulta
 router.post('/transcribir', transcribir);                   // voz → texto
+router.post('/resumen', resumenDelDia);                     // el asistente habla primero
+router.post('/acciones/:id/confirmar', confirmarAccion);    // ejecutar lo que se mostró
+router.post('/acciones/:id/cancelar', cancelarAccion);
 router.delete('/chat/:conversacionId', olvidarConversacion); // borrar el hilo
 
 export default router;

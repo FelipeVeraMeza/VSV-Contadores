@@ -133,6 +133,7 @@ python tests/test_benchmark.py    # 13 · calibra el corredor del benchmark
 python tests/test_api.py          # 31 · autenticación, aislamiento, errores
 python tests/test_robustez.py     # 44 · qué pasa cuando algo sale mal
 python tests/test_voz.py          # 29 · micrófono → texto, sin red
+python tests/test_acciones.py     # 60 · acciones con confirmación y resumen del día
 node ../tmp/test_puente.mjs       # 36 · el puente en el backend de VSV PRO
 ```
 
@@ -181,8 +182,54 @@ uvicorn api.main:app --reload
 | `VSV_AI_MODELO` | Modelo a usar | `qwen2.5:7b` |
 | `GROQ_API_KEY` | Activa la voz (y el modelo, si el proveedor es Groq) | — |
 | `VSV_AI_MODELO_VOZ` | Modelo de transcripción | `whisper-large-v3-turbo` |
+| `VSV_AI_ACCIONES` | `0` vuelve el asistente a solo lectura | `1` |
 
 ---
+
+## Más que responder · lo que lo hace un asistente de verdad
+
+| | Qué hace | Dónde |
+|---|---|---|
+| **Habla primero** | Al abrir el panel la primera vez del día saluda por el nombre y cuenta las reuniones de hoy, las tareas que vencen y lo raro de la cobranza. También con «¿Cómo viene mi día?» | `core/resumen.py` · `POST /api/resumen` |
+| **Hace cosas** | Crea tareas, agenda reuniones con el equipo y anota en fichas. **Siempre** muestra una tarjeta y espera «Confirmar» o un «sí» | `tools/acciones.py` · `docs/acciones.md` |
+| **Conversa** | Prompt v3: cercano, usa el nombre, ofrece el siguiente paso. Si le hablaste, responde corto y sin listas, para escuchar | `core/prompts.py` |
+| **Sin manos** | Corta solo cuando dejas de hablar. En *Conversación* vuelve a escuchar tras responder. *«Oye VSV»* lo llama desde cualquier pantalla | `src/components/asistente/useVoz.js` |
+
+### Cómo es una acción, de punta a punta
+
+```
+«créale una tarea a la Cata para cobrarle a TELEX el viernes»
+   │
+   ▼  el modelo elige crear_tarea({titulo, responsable: "la Cata", vence})
+   │
+   ▼  tools/acciones.py · preparar()       ← NO escribe
+   │     «la Cata» → GET /api/personas/catalogos → Catalina Rojas (id)
+   │     si hay dos Catas → se le pregunta al usuario cuál, no se elige
+   │     fecha pasada / sin hora → se pregunta
+   │
+   ▼  tarjeta en pantalla + «Te dejé lista la tarea… ¿La creo?»
+   │
+   ▼  «Confirmar» o «sí» → POST /api/asistente/acciones/:id/confirmar
+   │     se ejecuta lo GUARDADO en el servidor, no lo que mande la pantalla
+   │     con la sesión del usuario, por la misma API que la pantalla
+   │     tarea con origen:'ia' · nota con esIa:true · reunión marcada
+   │     confirmar dos veces no duplica · otra sesión recibe 404
+   ▼
+«Listo, la tarea quedó creada.»
+```
+
+Las acciones van en una lista aparte (`ACCIONES`), fuera de `HERRAMIENTAS`: las
+reglas de WA-002 siguen intactas y el modelo **solo puede invocar lo que se le
+ofreció** en ese contexto (`catalogo.permitidas`). Antes de esto, la validación
+aceptaba cualquier herramienta del catálogo aunque no estuviera en el prompt.
+
+### Costo en cuota de Groq
+
+Con acciones el prompt sube de ~2.500 a ~3.150 tokens, y se envía dos veces por
+pregunta. En la capa gratuita (8.000 tokens/minuto) eso da algo más de **una
+pregunta por minuto** antes de que el regulador haga esperar unos segundos. Para
+cinco personas usándolo a la vez, conviene el plan de pago de Groq
+(«Developer», se cobra por uso) o un modelo propio con Ollama.
 
 ## Voz · hablarle al asistente
 
@@ -201,6 +248,15 @@ micrófono (MediaRecorder) → /api/asistente/transcribir → VSV AI /api/transc
   → `voz_disponible`). Funciona aunque el modelo de chat corra en Ollama.
 - Whisper «transcribe» frases que nadie dijo ante el silencio («Gracias por ver
   el video»). `models/voz.py` las descarta para que no lleguen como pregunta.
+- **Corte por silencio**: el navegador mide el volumen del micrófono, calibra
+  el ruido de fondo y corta 1,4 s después de que uno deja de hablar. Si en 7 s
+  no habló nadie, no se manda nada.
+- **Conversación**: tras leer la respuesta vuelve a escuchar. Si no le dicen
+  nada, se queda callado; cerrar el panel corta la conversación.
+- **«Oye VSV»** (opcional, Chrome y Edge): usa el reconocimiento del navegador,
+  que procesa el audio en servidores de Google, **solo para detectar la
+  frase**. Se pausa mientras graba, mientras habla y con la pestaña en segundo
+  plano. Lo que se pregunta después va por Whisper como siempre.
 
 `GET /salud` informa si el modelo está alcanzable: el servicio puede estar arriba
 y el modelo caído, y eso hay que poder verlo.
