@@ -137,6 +137,7 @@ python tests/test_acciones.py     # 60 · acciones con confirmación y resumen d
 python tests/test_modulos.py      # 63 · todos los módulos: rutas reales, empresa, privacidad
 python tests/test_aprendizaje.py  # 25 · aprender, usar lo aprendido, olvidar
 python tests/test_ia_propia.py    # 25 · modelo y voz propios, sin ninguna API key
+python tests/test_evaluacion.py   # 111 · cada caso del benchmark es resoluble
 node ../tmp/test_puente.mjs       # 36 · el puente en el backend de VSV PRO
 ```
 
@@ -150,6 +151,28 @@ error, elegiríamos el modelo equivocado y el error quedaría escondido detrás 
 una tabla con aspecto de rigurosa.
 
 ---
+
+## Prueba en vivo · el sistema real, desplegado
+
+El benchmark mide modelos con datos simulados; esto mide **todo junto** en
+producción: login, backend, puente, VSV AI, modelo y datos reales.
+
+```bash
+# por la API (la misma que usa la página), con un usuario de prueba
+VSV_PRUEBA_RUT=... VSV_PRUEBA_CLAVE=... python evaluation/en_vivo.py
+python evaluation/en_vivo.py --escritura   # también aprende y olvida una nota
+
+# por la página, con navegador, como lo usaría una persona
+VSV_PRUEBA_RUT=... VSV_PRUEBA_CLAVE=... node ../qa/ia-en-vivo.mjs
+```
+
+- 12 preguntas (todos los módulos, conocimiento general, Renta), una acción
+  propuesta **y cancelada** (nunca se confirma) y el resumen del día.
+- Informe en `evaluation/reports/en_vivo_<fecha>.md` con aciertos y p95.
+- Las credenciales van como **secretos del entorno**, nunca en el código.
+- Desde una sesión de Claude Code en la nube hay que permitir los dominios
+  `vsv-contadores-production-b077.up.railway.app` y `vsv-contadores.vercel.app`
+  en el acceso de red del entorno.
 
 ## Ejecutar el benchmark
 

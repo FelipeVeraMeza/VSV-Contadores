@@ -145,7 +145,7 @@ function Mensaje({ mensaje, onConfirmar, onCancelar, ocupado, onOlvidar }) {
 
   if (mensaje.error) {
     return (
-      <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5">
+      <div data-mensaje="error" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5">
         <AlertCircle className="h-4 w-4 shrink-0 text-red-500 mt-0.5" />
         <p className="text-[13px] leading-relaxed text-red-700">{mensaje.texto}</p>
       </div>
@@ -166,7 +166,7 @@ function Mensaje({ mensaje, onConfirmar, onCancelar, ocupado, onOlvidar }) {
   const partes = mensaje.texto.split(RESALTAR_MONTOS);
   return (
     <div className="space-y-1.5">
-      <div className={`max-w-[92%] rounded-2xl rounded-bl-md border px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-700
+      <div data-mensaje="asistente" className={`max-w-[92%] rounded-2xl rounded-bl-md border px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-700
                        ${mensaje.resumen ? 'border-amber-200 bg-amber-50/60' : 'border-[#efe8dd] bg-white'}`}>
         {mensaje.resumen && (
           <p className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-amber-600">
@@ -201,7 +201,7 @@ function Mensaje({ mensaje, onConfirmar, onCancelar, ocupado, onOlvidar }) {
 
 function Escribiendo({ etiqueta }) {
   return (
-    <div className="flex w-fit items-center gap-2 rounded-2xl rounded-bl-md border border-[#efe8dd] bg-white px-3.5 py-3">
+    <div data-escribiendo className="flex w-fit items-center gap-2 rounded-2xl rounded-bl-md border border-[#efe8dd] bg-white px-3.5 py-3">
       <div className="flex gap-1">
         {[0, 1, 2].map(i => (
           <motion.span
