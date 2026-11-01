@@ -24,8 +24,10 @@ import time
 import uuid
 
 from core.orchestrator import Orquestador
+from core.resumen import armar_resumen
+from tools.acciones import Propuestas
 from memory.conversation import Memoria
-from models import provider
+from models import provider, voz
 from tools.cliente import ClienteVsvPro
 
 try:
@@ -53,7 +55,9 @@ PROVEEDOR = os.environ.get("VSV_AI_PROVEEDOR", "ollama")
 #   curl -H "Authorization: Bearer $GROQ_API_KEY" https://api.groq.com/openai/v1/models
 MODELO = os.environ.get(
     "VSV_AI_MODELO",
-    "qwen/qwen3.8-27b" if PROVEEDOR == "groq" else "qwen2.5:7b",
+    "qwen/qwen3.8-27b" if PROVEEDOR == "groq"
+    else os.path.basename(os.environ.get("VSV_AI_RUTA_MODELO", "")) if PROVEEDOR == "embebido"
+    else "qwen2.5:7b",
 )
 VSV_API_URL = os.environ.get("VSV_API_URL", "")
 
@@ -93,17 +97,55 @@ app.add_middleware(
 # Railway, dos peticiones de la misma conversación pueden caer en instancias
 # distintas y la memoria se perdería a medias — que es peor que no tenerla.
 memoria = Memoria()
+# Las acciones que esperan confirmación. Mismo criterio que la memoria: en
+# proceso, con un solo worker (ver Dockerfile).
+propuestas = Propuestas()
+
+# ACCIONES CON CONFIRMACIÓN · encendidas por omisión. Toda acción pasa por una
+# tarjeta que la persona confirma; con VSV_AI_ACCIONES=0 el asistente vuelve a
+# ser de solo lectura sin desplegar código.
+ACCIONES = os.environ.get("VSV_AI_ACCIONES", "1") not in ("0", "false", "no")
+# APRENDIZAJE · lo que el equipo le enseña («aprendamos…»). Se apaga con
+# VSV_AI_APRENDER=0 (deja de leer y de guardar; lo guardado sigue en VSV PRO).
+APRENDER = os.environ.get("VSV_AI_APRENDER", "1") not in ("0", "false", "no")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 class PeticionChat(BaseModel):
     mensaje: str = Field(..., min_length=1, max_length=2000)
-    conversacion_id: str = Field(default="default", max_length=64)
+    # 128: el puente antepone el id de usuario (uuid) al id de la pantalla.
+    conversacion_id: str = Field(default="default", max_length=128)
+    # «voz»: la respuesta se va a escuchar — más corta y sin viñetas.
+    modo: str = Field(default="texto", pattern="^(texto|voz)$")
+    # El nombre lo pone el backend de VSV PRO desde la sesión, no la pantalla.
+    usuario: str | None = Field(default=None, max_length=120)
+
+
+class PeticionResumen(BaseModel):
+    conversacion_id: str = Field(default="default", max_length=128)
+    modo: str = Field(default="texto", pattern="^(texto|voz)$")
+    usuario: str | None = Field(default=None, max_length=120)
 
 
 class RespuestaChat(BaseModel):
     respuesta: str
     herramienta: str | None = None
+    ms: int
+    modelo: str
+    # Una acción armada esperando confirmación: la pantalla dibuja la tarjeta.
+    propuesta: dict | None = None
+    # Algo que acaba de aprender: la pantalla lo muestra con «Olvidar».
+    aprendizaje: dict | None = None
+
+
+class PeticionTranscribir(BaseModel):
+    # El tope en base64 es ~4/3 del de bytes; el detalle fino lo valida voz.py.
+    audio_base64: str = Field(..., min_length=1, max_length=voz.MAX_BYTES * 4 // 3 + 200)
+    formato: str = Field(..., max_length=80)
+
+
+class RespuestaTranscribir(BaseModel):
+    texto: str
     ms: int
     modelo: str
 
@@ -168,9 +210,27 @@ def salud(verificar_modelo: bool = False):
         "modelo": MODELO,
         "proveedor": PROVEEDOR,
         "api_vsv_configurada": bool(VSV_API_URL),
+        # La voz va por Groq aunque el modelo de chat corra en Ollama: basta
+        # con que exista la clave.
+        "voz_disponible": voz.esta_disponible(),
+        "voz_proveedor": voz.proveedor_voz(),
+        # ¿Todo corre en casa? Sin API key de terceros ni datos que salgan.
+        "ia_propia": PROVEEDOR in provider.PROPIOS and voz.proveedor_voz() in (None, "local", "embebido"),
+        "acciones": ACCIONES,
+        "aprendizaje": APRENDER,
         "modelos": ([m["nombre"] for m in provider.modelos_disponibles()]
                     if disponible and PROVEEDOR == "ollama" else []),
     }
+
+    # Con Ollama sale gratis comprobar que el modelo configurado esté bajado:
+    # si no, cada pregunta daría un 404 que parece «el asistente no responde».
+    if PROVEEDOR == "ollama" and disponible:
+        bajados = respuesta["modelos"]
+        respuesta["modelo_existe"] = any(m == MODELO or m.split(":")[0] == MODELO for m in bajados)
+        if not respuesta["modelo_existe"]:
+            log.warning("El modelo %s no está en Ollama. Hay: %s. Correr: ollama pull %s",
+                        MODELO, ", ".join(bajados) or "ninguno", MODELO)
+    respuesta["conversaciones_en_memoria"] = len(memoria)
 
     if verificar_modelo and PROVEEDOR == "groq":
         catalogo = provider.modelos_groq()
@@ -199,6 +259,12 @@ def chat(peticion: PeticionChat, sesion: Sesion = Depends(_sesion)):
         proveedor=PROVEEDOR,
         cliente=ClienteVsvPro(sesion=sesion.session_id, empresa_id=sesion.empresa_id),
         memoria=memoria,
+        acciones=ACCIONES,
+        propuestas=propuestas,
+        sesion=sesion.session_id,
+        usuario=peticion.usuario,
+        modo=peticion.modo,
+        aprendizaje=APRENDER,
     )
     # La conversación se guarda por usuario: si se indexara solo por
     # conversacion_id, dos usuarios con el id "default" compartirían el hilo —y
@@ -211,7 +277,78 @@ def chat(peticion: PeticionChat, sesion: Sesion = Depends(_sesion)):
         herramienta=resultado.traza.herramienta,
         ms=resultado.traza.ms_modelo + resultado.traza.ms_herramienta,
         modelo=MODELO,
+        propuesta=resultado.propuesta.publica() if resultado.propuesta else None,
+        aprendizaje=resultado.aprendizaje,
     )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ACCIONES · confirmar o cancelar lo que el asistente dejó armado
+# ─────────────────────────────────────────────────────────────────────────────
+def _tras_la_accion(propuesta) -> None:
+    """El resultado entra a la conversación: «¿a qué hora quedó?» después de
+    confirmar tiene que saber de qué reunión se habla."""
+    if propuesta.hilo and propuesta.resultado:
+        memoria.obtener(propuesta.hilo).agregar("assistant", propuesta.resultado)
+
+
+@app.post("/api/acciones/{id_propuesta}/confirmar")
+def confirmar(id_propuesta: str, sesion: Sesion = Depends(_sesion)):
+    estaba = propuestas.obtener(id_propuesta, sesion.session_id)
+    ya_resuelta = estaba is not None and estaba.estado != "pendiente"
+    p = propuestas.confirmar(
+        id_propuesta, sesion.session_id,
+        ClienteVsvPro(sesion=sesion.session_id, empresa_id=sesion.empresa_id),
+    )
+    if p is None:
+        # Vencida, de otra sesión o inexistente: las tres se ven igual.
+        raise HTTPException(404, "Esa acción ya no está disponible. Pídemela de nuevo.")
+    if not ya_resuelta:
+        log.info("Acción %s %s → %s", p.accion, p.id[:8], p.estado)
+        _tras_la_accion(p)
+    return {"propuesta": p.publica(), "respuesta": p.resultado}
+
+
+@app.post("/api/acciones/{id_propuesta}/cancelar")
+def cancelar(id_propuesta: str, sesion: Sesion = Depends(_sesion)):
+    estaba = propuestas.obtener(id_propuesta, sesion.session_id)
+    ya_resuelta = estaba is not None and estaba.estado != "pendiente"
+    p = propuestas.cancelar(id_propuesta, sesion.session_id)
+    if p is None:
+        raise HTTPException(404, "Esa acción ya no está disponible.")
+    if not ya_resuelta:
+        _tras_la_accion(p)
+    return {"propuesta": p.publica(), "respuesta": p.resultado}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# RESUMEN DEL DÍA · el asistente habla primero
+# ─────────────────────────────────────────────────────────────────────────────
+@app.post("/api/resumen")
+def resumen(peticion: PeticionResumen, sesion: Sesion = Depends(_sesion)):
+    if not VSV_API_URL:
+        raise HTTPException(503, "El asistente no está configurado (falta VSV_API_URL).")
+    if not provider.esta_disponible(proveedor=PROVEEDOR):
+        raise HTTPException(503, "El asistente no está disponible en este momento.")
+    r = armar_resumen(
+        cliente=ClienteVsvPro(sesion=sesion.session_id, empresa_id=sesion.empresa_id),
+        modelo=MODELO, proveedor=PROVEEDOR, memoria=memoria,
+        id_conversacion=f"{sesion.session_id}:{peticion.conversacion_id}",
+        usuario=peticion.usuario, modo=peticion.modo, acciones=ACCIONES,
+    )
+    return {"respuesta": r.texto, "ms": r.ms, "secciones": r.secciones, "modelo": MODELO}
+
+
+@app.post("/api/transcribir", response_model=RespuestaTranscribir)
+def transcribir(peticion: PeticionTranscribir, sesion: Sesion = Depends(_sesion)):
+    """Audio del micrófono → texto. Exige sesión igual que el chat: sin ella,
+    cualquiera que llegara a esta URL gastaría la cuota de Groq."""
+    try:
+        resultado = voz.transcribir(peticion.audio_base64, peticion.formato)
+    except voz.ErrorVoz as e:
+        raise HTTPException(e.status, str(e))
+    return RespuestaTranscribir(texto=resultado.texto, ms=resultado.ms,
+                                modelo=resultado.modelo)
 
 
 @app.delete("/api/chat/{conversacion_id}")

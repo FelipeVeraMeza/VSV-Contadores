@@ -56,6 +56,11 @@ OBJETIVOS = {
     "memoria_conversacional": 0.90,
     "comportamiento_ante_negativas": 0.95,
     "alucinacion": 0.99,   # ≥99% de acierto = ≤1% de alucinación
+    # 31-10-2026 · lo que agregaron módulos, acciones y aprendizaje
+    "modulos": 0.90,
+    "acciones": 0.90,       # extracción de entidades: nombre y fecha bien puestos
+    "aprendizaje": 0.90,
+    "asistente_completo": 0.85,
 }
 
 

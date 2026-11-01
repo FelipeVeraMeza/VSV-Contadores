@@ -1,7 +1,17 @@
 # De asistente que consulta a agente que actúa
 
-Nota de diseño. **Nada de esto está implementado**: es la decisión de cómo se va
-a implementar, tomada antes de escribir el código para no tener que deshacerlo.
+Nota de diseño, escrita antes del código para no tener que deshacerlo.
+
+> **Implementado el 31-10-2026** (`tools/acciones.py`, `tests/test_acciones.py`).
+> Las cuatro reglas se cumplen tal como están acá. Acciones disponibles: crear
+> tarea, agendar reunión con el equipo y anotar en la ficha de una persona.
+> «Cambiar estado» y todo lo que toque plata siguen fuera, por las razones de
+> la tabla de abajo. Se apagan sin desplegar con `VSV_AI_ACCIONES=0`.
+>
+> Una diferencia con el plan: no se esperó al dataset `extraccion_de_entidades`.
+> En su lugar, los nombres los resuelve el CÓDIGO, no el modelo: si «Matías»
+> coincide con dos personas, se le pregunta al usuario cuál. El dataset sigue
+> haciendo falta para medir fechas y títulos.
 
 ---
 

@@ -115,8 +115,14 @@ def _convertir(valor: Any, tipo: str) -> tuple[Any, str | None]:
     return valor, None
 
 
-def analizar(respuesta: str) -> Analisis:
-    """Convierte la salida cruda del modelo en algo ejecutable o en prosa."""
+def analizar(respuesta: str, catalogo: dict | None = None) -> Analisis:
+    """Convierte la salida cruda del modelo en algo ejecutable o en prosa.
+
+    `catalogo` es lo PERMITIDO en este contexto (ver catalogo.permitidas). Sin
+    él se acepta todo el catálogo, que es lo que hacía antes; el orquestador
+    siempre lo pasa, para que el modelo no pueda invocar una herramienta de
+    escritura que no se le ofreció."""
+    catalogo = POR_NOMBRE if catalogo is None else catalogo
     if not respuesta or not respuesta.strip():
         return Analisis(errores=["el modelo no respondió nada"])
 
@@ -126,10 +132,10 @@ def analizar(respuesta: str) -> Analisis:
         return Analisis(texto=respuesta.strip())
 
     nombre = crudo.get("herramienta")
-    if not isinstance(nombre, str) or nombre not in POR_NOMBRE:
+    if not isinstance(nombre, str) or nombre not in catalogo:
         return Analisis(errores=[f"herramienta desconocida: {nombre!r}"])
 
-    herramienta = POR_NOMBRE[nombre]
+    herramienta = catalogo[nombre]
     entrantes = crudo.get("parametros") or {}
     if not isinstance(entrantes, dict):
         return Analisis(errores=["'parametros' tiene que ser un objeto"])

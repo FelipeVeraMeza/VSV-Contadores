@@ -1,0 +1,5 @@
+# Solo para la variante «embebido» (ia-propia/Dockerfile.embebido).
+# El núcleo de VSV AI sigue sin depender de nada: estas se importan SOLO si
+# VSV_AI_PROVEEDOR=embebido o VSV_AI_VOZ=embebido.
+llama-cpp-python==0.3.2
+faster-whisper==1.1.0

@@ -132,6 +132,12 @@ python tests/test_nucleo.py       # 50 · validación, memoria, orquestación
 python tests/test_benchmark.py    # 13 · calibra el corredor del benchmark
 python tests/test_api.py          # 31 · autenticación, aislamiento, errores
 python tests/test_robustez.py     # 44 · qué pasa cuando algo sale mal
+python tests/test_voz.py          # 29 · micrófono → texto, sin red
+python tests/test_acciones.py     # 60 · acciones con confirmación y resumen del día
+python tests/test_modulos.py      # 63 · todos los módulos: rutas reales, empresa, privacidad
+python tests/test_aprendizaje.py  # 25 · aprender, usar lo aprendido, olvidar
+python tests/test_ia_propia.py    # 25 · modelo y voz propios, sin ninguna API key
+python tests/test_evaluacion.py   # 111 · cada caso del benchmark es resoluble
 node ../tmp/test_puente.mjs       # 36 · el puente en el backend de VSV PRO
 ```
 
@@ -145,6 +151,28 @@ error, elegiríamos el modelo equivocado y el error quedaría escondido detrás 
 una tabla con aspecto de rigurosa.
 
 ---
+
+## Prueba en vivo · el sistema real, desplegado
+
+El benchmark mide modelos con datos simulados; esto mide **todo junto** en
+producción: login, backend, puente, VSV AI, modelo y datos reales.
+
+```bash
+# por la API (la misma que usa la página), con un usuario de prueba
+VSV_PRUEBA_RUT=... VSV_PRUEBA_CLAVE=... python evaluation/en_vivo.py
+python evaluation/en_vivo.py --escritura   # también aprende y olvida una nota
+
+# por la página, con navegador, como lo usaría una persona
+VSV_PRUEBA_RUT=... VSV_PRUEBA_CLAVE=... node ../qa/ia-en-vivo.mjs
+```
+
+- 12 preguntas (todos los módulos, conocimiento general, Renta), una acción
+  propuesta **y cancelada** (nunca se confirma) y el resumen del día.
+- Informe en `evaluation/reports/en_vivo_<fecha>.md` con aciertos y p95.
+- Las credenciales van como **secretos del entorno**, nunca en el código.
+- Desde una sesión de Claude Code en la nube hay que permitir los dominios
+  `vsv-contadores-production-b077.up.railway.app` y `vsv-contadores.vercel.app`
+  en el acceso de red del entorno.
 
 ## Ejecutar el benchmark
 
@@ -178,6 +206,161 @@ uvicorn api.main:app --reload
 | `OLLAMA_HOST` | Dónde corre el modelo | `http://localhost:11434` |
 | `VSV_API_URL` | API de VSV PRO | — |
 | `VSV_AI_MODELO` | Modelo a usar | `qwen2.5:7b` |
+| `GROQ_API_KEY` | Activa la voz (y el modelo, si el proveedor es Groq) | — |
+| `VSV_AI_MODELO_VOZ` | Modelo de transcripción | `whisper-large-v3-turbo` |
+| `VSV_AI_ACCIONES` | `0` vuelve el asistente a solo lectura | `1` |
+| `VSV_AI_APRENDER` | `0` deja de aprender y de usar lo aprendido | `1` |
+| `VSV_AI_PROVEEDOR` | `ollama`, `local`, `embebido` (propios, sin API key) o `groq` | `ollama` |
+| `VSV_AI_URL_MODELO` | Servidor compatible OpenAI propio (llama.cpp, vLLM…) | — |
+| `VSV_AI_RUTA_MODELO` | Archivo `.gguf` para `embebido` | — |
+| `VSV_AI_URL_VOZ` | Whisper propio (speaches/faster-whisper) | — |
+| `VSV_AI_VOZ` | `auto`, `local`, `embebido`, `groq` o `no` | `auto` |
+
+**IA propia, sin API key:** ver `docs/ia-propia.md` y `ia-propia/`.
+
+---
+
+## Más que responder · lo que lo hace un asistente de verdad
+
+| | Qué hace | Dónde |
+|---|---|---|
+| **Habla primero** | Al abrir el panel la primera vez del día saluda por el nombre y cuenta las reuniones de hoy, las tareas que vencen y lo raro de la cobranza. También con «¿Cómo viene mi día?» | `core/resumen.py` · `POST /api/resumen` |
+| **Hace cosas** | Crea tareas, agenda reuniones con el equipo y anota en fichas. **Siempre** muestra una tarjeta y espera «Confirmar» o un «sí» | `tools/acciones.py` · `docs/acciones.md` |
+| **Conversa** | Prompt v3: cercano, usa el nombre, ofrece el siguiente paso. Si le hablaste, responde corto y sin listas, para escuchar | `core/prompts.py` |
+| **Sin manos** | Corta solo cuando dejas de hablar. En *Conversación* vuelve a escuchar tras responder. *«Oye VSV»* lo llama desde cualquier pantalla | `src/components/asistente/useVoz.js` |
+
+### Aprende del equipo
+
+```
+«Aprendamos»                          → «¡Dale! Cuéntame…»
+«TELEX siempre paga después del 10»   → aprender(...) → ia_conocimiento (VSV PRO)
+                                         «Listo, aprendido… [Olvidar]»
+… días después, otra persona:
+«¿TELEX está morosa?»                 → el prompt incluye «TELEX paga después del 10»
+```
+
+- **Dónde vive**: tabla `ia_conocimiento` en la base de VSV PRO
+  (`src/controllers/conocimiento.controllers.js`, rutas
+  `/api/asistente/conocimiento`). VSV AI no tiene base y su memoria se borra
+  al reiniciar; lo aprendido no.
+- **Alcance**: *equipo* (por omisión, lo usa con todos los de la
+  organización) o *personal* («a mí háblame de tú»). Otra organización no ve
+  nada.
+- **Qué entra en cada pregunta** (`memory/conocimiento.py`): con 12 notas o
+  menos, todas; con más, las personales y las que comparten palabras con la
+  pregunta (por raíz: «pagan» ↔ «paga»), hasta ~400 tokens.
+- **Se corrige fácil**: cada «aprendido» trae *Olvidar*; el panel tiene la vista
+  **Lo que sé** (🧠) para revisar, enseñar por escrito y borrar. Lo del equipo
+  lo olvida quien lo enseñó o un administrador. Olvidar no borra la fila: queda
+  marcada, con quién y cuándo, y todo pasa por la bitácora.
+- **No guarda claves**: «la clave del SII es Abc123» se rechaza con una
+  explicación (`PARECE_CLAVE`). Ya pasó una vez en el CRM.
+- Al corregirlo, pregunta «¿Quieres que lo recuerde?».
+- Se apaga con `VSV_AI_APRENDER=0`.
+
+### Asistente completo
+
+Además de consultar VSV PRO, explica conceptos contables y tributarios,
+trámites, redacta correos y WhatsApp, hace cálculos con los números que le
+den y conversa. Regla que no cambia: **las cifras del negocio salen de una
+herramienta**; tasas y fechas legales que dice de memoria las marca como «según
+lo que sé, confírmalo en el SII».
+
+### Todos los módulos de REQUERIMIENTOS.md
+
+| Requerimiento | Se le puede preguntar | Herramienta | Quién |
+|---|---|---|---|
+| RF-3 Dashboard | «¿cómo va la empresa este mes?» | `consultar_resumen_empresa` | Admin |
+| RF-4 Contabilidad | balance, resultados, asientos, plan de cuentas, libros, cuentas por cobrar/pagar | `consultar_balance`, `consultar_asientos`, `consultar_plan_cuentas`, `consultar_libro`, `consultar_cuentas_por_cobrar_pagar` | módulo contabilidad |
+| RF-5 Facturación | «últimas facturas emitidas», compras recibidas | `consultar_documentos_emitidos`, `consultar_documentos_recibidos` | según cartera |
+| F29 / Previred | «¿cómo van los F29 de octubre?» | `consultar_f29`, `consultar_previred` | módulos contabilidad / rrhh |
+| RF-6 RRHH | trabajadores, liquidaciones, masa salarial | `consultar_rrhh`, `consultar_trabajadores`, `consultar_liquidaciones` | Admin |
+| RF-7 Renta | — el módulo responde «sin implementar»: el asistente lo dice y **no calcula** | — | — |
+| RF-8 CRM | clientes, prospectos, tareas, reuniones | las generales | módulo CRM |
+| RF-9 Bancos | cuentas, cartola, caja | `consultar_cuentas_bancarias`, `consultar_movimientos_bancarios`, `consultar_caja` | según cartera |
+| RF-10/11 Admin | usuarios, empresas incompletas/sin plan | `consultar_usuarios`, `consultar_resumen_administracion` | Admin |
+| RF-12 Planes | precios y tramos | `consultar_catalogo` | — |
+| RF-14 Reportes y auditoría | KPIs por período, «¿quién emitió la 1576?» | `consultar_reportes`, `consultar_auditoria` | Admin |
+
+- **Los permisos los sigue poniendo el backend.** La columna «Quién» es lo que
+  ya exige cada ruta; un Consultor que pregunta por sueldos recibe «no tienes
+  acceso», igual que en la pantalla (matriz de acceso de REQUERIMIENTOS).
+- **La empresa la pone el cliente**, desde el selector: el modelo no puede
+  pedir datos de otra empresa (`empresa_param` en el catálogo).
+- **Privacidad**: cada herramienta declara qué campos llegan al modelo
+  (`campos`). De un trabajador pasan nombre, cargo y contrato; dirección,
+  teléfono, RUT y salud no salen de VSV PRO.
+- **Cuota**: cada pregunta carga solo los módulos que menciona (y los de las
+  dos anteriores, para «¿y el mes pasado?»). Un módulo suma ~220 tokens.
+- **Auditoría (RF-14.4)**: no había forma de leer `bitacora_sistema` sin entrar
+  a la base. Se agregó `GET /api/auditoria` — solo Administrador, solo lectura,
+  filtrable por fecha, módulo, usuario y texto.
+- `tests/test_modulos.py` comprueba que **cada ruta exista en el backend**
+  leyendo `server.js` y `src/routes/` — rechaza, por ejemplo, las tres rutas
+  inventadas de la primera versión del catálogo.
+
+### Cómo es una acción, de punta a punta
+
+```
+«créale una tarea a la Cata para cobrarle a TELEX el viernes»
+   │
+   ▼  el modelo elige crear_tarea({titulo, responsable: "la Cata", vence})
+   │
+   ▼  tools/acciones.py · preparar()       ← NO escribe
+   │     «la Cata» → GET /api/personas/catalogos → Catalina Rojas (id)
+   │     si hay dos Catas → se le pregunta al usuario cuál, no se elige
+   │     fecha pasada / sin hora → se pregunta
+   │
+   ▼  tarjeta en pantalla + «Te dejé lista la tarea… ¿La creo?»
+   │
+   ▼  «Confirmar» o «sí» → POST /api/asistente/acciones/:id/confirmar
+   │     se ejecuta lo GUARDADO en el servidor, no lo que mande la pantalla
+   │     con la sesión del usuario, por la misma API que la pantalla
+   │     tarea con origen:'ia' · nota con esIa:true · reunión marcada
+   │     confirmar dos veces no duplica · otra sesión recibe 404
+   ▼
+«Listo, la tarea quedó creada.»
+```
+
+Las acciones van en una lista aparte (`ACCIONES`), fuera de `HERRAMIENTAS`: las
+reglas de WA-002 siguen intactas y el modelo **solo puede invocar lo que se le
+ofreció** en ese contexto (`catalogo.permitidas`). Antes de esto, la validación
+aceptaba cualquier herramienta del catálogo aunque no estuviera en el prompt.
+
+### Costo en cuota de Groq
+
+Con acciones el prompt sube de ~2.500 a ~3.150 tokens, y se envía dos veces por
+pregunta. En la capa gratuita (8.000 tokens/minuto) eso da algo más de **una
+pregunta por minuto** antes de que el regulador haga esperar unos segundos. Para
+cinco personas usándolo a la vez, conviene el plan de pago de Groq
+(«Developer», se cobra por uso) o un modelo propio con Ollama.
+
+## Voz · hablarle al asistente
+
+```
+micrófono (MediaRecorder) → /api/asistente/transcribir → VSV AI /api/transcribir
+   → Groq Whisper → texto → /api/asistente/chat (igual que una pregunta escrita)
+   → respuesta → speechSynthesis del navegador la lee en voz alta
+```
+
+- **El texto transcrito entra por el mismo camino que una pregunta escrita.**
+  La voz no abre un acceso nuevo a los datos: mismos permisos, misma validación.
+- **Solo se habla si se preguntó hablando.** Una pregunta escrita se responde en
+  silencio. El botón 🔊 del panel silencia también las habladas.
+- **La respuesta la lee el navegador**, no Groq: gratis, sin cuota y sin espera.
+- El micrófono aparece solo si `GROQ_API_KEY` está puesta en VSV AI (`/salud`
+  → `voz_disponible`). Funciona aunque el modelo de chat corra en Ollama.
+- Whisper «transcribe» frases que nadie dijo ante el silencio («Gracias por ver
+  el video»). `models/voz.py` las descarta para que no lleguen como pregunta.
+- **Corte por silencio**: el navegador mide el volumen del micrófono, calibra
+  el ruido de fondo y corta 1,4 s después de que uno deja de hablar. Si en 7 s
+  no habló nadie, no se manda nada.
+- **Conversación**: tras leer la respuesta vuelve a escuchar. Si no le dicen
+  nada, se queda callado; cerrar el panel corta la conversación.
+- **«Oye VSV»** (opcional, Chrome y Edge): usa el reconocimiento del navegador,
+  que procesa el audio en servidores de Google, **solo para detectar la
+  frase**. Se pausa mientras graba, mientras habla y con la pestaña en segundo
+  plano. Lo que se pregunta después va por Whisper como siempre.
 
 `GET /salud` informa si el modelo está alcanzable: el servicio puede estar arriba
 y el modelo caído, y eso hay que poder verlo.

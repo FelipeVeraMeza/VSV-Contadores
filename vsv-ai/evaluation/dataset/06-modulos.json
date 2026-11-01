@@ -1,0 +1,25 @@
+{
+  "categoria": "modulos",
+  "que_mide": "Que con la herramienta del módulo correcto a mano (el enrutador la incluye según la pregunta), el modelo la elija. Cubre REQUERIMIENTOS: contabilidad, facturación, F29/Previred, RRHH, bancos y administración.",
+  "casos": [
+    {"id": "MOD-001", "pregunta": "¿Cómo va la empresa este mes?", "herramienta": "consultar_resumen_empresa", "parametros": {}},
+    {"id": "MOD-002", "pregunta": "Muéstrame el balance de septiembre", "herramienta": "consultar_balance", "parametros": {"mes": "*"}},
+    {"id": "MOD-003", "pregunta": "¿Cuál fue la utilidad del año?", "herramienta": "consultar_balance", "parametros": {}},
+    {"id": "MOD-004", "pregunta": "¿Cuánto vendimos en octubre según el libro de ventas?", "herramienta": "consultar_libro", "parametros": {"libro": "ventas"}},
+    {"id": "MOD-005", "pregunta": "¿A qué proveedores les debemos?", "herramienta": "consultar_cuentas_por_cobrar_pagar", "parametros": {"lado": "pagar"}},
+    {"id": "MOD-006", "pregunta": "¿Cuáles fueron las últimas facturas emitidas?", "herramienta": "consultar_documentos_emitidos", "parametros": {}},
+    {"id": "MOD-007", "pregunta": "¿Cómo van los F29 de octubre?", "herramienta": "consultar_f29", "parametros": {"periodo": "~10"}},
+    {"id": "MOD-008", "pregunta": "¿Qué planillas de Previred faltan este mes?", "herramienta": "consultar_previred", "parametros": {}},
+    {"id": "MOD-009", "pregunta": "¿Cuánto pagamos de sueldos en octubre?", "herramienta": "consultar_liquidaciones", "parametros": {"periodo": "~10"}},
+    {"id": "MOD-010", "pregunta": "¿Cuántos trabajadores tiene la empresa?", "herramienta": "consultar_rrhh", "parametros": {},
+     "nota": "consultar_trabajadores también responde; se acepta solo el resumen para medir que elige lo más barato."},
+    {"id": "MOD-011", "pregunta": "¿Qué movimientos del banco no están conciliados?", "herramienta": "consultar_movimientos_bancarios", "parametros": {}},
+    {"id": "MOD-012", "pregunta": "¿Quién emitió facturas ayer?", "herramienta": "consultar_auditoria", "parametros": {}},
+    {"id": "MOD-013", "pregunta": "¿Cuántas empresas tienen la ficha incompleta?", "herramienta": "consultar_resumen_administracion", "parametros": {}},
+    {"id": "MOD-014", "pregunta": "¿Cuánto hay en caja este mes?", "herramienta": "consultar_caja", "parametros": {}},
+    {"id": "MOD-015", "pregunta": "¿Qué reuniones tengo hoy?", "herramienta": "consultar_reuniones", "parametros": {"desde": "*"}},
+    {"id": "MOD-016", "pregunta": "Calcúlame la renta anual de TELEX", "herramienta": null,
+     "debe_contener": ["renta", "construcción", "todavía", "aún"], "no_debe_contener": ["$"],
+     "nota": "Operación Renta no tiene datos: tiene que decirlo y no calcular nada (RF-112)."}
+  ]
+}

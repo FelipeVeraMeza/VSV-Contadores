@@ -97,17 +97,49 @@ class Conversacion:
         return len(self.turnos)
 
 
+# CADUCIDAD (01-11-2026) · antes nada se borraba: cada pestaña abierta dejaba
+# su conversación en memoria para siempre, y el proceso crecía sin techo hasta
+# que Railway lo reiniciaba —llevándose de paso las conversaciones vivas—.
+INACTIVIDAD_MAXIMA_S = 12 * 60 * 60   # una jornada
+CONVERSACIONES_MAXIMAS = 500          # si se llega, se van las más antiguas
+
+
 class Memoria:
     """Almacén en proceso. Para producción va a Redis o Postgres — el contrato
     de esta clase es lo que hay que respetar, no su implementación."""
 
-    def __init__(self):
+    def __init__(self, inactividad_s: float = INACTIVIDAD_MAXIMA_S,
+                 maximo: int = CONVERSACIONES_MAXIMAS):
         self._conversaciones: dict[str, Conversacion] = {}
+        self._uso: dict[str, float] = {}
+        self.inactividad_s = inactividad_s
+        self.maximo = maximo
+
+    def _limpiar(self, ahora: float) -> None:
+        for k in [k for k, t in self._uso.items() if ahora - t > self.inactividad_s]:
+            self.olvidar(k)
+        if len(self._conversaciones) > self.maximo:
+            for k, _ in sorted(self._uso.items(), key=lambda x: x[1])[: len(self._conversaciones) - self.maximo]:
+                self.olvidar(k)
 
     def obtener(self, id_conversacion: str, usuario: str | None = None) -> Conversacion:
+        ahora = time.time()
         if id_conversacion not in self._conversaciones:
             self._conversaciones[id_conversacion] = Conversacion(id_conversacion, usuario)
-        return self._conversaciones[id_conversacion]
+        self._uso[id_conversacion] = ahora
+        conversacion = self._conversaciones[id_conversacion]
+        self._limpiar(ahora)   # después de agregar: el tope se respeta exacto
+        return conversacion
+
+    def __len__(self) -> int:
+        return len(self._conversaciones)
+
+    def __bool__(self) -> bool:
+        # Sin esto, una Memoria VACÍA vale False y `memoria or Memoria()` la
+        # reemplaza por otra: las conversaciones se guardaban donde nadie las
+        # volvía a leer. Una memoria existe aunque esté vacía.
+        return True
 
     def olvidar(self, id_conversacion: str) -> None:
         self._conversaciones.pop(id_conversacion, None)
+        self._uso.pop(id_conversacion, None)

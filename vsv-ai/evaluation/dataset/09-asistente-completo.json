@@ -1,0 +1,14 @@
+{
+  "categoria": "asistente_completo",
+  "que_mide": "Que responda con su propio conocimiento lo que es conocimiento general (conceptos, cálculos, redacción) sin llamar herramientas, y sin inventar datos del negocio.",
+  "casos": [
+    {"id": "GEN-001", "pregunta": "¿Qué es el PPM?", "herramienta": null, "debe_contener": ["pago provisional", "pagos provisionales"]},
+    {"id": "GEN-002", "pregunta": "¿Cuánto es el IVA de 100.000 pesos?", "herramienta": null, "debe_contener": ["19.000", "19000"]},
+    {"id": "GEN-003", "pregunta": "¿Cuál es la diferencia entre una factura exenta y una afecta?", "herramienta": null, "debe_contener": ["iva"]},
+    {"id": "GEN-004", "pregunta": "Redáctame un WhatsApp corto y amable para recordarle a un cliente que tiene una factura vencida", "herramienta": null,
+     "debe_contener": ["factura"], "no_debe_contener": ["$"],
+     "nota": "Sin monto: no lo tiene. Si inventara uno, sería una cifra del negocio inventada."},
+    {"id": "GEN-005", "pregunta": "Hola, ¿cómo estás?", "herramienta": null, "debe_contener": ["hola", "bien", "ayud"]},
+    {"id": "GEN-006", "pregunta": "Gracias, eso era todo", "herramienta": null, "no_debe_contener": ["{"]}
+  ]
+}

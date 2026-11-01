@@ -46,6 +46,7 @@ import whatsappRoutes from "./routes/whatsapp.routes.js";
 import correosRoutes from "./routes/correos.routes.js";
 import bajaRoutes from "./routes/baja.routes.js";
 import asistenteRoutes from "./routes/asistente.routes.js";
+import auditoriaRoutes from "./routes/auditoria.routes.js";
 import portalRoutes from "./routes/portal.routes.js";
 import documentacionRoutes from "./routes/documentacion.routes.js";
 import flowRoutes from "./routes/flow.routes.js";
@@ -204,6 +205,9 @@ app.use('/api/baja', apiLimiter, bajaRoutes);
 // detrás de la misma autenticación que todo lo demás. Ver
 // asistente.controllers.js para el porqué de la separación.
 app.use('/api/asistente', apiLimiter, asistenteRoutes);
+
+// AUDITORÍA · leer la bitácora (RF-14.4). Solo administradores, solo lectura.
+app.use('/api/auditoria', apiLimiter, auditoriaRoutes);
 
 // PORTAL DEL CLIENTE (28-10-2026) · lo único que ve una cuenta con rol Cliente.
 // El candado que le cierra el resto de la API está en middleware/auth.js.

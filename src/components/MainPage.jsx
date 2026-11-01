@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react';
 import { Helmet } from 'react-helmet';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -44,8 +44,23 @@ function MainPage() {
   const [railCollapsed, setRailCollapsed] = useState(() => { try { return localStorage.getItem('sidebarRail') === '1'; } catch { return false; } });
   // Se recuerda si el asistente quedó abierto: quien lo usa a diario no tiene
   // que abrirlo en cada visita, y quien no lo usa no lo ve aparecer solo.
-  const [asistenteAbierto, setAsistenteAbierto] = useState(() => { try { return localStorage.getItem('asistenteAbierto') === '1'; } catch { return false; } });
-  const alternarAsistente = () => setAsistenteAbierto(v => { const n = !v; try { localStorage.setItem('asistenteAbierto', n ? '1' : '0'); } catch { /* ignore */ } return n; });
+  // EL ASISTENTE ESTÁ SIEMPRE EN PANTALLA (01-11-2026): minimizado como
+  // burbuja, flotante, acoplado al costado o grande. Se recuerda el modo y el
+  // último modo «abierto», para que restaurar devuelva lo que uno usaba.
+  const leerModo = (clave, porOmision) => { try { return localStorage.getItem(clave) || porOmision; } catch { return porOmision; } };
+  const [modoAsistente, setModoAsistente] = useState(() => leerModo('asistenteModo', 'minimizado'));
+  const ultimoAbierto = useRef(leerModo('asistenteUltimoModo', 'flotante'));
+  const cambiarModoAsistente = useCallback((pedido) => {
+    const nuevo = pedido === 'abrir' ? ultimoAbierto.current : pedido;
+    if (nuevo !== 'minimizado') {
+      ultimoAbierto.current = nuevo;
+      try { localStorage.setItem('asistenteUltimoModo', nuevo); } catch { /* ignore */ }
+    }
+    try { localStorage.setItem('asistenteModo', nuevo); } catch { /* ignore */ }
+    setModoAsistente(nuevo);
+  }, []);
+  const asistenteAbierto = modoAsistente !== 'minimizado';
+  const alternarAsistente = () => cambiarModoAsistente(asistenteAbierto ? 'minimizado' : 'abrir');
   const toggleRail = () => setRailCollapsed(v => { const n = !v; try { localStorage.setItem('sidebarRail', n ? '1' : '0'); } catch { /* ignore */ } return n; });
 
   // Submódulos del menú de Contabilidad
@@ -457,7 +472,11 @@ function MainPage() {
             escritorio le quita ancho al contenido —que se reacomoda— en vez de
             taparlo. Consultarlo casi siempre es para contrastar con lo que hay
             en pantalla, y un panel que tapa obliga a cerrarlo para comparar. */}
-        {!esCliente && <PanelAsistente abierto={asistenteAbierto} onCerrar={alternarAsistente} />}
+        {!esCliente && (
+          // Acoplado vive en el flujo (le quita ancho al contenido); los demás
+          // modos son flotantes y se dibujan encima con posición fija.
+          <PanelAsistente modo={modoAsistente} onModo={cambiarModoAsistente} />
+        )}
       </div>
     </LlamadaProvider>
   );

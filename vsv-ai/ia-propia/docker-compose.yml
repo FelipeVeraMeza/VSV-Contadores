@@ -1,0 +1,72 @@
+# =============================================================================
+# IA PROPIA · VSV AI sin API key de nadie
+# -----------------------------------------------------------------------------
+# Levanta en UNA máquina de VSV (un PC de oficina con GPU o un servidor):
+#
+#   modelo   → Ollama con un modelo abierto (Qwen 2.5). Sin clave.
+#   whisper  → transcripción de voz propia (faster-whisper, API de OpenAI).
+#   vsv-ai   → el asistente, apuntando a los dos de arriba.
+#
+#   docker compose up -d                                              # CPU
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d   # GPU NVIDIA (recomendado)
+#
+# Después, en el backend de VSV PRO: VSV_AI_URL=http://<esta-máquina>:8000
+# Ningún dato sale de esta máquina hacia un proveedor de IA.
+#
+# ⚠️ Las imágenes de terceros (ollama/ollama, speaches) se fijan a una versión
+# probada antes de producción: «latest» puede cambiar sin aviso.
+# =============================================================================
+services:
+  modelo:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - modelos:/root/.ollama          # los modelos pesan GB: no se bajan en cada reinicio
+    environment:
+      OLLAMA_KEEP_ALIVE: "24h"         # mantener el modelo cargado: cargarlo tarda
+      OLLAMA_NUM_PARALLEL: "2"         # dos preguntas a la vez
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # Baja el modelo la primera vez y termina. El modelo se ELIGE con el
+  # benchmark (evaluation/runner.py), no por fama: cambiarlo es cambiar esta
+  # línea y VSV_AI_MODELO.
+  modelo-descarga:
+    image: ollama/ollama:latest
+    depends_on:
+      modelo:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://modelo:11434
+    entrypoint: ["ollama", "pull", "${VSV_AI_MODELO:-qwen2.5:7b}"]
+    restart: "no"
+
+  whisper:
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    restart: unless-stopped
+    environment:
+      WHISPER__MODEL: Systran/faster-whisper-small
+    volumes:
+      - whisper:/home/ubuntu/.cache/huggingface
+
+  vsv-ai:
+    build: ..
+    restart: unless-stopped
+    depends_on: [modelo, whisper]
+    ports:
+      - "8000:8000"
+    environment:
+      VSV_AI_PROVEEDOR: ollama
+      OLLAMA_HOST: http://modelo:11434
+      VSV_AI_MODELO: ${VSV_AI_MODELO:-qwen2.5:7b}
+      VSV_AI_URL_VOZ: http://whisper:8000/v1
+      VSV_AI_MODELO_VOZ: Systran/faster-whisper-small
+      VSV_API_URL: ${VSV_API_URL:?Falta VSV_API_URL (la API de VSV PRO)}
+      PORT: "8000"
+
+volumes:
+  modelos:
+  whisper:

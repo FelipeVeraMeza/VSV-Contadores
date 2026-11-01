@@ -91,6 +91,63 @@ const hiloDe = (req, id) => {
   return `${req.user?.usuarioId || 'anon'}:${propio}`;
 };
 
+const nombreDe = (req) => (typeof req.user?.nombre === 'string' && req.user.nombre.trim())
+  ? req.user.nombre.trim().slice(0, 120) : null;
+
+/** Respuesta común a los reenvíos simples: errores esperados (400, 404, 503)
+ *  con su mensaje; cualquier otro, registrado y con un texto neutro. */
+async function reenviar(res, ruta, { req, cuerpo, porOmision }) {
+  if (!VSV_AI_URL) {
+    return res.status(503).json({ message: 'El asistente todavía no está habilitado en este ambiente.' });
+  }
+  try {
+    const r = await llamarAsistente(ruta, { metodo: 'POST', cuerpo: cuerpo || {}, req });
+    if (!r.ok) {
+      const esperado = [400, 404, 503].includes(r.status);
+      if (!esperado) console.error('❌ VSV AI respondió', ruta, r.status, JSON.stringify(r.datos).slice(0, 300));
+      return res.status(esperado ? r.status : 502).json({
+        message: esperado && typeof r.datos?.detail === 'string' ? r.datos.detail : porOmision,
+      });
+    }
+    return res.json(r.datos);
+  } catch (error) {
+    console.error('❌ Error consultando a VSV AI:', ruta, error.name, error.message);
+    const { status, message } = explicarFallo(error);
+    return res.status(status).json({ message });
+  }
+}
+
+// ── POST /api/asistente/acciones/:id/(confirmar|cancelar) ───────────────────
+// Lo que el asistente dejó ARMADO se ejecuta acá, y solo acá. La pantalla manda
+// el id, no los datos: lo que se ejecuta es lo que se mostró, guardado en VSV
+// AI. Y se ejecuta con la sesión del usuario, por la misma API que la pantalla.
+const ID_PROPUESTA = /^[a-f0-9]{32}$/;
+
+export const confirmarAccion = (req, res) => {
+  if (!ID_PROPUESTA.test(req.params.id || '')) return res.status(404).json({ message: 'Esa acción ya no está disponible.' });
+  return reenviar(res, `/api/acciones/${req.params.id}/confirmar`, { req, porOmision: 'No se pudo completar la acción.' });
+};
+
+export const cancelarAccion = (req, res) => {
+  if (!ID_PROPUESTA.test(req.params.id || '')) return res.status(404).json({ message: 'Esa acción ya no está disponible.' });
+  return reenviar(res, `/api/acciones/${req.params.id}/cancelar`, { req, porOmision: 'No se pudo cancelar.' });
+};
+
+// ── POST /api/asistente/resumen ─────────────────────────────────────────────
+// El resumen del día: el asistente habla primero.
+export const resumenDelDia = (req, res) => {
+  const { conversacionId, modo } = req.body || {};
+  return reenviar(res, '/api/resumen', {
+    req,
+    cuerpo: {
+      conversacion_id: hiloDe(req, conversacionId),
+      modo: modo === 'voz' ? 'voz' : 'texto',
+      usuario: nombreDe(req),
+    },
+    porOmision: 'No pude armar el resumen del día.',
+  });
+};
+
 // ── POST /api/asistente/chat ────────────────────────────────────────────────
 export const conversar = async (req, res) => {
   if (!VSV_AI_URL) {
@@ -100,7 +157,7 @@ export const conversar = async (req, res) => {
     });
   }
 
-  const { mensaje, conversacionId } = req.body || {};
+  const { mensaje, conversacionId, modo } = req.body || {};
   if (typeof mensaje !== 'string' || !mensaje.trim()) {
     return res.status(400).json({ message: 'Falta el mensaje.' });
   }
@@ -113,7 +170,13 @@ export const conversar = async (req, res) => {
   try {
     const r = await llamarAsistente('/api/chat', {
       metodo: 'POST',
-      cuerpo: { mensaje: mensaje.trim(), conversacion_id: hiloDe(req, conversacionId) },
+      cuerpo: {
+        mensaje: mensaje.trim(),
+        conversacion_id: hiloDe(req, conversacionId),
+        modo: modo === 'voz' ? 'voz' : 'texto',
+        // El nombre sale de la SESIÓN, no de lo que mande la pantalla.
+        usuario: nombreDe(req),
+      },
       req,
     });
 
@@ -135,6 +198,57 @@ export const conversar = async (req, res) => {
     return res.json(r.datos);
   } catch (error) {
     console.error('❌ Error consultando a VSV AI:', error.name, error.message);
+    const { status, message } = explicarFallo(error);
+    return res.status(status).json({ message });
+  }
+};
+
+// ── POST /api/asistente/transcribir ─────────────────────────────────────────
+// La voz del micrófono, en base64. Se reenvía a VSV AI, que la transcribe con
+// Whisper; el texto vuelve a la pantalla y desde ahí entra por /chat como una
+// pregunta escrita. Así la voz no abre un segundo camino hacia los datos.
+const FORMATOS_AUDIO = /^audio\/(webm|ogg|mp4|mpeg|wav|x-wav)(;.*)?$/i;
+// ~6 MB de audio en base64. El límite real lo pone VSV AI; este evita sacar
+// del servidor algo que igual se va a rechazar.
+const MAX_AUDIO_BASE64 = 8_400_000;
+
+export const transcribir = async (req, res) => {
+  if (!VSV_AI_URL) {
+    return res.status(503).json({ message: 'La voz todavía no está habilitada en este ambiente.' });
+  }
+
+  const { audioBase64, formato } = req.body || {};
+  if (typeof audioBase64 !== 'string' || !audioBase64) {
+    return res.status(400).json({ message: 'Falta el audio.' });
+  }
+  if (typeof formato !== 'string' || !FORMATOS_AUDIO.test(formato)) {
+    return res.status(400).json({ message: 'Formato de audio no soportado.' });
+  }
+  if (audioBase64.length > MAX_AUDIO_BASE64) {
+    return res.status(400).json({ message: 'La grabación es demasiado larga. Prueba con algo más corto.' });
+  }
+
+  try {
+    const r = await llamarAsistente('/api/transcribir', {
+      metodo: 'POST',
+      cuerpo: { audio_base64: audioBase64, formato: formato.slice(0, 80) },
+      req,
+      tiempoLimite: 60_000,
+    });
+    if (!r.ok) {
+      // 400 y 503 traen un mensaje pensado para el usuario (voz.py, ErrorVoz).
+      // Cualquier otro puede traer detalles internos: se registra, no se reenvía.
+      const esperado = r.status === 400 || r.status === 503;
+      if (!esperado) console.error('❌ VSV AI (voz) respondió', r.status, JSON.stringify(r.datos).slice(0, 300));
+      return res.status(esperado ? r.status : 502).json({
+        message: esperado && typeof r.datos?.detail === 'string'
+          ? r.datos.detail
+          : 'No se pudo transcribir el audio. Inténtalo de nuevo.',
+      });
+    }
+    return res.json({ texto: r.datos?.texto ?? '', ms: r.datos?.ms ?? null });
+  } catch (error) {
+    console.error('❌ Error transcribiendo con VSV AI:', error.name, error.message);
     const { status, message } = explicarFallo(error);
     return res.status(status).json({ message });
   }
@@ -177,6 +291,10 @@ export const estado = async (req, res) => {
       // distintos y el mensaje al usuario también.
       motivo: disponible ? null : 'modelo_caido',
       modelo: r.datos?.modelo ?? null,
+      // El micrófono se muestra solo si VSV AI puede transcribir.
+      voz: disponible && r.datos?.voz_disponible === true,
+      acciones: disponible && r.datos?.acciones === true,
+      aprendizaje: disponible && r.datos?.aprendizaje === true,
     });
   } catch {
     return res.json({ disponible: false, motivo: 'servicio_caido' });
