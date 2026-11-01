@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>VSV PRO · Auditoría de diseño y propuesta visual</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+
+<!-- 1 · PORTADA ============================================================ -->
+<section class="slide portada">
+  <div style="display:flex;align-items:center;gap:3mm;margin-bottom:38mm">
+    <span style="width:9mm;height:9mm;border-radius:2.4mm;background:var(--verde-500);display:inline-block"></span>
+    <strong style="font-size:13pt;letter-spacing:-.01em">VSV PRO</strong>
+  </div>
+  <p class="seccion">Auditoría de diseño · Noviembre 2026</p>
+  <h1 style="max-width:200mm">Un sistema más claro, más calmo<br>y más bonito de usar</h1>
+  <p class="bajada" style="margin-top:6mm">Revisión de las pantallas de VSV PRO con mirada de diseñador:
+    qué se ve hoy, qué lo hace sentir brusco y qué proponemos cambiar — con opciones para decidir en la reunión.</p>
+  <div style="display:flex;gap:3mm;margin-top:10mm">
+    <span class="chip">15 pantallas revisadas</span><span class="chip">217 archivos de interfaz medidos</span>
+    <span class="chip">12 hallazgos</span><span class="chip">7 decisiones para jefatura</span>
+  </div>
+  <div class="pie"><span>Preparado para la reunión de jefatura</span><span>Documento de trabajo · confidencial</span></div>
+</section>
+
+<!-- 2 · RESUMEN =========================================================== -->
+<section class="slide">
+  <p class="seccion">Resumen ejecutivo</p>
+  <h2>VSV PRO funciona bien. Se ve como varios sistemas pegados.</h2>
+  <p class="bajada">Cada módulo creció por su cuenta y trajo su propio estilo. El resultado no es feo: es <strong>inconsistente</strong>,
+    y la inconsistencia es lo que hace que el sistema se sienta brusco y cueste aprenderlo.</p>
+  <div class="grid g3">
+    <div class="tarjeta">
+      <h3>Lo que encontramos</h3>
+      <ul><li><strong>13 colores</strong> distintos para marcar dónde estás en el menú.</li>
+          <li><strong>Dos estilos</strong> de pantalla conviviendo (Dashboard vs. CRM).</li>
+          <li><strong>545 textos</strong> de 9 px o menos: difíciles de leer.</li>
+          <li>Mensajes técnicos al usuario: «undefined», «Búnker», trazas de error.</li></ul>
+    </div>
+    <div class="tarjeta">
+      <h3>Lo que proponemos</h3>
+      <ul><li>Un <strong>sistema de diseño</strong>: un verde, una escala de letra, un set de componentes.</li>
+          <li><strong>Movimiento suave</strong>: transiciones, cargas con esqueleto, avisos que no interrumpen.</li>
+          <li><strong>Nuevas modalidades</strong>: paneles laterales, búsqueda global Ctrl+K, modo oscuro, densidad.</li>
+          <li>Rediseño por fases, sin detener el trabajo diario.</li></ul>
+    </div>
+    <div class="tarjeta" style="border-color:var(--verde-300);background:var(--verde-50)">
+      <h3>Lo que hay que decidir hoy</h3>
+      <ul><li>Estilo de menú: <strong>A, B o C</strong> (lámina 17).</li>
+          <li>¿Modo oscuro en la primera fase?</li>
+          <li>¿Partimos por Dashboard o por Facturación?</li>
+          <li>¿Quién aprueba el sistema de diseño?</li></ul>
+    </div>
+  </div>
+  <div class="tarjeta tenue" style="margin-top:5mm;display:flex;gap:4mm;align-items:center">
+    <span class="chip ok" style="border-color:var(--verde-300)">✓ Ya implementado</span>
+    <p style="margin:0">El <strong>asistente VSV AI</strong> ya usa este nuevo lenguaje: está siempre en pantalla, se minimiza a una burbuja,
+      flota, se acopla o se agranda (lámina 21). Sirve de muestra de hacia dónde va el resto.</p>
+  </div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>2</span></div>
+</section>
+
+<!-- 3 · MÉTODO ============================================================ -->
+<section class="slide">
+  <p class="seccion">Cómo se hizo</p>
+  <h2>Mirar las pantallas y medir el código</h2>
+  <p class="bajada">Un diseñador puede opinar; una medición no se discute. Hicimos las dos cosas.</p>
+  <div class="grid g2">
+    <div class="tarjeta">
+      <h3>1 · Recorrido visual</h3>
+      <p>15 pantallas en escritorio (1440 px) y 3 en móvil (390 px), entrando como Administrador. Cada pantalla se revisó con cinco criterios:</p>
+      <table><tr><th>Criterio</th><th>Pregunta</th></tr>
+        <tr><td><strong>Consistencia</strong></td><td>¿Lo mismo se ve igual en todas partes?</td></tr>
+        <tr><td><strong>Jerarquía</strong></td><td>¿Se entiende qué es lo importante en 3 segundos?</td></tr>
+        <tr><td><strong>Legibilidad</strong></td><td>¿Se lee sin esfuerzo, también en un notebook?</td></tr>
+        <tr><td><strong>Calma</strong></td><td>¿Los cambios son suaves o de golpe?</td></tr>
+        <tr><td><strong>Lenguaje</strong></td><td>¿Habla como el equipo o como un programador?</td></tr></table>
+    </div>
+    <div class="tarjeta">
+      <h3>2 · Medición del código de interfaz</h3>
+      <p>Se contaron, en los 217 archivos de pantalla, los colores, tamaños de letra, bordes y estilos escritos a mano.
+         Cuando un mismo valor aparece escrito de 10 formas distintas, no hay sistema: hay costumbre.</p>
+      <p class="chico" style="margin-top:4mm">Nota: las capturas usan datos de prueba (por eso muchos montos aparecen en $0 o vacíos).
+         Los vacíos también se evaluaron: son parte de la experiencia.</p>
+    </div>
+  </div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>3</span></div>
+</section>
+
+<!-- 4 · CIFRAS ============================================================ -->
+<section class="slide">
+  <p class="seccion">El diagnóstico en cifras</p>
+  <h2>No hay un sistema de diseño: hay 85 colores</h2>
+  <div class="grid g4" style="margin-top:6mm">
+    <div class="tarjeta"><div class="cifra mala">85</div><p>colores distintos escritos a mano en las pantallas</p></div>
+    <div class="tarjeta"><div class="cifra mala">10</div><p>verdes diferentes para «el verde de VSV»</p></div>
+    <div class="tarjeta"><div class="cifra aviso">13</div><p>colores para marcar el módulo activo del menú</p></div>
+    <div class="tarjeta"><div class="cifra aviso">25</div><p>tamaños de letra hechos a mano (de 7 a 22 px)</p></div>
+    <div class="tarjeta"><div class="cifra mala">545</div><p>textos de 9 px o menos (480 de 9 px, 56 de 8 px, 9 de 7 px)</p></div>
+    <div class="tarjeta"><div class="cifra aviso">1.180</div><p>textos en MAYÚSCULAS; 827 con espaciado extra</p></div>
+    <div class="tarjeta"><div class="cifra">7</div><p>formas de redondear esquinas</p></div>
+    <div class="tarjeta"><div class="cifra aviso">2.709</div><p>líneas en una sola pantalla (Cobros del mes): difícil de mantener pareja</p></div>
+  </div>
+  <div class="tarjeta tenue" style="margin-top:5mm">
+    <p style="margin:0"><strong>Lo bueno:</strong> la base existe. Tailwind ya tiene configurados <em>tokens</em> (primary, muted, card…) que casi no se usan,
+      la letra Inter es una gran elección, y la paleta arena + verde es cálida y propia. El trabajo es <strong>ordenar</strong>, no empezar de cero.</p>
+  </div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>4</span></div>
+</section>
+
+<!-- 5 · H1 COLORES DEL MENÚ =============================================== -->
+<section class="slide">
+  <p class="seccion">Hallazgo 1 · Consistencia <span class="gravedad alta">Alta</span></p>
+  <h2>Cada módulo pinta el menú de un color distinto</h2>
+  <p class="bajada">Verde en Dashboard, rosado en CRM, morado en Tickets, naranjo en Facturación, azul en Bancos, amarillo en Administración.
+    El color debería significar algo (éxito, alerta, error); acá solo dice «estás en otro módulo», y cansa la vista.</p>
+  <div class="grid g4">
+    <div><div class="captura" style="height:72mm"><img src="../capturas/CRM.png" style="width:400%;height:auto"></div><p class="chico" style="margin-top:2mm">CRM · rosado</p></div>
+    <div><div class="captura" style="height:72mm"><img src="../capturas/tareas.png" style="width:400%;height:auto"></div><p class="chico" style="margin-top:2mm">Tickets · morado</p></div>
+    <div><div class="captura" style="height:72mm"><img src="../capturas/facturacion.png" style="width:400%;height:auto"></div><p class="chico" style="margin-top:2mm">Facturación · naranjo</p></div>
+    <div><div class="captura" style="height:72mm"><img src="../capturas/admin.png" style="width:400%;height:auto;margin-top:-90mm"></div><p class="chico" style="margin-top:2mm">Administración · amarillo</p></div>
+  </div>
+  <div class="tarjeta" style="margin-top:4mm;padding:3.5mm 5mm"><p style="margin:0"><strong>Propuesta:</strong> un solo estilo de «activo» (fondo verde muy suave + barra verde a la izquierda) para todos los módulos.
+    El módulo se reconoce por su ícono y su nombre, no por el color. Ver opciones en la lámina 17.</p></div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>5</span></div>
+</section>
+
+<!-- 6 · H2 DOS LENGUAJES ================================================== -->
+<section class="slide">
+  <p class="seccion">Hallazgo 2 · Consistencia <span class="gravedad alta">Alta</span></p>
+  <h2>Dos sistemas visuales en la misma aplicación</h2>
+  <div class="grid g2" style="margin-top:2mm">
+    <div>
+      <div class="captura" style="height:88mm"><img src="../capturas/dashboard.png"><span class="etiqueta">Dashboard</span>
+        <span class="marca" style="left:43%;top:30%">1</span><span class="marca" style="left:52%;top:62%">2</span><span class="marca" style="left:20%;top:13%">3</span></div>
+      <div style="margin-top:3mm">
+        <div class="hallazgo"><span class="n">1</span><p>Íconos en cuadros de colores con degradé (verde, rojo, azul, morado), tarjetas muy redondeadas.</p></div>
+        <div class="hallazgo"><span class="n">2</span><p>«Gráfico de ingresos no disponible · Los datos se cargarán dinámicamente»: lenguaje de programador.</p></div>
+        <div class="hallazgo"><span class="n">3</span><p>Título grande «Dashboard Principal» en inglés + saludo; ocupa espacio sin informar.</p></div>
+      </div>
+    </div>
+    <div>
+      <div class="captura" style="height:88mm"><img src="../capturas/CRM.png"><span class="etiqueta">CRM · Panel comercial</span></div>
+      <div style="margin-top:3mm">
+        <p><strong>El CRM ya tiene el estilo al que conviene llegar:</strong> tarjetas sobrias, etiquetas pequeñas pero ordenadas,
+          cifras grandes, secciones con nombre (Dinero, Estado, Tareas), filtros de período compactos.</p>
+        <p>Propuesta: <strong>el Panel comercial es el modelo</strong>. El Dashboard y los demás módulos se alinean a él.</p>
+      </div>
+    </div>
+  </div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>6</span></div>
+</section>
+
+<!-- 7 · H3 LEGIBILIDAD ===================================================== -->
+<section class="slide">
+  <p class="seccion">Hallazgo 3 · Legibilidad <span class="gravedad alta">Alta</span></p>
+  <h2>Mucho texto diminuto y en mayúsculas</h2>
+  <div class="grid g12" style="margin-top:3mm">
+    <div class="captura" style="height:120mm"><img src="../capturas/contabilidad.png" style="width:240%;height:auto">
+      <span class="marca" style="left:30%;top:25%">1</span><span class="marca" style="left:30%;top:69%">2</span></div>
+    <div>
+      <div class="hallazgo"><span class="n">1</span><p><strong>Menú entero en MAYÚSCULAS y negrita</strong>, con espaciado ancho. Las mayúsculas se leen ~10–15 % más lento porque se pierde la forma de la palabra.</p></div>
+      <div class="hallazgo"><span class="n">2</span><p><strong>Submenú en 9–10 px</strong>. En un notebook de 13" eso queda bajo lo recomendable (mínimo 12 px para texto que se lee).</p></div>
+      <div class="hallazgo"><span class="n">3</span><p>Nombre del usuario en <em>itálica mayúscula</em> y el logo en itálica: 107 itálicas en la app, sin un criterio.</p></div>
+      <div class="tarjeta" style="margin-top:4mm">
+        <h3>Regla propuesta</h3>
+        <ul><li>Texto que se lee: <strong>mínimo 12 px</strong>; tablas densas 12–13 px.</li>
+            <li>MAYÚSCULAS solo para <strong>títulos de sección</strong> pequeños (como «DINERO» en el CRM), con 11 px.</li>
+            <li>Itálica solo para énfasis dentro de un párrafo.</li></ul>
+      </div>
+    </div>
+  </div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>7</span></div>
+</section>
+
+<!-- 8 · H4 ERRORES Y VACÍOS =============================================== -->
+<section class="slide">
+  <p class="seccion">Hallazgo 4 · Lenguaje y estados <span class="gravedad media">Media</span></p>
+  <h2>Cuando algo falla o está vacío, el sistema habla como programador</h2>
+  <div class="grid g3" style="margin-top:3mm">
+    <div><div class="captura" style="height:62mm"><img src="../capturas/facturacion.png" style="transform:scale(2.3);transform-origin:58% 30%"></div>
+      <p style="margin-top:3mm"><strong>Error con texto técnico</strong>: «Cannot read properties of undefined (reading 'length')» se muestra al usuario.</p></div>
+    <div><div class="captura" style="height:62mm"><img src="../capturas/admin.png" style="transform:scale(2.4);transform-origin:20% 22%"></div>
+      <p style="margin-top:3mm"><strong>«undefined activos»</strong>: cuando falta un dato, se imprime la palabra técnica en vez de un guion o un 0.</p></div>
+    <div><div class="captura" style="height:62mm"><img src="../capturas/dashboard.png" style="transform:scale(2);transform-origin:40% 62%"></div>
+      <p style="margin-top:3mm"><strong>Vacíos que no ayudan</strong>: «Los datos se cargarán dinámicamente» no dice qué hacer.</p></div>
+  </div>
+  <div class="tarjeta" style="margin-top:3mm">
+    <p style="margin:0"><strong>También:</strong> «Búnker inaccesible» al fallar el login, «SECURE ACCESS» y «VSV PRO V2.0» en inglés en el acceso,
+      «Sincronización de métricas completada», «Fallo en el puente de datos del búnker». <strong>Propuesta:</strong> guía de redacción —
+      decir qué pasó, por qué importa y qué hacer, en español de Chile— y un componente único de error/vacío (lámina 19).</p>
+  </div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>8</span></div>
+</section>
+
+<!-- 9 · H5 MÓVIL =========================================================== -->
+<section class="slide">
+  <p class="seccion">Hallazgo 5 · Móvil <span class="gravedad media">Media</span></p>
+  <h2>En el celular, el Dashboard es una columna interminable</h2>
+  <div style="display:flex;gap:8mm;align-items:flex-start;margin-top:3mm">
+    <div class="captura" style="width:52mm;height:112mm;border-radius:6mm"><img src="../capturas/movil_dashboard.png"></div>
+    <div class="captura" style="width:52mm;height:112mm;border-radius:6mm"><img src="../capturas/movil_CRM.png"></div>
+    <div style="flex:1">
+      <div class="hallazgo"><span class="n">1</span><p>Cada indicador ocupa la pantalla entera: para ver los 4 hay que bajar 3 pantallas.</p></div>
+      <div class="hallazgo"><span class="n">2</span><p>Encabezado saturado: selector de empresa cortado («TODAS L…») + 4 íconos sin nombre.</p></div>
+      <div class="hallazgo"><span class="n">3</span><p>Los botones «Generar reporte» y «Administración» ocupan más que los datos.</p></div>
+      <div class="tarjeta" style="margin-top:4mm">
+        <h3>Propuesta móvil</h3>
+        <ul><li>Indicadores en <strong>grilla de 2 × 2</strong>, compactos.</li>
+            <li>Barra inferior con 4 destinos (Inicio, Clientes, Tareas, VSV AI) y «Más».</li>
+            <li>Selector de empresa como hoja que sube desde abajo.</li>
+            <li>Acciones secundarias en un menú «⋯».</li></ul>
+      </div>
+    </div>
+  </div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>9</span></div>
+</section>
+
+<!-- 10 · H6 BRUSQUEDAD ===================================================== -->
+<section class="slide">
+  <p class="seccion">Hallazgo 6 · Movimiento <span class="gravedad media">Media</span></p>
+  <h2>Por qué el sistema se siente «brusco»</h2>
+  <p class="bajada">No es un solo problema: son muchos cambios pequeños que ocurren de golpe.</p>
+  <table>
+    <tr><th style="width:30%">Qué pasa hoy</th><th style="width:35%">Cómo se siente</th><th>Propuesta</th></tr>
+    <tr><td>Al cambiar de módulo la pantalla se reemplaza entera</td><td>Salto; se pierde dónde estaba uno</td><td>Transición de 150–200 ms (aparece suave) y el menú se mantiene quieto</td></tr>
+    <tr><td>Mientras carga: pantalla vacía o un ícono girando</td><td>Espera sin saber qué viene</td><td><strong>Esqueletos</strong>: la forma de la pantalla aparece al tiro y se rellena</td></tr>
+    <tr><td>Ver el detalle de algo abre otra página</td><td>Ir y volver, perder el filtro</td><td><strong>Panel lateral</strong> que se desliza encima de la lista</td></tr>
+    <tr><td>Avisos y confirmaciones como ventanas que bloquean</td><td>Interrumpe</td><td><strong>Avisos breves</strong> (toast) abajo, con «Deshacer» cuando se pueda</td></tr>
+    <tr><td>Botones y tarjetas sin respuesta al pasar el mouse en varias pantallas</td><td>Duda de si algo es clickeable</td><td>Estado <em>hover</em>, <em>foco</em> y <em>presionado</em> en todos los componentes</td></tr>
+    <tr><td>Sombras fuertes de color bajo el menú activo</td><td>Mucho peso visual</td><td>Sombras neutras y suaves, solo para lo que flota</td></tr>
+  </table>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>10</span></div>
+</section>
+
+<!-- 11 · LO QUE ESTÁ BIEN ================================================= -->
+<section class="slide">
+  <p class="seccion">Lo que hay que conservar</p>
+  <h2>Hay mucho que ya está bien</h2>
+  <div class="grid g3" style="margin-top:3mm">
+    <div><div class="captura" style="height:58mm"><img src="../capturas/login.png" style="width:150%;height:auto;margin-left:-25%;margin-top:-3%"></div>
+      <p style="margin-top:3mm"><strong>Acceso limpio</strong>: centrado, foco claro, buen contraste. Solo ajustar textos y mayúsculas.</p></div>
+    <div><div class="captura" style="height:58mm"><img src="../capturas/bancos.png"></div>
+      <p style="margin-top:3mm"><strong>Tesorería</strong>: estados como pestañas con conteo y monto, aviso amarillo claro y cerrable.</p></div>
+    <div><div class="captura" style="height:58mm"><img src="../capturas/CRM.png"></div>
+      <p style="margin-top:3mm"><strong>Panel comercial</strong>: la mejor jerarquía de la app; es la referencia del rediseño.</p></div>
+  </div>
+  <div class="tarjeta tenue" style="margin-top:5mm">
+    <p style="margin:0"><strong>Identidad que se mantiene:</strong> el verde VSV, el fondo arena cálido, la letra Inter y el tono cercano de los textos de ayuda
+      (por ejemplo, «Contabilidad trabaja sobre una empresa a la vez…» en la lámina 7 explica bien el porqué).</p>
+  </div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>11</span></div>
+</section>
+
+<!-- 12 · PRINCIPIOS ======================================================= -->
+<section class="slide">
+  <p class="seccion">La propuesta</p>
+  <h2>Cuatro principios para todas las pantallas</h2>
+  <div class="grid g4" style="margin-top:6mm">
+    <div class="tarjeta"><div class="cifra" style="color:var(--verde-500)">Calma</div><p>Nada aparece ni desaparece de golpe. Movimiento corto y suave; el color se reserva para lo que importa.</p></div>
+    <div class="tarjeta"><div class="cifra" style="color:var(--verde-500)">Claridad</div><p>Lo importante, grande y primero. Una acción principal por pantalla. Letra que se lee.</p></div>
+    <div class="tarjeta"><div class="cifra" style="color:var(--verde-500)">Consistencia</div><p>Lo mismo se ve y se comporta igual en todos los módulos. Un componente, muchos usos.</p></div>
+    <div class="tarjeta"><div class="cifra" style="color:var(--verde-500)">Cercanía</div><p>Habla como el equipo del estudio. Explica qué pasó y qué hacer. Nunca muestra un error técnico.</p></div>
+  </div>
+  <h3 style="margin-top:7mm">Cercanía, en ejemplos reales de la app</h3>
+  <table>
+    <tr><th style="width:40%">Hoy dice</th><th>Propuesta</th></tr>
+    <tr><td>«Búnker inaccesible.»</td><td>«No pudimos conectar con VSV PRO. Revisa tu internet e inténtalo de nuevo.»</td></tr>
+    <tr><td>«ENTRAR AL SISTEMA» · «SECURE ACCESS» · «VSV PRO V2.0»</td><td>«Entrar» · (se quita: no aporta y está en inglés)</td></tr>
+    <tr><td>«Gráfico de ingresos no disponible. Los datos se cargarán dinámicamente.»</td><td>«Aún no hay ingresos este mes. Aparecerán cuando emitas la primera factura.»</td></tr>
+    <tr><td>«usuarios · undefined activos»</td><td>«12 usuarios · 10 activos» (o «—» si el dato no llegó)</td></tr>
+    <tr><td>«Fallo en el puente de datos del búnker.»</td><td>«No pudimos cargar el resumen. Lo que registraste está a salvo.» + Reintentar</td></tr>
+  </table>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>12</span></div>
+</section>
+
+<!-- 13 · COLOR ============================================================ -->
+<section class="slide">
+  <p class="seccion">Sistema de diseño · Color</p>
+  <h2>Un verde, una arena, cuatro colores con significado</h2>
+  <h3 style="margin-top:4mm">Verde VSV (reemplaza los 10 verdes actuales)</h3>
+  <div class="grid" style="grid-template-columns:repeat(10,1fr);gap:1.5mm">
+    <div class="muestra" style="background:var(--verde-50)">50</div><div class="muestra" style="background:var(--verde-100)">100</div>
+    <div class="muestra" style="background:var(--verde-200)">200</div><div class="muestra" style="background:var(--verde-300)">300</div>
+    <div class="muestra" style="background:var(--verde-400);color:#fff">400</div><div class="muestra" style="background:var(--verde-500);color:#fff">500 · marca</div>
+    <div class="muestra" style="background:var(--verde-600);color:#fff">600</div><div class="muestra" style="background:var(--verde-700);color:#fff">700</div>
+    <div class="muestra" style="background:var(--verde-800);color:#fff">800</div><div class="muestra" style="background:var(--verde-900);color:#fff">900</div>
+  </div>
+  <h3 style="margin-top:5mm">Arena y tinta (fondos, bordes y texto)</h3>
+  <div class="grid" style="grid-template-columns:repeat(9,1fr);gap:1.5mm">
+    <div class="muestra" style="background:#fff;border:1px solid var(--arena-200)">blanco</div><div class="muestra" style="background:var(--arena-50)">arena 50</div>
+    <div class="muestra" style="background:var(--arena-100)">100</div><div class="muestra" style="background:var(--arena-200)">200 · borde</div>
+    <div class="muestra" style="background:var(--arena-300)">300</div><div class="muestra" style="background:var(--tinta-400);color:#fff">tinta 400</div>
+    <div class="muestra" style="background:var(--tinta-500);color:#fff">500</div><div class="muestra" style="background:var(--tinta-700);color:#fff">700</div>
+    <div class="muestra" style="background:var(--tinta-900);color:#fff">900 · texto</div>
+  </div>
+  <h3 style="margin-top:5mm">Colores con significado (y solo para eso)</h3>
+  <div class="grid g4">
+    <div class="tarjeta" style="padding:3mm"><span class="estado e-ok">Al día · éxito</span><p class="chico" style="margin-top:2mm">Pagado, emitido, aprobado</p></div>
+    <div class="tarjeta" style="padding:3mm"><span class="estado e-av">Por vencer · aviso</span><p class="chico" style="margin-top:2mm">Pendiente, vence pronto</p></div>
+    <div class="tarjeta" style="padding:3mm"><span class="estado e-er">Vencido · error</span><p class="chico" style="margin-top:2mm">Moroso, rechazado, falló</p></div>
+    <div class="tarjeta" style="padding:3mm"><span class="estado e-in">En proceso · info</span><p class="chico" style="margin-top:2mm">Enviando, borrador</p></div>
+  </div>
+  <p class="chico" style="margin-top:3mm">Morado se reserva para lo hecho por la IA (aprendizajes, notas de VSV AI). Contrastes verificados para texto sobre fondo (objetivo WCAG AA).</p>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>13</span></div>
+</section>
+
+<!-- 14 · TIPOGRAFÍA ======================================================= -->
+<section class="slide">
+  <p class="seccion">Sistema de diseño · Tipografía</p>
+  <h2>De 25 tamaños a 7</h2>
+  <div class="grid g12" style="margin-top:3mm">
+    <div class="tarjeta">
+      <div style="font-size:24pt;font-weight:700;letter-spacing:-.02em">Título de pantalla · 32</div>
+      <div style="font-size:16pt;font-weight:600;margin-top:2mm">Título de sección · 20</div>
+      <div style="font-size:12pt;font-weight:600;margin-top:2mm">Título de tarjeta · 16</div>
+      <div style="font-size:10.5pt;margin-top:2mm">Texto normal · 14 — lo que la gente lee la mayor parte del tiempo.</div>
+      <div style="font-size:9.8pt;margin-top:2mm;color:var(--tinta-700)">Texto de tabla · 13 — filas, formularios, listas densas.</div>
+      <div style="font-size:9pt;margin-top:2mm;color:var(--tinta-500)">Ayuda y metadatos · 12 — fechas, autor, descripción secundaria.</div>
+      <div style="font-size:8.3pt;margin-top:2mm;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--tinta-500)">Sección · 11 · única mayúscula permitida</div>
+    </div>
+    <div>
+      <div class="tarjeta" style="margin-bottom:4mm">
+        <h3>Reglas</h3>
+        <ul><li>Nada que se lea por debajo de <strong>12 px</strong>.</li>
+            <li>Cifras de dinero con números tabulares (alineados).</li>
+            <li>Peso: 400 texto, 600 títulos, 700 cifras. Sin 800–900.</li>
+            <li>Sin itálicas decorativas (nombre de usuario, logo).</li>
+            <li>Frases en mayúscula inicial: «Entrar al sistema», no «ENTRAR AL SISTEMA».</li></ul>
+      </div>
+      <div class="tarjeta tenue"><p style="margin:0">Se implementa como clases del sistema (<code>texto-titulo</code>, <code>texto-tabla</code>…) en Tailwind, para que nadie vuelva a escribir <code>text-[9px]</code> a mano.</p></div>
+    </div>
+  </div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>14</span></div>
+</section>
+
+<!-- 15 · COMPONENTES ====================================================== -->
+<section class="slide">
+  <p class="seccion">Sistema de diseño · Componentes</p>
+  <h2>Las piezas que se repiten, hechas una sola vez</h2>
+  <div class="grid g3" style="margin-top:3mm">
+    <div class="tarjeta">
+      <h3>Botones</h3>
+      <div style="display:flex;flex-wrap:wrap;gap:2mm;margin-top:2mm">
+        <span class="boton b-prim">Emitir factura</span><span class="boton b-sec">Exportar</span>
+        <span class="boton b-fant">Cancelar</span><span class="boton b-pel">Anular</span></div>
+      <p class="chico" style="margin-top:3mm">Una acción principal (verde) por pantalla. Peligro solo para lo que no se deshace.</p>
+    </div>
+    <div class="tarjeta">
+      <h3>Indicador (KPI)</h3>
+      <div class="kpi" style="margin-top:2mm"><div class="t">Cobrado este mes</div><div class="v">$18.450.000</div>
+        <div class="d sube">▲ 12 % vs. octubre</div><div class="spark"><b style="height:40%"></b><b style="height:55%"></b><b style="height:48%"></b><b style="height:70%"></b><b style="height:62%"></b><b style="height:90%"></b></div></div>
+      <p class="chico" style="margin-top:3mm">Cifra, comparación y tendencia. Sin íconos de colores.</p>
+    </div>
+    <div class="tarjeta">
+      <h3>Fila de lista con estado</h3>
+      <div class="fila"><span><strong>TELEX SPA</strong> · F29 octubre</span><span class="estado e-er">Vencido</span></div>
+      <div class="fila"><span><strong>ELECTROPROYECT</strong> · F29 octubre</span><span class="estado e-av">Vence el 20</span></div>
+      <div class="fila"><span><strong>INTER PACKING</strong> · F29 octubre</span><span class="estado e-ok">Declarado</span></div>
+      <p class="chico" style="margin-top:2mm">El estado siempre en el mismo lugar y con el mismo color.</p>
+    </div>
+    <div class="tarjeta">
+      <h3>Campo de formulario</h3>
+      <p class="chico" style="margin:0 0 1mm">RUT de la empresa</p>
+      <div style="border:1px solid var(--arena-300);border-radius:var(--radio-s);padding:2mm 2.5mm;font-size:9pt;background:#fff">76.123.456-7</div>
+      <p class="chico" style="margin-top:1mm">Con puntos y guion. Lo validamos al escribir.</p>
+    </div>
+    <div class="tarjeta">
+      <h3>Carga con esqueleto</h3>
+      <div class="esqueleto" style="width:60%"></div><div class="esqueleto"></div><div class="esqueleto" style="width:85%"></div><div class="esqueleto" style="width:40%"></div>
+      <p class="chico" style="margin-top:2mm">La forma aparece al tiro; los datos se rellenan.</p>
+    </div>
+    <div class="tarjeta">
+      <h3>Aviso breve (toast)</h3>
+      <div style="background:var(--tinta-900);color:#fff;border-radius:var(--radio-m);padding:2.5mm 3mm;font-size:8.5pt;display:flex;justify-content:space-between">
+        <span>Tarea creada para Catalina</span><span style="color:var(--verde-300);font-weight:600">Deshacer</span></div>
+      <p class="chico" style="margin-top:2mm">Abajo, 5 segundos, sin bloquear.</p>
+    </div>
+  </div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>15</span></div>
+</section>
+
+<!-- 16 · MOVIMIENTO ======================================================= -->
+<section class="slide">
+  <p class="seccion">Sistema de diseño · Movimiento</p>
+  <h2>Que nada sea brusco</h2>
+  <div class="grid g2" style="margin-top:3mm">
+    <table>
+      <tr><th>Qué se mueve</th><th>Duración</th><th>Cómo</th></tr>
+      <tr><td>Hover, foco, presionar</td><td>100 ms</td><td>Cambio de fondo/borde</td></tr>
+      <tr><td>Abrir menú, desplegable</td><td>150 ms</td><td>Aparece y baja 4 px</td></tr>
+      <tr><td>Cambio de pantalla</td><td>180 ms</td><td>Funde y sube 8 px; el menú no se mueve</td></tr>
+      <tr><td>Panel lateral de detalle</td><td>220 ms</td><td>Se desliza desde la derecha</td></tr>
+      <tr><td>Aviso (toast)</td><td>200 ms</td><td>Sube desde abajo</td></tr>
+      <tr><td>Cifra que se actualiza</td><td>400 ms</td><td>Cuenta hasta el valor nuevo</td></tr>
+    </table>
+    <div>
+      <div class="tarjeta" style="margin-bottom:4mm"><h3>Reglas</h3>
+        <ul><li>Nada dura más de 250 ms salvo cifras.</li>
+            <li>Curva suave de salida (<em>ease-out</em>): rápido al empezar, suave al llegar.</li>
+            <li>Se respeta «reducir movimiento» del sistema operativo (accesibilidad).</li>
+            <li>Los cambios de datos no recargan la página: se actualiza solo lo que cambió.</li></ul></div>
+      <div class="tarjeta tenue"><p style="margin:0">La app ya usa <strong>framer-motion</strong> (el asistente VSV AI la usa). No hay que agregar tecnología: hay que usarla en todas partes con las mismas duraciones.</p></div>
+    </div>
+  </div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>16</span></div>
+</section>
+
+<!-- 17 · MENÚ OPCIONES ==================================================== -->
+<section class="slide">
+  <p class="seccion">Decisión 1 · Menú lateral</p>
+  <h2>Tres opciones para el menú</h2>
+  <div class="grid g3" style="margin-top:3mm">
+    <div>
+      <div style="height:82mm"><div class="app"><div class="menu"><div class="logo"><i></i>VSV PRO</div>
+        <div class="item"><i></i><span>Inicio</span></div><div class="item activo"><i></i><span>Clientes</span></div><div class="item"><i></i><span>Tareas</span></div>
+        <div class="item"><i></i><span>Contabilidad</span></div><div class="item"><i></i><span>Facturación</span></div><div class="item"><i></i><span>RRHH</span></div>
+        <div class="item"><i></i><span>Declaraciones</span></div><div class="item"><i></i><span>Bancos</span></div></div>
+        <div class="cuerpo"><div class="barra"><span class="titulo">Clientes</span><span class="boton b-prim">+ Cliente</span></div>
+          <div class="fila"><span>TELEX SPA</span><span class="estado e-er">Moroso</span></div><div class="fila"><span>ELECTROPROYECT</span><span class="estado e-ok">Al día</span></div><div class="fila"><span>INTER PACKING</span><span class="estado e-ok">Al día</span></div></div></div></div>
+      <h3 style="margin-top:3mm">A · Claro (recomendada)</h3>
+      <p class="chico">Fondo blanco, activo verde suave con barra. Es lo más cercano a hoy: menor cambio para el equipo.</p>
+    </div>
+    <div>
+      <div style="height:82mm"><div class="app"><div class="menu oscuro"><div class="logo"><i></i>VSV PRO</div>
+        <div class="item"><i></i><span>Inicio</span></div><div class="item activo"><i></i><span>Clientes</span></div><div class="item"><i></i><span>Tareas</span></div>
+        <div class="item"><i></i><span>Contabilidad</span></div><div class="item"><i></i><span>Facturación</span></div><div class="item"><i></i><span>RRHH</span></div>
+        <div class="item"><i></i><span>Declaraciones</span></div><div class="item"><i></i><span>Bancos</span></div></div>
+        <div class="cuerpo"><div class="barra"><span class="titulo">Clientes</span><span class="boton b-prim">+ Cliente</span></div>
+          <div class="fila"><span>TELEX SPA</span><span class="estado e-er">Moroso</span></div><div class="fila"><span>ELECTROPROYECT</span><span class="estado e-ok">Al día</span></div><div class="fila"><span>INTER PACKING</span><span class="estado e-ok">Al día</span></div></div></div></div>
+      <h3 style="margin-top:3mm">B · Verde oscuro</h3>
+      <p class="chico">Menú en verde casi negro: separa navegación de contenido con fuerza. Más «marca», más contraste.</p>
+    </div>
+    <div>
+      <div style="height:82mm"><div class="app"><div class="menu rail"><div class="logo"><i></i></div>
+        <div class="item"><i></i><span>Inicio</span></div><div class="item activo"><i></i><span>Clientes</span></div><div class="item"><i></i><span>Tareas</span></div>
+        <div class="item"><i></i><span>Contabilidad</span></div><div class="item"><i></i><span>Facturación</span></div><div class="item"><i></i><span>RRHH</span></div>
+        <div class="item"><i></i><span>Declaraciones</span></div><div class="item"><i></i><span>Bancos</span></div></div>
+        <div class="cuerpo"><div class="barra"><span class="titulo">Clientes</span><span class="boton b-prim">+ Cliente</span></div>
+          <div class="fila"><span>TELEX SPA</span><span class="estado e-er">Moroso</span></div><div class="fila"><span>ELECTROPROYECT</span><span class="estado e-ok">Al día</span></div><div class="fila"><span>INTER PACKING</span><span class="estado e-ok">Al día</span></div></div></div></div>
+      <h3 style="margin-top:3mm">C · Riel de íconos</h3>
+      <p class="chico">Solo íconos; el nombre aparece al pasar el mouse. Máximo espacio para tablas contables. Requiere aprender los íconos.</p>
+    </div>
+  </div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>17</span></div>
+</section>
+
+<!-- 18 · DASHBOARD ANTES/DESPUÉS ========================================== -->
+<section class="slide">
+  <p class="seccion">Antes y después · Dashboard</p>
+  <h2>Del cartel al tablero</h2>
+  <div class="grid g2" style="margin-top:2mm">
+    <div class="captura" style="height:118mm"><img src="../capturas/dashboard.png"><span class="etiqueta antes">Antes</span></div>
+    <div style="height:118mm;position:relative"><div class="app">
+      <div class="menu"><div class="logo"><i></i>VSV PRO</div><div class="item activo"><i></i><span>Inicio</span></div><div class="item"><i></i><span>Clientes</span></div>
+        <div class="item"><i></i><span>Tareas</span></div><div class="item"><i></i><span>Contabilidad</span></div><div class="item"><i></i><span>Facturación</span></div>
+        <div class="item"><i></i><span>RRHH</span></div><div class="item"><i></i><span>Declaraciones</span></div><div class="item"><i></i><span>Bancos</span></div></div>
+      <div class="cuerpo">
+        <div class="barra"><div><div class="titulo">Inicio</div><div style="font-size:6.8pt;color:var(--tinta-500)">Noviembre 2026 · Todas las empresas</div></div>
+          <div style="display:flex;gap:1.5mm"><span class="boton b-sec">Exportar</span><span class="boton b-prim">Generar reporte</span></div></div>
+        <div style="font-size:6.3pt;font-weight:600;letter-spacing:.08em;color:var(--tinta-500);margin-bottom:1.5mm">DINERO</div>
+        <div class="grid" style="grid-template-columns:repeat(4,1fr);gap:2mm">
+          <div class="kpi"><div class="t">Ingresos del mes</div><div class="v">$18,4 M</div><div class="d sube">▲ 12 %</div><div class="spark"><b style="height:40%"></b><b style="height:55%"></b><b style="height:50%"></b><b style="height:75%"></b><b style="height:90%"></b></div></div>
+          <div class="kpi"><div class="t">Gastos del mes</div><div class="v">$7,3 M</div><div class="d baja-v">▲ 4 %</div><div class="spark"><b style="height:60%"></b><b style="height:50%"></b><b style="height:55%"></b><b style="height:58%"></b><b style="height:62%"></b></div></div>
+          <div class="kpi"><div class="t">Por cobrar</div><div class="v">$1,2 M</div><div class="d baja-v">5 vencidas</div><div class="spark"><b style="height:30%"></b><b style="height:45%"></b><b style="height:40%"></b><b style="height:35%"></b><b style="height:50%"></b></div></div>
+          <div class="kpi"><div class="t">DTE emitidos</div><div class="v">87</div><div class="d sube">▲ 9</div><div class="spark"><b style="height:50%"></b><b style="height:60%"></b><b style="height:58%"></b><b style="height:70%"></b><b style="height:80%"></b></div></div>
+        </div>
+        <div class="grid" style="grid-template-columns:1.4fr 1fr;gap:2mm;margin-top:3mm">
+          <div class="kpi"><div class="t">Ingresos · últimos 12 meses</div>
+            <div class="spark" style="height:28mm;gap:1.2mm"><b style="height:45%"></b><b style="height:55%"></b><b style="height:50%"></b><b style="height:70%"></b><b style="height:60%"></b><b style="height:75%"></b><b style="height:65%"></b><b style="height:80%"></b><b style="height:85%"></b><b style="height:90%"></b><b style="height:88%"></b><b style="height:100%"></b></div></div>
+          <div class="kpi"><div class="t">Requiere atención</div>
+            <div class="fila"><span>F29 TELEX</span><span class="estado e-er">Vencido</span></div><div class="fila"><span>5 cobros</span><span class="estado e-av">Por vencer</span></div>
+            <div class="fila"><span>Previred · 3 empresas</span><span class="estado e-in">En proceso</span></div><div class="fila"><span>Liquidaciones</span><span class="estado e-ok">Listas</span></div></div>
+        </div>
+      </div></div><span class="etiqueta despues" style="position:absolute">Después</span></div>
+  </div>
+  <p class="chico" style="margin-top:3mm">Cambios: mismo estilo que el Panel comercial · cifras abreviadas y comparadas con el mes anterior · tendencia en cada indicador ·
+    «Requiere atención» reemplaza a «Actividad reciente» vacía · sin íconos de colores · título corto.</p>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>18</span></div>
+</section>
+
+<!-- 19 · ESTADOS ========================================================== -->
+<section class="slide">
+  <p class="seccion">Antes y después · Errores y vacíos</p>
+  <h2>Decir qué pasó y qué hacer</h2>
+  <div class="grid g2" style="margin-top:3mm">
+    <div>
+      <div class="captura" style="height:70mm"><img src="../capturas/facturacion.png" style="transform:scale(2);transform-origin:58% 32%"><span class="etiqueta antes">Antes</span></div>
+    </div>
+    <div class="tarjeta" style="height:70mm;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;position:relative">
+      <span class="etiqueta despues">Después</span>
+      <div style="width:12mm;height:12mm;border-radius:50%;background:var(--arena-100);display:flex;align-items:center;justify-content:center;font-size:14pt;margin-bottom:3mm">⟳</div>
+      <h3>No pudimos cargar el historial de facturas</h3>
+      <p style="max-width:95mm">Puede ser la conexión o el SII que no está respondiendo. Lo que ya emitiste está a salvo.</p>
+      <div style="display:flex;gap:2mm"><span class="boton b-prim">Reintentar</span><span class="boton b-sec">Avisar al equipo técnico</span></div>
+      <p class="chico" style="margin-top:3mm">Código para soporte: FAC-HIST-01 (el detalle técnico queda en el registro, no en pantalla)</p>
+    </div>
+  </div>
+  <div class="grid g3" style="margin-top:5mm">
+    <div class="tarjeta"><h3>Vacío útil</h3><p>«Todavía no hay facturas este mes. <strong>Emite la primera</strong> o revisa el mes anterior.»</p></div>
+    <div class="tarjeta"><h3>Dato faltante</h3><p>Mostrar «—» o «Sin dato», nunca «undefined» ni «NaN».</p></div>
+    <div class="tarjeta"><h3>Sin permiso</h3><p>«Esta sección es para administradores. Pídele acceso a Didianne.»</p></div>
+  </div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>19</span></div>
+</section>
+
+<!-- 20 · MÓVIL ============================================================ -->
+<section class="slide">
+  <p class="seccion">Antes y después · Móvil</p>
+  <h2>Lo importante cabe en una pantalla</h2>
+  <div style="display:flex;gap:12mm;align-items:flex-start;justify-content:center;margin-top:2mm">
+    <div style="text-align:center"><div class="captura" style="width:58mm;height:124mm;border-radius:8mm"><img src="../capturas/movil_dashboard.png"></div><p class="chico" style="margin-top:2mm">Antes · 1 indicador por pantalla</p></div>
+    <div style="text-align:center"><div class="telefono">
+      <div style="padding:4mm 3.5mm">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3mm"><strong style="font-size:10pt">Inicio</strong><span class="chip" style="font-size:6.5pt;padding:.6mm 2mm">Todas ▾</span></div>
+        <div class="grid" style="grid-template-columns:1fr 1fr;gap:2mm">
+          <div class="kpi"><div class="t">Ingresos</div><div class="v" style="font-size:11pt">$18,4 M</div><div class="d sube">▲ 12 %</div></div>
+          <div class="kpi"><div class="t">Gastos</div><div class="v" style="font-size:11pt">$7,3 M</div><div class="d baja-v">▲ 4 %</div></div>
+          <div class="kpi"><div class="t">Por cobrar</div><div class="v" style="font-size:11pt">$1,2 M</div><div class="d baja-v">5 vencidas</div></div>
+          <div class="kpi"><div class="t">DTE</div><div class="v" style="font-size:11pt">87</div><div class="d sube">▲ 9</div></div>
+        </div>
+        <div class="kpi" style="margin-top:2.5mm"><div class="t">Requiere atención</div>
+          <div class="fila"><span>F29 TELEX</span><span class="estado e-er">Vencido</span></div><div class="fila"><span>5 cobros</span><span class="estado e-av">Por vencer</span></div></div>
+      </div>
+      <div style="position:absolute;bottom:0;left:0;right:0;height:13mm;background:#fff;border-top:1px solid var(--arena-200);display:flex;justify-content:space-around;align-items:center;font-size:6.3pt;color:var(--tinta-500)">
+        <span style="color:var(--verde-600);font-weight:600">● Inicio</span><span>○ Clientes</span><span>○ Tareas</span><span>○ VSV AI</span><span>⋯ Más</span></div>
+    </div><p class="chico" style="margin-top:2mm">Después · todo a la vista + barra inferior</p></div>
+  </div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>20</span></div>
+</section>
+
+<!-- 21 · MODALIDADES ====================================================== -->
+<section class="slide">
+  <p class="seccion">Nuevas modalidades</p>
+  <h2>Trabajar sin ir y volver entre pantallas</h2>
+  <div class="grid g12" style="margin-top:2mm">
+    <div>
+      <div class="grid g2" style="gap:3mm">
+        <div class="captura" style="height:52mm"><img src="../capturas/ia_flotante.png" style="object-position:top center"><span class="etiqueta despues">Ya hecho · flotante</span></div>
+        <div class="captura" style="height:52mm"><img src="../capturas/ia_burbuja.png" style="object-position:bottom right"><span class="etiqueta despues">Ya hecho · burbuja</span></div>
+        <div class="captura" style="height:52mm"><img src="../capturas/ia_acoplado.png" style="object-position:top center"><span class="etiqueta despues">Ya hecho · acoplado</span></div>
+        <div class="captura" style="height:52mm"><img src="../capturas/ia_grande.png"><span class="etiqueta despues">Ya hecho · grande</span></div>
+      </div>
+    </div>
+    <div>
+      <div class="tarjeta" style="margin-bottom:3mm;border-color:var(--verde-300);background:var(--verde-50)"><h3>✓ Asistente siempre a la vista</h3>
+        <p style="margin:0">VSV AI ya no es un botón que lleva a otro lado: está en pantalla. Se minimiza a una burbuja que avisa cuando responde, flota y se arrastra, se acopla al costado o se agranda.</p></div>
+      <table>
+        <tr><th>Modalidad propuesta</th><th>Para qué</th></tr>
+        <tr><td><strong>Panel lateral de detalle</strong></td><td>Ver un cliente, factura o tarea sin dejar la lista</td></tr>
+        <tr><td><strong>Búsqueda global · Ctrl+K</strong></td><td>Ir a cualquier empresa, factura o pantalla escribiendo</td></tr>
+        <tr><td><strong>Modo oscuro</strong></td><td>Jornadas largas; se recuerda por persona</td></tr>
+        <tr><td><strong>Densidad cómoda / compacta</strong></td><td>Contabilidad ve más filas; el resto, más aire</td></tr>
+        <tr><td><strong>Favoritos y recientes</strong></td><td>Las 5 empresas con que más se trabaja, a un clic</td></tr>
+        <tr><td><strong>Migas de pan</strong></td><td>Saber dónde estoy: Contabilidad › Compras › Octubre</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>21</span></div>
+</section>
+
+<!-- 22 · PLAN ============================================================= -->
+<section class="slide">
+  <p class="seccion">Plan de implementación</p>
+  <h2>Por fases, sin detener el trabajo diario</h2>
+  <table style="margin-top:3mm">
+    <tr><th style="width:16%">Fase</th><th style="width:42%">Qué incluye</th><th style="width:14%">Duración estimada</th><th>Resultado visible</th></tr>
+    <tr><td><strong>0 · Base</strong></td><td>Tokens de color y tipografía en Tailwind; componentes Botón, Tarjeta, KPI, Estado, Vacío/Error, Toast, Esqueleto</td><td>1–2 semanas</td><td>Nada cambia aún; todo queda listo para usar</td></tr>
+    <tr><td><strong>1 · Marco</strong></td><td>Menú (opción elegida), encabezado, transiciones entre pantallas, textos del acceso, guía de redacción</td><td>1 semana</td><td>Toda la app se siente distinta desde el primer día</td></tr>
+    <tr><td><strong>2 · Inicio y CRM</strong></td><td>Dashboard nuevo, panel lateral de cliente, Ctrl+K</td><td>2 semanas</td><td>La pantalla que todos abren primero</td></tr>
+    <tr><td><strong>3 · Dinero</strong></td><td>Facturación, cobranza, bancos; estados y errores unificados</td><td>2–3 semanas</td><td>Lo que más se usa cada mes</td></tr>
+    <tr><td><strong>4 · Contabilidad y RRHH</strong></td><td>Densidad compacta, tablas, libros</td><td>2–3 semanas</td><td>Pantallas densas legibles</td></tr>
+    <tr><td><strong>5 · Móvil y extras</strong></td><td>Barra inferior, modo oscuro, favoritos, accesibilidad (WCAG AA)</td><td>2 semanas</td><td>Uso cómodo fuera de la oficina</td></tr>
+  </table>
+  <div class="grid g2" style="margin-top:4mm">
+    <div class="tarjeta"><h3>Cómo medir que funcionó</h3><ul><li>De 85 a ≤ 20 colores en el código; de 25 a 7 tamaños.</li><li>0 textos de usuario bajo 12 px.</li><li>Prueba con una persona nueva: tareas clave sin ayuda en 1 día.</li></ul></div>
+    <div class="tarjeta"><h3>Riesgos</h3><ul><li>Pantallas muy grandes (2.700 líneas): se separan en partes al tocarlas.</li><li>Costumbre del equipo: cambios del menú se avisan con una semana.</li></ul></div>
+  </div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>22</span></div>
+</section>
+
+<!-- 23 · DECISIONES ======================================================= -->
+<section class="slide">
+  <p class="seccion">Para la reunión</p>
+  <h2>Siete decisiones</h2>
+  <table style="margin-top:4mm">
+    <tr><th style="width:5%">#</th><th style="width:45%">Decisión</th><th style="width:30%">Opciones</th><th>Recomendación</th></tr>
+    <tr><td>1</td><td>Estilo de menú</td><td>A claro · B oscuro · C riel</td><td><strong>A</strong>, menor curva de aprendizaje</td></tr>
+    <tr><td>2</td><td>¿Por dónde partir después de la base?</td><td>Inicio+CRM · Facturación</td><td><strong>Inicio + CRM</strong>: lo ven todos</td></tr>
+    <tr><td>3</td><td>Modo oscuro</td><td>Fase 1 · Fase 5 · No</td><td><strong>Fase 5</strong></td></tr>
+    <tr><td>4</td><td>¿Quién aprueba el sistema de diseño?</td><td>Jefatura · Comité 2 personas</td><td>Una persona de jefatura + quien desarrolla</td></tr>
+    <tr><td>5</td><td>¿Se adopta la guía de redacción (sin jerga ni inglés)?</td><td>Sí · No</td><td><strong>Sí</strong></td></tr>
+    <tr><td>6</td><td>Móvil: ¿barra inferior?</td><td>Sí · Solo menú hamburguesa</td><td><strong>Sí</strong></td></tr>
+    <tr><td>7</td><td>IA propia sin API key (Anexo A)</td><td>PC con GPU · nube · seguir con Groq</td><td><strong>PC con GPU en oficina</strong></td></tr>
+  </table>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>23</span></div>
+</section>
+
+<!-- 24 · ANEXO IA ========================================================= -->
+<section class="slide">
+  <p class="seccion">Anexo A · Inteligencia artificial propia</p>
+  <h2>VSV AI sin API key de nadie: ya es posible</h2>
+  <div class="grid g2" style="margin-top:2mm">
+    <div>
+      <table>
+        <tr><th>Pieza</th><th>Hoy</th><th>Propia (ya programada)</th></tr>
+        <tr><td>Modelo de lenguaje</td><td>Groq (API key)</td><td>Qwen 2.5 abierto en Ollama, llama.cpp o dentro del contenedor</td></tr>
+        <tr><td>Voz → texto</td><td>Whisper en Groq</td><td>faster-whisper propio</td></tr>
+        <tr><td>Texto → voz</td><td colspan="2">Navegador (ya es propio)</td></tr>
+        <tr><td>Memoria y aprendizaje</td><td colspan="2">Base de VSV PRO (ya es propio)</td></tr>
+        <tr><td>Permisos y datos</td><td colspan="2">API de VSV PRO con la sesión del usuario (ya es propio)</td></tr>
+      </table>
+      <p class="chico" style="margin-top:3mm">Se activa cambiando variables de entorno; <code>/salud</code> informa «ia_propia: true». Probado con servidores que imitan el contrato real (25 pruebas, sin ninguna clave).</p>
+    </div>
+    <div>
+      <div class="tarjeta" style="margin-bottom:3mm;border-color:var(--verde-300);background:var(--verde-50)"><h3>Recomendación</h3>
+        <p style="margin:0"><strong>Un PC de oficina con GPU NVIDIA de 12–16 GB</strong> corriendo Ollama + Whisper con un solo comando (<code>docker compose up</code>). Los datos no salen de la oficina y no hay límite de preguntas por minuto.</p></div>
+      <table>
+        <tr><th>Opción</th><th>Velocidad</th><th>Datos</th></tr>
+        <tr><td>PC con GPU (oficina)</td><td class="ok">Segundos</td><td class="ok">No salen</td></tr>
+        <tr><td>GPU en la nube</td><td class="ok">Segundos</td><td>Proveedor propio</td></tr>
+        <tr><td>Solo CPU</td><td class="no">Decenas de segundos</td><td class="ok">No salen</td></tr>
+        <tr><td>Seguir con Groq</td><td class="ok">~1 s</td><td class="no">Salen a Groq</td></tr>
+      </table>
+      <p class="chico" style="margin-top:2mm">Velocidades referenciales: se confirman con el benchmark en la máquina real. El modelo se elige midiendo, no por fama.</p>
+    </div>
+  </div>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>24</span></div>
+</section>
+
+<!-- 25 · ANEXO CAPTURAS =================================================== -->
+<section class="slide">
+  <p class="seccion">Anexo B · Pantallas revisadas</p>
+  <h2>Inventario de capturas</h2>
+  <div class="grid" style="grid-template-columns:repeat(5,1fr);gap:3mm;margin-top:2mm">
+    <div><div class="captura" style="height:30mm"><img src="../capturas/login.png"></div><p class="chico">Acceso</p></div>
+    <div><div class="captura" style="height:30mm"><img src="../capturas/dashboard.png"></div><p class="chico">Dashboard</p></div>
+    <div><div class="captura" style="height:30mm"><img src="../capturas/CRM.png"></div><p class="chico">CRM</p></div>
+    <div><div class="captura" style="height:30mm"><img src="../capturas/tareas.png"></div><p class="chico">Tareas</p></div>
+    <div><div class="captura" style="height:30mm"><img src="../capturas/facturacion.png"></div><p class="chico">Facturación</p></div>
+    <div><div class="captura" style="height:30mm"><img src="../capturas/contabilidad.png"></div><p class="chico">Contabilidad</p></div>
+    <div><div class="captura" style="height:30mm"><img src="../capturas/rrhh.png"></div><p class="chico">RRHH</p></div>
+    <div><div class="captura" style="height:30mm"><img src="../capturas/operacion-renta.png"></div><p class="chico">Operación Renta</p></div>
+    <div><div class="captura" style="height:30mm"><img src="../capturas/bancos.png"></div><p class="chico">Bancos</p></div>
+    <div><div class="captura" style="height:30mm"><img src="../capturas/comunicaciones.png"></div><p class="chico">Comunicaciones</p></div>
+    <div><div class="captura" style="height:30mm"><img src="../capturas/declaraciones.png"></div><p class="chico">Declaraciones</p></div>
+    <div><div class="captura" style="height:30mm"><img src="../capturas/admin.png"></div><p class="chico">Administración</p></div>
+    <div><div class="captura" style="height:30mm"><img src="../capturas/perfil.png"></div><p class="chico">Mi perfil</p></div>
+    <div><div class="captura" style="height:30mm"><img src="../capturas/documentacion.png"></div><p class="chico">Documentación</p></div>
+    <div><div class="captura" style="height:30mm"><img src="../capturas/oficina-virtual.png"></div><p class="chico">Oficina virtual</p></div>
+  </div>
+  <p class="chico" style="margin-top:3mm">Capturas con datos de prueba, 1440 × 900 (escritorio) y 390 × 844 (móvil), 01-11-2026. Las capturas completas están en <code>docs/auditoria-diseno/capturas/</code>.</p>
+  <div class="pie"><span>VSV PRO · Auditoría de diseño</span><span>25</span></div>
+</section>
+
+</body>
+</html>
