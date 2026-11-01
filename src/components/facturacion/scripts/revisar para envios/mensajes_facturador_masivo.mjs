@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import pdf from 'pdf-parse/lib/pdf-parse.js';
 import { pool } from '../../../../database/db.js';
 import { cerrarSesionSii } from '../../../../utils/siiSesion.js';
+import { enlaceParaCorreo } from '../../../../services/flow/pagosFlow.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -564,6 +565,50 @@ export async function enviarConReintentos(mailOptions) {
     throw ultimoError || new Error('No se pudo enviar el correo.');
 }
 
+// El botón genérico de Flow: el cliente escribe el monto y el pago llega sin
+// factura. Queda SOLO de respaldo, para una factura que no tiene cobro en el
+// sistema (31-10-2026).
+export const ENLACE_FLOW_GENERICO = 'https://www.flow.cl/btn.php?token=xe78c9acb73c3eff5e917d5c932a4a2f7f971abe';
+
+// EL ENLACE DE PAGO DE ESTA FACTURA · 31-10-2026
+// El cobro de la factura (cobro_mensual) ya existe cuando sale el correo: el
+// facturador lo registra antes (asegurarCobroDeFactura). Manda el folio: es lo
+// que de verdad quedó emitido. El cobroId que pasa el robot es el respaldo (si
+// la búsqueda por folio no decide). Sin cobro, null: el correo lleva el genérico.
+export async function cobroDelCorreo(folio, datos = {}, db = pool) {
+    const porFolio = await cobroPorFolio(folio, datos, db);
+    return porFolio || (datos.cobroId ? String(datos.cobroId) : null);
+}
+
+async function cobroPorFolio(folio, datos, db) {
+    const folioStr = String(folio || '').trim();
+    if (!folioStr) return null;
+    const tipo = datos.tipoDte || datos.tipo_documento || null;
+    try {
+        const { rows } = await db.query(
+            `SELECT cm.id, e.rut_hash
+               FROM cobro_mensual cm JOIN empresa e ON e.id = cm.empresa_id
+              WHERE TRIM(cm.folio) = $1 AND cm.es_prueba IS NOT TRUE
+                AND ($2::text IS NULL OR cm.tipo_dte IS NULL OR cm.tipo_dte::text = $2::text)
+              ORDER BY cm.created_at DESC LIMIT 5`,
+            [folioStr, tipo ? String(tipo) : null]);
+        if (rows.length === 1) return rows[0].id;
+        // Una factura y una exenta pueden compartir número: decide el RUT.
+        if (rows.length > 1 && datos.rut) {
+            const { rows: [h] } = await db.query(
+                `SELECT encode(sha256(TRIM($1)::bytea), 'hex') AS a`, [String(datos.rut)]);
+            const { generateHash } = await import('../../../../utils/crypto.js');
+            const { cleanRut } = await import('../../../../lib/rut.js');
+            const hashes = new Set([h?.a, generateHash(cleanRut(String(datos.rut)))].filter(Boolean));
+            const delRut = rows.filter((r) => hashes.has(r.rut_hash));
+            if (delRut.length === 1) return delRut[0].id;
+        }
+    } catch (e) {
+        console.log(`   ⚠️ No se pudo buscar el cobro del folio ${folioStr}: ${e.message}`);
+    }
+    return null;
+}
+
 // El asunto y el texto del correo de la factura. Aparte del envío para poder
 // verlo y probarlo sin emitir nada (29-09-2026).
 export function armarCorreoFactura(datosFactura = {}, datosExtraidos = {}) {
@@ -637,7 +682,7 @@ N° Cuenta: 70809538
 Correo: MATIAS.OLIVOS@VSVCONSULTORES.COM
 
 🌐 Pago en línea:
-https://www.flow.cl/btn.php?token=xe78c9acb73c3eff5e917d5c932a4a2f7f971abe
+${datosFactura.enlacePago || ENLACE_FLOW_GENERICO}
 
 Una vez realizado el pago, agradecemos enviar el comprobante para su registro.
 
@@ -648,8 +693,29 @@ Simple Pyme`;
     return { asunto, textoCorreo };
 }
 
+// EL ENLACE DE FLOW DE ESTA FACTURA · 31-10-2026
+// Un cobro creado con la API de Flow por el saldo de la factura, en vez del
+// botón genérico. Sin vencimiento: sirve aunque el cliente pague meses después.
+// Va acá, en el único punto por donde sale todo correo de factura (manual,
+// masivo, lote del Cobro del Mes, reenvío individual y masivo, robot por
+// folios), para que ninguno quede con el genérico. Si no hay cobro en el
+// sistema o Flow no responde, el genérico, como antes.
+export async function ponerEnlacePago(datosFactura = {}, correo = null, { crear = enlaceParaCorreo } = {}) {
+    if (datosFactura.pagada || datosFactura.enlacePago) return datosFactura;
+    const cobroId = await cobroDelCorreo(datosFactura.folio, {
+        cobroId: datosFactura.cobroId, tipoDte: datosFactura.tipoDte, rut: datosFactura.rut,
+    });
+    const r = cobroId ? await crear({ cobroId, correos: correo }) : null;
+    datosFactura.enlacePago = r?.enlace || null;
+    console.log(datosFactura.enlacePago
+        ? `   💳 Enlace de Flow de la factura ${datosFactura.folio} por $${fmtMoneda(r.monto)}${r.reutilizado ? ' (el mismo de antes)' : ''}: ${datosFactura.enlacePago}`
+        : `   ⚠️ Sin enlace de Flow para el folio ${datosFactura.folio}${cobroId ? '' : ' (no tiene cobro en el sistema)'}: el correo lleva el botón genérico.`);
+    return datosFactura;
+}
+
 async function enviarCorreo(datosFactura, datosExtraidos, rutaPDF) {
     try {
+        await ponerEnlacePago(datosFactura, datosExtraidos.correo);
         const { asunto, textoCorreo } = armarCorreoFactura(datosFactura, datosExtraidos);
 
         const mailOptions = {
@@ -798,6 +864,9 @@ export async function enviarCorreoFacturaEnSesion(page, folio, datos = {}) {
         docInfo.tramo = datos.tramo || '';
         docInfo.trabajadores = datos.trabajadores || '';
         docInfo.motivoPrecio = datos.motivoPrecio || '';
+        // Para el enlace de pago de esta factura (lo pone enviarCorreo).
+        docInfo.cobroId = datos.cobroId || null;
+        docInfo.tipoDte = datos.tipoDte || datos.tipo_documento || null;
 
         const esMarcador = (c) =>
             !c || !c.includes('@') || c.includes('No_encontrado') || c.includes('Error_al_leer');

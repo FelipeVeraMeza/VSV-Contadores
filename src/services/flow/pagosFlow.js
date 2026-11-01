@@ -262,7 +262,7 @@ export async function sincronizar({ organizacionId, desde, hasta }) {
 // ---------------------------------------------------------------------------
 export async function crearEnlace({
   organizacionId, origen, cobroId = null, empresaId = null, personaId = null, conversacionId = null,
-  asunto, monto, email, detalle = null, creadoPor = null,
+  asunto, monto, email, detalle = null, creadoPor = null, sinVencimiento = false,
 }) {
   if (!flow.flowConfigurado()) throw new ErrorPago('Flow no está configurado en este servidor (faltan FLOW_API_KEY y FLOW_SECRET_KEY).', 503)
   const total = Math.round(Number(monto) || 0)
@@ -278,17 +278,21 @@ export async function crearEnlace({
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [clave])
     const { rows: [vigente] } = await c.query(
       `SELECT ${FILA} FROM pago_flow
-        WHERE estado = 'pendiente' AND url IS NOT NULL AND vence_at > now() + interval '1 hour'
+        WHERE estado = 'pendiente' AND url IS NOT NULL
+          AND (vence_at IS NULL OR vence_at > now() + interval '1 hour')
+          -- El del correo no vence: no se le pega uno de 15 días (31-10-2026).
+          AND ($6::boolean IS NOT TRUE OR vence_at IS NULL)
           AND round(monto) = $1
           AND ( ($2::uuid IS NOT NULL AND cobro_id = $2::uuid)
              OR ($2::uuid IS NULL AND origen = $3 AND conversacion_id IS NOT DISTINCT FROM $4::uuid
                  AND COALESCE(detalle, '{}'::jsonb) = COALESCE($5::jsonb, '{}'::jsonb)) )
         ORDER BY created_at DESC LIMIT 1`,
-      [total, cobroId, origen, conversacionId, detalle ? JSON.stringify(detalle) : null])
+      [total, cobroId, origen, conversacionId, detalle ? JSON.stringify(detalle) : null, sinVencimiento])
     if (vigente) return { pago: vigente, enlace: vigente.url, reutilizado: true }
 
     const orden = nuevaOrden()
-    const vigencia = VIGENCIA_SEG[origen] || VIGENCIA_SEG.manual
+    // Sin `timeout` Flow deja la orden vigente para siempre.
+    const vigencia = sinVencimiento ? null : (VIGENCIA_SEG[origen] || VIGENCIA_SEG.manual)
     const creado = await flow.crearPago({
       commerceOrder: orden, asunto, monto: total, email: correo,
       urlConfirmacion: urlConfirmacion(), urlRetorno: urlRetorno(), vigenciaSegundos: vigencia,
@@ -302,13 +306,13 @@ export async function crearEnlace({
        RETURNING ${FILA}`,
       [organizacionId || null, orden, creado.flowOrder, creado.token, creado.enlace, origen, cobroId, empresaId,
        personaId, conversacionId, String(asunto).slice(0, 250), detalle ? JSON.stringify(detalle) : null, total,
-       correo, String(vigencia), creadoPor])
+       correo, vigencia === null ? null : String(vigencia), creadoPor])
     return { pago: fila, enlace: creado.enlace, reutilizado: false }
   })
 }
 
 /** El enlace de una factura pendiente, por su saldo (casos A01, A08–A10, A32, A33). */
-export async function enlaceDeCobro({ organizacionId, cobroId, creadoPor = null, email = null }) {
+export async function enlaceDeCobro({ organizacionId, cobroId, creadoPor = null, email = null, sinVencimiento = false }) {
   const { rows: [c] } = await pool.query(
     `SELECT cm.id, cm.empresa_id, cm.estado, TRIM(cm.folio) AS folio, to_char(cm.periodo, 'YYYY-MM') AS periodo,
             cm.monto_esperado, cm.monto_facturado, cm.monto_anulado, cm.tipo_dte::text AS tipo_dte,
@@ -331,12 +335,63 @@ export async function enlaceDeCobro({ organizacionId, cobroId, creadoPor = null,
   }).falta
   if (saldo <= 0) throw new ErrorPago('Esa factura no tiene saldo por pagar.')
   const correo = email || String(c.email_corporativo || '').split(/[;,\s]+/).find((x) => CORREO_VALIDO.test(x))
+    || await correoDeContacto(c.empresa_id)
   const mes = c.periodo ? new Date(`${c.periodo}-02T12:00:00Z`).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' }) : ''
   return crearEnlace({
     organizacionId, origen: 'cobro', cobroId: c.id, empresaId: c.empresa_id, creadoPor,
     asunto: `Factura N° ${c.folio}${mes ? ` · ${mes}` : ''} · ${c.razon_social}`,
-    monto: saldo, email: correo,
+    monto: saldo, email: correo, sinVencimiento,
   })
+}
+
+// Flow exige un correo para crear el cobro. Si la ficha de la empresa no tiene
+// uno, sirve el de un contacto activo (31-10-2026): sin esto, una empresa sin
+// correo corporativo quedaba sin enlace aunque se le hubiera mandado la factura
+// a su contador.
+async function correoDeContacto(empresaId) {
+  if (!empresaId) return null
+  const { rows } = await pool.query(
+    `SELECT lower(trim(email)) AS email FROM empresa_contacto
+      WHERE empresa_id = $1::uuid AND COALESCE(activo, true) AND email LIKE '%@%'
+      ORDER BY (rol = 'pagador') DESC, created_at LIMIT 5`, [empresaId]).catch(() => ({ rows: [] }))
+  return rows.map((r) => r.email).find((x) => CORREO_VALIDO.test(x)) || null
+}
+
+// ---------------------------------------------------------------------------
+// El enlace de Flow del correo de la factura y del recordatorio · 31-10-2026
+// ---------------------------------------------------------------------------
+// Pedido de Felipe: el correo sale tal cual, pero en vez del botón genérico de
+// Flow (el cliente escribía el monto y el pago llegaba sin factura) lleva un
+// cobro creado con la API de Flow por el saldo de ESA factura. El pago nace
+// ligado a la factura (pago_flow.cobro_id) y en «Pagos por aprobar» sale
+// «exacta»: se aprueba en bloque.
+//
+// SIN VENCIMIENTO: Flow deja la orden vigente para siempre si no se manda
+// `timeout` (documentación de payment/create). El correo de la factura vive
+// meses en la bandeja del cliente; un enlace de 15 días le habría llegado
+// vencido al que paga tarde. El recordatorio reutiliza el mismo cobro mientras
+// el saldo no cambie (un solo enlace por factura y monto).
+//
+// Nunca lanza: si Flow está caído, no hay correo o la factura no está
+// pendiente, devuelve null y el correo sale con el botón genérico (D11).
+export async function enlaceParaCorreo({ cobroId, correos = null }) {
+  if (!cobroId) return null
+  try {
+    const { rows: [c] } = await pool.query(
+      `SELECT cm.organizacion_id, TRIM(cm.folio) AS folio,
+              EXISTS (SELECT 1 FROM pago_flow p WHERE p.cobro_id = cm.id AND p.estado = 'pagado'
+                         AND p.revision = 'por_revisar') AS pagado_sin_aprobar
+         FROM cobro_mensual cm WHERE cm.id = $1::uuid`, [cobroId])
+    if (!c) return null
+    // Ya pagó por Flow y falta el visto bueno: no se le ofrece pagar otra vez.
+    if (c.pagado_sin_aprobar) return null
+    const email = String(correos || '').split(/[;,\s]+/).map((x) => x.trim().toLowerCase()).find((x) => CORREO_VALIDO.test(x)) || null
+    const r = await enlaceDeCobro({ organizacionId: c.organizacion_id, cobroId, email, sinVencimiento: true })
+    return { enlace: r.enlace, monto: Math.round(Number(r.pago.monto) || 0), reutilizado: r.reutilizado }
+  } catch (e) {
+    console.warn(`⚠️ [FLOW] Sin enlace de Flow para el correo (cobro ${cobroId}): ${e.message}`)
+    return null
+  }
 }
 
 // ---------------------------------------------------------------------------

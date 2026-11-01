@@ -13,7 +13,8 @@
 // =====================================================================
 import 'dotenv/config';
 import { pool } from '../../../../database/db.js';
-import { enviarConReintentos } from './mensajes_facturador_masivo.mjs';
+import { enviarConReintentos, ENLACE_FLOW_GENERICO } from './mensajes_facturador_masivo.mjs';
+import { enlaceParaCorreo } from '../../../../services/flow/pagosFlow.js';
 // Para que estos recordatorios aparezcan en Comunicaciones → Enviados. Antes
 // solo quedaban en la bitácora, y la pantalla de Enviados lee `correo_envio`:
 // se mandaban 40 y en pantalla no se veía ninguno.
@@ -156,7 +157,12 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
 
     const { rows } = await pool.query(
         `SELECT e.razon_social       AS "razonSocial",
+                c.id                 AS "cobroId",
                 c.folio,
+                -- Pagó por Flow y falta el visto bueno (31-10-2026): para el
+                -- cliente ya está pagada; no se le recuerda.
+                EXISTS (SELECT 1 FROM pago_flow p WHERE p.cobro_id = c.id AND p.estado = 'pagado'
+                          AND p.revision = 'por_revisar') AS "pagadoPorFlow",
                 c.monto_facturado    AS "monto",
                 -- El TOTAL con IVA del documento real: es lo que el cliente
                 -- tiene que transferir. La columna monto_facturado es neto.
@@ -206,7 +212,9 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
 
     for (const d of rows) {
         const correo = normalizarCorreos(d.correo);
-        if (!correo) {
+        if (d.pagadoPorFlow) {
+            excluidos.push({ ...d, motivo: 'ya pagó por Flow; falta aprobarlo en «Pagos por aprobar»' });
+        } else if (!correo) {
             excluidos.push({ ...d, motivo: 'no tiene correo válido registrado' });
         } else {
             destinatarios.push({ ...d, correo });
@@ -227,6 +235,7 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
 // PONCE llegan al mismo correo— era imposible saber cuál de las dos pagar.
 export function construirCorreoRecordatorio(razonSocial, {
     fechaLimite = fechaLimitePorDefecto(), folio = null, monto = null, periodo = null,
+    enlacePago = null,
 } = {}) {
     const nombre = razonSocial || 'Estimado cliente';
     const fmt = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
@@ -272,7 +281,7 @@ MATIAS.OLIVOS@VSVCONSULTORES.COM
 
 LINK DE PAGO DEBITO O CREDITO
 
-https://www.flow.cl/btn.php?token=xe78c9acb73c3eff5e917d5c932a4a2f7f971abe
+${enlacePago || ENLACE_FLOW_GENERICO}
 
 Una vez realizado el pago, agradecemos enviar el comprobante por este medio.
 
@@ -350,6 +359,10 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
         const { asunto, html } = construirCorreoRecordatorio(dest.razonSocial, {
             fechaLimite: tope,
             folio: dest.folio, monto: brutoAvisar, periodo: dest.periodo,
+            // El cobro de Flow de ESTA factura por su saldo (31-10-2026). Si ya
+            // se creó para el correo de la factura y el saldo no cambió, es el
+            // mismo enlace. Sin Flow, el botón genérico.
+            enlacePago: (await enlaceParaCorreo({ cobroId: dest.cobroId, correos: dest.correo }))?.enlace || null,
         });
         const mailOptions = {
             from: `"Matias Olivos" <matias.olivos@vsvconsultores.com>`,
