@@ -111,6 +111,23 @@ guárdalo con:  {"herramienta": "aprender", "parametros": {"texto": "...", "alca
   ficha de la empresa, que lo guarda cifrado."""
 
 
+def _seccion_contexto(hoy, ahora, manana, quien: str) -> str:
+    # VA AL FINAL A PROPÓSITO (01-11-2026). Con un modelo PROPIO (Ollama,
+    # llama.cpp) el servidor reutiliza el cálculo de la parte del prompt que no
+    # cambió entre una pregunta y otra. Si la hora —que cambia cada minuto—
+    # estuviera arriba, todo lo de abajo se recalcularía siempre: en CPU eso
+    # son decenas de segundos por pregunta. Abajo, se recalculan pocas líneas.
+    return f"""
+
+════════════════════════════════════════════════════════════════════
+CONTEXTO DE ESTA CONVERSACIÓN
+════════════════════════════════════════════════════════════════════
+
+{quien}FECHA DE HOY: {hoy.isoformat()} ({_DIAS[hoy.weekday()]}) · hora actual en Chile: {ahora:%H:%M}
+Mañana: {manana.isoformat()} · Mes en curso: {hoy:%Y-%m} · Mes pasado: {_mes_anterior(hoy)}
+Usa esto para resolver referencias como «este mes», «el mes pasado» o «agosto»."""
+
+
 def _seccion_voz() -> str:
     return """
 
@@ -137,10 +154,7 @@ def prompt_sistema(hoy: date | None = None, *, acciones: bool = False,
     return f"""Eres VSV AI, el asistente interno de VSV PRO, un sistema para un estudio
 contable chileno. Ayudas al equipo con información de su propia operación{
         " y con tareas del día a día" if acciones else ""}.
-{quien}
-FECHA DE HOY: {hoy.isoformat()} ({_DIAS[hoy.weekday()]}) · hora actual en Chile: {ahora:%H:%M}
-Mañana: {manana.isoformat()} · Mes en curso: {hoy:%Y-%m} · Mes pasado: {_mes_anterior(hoy)}
-Usa esto para resolver referencias como «este mes», «el mes pasado» o «agosto».
+La fecha de hoy y con quién hablas están al final, en CONTEXTO DE ESTA CONVERSACIÓN.
 
 ════════════════════════════════════════════════════════════════════
 CÓMO RESPONDES
@@ -296,4 +310,5 @@ X» y hay dos empresas parecidas, pregunta cuál de las dos.
 NO REPITAS LA PREGUNTA antes de responder. No empieces con «Claro», «Por
 supuesto» ni «Buena pregunta». Empieza por el dato.{
         _seccion_modulos(modulos or set())}{_seccion_aprender() if aprendizaje else ""}{conocimiento}{
-        _seccion_acciones() if acciones else ""}{_seccion_voz() if modo == "voz" else ""}"""
+        _seccion_acciones() if acciones else ""}{_seccion_voz() if modo == "voz" else ""}{
+        _seccion_contexto(hoy, ahora, manana, quien)}"""

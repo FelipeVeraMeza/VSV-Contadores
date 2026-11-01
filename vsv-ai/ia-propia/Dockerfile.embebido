@@ -1,0 +1,32 @@
+# =============================================================================
+# VSV AI «EMBEBIDO» · el modelo y la voz DENTRO del mismo contenedor
+# -----------------------------------------------------------------------------
+# Sin Ollama ni servidor de voz aparte: llama-cpp-python carga un .gguf y
+# faster-whisper transcribe, los dos en el proceso de VSV AI. Es la opción
+# «todo en el sistema». A cambio, este contenedor necesita RAM: ~6 GB para un
+# modelo 7B cuantizado (Q4_K_M) + ~1 GB para Whisper small.
+#
+#   docker build -f ia-propia/Dockerfile.embebido -t vsv-ai-embebido .
+#   docker run -v /ruta/modelos:/modelos -e VSV_API_URL=... -p 8000:8000 vsv-ai-embebido
+# =============================================================================
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
+# llama-cpp-python compila llama.cpp al instalarse: necesita compilador.
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY requirements.txt ia-propia/requirements-embebido.txt ./
+RUN pip install -r requirements.txt -r requirements-embebido.txt
+
+COPY . .
+RUN useradd --create-home --shell /bin/false vsvai && chown -R vsvai:vsvai /app
+USER vsvai
+
+ENV VSV_AI_PROVEEDOR=embebido \
+    VSV_AI_RUTA_MODELO=/modelos/modelo.gguf \
+    VSV_AI_VOZ=embebido \
+    VSV_AI_MODELO_VOZ_EMBEBIDO=small
+EXPOSE 8000
+CMD ["sh", "-c", "uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]

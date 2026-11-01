@@ -82,8 +82,51 @@ class Transcripcion:
     modelo: str
 
 
+# ---------------------------------------------------------------------------
+# DE DÓNDE SALE LA TRANSCRIPCIÓN (01-11-2026)
+# ---------------------------------------------------------------------------
+#   groq      → Whisper en Groq (necesita GROQ_API_KEY)
+#   local     → un servidor Whisper PROPIO con la API de OpenAI:
+#               speaches/faster-whisper-server, LocalAI, etc. Sin clave.
+#               VSV_AI_URL_VOZ=http://whisper:8000/v1
+#   embebido  → faster-whisper DENTRO de este proceso (pip install
+#               faster-whisper). Sin servidor aparte.
+#   auto      → (por omisión) el primero que esté configurado, prefiriendo
+#               los PROPIOS: embebido o local antes que groq.
+VOZ = os.environ.get("VSV_AI_VOZ", "auto")
+MODELO_VOZ_EMBEBIDO = os.environ.get("VSV_AI_MODELO_VOZ_EMBEBIDO", "small")
+
+
+def _faster_whisper_instalado() -> bool:
+    try:
+        import importlib.util
+        return importlib.util.find_spec("faster_whisper") is not None
+    except Exception:
+        return False
+
+
+def proveedor_voz() -> str | None:
+    pedido = os.environ.get("VSV_AI_VOZ", VOZ)
+    if pedido == "groq":
+        return "groq" if os.environ.get("GROQ_API_KEY") else None
+    if pedido == "local":
+        return "local" if os.environ.get("VSV_AI_URL_VOZ") else None
+    if pedido == "embebido":
+        return "embebido" if _faster_whisper_instalado() else None
+    if pedido == "no":
+        return None
+    # auto: lo propio primero
+    if os.environ.get("VSV_AI_URL_VOZ"):
+        return "local"
+    if os.environ.get("VSV_AI_VOZ_EMBEBIDA") == "1" and _faster_whisper_instalado():
+        return "embebido"
+    if os.environ.get("GROQ_API_KEY"):
+        return "groq"
+    return None
+
+
 def esta_disponible() -> bool:
-    return bool(os.environ.get("GROQ_API_KEY"))
+    return proveedor_voz() is not None
 
 
 def tipo_base(formato: str | None) -> str:
@@ -143,15 +186,53 @@ def limpiar(texto: str) -> str:
     return texto
 
 
+PROMPT_VOCABULARIO = ("Consulta a VSV AI, asistente de una oficina contable "
+                      "chilena: F29, IVA, Previred, SII, boletas, facturas, "
+                      "cobranza, clientes, RUT.")
+
+_WHISPER: dict = {}
+
+
+def _transcribir_embebido(datos: bytes, extension: str) -> Transcripcion:
+    """faster-whisper en este mismo proceso. El modelo se carga una vez."""
+    import tempfile
+    from faster_whisper import WhisperModel  # opcional
+    if "modelo" not in _WHISPER:
+        _WHISPER["modelo"] = WhisperModel(MODELO_VOZ_EMBEBIDO, device="cpu", compute_type="int8")
+    inicio = time.monotonic()
+    with tempfile.NamedTemporaryFile(suffix=f".{extension}") as f:
+        f.write(datos)
+        f.flush()
+        segmentos, _ = _WHISPER["modelo"].transcribe(
+            f.name, language="es", initial_prompt=PROMPT_VOCABULARIO, vad_filter=True)
+        texto = " ".join(seg.text for seg in segmentos)
+    return Transcripcion(texto=limpiar(texto), ms=int((time.monotonic() - inicio) * 1000),
+                         modelo=f"faster-whisper-{MODELO_VOZ_EMBEBIDO}")
+
+
 def transcribir(audio_base64: str, formato: str | None) -> Transcripcion:
-    clave = os.environ.get("GROQ_API_KEY")
-    if not clave:
+    proveedor = proveedor_voz()
+    if proveedor is None:
         raise ErrorVoz("La voz no está habilitada en este ambiente.", status=503)
 
     datos, extension = decodificar(audio_base64, formato)
+    if proveedor == "embebido":
+        try:
+            return _transcribir_embebido(datos, extension)
+        except Exception as e:
+            raise RuntimeError(f"faster-whisper falló: {type(e).__name__}: {e}") from e
+
+    if proveedor == "local":
+        url = os.environ["VSV_AI_URL_VOZ"].rstrip("/") + "/audio/transcriptions"
+        clave = os.environ.get("VSV_AI_CLAVE_VOZ")   # opcional y PROPIA
+        modelo = os.environ.get("VSV_AI_MODELO_VOZ", "Systran/faster-whisper-small")
+    else:
+        url = "https://api.groq.com/openai/v1/audio/transcriptions"
+        clave = os.environ.get("GROQ_API_KEY")
+        modelo = MODELO_VOZ
     cuerpo, tipo_contenido = armar_multipart(
         {
-            "model": MODELO_VOZ,
+            "model": modelo,
             # Fijar el idioma evita que una pregunta corta («¿y julio?») se
             # detecte como portugués o italiano y salga traducida.
             "language": "es",
@@ -159,25 +240,20 @@ def transcribir(audio_base64: str, formato: str | None) -> Transcripcion:
             "temperature": "0",
             # El contexto ayuda a Whisper con el vocabulario del negocio: sin
             # esto, «F29» sale «efe veintinueve» y «Previred», «previ red».
-            "prompt": ("Consulta a VSV AI, asistente de una oficina contable "
-                       "chilena: F29, IVA, Previred, SII, boletas, facturas, "
-                       "cobranza, clientes, RUT."),
+            "prompt": PROMPT_VOCABULARIO,
         },
         datos, f"audio.{extension}", tipo_base(formato),
     )
 
-    peticion = urllib.request.Request(
-        "https://api.groq.com/openai/v1/audio/transcriptions",
-        data=cuerpo,
-        headers={
-            "Content-Type": tipo_contenido,
-            "Authorization": f"Bearer {clave}",
-            # Sin User-Agent, Cloudflare responde 403 (ver provider.py).
-            "User-Agent": "vsv-ai/0.1",
-            "Accept": "application/json",
-        },
-        method="POST",
-    )
+    cabeceras = {
+        "Content-Type": tipo_contenido,
+        # Sin User-Agent, Cloudflare responde 403 (ver provider.py).
+        "User-Agent": "vsv-ai/0.1",
+        "Accept": "application/json",
+    }
+    if clave:
+        cabeceras["Authorization"] = f"Bearer {clave}"
+    peticion = urllib.request.Request(url, data=cuerpo, headers=cabeceras, method="POST")
 
     inicio = time.monotonic()
     try:
@@ -189,8 +265,8 @@ def transcribir(audio_base64: str, formato: str | None) -> Transcripcion:
             raise ErrorVoz("Hay muchas consultas en este momento. Espera unos segundos.",
                            status=503) from e
         if e.code == 401:
-            raise RuntimeError("Groq: la clave no es válida.") from e
-        raise RuntimeError(f"Groq (voz) respondió {e.code}: {detalle}") from e
+            raise RuntimeError(f"{proveedor}: la clave no es válida.") from e
+        raise RuntimeError(f"{proveedor} (voz) respondió {e.code}: {detalle}") from e
     except (urllib.error.URLError, TimeoutError) as e:
         raise ErrorVoz("No se pudo transcribir el audio. Inténtalo de nuevo.",
                        status=503) from e
@@ -198,5 +274,5 @@ def transcribir(audio_base64: str, formato: str | None) -> Transcripcion:
     return Transcripcion(
         texto=limpiar(respuesta.get("text", "")),
         ms=int((time.monotonic() - inicio) * 1000),
-        modelo=MODELO_VOZ,
+        modelo=modelo,
     )

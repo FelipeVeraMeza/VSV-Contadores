@@ -314,7 +314,107 @@ def _generar_groq(*, sistema: str, mensajes: list[dict], modelo: str,
     )
 
 
-PROVEEDORES = {"ollama", "groq"}
+# ---------------------------------------------------------------------------
+# IA PROPIA · sin API key de nadie (01-11-2026)
+# ---------------------------------------------------------------------------
+# Tres formas de tener el modelo en casa. Ninguna necesita clave ni manda datos
+# fuera de la infraestructura de VSV:
+#
+#   ollama    → un servidor Ollama (ya existía). El más fácil de operar.
+#   local     → CUALQUIER servidor compatible con la API de OpenAI corriendo
+#               en casa: llama.cpp (llama-server), vLLM, LM Studio, LocalAI,
+#               o el propio Ollama en /v1. Se apunta con VSV_AI_URL_MODELO.
+#   embebido  → el modelo DENTRO de este proceso, con llama-cpp-python y un
+#               archivo .gguf (VSV_AI_RUTA_MODELO). Sin servidor aparte: es la
+#               opción «todo en el sistema». Pide más RAM al contenedor.
+#
+# Groq queda como opción, no como requisito.
+def _url_local() -> str:
+    return (os.environ.get("VSV_AI_URL_MODELO") or "http://localhost:8080/v1").rstrip("/")
+
+
+def _generar_local(*, sistema: str, mensajes: list[dict], modelo: str,
+                   temperatura: float = 0.1, max_tokens: int = 512) -> Respuesta:
+    inicio = time.monotonic()
+    cabeceras = {"Content-Type": "application/json", "User-Agent": "vsv-ai/0.1"}
+    # Algunos servidores (vLLM, LocalAI) se pueden proteger con una clave
+    # PROPIA. Es opcional y es de VSV, no de un proveedor externo.
+    if os.environ.get("VSV_AI_CLAVE_MODELO"):
+        cabeceras["Authorization"] = f"Bearer {os.environ['VSV_AI_CLAVE_MODELO']}"
+    peticion = urllib.request.Request(
+        f"{_url_local()}/chat/completions",
+        data=json.dumps({
+            "model": modelo,
+            "messages": [{"role": "system", "content": sistema}, *mensajes],
+            "temperature": temperatura,
+            "max_tokens": max_tokens,
+            "stream": False,
+        }).encode("utf-8"),
+        headers=cabeceras, method="POST",
+    )
+    with urllib.request.urlopen(peticion, timeout=TIEMPO_LIMITE_S) as r:
+        datos = json.loads(r.read().decode("utf-8"))
+    uso = datos.get("usage") or {}
+    return Respuesta(
+        texto=((datos.get("choices") or [{}])[0].get("message") or {}).get("content", ""),
+        ms=int((time.monotonic() - inicio) * 1000),
+        tokens_entrada=uso.get("prompt_tokens"), tokens_salida=uso.get("completion_tokens"),
+        modelo=modelo,
+    )
+
+
+_EMBEBIDO: dict = {}
+_EMBEBIDO_CANDADO = threading.Lock()
+
+
+def _modelo_embebido():
+    """Se carga UNA vez por proceso: cargar un .gguf de 4 GB en cada pregunta
+    sería inutilizable. El candado evita que dos preguntas simultáneas al
+    arrancar lo carguen dos veces y dupliquen la RAM."""
+    with _EMBEBIDO_CANDADO:
+        if "llm" not in _EMBEBIDO:
+            ruta = os.environ.get("VSV_AI_RUTA_MODELO")
+            if not ruta or not os.path.exists(ruta):
+                raise RuntimeError("Falta el archivo del modelo (VSV_AI_RUTA_MODELO).")
+            from llama_cpp import Llama  # opcional: solo si se usa «embebido»
+            _EMBEBIDO["llm"] = Llama(
+                model_path=ruta,
+                n_ctx=int(os.environ.get("VSV_AI_CONTEXTO", "8192")),
+                n_threads=int(os.environ.get("VSV_AI_HILOS", str(os.cpu_count() or 4))),
+                verbose=False,
+            )
+        return _EMBEBIDO["llm"]
+
+
+def _generar_embebido(*, sistema: str, mensajes: list[dict], modelo: str,
+                      temperatura: float = 0.1, max_tokens: int = 512) -> Respuesta:
+    inicio = time.monotonic()
+    llm = _modelo_embebido()
+    # Una pregunta a la vez sobre el mismo modelo: llama.cpp no es reentrante.
+    with _EMBEBIDO_CANDADO:
+        datos = llm.create_chat_completion(
+            messages=[{"role": "system", "content": sistema}, *mensajes],
+            temperature=temperatura, max_tokens=max_tokens,
+        )
+    uso = datos.get("usage") or {}
+    return Respuesta(
+        texto=((datos.get("choices") or [{}])[0].get("message") or {}).get("content", ""),
+        ms=int((time.monotonic() - inicio) * 1000),
+        tokens_entrada=uso.get("prompt_tokens"), tokens_salida=uso.get("completion_tokens"),
+        modelo=modelo or os.path.basename(os.environ.get("VSV_AI_RUTA_MODELO", "")),
+    )
+
+
+def embebido_instalado() -> bool:
+    try:
+        import importlib.util
+        return importlib.util.find_spec("llama_cpp") is not None
+    except Exception:
+        return False
+
+
+PROVEEDORES = {"ollama", "groq", "local", "embebido"}
+PROPIOS = {"ollama", "local", "embebido"}   # sin API key de terceros
 
 
 def generar(*, modelo: str, sistema: str, mensajes: list[dict],
@@ -325,7 +425,8 @@ def generar(*, modelo: str, sistema: str, mensajes: list[dict],
     temperatura y max_tokens vienen del protocolo del benchmark: TODOS los
     modelos tienen que recibir las mismas condiciones o la comparación no vale.
     """
-    if not modelo:
+    # En «embebido» el modelo ES el archivo .gguf: el nombre es opcional.
+    if not modelo and proveedor != "embebido":
         raise ValueError("Falta indicar el modelo.")
     if proveedor not in PROVEEDORES:
         raise ValueError(
@@ -334,6 +435,12 @@ def generar(*, modelo: str, sistema: str, mensajes: list[dict],
     if proveedor == "groq":
         return _generar_groq(sistema=sistema, mensajes=mensajes, modelo=modelo,
                              temperatura=temperatura, max_tokens=max_tokens)
+    if proveedor == "local":
+        return _generar_local(sistema=sistema, mensajes=mensajes, modelo=modelo,
+                              temperatura=temperatura, max_tokens=max_tokens)
+    if proveedor == "embebido":
+        return _generar_embebido(sistema=sistema, mensajes=mensajes, modelo=modelo,
+                                 temperatura=temperatura, max_tokens=max_tokens)
     return _generar_ollama(sistema=sistema, mensajes=mensajes, modelo=modelo,
                            temperatura=temperatura, max_tokens=max_tokens, host=host)
 
@@ -387,6 +494,15 @@ def esta_disponible(host: str | None = None, proveedor: str | None = None) -> bo
     proveedor = proveedor or os.environ.get("VSV_AI_PROVEEDOR", "ollama")
     if proveedor == "groq":
         return bool(os.environ.get("GROQ_API_KEY"))
+    if proveedor == "embebido":
+        ruta = os.environ.get("VSV_AI_RUTA_MODELO")
+        return bool(ruta and os.path.exists(ruta) and embebido_instalado())
+    if proveedor == "local":
+        try:
+            with urllib.request.urlopen(f"{_url_local()}/models", timeout=5) as r:
+                return r.status == 200
+        except (urllib.error.URLError, OSError):
+            return False
     try:
         with urllib.request.urlopen(f"{_host_ollama(host)}/api/tags", timeout=5) as r:
             return r.status == 200

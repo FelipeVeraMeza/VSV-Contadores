@@ -136,6 +136,7 @@ python tests/test_voz.py          # 29 · micrófono → texto, sin red
 python tests/test_acciones.py     # 60 · acciones con confirmación y resumen del día
 python tests/test_modulos.py      # 63 · todos los módulos: rutas reales, empresa, privacidad
 python tests/test_aprendizaje.py  # 25 · aprender, usar lo aprendido, olvidar
+python tests/test_ia_propia.py    # 25 · modelo y voz propios, sin ninguna API key
 node ../tmp/test_puente.mjs       # 36 · el puente en el backend de VSV PRO
 ```
 
@@ -186,6 +187,13 @@ uvicorn api.main:app --reload
 | `VSV_AI_MODELO_VOZ` | Modelo de transcripción | `whisper-large-v3-turbo` |
 | `VSV_AI_ACCIONES` | `0` vuelve el asistente a solo lectura | `1` |
 | `VSV_AI_APRENDER` | `0` deja de aprender y de usar lo aprendido | `1` |
+| `VSV_AI_PROVEEDOR` | `ollama`, `local`, `embebido` (propios, sin API key) o `groq` | `ollama` |
+| `VSV_AI_URL_MODELO` | Servidor compatible OpenAI propio (llama.cpp, vLLM…) | — |
+| `VSV_AI_RUTA_MODELO` | Archivo `.gguf` para `embebido` | — |
+| `VSV_AI_URL_VOZ` | Whisper propio (speaches/faster-whisper) | — |
+| `VSV_AI_VOZ` | `auto`, `local`, `embebido`, `groq` o `no` | `auto` |
+
+**IA propia, sin API key:** ver `docs/ia-propia.md` y `ia-propia/`.
 
 ---
 

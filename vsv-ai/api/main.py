@@ -55,7 +55,9 @@ PROVEEDOR = os.environ.get("VSV_AI_PROVEEDOR", "ollama")
 #   curl -H "Authorization: Bearer $GROQ_API_KEY" https://api.groq.com/openai/v1/models
 MODELO = os.environ.get(
     "VSV_AI_MODELO",
-    "qwen/qwen3.8-27b" if PROVEEDOR == "groq" else "qwen2.5:7b",
+    "qwen/qwen3.8-27b" if PROVEEDOR == "groq"
+    else os.path.basename(os.environ.get("VSV_AI_RUTA_MODELO", "")) if PROVEEDOR == "embebido"
+    else "qwen2.5:7b",
 )
 VSV_API_URL = os.environ.get("VSV_API_URL", "")
 
@@ -211,6 +213,9 @@ def salud(verificar_modelo: bool = False):
         # La voz va por Groq aunque el modelo de chat corra en Ollama: basta
         # con que exista la clave.
         "voz_disponible": voz.esta_disponible(),
+        "voz_proveedor": voz.proveedor_voz(),
+        # ¿Todo corre en casa? Sin API key de terceros ni datos que salgan.
+        "ia_propia": PROVEEDOR in provider.PROPIOS and voz.proveedor_voz() in (None, "local", "embebido"),
         "acciones": ACCIONES,
         "aprendizaje": APRENDER,
         "modelos": ([m["nombre"] for m in provider.modelos_disponibles()]
