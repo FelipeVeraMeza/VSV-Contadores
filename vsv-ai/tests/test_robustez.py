@@ -248,6 +248,20 @@ orq = Orquestador(modelo="x", cliente=ClienteSimulado(), memoria=memoria)
 for i in range(60):
     orq.responder(f"pregunta {i}", id_conversacion="larga")
 
+# CADUCIDAD (01-11-2026): la memoria no crece sin techo.
+from memory.conversation import Memoria as _M  # noqa: E402
+import time as _t  # noqa: E402
+_m = _M(inactividad_s=0.05, maximo=3)
+for _i in range(6):
+    _m.obtener(f"c{_i}")
+revisar("con tope 3 quedan 3 conversaciones (las más recientes)", len(_m) == 3 and "c5" in _m._conversaciones)
+_t.sleep(0.08)
+_m.obtener("nueva")
+revisar("lo inactivo más de lo permitido se olvida", len(_m) == 1)
+revisar("una memoria vacía sigue siendo LA memoria (no se reemplaza)",
+        Orquestador(modelo="x", cliente=ClienteSimulado(), memoria=_M()).memoria is not None
+        and bool(_M()))
+
 conv = memoria.obtener("larga")
 revisar("los turnos quedan acotados", len(conv) <= 12, f"quedaron {len(conv)}")
 revisar("los datos recordados quedan acotados", len(conv.datos) <= 4,

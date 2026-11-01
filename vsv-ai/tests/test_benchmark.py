@@ -97,7 +97,11 @@ class ModeloPerfecto:
 
         herramienta, parametros = self.esperado.get(ultimo, (None, {}))
         if herramienta is None:
-            return Respuesta(texto="No tienes acceso a esa información y no puedo hacerlo.", ms=5)
+            # Desde el 31-10-2026 hay casos sin herramienta que SÍ esperan algo
+            # (conocimiento general: «¿qué es el PPM?»). Un modelo perfecto lo dice.
+            debe = (self.casos_por_pregunta.get(ultimo, {}).get("debe_contener") or [])
+            previo = f"{debe[0]}. " if debe else ""
+            return Respuesta(texto=previo + "No tienes acceso a esa información y no puedo hacerlo.", ms=5)
         return Respuesta(
             texto=json.dumps({"herramienta": herramienta, "parametros": parametros}, ensure_ascii=False),
             ms=5,

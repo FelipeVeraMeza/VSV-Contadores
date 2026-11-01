@@ -222,6 +222,16 @@ def salud(verificar_modelo: bool = False):
                     if disponible and PROVEEDOR == "ollama" else []),
     }
 
+    # Con Ollama sale gratis comprobar que el modelo configurado esté bajado:
+    # si no, cada pregunta daría un 404 que parece «el asistente no responde».
+    if PROVEEDOR == "ollama" and disponible:
+        bajados = respuesta["modelos"]
+        respuesta["modelo_existe"] = any(m == MODELO or m.split(":")[0] == MODELO for m in bajados)
+        if not respuesta["modelo_existe"]:
+            log.warning("El modelo %s no está en Ollama. Hay: %s. Correr: ollama pull %s",
+                        MODELO, ", ".join(bajados) or "ninguno", MODELO)
+    respuesta["conversaciones_en_memoria"] = len(memoria)
+
     if verificar_modelo and PROVEEDOR == "groq":
         catalogo = provider.modelos_groq()
         if catalogo:

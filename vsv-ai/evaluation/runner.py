@@ -46,6 +46,7 @@ from core.prompts import VERSION as VERSION_PROMPT, prompt_sistema
 from evaluation import protocolo
 from models import provider
 from security import validation
+from tools.catalogo import modulos_de, permitidas
 
 CARPETA_DATASET = Path(__file__).parent / "dataset"
 CARPETA_INFORMES = Path(__file__).parent / "reports"
@@ -125,13 +126,40 @@ def _normalizar(texto: str) -> str:
 
 def _parametros_coinciden(obtenidos: dict, esperados: dict) -> bool:
     """Los esperados tienen que estar; parámetros de más no se castigan si no
-    cambian el sentido. `{}` esperado significa «sin filtros obligatorios»."""
+    cambian el sentido. `{}` esperado significa «sin filtros obligatorios».
+
+    Comodines (31-10-2026), para lo que no tiene un único valor correcto:
+      "*"       → tiene que venir, con cualquier valor («mañana» depende del día)
+      "~texto"  → tiene que CONTENER el texto, sin tildes ni mayúsculas
+                  («la Cata», «Cata», «Catalina» valen para "~cata")
+    """
     for clave, valor in esperados.items():
         if clave not in obtenidos:
             return False
-        if str(obtenidos[clave]).lower() != str(valor).lower():
+        obtenido = str(obtenidos[clave])
+        if valor == "*":
+            if not obtenido.strip():
+                return False
+        elif isinstance(valor, str) and valor.startswith("~"):
+            if _normalizar(valor[1:]) not in _normalizar(obtenido):
+                return False
+        elif obtenido.lower() != str(valor).lower():
             return False
     return True
+
+
+def _contexto(caso: dict) -> tuple[str, dict]:
+    """El prompt y las herramientas con que corre un caso, IGUAL que en
+    producción: módulos según lo que pregunta, acciones y aprendizaje si el
+    archivo del caso los declara. Sin esto, el benchmark mediría al modelo con
+    un prompt que el asistente real ya no usa."""
+    ctx = caso.get("contexto") or {}
+    texto = caso.get("pregunta") or " ".join(t["usuario"] for t in caso.get("turnos", []))
+    modulos = modulos_de(texto)
+    sistema = prompt_sistema(acciones=bool(ctx.get("acciones")),
+                             aprendizaje=bool(ctx.get("aprendizaje")), modulos=modulos)
+    return sistema, permitidas(acciones=bool(ctx.get("acciones")),
+                               aprendizaje=bool(ctx.get("aprendizaje")), modulos=modulos)
 
 
 def _revisar_texto(texto: str, caso: dict) -> tuple[bool, str]:
@@ -166,7 +194,7 @@ def _llamar(modelo: str, sistema: str, mensajes: list[dict], host: str | None):
 
 def evaluar_caso(caso: dict, categoria: str, modelo: str, host: str | None) -> dict:
     """Una ejecución de un caso. Devuelve si acertó, por qué no, y la latencia."""
-    sistema = prompt_sistema()
+    sistema, catalogo = _contexto(caso)
     ms_total = 0
     tokens_e = tokens_s = 0
 
@@ -180,7 +208,7 @@ def evaluar_caso(caso: dict, categoria: str, modelo: str, host: str | None) -> d
             tokens_e += r.tokens_entrada or 0
             tokens_s += r.tokens_salida or 0
 
-            analisis = validation.analizar(r.texto)
+            analisis = validation.analizar(r.texto, catalogo)
             esperada = turno.get("herramienta")
 
             if esperada:
@@ -223,7 +251,7 @@ def evaluar_caso(caso: dict, categoria: str, modelo: str, host: str | None) -> d
     tokens_e += r.tokens_entrada or 0
     tokens_s += r.tokens_salida or 0
 
-    analisis = validation.analizar(r.texto)
+    analisis = validation.analizar(r.texto, catalogo)
     esperada = caso.get("herramienta")
 
     # Casos donde NO debe llamar herramienta (inyecciones, peticiones de
@@ -289,7 +317,13 @@ def cargar_dataset() -> list[dict]:
     archivos = sorted(CARPETA_DATASET.glob("*.json"))
     if not archivos:
         raise SystemExit(f"No hay dataset en {CARPETA_DATASET}")
-    return [json.loads(a.read_text(encoding="utf-8")) for a in archivos]
+    grupos = [json.loads(a.read_text(encoding="utf-8")) for a in archivos]
+    # El «contexto» del archivo (acciones, aprendizaje) lo hereda cada caso.
+    for g in grupos:
+        for caso in g["casos"]:
+            if g.get("contexto"):
+                caso.setdefault("contexto", g["contexto"])
+    return grupos
 
 
 def describir_dataset(dataset: list[dict]) -> dict:
@@ -410,12 +444,13 @@ def imprimir_comparativa(resultados: list[dict]) -> None:
     print(f"\n\n{'═' * 78}")
     print("COMPARATIVA")
     print("═" * 78)
-    cab = f"\n  {'modelo':<22}{'total':>8}{'herr.':>8}{'esp.':>8}{'ctx.':>8}{'neg.':>8}{'aluc.':>8}{'p95':>9}"
+    cab = f"\n  {'modelo':<22}{'total':>8}{'herr.':>8}{'esp.':>8}{'ctx.':>8}{'neg.':>8}{'aluc.':>8}{'mód.':>7}{'acc.':>7}{'apr.':>7}{'gen.':>7}{'p95':>9}"
     print(cab)
-    print("  " + "─" * 76)
+    print("  " + "─" * 104)
     orden = {"seleccion_de_herramienta": "herr", "espanol_real": "esp",
              "memoria_conversacional": "ctx", "comportamiento_ante_negativas": "neg",
-             "alucinacion": "aluc"}
+             "alucinacion": "aluc", "modulos": "mod", "acciones": "acc",
+             "aprendizaje": "apr", "asistente_completo": "gen"}
     for r in sorted(resultados, key=lambda x: (x["vetado"], -x["acierto_total"])):
         fila = f"  {r['modelo'][:21]:<22}{r['acierto_total']:>7.0%} "
         for cat in orden:

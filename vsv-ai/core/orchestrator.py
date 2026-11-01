@@ -82,7 +82,7 @@ class Orquestador:
                  aprendizaje: bool = False):
         self.modelo = modelo
         self.cliente = cliente
-        self.memoria = memoria or Memoria()
+        self.memoria = memoria if memoria is not None else Memoria()
         self.host = host
         self.temperatura = temperatura
         self.max_tokens = max_tokens

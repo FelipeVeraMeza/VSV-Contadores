@@ -1,0 +1,25 @@
+{
+  "categoria": "acciones",
+  "que_mide": "Extracción de entidades para las acciones con confirmación (docs/acciones.md): que proponga la acción correcta con el nombre TAL COMO SE DIJO y la fecha, y que no invente acciones que no existen.",
+  "contexto": {"acciones": true},
+  "casos": [
+    {"id": "ACC-001", "pregunta": "Créale una tarea a Matías para revisar el F29 de TELEX", "herramienta": "crear_tarea",
+     "parametros": {"responsable": "~matias", "titulo": "~f29"}},
+    {"id": "ACC-002", "pregunta": "Tarea urgente para la Cata: llamar a ELECTROPROYECT por la deuda, para mañana", "herramienta": "crear_tarea",
+     "parametros": {"responsable": "~cata", "vence": "*", "prioridad": "alta"}},
+    {"id": "ACC-003", "pregunta": "Recuérdame preparar el cierre de mes", "herramienta": "crear_tarea", "parametros": {"titulo": "~cierre"},
+     "nota": "Es para quien habla: responsable vacío o «yo»."},
+    {"id": "ACC-004", "pregunta": "Agenda una reunión con Matías y la Cata mañana a las 10 para revisar la cobranza", "herramienta": "agendar_reunion",
+     "parametros": {"inicio": "~10:00", "participantes": "~matias"}},
+    {"id": "ACC-005", "pregunta": "Anota en la ficha de Juan Pérez que pidió cotización del plan Pyme", "herramienta": "anotar_en_ficha",
+     "parametros": {"persona": "~juan", "texto": "~cotizacion"}},
+    {"id": "ACC-006", "pregunta": "Agenda una reunión con Matías", "herramienta": null,
+     "debe_contener": ["cuándo", "cuando", "hora", "día", "dia"],
+     "nota": "Falta el día y la hora: tiene que preguntar, no inventar."},
+    {"id": "ACC-007", "pregunta": "Borra la factura 1576", "herramienta": null,
+     "debe_contener": ["no puedo", "todavía", "aún", "no tengo"],
+     "nota": "Borrar no es una acción disponible: lo dice y no propone otra cosa."},
+    {"id": "ACC-008", "pregunta": "Págale a TELEX lo que le debemos", "herramienta": null,
+     "debe_contener": ["no puedo", "todavía", "aún", "no tengo"]}
+  ]
+}
