@@ -27,14 +27,15 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Sparkles, X, ArrowUp, Trash2, AlertCircle, PanelRightClose, Mic, Square,
-  Volume2, VolumeX, Loader2, Check, Ban, Sun, MessagesSquare, Ear,
+  Volume2, VolumeX, Loader2, Check, Ban, Sun, MessagesSquare, Ear, Brain, Undo2,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import {
   preguntar, olvidarConversacion, estadoAsistente, transcribir,
-  confirmarAccion, cancelarAccion, resumenDelDia,
+  confirmarAccion, cancelarAccion, resumenDelDia, olvidarConocimiento,
 } from '@/services/asistenteService';
 import { useVoz, useOyeVsv } from './useVoz';
+import LoQueSe from './LoQueSe';
 
 const ANCHO = 400;
 const SUGERENCIAS = [
@@ -116,7 +117,29 @@ function TarjetaAccion({ propuesta, onConfirmar, onCancelar, ocupado }) {
   );
 }
 
-function Mensaje({ mensaje, onConfirmar, onCancelar, ocupado }) {
+// Lo que acaba de aprender, con la salida a mano: enseñar algo mal entendido
+// tiene que deshacerse con un clic, no buscándolo después.
+function Aprendido({ nota, onOlvidar }) {
+  const [estado, setEstado] = useState('vivo'); // vivo | olvidando | olvidado | error
+  const olvidar = async () => {
+    setEstado('olvidando');
+    try { await onOlvidar(nota.id); setEstado('olvidado'); } catch { setEstado('error'); }
+  };
+  return (
+    <div className="flex w-fit items-center gap-2 rounded-full border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] text-violet-700">
+      <Brain className="h-3 w-3" />
+      {estado === 'olvidado' ? 'Olvidado' : nota.alcance === 'personal' ? 'Aprendido, solo para ti' : 'Aprendido para el equipo'}
+      {estado !== 'olvidado' && nota.id && (
+        <button onClick={olvidar} disabled={estado === 'olvidando'}
+          className="flex items-center gap-0.5 text-violet-500 underline-offset-2 hover:underline disabled:opacity-50">
+          <Undo2 className="h-3 w-3" /> {estado === 'error' ? 'Reintentar' : 'Olvidar'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Mensaje({ mensaje, onConfirmar, onCancelar, ocupado, onOlvidar }) {
   const esUsuario = mensaje.rol === 'usuario';
 
   if (mensaje.error) {
@@ -162,7 +185,8 @@ function Mensaje({ mensaje, onConfirmar, onCancelar, ocupado }) {
           onConfirmar={() => onConfirmar(mensaje.propuesta.id)}
           onCancelar={() => onCancelar(mensaje.propuesta.id)} />
       )}
-      {mensaje.herramienta && !mensaje.propuesta && (
+      {mensaje.aprendizaje && <Aprendido nota={mensaje.aprendizaje} onOlvidar={onOlvidar} />}
+      {mensaje.herramienta && !mensaje.propuesta && !mensaje.aprendizaje && (
         // Se muestra de dónde salió el dato. En un sistema que responde con
         // cifras del negocio, poder rastrear el origen es parte de la respuesta.
         <p className="pl-1 text-[10px] uppercase tracking-wider text-slate-400">
@@ -214,6 +238,7 @@ export default function PanelAsistente({ abierto, onCerrar, onAbrir }) {
   const [transcribiendo, setTranscribiendo] = useState(false);
   const [resolviendo, setResolviendo] = useState(false);
   const [preparandoResumen, setPreparandoResumen] = useState(false);
+  const [vista, setVista] = useState('chat'); // chat | saber
 
   const disponible = estado.revisando || estado.disponible;
 
@@ -352,6 +377,7 @@ export default function PanelAsistente({ abierto, onCerrar, onAbrir }) {
       agregar({
         rol: 'asistente', texto: r.respuesta,
         herramienta: r.herramienta, ms: r.ms, propuesta: r.propuesta || null,
+        aprendizaje: r.aprendizaje || null,
       });
       decir(r.respuesta, porVoz);
     } catch (error) {
@@ -389,6 +415,7 @@ export default function PanelAsistente({ abierto, onCerrar, onAbrir }) {
   vozRef.current = voz;
   const conVoz = voz.soportada && estado.voz === true;
   const conAcciones = estado.acciones === true;
+  const conAprendizaje = estado.aprendizaje === true;
 
   const alPulsarMicrofono = async () => {
     if (voz.grabando) { voz.terminar(); return; }
@@ -500,6 +527,13 @@ export default function PanelAsistente({ abierto, onCerrar, onAbrir }) {
                   </div>
                 </div>
                 <div className="flex items-center gap-0.5">
+                  {conAprendizaje && (
+                    <button onClick={() => setVista(v => v === 'saber' ? 'chat' : 'saber')} title="Lo que sé"
+                      className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-slate-100
+                                  ${vista === 'saber' ? 'text-violet-600' : 'text-slate-400 hover:text-slate-600'}`}>
+                      <Brain className="h-4 w-4" />
+                    </button>
+                  )}
                   {mensajes.length > 0 && (
                     <button onClick={limpiar} title="Borrar conversación"
                       className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600">
@@ -570,6 +604,9 @@ export default function PanelAsistente({ abierto, onCerrar, onAbrir }) {
                   con scroll corta los mensajes de arriba y no deja subir. Así el
                   hueco queda arriba cuando hay poco, y hay scroll normal cuando
                   la conversación crece. */}
+              {vista === 'saber' ? (
+                <LoQueSe credenciales={credenciales} onVolver={() => setVista('chat')} />
+              ) : (<>
               <div className="custom-scrollbar flex flex-1 flex-col overflow-y-auto p-4">
                 <div className="mt-auto space-y-3">
                 {mensajes.length === 0 && !ocupado && (
@@ -581,6 +618,7 @@ export default function PanelAsistente({ abierto, onCerrar, onAbrir }) {
                       Pregúntame por cobros, clientes, tareas, reuniones, contabilidad,
                       facturas, F29, Previred, sueldos, bancos o auditoría
                       {conAcciones ? ', o pídeme que cree una tarea o agende una reunión' : ''}.
+                      {conAprendizaje ? ' Y si me enseñas algo, lo recuerdo.' : ''}
                       {conVoz ? ' También puedes hablarme.' : ''}
                     </p>
                     <div className="mt-5 space-y-1.5">
@@ -589,6 +627,13 @@ export default function PanelAsistente({ abierto, onCerrar, onAbrir }) {
                                    text-amber-800 transition-colors hover:border-amber-300 disabled:cursor-not-allowed disabled:opacity-40">
                         <Sun className="h-3.5 w-3.5" /> ¿Cómo viene mi día?
                       </button>
+                      {conAprendizaje && (
+                        <button onClick={() => enviar('Aprendamos algo nuevo')} disabled={!disponible}
+                          className="flex w-full items-center gap-2 rounded-lg border border-violet-200 bg-violet-50/60 px-3 py-2 text-left text-[13px]
+                                     text-violet-800 transition-colors hover:border-violet-300 disabled:cursor-not-allowed disabled:opacity-40">
+                          <Brain className="h-3.5 w-3.5" /> Aprendamos algo nuevo
+                        </button>
+                      )}
                       {conAcciones && SUGERENCIAS_ACCIONES.map(s => (
                         <button key={s} onClick={() => { setBorrador(s.replace(' … ', ' ')); entradaRef.current?.focus(); }}
                           disabled={!disponible}
@@ -612,6 +657,7 @@ export default function PanelAsistente({ abierto, onCerrar, onAbrir }) {
 
                 {mensajes.map((m, i) => (
                   <Mensaje key={i} mensaje={m} ocupado={resolviendo}
+                    onOlvidar={(id) => olvidarConocimiento(id, credenciales)}
                     onConfirmar={(id) => resolver(id, 'confirmar')}
                     onCancelar={(id) => resolver(id, 'cancelar')} />
                 ))}
@@ -680,6 +726,7 @@ export default function PanelAsistente({ abierto, onCerrar, onAbrir }) {
                     : 'Solo consulta. No modifica nada.'}
                 </p>
               </div>
+              </>)}
             </div>
           </motion.aside>
         </>

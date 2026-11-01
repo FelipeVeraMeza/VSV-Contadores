@@ -36,7 +36,8 @@ from memory.conversation import Conversacion, Memoria
 from models import provider
 from security import validation
 from tools import acciones as modulo_acciones
-from tools.catalogo import ACCIONES_POR_NOMBRE, modulos_de, permitidas
+from memory import conocimiento as modulo_conocimiento
+from tools.catalogo import ACCIONES_POR_NOMBRE, APRENDIZAJE_POR_NOMBRE, modulos_de, permitidas
 from tools.cliente import ResultadoHerramienta
 
 # Tope de herramientas por pregunta. Hoy ninguna pregunta del dataset necesita
@@ -68,6 +69,8 @@ class RespuestaAsistente:
     traza: Traza = field(default_factory=Traza)
     # Una acción armada y SIN ejecutar, esperando que la persona confirme.
     propuesta: Any = None
+    # Lo que se acaba de aprender, para mostrarlo con «Olvidar».
+    aprendizaje: Any = None
 
 
 class Orquestador:
@@ -75,7 +78,8 @@ class Orquestador:
                  host: str | None = None, temperatura: float = 0.1,
                  max_tokens: int = 512, proveedor: str = "ollama",
                  acciones: bool = False, propuestas: Any = None,
-                 sesion: str = "", usuario: str | None = None, modo: str = "texto"):
+                 sesion: str = "", usuario: str | None = None, modo: str = "texto",
+                 aprendizaje: bool = False):
         self.modelo = modelo
         self.cliente = cliente
         self.memoria = memoria or Memoria()
@@ -92,8 +96,12 @@ class Orquestador:
         self.sesion = sesion
         self.usuario = usuario
         self.modo = modo
+        # APRENDIZAJE · lo que el equipo le enseña, guardado en VSV PRO. Apagado
+        # por omisión (benchmark, WhatsApp); el asistente interno lo enciende.
+        self.aprendizaje = aprendizaje
+        self.conocimiento = ""
         self.modulos: set[str] = set()
-        self.permitidas = permitidas(acciones=self.acciones)
+        self.permitidas = permitidas(acciones=self.acciones, aprendizaje=self.aprendizaje)
 
     # TODOS LOS MÓDULOS, SIN PAGAR POR TODOS EN CADA PREGUNTA. Hay ~30
     # herramientas; describirlas todas cada vez gastaría la cuota de Groq. Se
@@ -107,12 +115,64 @@ class Orquestador:
         historial = (historial + [modulos_de(pregunta)])[-self.RECUERDO_MODULOS:]
         conversacion.historial_modulos = historial
         self.modulos = set().union(*historial)
-        self.permitidas = permitidas(acciones=self.acciones, modulos=self.modulos)
+        self.permitidas = permitidas(acciones=self.acciones, modulos=self.modulos,
+                                     aprendizaje=self.aprendizaje)
+
+    def _cargar_conocimiento(self, conversacion: Conversacion, pregunta: str) -> None:
+        if not self.aprendizaje or not hasattr(self.cliente, "pedir"):
+            return
+        recientes = " ".join(t.contenido for t in conversacion.turnos[-4:-1] if t.rol == "user")
+        notas = modulo_conocimiento.relevantes(
+            modulo_conocimiento.cargar(self.cliente), pregunta, contexto=recientes)
+        self.conocimiento = modulo_conocimiento.seccion(notas)
+
+    # ── aprender / olvidar ───────────────────────────────────────────────────
+    def _aprender(self, parametros: dict) -> RespuestaAsistente | str:
+        """Devuelve la respuesta final, o un texto para que el modelo repregunte."""
+        texto = (parametros.get("texto") or "").strip()
+        if not texto:
+            return "No quedó claro qué hay que aprender. Pregúntaselo al usuario."
+        alcance = parametros.get("alcance") if parametros.get("alcance") in ("equipo", "personal") else "equipo"
+        r = self.cliente.pedir("POST", "/api/asistente/conocimiento",
+                               cuerpo={"texto": texto, "alcance": alcance})
+        if not r.ok:
+            # 400 trae el motivo legible (una clave, demasiado largo): se dice tal cual.
+            return RespuestaAsistente(r.error if r.error and not r.error.startswith("la API")
+                                      else "No pude guardarlo ahora. ¿Lo intentamos de nuevo?")
+        nota = (r.datos or {}).get("conocimiento") or {"texto": texto, "alcance": alcance}
+        if (r.datos or {}).get("repetido"):
+            frase = f"Eso ya lo sabía: «{nota['texto']}». Lo sigo teniendo en cuenta."
+        else:
+            para = "solo contigo" if nota.get("alcance") == "personal" else "con todo el equipo"
+            frase = f"Listo, aprendido: «{nota['texto']}». Lo voy a tener en cuenta {para}."
+        return RespuestaAsistente(frase, aprendizaje=modulo_conocimiento.publico(nota))
+
+    def _olvidar(self, parametros: dict) -> RespuestaAsistente | str:
+        que = (parametros.get("que") or "").strip()
+        candidatas = modulo_conocimiento.buscar_para_olvidar(
+            modulo_conocimiento.cargar(self.cliente), que)
+        if not candidatas:
+            return (f"No encontré nada aprendido sobre «{que}». Díselo al usuario y "
+                    "ofrécele revisar «Lo que sé» en el panel.")
+        if len(candidatas) > 1:
+            lista = "; ".join(f"«{n['texto'][:80]}»" for n in candidatas[:4])
+            return f"Hay varias cosas aprendidas que calzan: {lista}. Pregúntale cuál olvidar."
+        nota = candidatas[0]
+        r = self.cliente.pedir("DELETE", f"/api/asistente/conocimiento/{nota['id']}")
+        if not r.ok and r.sin_acceso:
+            quien = nota.get("autor") or "otra persona"
+            return RespuestaAsistente(f"Eso me lo enseñó {quien}: solo esa persona o un "
+                                      "administrador puede hacer que lo olvide.")
+        if not r.ok:
+            return RespuestaAsistente(r.error if r.error and not r.error.startswith("la API")
+                                      else "No pude olvidarlo ahora. Puedes hacerlo desde «Lo que sé».")
+        return RespuestaAsistente(f"Listo, ya no lo recuerdo: «{nota['texto']}».")
 
     # ── [1] decidir ──────────────────────────────────────────────────────────
     def _preguntar_al_modelo(self, conversacion: Conversacion, traza: Traza) -> str:
         sistema = prompt_sistema(acciones=self.acciones, usuario=self.usuario, modo=self.modo,
-                                 modulos=self.modulos)
+                                 modulos=self.modulos, aprendizaje=self.aprendizaje,
+                                 conocimiento=self.conocimiento)
         contexto = conversacion.contexto_de_datos()
         if contexto:
             sistema += f"\n\n════════════════════════════════════════════════════════════════════\n{contexto}"
@@ -139,6 +199,7 @@ class Orquestador:
         conversacion = self.memoria.obtener(id_conversacion, usuario)
         conversacion.agregar("user", pregunta)
         self._activar_modulos(conversacion, pregunta)
+        self._cargar_conocimiento(conversacion, pregunta)
         traza = Traza()
 
         for _ in range(MAXIMO_PASOS):
@@ -164,6 +225,22 @@ class Orquestador:
             invocacion = analisis.invocacion
             traza.herramienta = invocacion.herramienta
             traza.parametros = invocacion.parametros
+
+            # [3a] APRENDER / OLVIDAR: se hace al tiro, sin tarjeta (lo pidió
+            # explícitamente y se puede deshacer desde la respuesta).
+            if invocacion.herramienta in APRENDIZAJE_POR_NOMBRE:
+                try:
+                    hacer = self._aprender if invocacion.herramienta == "aprender" else self._olvidar
+                    salida = hacer(invocacion.parametros)
+                except Exception as e:
+                    log.warning("%s falló: %s: %s", invocacion.herramienta, type(e).__name__, e)
+                    salida = RespuestaAsistente("No pude hacerlo ahora. ¿Lo intentamos de nuevo en un rato?")
+                if isinstance(salida, str):
+                    conversacion.agregar("user", salida)
+                    continue
+                salida.traza = traza
+                conversacion.agregar("assistant", salida.texto)
+                return salida
 
             # [3b] UNA ACCIÓN NO SE EJECUTA: se prepara y se devuelve para que
             # la persona la confirme (docs/acciones.md, regla 1).

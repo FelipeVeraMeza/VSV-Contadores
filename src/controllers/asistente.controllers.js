@@ -294,6 +294,7 @@ export const estado = async (req, res) => {
       // El micrófono se muestra solo si VSV AI puede transcribir.
       voz: disponible && r.datos?.voz_disponible === true,
       acciones: disponible && r.datos?.acciones === true,
+      aprendizaje: disponible && r.datos?.aprendizaje === true,
     });
   } catch {
     return res.json({ disponible: false, motivo: 'servicio_caido' });

@@ -135,6 +135,7 @@ python tests/test_robustez.py     # 44 · qué pasa cuando algo sale mal
 python tests/test_voz.py          # 29 · micrófono → texto, sin red
 python tests/test_acciones.py     # 60 · acciones con confirmación y resumen del día
 python tests/test_modulos.py      # 63 · todos los módulos: rutas reales, empresa, privacidad
+python tests/test_aprendizaje.py  # 25 · aprender, usar lo aprendido, olvidar
 node ../tmp/test_puente.mjs       # 36 · el puente en el backend de VSV PRO
 ```
 
@@ -184,6 +185,7 @@ uvicorn api.main:app --reload
 | `GROQ_API_KEY` | Activa la voz (y el modelo, si el proveedor es Groq) | — |
 | `VSV_AI_MODELO_VOZ` | Modelo de transcripción | `whisper-large-v3-turbo` |
 | `VSV_AI_ACCIONES` | `0` vuelve el asistente a solo lectura | `1` |
+| `VSV_AI_APRENDER` | `0` deja de aprender y de usar lo aprendido | `1` |
 
 ---
 
@@ -195,6 +197,43 @@ uvicorn api.main:app --reload
 | **Hace cosas** | Crea tareas, agenda reuniones con el equipo y anota en fichas. **Siempre** muestra una tarjeta y espera «Confirmar» o un «sí» | `tools/acciones.py` · `docs/acciones.md` |
 | **Conversa** | Prompt v3: cercano, usa el nombre, ofrece el siguiente paso. Si le hablaste, responde corto y sin listas, para escuchar | `core/prompts.py` |
 | **Sin manos** | Corta solo cuando dejas de hablar. En *Conversación* vuelve a escuchar tras responder. *«Oye VSV»* lo llama desde cualquier pantalla | `src/components/asistente/useVoz.js` |
+
+### Aprende del equipo
+
+```
+«Aprendamos»                          → «¡Dale! Cuéntame…»
+«TELEX siempre paga después del 10»   → aprender(...) → ia_conocimiento (VSV PRO)
+                                         «Listo, aprendido… [Olvidar]»
+… días después, otra persona:
+«¿TELEX está morosa?»                 → el prompt incluye «TELEX paga después del 10»
+```
+
+- **Dónde vive**: tabla `ia_conocimiento` en la base de VSV PRO
+  (`src/controllers/conocimiento.controllers.js`, rutas
+  `/api/asistente/conocimiento`). VSV AI no tiene base y su memoria se borra
+  al reiniciar; lo aprendido no.
+- **Alcance**: *equipo* (por omisión, lo usa con todos los de la
+  organización) o *personal* («a mí háblame de tú»). Otra organización no ve
+  nada.
+- **Qué entra en cada pregunta** (`memory/conocimiento.py`): con 12 notas o
+  menos, todas; con más, las personales y las que comparten palabras con la
+  pregunta (por raíz: «pagan» ↔ «paga»), hasta ~400 tokens.
+- **Se corrige fácil**: cada «aprendido» trae *Olvidar*; el panel tiene la vista
+  **Lo que sé** (🧠) para revisar, enseñar por escrito y borrar. Lo del equipo
+  lo olvida quien lo enseñó o un administrador. Olvidar no borra la fila: queda
+  marcada, con quién y cuándo, y todo pasa por la bitácora.
+- **No guarda claves**: «la clave del SII es Abc123» se rechaza con una
+  explicación (`PARECE_CLAVE`). Ya pasó una vez en el CRM.
+- Al corregirlo, pregunta «¿Quieres que lo recuerde?».
+- Se apaga con `VSV_AI_APRENDER=0`.
+
+### Asistente completo
+
+Además de consultar VSV PRO, explica conceptos contables y tributarios,
+trámites, redacta correos y WhatsApp, hace cálculos con los números que le
+den y conversa. Regla que no cambia: **las cifras del negocio salen de una
+herramienta**; tasas y fechas legales que dice de memoria las marca como «según
+lo que sé, confírmalo en el SII».
 
 ### Todos los módulos de REQUERIMIENTOS.md
 

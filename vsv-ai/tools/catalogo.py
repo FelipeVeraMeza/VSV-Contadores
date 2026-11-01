@@ -457,6 +457,40 @@ ACCIONES: list[Herramienta] = [
 ]
 ACCIONES_POR_NOMBRE: dict[str, Herramienta] = {h.nombre: h for h in ACCIONES}
 
+
+# =============================================================================
+# APRENDER · lo que el equipo le enseña (memory/conocimiento.py)
+# -----------------------------------------------------------------------------
+# A diferencia de ACCIONES, se ejecutan SIN tarjeta: el usuario lo pidió con
+# todas sus letras («aprende que…», «olvida lo de…») y la respuesta muestra lo
+# guardado con un botón para deshacer. Una tarjeta para cada cosa que se le
+# enseña mataría la conversación — y lo aprendido no toca datos del negocio.
+# =============================================================================
+APRENDIZAJE: list[Herramienta] = [
+    Herramienta(
+        nombre="aprender",
+        descripcion="Recordar algo que el usuario te enseña, para usarlo en adelante",
+        parametros={
+            "texto": Parametro(tipo="string",
+                               descripcion="Lo aprendido, en una frase clara y autosuficiente."),
+            "alcance": Parametro(tipo="string", valores=["equipo", "personal"],
+                                 descripcion="equipo (por omisión) o personal si es una preferencia suya."),
+        },
+        endpoint="POST /api/asistente/conocimiento",
+        devuelve="{ conocimiento: { id, texto, alcance } }",
+        escribe=True,
+    ),
+    Herramienta(
+        nombre="olvidar",
+        descripcion="Dejar de recordar algo que se te enseñó",
+        parametros={"que": Parametro(tipo="string", descripcion="De qué se trata, con sus palabras.")},
+        endpoint="DELETE /api/asistente/conocimiento/:id",
+        devuelve="{ olvidado: { id, texto } }",
+        escribe=True,
+    ),
+]
+APRENDIZAJE_POR_NOMBRE: dict[str, Herramienta] = {h.nombre: h for h in APRENDIZAJE}
+
 # =============================================================================
 # TODOS LOS MÓDULOS · REQUERIMIENTOS.md (31-10-2026)
 # -----------------------------------------------------------------------------
@@ -619,14 +653,14 @@ def solo_lectura() -> list[Herramienta]:
 
 
 def permitidas(*, incluir_escritura: bool = False, acciones: bool = False,
-               modulos: set[str] | None = None) -> dict[str, Herramienta]:
+               modulos: set[str] | None = None, aprendizaje: bool = False) -> dict[str, Herramienta]:
     """Lo que el orquestador acepta ejecutar en un contexto. Va de la mano con
     lo que se describe en el prompt: si el modelo pide algo que NO se le
     ofreció (una inyección en el texto, un nombre de otro contexto), se rechaza
     en la validación en vez de llegar a la API."""
     base = [h for h in (HERRAMIENTAS if incluir_escritura else solo_lectura())
             if h.modulo == "general" or h.modulo in (modulos or set())]
-    todas = base + (ACCIONES if acciones else [])
+    todas = base + (ACCIONES if acciones else []) + (APRENDIZAJE if aprendizaje else [])
     return {h.nombre: h for h in todas}
 
 

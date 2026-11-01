@@ -103,6 +103,9 @@ propuestas = Propuestas()
 # tarjeta que la persona confirma; con VSV_AI_ACCIONES=0 el asistente vuelve a
 # ser de solo lectura sin desplegar código.
 ACCIONES = os.environ.get("VSV_AI_ACCIONES", "1") not in ("0", "false", "no")
+# APRENDIZAJE · lo que el equipo le enseña («aprendamos…»). Se apaga con
+# VSV_AI_APRENDER=0 (deja de leer y de guardar; lo guardado sigue en VSV PRO).
+APRENDER = os.environ.get("VSV_AI_APRENDER", "1") not in ("0", "false", "no")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -129,6 +132,8 @@ class RespuestaChat(BaseModel):
     modelo: str
     # Una acción armada esperando confirmación: la pantalla dibuja la tarjeta.
     propuesta: dict | None = None
+    # Algo que acaba de aprender: la pantalla lo muestra con «Olvidar».
+    aprendizaje: dict | None = None
 
 
 class PeticionTranscribir(BaseModel):
@@ -207,6 +212,7 @@ def salud(verificar_modelo: bool = False):
         # con que exista la clave.
         "voz_disponible": voz.esta_disponible(),
         "acciones": ACCIONES,
+        "aprendizaje": APRENDER,
         "modelos": ([m["nombre"] for m in provider.modelos_disponibles()]
                     if disponible and PROVEEDOR == "ollama" else []),
     }
@@ -243,6 +249,7 @@ def chat(peticion: PeticionChat, sesion: Sesion = Depends(_sesion)):
         sesion=sesion.session_id,
         usuario=peticion.usuario,
         modo=peticion.modo,
+        aprendizaje=APRENDER,
     )
     # La conversación se guarda por usuario: si se indexara solo por
     # conversacion_id, dos usuarios con el id "default" compartirían el hilo —y
@@ -256,6 +263,7 @@ def chat(peticion: PeticionChat, sesion: Sesion = Depends(_sesion)):
         ms=resultado.traza.ms_modelo + resultado.traza.ms_herramienta,
         modelo=MODELO,
         propuesta=resultado.propuesta.publica() if resultado.propuesta else None,
+        aprendizaje=resultado.aprendizaje,
     )
 
 

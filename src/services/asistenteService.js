@@ -123,3 +123,28 @@ export async function resumenDelDia({ conversacionId, modo, sessionId, empresaId
   if (!res.ok) throw new Error(await mensajeDeError(res, 'No pude armar el resumen del día.'));
   return await res.json();
 }
+
+// ── Lo que el asistente aprendió ─────────────────────────────────────────────
+// Vive en la base de VSV PRO (ia_conocimiento), no en VSV AI: se lee y se borra
+// directo, sin pasar por el modelo.
+export async function listarConocimiento({ sessionId, empresaId } = {}) {
+  const res = await fetchWithAuth('/asistente/conocimiento', sessionId, { method: 'GET' }, empresaId);
+  if (!res.ok) throw new Error(await mensajeDeError(res, 'No pude leer lo que sé.'));
+  return (await res.json()).conocimientos || [];
+}
+
+export async function ensenarConocimiento({ texto, alcance = 'equipo', sessionId, empresaId }) {
+  const res = await fetchWithAuth('/asistente/conocimiento', sessionId, {
+    method: 'POST', body: { texto, alcance, origen: 'manual' },
+  }, empresaId);
+  if (!res.ok) throw new Error(await mensajeDeError(res, 'No pude guardarlo.'));
+  return await res.json();
+}
+
+export async function olvidarConocimiento(id, { sessionId, empresaId } = {}) {
+  const res = await fetchWithAuth(`/asistente/conocimiento/${encodeURIComponent(id)}`, sessionId, {
+    method: 'DELETE',
+  }, empresaId);
+  if (!res.ok) throw new Error(await mensajeDeError(res, 'No pude olvidarlo.'));
+  return await res.json();
+}
