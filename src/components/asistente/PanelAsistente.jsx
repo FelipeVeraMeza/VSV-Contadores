@@ -28,6 +28,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Sparkles, X, ArrowUp, Trash2, AlertCircle, PanelRightClose, Mic, Square,
   Volume2, VolumeX, Loader2, Check, Ban, Sun, MessagesSquare, Ear, Brain, Undo2,
+  Minus, Maximize2, Minimize2, PanelRight, PictureInPicture2, GripHorizontal,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import {
@@ -229,7 +230,125 @@ function Interruptor({ activo, onClick, icono: Icono, children, title }) {
   );
 }
 
-export default function PanelAsistente({ abierto, onCerrar, onAbrir }) {
+// ── MODOS DE LA VENTANA (01-11-2026) ───────────────────────────────────────
+// Antes el asistente era un panel que se abría con un botón del encabezado:
+// para usarlo había que ir a buscarlo. Ahora está SIEMPRE en pantalla:
+//   minimizado → una burbuja en la esquina, que avisa cuando hay respuesta
+//   flotante   → ventana sobre el contenido, se arrastra desde el encabezado
+//   acoplado   → panel al costado que le hace espacio al contenido (el de antes)
+//   grande     → ventana amplia, para respuestas largas o redactar
+export const MODOS = ['minimizado', 'flotante', 'acoplado', 'grande'];
+const ANCHO_FLOTANTE = 400;
+const ALTO_FLOTANTE = 620;
+const MARGEN = 16;
+const CLAVE_POSICION = 'vsvai.posicion';
+
+function useEsMovil() {
+  const consulta = '(max-width: 1023px)';
+  const [movil, setMovil] = useState(() => typeof window !== 'undefined' && window.matchMedia?.(consulta).matches);
+  useEffect(() => {
+    const mq = window.matchMedia?.(consulta);
+    if (!mq) return;
+    const f = (e) => setMovil(e.matches);
+    mq.addEventListener?.('change', f);
+    return () => mq.removeEventListener?.('change', f);
+  }, []);
+  return movil;
+}
+
+// La ventana flotante se arrastra desde el encabezado y recuerda dónde quedó.
+// Se guarda la distancia a la esquina inferior derecha, no la posición
+// absoluta: así sigue en «su» esquina aunque la pantalla cambie de tamaño.
+function usePosicion() {
+  const [pos, setPos] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(CLAVE_POSICION)) || { derecha: MARGEN, abajo: MARGEN }; }
+    catch { return { derecha: MARGEN, abajo: MARGEN }; }
+  });
+  const arrastre = useRef(null);
+
+  const acotar = useCallback(({ derecha, abajo }) => ({
+    derecha: Math.min(Math.max(derecha, 8), Math.max(8, window.innerWidth - ANCHO_FLOTANTE - 8)),
+    abajo: Math.min(Math.max(abajo, 8), Math.max(8, window.innerHeight - 120)),
+  }), []);
+
+  const alPresionar = useCallback((e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    arrastre.current = { x: e.clientX, y: e.clientY, inicio: pos };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  }, [pos]);
+  const alMover = useCallback((e) => {
+    const a = arrastre.current;
+    if (!a) return;
+    setPos(acotar({ derecha: a.inicio.derecha - (e.clientX - a.x), abajo: a.inicio.abajo - (e.clientY - a.y) }));
+  }, [acotar]);
+  const alSoltar = useCallback(() => {
+    if (!arrastre.current) return;
+    arrastre.current = null;
+    setPos(p => { try { localStorage.setItem(CLAVE_POSICION, JSON.stringify(p)); } catch { /* */ } return p; });
+  }, []);
+
+  useEffect(() => {
+    const f = () => setPos(p => acotar(p));
+    window.addEventListener('resize', f);
+    return () => window.removeEventListener('resize', f);
+  }, [acotar]);
+
+  return { pos, manejadores: { onPointerDown: alPresionar, onPointerMove: alMover, onPointerUp: alSoltar, onPointerCancel: alSoltar } };
+}
+
+// La burbuja: el asistente minimizado. No es un botón escondido en el
+// encabezado: está en la esquina, a la vista, y cuenta lo que pasa — escucha
+// (rojo), habla (verde que late), o llegó una respuesta (contador y una vista
+// previa de la respuesta que se va sola).
+function Burbuja({ onAbrir, noLeidos, vistaPrevia, onCerrarVista, grabando, hablando, pensando }) {
+  return (
+    <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2 sm:bottom-6 sm:right-6">
+      <AnimatePresence>
+        {vistaPrevia && (
+          <motion.div
+            initial={{ opacity: 0, y: 8, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 6 }}
+            className="relative max-w-[300px] cursor-pointer rounded-2xl rounded-br-md border border-[#efe8dd] bg-white
+                       px-3.5 py-2.5 text-[12.5px] leading-relaxed text-slate-700 shadow-lg"
+            onClick={onAbrir}
+          >
+            <button onClick={(e) => { e.stopPropagation(); onCerrarVista(); }} title="Ocultar"
+              className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-[#efe8dd] bg-white text-slate-400 hover:text-slate-600">
+              <X className="h-3 w-3" />
+            </button>
+            <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#199b4d]">VSV AI</p>
+            <p className="line-clamp-3">{vistaPrevia}</p>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <motion.button
+        onClick={onAbrir}
+        title="Abrir VSV AI"
+        initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
+        whileHover={{ scale: 1.06 }} whileTap={{ scale: 0.95 }}
+        className={`relative flex h-14 w-14 items-center justify-center rounded-full text-white shadow-xl
+                    ${grabando ? 'bg-red-500' : 'bg-gradient-to-br from-[#1fb25a] to-[#137a3c]'}`}
+      >
+        {(grabando || hablando || pensando) && (
+          <motion.span className={`absolute inset-0 rounded-full ${grabando ? 'bg-red-500' : 'bg-[#199b4d]'}`}
+            animate={{ scale: [1, 1.45], opacity: [0.45, 0] }} transition={{ duration: 1.3, repeat: Infinity }} />
+        )}
+        {grabando ? <Mic className="relative h-6 w-6" /> : <Sparkles className="relative h-6 w-6" />}
+        {noLeidos > 0 && (
+          <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full
+                           border-2 border-white bg-amber-500 px-1 text-[10px] font-bold">
+            {noLeidos > 9 ? '9+' : noLeidos}
+          </span>
+        )}
+      </motion.button>
+    </div>
+  );
+}
+
+export default function PanelAsistente({ modo = 'flotante', onModo }) {
+  const abierto = modo !== 'minimizado';
+  const onCerrar = () => onModo?.('minimizado');
+  const onAbrir = () => onModo?.('abrir');
   const { user, selectedCompany } = useAuth();
   const [mensajes, setMensajes] = useState([]);
   const [borrador, setBorrador] = useState('');
@@ -239,6 +358,10 @@ export default function PanelAsistente({ abierto, onCerrar, onAbrir }) {
   const [resolviendo, setResolviendo] = useState(false);
   const [preparandoResumen, setPreparandoResumen] = useState(false);
   const [vista, setVista] = useState('chat'); // chat | saber
+  const [noLeidos, setNoLeidos] = useState(0);
+  const [vistaPrevia, setVistaPrevia] = useState(null);
+  const esMovil = useEsMovil();
+  const { pos, manejadores } = usePosicion();
 
   const disponible = estado.revisando || estado.disponible;
 
@@ -261,6 +384,25 @@ export default function PanelAsistente({ abierto, onCerrar, onAbrir }) {
   useEffect(() => {
     finRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [mensajes, pensando, transcribiendo]);
+
+  // Lo que llega con la ventana minimizada no se pierde: suma al contador de
+  // la burbuja y se asoma unos segundos como vista previa.
+  const cuantosRef = useRef(0);
+  useEffect(() => {
+    const nuevos = mensajes.slice(cuantosRef.current);
+    cuantosRef.current = mensajes.length;
+    if (abierto) return;
+    const delAsistente = nuevos.filter(m => m.rol === 'asistente' && !m.error);
+    if (!delAsistente.length) return;
+    setNoLeidos(n => n + delAsistente.length);
+    setVistaPrevia(delAsistente[delAsistente.length - 1].texto);
+  }, [mensajes, abierto]);
+  useEffect(() => {
+    if (!vistaPrevia) return;
+    const t = setTimeout(() => setVistaPrevia(null), 9000);
+    return () => clearTimeout(t);
+  }, [vistaPrevia]);
+  useEffect(() => { if (abierto) { setNoLeidos(0); setVistaPrevia(null); } }, [abierto]);
 
   useEffect(() => {
     if (abierto) setTimeout(() => entradaRef.current?.focus(), 250);
@@ -492,38 +634,76 @@ export default function PanelAsistente({ abierto, onCerrar, onAbrir }) {
   const ocupado = pensando || transcribiendo || preparandoResumen;
   const etiquetaEspera = transcribiendo ? 'Transcribiendo…' : preparandoResumen ? 'Revisando tu día…' : null;
 
+  // ── la ventana según el modo ─────────────────────────────────────────────
+  // En móvil no hay lugar para flotar: cualquier modo abierto ocupa la pantalla.
+  const forma = esMovil ? 'movil' : modo;
+  const contenedor = {
+    acoplado: 'relative h-full border-l border-[#efe8dd] bg-[#faf9f7]',
+    flotante: 'fixed z-50 rounded-2xl border border-[#e6ded1] bg-[#faf9f7] shadow-2xl overflow-hidden',
+    grande: 'fixed inset-x-0 z-50 mx-auto rounded-2xl border border-[#e6ded1] bg-[#faf9f7] shadow-2xl overflow-hidden',
+    movil: 'fixed inset-0 z-50 bg-[#faf9f7]',
+  }[forma];
+  const estiloContenedor = forma === 'flotante'
+    ? { right: pos.derecha, bottom: pos.abajo, width: ANCHO_FLOTANTE,
+        height: `min(${ALTO_FLOTANTE}px, calc(100vh - ${pos.abajo + MARGEN}px))` }
+    : forma === 'grande' ? { top: '6vh', width: 'min(920px, 94vw)', height: '88vh' }
+    : forma === 'acoplado' ? { width: ANCHO } : undefined;
+  const animacion = forma === 'acoplado'
+    ? { initial: { width: 0, opacity: 0 }, animate: { width: ANCHO, opacity: 1 }, exit: { width: 0, opacity: 0 } }
+    : { initial: { opacity: 0, y: 24, scale: 0.97 }, animate: { opacity: 1, y: 0, scale: 1 }, exit: { opacity: 0, y: 24, scale: 0.97 } };
+
+  const BotonVentana = ({ onClick, title, icono: Icono, activo }) => (
+    <button onClick={onClick} title={title}
+      className={`hidden h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-slate-100 lg:flex
+                  ${activo ? 'text-[#199b4d]' : 'text-slate-400 hover:text-slate-600'}`}>
+      <Icono className="h-4 w-4" />
+    </button>
+  );
+
   return (
+    <>
+    <AnimatePresence>
+      {!abierto && (
+        <Burbuja onAbrir={onAbrir} noLeidos={noLeidos} vistaPrevia={vistaPrevia}
+          onCerrarVista={() => setVistaPrevia(null)}
+          grabando={voz.grabando} hablando={voz.hablando} pensando={ocupado} />
+      )}
+    </AnimatePresence>
     <AnimatePresence>
       {abierto && (
         <>
-          {/* Solo en móvil, donde el panel se superpone. */}
-          <motion.div
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            onClick={onCerrar}
-            className="fixed inset-0 z-40 bg-slate-900/20 backdrop-blur-[2px] lg:hidden"
-          />
+          {/* «Grande» oscurece levemente el fondo: es para concentrarse en la
+              respuesta. Flotante y acoplado, no: son para trabajar al lado. */}
+          {forma === 'grande' && (
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+              onClick={() => onModo?.('flotante')}
+              className="fixed inset-0 z-40 bg-slate-900/25 backdrop-blur-[2px]" />
+          )}
 
           <motion.aside
-            initial={{ width: 0, opacity: 0 }}
-            animate={{ width: ANCHO, opacity: 1 }}
-            exit={{ width: 0, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 320, damping: 34 }}
-            className="fixed inset-y-0 right-0 z-50 flex h-full flex-col border-l border-[#efe8dd]
-                       bg-[#faf9f7] shadow-xl lg:static lg:z-auto lg:shadow-none"
-            style={{ maxWidth: '100vw' }}
+            {...animacion}
+            transition={{ type: 'spring', stiffness: 340, damping: 32 }}
+            className={`flex flex-col ${contenedor}`}
+            style={estiloContenedor}
           >
-            {/* El contenido se fija al ancho final para que no se reacomode
-                mientras el panel se abre. */}
-            <div className="flex h-full flex-col" style={{ width: ANCHO, maxWidth: '100vw' }}>
+            <div className="flex h-full w-full flex-col" style={forma === 'acoplado' ? { width: ANCHO } : undefined}>
 
-              <header className="flex items-center justify-between border-b border-[#efe8dd] bg-white px-4 py-3">
+              <header
+                {...(forma === 'flotante' ? manejadores : {})}
+                className={`flex select-none items-center justify-between border-b border-[#efe8dd] bg-white px-4 py-3
+                            ${forma === 'flotante' ? 'cursor-grab active:cursor-grabbing' : ''}`}>
                 <div className="flex items-center gap-2">
                   <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#199b4d]">
                     <Sparkles className="h-4 w-4 text-white" />
                   </div>
                   <div className="leading-tight">
                     <p className="text-[13px] font-semibold text-slate-800">VSV AI</p>
-                    <p className="text-[10px] uppercase tracking-wider text-slate-400">Asistente interno</p>
+                    <p className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-slate-400">
+                      {voz.grabando ? <span className="text-red-500">Escuchando…</span>
+                        : voz.hablando ? <span className="text-[#199b4d]">Hablando…</span>
+                        : ocupado ? 'Pensando…' : 'Asistente interno'}
+                      {forma === 'flotante' && <GripHorizontal className="h-3 w-3 text-slate-300" />}
+                    </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-0.5">
@@ -540,9 +720,16 @@ export default function PanelAsistente({ abierto, onCerrar, onAbrir }) {
                       <Trash2 className="h-4 w-4" />
                     </button>
                   )}
-                  <button onClick={onCerrar} title="Cerrar"
+                  <span className="mx-0.5 hidden h-5 w-px bg-[#efe8dd] lg:block" />
+                  <BotonVentana onClick={() => onModo?.(modo === 'acoplado' ? 'flotante' : 'acoplado')}
+                    title={modo === 'acoplado' ? 'Soltar como ventana flotante' : 'Acoplar al costado'}
+                    icono={modo === 'acoplado' ? PictureInPicture2 : PanelRight} />
+                  <BotonVentana onClick={() => onModo?.(modo === 'grande' ? 'flotante' : 'grande')}
+                    title={modo === 'grande' ? 'Achicar' : 'Agrandar'}
+                    icono={modo === 'grande' ? Minimize2 : Maximize2} />
+                  <button onClick={onCerrar} title="Minimizar"
                     className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600">
-                    <PanelRightClose className="hidden h-4 w-4 lg:block" />
+                    <Minus className="hidden h-4 w-4 lg:block" />
                     <X className="h-4 w-4 lg:hidden" />
                   </button>
                 </div>
@@ -732,5 +919,6 @@ export default function PanelAsistente({ abierto, onCerrar, onAbrir }) {
         </>
       )}
     </AnimatePresence>
+    </>
   );
 }
