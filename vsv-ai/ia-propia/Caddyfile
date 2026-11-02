@@ -1,0 +1,38 @@
+# =============================================================================
+# LA PUERTA · la única entrada a la IA propia desde fuera de la máquina
+# -----------------------------------------------------------------------------
+# Ollama y Whisper NO tienen clave: expuestos tal cual, cualquiera que diera con
+# la dirección podría usar el modelo. Acá se exige la clave de VSV
+# (CLAVE_MODELO) y se publican los dos por una sola dirección compatible con la
+# API de OpenAI:
+#
+#   /v1/audio/*   → Whisper (voz → texto)
+#   /v1/*         → Ollama  (chat, lista de modelos)
+#
+# VSV AI (en Railway o donde sea) apunta a https://<tu-túnel>/v1 con
+#   VSV_AI_PROVEEDOR=local  VSV_AI_URL_MODELO=…/v1  VSV_AI_CLAVE_MODELO=<clave>
+#   VSV_AI_URL_VOZ=…/v1     VSV_AI_CLAVE_VOZ=<clave>
+# =============================================================================
+:8080 {
+	@sin_clave not header Authorization "Bearer {$CLAVE_MODELO}"
+
+	# `route` OBLIGA a respetar este orden. Sin él, Caddy ordena las
+	# directivas por su cuenta y los `handle` corren ANTES del `respond` que
+	# pide la clave: el modelo quedaría abierto a cualquiera.
+	route {
+		respond @sin_clave "No autorizado" 401
+
+		handle /v1/audio/* {
+			reverse_proxy whisper:8000
+		}
+		handle /v1/* {
+			reverse_proxy modelo:11434 {
+				# Una respuesta del modelo en CPU puede tardar: no cortar antes.
+				transport http {
+					read_timeout 180s
+				}
+			}
+		}
+		respond "No encontrado" 404
+	}
+}

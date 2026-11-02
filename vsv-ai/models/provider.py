@@ -75,6 +75,11 @@ def _generar_ollama(*, sistema: str, mensajes: list[dict], modelo: str,
                 # reproducible.
                 "temperature": temperatura,
                 "num_predict": max_tokens,
+                # CONTEXTO · sin esto Ollama usa su valor por omisión (2.048 o
+                # 4.096 tokens según la versión) y CORTA EN SILENCIO el prompt de
+                # VSV AI (~4.000 tokens): se pierden las reglas del principio y
+                # el modelo responde cualquier cosa sin dar error.
+                "num_ctx": int(os.environ.get("VSV_AI_CONTEXTO", "8192")),
             },
         },
     )
@@ -417,9 +422,49 @@ PROVEEDORES = {"ollama", "groq", "local", "embebido"}
 PROPIOS = {"ollama", "local", "embebido"}   # sin API key de terceros
 
 
+# ---------------------------------------------------------------------------
+# RESPALDO · el modelo propio se apaga y el asistente sigue (02-11-2026)
+# ---------------------------------------------------------------------------
+# Para la transición a la IA propia: si el modelo de la oficina no responde (el
+# PC se apagó, se cortó internet), la pregunta se reintenta en Groq.
+#   VSV_AI_RESPALDO=groq   VSV_AI_MODELO_RESPALDO=<modelo de Groq>
+# Solo se usa ante fallas de CONEXIÓN o del servidor propio, nunca para
+# esquivar un error de la petición. Sin estas variables no hay respaldo: el
+# modelo propio es el único y ningún dato sale de VSV.
+def _respaldo() -> tuple[str, str] | None:
+    proveedor = os.environ.get("VSV_AI_RESPALDO", "").strip()
+    modelo = os.environ.get("VSV_AI_MODELO_RESPALDO", "").strip()
+    if proveedor in PROVEEDORES and modelo:
+        return proveedor, modelo
+    return None
+
+
 def generar(*, modelo: str, sistema: str, mensajes: list[dict],
             proveedor: str = "ollama", temperatura: float = 0.1,
             max_tokens: int = 512, host: str | None = None) -> Respuesta:
+    respaldo = _respaldo()
+    try:
+        return _generar_directo(modelo=modelo, sistema=sistema, mensajes=mensajes, proveedor=proveedor,
+                                temperatura=temperatura, max_tokens=max_tokens, host=host)
+    except (urllib.error.URLError, OSError, TimeoutError, ConnectionError) as e:
+        # Un 4xx es un problema de la PETICIÓN: en el respaldo fallaría igual y
+        # escondería el error real. Solo conexión caída o 5xx van al respaldo.
+        es_4xx = isinstance(e, urllib.error.HTTPError) and e.code < 500
+        if not respaldo or respaldo[0] == proveedor or es_4xx:
+            raise
+        import logging
+        logging.getLogger("vsv-ai.modelo").warning(
+            "El modelo propio (%s) no respondió (%s: %s). Se usa el respaldo %s/%s.",
+            proveedor, type(e).__name__, e, *respaldo)
+        r = _generar_directo(modelo=respaldo[1], sistema=sistema, mensajes=mensajes,
+                             proveedor=respaldo[0], temperatura=temperatura, max_tokens=max_tokens)
+        r.modelo = f"{r.modelo} (respaldo)"
+        return r
+
+
+def _generar_directo(*, modelo: str, sistema: str, mensajes: list[dict],
+                     proveedor: str = "ollama", temperatura: float = 0.1,
+                     max_tokens: int = 512, host: str | None = None) -> Respuesta:
     """Punto único de entrada.
 
     temperatura y max_tokens vienen del protocolo del benchmark: TODOS los
@@ -492,6 +537,12 @@ def esta_disponible(host: str | None = None, proveedor: str | None = None) -> bo
     cuota del límite diario cada vez que alguien abre el panel.
     """
     proveedor = proveedor or os.environ.get("VSV_AI_PROVEEDOR", "ollama")
+    if proveedor != "groq" and _respaldo() and not _esta_disponible_solo(host, proveedor):
+        return esta_disponible(proveedor=_respaldo()[0])
+    return _esta_disponible_solo(host, proveedor)
+
+
+def _esta_disponible_solo(host: str | None, proveedor: str) -> bool:
     if proveedor == "groq":
         return bool(os.environ.get("GROQ_API_KEY"))
     if proveedor == "embebido":

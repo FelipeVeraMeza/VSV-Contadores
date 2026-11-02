@@ -214,6 +214,8 @@ def salud(verificar_modelo: bool = False):
         # con que exista la clave.
         "voz_disponible": voz.esta_disponible(),
         "voz_proveedor": voz.proveedor_voz(),
+        # Si el modelo propio se cae, ¿hay a dónde ir? (VSV_AI_RESPALDO)
+        "respaldo": "/".join(provider._respaldo()) if provider._respaldo() else None,
         # ¿Todo corre en casa? Sin API key de terceros ni datos que salgan.
         "ia_propia": PROVEEDOR in provider.PROPIOS and voz.proveedor_voz() in (None, "local", "embebido"),
         "acciones": ACCIONES,

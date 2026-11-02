@@ -220,6 +220,76 @@ comun = len(os.path.commonprefix([p1, p2]))
 revisar("lo variable (fecha, hora, usuario) va al final: ≥ 95 % del prompt es prefijo común",
         comun / len(p1) >= 0.95, f"{comun / len(p1):.0%}")
 
+# ═════════════════════════════════════════════════════════════════════════════
+print("\n· transición: respaldo y contexto de Ollama")
+import urllib.error  # noqa: E402
+
+capturado = {}
+
+
+def ollama_falso(url, cuerpo, tiempo_limite=0):
+    capturado["opciones"] = cuerpo.get("options")
+    return {"message": {"content": "ok"}}
+
+
+_post = provider._post_json
+provider._post_json = ollama_falso
+try:
+    provider.generar(modelo="qwen2.5:7b", proveedor="ollama", sistema="s", mensajes=[])
+    revisar("Ollama recibe num_ctx 8192 (si no, corta el prompt en silencio)",
+            capturado["opciones"].get("num_ctx") == 8192)
+finally:
+    provider._post_json = _post
+
+llamadas = []
+_directo = provider._generar_directo
+
+
+def directo_falso(**kw):
+    llamadas.append(kw["proveedor"])
+    if kw["proveedor"] == "local":
+        raise urllib.error.URLError("el PC de la oficina está apagado")
+    return provider.Respuesta(texto="desde el respaldo", ms=1, modelo=kw["modelo"])
+
+
+provider._generar_directo = directo_falso
+try:
+    os.environ.pop("VSV_AI_RESPALDO", None)
+    try:
+        provider.generar(modelo="m", proveedor="local", sistema="s", mensajes=[])
+        sin = False
+    except urllib.error.URLError:
+        sin = True
+    revisar("sin VSV_AI_RESPALDO, el modelo propio caído es un error (ningún dato sale)", sin)
+
+    os.environ["VSV_AI_RESPALDO"], os.environ["VSV_AI_MODELO_RESPALDO"] = "groq", "modelo-groq"
+    llamadas.clear()
+    r = provider.generar(modelo="m", proveedor="local", sistema="s", mensajes=[])
+    revisar("con respaldo, el PC apagado no deja al equipo sin asistente",
+            r.texto == "desde el respaldo" and llamadas == ["local", "groq"] and "(respaldo)" in r.modelo)
+
+    def peticion_mala(**kw):
+        llamadas.append(kw["proveedor"])
+        raise urllib.error.HTTPError("u", 400, "mala", {}, None)
+    provider._generar_directo = peticion_mala
+    llamadas.clear()
+    try:
+        provider.generar(modelo="m", proveedor="local", sistema="s", mensajes=[])
+    except urllib.error.HTTPError:
+        pass
+    revisar("un 400 (petición mal hecha) NO va al respaldo: se vería el error real", llamadas == ["local"])
+finally:
+    provider._generar_directo = _directo
+    os.environ.pop("VSV_AI_RESPALDO", None)
+    os.environ.pop("VSV_AI_MODELO_RESPALDO", None)
+
+caddy = (Path(__file__).resolve().parent.parent / "ia-propia" / "Caddyfile").read_text()
+revisar("la puerta exige la clave ANTES de enrutar (todo dentro de `route`)",
+        caddy.index("route {") < caddy.index('respond @sin_clave') < caddy.index("handle /v1/audio/*"))
+compose = (Path(__file__).resolve().parent.parent / "ia-propia" / "docker-compose.yml").read_text()
+revisar("el compose fija el contexto de Ollama en 8192", 'OLLAMA_CONTEXT_LENGTH: "8192"' in compose)
+revisar("la puerta solo escucha en la propia máquina (afuera, por el túnel)", '"127.0.0.1:8080:8080"' in compose)
+
 srv.shutdown()
 print(f"\n{pruebas - len(fallos)}/{pruebas} pruebas pasaron")
 sys.exit(1 if fallos else 0)

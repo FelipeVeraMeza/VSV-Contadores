@@ -79,6 +79,78 @@ ollama pull qwen2.5:7b && ollama pull llama3.1:8b
 python evaluation/runner.py --modelo qwen2.5:7b --modelo llama3.1:8b
 ```
 
+## Paso a paso · de Groq a la IA propia (02-11-2026)
+
+La forma recomendada: **VSV AI sigue en Railway** (no se toca) y **solo el modelo**
+corre en un PC de la oficina. Railway llega al PC por un túnel de Cloudflare, con
+una clave. Mientras dura la prueba, Groq queda de **respaldo**: si el PC se
+apaga, el equipo no se queda sin asistente.
+
+```
+Navegador → Vercel → Railway (VSV PRO) → Railway (VSV AI) ──túnel+clave──► PC oficina
+                                                                         ├ Ollama (modelo)
+                                                                         └ Whisper (voz)
+```
+
+**1 · El PC** (una vez)
+- Windows 11 o Ubuntu, GPU NVIDIA de 12–16 GB, 32 GB RAM, conectado a UPS.
+- Instalar Docker Desktop (o Docker Engine) y los drivers NVIDIA + NVIDIA
+  Container Toolkit.
+- Que no se suspenda (energía: «nunca»).
+
+**2 · Levantar el modelo** (en el PC, carpeta `vsv-ai/ia-propia`)
+```bash
+# una clave larga inventada por ustedes; la misma va a Railway
+export CLAVE_MODELO="$(openssl rand -hex 32)"
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+docker compose logs -f modelo-descarga     # espera a que baje qwen2.5:7b (~4,7 GB)
+```
+
+Validar la puerta (debe dar 401 sin clave y 200 con clave):
+```bash
+docker run --rm -v "$PWD/Caddyfile:/etc/caddy/Caddyfile" caddy:2 caddy validate --config /etc/caddy/Caddyfile
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/v1/models                                   # 401
+curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $CLAVE_MODELO" http://127.0.0.1:8080/v1/models  # 200
+```
+
+**3 · El túnel** (Cloudflare, gratis; requiere un dominio en Cloudflare)
+- Cloudflare → Zero Trust → Networks → Tunnels → *Create tunnel* → copiar el token.
+- *Public hostname*: `ia.<su-dominio>` → servicio `http://puerta:8080`.
+```bash
+TUNEL_TOKEN=<token> docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile tunel up -d
+curl -s -o /dev/null -w "%{http_code}\n" https://ia.<su-dominio>/v1/models   # 401 = protegido y alcanzable
+```
+
+**4 · Railway** (servicio VSV AI → Variables), sin borrar `GROQ_API_KEY` todavía:
+
+| Variable | Valor |
+|---|---|
+| `VSV_AI_PROVEEDOR` | `local` |
+| `VSV_AI_URL_MODELO` | `https://ia.<su-dominio>/v1` |
+| `VSV_AI_CLAVE_MODELO` | la clave del paso 2 |
+| `VSV_AI_MODELO` | `qwen2.5:7b` |
+| `VSV_AI_URL_VOZ` | `https://ia.<su-dominio>/v1` |
+| `VSV_AI_CLAVE_VOZ` | la misma clave |
+| `VSV_AI_RESPALDO` | `groq` |
+| `VSV_AI_MODELO_RESPALDO` | el modelo de Groq que usan hoy |
+
+Comprobar: `GET /salud` → `"proveedor": "local"`, `"modelo_alcanzable": true`,
+`"voz_proveedor": "local"`, `"respaldo": "groq/…"`.
+
+**5 · Medir y elegir el modelo** (en el PC, 1 hora)
+```bash
+docker compose exec modelo ollama pull llama3.1:8b
+python evaluation/runner.py --host http://127.0.0.1:11434 --modelo qwen2.5:7b --modelo llama3.1:8b
+```
+Gana el que cumpla los objetivos sin quedar vetado por inventar cifras.
+
+**6 · Dos semanas de uso con respaldo.** En los registros de Railway, cada vez
+que se usó Groq aparece «Se usa el respaldo». Si casi no aparece:
+
+**7 · Independencia total:** borrar `VSV_AI_RESPALDO`, `VSV_AI_MODELO_RESPALDO`
+y `GROQ_API_KEY` de Railway. `/salud` → `"ia_propia": true`. Ningún dato sale a
+un proveedor de IA.
+
 ## Ponerlo en marcha (opción A)
 
 ```bash

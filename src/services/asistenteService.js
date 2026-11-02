@@ -16,6 +16,14 @@ import { fetchWithAuth } from './apiClient.js';
 // todavía trabajando.
 const TIEMPO_LIMITE_MS = 155_000;   // un poco más que el puente (150 s): que corte el servidor, con su mensaje
 
+// «Failed to fetch» (Chrome), «Load failed» (Safari), «NetworkError…» (Firefox):
+// la petición ni siquiera llegó a responder. Se vio en producción el 02-11-2026
+// tal cual en el chat. Lo que la persona necesita saber es que se cortó la
+// conexión y que puede reintentar, no el nombre del error del navegador.
+const MENSAJE_CONEXION = 'Se cortó la conexión con VSV PRO (puede ser internet o que el sistema se esté actualizando). Inténtalo de nuevo en unos segundos.';
+const esCorteDeRed = (e) => e?.name === 'TypeError' || /failed to fetch|load failed|networkerror/i.test(e?.message || '');
+export const mensajeLegible = (e) => (esCorteDeRed(e) ? MENSAJE_CONEXION : (e?.message || 'Algo salió mal. Inténtalo de nuevo.'));
+
 /** Mensaje legible desde una respuesta de error, sin filtrar detalles internos. */
 async function mensajeDeError(res, porOmision) {
   try {
@@ -48,7 +56,7 @@ export async function preguntar({ mensaje, conversacionId, modo = 'texto', sessi
     if (error.name === 'AbortError') {
       throw new Error('La consulta demoró demasiado. Inténtalo de nuevo.');
     }
-    throw error;
+    throw new Error(mensajeLegible(error));
   } finally {
     clearTimeout(temporizador);
   }

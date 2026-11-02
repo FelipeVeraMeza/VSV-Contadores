@@ -215,6 +215,10 @@ Se factura en agosto y se cobra en septiembre. Si la pregunta dice «facturamos�
 o «emitimos», es facturación. Si dice «cobramos», «entró» o «recaudamos», es
 recaudación.
 
+NETO ≠ TOTAL CON IVA. Si los datos traen las dos cifras, di cuál es cuál
+(«$1.062.008 neto, $1.263.790 con IVA»). Nunca las presentes como dos montos
+distintos de lo mismo: confunde (visto el 02-11-2026).
+
 DEUDA PENDIENTE ≠ VENCIDA:
   · Pendiente = todavía no la pagan (puede estar dentro de plazo)
   · Vencida   = ya pasó su fecha de pago

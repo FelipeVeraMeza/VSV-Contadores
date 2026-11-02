@@ -33,7 +33,7 @@ import {
 import { useAuth } from '@/hooks/useAuth.jsx';
 import {
   preguntar, olvidarConversacion, estadoAsistente, transcribir,
-  confirmarAccion, cancelarAccion, resumenDelDia, olvidarConocimiento,
+  confirmarAccion, cancelarAccion, resumenDelDia, olvidarConocimiento, mensajeLegible,
 } from '@/services/asistenteService';
 import { useVoz, useOyeVsv } from './useVoz';
 import LoQueSe from './LoQueSe';
@@ -379,7 +379,9 @@ export default function PanelAsistente({ modo = 'flotante', onModo }) {
   const credenciales = { sessionId: user?.sessionId, empresaId: selectedCompany?.id };
 
   const agregar = (m) => setMensajes(lista => [...lista, m]);
-  const avisarError = (texto) => agregar({ rol: 'asistente', texto, error: true });
+  // Todo error que llega al chat pasa por acá: un corte de red se dice en
+  // palabras, nunca «Failed to fetch».
+  const avisarError = (texto) => agregar({ rol: 'asistente', texto: mensajeLegible({ message: texto }), error: true });
 
   useEffect(() => {
     finRef.current?.scrollIntoView({ behavior: 'smooth' });

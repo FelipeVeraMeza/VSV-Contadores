@@ -7,10 +7,19 @@
 #   whisper  → transcripción de voz propia (faster-whisper, API de OpenAI).
 #   vsv-ai   → el asistente, apuntando a los dos de arriba.
 #
-#   docker compose up -d                                              # CPU
-#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d   # GPU NVIDIA (recomendado)
+# DOS FORMAS DE USARLO (ver docs/ia-propia.md · «Paso a paso»):
 #
-# Después, en el backend de VSV PRO: VSV_AI_URL=http://<esta-máquina>:8000
+#  A · VSV AI sigue en Railway y solo el MODELO corre acá (recomendada):
+#      CLAVE_MODELO=<clave larga> TUNEL_TOKEN=<token de Cloudflare> \
+#      docker compose --profile tunel up -d
+#      → en Railway (servicio VSV AI): VSV_AI_PROVEEDOR=local,
+#        VSV_AI_URL_MODELO=https://<tu-túnel>/v1, VSV_AI_CLAVE_MODELO=<clave>,
+#        VSV_AI_MODELO=qwen2.5:7b, VSV_AI_URL_VOZ y VSV_AI_CLAVE_VOZ iguales.
+#
+#  B · Todo en esta máquina (VSV AI incluido):
+#      CLAVE_MODELO=<clave> VSV_API_URL=https://<backend>/api docker compose --profile todo-en-casa up -d
+#
+#  Con GPU NVIDIA, agregar: -f docker-compose.yml -f docker-compose.gpu.yml
 # Ningún dato sale de esta máquina hacia un proveedor de IA.
 #
 # ⚠️ Las imágenes de terceros (ollama/ollama, speaches) se fijan a una versión
@@ -25,6 +34,9 @@ services:
     environment:
       OLLAMA_KEEP_ALIVE: "24h"         # mantener el modelo cargado: cargarlo tarda
       OLLAMA_NUM_PARALLEL: "2"         # dos preguntas a la vez
+      # El prompt de VSV AI pesa ~4.000 tokens. Con el contexto por omisión
+      # (2.048–4.096) Ollama lo CORTA EN SILENCIO y el modelo pierde las reglas.
+      OLLAMA_CONTEXT_LENGTH: "8192"
     healthcheck:
       test: ["CMD", "ollama", "list"]
       interval: 30s
@@ -52,7 +64,30 @@ services:
     volumes:
       - whisper:/home/ubuntu/.cache/huggingface
 
+  # La única entrada desde fuera: exige la clave (ver Caddyfile).
+  puerta:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [modelo, whisper]
+    environment:
+      CLAVE_MODELO: ${CLAVE_MODELO:?Falta CLAVE_MODELO (una clave larga y secreta)}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    ports:
+      - "127.0.0.1:8080:8080"          # solo esta máquina; afuera se llega por el túnel
+
+  # Túnel de Cloudflare: Railway llega a la puerta SIN abrir puertos del router
+  # ni tener IP fija. El token sale del panel de Cloudflare (Zero Trust →
+  # Tunnels), apuntando el dominio a http://puerta:8080.
+  tunel:
+    profiles: ["tunel"]
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    depends_on: [puerta]
+    command: tunnel --no-autoupdate run --token ${TUNEL_TOKEN:-falta-TUNEL_TOKEN}
+
   vsv-ai:
+    profiles: ["todo-en-casa"]
     build: ..
     restart: unless-stopped
     depends_on: [modelo, whisper]
