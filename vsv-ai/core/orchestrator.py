@@ -30,7 +30,7 @@ from typing import Any, Protocol
 
 log = logging.getLogger("vsv-ai.orquestador")
 
-from core.prompts import VERSION as VERSION_PROMPT, prompt_sistema
+from core.prompts import VERSION as VERSION_PROMPT, prompt_redaccion, prompt_sistema
 from core.resumir import resumir_para_modelo
 from memory.conversation import Conversacion, Memoria
 from models import provider
@@ -71,6 +71,19 @@ class RespuestaAsistente:
     propuesta: Any = None
     # Lo que se acaba de aprender, para mostrarlo con «Olvidar».
     aprendizaje: Any = None
+
+
+def _vacio(datos) -> bool:
+    """¿La consulta no trajo nada? Una lista vacía, o un objeto cuyas listas
+    están todas vacías ({"empresas": []})."""
+    if datos is None:
+        return True
+    if isinstance(datos, list):
+        return len(datos) == 0
+    if isinstance(datos, dict):
+        listas = [v for v in datos.values() if isinstance(v, list)]
+        return bool(listas) and all(len(v) == 0 for v in listas)
+    return False
 
 
 class Orquestador:
@@ -169,10 +182,19 @@ class Orquestador:
         return RespuestaAsistente(f"Listo, ya no lo recuerdo: «{nota['texto']}».")
 
     # ── [1] decidir ──────────────────────────────────────────────────────────
-    def _preguntar_al_modelo(self, conversacion: Conversacion, traza: Traza) -> str:
-        sistema = prompt_sistema(acciones=self.acciones, usuario=self.usuario, modo=self.modo,
-                                 modulos=self.modulos, aprendizaje=self.aprendizaje,
-                                 conocimiento=self.conocimiento)
+    def _preguntar_al_modelo(self, conversacion: Conversacion, traza: Traza,
+                             redactar: bool = False) -> str:
+        # `redactar`: ya hay datos y solo falta escribir la respuesta. Va el
+        # prompt liviano (sin catálogo de herramientas): menos de la mitad de
+        # tokens, que es lo que hace caber dos llamadas por minuto en la capa
+        # gratuita de Groq (ver core/prompts.py · prompt_redaccion).
+        if redactar:
+            sistema = prompt_redaccion(usuario=self.usuario, modo=self.modo,
+                                       conocimiento=self.conocimiento)
+        else:
+            sistema = prompt_sistema(acciones=self.acciones, usuario=self.usuario, modo=self.modo,
+                                     modulos=self.modulos, aprendizaje=self.aprendizaje,
+                                     conocimiento=self.conocimiento)
         contexto = conversacion.contexto_de_datos()
         if contexto:
             sistema += f"\n\n════════════════════════════════════════════════════════════════════\n{contexto}"
@@ -192,6 +214,17 @@ class Orquestador:
     # merece una explicación, no un 500.
     ERROR_MODELO = ("El asistente no está respondiendo en este momento. "
                     "Inténtalo de nuevo en un rato.")
+    # Distinto del de arriba: no está caído, está esperando cupo. Dicho así, la
+    # persona sabe que basta con esperar unos segundos (visto el 02-11-2026).
+    ERROR_CUOTA = ("Recibí muchas preguntas en este minuto y llegué al límite del plan "
+                   "del modelo. Pregúntame de nuevo en unos 30 segundos.")
+
+    @staticmethod
+    def _mensaje_de_error(e: Exception) -> str:
+        texto = str(e).lower()
+        if any(p in texto for p in ("límite", "limite", "cuota", "429", "rate limit", "tokens/minuto")):
+            return Orquestador.ERROR_CUOTA
+        return Orquestador.ERROR_MODELO
 
     # ── ciclo completo ───────────────────────────────────────────────────────
     def responder(self, pregunta: str, *, id_conversacion: str = "default",
@@ -201,14 +234,16 @@ class Orquestador:
         self._activar_modulos(conversacion, pregunta)
         self._cargar_conocimiento(conversacion, pregunta)
         traza = Traza()
+        redactar = False
 
         for _ in range(MAXIMO_PASOS):
             try:
-                crudo = self._preguntar_al_modelo(conversacion, traza)
+                crudo = self._preguntar_al_modelo(conversacion, traza, redactar=redactar)
             except Exception as e:
                 log.warning("El modelo %s falló: %s: %s", self.modelo, type(e).__name__, e)
-                conversacion.agregar("assistant", self.ERROR_MODELO)
-                return RespuestaAsistente(self.ERROR_MODELO, traza)
+                mensaje = self._mensaje_de_error(e)
+                conversacion.agregar("assistant", mensaje)
+                return RespuestaAsistente(mensaje, traza)
 
             # [2] validar
             analisis = validation.analizar(crudo, self.permitidas)
@@ -287,6 +322,10 @@ class Orquestador:
                 )
             traza.ms_herramienta += int((time.monotonic() - inicio) * 1000)
 
+            # Con datos en la mano, la próxima llamada solo redacta. Si vino
+            # VACÍO, se deja el prompt completo: puede tocar probar otra
+            # herramienta (buscar_empresa → consultar_personas).
+            redactar = resultado.ok and not _vacio(resultado.datos)
             if resultado.ok:
                 conversacion.recordar_dato(
                     invocacion.herramienta, invocacion.parametros, resultado.datos

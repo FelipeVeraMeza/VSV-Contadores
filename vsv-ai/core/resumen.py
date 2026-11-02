@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
-from core.prompts import ahora_chile, prompt_sistema
+from core.prompts import ahora_chile, prompt_redaccion
 from core.resumir import resumir_para_modelo
 from memory.conversation import Memoria
 from models import provider
@@ -56,11 +56,15 @@ def consultas_del_dia(hoy) -> list[tuple[str, str, dict[str, Any]]]:
     tiene hora primero, después lo que vence, después la plata."""
     manana = hoy + timedelta(days=1)
     return [
+        # Las etiquetas dicen DE QUIÉN es cada cifra. Visto el 02-11-2026: el
+        # resumen dijo «42 tareas pendientes, de las cuales 97 vencidas»,
+        # mezclando las del usuario (42) con las vencidas de TODO el equipo (97).
         ("Reuniones de hoy", "consultar_reuniones",
          {"desde": hoy.isoformat(), "hasta": manana.isoformat()}),
-        ("Mis tareas pendientes", "consultar_tareas", {"ambito": "mias", "estado": "pendiente"}),
-        ("Panorama del negocio", "consultar_metricas", {"periodo": "mes"}),
-        ("Cobranza del mes", "consultar_deudas", {"periodo": f"{hoy:%Y-%m}"}),
+        ("TAREAS DEL USUARIO (solo las suyas)", "consultar_tareas", {"ambito": "mias", "estado": "pendiente"}),
+        ("PANORAMA DE TODO EL EQUIPO (tareasVencidas, tareasPendientes y vencenHoy son del equipo completo, "
+         "no del usuario)", "consultar_metricas", {"periodo": "mes"}),
+        ("Cobranza del mes (toda la cartera)", "consultar_deudas", {"periodo": f"{hoy:%Y-%m}"}),
     ]
 
 
@@ -83,7 +87,9 @@ def armar_resumen(*, cliente, modelo: str, proveedor: str, memoria: Memoria,
             # Sin acceso o caída: la sección no va. No se anuncia cada mañana.
             continue
         conversacion.recordar_dato(herramienta, parametros, r.datos)
-        bloques.append(f"── {etiqueta} ({herramienta}):\n{resumir_para_modelo(r.datos)}")
+        # Cada bloque acotado: el resumen entero tiene que dejar cuota para la
+        # pregunta que viene después (capa gratuita de Groq: 8.000 tokens/min).
+        bloques.append(f"── {etiqueta} ({herramienta}):\n{resumir_para_modelo(r.datos)[:1800]}")
         secciones.append(herramienta)
 
     nombre = (usuario or "").split()[0] if usuario else ""
@@ -99,8 +105,10 @@ def armar_resumen(*, cliente, modelo: str, proveedor: str, memoria: Memoria,
     instruccion = (
         f"Es {ahora:%H:%M} y {usuario or 'el usuario'} acaba de abrir VSV PRO. "
         f"Dale el resumen del día. Empieza exactamente con «{hola}.». "
-        "Después, en orden: reuniones de hoy con su hora; tareas que vencen hoy o "
-        "están atrasadas (nombra la más urgente); y si hay algo de cobranza que "
+        "Después, en orden: reuniones de hoy con su hora; SUS tareas que vencen hoy "
+        "o están atrasadas (nombra la más urgente); si mencionas cifras del equipo, "
+        "di que son del equipo y NO las sumes ni compares con las suyas; y si hay "
+        "algo de cobranza que "
         "llame la atención, dilo. Si un tema no tiene nada importante, sáltalo. "
         f"Usa {largo}, en tono cercano, sin viñetas. Termina con UNA pregunta "
         "ofreciendo ayuda concreta con lo más urgente. Usa SOLO estos datos; "
@@ -110,9 +118,10 @@ def armar_resumen(*, cliente, modelo: str, proveedor: str, memoria: Memoria,
     try:
         r = provider.generar(
             modelo=modelo, proveedor=proveedor,
-            sistema=prompt_sistema(acciones=acciones, usuario=usuario, modo=modo),
+            # Sin catálogo de herramientas: el resumen solo redacta.
+            sistema=prompt_redaccion(usuario=usuario, modo=modo),
             mensajes=[{"role": "user", "content": instruccion}],
-            temperatura=0.3, max_tokens=320,
+            temperatura=0.3, max_tokens=300,
         )
         texto = r.texto.strip()
     except Exception as e:

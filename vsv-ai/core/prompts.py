@@ -312,3 +312,44 @@ supuesto» ni «Buena pregunta». Empieza por el dato.{
         _seccion_modulos(modulos or set())}{_seccion_aprender() if aprendizaje else ""}{conocimiento}{
         _seccion_acciones() if acciones else ""}{_seccion_voz() if modo == "voz" else ""}{
         _seccion_contexto(hoy, ahora, manana, quien)}"""
+
+
+# =============================================================================
+# PROMPT DE REDACCIÓN · la segunda llamada, liviana (02-11-2026)
+# -----------------------------------------------------------------------------
+# Visto en producción el 02-11: el resumen del día gastaba ~5.000 tokens y la
+# pregunta siguiente necesitaba dos llamadas de ~5.600. Con la capa gratuita de
+# Groq (8.000 tokens/minuto) la segunda pregunta chocaba con la cuota y el
+# usuario veía «El asistente no está respondiendo».
+#
+# Cuando el modelo ya tiene los datos en la mano, solo REDACTA: no necesita el
+# catálogo de herramientas ni las reglas para elegirlas. Este prompt es el
+# mismo de siempre sin esas secciones —sale de prompt_sistema, así nunca se
+# desincronizan las reglas de negocio, el estilo ni lo aprendido—.
+# =============================================================================
+import re as _re
+
+_SECCIONES_DE_HERRAMIENTAS = ("CÓMO RESPONDES", "HERRAMIENTAS DISPONIBLES", "CUÁL HERRAMIENTA USAR",
+                              "MÁS HERRAMIENTAS", "ACCIONES", "APRENDES DEL EQUIPO")
+_CABECERA = _re.compile(r"\n═{20,}\n([^\n]+)\n═{20,}\n")
+
+
+def quitar_secciones(texto: str, titulos=_SECCIONES_DE_HERRAMIENTAS) -> str:
+    partes = _CABECERA.split(texto)
+    # partes = [inicio, título1, cuerpo1, título2, cuerpo2, ...]
+    salida = [partes[0]]
+    for i in range(1, len(partes), 2):
+        titulo, cuerpo = partes[i], partes[i + 1]
+        if titulo.strip().startswith(titulos):
+            continue
+        salida.append(f"\n{'═' * 68}\n{titulo}\n{'═' * 68}\n{cuerpo}")
+    return "".join(salida)
+
+
+def prompt_redaccion(hoy: date | None = None, *, usuario: str | None = None, modo: str = "texto",
+                     conocimiento: str = "") -> str:
+    """Para redactar con los datos ya consultados. Sin catálogo de herramientas."""
+    completo = prompt_sistema(hoy, usuario=usuario, modo=modo, conocimiento=conocimiento)
+    return quitar_secciones(completo) + (
+        "\n\nYA TIENES LOS DATOS: están en el último mensaje. Redacta la respuesta en "
+        "español, sin JSON y sin pedir herramientas.")
