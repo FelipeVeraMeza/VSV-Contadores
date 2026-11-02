@@ -26,7 +26,10 @@ const VSV_AI_URL = (process.env.VSV_AI_URL || '').replace(/\/$/, '');
 // El modelo hace dos pasadas —decide y redacta— y la primera consulta del día
 // lo encuentra en frío. Cortar antes daría "no responde" con el asistente
 // todavía trabajando.
-const TIEMPO_LIMITE_MS = 90_000;
+// 150 s (antes 90): con la capa gratuita de Groq una pregunta puede tener que
+// esperar cupo del minuto —sobre todo justo después del resumen del día— y
+// cortar antes daba «no responde» con el asistente todavía esperando (02-11-2026).
+const TIEMPO_LIMITE_MS = 150_000;
 const TIEMPO_LIMITE_SALUD_MS = 5_000;
 
 /**

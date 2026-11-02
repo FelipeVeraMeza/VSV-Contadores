@@ -137,6 +137,7 @@ python tests/test_acciones.py     # 60 · acciones con confirmación y resumen d
 python tests/test_modulos.py      # 63 · todos los módulos: rutas reales, empresa, privacidad
 python tests/test_aprendizaje.py  # 25 · aprender, usar lo aprendido, olvidar
 python tests/test_ia_propia.py    # 25 · modelo y voz propios, sin ninguna API key
+python tests/test_produccion.py   # 12 · cuota de Groq tras el resumen (incidente 02-11-2026)
 python tests/test_evaluacion.py   # 111 · cada caso del benchmark es resoluble
 node ../tmp/test_puente.mjs       # 36 · el puente en el backend de VSV PRO
 ```

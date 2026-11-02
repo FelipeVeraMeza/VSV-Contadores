@@ -14,7 +14,7 @@ import { fetchWithAuth } from './apiClient.js';
 // El modelo hace dos pasadas —decide y redacta— y la primera consulta del día
 // lo encuentra en frío. Cortar a los 30 s daría «no responde» con el asistente
 // todavía trabajando.
-const TIEMPO_LIMITE_MS = 95_000;
+const TIEMPO_LIMITE_MS = 155_000;   // un poco más que el puente (150 s): que corte el servidor, con su mensaje
 
 /** Mensaje legible desde una respuesta de error, sin filtrar detalles internos. */
 async function mensajeDeError(res, porOmision) {
