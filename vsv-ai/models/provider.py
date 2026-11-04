@@ -413,8 +413,16 @@ def embebido_instalado() -> bool:
         return False
 
 
-PROVEEDORES = {"ollama", "groq", "local", "embebido"}
-PROPIOS = {"ollama", "local", "embebido"}   # sin API key de terceros
+def _generar_vsv(*, sistema: str, mensajes: list[dict], modelo: str) -> Respuesta:
+    """El motor nuestro (motor/): sin API, sin GPU y sin mandar nada afuera."""
+    from motor.motor import responder
+    inicio = time.monotonic()
+    texto = responder(sistema=sistema, mensajes=mensajes)
+    return Respuesta(texto=texto, ms=int((time.monotonic() - inicio) * 1000), modelo=modelo)
+
+
+PROVEEDORES = {"ollama", "groq", "local", "embebido", "vsv"}
+PROPIOS = {"ollama", "local", "embebido", "vsv"}   # sin API key de terceros
 
 
 def generar(*, modelo: str, sistema: str, mensajes: list[dict],
@@ -435,6 +443,8 @@ def generar(*, modelo: str, sistema: str, mensajes: list[dict],
     if proveedor == "groq":
         return _generar_groq(sistema=sistema, mensajes=mensajes, modelo=modelo,
                              temperatura=temperatura, max_tokens=max_tokens)
+    if proveedor == "vsv":
+        return _generar_vsv(sistema=sistema, mensajes=mensajes, modelo=modelo)
     if proveedor == "local":
         return _generar_local(sistema=sistema, mensajes=mensajes, modelo=modelo,
                               temperatura=temperatura, max_tokens=max_tokens)
@@ -494,6 +504,8 @@ def esta_disponible(host: str | None = None, proveedor: str | None = None) -> bo
     proveedor = proveedor or os.environ.get("VSV_AI_PROVEEDOR", "ollama")
     if proveedor == "groq":
         return bool(os.environ.get("GROQ_API_KEY"))
+    if proveedor == "vsv":
+        return True     # corre dentro de este proceso: si esto responde, él también
     if proveedor == "embebido":
         ruta = os.environ.get("VSV_AI_RUTA_MODELO")
         return bool(ruta and os.path.exists(ruta) and embebido_instalado())

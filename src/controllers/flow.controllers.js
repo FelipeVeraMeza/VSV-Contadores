@@ -232,16 +232,23 @@ export const pagarCobro = async (req, res) => {
     const r = await pf.pagarCobro({
       organizacionId: org(req), usuario: usuarioDe(req), cobroId: req.params.cobroId,
       medio: b.medio, pago: b.pago || null, fecha: b.fecha || null, pagadoPor: b.pagadoPor || null,
-      nota: b.nota || null, aceptarDiferencia: b.aceptarDiferencia === true,
+      nota: b.nota || null, aceptarDiferencia: b.aceptarDiferencia === true, otrasFacturas: b.otrasFacturas || [],
     })
-    const quePaso = r.ligado
-      ? `${r.aplicado?.[0]?.pagada ? 'Marcó pagada' : 'Abonó'} la factura ${r.folio || '(sin folio)'} de ${r.empresa} ligándola a un pago de ${b.pago.origen === 'flow' ? 'Flow' : 'la cartola'}`
-      : `Marcó pagada la factura ${r.folio || '(sin folio)'} de ${r.empresa} · medio: ${r.medio}`
-    await registrar(req, {
-      modulo: 'cobros', accion: 'registrar_pago', entidad: 'cobro', entidadId: req.params.cobroId,
-      descripcion: `${quePaso}${b.nota ? ` · nota: ${String(b.nota).slice(0, 120)}` : ''}.`,
-      detalle: { medio: b.medio, pago: b.pago || null, fecha: b.fecha || null, pagadoPor: b.pagadoPor || null, aceptarDiferencia: b.aceptarDiferencia === true },
-    })
+    // Un pago repartido deja una línea por factura en la bitácora (04-11-2026).
+    const lineas = r.ligado
+      ? r.aplicado.map((a) => ({ cobroId: a.cobroId, folio: a.folio, quePaso: a.pagada ? 'Marcó pagada' : 'Abonó' }))
+      : [{ cobroId: req.params.cobroId, folio: r.folio }]
+    const repartido = lineas.length > 1 ? ` (un mismo pago para ${lineas.length} facturas: ${lineas.map((l) => l.folio).join(', ')})` : ''
+    for (const l of lineas) {
+      const quePaso = r.ligado
+        ? `${l.quePaso} la factura ${l.folio || '(sin folio)'} de ${r.empresa} ligándola a un pago de ${b.pago.origen === 'flow' ? 'Flow' : 'la cartola'}${repartido}`
+        : `Marcó pagada la factura ${l.folio || '(sin folio)'} de ${r.empresa} · medio: ${r.medio}`
+      await registrar(req, {
+        modulo: 'cobros', accion: 'registrar_pago', entidad: 'cobro', entidadId: l.cobroId,
+        descripcion: `${quePaso}${b.nota ? ` · nota: ${String(b.nota).slice(0, 120)}` : ''}.`,
+        detalle: { medio: b.medio, pago: b.pago || null, fecha: b.fecha || null, pagadoPor: b.pagadoPor || null, aceptarDiferencia: b.aceptarDiferencia === true },
+      })
+    }
     return res.json({ success: true, ...r })
   } catch (e) {
     if (e instanceof pf.ErrorPago && e.diferencia) {

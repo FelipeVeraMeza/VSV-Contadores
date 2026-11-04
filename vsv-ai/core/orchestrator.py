@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -37,12 +39,36 @@ from models import provider
 from security import validation
 from tools import acciones as modulo_acciones
 from memory import conocimiento as modulo_conocimiento
-from tools.catalogo import ACCIONES_POR_NOMBRE, APRENDIZAJE_POR_NOMBRE, modulos_de, permitidas
+from tools.catalogo import ACCIONES_POR_NOMBRE, APRENDER_MOTOR, APRENDIZAJE_POR_NOMBRE, MODULOS, modulos_de, permitidas
 from tools.cliente import ResultadoHerramienta
 
 # Tope de herramientas por pregunta. Hoy ninguna pregunta del dataset necesita
 # más de una; el límite existe para que un modelo confundido no entre en bucle.
 MAXIMO_PASOS = 3
+TODOS_LOS_MODULOS = set(MODULOS) | {"cobranza"}
+TOPE_DATOS_MOTOR = 400_000
+
+
+_NO_SUPO = re.compile(r"no te entend|no tengo eso|no tengo ese dato|no encontr|no pude resolver|prefiero no", re.IGNORECASE)
+_ACLARO = re.compile(r"¿preguntas «|¿de qué cliente|¿para qué día|me falta un dato|¿me lo das\?|¿lo guardo para", re.IGNORECASE)
+_RECHAZO = re.compile(r"no puedo|no tienes acceso", re.IGNORECASE)
+
+
+def clase_de_resultado(salida: "RespuestaAsistente", traza: dict) -> str:
+    """Cómo le fue a la pregunta, según lo que se respondió. Es lo que ordena el panel
+    de errores: «no supo» y «aclaró» muestran dónde falta enseñarle."""
+    if salida.aprendizaje:
+        return "enseno"
+    texto = salida.texto or ""
+    if texto in (Orquestador.ERROR_MODELO, Orquestador.ERROR_CUOTA):
+        return "error"
+    if _ACLARO.search(texto):
+        return "aclaro"
+    if _NO_SUPO.search(texto):
+        return "no_supo"
+    if _RECHAZO.search(texto):
+        return "rechazo"
+    return "respondio"
 
 
 class Cliente(Protocol):
@@ -115,6 +141,10 @@ class Orquestador:
         self.conocimiento = ""
         self.modulos: set[str] = set()
         self.permitidas = permitidas(acciones=self.acciones, aprendizaje=self.aprendizaje)
+        # El motor propio no gasta tokens: recortar módulos, notas y filas solo existe
+        # por la cuota de un modelo externo, y a él lo dejaba sin datos para responder.
+        self.motor_propio = proveedor == "vsv"
+        self.maximo_pasos = 5 if self.motor_propio else MAXIMO_PASOS
 
     # TODOS LOS MÓDULOS, SIN PAGAR POR TODOS EN CADA PREGUNTA. Hay ~30
     # herramientas; describirlas todas cada vez gastaría la cuota de Groq. Se
@@ -124,6 +154,12 @@ class Orquestador:
     RECUERDO_MODULOS = 3
 
     def _activar_modulos(self, conversacion: Conversacion, pregunta: str) -> None:
+        if self.motor_propio:
+            self.modulos = TODOS_LOS_MODULOS
+            self.permitidas = permitidas(acciones=self.acciones, modulos=self.modulos, aprendizaje=self.aprendizaje)
+            if self.aprendizaje:
+                self.permitidas["aprender"] = APRENDER_MOTOR
+            return
         historial = getattr(conversacion, "historial_modulos", [])
         historial = (historial + [modulos_de(pregunta)])[-self.RECUERDO_MODULOS:]
         conversacion.historial_modulos = historial
@@ -135,9 +171,21 @@ class Orquestador:
         if not self.aprendizaje or not hasattr(self.cliente, "pedir"):
             return
         recientes = " ".join(t.contenido for t in conversacion.turnos[-4:-1] if t.rol == "user")
-        notas = modulo_conocimiento.relevantes(
-            modulo_conocimiento.cargar(self.cliente), pregunta, contexto=recientes)
+        todas = modulo_conocimiento.cargar(self.cliente)
+        # El motor necesita todas: una regla «X significa Y» sirve justo cuando la
+        # pregunta no se parece a lo que ya sabe.
+        notas = todas if self.motor_propio else modulo_conocimiento.relevantes(todas, pregunta, contexto=recientes)
         self.conocimiento = modulo_conocimiento.seccion(notas)
+
+    def _datos_para_redactar(self, datos: Any) -> str:
+        """El motor filtra y cuenta sobre los datos completos («las vencidas», «las
+        de Matías»); con el recorte a 5 filas no podría. Se mantiene un tope para que
+        un resultado gigante no llene la memoria de la conversación."""
+        if self.motor_propio:
+            completo = json.dumps(datos, ensure_ascii=False, default=str)
+            if len(completo) <= TOPE_DATOS_MOTOR:
+                return completo
+        return resumir_para_modelo(datos)
 
     # ── aprender / olvidar ───────────────────────────────────────────────────
     def _aprender(self, parametros: dict) -> RespuestaAsistente | str:
@@ -146,6 +194,8 @@ class Orquestador:
         if not texto:
             return "No quedó claro qué hay que aprender. Pregúntaselo al usuario."
         alcance = parametros.get("alcance") if parametros.get("alcance") in ("equipo", "personal") else "equipo"
+        if parametros.get("tipo") and self.motor_propio:
+            return self._ensenar_regla(texto, alcance, parametros)
         r = self.cliente.pedir("POST", "/api/asistente/conocimiento",
                                cuerpo={"texto": texto, "alcance": alcance})
         if not r.ok:
@@ -160,10 +210,33 @@ class Orquestador:
             frase = f"Listo, aprendido: «{nota['texto']}». Lo voy a tener en cuenta {para}."
         return RespuestaAsistente(frase, aprendizaje=modulo_conocimiento.publico(nota))
 
+    def _ensenar_regla(self, texto: str, alcance: str, parametros: dict) -> RespuestaAsistente:
+        r = self.cliente.pedir("POST", "/api/asistente/ia/reglas", cuerpo={
+            "tipo": parametros["tipo"], "origen": parametros.get("origen"), "destino": parametros.get("destino"),
+            "alcance": alcance, "intencion": parametros.get("intencion"),
+        })
+        if not r.ok:
+            return RespuestaAsistente(r.error if r.error and not r.error.startswith("la API")
+                                      else "No pude guardarlo ahora. ¿Lo intentamos de nuevo?")
+        regla = (r.datos or {}).get("regla") or {}
+        nota = {"id": regla.get("id"), "texto": texto, "alcance": alcance, "regla": True}
+        if (r.datos or {}).get("repetido"):
+            return RespuestaAsistente(f"Eso ya lo sabía: {texto}", aprendizaje=nota)
+        para = "solo contigo" if alcance == "personal" else "con todo el equipo"
+        return RespuestaAsistente(f"Listo, aprendido: {texto} Lo voy a usar {para}.", aprendizaje=nota)
+
+    def _reglas_como_notas(self) -> list[dict]:
+        """Para «olvida lo de los colgados»: una regla se olvida igual que una nota."""
+        from motor import aprendizaje, memoria
+        return [{"id": r.id, "texto": aprendizaje.frase_de(r), "autor": r.autor, "alcance": r.alcance, "regla": True}
+                for r in memoria.actual().reglas if r.id]
+
     def _olvidar(self, parametros: dict) -> RespuestaAsistente | str:
         que = (parametros.get("que") or "").strip()
-        candidatas = modulo_conocimiento.buscar_para_olvidar(
-            modulo_conocimiento.cargar(self.cliente), que)
+        notas = modulo_conocimiento.cargar(self.cliente)
+        if self.motor_propio:
+            notas = notas + self._reglas_como_notas()
+        candidatas = modulo_conocimiento.buscar_para_olvidar(notas, que)
         if not candidatas:
             return (f"No encontré nada aprendido sobre «{que}». Díselo al usuario y "
                     "ofrécele revisar «Lo que sé» en el panel.")
@@ -171,7 +244,8 @@ class Orquestador:
             lista = "; ".join(f"«{n['texto'][:80]}»" for n in candidatas[:4])
             return f"Hay varias cosas aprendidas que calzan: {lista}. Pregúntale cuál olvidar."
         nota = candidatas[0]
-        r = self.cliente.pedir("DELETE", f"/api/asistente/conocimiento/{nota['id']}")
+        ruta = "ia/reglas" if nota.get("regla") else "conocimiento"
+        r = self.cliente.pedir("DELETE", f"/api/asistente/{ruta}/{nota['id']}")
         if not r.ok and r.sin_acceso:
             quien = nota.get("autor") or "otra persona"
             return RespuestaAsistente(f"Eso me lo enseñó {quien}: solo esa persona o un "
@@ -188,7 +262,7 @@ class Orquestador:
         # prompt liviano (sin catálogo de herramientas): menos de la mitad de
         # tokens, que es lo que hace caber dos llamadas por minuto en la capa
         # gratuita de Groq (ver core/prompts.py · prompt_redaccion).
-        if redactar:
+        if redactar and not self.motor_propio:
             sistema = prompt_redaccion(usuario=self.usuario, modo=self.modo,
                                        conocimiento=self.conocimiento)
         else:
@@ -226,9 +300,58 @@ class Orquestador:
             return Orquestador.ERROR_CUOTA
         return Orquestador.ERROR_MODELO
 
-    # ── ciclo completo ───────────────────────────────────────────────────────
+    SOLO_ADMINISTRADORES = "VSV AI es solo para administradores."
+    SIN_MEMORIA = ("No pude leer lo que sé en este momento y prefiero no responder a ciegas. "
+                   "Inténtalo de nuevo en un rato.")
+
+    # ── el motor propio trabaja con la memoria de la base ────────────────────
     def responder(self, pregunta: str, *, id_conversacion: str = "default",
                   usuario: str | None = None) -> RespuestaAsistente:
+        if not self.motor_propio:
+            return self._ciclo(pregunta, id_conversacion=id_conversacion, usuario=usuario)
+
+        # Se importa acá: con Groq no hace falta nada del motor.
+        from motor import memoria as memoria_motor
+        registrable = hasattr(self.cliente, "pedir")
+        if not registrable:     # benchmark y pruebas con datos simulados: sin red
+            return self._ciclo(pregunta, id_conversacion=id_conversacion, usuario=usuario)
+        try:
+            mem = memoria_motor.almacen.preparar(self.cliente)
+        except memoria_motor.SinAcceso:
+            return RespuestaAsistente(self.SOLO_ADMINISTRADORES)
+        except memoria_motor.NoDisponible:
+            return RespuestaAsistente(self.SIN_MEMORIA)
+        with memoria_motor.usando(mem):
+            salida = self._ciclo(pregunta, id_conversacion=id_conversacion, usuario=usuario)
+        if mem.origen != "semilla":
+            self._registrar(pregunta, salida, mem)
+        return salida
+
+    def _registrar(self, pregunta: str, salida: RespuestaAsistente, mem) -> None:
+        """Lo que pasó con la pregunta, para ver qué falla más. Después de responder y
+        en otro hilo: un problema al registrar no puede demorar ni tumbar la respuesta."""
+        traza = salida.traza
+        cuerpo = {
+            "pregunta": pregunta,
+            "resultado": clase_de_resultado(salida, mem.traza),
+            "intencion": mem.traza.get("intencion"),
+            "seguridad": mem.traza.get("seguridad"),
+            "herramienta": traza.herramienta if traza else None,
+            "modeloVersion": mem.modelo_version,
+            "ms": (traza.ms_modelo + traza.ms_herramienta) if traza else None,
+        }
+
+        def enviar() -> None:
+            try:
+                self.cliente.pedir("POST", "/api/asistente/ia/interacciones", cuerpo=cuerpo)
+            except Exception as e:
+                log.warning("No se pudo registrar la pregunta: %s", type(e).__name__)
+
+        threading.Thread(target=enviar, daemon=True).start()
+
+    # ── ciclo completo ───────────────────────────────────────────────────────
+    def _ciclo(self, pregunta: str, *, id_conversacion: str = "default",
+               usuario: str | None = None) -> RespuestaAsistente:
         conversacion = self.memoria.obtener(id_conversacion, usuario)
         conversacion.agregar("user", pregunta)
         self._activar_modulos(conversacion, pregunta)
@@ -236,7 +359,7 @@ class Orquestador:
         traza = Traza()
         redactar = False
 
-        for _ in range(MAXIMO_PASOS):
+        for _ in range(self.maximo_pasos):
             try:
                 crudo = self._preguntar_al_modelo(conversacion, traza, redactar=redactar)
             except Exception as e:
@@ -336,7 +459,7 @@ class Orquestador:
                 # asistente no está respondiendo». Ver core/resumir.py.
                 observacion = (
                     f"Resultado de {invocacion.herramienta}:\n"
-                    f"{resumir_para_modelo(resultado.datos)}\n\n"
+                    f"{self._datos_para_redactar(resultado.datos)}\n\n"
                     "Redacta la respuesta usando SOLO estos datos. Si falta algo, dilo. "
                     "Si el resultado trae «_total», ese es el número real: úsalo, "
                     "no cuentes los elementos que ves."

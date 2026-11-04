@@ -18,10 +18,17 @@
 # =============================================================================
 from __future__ import annotations
 
+import hmac
+import json
 import logging
 import os
+import subprocess
+import sys
+import tempfile
+import threading
 import time
 import uuid
+from pathlib import Path
 
 from core.orchestrator import Orquestador
 from core.resumen import armar_resumen
@@ -56,6 +63,7 @@ PROVEEDOR = os.environ.get("VSV_AI_PROVEEDOR", "ollama")
 MODELO = os.environ.get(
     "VSV_AI_MODELO",
     "qwen/qwen3.8-27b" if PROVEEDOR == "groq"
+    else "vsv-motor" if PROVEEDOR == "vsv"
     else os.path.basename(os.environ.get("VSV_AI_RUTA_MODELO", "")) if PROVEEDOR == "embebido"
     else "qwen2.5:7b",
 )
@@ -158,10 +166,22 @@ class Sesion:
         self.empresa_id = empresa_id
 
 
+# Prueba que la petición viene del backend de VSV PRO, que ya validó la sesión y que
+# quien pregunta es administrador. Sin esto, cualquiera que llegara a esta URL podía
+# preguntar con una sesión inventada. Sin la variable no se exige (desarrollo local) y
+# /salud lo dice: en producción tiene que estar en los dos servicios.
+CLAVE_INTERNA = os.environ.get("VSV_AI_CLAVE_INTERNA", "")
+if not CLAVE_INTERNA:
+    log.warning("VSV_AI_CLAVE_INTERNA no está configurada: cualquiera que llegue a este servicio puede usarlo.")
+
+
 def _sesion(
     x_session_id: str | None = Header(default=None, alias="x-session-id"),
     x_company_id: str | None = Header(default=None, alias="x-company-id"),
+    x_vsv_ai_clave: str | None = Header(default=None, alias="x-vsv-ai-clave"),
 ) -> Sesion:
+    if CLAVE_INTERNA and not hmac.compare_digest((x_vsv_ai_clave or "").encode(), CLAVE_INTERNA.encode()):
+        raise HTTPException(403, "Este servicio solo atiende al backend de VSV PRO.")
     if not x_session_id:
         raise HTTPException(401, "Falta la sesión de VSV PRO.")
     return Sesion(x_session_id, x_company_id)
@@ -218,6 +238,7 @@ def salud(verificar_modelo: bool = False):
         "ia_propia": PROVEEDOR in provider.PROPIOS and voz.proveedor_voz() in (None, "local", "embebido"),
         "acciones": ACCIONES,
         "aprendizaje": APRENDER,
+        "clave_interna": bool(CLAVE_INTERNA),
         "modelos": ([m["nombre"] for m in provider.modelos_disponibles()]
                     if disponible and PROVEEDOR == "ollama" else []),
     }
@@ -280,6 +301,63 @@ def chat(peticion: PeticionChat, sesion: Sesion = Depends(_sesion)):
         propuesta=resultado.propuesta.publica() if resultado.propuesta else None,
         aprendizaje=resultado.aprendizaje,
     )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ENTRENAR · un candidato con lo aprobado en la base
+# ─────────────────────────────────────────────────────────────────────────────
+# Solo guarda un candidato con sus mediciones: activarlo es otro paso, de una persona,
+# y lo controla la API de VSV PRO. Corre en otro proceso y de a uno: un entrenamiento
+# ocupa un núcleo cerca de un minuto y el servicio tiene un solo worker.
+_entrenando = threading.Lock()
+TIEMPO_LIMITE_ENTRENAR_S = 140
+
+
+@app.post("/api/entrenar")
+def entrenar(sesion: Sesion = Depends(_sesion)):
+    if not _entrenando.acquire(blocking=False):
+        raise HTTPException(400, "Ya hay un entrenamiento en curso. Espera a que termine.")
+    try:
+        cliente = ClienteVsvPro(sesion=sesion.session_id, empresa_id=sesion.empresa_id)
+
+        def leer(ruta: str) -> dict:
+            r = cliente.pedir("GET", ruta)
+            if r.sin_acceso:
+                raise HTTPException(400, "Esto lo administra la organización dueña de VSV.")
+            if not r.ok or not isinstance(r.datos, dict):
+                raise HTTPException(503, "No pude leer la memoria del asistente.")
+            return r.datos
+
+        estado = leer("/api/asistente/ia/estado")
+        entrada = {"ejemplos": leer("/api/asistente/ia/ejemplos/entrenamiento").get("ejemplos", []),
+                   "base": leer("/api/asistente/ia/base"), "activo": None}
+        if not entrada["ejemplos"]:
+            raise HTTPException(400, "No hay frases aprobadas con qué entrenar.")
+        if estado.get("modelo"):
+            activo = leer(f"/api/asistente/ia/modelos/{estado['modelo']['id']}/artefacto")
+            entrada["activo"] = {"artefacto": activo["artefacto"], "sha256": activo["sha256"], "version": activo.get("version")}
+
+        with tempfile.TemporaryDirectory() as carpeta:
+            ida, vuelta = Path(carpeta) / "entrada.json", Path(carpeta) / "salida.json"
+            ida.write_text(json.dumps(entrada, ensure_ascii=False), encoding="utf-8")
+            try:
+                proceso = subprocess.run(
+                    [sys.executable, "-m", "motor.candidato", str(ida), str(vuelta)],
+                    cwd=str(Path(__file__).resolve().parent.parent), capture_output=True, text=True,
+                    timeout=TIEMPO_LIMITE_ENTRENAR_S)
+            except subprocess.TimeoutExpired:
+                raise HTTPException(503, "El entrenamiento demoró demasiado.")
+            if proceso.returncode != 0:
+                log.error("Falló el entrenamiento: %s", (proceso.stderr or "")[-800:])
+                raise HTTPException(503, "El entrenamiento falló. Quedó en los registros de VSV AI.")
+            candidato = json.loads(vuelta.read_text(encoding="utf-8"))
+
+        r = cliente.pedir("POST", "/api/asistente/ia/modelos", cuerpo=candidato)
+        if not r.ok:
+            raise HTTPException(503, "Entrené el modelo, pero no pude guardarlo.")
+        return r.datos
+    finally:
+        _entrenando.release()
 
 
 # ─────────────────────────────────────────────────────────────────────────────

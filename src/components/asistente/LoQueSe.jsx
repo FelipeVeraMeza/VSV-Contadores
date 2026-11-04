@@ -11,6 +11,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Brain, Loader2, Trash2, Users, User } from 'lucide-react';
 import { listarConocimiento, ensenarConocimiento, olvidarConocimiento } from '@/services/asistenteService';
+import MemoriaIA, { PESTANAS_MEMORIA } from './MemoriaIA';
 
 const fecha = (f) => {
   try { return new Date(f).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' }); } catch { return ''; }
@@ -23,6 +24,7 @@ export default function LoQueSe({ credenciales, onVolver }) {
   const [alcance, setAlcance] = useState('equipo');
   const [guardando, setGuardando] = useState(false);
   const [borrando, setBorrando] = useState(null);
+  const [pestana, setPestana] = useState('notas');
 
   const cargar = () => listarConocimiento(credenciales).then(setNotas).catch(e => setError(e.message));
   useEffect(() => { cargar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -80,7 +82,19 @@ export default function LoQueSe({ credenciales, onVolver }) {
         </button>
       </div>
 
-      <div className="custom-scrollbar flex-1 space-y-4 overflow-y-auto p-4">
+      <div className="flex gap-1 overflow-x-auto border-b border-[#efe8dd] bg-white/40 px-3 py-1.5">
+        {[['notas', 'Notas'], ...PESTANAS_MEMORIA].map(([id, nombre]) => (
+          <button key={id} onClick={() => setPestana(id)}
+            className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium
+              ${pestana === id ? 'bg-[#199b4d]/10 text-[#167a3e]' : 'text-slate-500 hover:bg-slate-100'}`}>
+            {nombre}
+          </button>
+        ))}
+      </div>
+
+      {pestana !== 'notas' && <MemoriaIA pestana={pestana} credenciales={credenciales} />}
+
+      {pestana === 'notas' && <div className="custom-scrollbar flex-1 space-y-4 overflow-y-auto p-4">
         <div className="flex items-start gap-2">
           <Brain className="mt-0.5 h-4 w-4 shrink-0 text-[#199b4d]" />
           <p className="text-[12.5px] leading-relaxed text-slate-600">
@@ -118,7 +132,7 @@ export default function LoQueSe({ credenciales, onVolver }) {
         )}
         <Lista titulo="Solo para ti" icono={User} items={personales} />
         <Lista titulo="Del equipo" icono={Users} items={delEquipo} />
-      </div>
+      </div>}
     </div>
   );
 }

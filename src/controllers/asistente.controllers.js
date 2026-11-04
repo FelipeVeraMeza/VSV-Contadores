@@ -22,6 +22,9 @@
 // un valor por omisión: apuntar a una URL equivocada daría errores de red
 // confusos en vez de un "no está configurado" claro.
 const VSV_AI_URL = (process.env.VSV_AI_URL || '').replace(/\/$/, '');
+// Prueba que la llamada viene de este backend: VSV AI no valida la sesión al recibirla,
+// y sin esto cualquiera que llegara a su URL podría hacerle preguntas.
+const VSV_AI_CLAVE_INTERNA = process.env.VSV_AI_CLAVE_INTERNA || '';
 
 // El modelo hace dos pasadas —decide y redacta— y la primera consulta del día
 // lo encuentra en frío. Cortar antes daría "no responde" con el asistente
@@ -53,6 +56,7 @@ async function llamarAsistente(ruta, { metodo = 'GET', cuerpo, req, tiempoLimite
         // consulta datos, y ahí requireSession la valida como cualquier otra.
         'x-session-id': req.user.sessionId,
         ...(req.user.empresaId ? { 'x-company-id': req.user.empresaId } : {}),
+        ...(VSV_AI_CLAVE_INTERNA ? { 'x-vsv-ai-clave': VSV_AI_CLAVE_INTERNA } : {}),
       },
       ...(cuerpo ? { body: JSON.stringify(cuerpo) } : {}),
       signal: control.signal,
@@ -150,6 +154,13 @@ export const resumenDelDia = (req, res) => {
     porOmision: 'No pude armar el resumen del día.',
   });
 };
+
+// ── POST /api/asistente/ia/modelos/entrenar ─────────────────────────────────
+// VSV AI entrena con lo aprobado, mide y guarda un candidato. Activarlo es otro paso.
+export const entrenarModelo = (req, res) => reenviar(res, '/api/entrenar', {
+  req,
+  porOmision: 'No se pudo entrenar el modelo. Inténtalo de nuevo.',
+});
 
 // ── POST /api/asistente/chat ────────────────────────────────────────────────
 export const conversar = async (req, res) => {

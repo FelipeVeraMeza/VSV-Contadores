@@ -33,7 +33,7 @@ import {
 import { useAuth } from '@/hooks/useAuth.jsx';
 import {
   preguntar, olvidarConversacion, estadoAsistente, transcribir,
-  confirmarAccion, cancelarAccion, resumenDelDia, olvidarConocimiento,
+  confirmarAccion, cancelarAccion, resumenDelDia, olvidarConocimiento, olvidarRegla,
 } from '@/services/asistenteService';
 import { useVoz, useOyeVsv } from './useVoz';
 import LoQueSe from './LoQueSe';
@@ -124,7 +124,7 @@ function Aprendido({ nota, onOlvidar }) {
   const [estado, setEstado] = useState('vivo'); // vivo | olvidando | olvidado | error
   const olvidar = async () => {
     setEstado('olvidando');
-    try { await onOlvidar(nota.id); setEstado('olvidado'); } catch { setEstado('error'); }
+    try { await onOlvidar(nota); setEstado('olvidado'); } catch { setEstado('error'); }
   };
   return (
     <div className="flex w-fit items-center gap-2 rounded-full border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] text-violet-700">
@@ -844,7 +844,7 @@ export default function PanelAsistente({ modo = 'flotante', onModo }) {
 
                 {mensajes.map((m, i) => (
                   <Mensaje key={i} mensaje={m} ocupado={resolviendo}
-                    onOlvidar={(id) => olvidarConocimiento(id, credenciales)}
+                    onOlvidar={(nota) => (nota.regla ? olvidarRegla : olvidarConocimiento)(nota.id, credenciales)}
                     onConfirmar={(id) => resolver(id, 'confirmar')}
                     onCancelar={(id) => resolver(id, 'cancelar')} />
                 ))}

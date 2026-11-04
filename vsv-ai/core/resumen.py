@@ -22,6 +22,7 @@
 # =============================================================================
 from __future__ import annotations
 
+import json
 import logging
 import time
 from dataclasses import dataclass, field
@@ -89,7 +90,11 @@ def armar_resumen(*, cliente, modelo: str, proveedor: str, memoria: Memoria,
         conversacion.recordar_dato(herramienta, parametros, r.datos)
         # Cada bloque acotado: el resumen entero tiene que dejar cuota para la
         # pregunta que viene después (capa gratuita de Groq: 8.000 tokens/min).
-        bloques.append(f"── {etiqueta} ({herramienta}):\n{resumir_para_modelo(r.datos)[:1800]}")
+        # El motor propio lee el JSON y no gasta cuota: cortado a la mitad ya no se puede
+        # leer, y el resumen se saltaba las tareas sin decir nada.
+        contenido = (json.dumps(r.datos, ensure_ascii=False, default=str) if proveedor == "vsv"
+                     else resumir_para_modelo(r.datos)[:1800])
+        bloques.append(f"── {etiqueta} ({herramienta}):\n{contenido}")
         secciones.append(herramienta)
 
     nombre = (usuario or "").split()[0] if usuario else ""

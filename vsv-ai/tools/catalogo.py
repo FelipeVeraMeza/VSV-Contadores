@@ -174,6 +174,9 @@ HERRAMIENTAS: list[Herramienta] = [
                 tipo="string",
                 descripcion="Texto a buscar en el título de la tarea.",
             ),
+            "hasta": Parametro(tipo="string", formato="YYYY-MM-DD",
+                               descripcion="Solo las que vencen hasta esa fecha."),
+            "limite": Parametro(tipo="string", descripcion="Cuántas traer como máximo."),
         },
         endpoint="GET /api/crm/tareas",
         devuelve="{ tareas: [{ id, titulo, estado, responsable, fecha_limite }], total, hayMas }",
@@ -224,7 +227,8 @@ HERRAMIENTAS: list[Herramienta] = [
             ),
         },
         endpoint="GET /api/clientes/crm/buscar",
-        devuelve="{ empresas: [{ id, razonSocial, rut, activo }] }",
+        devuelve="{ empresas: [{ razonSocial, activo }] }",
+        campos=("razonSocial", "activo"),
     ),
     Herramienta(
         nombre="consultar_catalogo",
@@ -491,6 +495,23 @@ APRENDIZAJE: list[Herramienta] = [
 ]
 APRENDIZAJE_POR_NOMBRE: dict[str, Herramienta] = {h.nombre: h for h in APRENDIZAJE}
 
+# El motor propio además le da forma a lo que enseñan («X significa Y»). Se valida con
+# esta variante solo en ese camino: al modelo externo no se le describe.
+APRENDER_MOTOR = Herramienta(
+    nombre="aprender",
+    descripcion=APRENDIZAJE[0].descripcion,
+    parametros={
+        **APRENDIZAJE[0].parametros,
+        "tipo": Parametro(tipo="string", valores=["significa", "responde"], descripcion="Qué clase de regla es."),
+        "origen": Parametro(tipo="string", descripcion="Lo que dicen o preguntan."),
+        "destino": Parametro(tipo="string", descripcion="Lo que significa o lo que hay que responder."),
+        "intencion": Parametro(tipo="string", descripcion="Qué se estaba pidiendo, para proponerlo como ejemplo."),
+    },
+    endpoint="POST /api/asistente/ia/reglas",
+    devuelve="{ regla: { id, tipo, origen, destino, alcance } }",
+    escribe=True,
+)
+
 # =============================================================================
 # TODOS LOS MÓDULOS · REQUERIMIENTOS.md (31-10-2026)
 # -----------------------------------------------------------------------------
@@ -538,8 +559,10 @@ HERRAMIENTAS += [
        "GET /api/reporteria/libro/:libro",
        {"libro": Parametro(tipo="string", valores=["ventas", "compras"]),
         "desde": Parametro(**_FECHA), "hasta": Parametro(**_FECHA)},
-       empresa_param="empresaId",
-       campos=("folio", "tipo", "fecha", "razon_social", "razonSocial", "rut", "neto", "iva", "total")),
+       empresa_param="empresaId", omitir=("documentos",),
+       # Formas reales del 04-11-2026: `porRut` y `porMes`. Sin «nombre» la lista salía
+       # con el RUT como única identificación, y el RUT no tiene por qué salir.
+       campos=("nombre", "mes", "documentos", "afecto", "exento", "iva", "total")),
     _h("consultar_cuentas_por_cobrar_pagar", "contabilidad",
        "Saldos pendientes por cliente (cobrar) o por proveedor (pagar), con antigüedad",
        "GET /api/reporteria/cuentas/:lado", {"lado": Parametro(tipo="string", valores=["cobrar", "pagar"])},
@@ -553,7 +576,20 @@ HERRAMIENTAS += [
     _h("consultar_documentos_recibidos", "facturacion",
        "Facturas de compra recibidas de proveedores (las más recientes primero)",
        "GET /api/dte-consulta/compras", empresa_param="empresa_id",
-       campos=("folio", "tipo_dte", "fecha_emision", "razon_social", "monto_neto", "monto_total")),
+       campos=("folio", "tipo_dte", "fecha_emision", "razon_social_proveedor>razon_social", "monto_neto", "monto_total")),
+
+    # ── Cobranza por empresa · 04-11-2026 ────────────────────────────────────
+    # Lo que `consultar_deudas` no dice: quién debe y cuánto se le cobra a cada uno.
+    # Módulo propio y sin palabras en MODULOS: al modelo externo no se le ofrece, para
+    # no gastarle cuota; el motor propio la usa como segundo paso.
+    _h("consultar_cobros", "cobranza",
+       "Cobros por empresa: plan, monto neto, con IVA, estado, cuánto falta y vencimiento",
+       "GET /api/cobros",
+       {"vencidos": Parametro(tipo="boolean", descripcion="Solo los vencidos, de cualquier período."),
+        "periodo": _PERIODO},
+       omitir=("anuladas",),
+       campos=("razonSocial", "plan", "montoEsperado", "montoBruto", "estado", "falta", "vencido",
+               "fechaVencimiento", "folio", "periodo")),
 
     # ── Tributario · F29 y Previred de la cartera ────────────────────────────
     _h("consultar_f29", "tributario",
@@ -572,8 +608,7 @@ HERRAMIENTAS += [
        "GET /api/rrhh/metrics", empresa_param="empresaId"),
     _h("consultar_trabajadores", "rrhh", "Trabajadores de la empresa con cargo, contrato y fecha de ingreso",
        "GET /api/rrhh/trabajadores", empresa_param="empresaId",
-       campos=("nombres", "apellido_paterno", "cargo", "estado_contrato", "tipo_contrato", "fecha_ingreso",
-               "fecha_termino")),
+       campos=("nombre", "cargo", "tipoContratoLabel", "fechaIngreso", "estado")),
     _h("consultar_liquidaciones", "rrhh", "Liquidaciones de sueldo de un mes: trabajador, estado, líquido",
        "GET /api/rrhh/liquidaciones", {"periodo": _PERIODO}, empresa_param="empresaId",
        campos=("empleado", "cargo", "periodo", "estado", "liquido", "totalHaberes", "totalDescuentos")),
@@ -581,7 +616,7 @@ HERRAMIENTAS += [
     # ── Bancos y caja · RF-9 ─────────────────────────────────────────────────
     _h("consultar_cuentas_bancarias", "bancos", "Cuentas bancarias registradas de la empresa",
        "GET /api/bancos/cuentas", empresa_param="empresaId", omitir=("bancos", "tipos"),
-       campos=("banco", "tipo", "tipoCuenta", "alias", "moneda", "saldo", "ultimo_movimiento")),
+       campos=("banco", "banco_nombre", "tipo", "alias", "moneda", "movimientos", "por_conciliar")),
     _h("consultar_movimientos_bancarios", "bancos",
        "Movimientos de cartola (cargos, abonos, saldo) y si están conciliados",
        "GET /api/bancos/movimientos", empresa_param="empresaId",

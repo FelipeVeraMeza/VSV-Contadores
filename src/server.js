@@ -60,6 +60,7 @@ import ovPublicoRoutes from './routes/ovPublico.routes.js';
 import ovRoutes from './routes/ov.routes.js';
 import { iniciarBarridoOficinaVirtual } from './utils/barridoOficinaVirtual.js';
 import { iniciarRecordatoriosProgramados } from './utils/recordatoriosProgramados.js';
+import { iniciarBarridoIa } from './utils/barridoIa.js';
 import { cerrarCampanasZombi } from "./controllers/correos.controllers.js";
 import { reconectarSesionesGuardadas } from "./services/whatsapp/whatsappBot.js";
 
@@ -517,6 +518,8 @@ if (!SOLO_API) {
     iniciarRecordatoriosReunion();
     // Las sesiones vencidas no las borraba nadie: 599 de 604 filas al 04-09-2026.
     iniciarLimpiezaSesiones();
+    // Las preguntas hechas a VSV AI pueden nombrar clientes: se borran a los 90 días.
+    iniciarBarridoIa();
     // Las reuniones tampoco se cerraban solas: al 09-09-2026 había una de 30
     // minutos que llevaba 124 HORAS «en curso», con dos personas marcadas dentro
     // que se habían ido hacía días. Se cierra sola cuando queda vacía o cuando se
@@ -705,16 +708,18 @@ const alArrancar = (nombre, fn) => {
 //     vivas.
 //
 // Con QA_SOLO_API=1 el servidor levanta la API y nada más: sirve para correr la
-// suite contra localhost sin tocar producción. El esquema sí se verifica, que
-// es lectura y conviene que falle temprano.
+// suite contra localhost sin tocar producción. El esquema tampoco se toca:
+// ensureSchema hace ALTER TABLE sobre la base compartida, y cambiar el tipo de
+// `folio` pide un bloqueo exclusivo aunque ya sea BIGINT.
 const server = app.listen(PORT, () => {
   console.log(`✅ Servidor corriendo en el puerto ${PORT}`);
-  alArrancar('verificar esquema', ensureSchema);
 
   if (SOLO_API) {
-    console.log('🧪 QA_SOLO_API=1 · sin reconectar WhatsApp ni cerrar campañas.');
+    console.log('🧪 QA_SOLO_API=1 · sin tocar el esquema, sin reconectar WhatsApp ni cerrar campañas.');
     return;
   }
+
+  alArrancar('verificar esquema', ensureSchema);
 
   // Vuelve a levantar las sesiones de WhatsApp ya vinculadas (las credenciales
   // viven en la BD). Las que nunca se escanearon esperan al botón "Conectar".

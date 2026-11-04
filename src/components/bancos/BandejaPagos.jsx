@@ -28,7 +28,7 @@ import {
 import { hoyChile, sumarDias } from '@/lib/hoyChile';
 import {
   grupoDe, avisosDe, resumenSinFactura, nombrePropio, accionDe, pistaDe, conceptoDe, facturasDe,
-  debeDe, cuadre, mesesDe, textoAutomatico,
+  debeDe, cuadre, mesesDe, textoAutomatico, alternarFactura,
 } from '@/lib/bandejaPagos';
 
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
@@ -324,7 +324,7 @@ function Detalle({ it, grupo, ocupado, elegidas, onElegir, onAprobar, onLigar, o
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <p className="mr-auto text-slate-600">
           {it.ventaNueva && !elegidasF.length && 'Se marca como venta verificada.'}
-          {!it.ventaNueva && !elegidasF.length && (facturas.length ? 'Elige una factura de la lista.' : 'Ninguna factura calza: búscala a mano o descarta el pago.')}
+          {!it.ventaNueva && !elegidasF.length && (facturas.length ? 'Elige una o varias facturas de la lista.' : 'Ninguna factura calza: búscala a mano o descarta el pago.')}
           {elegidasF.length > 0 && (
             <>
               Pago <b className="tabular-nums">{clp(it.monto)}</b> · {elegidasF.length === 1 ? `factura N° ${elegidasF[0].folio || 's/f'}` : `${elegidasF.length} facturas`} <b className="tabular-nums">{clp(c.debe)}</b>
@@ -572,11 +572,11 @@ export default function BandejaPagos() {
     setAbierto((a) => (a === it.id ? null : it.id));
     setElegidas((e) => (e[it.id] ? e : { ...e, [it.id]: it.propuesta.aplicaciones.map((a) => a.cobroId) }));
   };
-  // Tocar una factura: si era parte de la propuesta de varias, se queda sola esa.
-  const elegir = (it, cobroId) => setElegidas((e) => {
-    const actual = e[it.id] || [];
-    return { ...e, [it.id]: actual.length === 1 && actual[0] === cobroId ? [] : [cobroId] };
-  });
+  // Tocar una factura la quita o, si al pago le queda plata, la suma (04-11-2026:
+  // antes dejaba sola esa y no había cómo volver a las tres de KEOA GROUP).
+  const elegir = (it, cobroId) => setElegidas((e) => ({
+    ...e, [it.id]: alternarFactura(e[it.id] || [], cobroId, facturasDe(it), it.monto),
+  }));
 
   if (cargando && !datos) return <div className="flex items-center justify-center py-16 text-slate-400"><Loader2 className="animate-spin" /></div>;
   if (error && !datos) {

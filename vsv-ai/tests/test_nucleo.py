@@ -147,13 +147,18 @@ descripcion = describir_herramientas()
 # La garantía sigue siendo la misma: ninguna de lectura queda sin describir.
 from tools.catalogo import MODULOS, describir_modulos
 de_modulos_todos = describir_modulos(set(MODULOS))
+# `consultar_cobros` es solo del motor propio: al modelo externo no se le ofrece, para
+# no gastarle cuota. Tampoco se le puede pedir: su módulo no está en MODULOS.
+SOLO_MOTOR = {h.nombre for h in HERRAMIENTAS if h.modulo == "cobranza"}
+revisar("solo el motor propio tiene herramientas que no se describen al modelo externo",
+        SOLO_MOTOR == {"consultar_cobros"} and "consultar_cobros" not in de_modulos_todos, str(SOLO_MOTOR))
 revisar("todas las de lectura se describen (generales siempre, de módulo con su tema)",
         all(h.nombre in (descripcion if h.modulo == "general" else de_modulos_todos)
-            for h in HERRAMIENTAS if not h.escribe))
+            for h in HERRAMIENTAS if not h.escribe and h.nombre not in SOLO_MOTOR))
 revisar("las de escritura NO salen por omisión",
         all(h.nombre not in descripcion for h in HERRAMIENTAS if h.escribe))
 revisar("pidiéndolas, se describen todas",
-        all(n in describir_herramientas(incluir_escritura=True) + de_modulos_todos for n in NOMBRES))
+        all(n in describir_herramientas(incluir_escritura=True) + de_modulos_todos for n in NOMBRES if n not in SOLO_MOTOR))
 # Se buscan con el formato exacto del catálogo ("    - nombre: tipo") para que
 # un parámetro de una letra como "q" no dé positivo por casualidad.
 revisar("con sus parámetros", "- periodo:" in descripcion and "- q:" in descripcion)

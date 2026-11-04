@@ -36,30 +36,6 @@ const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const PARECE_CLAVE =
   /\b(clave|contrase[ñn]a|password|passwd|pass|pin|token|api[\s_-]?key)\b[^.\n]{0,40}?(\bes\b|:|=)\s*(?=\S*[\d@#$%&*!?_.-])\S{4,}/i;
 
-let tablaLista = null;
-const asegurarTabla = () => {
-  // Una sola vez por proceso, y si falla se reintenta en la próxima llamada.
-  tablaLista ??= pool.query(`
-      CREATE TABLE IF NOT EXISTS ia_conocimiento (
-        id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-        organizacion_id uuid,
-        usuario_id      uuid REFERENCES usuario(id) ON DELETE SET NULL,
-        autor_nombre    varchar(200),
-        alcance         varchar(12) NOT NULL DEFAULT 'equipo',
-        tema            varchar(60),
-        texto           text NOT NULL,
-        origen          varchar(20) NOT NULL DEFAULT 'conversacion',
-        activo          boolean NOT NULL DEFAULT true,
-        created_at      timestamptz NOT NULL DEFAULT NOW(),
-        olvidado_at     timestamptz,
-        olvidado_por    varchar(200)
-      );
-      CREATE INDEX IF NOT EXISTS idx_ia_conocimiento_org
-          ON ia_conocimiento (organizacion_id, activo, created_at DESC);
-  `).catch((e) => { tablaLista = null; throw e; });
-  return tablaLista;
-};
-
 const normalizar = (t) => String(t || '').toLowerCase().normalize('NFD')
   .replace(/[̀-ͯ]/g, '').replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -80,7 +56,6 @@ const paraMostrar = (req) => (r) => ({
 // ── GET /api/asistente/conocimiento ─────────────────────────────────────────
 export const listarConocimiento = async (req, res) => {
   try {
-    await asegurarTabla();
     const { rows } = await pool.query(
       `SELECT * FROM ia_conocimiento WHERE ${visibleSql}
         ORDER BY created_at DESC LIMIT ${MAX_ACTIVOS_ORG}`,
@@ -95,7 +70,6 @@ export const listarConocimiento = async (req, res) => {
 // ── POST /api/asistente/conocimiento ────────────────────────────────────────
 export const ensenar = async (req, res) => {
   try {
-    await asegurarTabla();
     const texto = typeof req.body?.texto === 'string' ? req.body.texto.trim().replace(/\s+/g, ' ') : '';
     const alcance = req.body?.alcance === 'personal' ? 'personal' : 'equipo';
     const tema = typeof req.body?.tema === 'string' ? req.body.tema.trim().slice(0, 60) || null : null;
@@ -144,7 +118,6 @@ export const ensenar = async (req, res) => {
 // ── DELETE /api/asistente/conocimiento/:id ──────────────────────────────────
 export const olvidar = async (req, res) => {
   try {
-    await asegurarTabla();
     const { id } = req.params;
     if (!ES_UUID.test(id || '')) return res.status(404).json({ success: false, message: 'No encontré eso.' });
 

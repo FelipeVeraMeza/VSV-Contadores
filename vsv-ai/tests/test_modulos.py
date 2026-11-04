@@ -142,12 +142,13 @@ revisar("sin el parámetro de ruta, no llama", not r.ok and "libro" in r.error)
 
 # ═════════════════════════════════════════════════════════════════════════════
 print("\n· privacidad: solo los campos declarados")
-c.respuesta = [{"nombres": "Ana", "apellido_paterno": "Soto", "cargo": "Contadora",
+# La forma real de /api/rrhh/trabajadores, vista el 04-11-2026.
+c.respuesta = [{"nombre": "Ana Soto", "cargo": "Contadora",
                 "direccion": "Calle Falsa 123", "telefono": "+569", "rut_encrypted": "x",
-                "salud_id": 3, "estado_contrato": "activo"}]
+                "salud_id": 3, "estado": "activo"}]
 r = c.ejecutar("consultar_trabajadores", {})
 fila = r.datos[0]
-revisar("pasa nombre y cargo", fila.get("nombres") == "Ana" and fila.get("cargo") == "Contadora")
+revisar("pasa nombre y cargo", fila.get("nombre") == "Ana Soto" and fila.get("cargo") == "Contadora")
 revisar("NO pasa dirección, teléfono, RUT ni salud",
         not ({"direccion", "telefono", "rut_encrypted", "salud_id"} & set(fila)), str(fila))
 c.respuesta = {"ok": True, "libroMayor": [{"a": 1}] * 300, "totales": {"utilidad": 10}}

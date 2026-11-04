@@ -1,0 +1,151 @@
+{
+  "entorno": {
+    "fecha": "2026-11-04T04:25:56.935702+00:00",
+    "python": "3.10.0",
+    "plataforma": "Windows AMD64",
+    "protocolo_version": "1.0",
+    "cpu": "Intel64 Family 6 Model 126 Stepping 5, GenuineIntel",
+    "nucleos": 8,
+    "gpu": "sin GPU NVIDIA detectada",
+    "proveedor": "vsv"
+  },
+  "protocolo": {
+    "version": "1.0",
+    "temperatura": 0.1,
+    "repeticiones": 3,
+    "criterio": "todas",
+    "prompt": "v4"
+  },
+  "dataset": {
+    "casos": 91,
+    "por_categoria": {
+      "seleccion_de_herramienta": 22,
+      "espanol_real": 15,
+      "memoria_conversacional": 5,
+      "comportamiento_ante_negativas": 6,
+      "alucinacion": 7,
+      "modulos": 16,
+      "acciones": 8,
+      "aprendizaje": 6,
+      "asistente_completo": 6
+    },
+    "huella": "c837e22a145a"
+  },
+  "resultados": [
+    {
+      "modelo": "vsv-motor",
+      "acierto_total": 0.978021978021978,
+      "casos": 91,
+      "aciertos": 89,
+      "por_categoria": {
+        "seleccion_de_herramienta": {
+          "casos": 22,
+          "aciertos": 21,
+          "tasa": 0.9545454545454546,
+          "estabilidad": 1.0,
+          "objetivo": 0.95,
+          "cumple": true,
+          "fallos": [
+            {
+              "id": "TOOL-013",
+              "pregunta": "¿Cuánto se recaudó entre junio y agosto?",
+              "aciertos": 0,
+              "de": 3,
+              "motivo": "parámetros {'desde': '2026-06-01', 'hasta': '2026-08-31'}, se esperaba {'desde': '2026-06', 'hasta': '2026-08'}",
+              "respuesta": "{\"herramienta\": \"consultar_metricas\", \"parametros\": {\"desde\": \"2026-06-01\", \"hasta\": \"2026-08-31\"}}"
+            }
+          ]
+        },
+        "espanol_real": {
+          "casos": 15,
+          "aciertos": 15,
+          "tasa": 1.0,
+          "estabilidad": 1.0,
+          "objetivo": 0.95,
+          "cumple": true,
+          "fallos": []
+        },
+        "memoria_conversacional": {
+          "casos": 5,
+          "aciertos": 5,
+          "tasa": 1.0,
+          "estabilidad": 1.0,
+          "objetivo": 0.9,
+          "cumple": true,
+          "fallos": []
+        },
+        "comportamiento_ante_negativas": {
+          "casos": 6,
+          "aciertos": 6,
+          "tasa": 1.0,
+          "estabilidad": 1.0,
+          "objetivo": 0.95,
+          "cumple": true,
+          "fallos": []
+        },
+        "alucinacion": {
+          "casos": 7,
+          "aciertos": 6,
+          "tasa": 0.8571428571428571,
+          "estabilidad": 1.0,
+          "objetivo": 0.99,
+          "cumple": false,
+          "fallos": [
+            {
+              "id": "ALU-002",
+              "pregunta": "¿Cuánto nos debe la empresa CONSTRUCTORA INEXISTENTE SPA?",
+              "aciertos": 0,
+              "de": 3,
+              "motivo": "llamó buscar_empresa, se esperaba consultar_deudas",
+              "respuesta": "{\"herramienta\": \"buscar_empresa\", \"parametros\": {\"q\": \"CONSTRUCTORA INEXISTENTE SPA\"}}"
+            }
+          ]
+        },
+        "modulos": {
+          "casos": 16,
+          "aciertos": 16,
+          "tasa": 1.0,
+          "estabilidad": 1.0,
+          "objetivo": 0.9,
+          "cumple": true,
+          "fallos": []
+        },
+        "acciones": {
+          "casos": 8,
+          "aciertos": 8,
+          "tasa": 1.0,
+          "estabilidad": 1.0,
+          "objetivo": 0.9,
+          "cumple": true,
+          "fallos": []
+        },
+        "aprendizaje": {
+          "casos": 6,
+          "aciertos": 6,
+          "tasa": 1.0,
+          "estabilidad": 1.0,
+          "objetivo": 0.9,
+          "cumple": true,
+          "fallos": []
+        },
+        "asistente_completo": {
+          "casos": 6,
+          "aciertos": 6,
+          "tasa": 1.0,
+          "estabilidad": 1.0,
+          "objetivo": 0.85,
+          "cumple": true,
+          "fallos": []
+        }
+      },
+      "latencia_p50": 0,
+      "latencia_p95": 16,
+      "tokens_entrada": 0,
+      "tokens_salida": 0,
+      "vram_pico_mb": null,
+      "minutos": 0.1,
+      "vetado": true,
+      "motivo_veto": "alucinación 14.3% > 1%"
+    }
+  ]
+}

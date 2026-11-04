@@ -17,6 +17,14 @@ tests/
 .env.*
 iniciar.py
 
+# La semilla de la memoria: lo que VSV AI sabe vive en la base (motor/memoria.py).
+# La imagen solo lleva el motor. Se carga con motor/sembrar.py desde otra máquina.
+motor/modelo.json
+motor/base_conocimiento.py
+motor/ejemplos.py
+motor/sembrar.py
+evaluation/conocimiento_prueba.json
+
 .git/
 .gitignore
 *.md

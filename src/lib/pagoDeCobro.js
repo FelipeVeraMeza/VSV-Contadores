@@ -109,6 +109,67 @@ export const ordenarCandidatos = (lista = []) => [...lista].sort((a, b) =>
   || (b.puntos - a.puntos)
   || String(b.fecha || '').localeCompare(String(a.fecha || '')));
 
+// UN PAGO PARA VARIAS FACTURAS · 04-11-2026
+// KEOA GROUP pagó $35.700 por tres facturas de $11.900. Ligarlo a una sola dejaba
+// $23.800 como saldo a favor y el pago ya no se podía ligar a las otras dos.
+const igual = (a, b) => Math.abs(redondo(a) - redondo(b)) <= 1;
+const masAntigua = (a, b) =>
+  String(a.periodo || '').localeCompare(String(b.periodo || ''))
+  || String(a.emision || '').localeCompare(String(b.emision || ''))
+  || String(a.folio || '').localeCompare(String(b.folio || ''), 'es', { numeric: true });
+const MAX_COMBINAR = 11; // otras facturas de la empresa que se prueban en combinaciones
+
+/**
+ * Qué facturas de la empresa paga un pago, partiendo de la que se abrió. Si
+ * ninguna combinación calza exacto no adivina: queda solo la abierta y elige una
+ * persona. Una factura emitida después del pago no se suma sola.
+ * @returns {{ ids: string[], exacto: boolean }} ids de la más antigua a la más nueva
+ */
+export function facturasQueCubre(monto, facturas = [], cobroId, fechaPago = null) {
+  const abierta = facturas.find((f) => f.id === cobroId);
+  if (!abierta) return { ids: [cobroId], exacto: false };
+  if (igual(monto, abierta.saldo)) return { ids: [cobroId], exacto: true };
+  const dia = String(fechaPago || '').slice(0, 10);
+  const otras = facturas
+    .filter((f) => f.id !== cobroId && redondo(f.saldo) > 0 && (!dia || !f.emision || String(f.emision).slice(0, 10) <= dia))
+    .sort(masAntigua)
+    .slice(0, MAX_COMBINAR);
+  let mejor = null;
+  for (let marca = 1; marca < (1 << otras.length); marca++) {
+    const indices = otras.map((_, i) => i).filter((i) => marca & (1 << i));
+    const suma = indices.reduce((s, i) => s + redondo(otras[i].saldo), redondo(abierta.saldo));
+    if (!igual(suma, monto)) continue;
+    // Las menos facturas posibles y, entre esas, las más antiguas.
+    const peso = indices.reduce((s, i) => s + i, 0);
+    if (!mejor || indices.length < mejor.indices.length || (indices.length === mejor.indices.length && peso < mejor.peso)) {
+      mejor = { indices, peso };
+    }
+  }
+  if (!mejor) return { ids: [cobroId], exacto: false };
+  const elegidas = [abierta, ...mejor.indices.map((i) => otras[i])].sort(masAntigua);
+  return { ids: elegidas.map((f) => f.id), exacto: true };
+}
+
+/**
+ * Reparte el pago: a cada factura su saldo, de la más antigua a la más nueva.
+ * `sinPlata` son las elegidas a las que ya no les llega nada.
+ * @returns {{ aplicaciones: {cobroId, monto}[], sobra: number, falta: number, sinPlata: string[] }}
+ */
+export function repartirPago(monto, facturas = []) {
+  let queda = redondo(monto);
+  const aplicaciones = [];
+  const sinPlata = [];
+  const total = facturas.reduce((s, f) => s + redondo(f.saldo), 0);
+  for (const f of [...facturas].sort(masAntigua)) {
+    const aplicar = Math.min(redondo(f.saldo), queda);
+    if (aplicar > 1) aplicaciones.push({ cobroId: f.id, monto: aplicar });
+    else sinPlata.push(f.id);
+    queda -= Math.max(aplicar, 0);
+  }
+  const dif = redondo(monto) - total;
+  return { aplicaciones, sobra: dif > 1 ? dif : 0, falta: dif < -1 ? -dif : 0, sinPlata };
+}
+
 /** Filtro de la búsqueda manual: monto, nombre, correo, orden de Flow o glosa. */
 export function coincideBusqueda(c = {}, texto = '') {
   const t = String(texto || '').trim().toLowerCase();

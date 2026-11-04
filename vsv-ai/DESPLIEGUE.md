@@ -69,8 +69,12 @@ En el mismo proyecto donde ya está el backend:
 | `GROQ_API_KEY` | la clave de console.groq.com | sí, con Groq |
 | `VSV_AI_MODELO` | el que gane el benchmark | sí |
 | `OLLAMA_HOST` | dónde corre el modelo | solo con `ollama` |
+| `VSV_AI_CLAVE_INTERNA` | un secreto largo, el **mismo** que en el backend | sí |
 | `RAILWAY_ENVIRONMENT` | `production` | recomendada — oculta `/docs` |
 | `LOG_LEVEL` | `INFO` | no |
+
+Sin `VSV_AI_CLAVE_INTERNA`, cualquiera que llegue a la URL del servicio puede hacerle
+preguntas. `/salud` dice `"clave_interna": true` cuando está puesta.
 
 `PORT` la inyecta Railway sola. No hay que definirla.
 
@@ -83,11 +87,12 @@ significa que ninguna página web puede llamar a VSV AI.
 
 ## 3 · Variable en el backend de VSV PRO
 
-En el servicio que **ya existe**, una sola variable:
+En el servicio que **ya existe**, dos variables:
 
 | Variable | Valor |
 |---|---|
 | `VSV_AI_URL` | `https://vsv-ai-production-XXXX.up.railway.app` |
+| `VSV_AI_CLAVE_INTERNA` | el mismo secreto que en VSV AI |
 
 Sin ella el asistente queda apagado: el panel lo avisa y deja la caja de
 escritura desactivada. Así se puede desplegar el backend antes que VSV AI sin
@@ -119,9 +124,40 @@ VSV_AI_MODELO    = qwen/qwen3.8-27b
 ```
 
 **Lo que hay que tener claro:** los datos salen de la infraestructura de VSV.
-Mientras se use un proveedor externo conviene seudonimizar los nombres de
-empresa antes de enviarlos —`tools/anonimizar.py`—. Los RUT y las claves del SII
-no salen nunca: ninguna herramienta los expone.
+Los RUT y las claves se quitan de toda respuesta de herramienta antes de usarla
+(`tools/cliente.py · sin_identificadores`), pero **los nombres de clientes sí salen
+hacia Groq**: no hay seudonimización. Con el motor propio (Opción C) no sale nada.
+
+### Opción C · Motor VSV · la IA propia, sin API externa ni GPU
+
+```
+VSV_AI_PROVEEDOR = vsv
+```
+
+Lo que sabe vive en la base. Para pasarse a este motor, **en este orden**:
+
+1. Aplicar `src/DatabaseThings/migrations/2026-11-04_ia_memoria.sql`. Solo agrega
+   cinco tablas; `ROLLBACK_2026-11-04_ia_memoria.sql` las saca.
+2. Desplegar el backend y VSV AI con el código nuevo y `VSV_AI_CLAVE_INTERNA` en los
+   dos. Con Groq todo sigue igual: el motor no se usa hasta el paso 4.
+3. Cargar la memoria, desde un computador con el repo y la sesión de un administrador
+   de la organización dueña. No hace falta nada en la imagen; se puede repetir:
+
+   ```
+   cd vsv-ai
+   python -m motor.sembrar --ver     # cuánto cargaría
+   VSV_API_URL=https://.../api VSV_SESION=<sesión> python -m motor.sembrar
+   ```
+4. Cambiar `VSV_AI_PROVEEDOR` a `vsv` y reiniciar VSV AI. Para volver atrás, volver a
+   poner `groq`: no toca la base.
+
+La imagen no lleva la semilla (`motor/modelo.json`, `base_conocimiento.py`,
+`ejemplos.py`): si la base no tiene memoria, el asistente lo dice en vez de responder.
+`VSV_AI_SEMILLA=1` usa esos archivos, y es solo para probar en local.
+
+Un modelo nuevo se entrena, se mide y se activa desde **Lo que sé → Modelos**, sin
+desplegar. Los indicadores de Previred se actualizan cada mes en **Lo que sé → Base**
+(filtro «Por caducar»).
 
 ### Opción B · GPU propia · cuando el volumen o la privacidad lo justifiquen
 

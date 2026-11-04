@@ -148,3 +148,28 @@ export async function olvidarConocimiento(id, { sessionId, empresaId } = {}) {
   if (!res.ok) throw new Error(await mensajeDeError(res, 'No pude olvidarlo.'));
   return await res.json();
 }
+
+// ── La memoria del motor propio: reglas, base, ejemplos, errores y modelos ───
+const ia = async (metodo, ruta, { sessionId, empresaId } = {}, cuerpo, porOmision = 'No pude hacerlo. Inténtalo de nuevo.') => {
+  const res = await fetchWithAuth(`/asistente/ia${ruta}`, sessionId, {
+    method: metodo, ...(cuerpo ? { body: cuerpo } : {}),
+  }, empresaId);
+  if (!res.ok) throw new Error(await mensajeDeError(res, porOmision));
+  return await res.json();
+};
+
+export const estadoMemoria = (cred) => ia('GET', '/estado', cred);
+export const listarReglas = async (cred) => (await ia('GET', '/reglas', cred)).reglas || [];
+export const olvidarRegla = (id, cred) => ia('DELETE', `/reglas/${encodeURIComponent(id)}`, cred, null, 'No pude olvidarlo.');
+export const leerBase = async (cred) => (await ia('GET', '/base', cred)).entradas || [];
+export const corregirEntrada = (id, datos, cred) => ia('PUT', `/base/${encodeURIComponent(id)}`, cred, datos, 'No pude guardar la corrección.');
+export const revisarEntrada = (id, cred) => ia('POST', `/base/${encodeURIComponent(id)}/revisar`, cred);
+export const retirarEntrada = (id, cred) => ia('DELETE', `/base/${encodeURIComponent(id)}`, cred);
+export const leerEjemplos = (estado, cred, uso) => ia('GET', `/ejemplos?estado=${estado}${uso ? `&uso=${uso}` : ''}`, cred);
+export const proponerEjemplo = (datos, cred) => ia('POST', '/ejemplos', cred, datos);
+export const decidirEjemplo = (id, decision, cred) => ia('POST', `/ejemplos/${encodeURIComponent(id)}/${decision}`, cred);
+export const panelDeErrores = (dias, cred) => ia('GET', `/errores?dias=${dias}`, cred);
+export const leerModelos = (cred) => ia('GET', '/modelos', cred);
+export const entrenarCandidato = (cred) => ia('POST', '/modelos/entrenar', cred, {}, 'No se pudo entrenar el modelo.');
+export const activarModelo = (id, motivo, cred) => ia('POST', `/modelos/${encodeURIComponent(id)}/activar`, cred, { motivo }, 'No se pudo activar.');
+export const descartarModelo = (id, cred) => ia('POST', `/modelos/${encodeURIComponent(id)}/descartar`, cred, {});

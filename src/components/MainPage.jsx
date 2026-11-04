@@ -448,6 +448,7 @@ function MainPage() {
                   son del equipo: al cliente no se le muestran (y el servidor
                   igual se los negaría). */}
               {!esCliente && (<>
+              {user?.rol === 'Administrador' && (
               <button
                 onClick={alternarAsistente}
                 title="Asistente VSV AI"
@@ -459,6 +460,7 @@ function MainPage() {
               >
                 <Sparkles className="h-5 w-5" />
               </button>
+              )}
               <QuienEstaConectado />
               <CampanaNotificaciones />
               <AvisoFacturacion />
@@ -489,7 +491,8 @@ function MainPage() {
             escritorio le quita ancho al contenido —que se reacomoda— en vez de
             taparlo. Consultarlo casi siempre es para contrastar con lo que hay
             en pantalla, y un panel que tapa obliga a cerrarlo para comparar. */}
-        {!esCliente && (
+        {user?.rol === 'Administrador' && (
+          // VSV AI es solo para administradores; el servidor también lo exige.
           // Acoplado vive en el flujo (le quita ancho al contenido); los demás
           // modos son flotantes y se dibujan encima con posición fija.
           <PanelAsistente modo={modoAsistente} onModo={cambiarModoAsistente} />

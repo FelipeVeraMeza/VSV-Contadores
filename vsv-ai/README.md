@@ -211,13 +211,75 @@ uvicorn api.main:app --reload
 | `VSV_AI_MODELO_VOZ` | Modelo de transcripción | `whisper-large-v3-turbo` |
 | `VSV_AI_ACCIONES` | `0` vuelve el asistente a solo lectura | `1` |
 | `VSV_AI_APRENDER` | `0` deja de aprender y de usar lo aprendido | `1` |
-| `VSV_AI_PROVEEDOR` | `ollama`, `local`, `embebido` (propios, sin API key) o `groq` | `ollama` |
+| `VSV_AI_PROVEEDOR` | `vsv` (motor propio, sin GPU), `ollama`, `local`, `embebido` (propios, sin API key) o `groq` | `ollama` |
 | `VSV_AI_URL_MODELO` | Servidor compatible OpenAI propio (llama.cpp, vLLM…) | — |
 | `VSV_AI_RUTA_MODELO` | Archivo `.gguf` para `embebido` | — |
 | `VSV_AI_URL_VOZ` | Whisper propio (speaches/faster-whisper) | — |
 | `VSV_AI_VOZ` | `auto`, `local`, `embebido`, `groq` o `no` | `auto` |
 
 **IA propia, sin API key:** ver `docs/ia-propia.md` y `ia-propia/`.
+
+### Motor VSV · la IA escrita por nosotros (`VSV_AI_PROVEEDOR=vsv`)
+
+Sin API, sin GPU y solo con la biblioteca estándar. Corre dentro de este proceso,
+así que sirve en Railway tal como está. Entra por `provider.generar()`: orquestador,
+permisos y benchmark no cambian.
+
+```
+pregunta → reglas (inyección, cálculo, «¿y julio?») → clasificador (motor/ejemplos.py)
+         → entender.py (fechas y nombres) → herramienta → redactar.py (solo cifras de los datos)
+```
+
+- **Medir:** `python evaluation/runner.py --proveedor vsv --modelo vsv-motor`.
+- **Probar:** `python tests/test_motor.py` y `python tests/test_memoria.py` (sin red).
+- **Lo que no es:** un ChatGPT. No conversa libre: lo que nadie le enseñó responde
+  «no te entendí», y los correos son plantillas con huecos.
+
+#### Lo que sabe vive en la base; acá queda el motor
+
+Solo para **administradores**: `/api/asistente` lo exige y VSV AI lo vuelve a comprobar
+en cada pregunta (`motor/memoria.py`). VSV AI sigue sin credenciales de base: lee y
+escribe por la API de VSV PRO, con la sesión de quien pregunta.
+
+| Tabla | Guarda | Se usa desde |
+|---|---|---|
+| `ia_base_conocimiento` | Las preguntas, con fuente, caducidad y quién las revisó. Corregir crea otra versión | Lo que sé → Base |
+| `ia_regla` | «Si preguntan X, responde Y», «X significa Y» por organización, y los sinónimos generales | Conversando, Lo que sé → Reglas |
+| `ia_conocimiento` | Las notas sueltas («TELEX paga después del 10») | Conversando, Lo que sé → Notas |
+| `ia_ejemplo` | Frases para entrenar y para medir, pendientes o aprobadas | Lo que sé → Frases |
+| `ia_interaccion` | Qué preguntaron y cómo le fue, enmascarado y sin la respuesta. Se borra a los 90 días | Lo que sé → Errores |
+| `ia_modelo` | Cada versión entrenada, sus mediciones y cuál está activa | Lo que sé → Modelos |
+
+**Quién manda sobre quién:** permisos, datos reales, base con fuente y, al final, lo
+enseñado. Una regla no puede tapar una consulta ni una respuesta con fuente: se rechaza
+al enseñarla, y si ya está en la tabla se ignora al usarla y se avisa que el equipo
+enseñó otra cosa.
+
+**El ciclo para equivocarse menos:**
+
+1. Cada pregunta se registra después de responder, en otro hilo.
+2. Una persona corrige («no, me refiero a…») y confirma si es para todo el equipo.
+3. Sirve de inmediato en su organización y queda como ejemplo **pendiente**.
+4. Alguien de la organización dueña lo aprueba, en Lo que sé → Frases.
+5. Entrenar crea un candidato (`motor/candidato.py`, en su propio proceso) y lo mide
+   contra el activo con las mismas preguntas reales, que nunca entran al entrenamiento.
+6. Si mide peor, la API no deja activarlo. Una persona activa el resto, con un motivo.
+7. Volver a una versión anterior es un clic, sin desplegar y sin pasar por la compuerta.
+
+**Si la API falla:** sigue con su copia en memoria y avisa en las respuestas legales.
+Recién arrancado y sin copia, lo dice en vez de responder. `VSV_AI_SEMILLA=1` usa los
+archivos de semilla, solo para probar en local.
+
+**La semilla** (`motor/base_conocimiento.py`, `ejemplos.py`, `modelo.json`) se carga una
+vez con `python -m motor.sembrar` y no entra a la imagen. Ver `DESPLIEGUE.md`, opción C.
+
+- **Por validar:** un contador debe revisar las 160 preguntas antes de usarlas con
+  clientes, en especial las 27 de nivel «secundaria». Lo que falta se ve en Lo que sé →
+  Base, filtro «Sin revisar».
+- **Mantener:** los indicadores de Previred cambian cada mes y las tasas, cada año.
+  Vencida la fecha, la respuesta avisa; se actualiza con el filtro «Por caducar».
+- **Medir:** al ajustar la búsqueda hay que escribir frases nuevas; las de
+  `evaluation/conocimiento_prueba.json` ya se usaron.
 
 ---
 

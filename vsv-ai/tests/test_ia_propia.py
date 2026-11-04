@@ -19,6 +19,7 @@ import base64
 import json
 import os
 import sys
+import tempfile
 import threading
 import types
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -162,7 +163,7 @@ sys.modules["llama_cpp"] = types.SimpleNamespace(Llama=LlamaFalso, __spec__=type
 import importlib.util as _iu  # noqa: E402
 _original_find = _iu.find_spec
 _iu.find_spec = lambda n, *a, **k: object() if n in ("llama_cpp", "faster_whisper") else _original_find(n, *a, **k)
-ruta = Path("/tmp/modelo-de-prueba.gguf")
+ruta = Path(tempfile.gettempdir()) / "modelo-de-prueba.gguf"
 ruta.write_bytes(b"GGUF")
 os.environ["VSV_AI_RUTA_MODELO"] = str(ruta)
 revisar("embebido disponible con el archivo y la librería", provider.esta_disponible(proveedor="embebido"))

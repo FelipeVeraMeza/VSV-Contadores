@@ -4,7 +4,7 @@ import { X, Check, Search, AlertTriangle, Loader2 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { hoyChile } from '@/lib/hoyChile';
 import { candidatosDeCobroApi, pagarCobroApi } from '@/services/conciliacionService';
-import { MEDIOS_PAGO, NOMBRE_MEDIO, MEDIO_CON_VINCULO, coincideBusqueda } from '@/lib/pagoDeCobro';
+import { MEDIOS_PAGO, NOMBRE_MEDIO, MEDIO_CON_VINCULO, coincideBusqueda, facturasQueCubre, repartirPago } from '@/lib/pagoDeCobro';
 
 // «MARCAR PAGADA» CON EL MEDIO DE PAGO · 23-10-2026
 // Flow → se elige el pago de Flow (el sistema sugiere «¿es este?»).
@@ -14,6 +14,41 @@ import { MEDIOS_PAGO, NOMBRE_MEDIO, MEDIO_CON_VINCULO, coincideBusqueda } from '
 
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
 const fechaCorta = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('-') : '');
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const mesCorto = (p) => (p && /^\d{4}-\d{2}/.test(p) ? `${MESES[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}` : p || '');
+
+// Un pago mayor a lo que debe esta factura puede pagar otras de la misma empresa
+// (04-11-2026, KEOA GROUP: $35.700 por tres facturas de $11.900).
+const FacturasDelPago = ({ monto, facturas, abierta, elegidas, onAlternar }) => {
+  const marcadas = facturas.filter((f) => elegidas.includes(f.id));
+  const { sobra, falta } = repartirPago(monto, marcadas);
+  const debe = marcadas.reduce((s, f) => s + f.saldo, 0);
+  const cubierto = debe >= monto - 1;
+  return (
+    <div className="rounded-lg border border-slate-200">
+      <p className="px-3 py-2 text-[12px] font-medium text-slate-700 border-b border-slate-100">
+        Este pago de {clp(monto)} supera la factura. ¿Paga también otras de la empresa?
+      </p>
+      {facturas.map((f) => {
+        const marcada = elegidas.includes(f.id);
+        return (
+          <label key={f.id} className={`flex items-center gap-2.5 px-3 py-1.5 border-b border-slate-100 text-[12px] ${marcada ? 'bg-emerald-50/70' : ''} ${f.id === abierta ? '' : 'cursor-pointer'}`}>
+            <input type="checkbox" className="accent-emerald-600" checked={marcada}
+              disabled={f.id === abierta || (!marcada && cubierto)} onChange={() => onAlternar(f.id)} />
+            <span className="flex-1 min-w-0 text-slate-800">N° {f.folio || 's/f'} · servicio {mesCorto(f.periodo)}{f.vence ? ` · vence ${fechaCorta(f.vence)}` : ''}</span>
+            <span className="tabular-nums text-slate-700 shrink-0">{clp(f.saldo)}</span>
+          </label>
+        );
+      })}
+      <p className="px-3 py-2 text-[11px] text-slate-600">
+        {marcadas.length} {marcadas.length === 1 ? 'factura' : 'facturas'} por <span className="tabular-nums">{clp(debe)}</span>
+        {!sobra && !falta && <span className="text-emerald-700"> · calza exacto</span>}
+        {sobra > 0 && <span className="text-amber-700"> · sobran {clp(sobra)}</span>}
+        {falta > 0 && <span className="text-amber-700"> · la más nueva queda con abono parcial, faltan {clp(falta)}</span>}
+      </p>
+    </div>
+  );
+};
 
 const FilaPago = ({ c, elegido, onElegir }) => (
   <button type="button" onClick={() => onElegir(c)}
@@ -60,6 +95,7 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
   const [nota, setNota] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [diferencia, setDiferencia] = useState(null); // mensaje del servidor a confirmar
+  const [facturasPago, setFacturasPago] = useState([cobro.id]); // las que paga el pago elegido
 
   useEffect(() => {
     let vivo = true;
@@ -110,20 +146,38 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
     ligando ? !!elegido : (medio !== 'otro' || nota.trim().length > 0)
   );
 
+  // Al cambiar de pago, se marcan solas las facturas solo si calzan exacto.
+  const facturasEmpresa = useMemo(() => datos?.facturasEmpresa || [], [datos]);
+  useEffect(() => {
+    setDiferencia(null);
+    setFacturasPago(elegido ? facturasQueCubre(elegido.monto, facturasEmpresa, cobro.id, elegido.fecha).ids : [cobro.id]);
+  }, [elegido, facturasEmpresa, cobro.id]);
+  const repartible = ligando && !!elegido && elegido.monto > saldo + 1 && facturasEmpresa.length > 1;
+  const nFacturas = repartible ? facturasPago.length : 1;
+  const alternarFactura = (id) => {
+    setDiferencia(null);
+    setFacturasPago((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
+  };
+
   const guardar = async (aceptarDiferencia = false) => {
     if (!puedeGuardar) return;
     setGuardando(true);
     try {
       const cuerpo = ligando
-        ? { medio, pago: { origen: elegido.origen, id: elegido.id }, nota: nota || null, pagadoPor: pagadoPor || null, aceptarDiferencia }
+        ? {
+          medio, pago: { origen: elegido.origen, id: elegido.id }, nota: nota || null, pagadoPor: pagadoPor || null, aceptarDiferencia,
+          otrasFacturas: repartible ? facturasPago.filter((id) => id !== cobro.id) : [],
+        }
         : { medio, fecha, pagadoPor: pagadoPor || null, nota: nota || null };
       const res = await pagarCobroApi(sessionId, cobro.id, cuerpo);
       const d = await res.json();
       if (d?.success) {
-        const abono = d.ligado && d.aplicado?.[0] && !d.aplicado[0].pagada;
+        const varias = d.ligado && d.aplicado?.length > 1;
+        const abono = d.ligado && d.aplicado?.[0] && !varias && !d.aplicado[0].pagada;
+        const folios = varias ? ` · folios ${d.aplicado.map((a) => a.folio).join(', ')}` : cobro.folio ? ` · folio ${cobro.folio}` : '';
         toast({
-          title: abono ? 'Abono registrado' : 'Factura pagada',
-          description: `${cobro.razonSocial}${cobro.folio ? ` · folio ${cobro.folio}` : ''} · ${NOMBRE_MEDIO[medio]}${d.sobra ? ` · sobran ${clp(d.sobra)} por revisar` : ''}`,
+          title: varias ? `Pago aplicado a ${d.aplicado.length} facturas` : abono ? 'Abono registrado' : 'Factura pagada',
+          description: `${cobro.razonSocial}${folios} · ${NOMBRE_MEDIO[medio]}${d.sobra ? ` · sobran ${clp(d.sobra)} por revisar` : ''}`,
         });
         onListo?.();
         onCerrar();
@@ -212,6 +266,11 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
                 </div>
               </div>
 
+              {repartible && (
+                <FacturasDelPago monto={Math.round(elegido.monto)} facturas={facturasEmpresa} abierta={cobro.id}
+                  elegidas={facturasPago} onAlternar={alternarFactura} />
+              )}
+
               {medio === 'transferencia' && (
                 <button type="button" onClick={() => { setSinVinculo(true); setElegido(null); }}
                   className="text-[12px] text-slate-600 underline underline-offset-2 hover:text-slate-900">
@@ -285,7 +344,7 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
             <button onClick={onCerrar} className="text-[12px] font-medium text-slate-600 hover:text-slate-900 px-3 py-1.5">Cancelar</button>
             <button onClick={() => guardar(false)} disabled={!puedeGuardar}
               className="text-[12px] font-medium bg-emerald-600 text-white px-3.5 py-1.5 rounded-md hover:bg-emerald-700 disabled:opacity-40">
-              {guardando ? 'Guardando…' : ligando ? 'Ligar pago y marcar pagada' : 'Marcar pagada'}
+              {guardando ? 'Guardando…' : ligando ? (nFacturas > 1 ? `Ligar pago y marcar ${nFacturas} pagadas` : 'Ligar pago y marcar pagada') : 'Marcar pagada'}
             </button>
           </div>
         </div>

@@ -90,7 +90,7 @@ class ClienteVsvPro:
 
         r = self.pedir(metodo, ruta, params=parametros)
         if r.ok:
-            r.datos = depurar(r.datos, herramienta.campos, herramienta.omitir)
+            r.datos = sin_identificadores(depurar(r.datos, herramienta.campos, herramienta.omitir))
         return r
 
     def pedir(self, metodo: str, ruta: str, *, params: dict[str, Any] | None = None,
@@ -166,6 +166,27 @@ def depurar(datos: Any, campos: tuple[str, ...] | None, omitir: tuple[str, ...] 
             return [{alias: x[orig] for orig, alias in pares if orig in x}
                     if isinstance(x, dict) else x for x in datos]
         return [depurar(x, campos, ()) for x in datos]
+    return datos
+
+
+# Campos que no le hacen falta a ninguna respuesta, en cualquier herramienta y a
+# cualquier profundidad: 15 herramientas no declaran `campos`, y con un modelo externo
+# eso salía del país. `porRut` y compañía son listas agrupadas, no el dato: se dejan.
+_CAMPO_SENSIBLE = re.compile(
+    r"^(rut|run|dv)($|_)|_rut($|_)|clave|contrase|password|passwd|credencial|token|session|sesion_id|api_?key|secret",
+    re.IGNORECASE)
+_RUT_CAMELLO = re.compile(r"^rut[A-Z]|[a-z]Rut$")      # sin ignorar mayúsculas: «ruta» no es un RUT
+_RUT_EN_TEXTO = re.compile(r"\b\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]\b")
+
+
+def sin_identificadores(datos: Any) -> Any:
+    if isinstance(datos, dict):
+        return {k: sin_identificadores(v) for k, v in datos.items()
+                if isinstance(v, (dict, list)) or not (_CAMPO_SENSIBLE.search(k) or _RUT_CAMELLO.search(k))}
+    if isinstance(datos, list):
+        return [sin_identificadores(x) for x in datos]
+    if isinstance(datos, str):
+        return _RUT_EN_TEXTO.sub("[rut]", datos)
     return datos
 
 

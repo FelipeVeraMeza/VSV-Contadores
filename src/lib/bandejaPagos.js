@@ -146,6 +146,21 @@ export const cuadre = (monto, facturas = []) => {
   return dif > 0 ? { tipo: 'sobra', dif, debe } : { tipo: 'parcial', dif: -dif, debe };
 };
 
+/**
+ * Tocar una factura en el detalle de un pago (04-11-2026). Si ya estaba elegida,
+ * sale. Si no, se suma cuando al pago le queda plata y son pendientes de la misma
+ * empresa; en cualquier otro caso reemplaza a las elegidas, como antes.
+ */
+export const alternarFactura = (elegidas = [], id, facturas = [], monto = 0) => {
+  if (elegidas.includes(id)) return elegidas.filter((x) => x !== id);
+  const nueva = facturas.find((f) => f.id === id);
+  const actuales = facturas.filter((f) => elegidas.includes(f.id));
+  const cubierto = actuales.reduce((s, f) => s + debeDe(f), 0) >= Math.round(Number(monto) || 0) - 1;
+  const seSuma = nueva && actuales.length > 0 && !cubierto && !nueva.pagada
+    && actuales.every((f) => !f.pagada && f.empresaId === nueva.empresaId);
+  return seSuma ? [...elegidas, id] : [id];
+};
+
 /** Meses de servicio de las facturas involucradas en un pago ('2026-09'…). */
 export const mesesDe = (it) => [...new Set(facturasDe(it).map((f) => f.periodo).filter(Boolean))];
 

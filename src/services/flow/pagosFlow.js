@@ -18,7 +18,7 @@ import { saldoDeCobro, montosDeCobro } from '../../lib/montosCobro.js'
 import { generateHash } from '../../utils/crypto.js'
 import { cleanRut } from '../../lib/rut.js'
 import { proponer, detectarDepositosFlow, EN_BLOQUE, empresasDelCorreo } from '../conciliacion/motor.js'
-import { puntajePago, sugerido, ordenarCandidatos, errorDePagoManual } from '../../lib/pagoDeCobro.js'
+import { puntajePago, sugerido, ordenarCandidatos, errorDePagoManual, repartirPago } from '../../lib/pagoDeCobro.js'
 
 const PUBLIC_API = (process.env.PUBLIC_API_URL || 'https://vsv-contadores-production-b077.up.railway.app/api').replace(/\/+$/, '')
 export const FRONT = (process.env.FRONTEND_URL || 'https://vsv-contadores.vercel.app').replace(/\/+$/, '')
@@ -839,8 +839,13 @@ export async function candidatosDeCobro({ organizacionId, cobroId }) {
     const { puntos, razones, cuadra } = puntajePago(pagoMotor, cobro, { empresasDelPagador: empresasPagador })
     const propuesta = proponer(pagoMotor, datos)
     const propuesto = propuesta.aplicaciones.some((a) => a.cobroId === cobro.id)
+    // El pago suma exacto varias facturas: decir «sobran» sería engañoso (04-11-2026).
+    const sumaVarias = propuesto && propuesta.aplicaciones.length > 1 && !propuesta.excedente
     return {
-      ...base, puntos, razones, cuadra, propuesto,
+      ...base, puntos, cuadra, propuesto,
+      razones: sumaVarias
+        ? [...razones.filter((r) => !r.startsWith('Sobran')), `Suma exacto ${propuesta.aplicaciones.length} facturas de la empresa`]
+        : razones,
       // Si el motor lo propone para OTRA factura, se avisa: no se esconde.
       otraFactura: !propuesto && propuesta.aplicaciones.length
         ? (porIdDe(cobros, yaPagadas).get(propuesta.aplicaciones[0].cobroId) || null) : null,
@@ -863,6 +868,11 @@ export async function candidatosDeCobro({ organizacionId, cobroId }) {
   const mejorBanco = sugerido(ordenados.filter((x) => x.origen === 'banco'))
   return {
     cobro,
+    // Para repartir un pago entre varias facturas de la empresa (04-11-2026).
+    facturasEmpresa: cobros
+      .filter((c) => c.empresaId === cobro.empresaId)
+      .sort((a, b) => String(a.periodo).localeCompare(String(b.periodo)) || String(a.emision).localeCompare(String(b.emision)))
+      .map(({ id, folio, periodo, emision, vence, saldo }) => ({ id, folio, periodo, emision, vence, saldo: Math.round(saldo) })),
     sugerido: { flow: mejorFlow, banco: mejorBanco },
     candidatos: ordenados.slice(0, 200).map(({ otraFactura, ...x }) => ({
       ...x, otraFactura: otraFactura ? { folio: otraFactura.folio, empresa: otraFactura.empresa } : null,
@@ -877,11 +887,13 @@ const porIdDe = (cobros, yaPagadas) => new Map([...cobros, ...yaPagadas].map((c)
  * Marca pagada (o abona) una factura desde el Cobro del Mes.
  *   · con `pago` ({ origen: 'flow'|'banco', id }): se liga ese pago (aprobar).
  *     Si el monto no calza con el saldo hay que confirmarlo (`aceptarDiferencia`).
+ *     `otrasFacturas`: más facturas de la misma empresa que paga ese mismo pago.
  *   · sin `pago`: medio a mano (transferencia, efectivo, cheque, tarjeta, otro),
  *     con fecha, quién pagó y nota; queda quién lo registró.
  */
 export async function pagarCobro({
   organizacionId, usuario, cobroId, medio, pago = null, fecha = null, pagadoPor = null, nota = null, aceptarDiferencia = false,
+  otrasFacturas = [],
 }) {
   const textoNota = String(nota || '').trim().slice(0, 500) || null
   const quien = String(pagadoPor || '').trim().slice(0, 150) || null
@@ -896,23 +908,42 @@ export async function pagarCobro({
     if (cobro.estado !== 'PENDIENTE_PAGO') {
       throw new ErrorPago(cobro.estado === 'PAGADA' ? 'Esa factura ya figura pagada.' : 'Solo se liga un pago a una factura emitida y pendiente.', 409)
     }
+    const otras = []
+    for (const id of new Set((Array.isArray(otrasFacturas) ? otrasFacturas : []).map(String))) {
+      if (id === cobroId) continue
+      if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ErrorPago('Una de las facturas no es válida.')
+      const o = await cobroParaPagar(pool, organizacionId, id)
+      if (!o) throw new ErrorPago('Una de las facturas no existe.', 404)
+      if (o.empresaId !== cobro.empresaId) throw new ErrorPago('Un pago solo se reparte entre facturas de la misma empresa.')
+      if (o.esPrueba) throw new ErrorPago(`La factura ${o.folio || ''} es de prueba: no se liga a un pago real.`, 409)
+      if (o.estado !== 'PENDIENTE_PAGO') throw new ErrorPago(`La factura ${o.folio || ''} no está pendiente.`, 409)
+      otras.push(o)
+    }
+    const facturas = [cobro, ...otras]
     const monto = await montoDelPago(organizacionId, pago)
-    if (Math.abs(monto - cobro.saldo) > 1 && !aceptarDiferencia) {
-      const e = new ErrorPago(monto < cobro.saldo
-        ? `El pago es de ${pesos(monto)} y la factura debe ${pesos(cobro.saldo)}: quedaría como abono parcial. ¿Confirmas?`
-        : `El pago es de ${pesos(monto)} y la factura debe ${pesos(cobro.saldo)}: sobran ${pesos(monto - cobro.saldo)} que quedan anotados para revisar. ¿Confirmas?`, 409)
-      e.diferencia = { monto, saldo: cobro.saldo }
+    const { aplicaciones, sobra, falta, sinPlata } = repartirPago(monto, facturas)
+    if (sinPlata.length) {
+      const sinNada = facturas.filter((f) => sinPlata.includes(f.id)).map((f) => f.folio || 's/folio').join(', ')
+      throw new ErrorPago(`El pago de ${pesos(monto)} no alcanza para la factura ${sinNada}: desmárcala.`)
+    }
+    if ((sobra || falta) && !aceptarDiferencia) {
+      const debe = facturas.reduce((s, f) => s + f.saldo, 0)
+      const cuales = facturas.length > 1 ? `las ${facturas.length} facturas deben` : 'la factura debe'
+      const e = new ErrorPago(falta
+        ? `El pago es de ${pesos(monto)} y ${cuales} ${pesos(debe)}: quedaría como abono parcial. ¿Confirmas?`
+        : `El pago es de ${pesos(monto)} y ${cuales} ${pesos(debe)}: sobran ${pesos(sobra)} que quedan anotados para revisar. ¿Confirmas?`, 409)
+      e.diferencia = { monto, saldo: debe }
       throw e
     }
-    const aplicar = Math.min(monto, cobro.saldo)
     const r = await aprobar({
-      organizacionId, usuario, origen: pago.origen, id: pago.id, aplicaciones: [{ cobroId, monto: aplicar }],
+      organizacionId, usuario, origen: pago.origen, id: pago.id, aplicaciones,
       via: 'manual', nota: ['Ligado desde el Cobro del Mes', textoNota].filter(Boolean).join(' · '),
     })
-    if (r.aplicado[0]?.pagada) {
+    const pagadas = r.aplicado.filter((a) => a.pagada).map((a) => a.cobroId)
+    if (pagadas.length) {
       await pool.query(
         `UPDATE cobro_mensual SET pago_nota = COALESCE($2, pago_nota), pagado_por_nombre = COALESCE($3, pagado_por_nombre)
-          WHERE id = $1::uuid`, [cobroId, textoNota, quien])
+          WHERE id = ANY($1::uuid[])`, [pagadas, textoNota, quien])
     }
     return { ...r, folio: cobro.folio, empresa: cobro.empresa, ligado: true }
   }
