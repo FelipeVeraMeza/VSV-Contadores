@@ -114,7 +114,7 @@ const AuxiliarCuentas = ({ empresaId, rango, lado }) => {
           <Tabla filas={porRut} maxAlto="60vh" minWidth={1100}
             onFila={(f) => { setRutSel(f); setVista('doc'); }}
             columnas={[
-              { key: 'rut', label: 'RUT', fmt: (v) => <span className="font-mono">{mostrarRut(v)}</span> },
+              { key: 'rut', label: 'RUT', fmt: (v) => <span className="font-mono whitespace-nowrap">{mostrarRut(v)}</span> },
               { key: 'nombre', label: contraparte, className: 'font-bold text-slate-900' },
               { key: 'abiertos', label: 'Docs', align: 'right', total: true },
               ...def.map((d) => ({ key: `t${d.id}`, label: d.id === '180+' ? '+180' : d.id, align: 'right', fmt: (_, f) => (f.tramos?.[d.id] ? formatCLP(f.tramos[d.id]) : <span className="text-slate-300">—</span>), total: (l) => formatCLP(l.reduce((s, f) => s + (f.tramos?.[d.id] || 0), 0)) })),
@@ -149,7 +149,7 @@ const AuxiliarCuentas = ({ empresaId, rango, lado }) => {
         {vista === 'favor' && (
           <Tabla filas={data.anticipos.map((a, i) => ({ ...a, id: `${a.rut}-${i}` }))} vacio="No hay saldos a favor." columnas={[
             { key: 'fecha', label: 'Fecha', fmt: formatFecha },
-            { key: 'rut', label: 'RUT', fmt: (v) => <span className="font-mono">{mostrarRut(v)}</span> },
+            { key: 'rut', label: 'RUT', fmt: (v) => <span className="font-mono whitespace-nowrap">{mostrarRut(v)}</span> },
             { key: 'nombre', label: contraparte },
             { key: 'motivo', label: 'Motivo', fmt: (v, a) => <span className={a.causa === 'notas' ? 'text-red-700 font-bold' : ''}>{v}</span> },
             { key: 'monto', label: 'Monto', align: 'right', fmt: formatCLP, total: true },

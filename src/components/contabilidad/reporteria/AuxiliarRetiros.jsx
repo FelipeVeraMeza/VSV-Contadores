@@ -40,18 +40,18 @@ const AuxiliarRetiros = ({ empresaId, rango }) => {
 
   const excel = () => exportarExcel(`Retiros_${data.desde}_${data.corte}`, [
     { nombre: 'Por socio', filas: data.porSocio.map((s) => ({ RUT: s.rut, Socio: s.nombre, 'Período': s.periodo, [`Ejercicio ${anio}`]: s.ejercicio, Retiros: s.retiro, Reinversión: s.reinversion, Histórico: s.historico })) },
-    { nombre: 'Retiros', filas: data.retiros.map((r) => ({ Fecha: r.fecha, RUT: r.rut, Socio: r.nombre, Tipo: r.tipo, Monto: r.monto, Medio: r.medioPago, Glosa: r.glosa || '', 'Registrado por': r.creadoPor || '' })) },
+    { nombre: 'Retiros', filas: data.retiros.map((r) => ({ Fecha: r.fecha, RUT: r.rut, Socio: r.nombre, Tipo: r.tipo, Monto: r.monto, Medio: r.medioPago, Glosa: r.glosa || '', Comprobante: r.numeroAsiento || '', 'Registrado por': r.creadoPor || '' })) },
   ]);
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Kpi label="Retiros del período" valor={formatCLP(t.periodo)} sub={`${t.cantidad} retiros`} tono="violeta" />
+        <Kpi label="Retiros del período" valor={formatCLP(t.periodo)} sub={`${t.cantidad} ${t.cantidad === 1 ? 'retiro' : 'retiros'}`} tono="violeta" />
         <Kpi label={`Retiros ejercicio ${anio}`} valor={formatCLP(t.ejercicio)} />
         <Kpi label="Socios con retiros" valor={data.porSocio.length} />
         <Kpi label="Mayor retiro del período" valor={formatCLP(Math.max(0, ...data.retiros.map((r) => r.monto)))} />
       </div>
-      <CuadreMayor cuadre={data.cuadre} explicacion="Registra cada retiro con su asiento (Debe 1111-01 o 1111-02 · Haber Caja/Banco) para que el ejercicio cuadre." />
+      <CuadreMayor cuadre={data.cuadre} explicacion="Cada retiro registrado aquí ya deja su asiento (Debe 1111-01 o 1111-02 · Haber Caja/Banco). Si hay diferencia, en 1111 hay asientos manuales sin retiro en este libro." />
 
       <Panel titulo="Libro auxiliar de retiros" subtitulo={`${data.empresa} · ${formatFecha(data.desde)} al ${formatFecha(data.corte)}`}
         acciones={<>
@@ -65,7 +65,7 @@ const AuxiliarRetiros = ({ empresaId, rango }) => {
         </>}>
         {vista === 'socio' && (
           <Tabla filas={data.porSocio} vacio="No hay retiros registrados." columnas={[
-            { key: 'rut', label: 'RUT', fmt: (v) => <span className="font-mono">{mostrarRut(v)}</span> },
+            { key: 'rut', label: 'RUT', fmt: (v) => <span className="font-mono whitespace-nowrap">{mostrarRut(v)}</span> },
             { key: 'nombre', label: 'Socio', className: 'font-bold text-slate-900' },
             { key: 'periodo', label: 'Período', align: 'right', fmt: formatCLP, total: true },
             { key: 'retiro', label: `Retiros ${anio}`, align: 'right', fmt: formatCLP, total: true },
@@ -77,15 +77,16 @@ const AuxiliarRetiros = ({ empresaId, rango }) => {
         {vista === 'detalle' && (
           <Tabla filas={retiros} maxAlto="60vh" vacio="No hay retiros en el período." columnas={[
             { key: 'fecha', label: 'Fecha', fmt: formatFecha },
-            { key: 'rut', label: 'RUT', fmt: (v) => <span className="font-mono">{mostrarRut(v)}</span> },
+            { key: 'rut', label: 'RUT', fmt: (v) => <span className="font-mono whitespace-nowrap">{mostrarRut(v)}</span> },
             { key: 'nombre', label: 'Socio', className: 'font-bold text-slate-900' },
             { key: 'tipo', label: 'Tipo', fmt: (v) => (v === 'reinversion' ? 'Reinversión (1111-02)' : 'Retiro (1111-01)') },
             { key: 'medioPago', label: 'Medio', fmt: (v) => <span className="capitalize">{v}</span> },
             { key: 'glosa', label: 'Glosa' },
             { key: 'monto', label: 'Monto', align: 'right', fmt: (v) => <b>{formatCLP(v)}</b>, total: true },
+            { key: 'numeroAsiento', label: 'Asiento', align: 'center', fmt: (v) => (v ? <span className="font-mono whitespace-nowrap">N° {v}</span> : '—') },
             { key: 'acc', label: '', align: 'right', fmt: (_, r) => (
               <button type="button" className="text-[10px] text-slate-400 hover:text-red-600 underline"
-                onClick={() => { if (window.confirm(`¿Eliminar el retiro de ${formatCLP(r.monto)} del ${formatFecha(r.fecha)}?`)) ejecutar(() => eliminarRetiroApi(user.sessionId, empresaId, r.id), 'Retiro eliminado'); }}>eliminar</button>) },
+                onClick={() => { if (window.confirm(`¿Eliminar el retiro de ${formatCLP(r.monto)} del ${formatFecha(r.fecha)}? Se borra también su asiento.`)) ejecutar(() => eliminarRetiroApi(user.sessionId, empresaId, r.id), 'Retiro eliminado'); }}>eliminar</button>) },
           ]} />
         )}
       </Panel>

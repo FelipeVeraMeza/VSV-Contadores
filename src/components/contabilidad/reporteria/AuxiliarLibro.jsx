@@ -55,7 +55,7 @@ const AuxiliarLibro = ({ empresaId, rango, libro }) => {
         </>}>
         {vista === 'rut' && (
           <Tabla filas={porRut} maxAlto="60vh" columnas={[
-            { key: 'rut', label: 'RUT', fmt: (v) => <span className="font-mono">{mostrarRut(v)}</span> },
+            { key: 'rut', label: 'RUT', fmt: (v) => <span className="font-mono whitespace-nowrap">{mostrarRut(v)}</span> },
             { key: 'nombre', label: contraparte, className: 'font-bold text-slate-900' },
             { key: 'documentos', label: 'Docs', align: 'right', total: true },
             ...montos,
@@ -74,7 +74,7 @@ const AuxiliarLibro = ({ empresaId, rango, libro }) => {
             { key: 'fecha', label: 'Fecha', fmt: formatFecha },
             { key: 'tipoNombre', label: 'Tipo' },
             { key: 'folio', label: 'Folio', align: 'right', fmt: (v, d) => <span className="font-mono">{v}{d.folioRef ? <span className="text-slate-400"> → {d.folioRef}</span> : ''}</span> },
-            { key: 'rut', label: 'RUT', fmt: (v) => <span className="font-mono">{mostrarRut(v)}</span> },
+            { key: 'rut', label: 'RUT', fmt: (v) => <span className="font-mono whitespace-nowrap">{mostrarRut(v)}</span> },
             { key: 'nombre', label: contraparte },
             { key: 'neto', label: 'Neto', align: 'right', fmt: formatCLP },
             { key: 'iva', label: 'IVA', align: 'right', fmt: formatCLP },
