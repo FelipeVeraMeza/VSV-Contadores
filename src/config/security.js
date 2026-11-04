@@ -166,3 +166,18 @@ export const envioMasivoLimiter = rateLimit({
     error: 'Demasiados envíos masivos seguidos. Espera unos minutos: si el anterior salió bien, no hace falta repetirlo.'
   }
 });
+
+// «Pedir un cambio» desde la ficha de un cliente (28-10-2026). Cada pedido
+// crea un ticket y un aviso para la oficina: cinco por hora alcanzan de sobra
+// para quien de verdad necesita algo, y cortan el botón apretado veinte veces.
+export const pedidoClienteLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.usuarioId || ipKeyGenerator(req.ip),
+  message: {
+    success: false,
+    message: 'Ya nos mandaste varios pedidos en la última hora. Los estamos revisando; si es urgente, escríbenos por WhatsApp.'
+  }
+});

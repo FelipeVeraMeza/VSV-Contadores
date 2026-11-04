@@ -9,12 +9,17 @@
 // Primera versión: solo factura afecta (33), una línea de detalle. El modal de
 // la oficina (FacturaElectronicaModal) no sirve acá: está atado al Cobro del
 // Mes, a los planes y a «ya pagada», que son cosas de Simple Pyme.
+//
+// El RUT es lo único que identifica al receptor, y un dígito mal puesto que
+// igual cuadre con el verificador le factura a otra empresa. Por eso (28-10):
+// el nombre se busca en SUS libros mientras escribe, la revisión dice A QUIÉN
+// y no solo el número, y sus clientes de siempre se eligen con un clic.
 // ============================================================================
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Loader2, FileText, CheckCircle2, AlertTriangle, KeyRound, X } from 'lucide-react';
+import { Loader2, FileText, CheckCircle2, AlertTriangle, KeyRound, X, Repeat, UserCheck, UserPlus } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
-import { emitirFacturaPortalApi, getProgresoPortalApi } from '@/services/portalService';
+import { emitirFacturaPortalApi, getProgresoPortalApi, getReceptoresPortalApi } from '@/services/portalService';
 import { getCredencialGlobalApi } from '@/services/siiService';
 import { clp } from '@/lib/montosCobro';
 import { validateRut, formatRut } from '@/lib/rut';
@@ -36,7 +41,30 @@ function Campo({ etiqueta, ayuda, error, children }) {
 
 const claseInput = 'w-full rounded-lg border border-[#e5ddd0] bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#199b4d] focus:ring-2 focus:ring-[#199b4d]/20';
 
-function NuevaFactura({ empresa, onCerrar, onEmitida }) {
+// Un total sobre esto se marca en la revisión: el error típico es un cero de más.
+const TOTAL_ALTO = 10_000_000;
+const fechaCorta = (iso) => (iso ? iso.slice(0, 10).split('-').reverse().join('-') : '');
+
+/** Datos → Revisar → Emitir. Dice dónde está y cuánto falta. */
+function Pasos({ actual }) {
+  const pasos = ['Datos', 'Revisar', 'Emitir'];
+  return (
+    <ol className="mb-5 flex items-center gap-2 text-xs font-semibold" aria-label="Pasos para emitir">
+      {pasos.map((p, i) => (
+        <li key={p} className="flex items-center gap-2" aria-current={i === actual ? 'step' : undefined}>
+          <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold ${
+            i < actual ? 'bg-[#199b4d] text-white' : i === actual ? 'bg-emerald-50 text-[#199b4d] ring-2 ring-[#199b4d]' : 'bg-slate-100 text-slate-400'}`}>
+            {i < actual ? '✓' : i + 1}
+          </span>
+          <span className={i === actual ? 'text-slate-900' : 'text-slate-400'}>{p}</span>
+          {i < pasos.length - 1 && <span className="mx-1 h-px w-6 bg-[#e5ddd0] sm:w-10" aria-hidden="true" />}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function NuevaFactura({ empresa, onCerrar, onEmitida, onOtra }) {
   const { user } = useAuth();
   const [form, setForm] = useState(FORM_VACIO);
   const [revisando, setRevisando] = useState(false);
@@ -44,6 +72,54 @@ function NuevaFactura({ empresa, onCerrar, onEmitida }) {
   const [paso, setPaso] = useState('');
   const [resultado, setResultado] = useState(null);   // { ok, ... }
   const sondeo = useRef(null);
+  const [frecuentes, setFrecuentes] = useState([]);
+  // Lo que sus libros dicen del RUT escrito: { rut, nombre, fuente, ultima } o null.
+  const [receptor, setReceptor] = useState(null);
+  const [buscando, setBuscando] = useState(false);
+
+  // Sus clientes recientes, una vez por empresa.
+  useEffect(() => {
+    if (!user?.sessionId || !empresa?.id) return;
+    getReceptoresPortalApi(user.sessionId, empresa.id)
+      .then(r => r.json()).then(d => setFrecuentes(d.frecuentes || [])).catch(() => {});
+  }, [user?.sessionId, empresa?.id]);
+
+  // El nombre, apenas el RUT es válido. Con una pausa corta: no se pregunta
+  // por cada tecla, y si cambia antes de responder se descarta la respuesta.
+  useEffect(() => {
+    setReceptor(null);
+    if (!validateRut(form.rutReceptor)) return;
+    let vigente = true;
+    const t = setTimeout(async () => {
+      setBuscando(true);
+      try {
+        const r = await getReceptoresPortalApi(user.sessionId, empresa.id, form.rutReceptor);
+        const d = await r.json();
+        if (vigente && r.ok) setReceptor(d);
+      } catch { /* sin nombre se puede emitir igual: el SII lo pone */ }
+      finally { if (vigente) setBuscando(false); }
+    }, 350);
+    return () => { vigente = false; clearTimeout(t); };
+  }, [form.rutReceptor, user?.sessionId, empresa?.id]);
+
+  // Cerrar la pestaña a mitad de una emisión deja la duda de si salió.
+  useEffect(() => {
+    if (!emitiendo) return;
+    const avisar = (e) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', avisar);
+    return () => window.removeEventListener('beforeunload', avisar);
+  }, [emitiendo]);
+
+  const repetirUltima = () => {
+    const u = receptor?.ultima;
+    if (!u) return;
+    setForm(f => ({
+      ...f,
+      detalle: u.detalle || f.detalle,
+      descripcion: u.descripcion && u.descripcion !== u.detalle ? u.descripcion : f.descripcion,
+      montoNeto: String(u.neto || ''),
+    }));
+  };
 
   const neto = Number(soloDigitos(form.montoNeto)) || 0;
   const iva = Math.round(neto * 0.19);
@@ -103,11 +179,16 @@ function NuevaFactura({ empresa, onCerrar, onEmitida }) {
             <p className="mt-1 text-sm text-slate-600">{resultado.message || 'Ocurrió un error.'}</p>
           </div>
         )}
-        <div className="mt-5 flex justify-center gap-2">
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
           {!resultado.ok && !resultado.enviadoAlSii && (
             <button onClick={() => setResultado(null)} className="rounded-lg border border-[#e5ddd0] px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">Volver al formulario</button>
           )}
-          <button onClick={onCerrar} className="rounded-lg bg-[#199b4d] px-4 py-2 text-sm font-bold text-white hover:bg-[#147a3d]">Listo</button>
+          {(resultado.ok || resultado.enviadoAlSii) && (
+            <Link to="/facturacion?sub=documentos" className="rounded-lg border border-[#e5ddd0] px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">Ver en mis documentos</Link>
+          )}
+          {resultado.ok
+            ? <button onClick={onOtra} className="rounded-lg bg-[#199b4d] px-4 py-2 text-sm font-bold text-white hover:bg-[#147a3d]">Emitir otra</button>
+            : <button onClick={onCerrar} className="rounded-lg bg-[#199b4d] px-4 py-2 text-sm font-bold text-white hover:bg-[#147a3d]">Listo</button>}
         </div>
       </div>
     );
@@ -116,7 +197,8 @@ function NuevaFactura({ empresa, onCerrar, onEmitida }) {
   // ── Emitiendo ──
   if (emitiendo) {
     return (
-      <div className="rounded-2xl border border-[#efe8dd] bg-white p-8 text-center shadow-sm">
+      <div className="rounded-2xl border border-[#efe8dd] bg-white p-8 text-center shadow-sm" role="status">
+        <div className="flex justify-center"><Pasos actual={2} /></div>
         <Loader2 className="mx-auto mb-3 h-9 w-9 animate-spin text-[#199b4d]" />
         <h3 className="text-base font-bold text-slate-900">Emitiendo en el SII…</h3>
         <p className="mt-1 text-sm text-slate-500">{paso}</p>
@@ -129,12 +211,30 @@ function NuevaFactura({ empresa, onCerrar, onEmitida }) {
   if (revisando) {
     return (
       <div className="rounded-2xl border border-[#efe8dd] bg-white p-6 shadow-sm">
+        <Pasos actual={1} />
         <h3 className="text-base font-bold text-slate-900">Revisa antes de emitir</h3>
         <p className="mt-1 text-xs text-slate-500">Es un documento tributario real ante el SII. Una vez emitida solo se anula con una nota de crédito.</p>
+        {receptor?.nombre ? (
+          <p className="mt-3 flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+            <UserCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Le facturas a <b>{receptor.nombre}</b>{receptor.fuente === 'compras' ? ' (la tienes como proveedor)' : ''}.</span>
+          </p>
+        ) : (
+          <p className="mt-3 flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Cliente nuevo: no aparece en tus documentos. Revisa bien el RUT; el SII pondrá su nombre al emitir.</span>
+          </p>
+        )}
+        {neto + iva > TOTAL_ALTO && (
+          <p className="mt-2 flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>El total supera {clp(TOTAL_ALTO)}. Confirma que no sobra un cero.</span>
+          </p>
+        )}
         <dl className="mt-4 divide-y divide-[#f4eee3] rounded-xl border border-[#efe8dd] text-sm">
           {[
             ['Emite', empresa.razonSocial],
-            ['Cliente', formatRut(form.rutReceptor)],
+            ['Cliente', receptor?.nombre ? `${receptor.nombre} · ${formatRut(form.rutReceptor)}` : formatRut(form.rutReceptor)],
             ['Detalle', form.detalle],
             ...(form.descripcion.trim() ? [['Descripción', form.descripcion.trim()]] : []),
             ['Neto', clp(neto)],
@@ -158,6 +258,7 @@ function NuevaFactura({ empresa, onCerrar, onEmitida }) {
   // ── Formulario ──
   return (
     <div className="rounded-2xl border border-[#efe8dd] bg-white p-6 shadow-sm">
+      <Pasos actual={0} />
       <div className="mb-4 flex items-start justify-between gap-3">
         <div>
           <h3 className="text-base font-bold text-slate-900">Nueva factura afecta</h3>
@@ -165,10 +266,45 @@ function NuevaFactura({ empresa, onCerrar, onEmitida }) {
         </div>
         <button onClick={onCerrar} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100" aria-label="Cerrar"><X className="h-4 w-4" /></button>
       </div>
+      {frecuentes.length > 0 && (
+        <div className="mb-4">
+          <p className="mb-1.5 text-xs font-bold text-slate-700">Tus clientes recientes</p>
+          <div className="flex flex-wrap gap-1.5">
+            {frecuentes.map(c => (
+              <button key={c.rut} type="button" onClick={() => setForm(f => ({ ...f, rutReceptor: formatRut(c.rut) }))}
+                className={`max-w-[220px] truncate rounded-full border px-3 py-1 text-xs transition-colors ${
+                  soloDigitos(form.rutReceptor) === soloDigitos(c.rut) ? 'border-[#199b4d] bg-emerald-50 text-[#147a3d]' : 'border-[#e5ddd0] text-slate-600 hover:border-[#199b4d]/50 hover:bg-slate-50'}`}
+                title={`${c.nombre || c.rut} · ${c.facturas} factura${c.facturas === 1 ? '' : 's'}`}>
+                {c.nombre || formatRut(c.rut)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Campo etiqueta="RUT de tu cliente" ayuda="Con dígito verificador, por ejemplo 76.123.456-7" error={errores.rutReceptor}>
-          <input className={claseInput} value={form.rutReceptor} onChange={poner('rutReceptor')} placeholder="76.123.456-7" inputMode="text" autoComplete="off" />
-        </Campo>
+        <div>
+          <Campo etiqueta="RUT de tu cliente" ayuda={receptor || buscando ? null : 'Con dígito verificador, por ejemplo 76.123.456-7'} error={errores.rutReceptor}>
+            <input className={claseInput} value={form.rutReceptor} onChange={poner('rutReceptor')} placeholder="76.123.456-7" inputMode="text" autoComplete="off" />
+          </Campo>
+          <div aria-live="polite">
+            {buscando && <p className="mt-1 text-xs text-slate-400">Buscando en tus documentos…</p>}
+            {!buscando && receptor && (
+              receptor.nombre ? (
+                <div className="mt-1 text-xs text-slate-600">
+                  <p className="flex items-center gap-1 font-semibold text-emerald-800"><UserCheck className="h-3.5 w-3.5" aria-hidden="true" />{receptor.nombre}</p>
+                  {receptor.ultima && (
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-2">
+                      Última factura: {fechaCorta(receptor.ultima.fecha)} por {clp(receptor.ultima.neto)} neto
+                      <button type="button" onClick={repetirUltima} className="inline-flex items-center gap-1 font-bold text-[#199b4d] hover:underline">
+                        <Repeat className="h-3 w-3" aria-hidden="true" />Repetir
+                      </button>
+                    </p>
+                  )}
+                </div>
+              ) : <p className="mt-1 text-xs text-amber-700">No aparece en tus documentos: cliente nuevo.</p>
+            )}
+          </div>
+        </div>
         <Campo etiqueta="Monto neto (sin IVA)" ayuda={neto > 0 ? `IVA ${clp(iva)} · Total ${clp(neto + iva)}` : 'El IVA se calcula solo'}>
           <input className={claseInput} value={neto ? neto.toLocaleString('es-CL') : form.montoNeto} onChange={(e) => setForm(f => ({ ...f, montoNeto: soloDigitos(e.target.value) }))} placeholder="100.000" inputMode="numeric" />
         </Campo>
@@ -228,14 +364,15 @@ export default function EmisionCliente() {
       {claves?.listas && abierta && (
         <NuevaFactura key={vuelta} empresa={empresa}
           onCerrar={() => setAbierta(false)}
-          onEmitida={() => {}} />
+          onEmitida={() => {}}
+          onOtra={() => setVuelta(v => v + 1)} />
       )}
       {claves?.listas && !abierta && (
         <div className="rounded-2xl border border-[#efe8dd] bg-white p-8 text-center shadow-sm">
           <FileText className="mx-auto mb-2 h-9 w-9 text-slate-300" />
           <button onClick={() => { setVuelta(v => v + 1); setAbierta(true); }}
             className="rounded-lg bg-[#199b4d] px-4 py-2 text-sm font-bold text-white hover:bg-[#147a3d]">Nueva factura</button>
-          <p className="mt-2 text-xs text-slate-400">Las que ya emitiste están en «Historial de Documentos».</p>
+          <p className="mt-2 text-xs text-slate-400">Las que ya emitiste están en <Link to="/facturacion?sub=documentos" className="font-semibold text-[#199b4d] hover:underline">Mis documentos</Link>.</p>
         </div>
       )}
       {!claves && <div className="flex justify-center py-16"><Loader2 className="h-7 w-7 animate-spin text-[#199b4d]" /></div>}

@@ -107,6 +107,27 @@ const GlobalCompanySelector = () => {
         ? (selectedCompany.razon_social || selectedCompany.razonSocial)
         : LABEL_CONSOLIDADO;
 
+    // UN CLIENTE CON UNA SOLA EMPRESA (28-10-2026) no tiene nada que elegir: un
+    // desplegable con buscador para una opción hace pensar que falta algo. Se
+    // muestra el nombre fijo y, si todavía no estaba elegida, se elige sola.
+    const unicaDelCliente = user?.rol === 'Cliente' && !isLoading && opciones.length === 1 ? opciones[0] : null;
+    React.useEffect(() => {
+        if (unicaDelCliente && selectedCompany?.id !== unicaDelCliente.id) {
+            setSelectedCompany(unicaDelCliente.empresa);
+            localStorage.setItem('selectedCompany', JSON.stringify(unicaDelCliente.empresa));
+        }
+    }, [unicaDelCliente?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    if (unicaDelCliente) {
+        return (
+            <div className="flex items-center gap-2 bg-white border border-[#e5ddd0] text-slate-700 text-xs font-bold px-3 sm:px-4 py-2 rounded-xl min-w-0 max-w-[180px] sm:max-w-xs lg:max-w-sm"
+                title={unicaDelCliente.nombre}>
+                <Building2 size={14} className="text-[#199b4d] flex-shrink-0" aria-hidden="true" />
+                <span className="truncate">{unicaDelCliente.nombre}</span>
+            </div>
+        );
+    }
+
     return (
         <div className="relative">
             <button

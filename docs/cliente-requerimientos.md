@@ -4,6 +4,8 @@ El cliente entra a **la misma página que el equipo** (vsv-contadores.vercel.app
 
 Pilotos: MR. PASTA SPA, CARVAJAL Y ANACONA KINESIOLOGÍA LIMITADA y FIAMMA COGNITIVA SPA.
 
+**266 requerimientos:** los 200 originales y, al final, 66 más sobre lo que ve el cliente (RF-101 a RF-146 y RNF-101 a RNF-120, 28-10-2026).
+
 **Estado:** ✅ hecho y probado · 🟡 parcial · ⬜ pendiente
 
 ---
@@ -308,3 +310,109 @@ Pilotos: MR. PASTA SPA, CARVAJAL Y ANACONA KINESIOLOGÍA LIMITADA y FIAMMA COGNI
 | RNF-098 | Se demostró que la prueba del candado falla sin el arreglo (15 módulos abiertos). | ✅ |
 | RNF-099 | Primera emisión real de un piloto, supervisada y revisada en el SII. | ⬜ |
 | RNF-100 | Desplegar a producción y reactivar las cuentas piloto. | ⬜ |
+
+---
+
+## Lo que ve el cliente · 60 requerimientos más (28-10-2026)
+
+Rediseño de las cuatro pantallas del cliente con el mismo linaje de la página (tema claro, verde #199b4d, fondo beige), tomando como referencia un panel de tres columnas: **F29 del período · ventas y compras · acumulado del año**. Todo sale de lo que ya trabaja la oficina: los libros de su empresa y la declaración de Declaraciones (`f29_declaracion`). Nada de páginas nuevas.
+
+**Estado:** ✅ hecho y probado · 🔵 hecho y compila, falta verlo en el navegador con un piloto · 🟡 parcial · ⬜ pendiente
+
+### J. Dashboard del cliente
+
+| ID | Requerimiento | Estado |
+|---|---|---|
+| RF-101 | Arriba, cuatro indicadores: ventas netas, compras netas, F29 del período y su cuenta con Simple Pyme. | 🔵 |
+| RF-102 | Las ventas incluyen los comprobantes de pago electrónico (48) y las boletas se cuentan por su período tributario, así que las ventas del mes cuadran con las ventas netas del F29. | ✅ (MR. PASTA, septiembre: $18.303.198 = F29; antes mostraba $1.718.181) |
+| RF-103 | Bloque «Declaración de IVA · F29» con el estado del período dicho para el cliente: Por preparar, En preparación, Listo para pagar, Declarado, Vencido. | 🔵 |
+| RF-104 | El bloque F29 desglosa ventas (netas, exentas, IVA débito) y compras (netas, exentas, IVA crédito). | ✅ |
+| RF-105 | Con la declaración hecha, el bloque muestra remanente, PPM con su tasa, retención de honorarios e impuesto único. | ✅ |
+| RF-106 | El bloque destaca el total a pagar y el vencimiento, o la fecha de pago si ya se declaró. | ✅ |
+| RF-107 | Si la oficina todavía no prepara el F29, el bloque usa los libros, lo rotula «estimado» y advierte que el monto final puede cambiar. | ✅ |
+| RF-108 | El vencimiento sale de la ficha tributaria; si no tiene, el 20 del mes siguiente. | ✅ |
+| RF-109 | Tira de los últimos 12 meses del F29, cada mes con su estado, más un resumen escrito («Declarado: 3 · Por preparar: 1»). | 🔵 |
+| RF-110 | Bloque «Ventas y compras»: gráfico de 6 meses y los 5 principales clientes y proveedores del mes, con su número de documentos. | 🔵 |
+| RF-111 | Bloque «Acumulado del año»: ventas y compras afectas, exentas, notas de crédito y totales, de enero al período. | ✅ |
+| RF-112 | El acumulado muestra «Ventas − compras» como referencial, aclarando que no es la renta (faltan sueldos, honorarios y gastos sin factura). | 🔵 |
+| RF-113 | El acumulado muestra los F29 pagados, el PPM y las retenciones del año, solo de declaraciones cerradas. | ✅ |
+| RF-114 | Gráfico de área con el acumulado de ventas − compras mes a mes, con detalle al pasar el mouse. | 🔵 |
+| RF-115 | Remuneraciones (trabajadores vigentes y última planilla de Previred) aparece solo si la empresa tiene esos datos. | ✅ (los pilotos no tienen: no aparece) |
+| RF-116 | Botón «Emitir factura» en el encabezado del Dashboard. | 🔵 |
+| RF-117 | «Volver a este mes» cuando se está mirando otro período. | 🔵 |
+| RF-118 | «Primeros pasos»: cargar claves del SII, sincronización y primera factura. Se esconde cuando está todo hecho. | 🔵 |
+| RF-119 | Si la empresa nunca se sincronizó, un solo aviso («Estamos trayendo tus compras y ventas del SII») en vez de una pantalla de ceros. | 🔵 (es lo que verá CARVAJAL hoy) |
+| RF-120 | «Datos al …» dice hace cuántos días, y se pone en ámbar pasados 7. | 🔵 |
+| RF-121 | La tarjeta de la cuenta dice cuántas facturas debe y cuándo vence la próxima, y lleva a «Mi empresa». | ✅ |
+
+### K. Emitir factura
+
+| ID | Requerimiento | Estado |
+|---|---|---|
+| RF-122 | Barra de pasos: Datos → Revisar → Emitir. | 🔵 |
+| RF-123 | Sus 6 clientes más recientes como botones que llenan el RUT con un clic. | ✅ |
+| RF-124 | Al escribir un RUT válido aparece el nombre del cliente si está en sus libros (ventas o compras). | ✅ |
+| RF-125 | Se muestra la última factura a ese cliente y un botón «Repetir» que llena el monto y, si se emitió desde acá, el detalle. | ✅ |
+| RF-126 | La revisión dice A QUIÉN se factura por nombre, o avisa «cliente nuevo: revisa bien el RUT». | 🔵 |
+| RF-127 | La revisión marca en ámbar un total sobre $10.000.000 («confirma que no sobra un cero»). | 🔵 |
+| RF-128 | Al terminar: «Ver en mis documentos» y «Emitir otra», con el formulario limpio. | 🔵 |
+| RF-129 | El navegador pide confirmación si se cierra la pestaña mientras se emite. | 🔵 |
+| RF-130 | La bitácora de cada emisión guarda qué se facturó (detalle y descripción), para poder repetirla. | ✅ |
+
+### L. Mi empresa
+
+| ID | Requerimiento | Estado |
+|---|---|---|
+| RF-131 | Con una sola empresa, «Mi empresa» abre su ficha directamente. | 🔵 |
+| RF-132 | La tabla del cliente no muestra los filtros de cobranza y F29 de la cartera, las pestañas Activos/De baja ni el medidor «ficha %». | 🔵 |
+| RF-133 | Botón «Pedir un cambio» en la ficha: el cliente escribe qué hay que corregir. | ✅ |
+| RF-134 | El pedido entra como ticket (tipo `ticket`, origen `cliente`) al responsable de la empresa o, si no tiene, al administrador más antiguo de la organización, con aviso en la campana. | ✅ |
+| RF-135 | Tras enviar, la ficha confirma «Recibimos tu pedido» y deja pedir otro. | 🔵 |
+| RF-136 | Si debe, la ficha destaca la fecha del próximo vencimiento. | ✅ |
+
+### M. Armazón y Mi Perfil
+
+| ID | Requerimiento | Estado |
+|---|---|---|
+| RF-137 | El cliente ve «Simple Pyme» en el logo y en la pestaña del navegador; bajo su nombre no aparece el rol. | 🔵 |
+| RF-138 | Menú del cliente: «Mi empresa» como entrada directa y «Facturación › Emitir factura / Mis documentos», sin siglas. | 🔵 |
+| RF-139 | Con una sola empresa, el selector de arriba es un nombre fijo, sin desplegable, y se elige solo. | 🔵 |
+| RF-140 | En Mi Perfil las claves del SII van primero, con estado «Listo para emitir» o «Falta la clave del certificado»; correo y RUT se ven fijos, con candado, y explican cómo pedir el cambio. | 🔵 |
+
+### N. Más detalle para mirar
+
+| ID | Requerimiento | Estado |
+|---|---|---|
+| RF-141 | «Cómo vendes»: las ventas del mes por tipo de documento (facturas, boletas, pagos con tarjeta, exentas, notas), con monto y porcentaje. | ✅ (MR. PASTA: la tarjeta es la mayor) |
+| RF-142 | «IVA mes a mes»: IVA de ventas − IVA de compras de 12 meses (a pagar arriba de la línea, a favor abajo) y, al pasar el mouse, el F29 de ese mes. | ✅ |
+| RF-143 | «Próximos vencimientos» desde hoy: F29, Previred (si declara), facturas de Simple Pyme impagas y la renta de abril, con cuenta regresiva en palabras. | ✅ |
+| RF-144 | «Con quién trabajaste en el año»: 5 principales clientes y proveedores del año y qué porcentaje del total es cada uno. | ✅ |
+| RF-145 | «Tus pagos a Simple Pyme»: las últimas facturas como tira (a tiempo, con atraso, por pagar, vencida), con leyenda y «N de M pagadas a tiempo». | ✅ |
+| RF-146 | Los rankings ya no muestran el total de boletas o tarjeta como si fuera un cliente. | ✅ (sin el filtro aparecía «Comprobantes de pago electrónico del mes» como principal cliente) |
+
+### Calidad de lo nuevo
+
+| ID | Requerimiento | Estado |
+|---|---|---|
+| RNF-101 | Todo lo nuevo en pantalla depende del rol Cliente (`esCliente`, `soloLectura`, `paraCliente`): el equipo no ve ningún cambio. | ✅ (revisado en el código) |
+| RNF-102 | Mismo linaje visual: tema claro, verde #199b4d, fondo beige, tarjetas blancas con borde #efe8dd; sin colores fuera de la paleta. | ✅ |
+| RNF-103 | Los colores del gráfico (verde ventas, azul compras) pasan el validador de dataviz: daltonismo, contraste y separación. | ✅ (corrido el 28-10-2026) |
+| RNF-104 | Un solo eje por gráfico, leyenda cuando hay dos series y descripción en texto (`aria-label`) en cada gráfico. | ✅ |
+| RNF-105 | El estado del F29 se dice con palabra además de color: insignia con texto, y la tira con el estado en el título y un resumen escrito. | ✅ |
+| RNF-106 | Los textos del cliente van en frases normales, sin MAYÚSCULAS sostenidas ni siglas en los títulos. | 🟡 (lo nuevo sí; el historial de documentos hereda el estilo de la oficina) |
+| RNF-107 | Lo que se le dice distinto al cliente (marca, estados del F29, títulos) vive en un solo archivo: `src/lib/vistaCliente.js`. | ✅ |
+| RNF-108 | Las rutas nuevas cuelgan de `/api/portal`: `RUTAS_DEL_CLIENTE` no se tocó. | ✅ |
+| RNF-109 | Toda ruta nueva pasa por `empresaDelPortal`: otra empresa responde 404 y el equipo 403. | ✅ (prueba) |
+| RNF-110 | Buscar al receptor mira solo los libros de SU empresa y no consulta al SII (no gasta sesiones del robot). | ✅ (prueba) |
+| RNF-111 | «Pedir un cambio» tiene freno propio: 5 por hora por usuario; el sexto responde 429. | ✅ (prueba; sin el freno entraba) |
+| RNF-112 | El pedido se valida (de 5 a 1.000 caracteres) y la bitácora guarda solo su largo, no el contenido. | ✅ |
+| RNF-113 | El Dashboard hace dos peticiones al cargar (resumen y claves); el resumen arma todo en una ida, con las consultas en paralelo. | ✅ (~0,4 s por resumen contra la base de producción) |
+| RNF-114 | La búsqueda del nombre espera 350 ms tras la última tecla y descarta respuestas viejas. | ✅ |
+| RNF-115 | Las fechas `AAAA-MM-DD` se muestran sin pasar por `new Date`, así no se corren un día. | ✅ |
+| RNF-116 | Los bloques van en una columna en teléfono y en tres en escritorio, sin desplazamiento horizontal. | 🔵 |
+| RNF-117 | Los avisos nuevos usan `role="status"` o `"alert"`, y el nombre del receptor y el mes elegido se anuncian con `aria-live`. | ✅ |
+| RNF-118 | Prueba automática contra las rutas reales: 18 de 18, sin dejar residuos en la base. | ✅ |
+| RNF-119 | Se demostró que la prueba falla sin el arreglo: ventas $1.718.181 contra $18.303.198 del F29, y el sexto pedido entraba (201 en vez de 429). | ✅ |
+| RNF-120 | El frontend compila (`vite build`) sin errores. | ✅ |
+
+**Para pasar los 🔵 a ✅:** reiniciar el backend del puerto 4000 (con permiso) y recorrer las cuatro pantallas con MR. PASTA (tiene datos y F29 de septiembre) y con CARVAJAL (sin sincronizar: debe verse el aviso único, no los ceros).

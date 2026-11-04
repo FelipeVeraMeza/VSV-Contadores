@@ -32,6 +32,7 @@ import AvisoFacturacion from '@/components/ui/AvisoFacturacion';
 import CampanaNotificaciones from '@/components/ui/CampanaNotificaciones';
 import QuienEstaConectado from '@/components/ui/QuienEstaConectado';
 import { subRRHH } from '@/config/rrhhNav';
+import { MARCA_CLIENTE } from '@/lib/vistaCliente';
 
 function MainPage() {
   const { user, logout, selectedCompany } = useAuth(); 
@@ -281,11 +282,24 @@ function MainPage() {
   // EL MENÚ DEL CLIENTE: Dashboard (sus compras y ventas), CRM (solo sus
   // empresas, para mirar), Facturación (emitir e historial: el submenú ya
   // esconde lo del Administrador) y Mi Perfil (sus datos y claves del SII).
-  const SUB_DEL_CLIENTE = { CRM: [{ id: 'list', name: 'Mis empresas', icon: Building2 }] };
+  //
+  // Con sus palabras (28-10-2026): «CRM ▾ › Mis empresas» era un submenú de
+  // una sola opción con una sigla que el cliente no usa; ahora es una entrada
+  // directa, «Mi empresa». Y Facturación no dice «SII» ni «DTE».
+  const CAMBIOS_DEL_CLIENTE = {
+    CRM: { name: 'Mi empresa', icon: Building2, path: '/CRM?sub=list', sub: undefined },
+    facturacion: {
+      name: 'Facturación',
+      sub: [
+        { id: 'emision',    name: 'Emitir factura', icon: FileText },
+        { id: 'documentos', name: 'Mis documentos', icon: FolderOpen },
+      ],
+    },
+  };
   const menu = esCliente
     ? modules
         .filter((m) => ['dashboard', 'CRM', 'facturacion', 'perfil'].includes(m.id))
-        .map((m) => (SUB_DEL_CLIENTE[m.id] ? { ...m, sub: SUB_DEL_CLIENTE[m.id] } : m))
+        .map((m) => (CAMBIOS_DEL_CLIENTE[m.id] ? { ...m, ...CAMBIOS_DEL_CLIENTE[m.id] } : m))
     : modulosVisibles;
 
   // El modo "rail" (solo íconos) aplica únicamente en escritorio.
@@ -293,7 +307,8 @@ function MainPage() {
 
   return (
     <LlamadaProvider>
-      <Helmet><title>VSV Pro | Sistema Contable</title></Helmet>
+      {/* El cliente conoce a su contador como Simple Pyme, no como «VSV Pro». */}
+      <Helmet><title>{esCliente ? MARCA_CLIENTE.tituloPestana : 'VSV Pro | Sistema Contable'}</title></Helmet>
       <div className="flex h-screen overflow-hidden bg-gradient-to-br from-[#fdfcf9] via-[#f4eee3] to-[#eadfce] font-sans">
         
         {/* Fondo oscuro detrás del menú en teléfono.
@@ -333,7 +348,7 @@ function MainPage() {
               <div className={`flex items-center ${rail ? 'justify-center' : 'justify-between'} gap-2 h-[68px] px-4 border-b border-[#efe8dd] flex-shrink-0`}>
                 {!rail && (
                   <h1 className="text-[#1a1c1e] font-black text-lg flex items-center gap-2 italic uppercase tracking-tighter min-w-0">
-                    <ShieldCheck className="text-[#199b4d] h-6 w-6 flex-shrink-0" />{/* pr-1: la cursiva inclina la última letra fuera de la caja y `truncate` la cortaba («VSV PR»). */}<span className="truncate pr-1">VSV Pro</span>
+                    <ShieldCheck className="text-[#199b4d] h-6 w-6 flex-shrink-0" />{/* pr-1: la cursiva inclina la última letra fuera de la caja y `truncate` la cortaba («VSV PR»). */}<span className="truncate pr-1">{esCliente ? MARCA_CLIENTE.nombre : 'VSV Pro'}</span>
                   </h1>
                 )}
                 <button onClick={toggleRail} title={rail ? 'Expandir panel' : 'Colapsar panel'}
@@ -346,7 +361,8 @@ function MainPage() {
               <nav className="flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar p-3 space-y-1.5">
                 {menu.map((m) => {
                   const Icon = m.icon;
-                  const isActive = location.pathname.startsWith(m.path);
+                  // `m.path` puede traer ?sub= (la entrada directa del cliente).
+                  const isActive = location.pathname.startsWith(m.path.split('?')[0]);
                   const tieneSub = Array.isArray(m.sub) && m.sub.length > 0;
                   const expandido = expandedModule === m.id && !rail;
 
@@ -449,7 +465,8 @@ function MainPage() {
               </>)}
               <div className="hidden md:block text-right mr-2">
                 <p className="text-[#1a1c1e] text-sm font-bold italic uppercase">{user?.nombre}</p>
-                <p className="text-[9px] font-black uppercase text-[#199b4d] tracking-widest">{user?.rol}</p>
+                {/* El rol sirve para distinguir al equipo; al cliente «CLIENTE» no le dice nada. */}
+                {!esCliente && <p className="text-[9px] font-black uppercase text-[#199b4d] tracking-widest">{user?.rol}</p>}
               </div>
               <Button variant="ghost" size="icon" onClick={logout} className="h-9 w-9 sm:h-10 sm:w-10 text-slate-400 hover:text-red-500"><LogOut /></Button>
             </div>

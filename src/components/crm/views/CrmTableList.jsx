@@ -372,8 +372,10 @@ const CrmTableList = ({
     return (
         <div className="flex flex-col gap-3 lg:gap-4 h-full min-h-0 w-full">
 
-            {/* FILTROS RÁPIDOS COMPACTOS (antes KPI CARDS) */}
-            <div className="flex items-center gap-2 flex-wrap flex-shrink-0">
+            {/* FILTROS RÁPIDOS COMPACTOS (antes KPI CARDS)
+                Al cliente no (28-10-2026): «Con deuda vencida», «F29 pendientes»
+                y compañía miden la cartera de la oficina, no sus empresas. */}
+            {!soloLectura && <div className="flex items-center gap-2 flex-wrap flex-shrink-0">
               <button
                 onClick={() => setShowFilters(!showFilters)}
                 className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#efe8dd] bg-white text-[10px] font-black uppercase tracking-wider text-slate-500 hover:text-slate-900 transition-all"
@@ -403,11 +405,11 @@ const CrmTableList = ({
                   )}
                 </>
               )}
-            </div>
+            </div>}
 
             {/* TOGGLE ACTIVOS/INACTIVOS + BÚSQUEDA + FILTRO (una sola fila compacta) */}
             <div className="flex flex-col lg:flex-row gap-2 lg:gap-3 flex-shrink-0 lg:items-center">
-                <div className="flex flex-wrap bg-white p-1 rounded-xl border border-[#efe8dd] w-fit flex-shrink-0">
+                {!soloLectura && <div className="flex flex-wrap bg-white p-1 rounded-xl border border-[#efe8dd] w-fit flex-shrink-0">
                     {ESTADOS_TABS.map(t => (
                         <button
                             key={t.id}
@@ -457,7 +459,7 @@ const CrmTableList = ({
                         en ninguna pestaña, y un ex cliente que volvía terminaba
                         duplicado—. Lo que se quita es el botón, no la salida de
                         emergencia. */}
-                </div>
+                </div>}
 
                 {/* `flex-wrap`: los tres controles no caben en una fila de 390px.
                     Sin envolver, el último («Todos los Planes») quedaba cortado
@@ -528,7 +530,9 @@ const CrmTableList = ({
             <div className="flex items-center justify-between flex-shrink-0 -mt-1">
                 <div className="flex items-center gap-3">
                     <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
-                        Mostrando <span className="text-slate-900">{sortedClients.length}</span> {sortedClients.length === 1 ? 'cliente' : 'clientes'}
+                        Mostrando <span className="text-slate-900">{sortedClients.length}</span> {soloLectura
+                            ? (sortedClients.length === 1 ? 'empresa' : 'empresas')
+                            : (sortedClients.length === 1 ? 'cliente' : 'clientes')}
                     </span>
                     {soloLectura ? null : !selectMode ? (
                         <button onClick={() => setSelectMode(true)} className="flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900 transition-colors">
@@ -684,7 +688,7 @@ const CrmTableList = ({
                                        {responsableNombre}
                                     </span>
                                  )}
-                                 <div className="flex items-center gap-1.5 mt-1" title={tituloFicha}>
+                                 {!soloLectura && <div className="flex items-center gap-1.5 mt-1" title={tituloFicha}>
                                     <div className="h-1 w-16 bg-slate-200 rounded-full overflow-hidden">
                                        <div
                                           className={`h-full rounded-full ${completitud >= 80 ? 'bg-emerald-500' : completitud >= 40 ? 'bg-amber-500' : 'bg-red-500'}`}
@@ -692,7 +696,7 @@ const CrmTableList = ({
                                        />
                                     </div>
                                     <span className="text-[8px] font-black text-slate-400 tabular-nums" title="Qué tan completa está la ficha del cliente">ficha {completitud}%</span>
-                                 </div>
+                                 </div>}
                               </div>
                             </div>
                           </td>
@@ -941,14 +945,14 @@ Abre la ficha para revisarlo: el precio no se cambia solo.`}
                         </div>
                       ) : null}
 
-                      {/* Completitud de la ficha */}
-                      <div className="flex items-center gap-1.5" title={tituloFicha}>
+                      {/* Completitud de la ficha (solo para la oficina) */}
+                      {!soloLectura && <div className="flex items-center gap-1.5" title={tituloFicha}>
                         <div className="h-1 flex-1 max-w-[120px] bg-slate-200 rounded-full overflow-hidden">
                           <div className={`h-full rounded-full ${completitud >= 80 ? 'bg-emerald-500' : completitud >= 40 ? 'bg-amber-500' : 'bg-red-500'}`}
                                style={{ width: `${completitud}%` }} />
                         </div>
                         <span className="text-[8px] font-black text-slate-400 tabular-nums">{completitud}% ficha</span>
-                      </div>
+                      </div>}
                     </div>
                   </div>
                 );

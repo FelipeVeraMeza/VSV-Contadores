@@ -15,3 +15,12 @@ export const emitirFacturaPortalApi = (sessionId, empresaId, datos) =>
 
 export const getProgresoPortalApi = (sessionId) =>
     fetchWithAuth('/portal/progreso', sessionId);
+
+// A quién le factura: sin RUT, sus clientes recientes; con RUT, el nombre y la
+// última factura a ese cliente (solo de sus propios libros, sin ir al SII).
+export const getReceptoresPortalApi = (sessionId, empresaId, rut = '') =>
+    fetchWithAuth(`/portal/empresas/${empresaId}/receptores${rut ? `?rut=${encodeURIComponent(rut)}` : ''}`, sessionId);
+
+// «Pedir un cambio» desde su ficha: entra como ticket a la oficina.
+export const pedirCambioPortalApi = (sessionId, empresaId, mensaje) =>
+    fetchWithAuth(`/portal/empresas/${empresaId}/pedidos`, sessionId, { method: 'POST', body: { mensaje } });

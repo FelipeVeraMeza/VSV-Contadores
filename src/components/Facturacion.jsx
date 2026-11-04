@@ -7,6 +7,7 @@ import { useSii } from '@/contexts/SiiContext.jsx';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { useEmpresasLista } from '@/hooks/useEmpresasLista';
 import { Button } from '@/components/ui/button';
+import { TITULOS_FACTURACION_CLIENTE } from '@/lib/vistaCliente';
 
 // IMPORTACIONES
 import SIILoginModal from '@/components/facturacion/modals/SIILoginModal';
@@ -132,15 +133,23 @@ const Facturacion = () => {
     return null;
   };
 
-  const info = TITULOS[activeTab] || TITULOS.emision;
+  const info = (esCliente && TITULOS_FACTURACION_CLIENTE[activeTab]) || TITULOS[activeTab] || TITULOS.emision;
+  // La emisión del cliente trae sus propias tarjetas: dentro de la caja blanca
+  // quedaba una tarjeta dentro de otra.
+  const sinCaja = activeTab === 'dashboard' || (esCliente && activeTab === 'emision');
 
   return (
     <div className="h-full flex flex-col gap-3 relative">
       {/* Título en una línea y chico (29-09-2026): en un notebook el encabezado
           y los márgenes dejaban la tabla del Cobro del Mes con fila y media. */}
       <div className="flex items-baseline gap-3 flex-shrink-0 flex-wrap">
-        <h1 className="text-lg md:text-xl font-black text-slate-900 uppercase tracking-tight">{info.title}</h1>
-        <p className="text-slate-400 text-[11px] font-semibold tracking-wider uppercase">{info.sub}</p>
+        {esCliente ? (<>
+          <h1 className="text-xl font-bold text-[#1a1c1e]">{info.title}</h1>
+          <p className="text-sm text-slate-500">{info.sub}</p>
+        </>) : (<>
+          <h1 className="text-lg md:text-xl font-black text-slate-900 uppercase tracking-tight">{info.title}</h1>
+          <p className="text-slate-400 text-[11px] font-semibold tracking-wider uppercase">{info.sub}</p>
+        </>)}
       </div>
 
       {/* En Cobro del Mes el panel se ajusta al contenido (`items-start` sobre el
@@ -148,13 +157,13 @@ const Facturacion = () => {
           media pantalla de blanco entre la tabla y el pie. `max-h-full` lo acota
           para que con 100 filas no se pase de la ventana. */}
       <div className={`flex flex-col rounded-2xl overflow-hidden min-h-0 ${
-        activeTab === 'dashboard' ? 'flex-1' : 'bg-white border border-[#efe8dd] shadow-sm'} ${
+        sinCaja ? 'flex-1' : 'bg-white border border-[#efe8dd] shadow-sm'} ${
         activeTab === 'cobros' ? 'flex-1 max-h-full' : 'flex-1'}`}>
         {/* El Cobro del Mes trae su propia tabla con scroll: si el panel también
             desplaza, quedan dos barras anidadas y la tabla se corta a media fila
             con el pie fuera de la vista. Las otras pestañas sí necesitan scroll
             aquí, porque su contenido crece hacia abajo sin límite. */}
-        <div className={`flex-1 min-h-0 ${activeTab === 'dashboard' ? '' : 'p-3 md:p-4'} ${
+        <div className={`flex-1 min-h-0 ${activeTab === 'dashboard' ? '' : sinCaja ? 'pt-1' : 'p-3 md:p-4'} ${
           activeTab === 'cobros' || activeTab === 'dashboard' ? 'overflow-hidden' : 'overflow-y-auto custom-scrollbar'}`}>
           <AnimatePresence mode="wait">
             <motion.div

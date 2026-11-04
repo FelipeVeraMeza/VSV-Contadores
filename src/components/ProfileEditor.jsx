@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/use-toast';
-import { Eye, EyeOff, Save, ShieldCheck, User, Mail, Fingerprint, Lock, KeyRound, BadgeCheck } from 'lucide-react';
+import { Eye, EyeOff, Save, ShieldCheck, User, Mail, Fingerprint, Lock, KeyRound, BadgeCheck, Building2 } from 'lucide-react';
 import CredencialesSII from '@/components/facturacion/tabs/CredencialesSII';
 
 // Fuerza de la contraseña nueva (0-4 → barra + etiqueta)
@@ -23,22 +23,29 @@ const getStrength = (pw) => {
   return map[Math.max(0, score - 1)];
 };
 
-// Campo de texto reutilizable con icono
-const Campo = ({ icon: Icon, label, ...props }) => (
+// Campo de texto reutilizable con icono. `fijo`: se muestra pero no se edita
+// (el correo y el RUT de un cliente los cambia Simple Pyme, y el servidor
+// rechaza el cambio: dejarlo escribir solo terminaba en un error).
+const Campo = ({ icon: Icon, label, fijo, ...props }) => (
   <div>
     <label className="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1.5">{label}</label>
     <div className="relative">
       <Icon className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
       <input
         {...props}
-        className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-[#efe8dd] rounded-xl text-sm text-slate-900 placeholder-gray-600 focus:outline-none focus:border-emerald-500/60 focus:bg-slate-50 transition-all"
+        readOnly={fijo || props.readOnly}
+        aria-readonly={fijo || undefined}
+        className={`w-full pl-10 pr-10 py-2.5 border border-[#efe8dd] rounded-xl text-sm placeholder-gray-600 focus:outline-none transition-all ${
+          fijo ? 'bg-[#f4eee3]/60 text-slate-600 cursor-default' : 'bg-slate-50 text-slate-900 focus:border-emerald-500/60 focus:bg-slate-50'}`}
       />
+      {fijo && <Lock className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-300" size={14} aria-hidden="true" />}
     </div>
   </div>
 );
 
 const ProfileEditor = () => {
-  const { user, saveUser } = useAuth();
+  const { user, saveUser, selectedCompany } = useAuth();
+  const esCliente = user?.rol === 'Cliente';
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -170,9 +177,18 @@ const ProfileEditor = () => {
           <div className="min-w-0">
             <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight truncate">{formData.nombre || 'Mi Perfil'}</h1>
             <div className="flex flex-wrap items-center gap-2 mt-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-500/15 text-amber-700 text-[10px] font-black uppercase tracking-widest rounded-full border border-amber-500/30">
-                <BadgeCheck size={12} /> {user?.rol || 'Usuario'}
-              </span>
+              {/* Al cliente el rol no le dice nada; su empresa sí. */}
+              {esCliente ? (
+                (selectedCompany?.razonSocial || selectedCompany?.razon_social) && (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-500/10 text-emerald-800 text-[11px] font-bold rounded-full border border-emerald-500/25">
+                    <Building2 size={12} /> {selectedCompany.razonSocial || selectedCompany.razon_social}
+                  </span>
+                )
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-500/15 text-amber-700 text-[10px] font-black uppercase tracking-widest rounded-full border border-amber-500/30">
+                  <BadgeCheck size={12} /> {user?.rol || 'Usuario'}
+                </span>
+              )}
               {formData.email && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-50 text-slate-600 text-[10px] font-bold tracking-wider rounded-full border border-[#efe8dd]">
                   <Mail size={11} /> {formData.email}
@@ -183,6 +199,10 @@ const ProfileEditor = () => {
         </div>
       </div>
 
+      {/* Para el cliente las claves del SII van primero: sin ellas no emite,
+          y es lo único de esta página que tiene que hacer sí o sí. */}
+      {esCliente && <CredencialesSII embedded paraCliente />}
+
       <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* INFORMACIÓN PERSONAL */}
         <div className="bg-slate-50/60 border border-[#efe8dd] rounded-3xl p-6 space-y-5">
@@ -192,8 +212,11 @@ const ProfileEditor = () => {
           </h2>
           <div className="space-y-4">
             <Campo icon={User} label="Nombre Completo" type="text" name="nombre" value={formData.nombre} onChange={handleChange} placeholder="Tu nombre" />
-            <Campo icon={Mail} label="Email" type="email" name="email" value={formData.email} onChange={handleChange} placeholder="tu@email.com" />
-            <Campo icon={Fingerprint} label="RUT" type="text" name="rut" value={formData.rut} onChange={handleChange} placeholder="XX.XXX.XXX-X" />
+            <Campo icon={Mail} label="Email" type="email" name="email" value={formData.email} onChange={handleChange} placeholder="tu@email.com" fijo={esCliente} />
+            <Campo icon={Fingerprint} label="RUT" type="text" name="rut" value={formData.rut} onChange={handleChange} placeholder="XX.XXX.XXX-X" fijo={esCliente} />
+            {esCliente && (
+              <p className="text-[11px] text-slate-500">Tu correo y tu RUT los cambia Simple Pyme: pídelo desde <b>Mi empresa › Pedir un cambio</b>. A ese correo llega el enlace si olvidas tu clave.</p>
+            )}
           </div>
         </div>
 
@@ -309,9 +332,11 @@ const ProfileEditor = () => {
           La única excepción es la cuenta cuyo RUT coincide con el `DTE_RUT` del
           sistema: esa es la que factura hoy para toda la oficina, y el propio
           panel muestra un aviso en vez del formulario. */}
-      <div className="pt-2">
-        <CredencialesSII embedded />
-      </div>
+      {!esCliente && (
+        <div className="pt-2">
+          <CredencialesSII embedded />
+        </div>
+      )}
     </motion.div>
   );
 };

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireSession } from '../middleware/auth.js';
-import { envioMasivoLimiter } from '../config/security.js';
-import { resumen, ficha, emitirFactura, progreso } from '../controllers/portal.controllers.js';
+import { envioMasivoLimiter, pedidoClienteLimiter } from '../config/security.js';
+import { resumen, ficha, emitirFactura, progreso, receptores, pedirCambio } from '../controllers/portal.controllers.js';
 
 // Lo que la página necesita para una cuenta de CLIENTE y no existía para la
 // oficina: el resumen de compras y ventas del Dashboard, la ficha en solo
@@ -26,5 +26,8 @@ router.get('/empresas/:id/ficha', ficha);
 // Emitir es un documento tributario real: mismo freno que los envíos masivos.
 router.post('/empresas/:id/facturas', envioMasivoLimiter, emitirFactura);
 router.get('/progreso', progreso);
+router.get('/empresas/:id/receptores', receptores);
+// Cada pedido es un ticket y un aviso para la oficina: con freno propio.
+router.post('/empresas/:id/pedidos', pedidoClienteLimiter, pedirCambio);
 
 export default router;

@@ -7,7 +7,10 @@ import { getCredencialGlobalApi, saveCredencialGlobalApi } from '@/services/siiS
 
 // Panel de la credencial global del usuario (5 campos para facturar).
 // Cada usuario (admin o cliente) tiene la suya, independiente de la empresa seleccionada.
-const CredencialesSII = ({ embedded = false }) => {
+// `paraCliente` (28-10-2026): el estado dice si puede EMITIR, no solo si hay
+// algo guardado. Para un cliente «Configuradas» con el certificado sin clave
+// era un sí que terminaba en «necesitas cargar tus claves» al emitir.
+const CredencialesSII = ({ embedded = false, paraCliente = false }) => {
   const { user } = useAuth();
 
   const [form, setForm] = useState({ dteRut: '', dteDv: '', dtePass: '', pfxPass: '', ciudad: 'Santiago' });
@@ -89,9 +92,14 @@ const CredencialesSII = ({ embedded = false }) => {
               <p className="text-slate-400 text-[10px] font-bold uppercase tracking-widest truncate">Datos con los que emites tus documentos</p>
             </div>
           </div>
-          {tieneCredenciales ? (
-            <span className="flex items-center gap-1.5 px-3 py-1 bg-emerald-500/10 text-emerald-700 text-[9px] font-black uppercase tracking-widest rounded-full border border-emerald-500/30 shrink-0">
-              <CheckCircle2 size={12} /> Configuradas
+          {paraCliente && tieneCredenciales && !guardadas.pfx ? (
+            <span className="flex items-center gap-1.5 px-3 py-1 bg-amber-500/10 text-amber-700 text-[11px] font-bold rounded-full border border-amber-500/30 shrink-0">
+              <AlertCircle size={12} /> Falta la clave del certificado
+            </span>
+          ) : tieneCredenciales ? (
+            <span className={`flex items-center gap-1.5 px-3 py-1 bg-emerald-500/10 text-emerald-700 rounded-full border border-emerald-500/30 shrink-0 ${
+              paraCliente ? 'text-[11px] font-bold' : 'text-[9px] font-black uppercase tracking-widest'}`}>
+              <CheckCircle2 size={12} /> {paraCliente ? 'Listo para emitir' : 'Configuradas'}
             </span>
           ) : (
             <span className="flex items-center gap-1.5 px-3 py-1 bg-amber-500/10 text-amber-700 text-[9px] font-black uppercase tracking-widest rounded-full border border-amber-500/30 shrink-0">

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useSearchParams , Navigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { LayoutList, BarChart3, Building2, ChevronDown, Search, CheckCircle2, UserPlus, Download, Upload, FileSpreadsheet } from 'lucide-react';
@@ -140,6 +140,15 @@ const CRM = () => {
   const [typeFilter, setTypeFilter] = useState(_saved.typeFilter || 'Todos');
   const [planFilter, setPlanFilter] = useState(_saved.planFilter || 'Todos');
   const [selectedClient, setSelectedClient] = useState(null);
+  // UN CLIENTE CON UNA SOLA EMPRESA (28-10-2026) entra directo a su ficha: una
+  // tabla de una fila es un clic de más. Una sola vez por visita; si la cierra,
+  // se queda en la tabla.
+  const fichaAbiertaSola = useRef(false);
+  useEffect(() => {
+    if (!esCliente || fichaAbiertaSola.current || clients.length !== 1) return;
+    fichaAbiertaSola.current = true;
+    setSelectedClient(clients[0]);
+  }, [esCliente, clients]);
   // Abrir la ficha desde un enlace: /CRM?sub=list&empresa=ID (19-10-2026, lo
   // usa «Ver ficha» en Interacciones). Se busca en la cartera ya cargada y el
   // parámetro se quita para que recargar no la vuelva a abrir.
@@ -518,7 +527,9 @@ const CRM = () => {
       {activeTab !== 'dashboard' && activeTab !== 'catalogo' && activeTab !== 'interacciones' && (
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 flex-shrink-0">
           <div>
-              <h1 className="text-xl md:text-2xl font-black text-[#1a1c1e] uppercase tracking-tighter">{TITULOS[activeTab] || 'CRM'}</h1>
+              {esCliente
+                ? <h1 className="text-2xl font-bold text-[#1a1c1e]">{clients.length === 1 ? 'Mi empresa' : 'Mis empresas'}</h1>
+                : <h1 className="text-xl md:text-2xl font-black text-[#1a1c1e] uppercase tracking-tighter">{TITULOS[activeTab] || 'CRM'}</h1>}
           </div>
 
           {/* Sin `z-50`. Lo tenía y no servía para nada —no hay nada debajo que
