@@ -11,7 +11,10 @@ import assert from 'node:assert/strict';
 import {
     partidasAbiertas, resumenLibro, calcularRetencion, depreciacionActivo, vidaUtilMeses, kardex,
     columnasLiquidacion, cuadre, tramoAntiguedad, montosDocumento, normRut, generaCredito,
+    lineasHonorario, lineasPagoHonorario, lineasRetiro,
 } from '../../src/lib/librosAuxiliares.js';
+
+const cuadrado = (lineas) => lineas.reduce((s, l) => s + l.debe - l.haber, 0) === 0;
 
 const CORTE = '2026-10-28';
 const fac = (folio, rut, total, fecha = '2026-10-01', extra = {}) =>
@@ -134,6 +137,32 @@ const casos = [
     // ---------------------------------------------------------------- honorarios
     ['H01', 'retención 2026 (15,25%) sobre $1.000.000', () => assert.deepEqual(calcularRetencion(1000000, 15.25), { bruto: 1000000, retencion: 152500, liquido: 847500 })],
     ['H02', 'redondea al peso', () => assert.equal(calcularRetencion(333333, 15.25).retencion, 50833)],
+    // ---------------------------------------------------------------- asientos
+    ['S01', 'devengo: gasto bruto contra retención y líquido', () => {
+        const l = lineasHonorario(calcularRetencion(1000000, 15.25));
+        assert.deepEqual(l, [
+            { cuenta: '4201-02', debe: 1000000, haber: 0 },
+            { cuenta: '2108-04', debe: 0, haber: 152500 },
+            { cuenta: '2105-04', debe: 0, haber: 847500 },
+        ]);
+    }],
+    ['S02', 'tasa 0%: no queda una línea en cero', () => {
+        const l = lineasHonorario(calcularRetencion(1000, 0));
+        assert.equal(l.length, 2);
+        assert.ok(cuadrado(l));
+    }],
+    ['S03', 'cuadra aunque el redondeo de la retención sea feo', () =>
+        assert.ok(cuadrado(lineasHonorario(calcularRetencion(333333, 15.25))))],
+    ['S04', 'pago: salda el líquido contra la cuenta de dinero', () => {
+        assert.deepEqual(lineasPagoHonorario({ liquido: 847500, ctaDinero: '1101-02' }), [
+            { cuenta: '2105-04', debe: 847500, haber: 0 },
+            { cuenta: '1101-02', debe: 0, haber: 847500 },
+        ]);
+    }],
+    ['S05', 'retiro y reinversión van a su cuenta', () => {
+        assert.equal(lineasRetiro({ monto: 5, tipo: 'retiro', ctaDinero: '1101-01' })[0].cuenta, '1111-01');
+        assert.equal(lineasRetiro({ monto: 5, tipo: 'reinversion', ctaDinero: '1101-01' })[0].cuenta, '1111-02');
+    }],
     // ---------------------------------------------------------------- activo fijo
     ['F01', 'vida útil acelerada = un tercio, sin fracción de año', () => {
         assert.equal(vidaUtilMeses({ vidaUtilAnios: 7, metodo: 'acelerada' }), 24);

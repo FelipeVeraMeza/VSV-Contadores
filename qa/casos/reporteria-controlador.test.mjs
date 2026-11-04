@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { pool } from '../../src/database/db.js';
 import * as C from '../../src/controllers/reporteria.controllers.js';
+import { eliminarComprobante } from '../../src/controllers/accounting.controllers.js';
 
 let ORG, EMP, FIRMA;
 const USUARIO = () => ({ organizacionId: ORG, usuarioId: null, rol: 'Administrador', nombre: 'QA reportería' });
@@ -127,10 +128,81 @@ describe('Reportería · ciclo de los auxiliares nuevos (empresa temporal)', () 
         assert.equal(c.datos.retencion, 152500);
         const l = await llamar(C.libroHonorarios, { query: q() });
         assert.equal(l.datos.totales.porPagar, 847500);
-        assert.equal(l.datos.cuadre.cuadra, false);         // no hay asiento: el cuadre lo tiene que decir
+        assert.equal(l.datos.cuadre.cuadra, true);          // el asiento lo deja igual al Mayor
+        assert.equal(l.datos.cuadre.saldoMayor, 847500);
         const p = await llamar(C.editarHonorario, { query: q(), params: { id: c.datos.id }, body: { fechaPago: '2026-10-20' } });
         assert.equal(p.estado, 200);
-        assert.equal((await llamar(C.libroHonorarios, { query: q() })).datos.totales.porPagar, 0);
+        const pagada = await llamar(C.libroHonorarios, { query: q() });
+        assert.equal(pagada.datos.totales.porPagar, 0);
+        assert.equal(pagada.datos.cuadre.saldoMayor, 0);    // el pago saldó 2105-04
+    });
+    test('H05 los asientos quedan cuadrados, con su cuenta y sin «#» en la glosa', async () => {
+        const { rows } = await pool.query(
+            `SELECT c.glosa, c.clase, c.tipo, c.fecha::text AS fecha,
+                    (SELECT SUM(debe) - SUM(haber) FROM comprobantes_detalle d WHERE d.comprobante_id = c.id)::int AS dif,
+                    (SELECT string_agg(d.cuenta_codigo, ',' ORDER BY d.cuenta_codigo) FROM comprobantes_detalle d WHERE d.comprobante_id = c.id) AS cuentas
+               FROM comprobantes c WHERE c.empresa_id = $1 ORDER BY c.numero_comprobante`, [EMP]);
+        assert.equal(rows.length, 2);
+        assert.ok(rows.every((r) => r.dif === 0 && r.clase === 'auxiliar'));
+        // Con «#15» Recaudaciones daría por contabilizada a la factura 15 (ver GestionCaja).
+        assert.ok(rows.every((r) => !r.glosa.includes('#')), rows.map((r) => r.glosa).join(' | '));
+        assert.equal(rows[0].cuentas, '2105-04,2108-04,4201-02');
+        assert.equal(rows[0].tipo, 'TRASPASO');
+        assert.equal(rows[1].cuentas, '1101-02,2105-04');   // sin medio: transferencia → Banco
+        assert.equal(rows[1].tipo, 'EGRESO');
+        assert.equal(rows[1].fecha.slice(0, 10), '2026-10-20');
+    });
+    test('H06 el medio efectivo paga desde Caja, y cambiar el pago rehace el asiento', async () => {
+        const c = await llamar(C.crearHonorario, { query: q(), body: { fecha: '2026-10-12', folio: 18, rutPrestador: '11111111-1', nombrePrestador: 'Prestador QA', montoBruto: 100000, fechaPago: '2026-10-13', medioPago: 'efectivo' } });
+        assert.equal(c.estado, 201, JSON.stringify(c.datos));
+        const cuentasDePago = async () => (await pool.query(
+            `SELECT d.cuenta_codigo FROM honorario_recibido h JOIN comprobantes_detalle d ON d.comprobante_id = h.comprobante_pago_id
+              WHERE h.id = $1 AND d.haber > 0`, [c.datos.id])).rows.map((r) => r.cuenta_codigo);
+        assert.deepEqual(await cuentasDePago(), ['1101-01']);
+        const antes = (await pool.query('SELECT count(*)::int n FROM comprobantes WHERE empresa_id = $1', [EMP])).rows[0].n;
+        await llamar(C.editarHonorario, { query: q(), params: { id: c.datos.id }, body: { fechaPago: '2026-10-14', medioPago: 'transferencia' } });
+        assert.deepEqual(await cuentasDePago(), ['1101-02']);
+        assert.equal((await pool.query('SELECT count(*)::int n FROM comprobantes WHERE empresa_id = $1', [EMP])).rows[0].n, antes);
+        // Pagada no se anula; quitado el pago, sí.
+        assert.equal((await llamar(C.editarHonorario, { query: q(), params: { id: c.datos.id }, body: { anulada: true } })).estado, 409);
+        assert.equal((await llamar(C.editarHonorario, { query: q(), params: { id: c.datos.id }, body: { fechaPago: null } })).estado, 200);
+        assert.equal((await llamar(C.editarHonorario, { query: q(), params: { id: c.datos.id }, body: { anulada: true } })).estado, 200);
+        const { rows: [h] } = await pool.query('SELECT comprobante_id, comprobante_pago_id, medio_pago FROM honorario_recibido WHERE id = $1', [c.datos.id]);
+        assert.deepEqual([h.comprobante_id, h.comprobante_pago_id, h.medio_pago], [null, null, null]);
+        assert.equal((await pool.query('SELECT count(*)::int n FROM comprobantes WHERE empresa_id = $1', [EMP])).rows[0].n, antes - 2);
+    });
+    test('H07 un registro que falla no deja asiento (todo o nada)', async () => {
+        const antes = (await pool.query('SELECT count(*)::int n FROM comprobantes WHERE empresa_id = $1', [EMP])).rows[0].n;
+        const r = await llamar(C.crearHonorario, { query: q(), body: { fecha: '2026-10-10', folio: 15, rutPrestador: '11111111-1', nombrePrestador: 'Repetida', montoBruto: 5000 } });
+        assert.equal(r.estado, 409);
+        assert.equal((await pool.query('SELECT count(*)::int n FROM comprobantes WHERE empresa_id = $1', [EMP])).rows[0].n, antes);
+    });
+    test('H08 restituir una boleta anulada le devuelve su asiento', async () => {
+        const c = await llamar(C.crearHonorario, { query: q(), body: { fecha: '2026-10-15', folio: 19, rutPrestador: '11111111-1', nombrePrestador: 'Prestador QA', montoBruto: 100000 } });
+        await llamar(C.editarHonorario, { query: q(), params: { id: c.datos.id }, body: { anulada: true } });
+        assert.equal((await llamar(C.libroHonorarios, { query: q() })).datos.cuadre.cuadra, true);
+        await llamar(C.editarHonorario, { query: q(), params: { id: c.datos.id }, body: { anulada: false } });
+        const l = await llamar(C.libroHonorarios, { query: q() });
+        assert.equal(l.datos.cuadre.cuadra, true);
+        assert.ok(l.datos.boletas.find((b) => b.id === c.datos.id).numeroAsiento > 0);
+        await llamar(C.editarHonorario, { query: q(), params: { id: c.datos.id }, body: { anulada: true } });
+    });
+    test('H09 un asiento aprobado no se deshace; y desde Centralización no se borra', async () => {
+        const c = await llamar(C.crearHonorario, { query: q(), body: { fecha: '2026-10-16', folio: 20, rutPrestador: '11111111-1', nombrePrestador: 'Prestador QA', montoBruto: 100000 } });
+        const { rows: [{ comprobante_id: compId }] } = await pool.query('SELECT comprobante_id FROM honorario_recibido WHERE id = $1', [c.datos.id]);
+        const borrar = await llamar(eliminarComprobante, { params: { id: compId } });
+        assert.equal(borrar.estado, 409);
+        assert.ok((await pool.query('SELECT 1 FROM comprobantes WHERE id = $1', [compId])).rows.length);
+        await pool.query(`UPDATE comprobantes SET estado = 'Aprobado' WHERE id = $1`, [compId]);
+        const anular = await llamar(C.editarHonorario, { query: q(), params: { id: c.datos.id }, body: { anulada: true } });
+        assert.equal(anular.estado, 409);
+        assert.match(anular.datos.error, /aprobado/i);
+        const { rows: [h] } = await pool.query('SELECT anulada, comprobante_id FROM honorario_recibido WHERE id = $1', [c.datos.id]);
+        assert.equal(h.anulada, false);
+        assert.equal(h.comprobante_id, compId);
+        // Se devuelve a Contabilizado para que la anulación final deje todo como estaba.
+        await pool.query(`UPDATE comprobantes SET estado = 'Contabilizado' WHERE id = $1`, [compId]);
+        assert.equal((await llamar(C.editarHonorario, { query: q(), params: { id: c.datos.id }, body: { anulada: true } })).estado, 200);
     });
     test('H02 la misma boleta dos veces → 409', async () => {
         const r = await llamar(C.crearHonorario, { query: q(), body: { fecha: '2026-10-10', folio: 15, rutPrestador: '11111111-1', nombrePrestador: 'Prestador QA', montoBruto: 5 } });
@@ -180,6 +252,24 @@ describe('Reportería · ciclo de los auxiliares nuevos (empresa temporal)', () 
         assert.equal(l.datos.totales.ejercicio, 500000);
         assert.equal(l.datos.porSocio[0].historico, 600000);
         assert.equal(l.datos.cuadre.saldoAuxiliar, 500000);
+        assert.equal(l.datos.cuadre.cuadra, true);          // el asiento lo deja igual al Mayor del ejercicio
+        const reg = l.datos.retiros.find((x) => x.id === c.datos.id);
+        assert.equal(reg.numeroAsiento, c.datos.numeroAsiento);
+        const { rows: [d] } = await pool.query(
+            `SELECT string_agg(cuenta_codigo, ',' ORDER BY cuenta_codigo) AS cuentas FROM comprobantes_detalle cd
+               JOIN retiro_socio r ON r.comprobante_id = cd.comprobante_id WHERE r.id = $1`, [c.datos.id]);
+        assert.equal(d.cuentas, '1101-02,1111-01');
         assert.equal((await llamar(C.eliminarRetiro, { query: q(), params: { id: c.datos.id } })).estado, 200);
+        const despues = await llamar(C.libroRetiros, { query: q() });
+        assert.equal(despues.datos.cuadre.saldoMayor, 0);   // al borrar el retiro se va su asiento
+        assert.equal(despues.datos.cuadre.cuadra, true);
+    });
+    test('R02 un retiro de reinversión en efectivo usa 1111-02 y Caja', async () => {
+        const c = await llamar(C.crearRetiro, { query: q(), body: { fecha: '2026-06-10', rutSocio: '11111111-1', nombreSocio: 'Socio QA', monto: 70000, tipo: 'reinversion', medioPago: 'efectivo' } });
+        const { rows: [d] } = await pool.query(
+            `SELECT string_agg(cuenta_codigo, ',' ORDER BY cuenta_codigo) AS cuentas FROM comprobantes_detalle cd
+               JOIN retiro_socio r ON r.comprobante_id = cd.comprobante_id WHERE r.id = $1`, [c.datos.id]);
+        assert.equal(d.cuentas, '1101-01,1111-02');
+        await llamar(C.eliminarRetiro, { query: q(), params: { id: c.datos.id } });
     });
 });

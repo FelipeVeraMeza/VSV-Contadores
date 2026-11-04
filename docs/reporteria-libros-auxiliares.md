@@ -76,6 +76,22 @@ nuevas llevan `organizacion_id` y `empresa_id` NOT NULL.
 10. **Remuneraciones:** solo liquidaciones `aprobada`/`pagada`; los borradores se
     informan aparte. El cuadre es por **movimiento del período** de 2105-02.
 11. **Retiros:** se cuadran por **ejercicio** (1111 se cierra contra capital cada año).
+12. **Honorarios y retiros dejan su asiento** (desde el 03-11-2026), en la misma
+    transacción que el registro, con clase `auxiliar`:
+
+    | Hecho | Debe | Haber | Tipo |
+    |---|---|---|---|
+    | Registrar la boleta | 4201-02 bruto | 2108-04 retención · 2105-04 líquido | TRASPASO |
+    | Pagar la boleta | 2105-04 líquido | 1101-01 efectivo / 1101-02 el resto | EGRESO |
+    | Registrar un retiro | 1111-01 o 1111-02 | 1101-01 efectivo / 1101-02 el resto | EGRESO |
+
+    - Se deshacen **desde su libro**: anular la boleta, quitar el pago o eliminar el
+      retiro borra su asiento. Centralización responde 409 si se intenta por ahí.
+    - **Un asiento aprobado no se deshace** (409): aprobar es el punto en que queda firme.
+    - Una boleta pagada no se anula: primero se quita el pago.
+    - La glosa dice «N° 15» y no «#15»: Recaudaciones y Pagos dan por contabilizada
+      una factura si encuentran `#folio` en cualquier comprobante de la empresa.
+    - La retención **no** se paga desde este libro: 2108-04 se salda con el F29.
 
 ## 4. Lo que se encontró al construirlo (28-10-2026)
 
@@ -89,10 +105,18 @@ nuevas llevan `organizacion_id` y `empresa_id` NOT NULL.
 
 ## 5. Lo que NO hace (tareas aparte)
 
-- **No genera asientos.** Registrar un honorario, un bien, un movimiento de
-  kardex o un retiro no contabiliza nada: el cuadre muestra la diferencia hasta
-  que se centralice. Generar esos asientos es la tarea siguiente (está el patrón
-  de `utils/caja.js`).
+- **Activo fijo e inventario no generan asientos.** Falta una decisión contable,
+  no código (el patrón está en `utils/asientosAuxiliares.js`):
+  - Activo fijo: ¿contra qué cuenta se registra la compra del bien, y a qué cuenta
+    de gasto va la depreciación? El plan solo tiene 1207-01 (acumulada) y 1208-01
+    (ejercicio), ambas de activo; no hay una cuenta de gasto por depreciación.
+  - Inventario: ¿las compras de mercadería van a 1109-01 al contabilizar la factura
+    (inventario permanente) o a gasto con ajuste al cierre? De eso depende el costo
+    de venta.
+
+  Hasta decidirlo, el cuadre de esos dos libros muestra la diferencia.
+- **Si una boleta o un retiro se deshace estando el asiento aprobado**, hay que
+  corregirlo con un asiento manual: el sistema no lo revierte solo.
 - **Sin corrección monetaria** de activo fijo ni de existencias.
 - **Honorarios se cargan a mano.** Traerlos del SII (BHE recibidas) se puede
   hacer después con el mismo robot de compras/ventas.
