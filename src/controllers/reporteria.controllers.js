@@ -25,7 +25,10 @@ import { ES_UUID } from '../middleware/uuid.middleware.js';
 import {
     partidasAbiertas, resumenLibro, calcularRetencion, depreciacionActivo, kardex,
     columnasLiquidacion, cuadre, normRut, dia, TRAMOS_ANTIGUEDAD, NOMBRE_DTE,
+    lineasHonorario, lineasPagoHonorario, lineasRetiro,
 } from '../lib/librosAuxiliares.js';
+import { crearAsientoAuxiliar, borrarAsientoAuxiliar } from '../utils/asientosAuxiliares.js';
+import { cuentaDinero } from '../utils/caja.js';
 
 // Cuentas de control (plan de cuentas base).
 export const CUENTAS_CONTROL = {
@@ -71,7 +74,8 @@ const contexto = async (req) => {
 };
 
 const responderError = (res, err, donde) => {
-    if (err instanceof ErrorHttp) return res.status(err.status).json({ ok: false, error: err.message });
+    // ErrorHttp, o el 409 de borrarAsientoAuxiliar con un asiento ya aprobado.
+    if (err?.status) return res.status(err.status).json({ ok: false, error: err.message });
     if (err?.code === '23505') return res.status(409).json({ ok: false, error: 'Ya existe un registro con esos datos (documento o código repetido).' });
     if (err?.code === '23514' || err?.code === '22P02' || err?.code === '22007') return res.status(400).json({ ok: false, error: 'Hay datos que no son válidos.' });
     console.error(`❌ Reportería · ${donde}:`, err?.message);
@@ -227,12 +231,17 @@ const construirCuentas = async (ctx, lado) => {
 
 const construirHonorarios = async (ctx) => {
     const { rows } = await pool.query(
-        `SELECT * FROM honorario_recibido WHERE empresa_id = $1 ORDER BY fecha DESC, folio DESC`, [ctx.empId]);
+        `SELECT h.*, c.numero_comprobante AS numero_asiento, cp.numero_comprobante AS numero_asiento_pago
+           FROM honorario_recibido h
+           LEFT JOIN comprobantes c ON c.id = h.comprobante_id
+           LEFT JOIN comprobantes cp ON cp.id = h.comprobante_pago_id
+          WHERE h.empresa_id = $1 ORDER BY h.fecha DESC, h.folio DESC`, [ctx.empId]);
     const boletas = rows.map((r) => ({
         id: r.id, fecha: dia(r.fecha), folio: r.folio, tipo: r.tipo, rut: r.rut_prestador, nombre: r.nombre_prestador,
         descripcion: r.descripcion, bruto: Number(r.monto_bruto), tasa: Number(r.tasa_retencion),
         retencion: Number(r.monto_retencion), liquido: Number(r.monto_liquido),
-        fechaPago: dia(r.fecha_pago), anulada: r.anulada, creadoPor: r.creado_por,
+        fechaPago: dia(r.fecha_pago), medioPago: r.medio_pago, anulada: r.anulada, creadoPor: r.creado_por,
+        numeroAsiento: r.numero_asiento, numeroAsientoPago: r.numero_asiento_pago,
     }));
     const vigentes = boletas.filter((b) => !b.anulada);
     const delPeriodo = vigentes.filter((b) => b.fecha >= ctx.desde && b.fecha <= ctx.hasta);
@@ -343,10 +352,12 @@ const construirInventario = async (ctx) => {
 const construirRetiros = async (ctx) => {
     const inicioEjercicio = `${ctx.corte.slice(0, 4)}-01-01`;
     const { rows } = await pool.query(
-        `SELECT * FROM retiro_socio WHERE empresa_id = $1 AND fecha <= $2 ORDER BY fecha DESC`, [ctx.empId, ctx.corte]);
+        `SELECT r.*, c.numero_comprobante AS numero_asiento
+           FROM retiro_socio r LEFT JOIN comprobantes c ON c.id = r.comprobante_id
+          WHERE r.empresa_id = $1 AND r.fecha <= $2 ORDER BY r.fecha DESC`, [ctx.empId, ctx.corte]);
     const retiros = rows.map((r) => ({
         id: r.id, fecha: dia(r.fecha), rut: r.rut_socio, nombre: r.nombre_socio, tipo: r.tipo,
-        monto: Number(r.monto), medioPago: r.medio_pago, glosa: r.glosa, creadoPor: r.creado_por,
+        monto: Number(r.monto), medioPago: r.medio_pago, glosa: r.glosa, creadoPor: r.creado_por, numeroAsiento: r.numero_asiento,
     }));
     const delPeriodo = retiros.filter((r) => r.fecha >= ctx.desde);
     const delEjercicio = retiros.filter((r) => r.fecha >= inicioEjercicio);
@@ -517,6 +528,40 @@ const delAlcance = async (tabla, id, ctx) => {
     return f;
 };
 
+/** Corre fn(client) en una transacción: el registro y su asiento van juntos o no van. */
+const enTransaccion = async (fn) => {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const r = await fn(client);
+        await client.query('COMMIT');
+        return r;
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+    } finally {
+        client.release();
+    }
+};
+
+const firmaDe = (req) => ({ nombre: req.user?.nombre, usuarioId: req.user?.usuarioId });
+
+const asientoDevengo = (client, req, ctx, h) => crearAsientoAuxiliar(client, {
+    empId: ctx.empId, fecha: h.fecha, tipo: 'TRASPASO', rut: h.rut,
+    glosa: `Honorarios ${h.tipo} N° ${h.folio} — ${h.nombre}`,
+    lineas: lineasHonorario({ bruto: Number(h.bruto), retencion: Number(h.retencion), liquido: Number(h.liquido) }),
+    usuario: firmaDe(req),
+});
+
+const asientoPago = (client, req, ctx, h, fecha, medio) => crearAsientoAuxiliar(client, {
+    empId: ctx.empId, fecha, tipo: 'EGRESO', rut: h.rut,
+    glosa: `Pago honorarios ${h.tipo} N° ${h.folio} — ${h.nombre}`,
+    lineas: lineasPagoHonorario({ liquido: Number(h.liquido), ctaDinero: cuentaDinero(medio) }),
+    usuario: firmaDe(req),
+});
+
+const medioDe = (m) => (MEDIOS.includes(m) ? m : 'transferencia');
+
 // Honorarios ------------------------------------------------------------------
 export const crearHonorario = conContexto('crear honorario', async (req, res, ctx) => {
     const b = req.body || {};
@@ -536,24 +581,58 @@ export const crearHonorario = conContexto('crear honorario', async (req, res, ct
     const tasa = Number(p.tasa_retencion_honorarios);
     const m = calcularRetencion(bruto, tasa);
 
-    const { rows: [h] } = await pool.query(
-        `INSERT INTO honorario_recibido (organizacion_id, empresa_id, fecha, folio, tipo, rut_prestador, nombre_prestador,
-                descripcion, monto_bruto, tasa_retencion, monto_retencion, monto_liquido, fecha_pago, creado_por)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
-        [ctx.org, ctx.empId, b.fecha, folio, tipo, rut, nombre.toUpperCase(), texto(b.descripcion, 1000) || null,
-         m.bruto, tasa, m.retencion, m.liquido, b.fechaPago || null, usuarioDe(req)]);
-    return res.status(201).json({ ok: true, id: h.id, ...m, tasa });
+    const medio = b.fechaPago ? medioDe(b.medioPago) : null;
+    const nombreMayus = nombre.toUpperCase();
+
+    const r = await enTransaccion(async (client) => {
+        const { rows: [h] } = await client.query(
+            `INSERT INTO honorario_recibido (organizacion_id, empresa_id, fecha, folio, tipo, rut_prestador, nombre_prestador,
+                    descripcion, monto_bruto, tasa_retencion, monto_retencion, monto_liquido, fecha_pago, medio_pago, creado_por)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+            [ctx.org, ctx.empId, b.fecha, folio, tipo, rut, nombreMayus, texto(b.descripcion, 1000) || null,
+             m.bruto, tasa, m.retencion, m.liquido, b.fechaPago || null, medio, usuarioDe(req)]);
+        const datos = { tipo, folio, rut, nombre: nombreMayus, fecha: b.fecha, ...m };
+        const devengo = await asientoDevengo(client, req, ctx, datos);
+        const pago = b.fechaPago ? await asientoPago(client, req, ctx, datos, b.fechaPago, medio) : null;
+        await client.query('UPDATE honorario_recibido SET comprobante_id = $1, comprobante_pago_id = $2 WHERE id = $3',
+            [devengo.id, pago?.id || null, h.id]);
+        return { id: h.id, numeroAsiento: devengo.numero, numeroAsientoPago: pago?.numero || null };
+    });
+    return res.status(201).json({ ok: true, ...r, ...m, tasa });
 });
 
 export const editarHonorario = conContexto('editar honorario', async (req, res, ctx) => {
-    const h = await delAlcance('honorario_recibido', req.params.id, ctx);
+    const fila = await delAlcance('honorario_recibido', req.params.id, ctx);
+    const h = {
+        tipo: fila.tipo, folio: fila.folio, rut: fila.rut_prestador, nombre: fila.nombre_prestador, fecha: dia(fila.fecha),
+        bruto: fila.monto_bruto, retencion: fila.monto_retencion, liquido: fila.monto_liquido,
+    };
     const b = req.body || {};
-    if (b.fechaPago !== undefined) {
-        if (b.fechaPago !== null && (!fechaOk(b.fechaPago) || b.fechaPago < dia(h.fecha))) throw new ErrorHttp(400, 'La fecha de pago no es válida.');
-        await pool.query('UPDATE honorario_recibido SET fecha_pago = $1 WHERE id = $2', [b.fechaPago, h.id]);
-    }
-    // Anular en vez de borrar: la boleta ya pudo entrar a un F29 (código 151).
-    if (b.anulada !== undefined) await pool.query('UPDATE honorario_recibido SET anulada = $1 WHERE id = $2', [b.anulada === true, h.id]);
+    await enTransaccion(async (client) => {
+        let pagada = !!fila.fecha_pago;
+        if (b.fechaPago !== undefined) {
+            if (b.fechaPago !== null && (!fechaOk(b.fechaPago) || b.fechaPago < h.fecha)) throw new ErrorHttp(400, 'La fecha de pago no es válida.');
+            if (b.fechaPago !== null && fila.anulada) throw new ErrorHttp(409, 'Una boleta anulada no se puede pagar. Restitúyela primero.');
+            // Cambiar la fecha o el medio cambia el asiento: se rehace, no se parcha.
+            await borrarAsientoAuxiliar(client, fila.comprobante_pago_id);
+            const medio = b.fechaPago ? medioDe(b.medioPago) : null;
+            const pago = b.fechaPago ? await asientoPago(client, req, ctx, h, b.fechaPago, medio) : null;
+            await client.query('UPDATE honorario_recibido SET fecha_pago = $1, medio_pago = $2, comprobante_pago_id = $3 WHERE id = $4',
+                [b.fechaPago, medio, pago?.id || null, fila.id]);
+            pagada = !!b.fechaPago;
+        }
+        // Anular en vez de borrar: la boleta ya pudo entrar a un F29 (código 151).
+        if (b.anulada !== undefined && (b.anulada === true) !== fila.anulada) {
+            if (b.anulada === true) {
+                if (pagada) throw new ErrorHttp(409, 'La boleta ya está pagada: quita primero el pago y después anúlala.');
+                await borrarAsientoAuxiliar(client, fila.comprobante_id);
+                await client.query('UPDATE honorario_recibido SET anulada = true, comprobante_id = NULL WHERE id = $1', [fila.id]);
+            } else {
+                const devengo = await asientoDevengo(client, req, ctx, h);
+                await client.query('UPDATE honorario_recibido SET anulada = false, comprobante_id = $1 WHERE id = $2', [devengo.id, fila.id]);
+            }
+        }
+    });
     return res.json({ ok: true });
 });
 
@@ -654,16 +733,30 @@ export const crearRetiro = conContexto('crear retiro', async (req, res, ctx) => 
     if (!nombre) throw new ErrorHttp(400, 'Falta el nombre del socio.');
     const tipo = b.tipo === 'reinversion' ? 'reinversion' : 'retiro';
     const medio = MEDIOS.includes(b.medioPago) ? b.medioPago : 'transferencia';
-    const { rows: [r] } = await pool.query(
-        `INSERT INTO retiro_socio (organizacion_id, empresa_id, fecha, rut_socio, nombre_socio, tipo, monto, medio_pago, glosa, creado_por)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-        [ctx.org, ctx.empId, b.fecha, rut, nombre.toUpperCase(), tipo, monto, medio, texto(b.glosa, 500) || null, usuarioDe(req)]);
-    return res.status(201).json({ ok: true, id: r.id });
+    const nombreMayus = nombre.toUpperCase();
+    const r = await enTransaccion(async (client) => {
+        const { rows: [fila] } = await client.query(
+            `INSERT INTO retiro_socio (organizacion_id, empresa_id, fecha, rut_socio, nombre_socio, tipo, monto, medio_pago, glosa, creado_por)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+            [ctx.org, ctx.empId, b.fecha, rut, nombreMayus, tipo, monto, medio, texto(b.glosa, 500) || null, usuarioDe(req)]);
+        const asiento = await crearAsientoAuxiliar(client, {
+            empId: ctx.empId, fecha: b.fecha, tipo: 'EGRESO', rut,
+            glosa: `${tipo === 'reinversion' ? 'Retiro para reinversión' : 'Retiro de socio'} — ${nombreMayus}`,
+            lineas: lineasRetiro({ monto, tipo, ctaDinero: cuentaDinero(medio) }),
+            usuario: firmaDe(req),
+        });
+        await client.query('UPDATE retiro_socio SET comprobante_id = $1 WHERE id = $2', [asiento.id, fila.id]);
+        return { id: fila.id, numeroAsiento: asiento.numero };
+    });
+    return res.status(201).json({ ok: true, ...r });
 });
 
 export const eliminarRetiro = conContexto('eliminar retiro', async (req, res, ctx) => {
     const r = await delAlcance('retiro_socio', req.params.id, ctx);
-    await pool.query('DELETE FROM retiro_socio WHERE id = $1', [r.id]);
+    await enTransaccion(async (client) => {
+        await borrarAsientoAuxiliar(client, r.comprobante_id);
+        await client.query('DELETE FROM retiro_socio WHERE id = $1', [r.id]);
+    });
     return res.json({ ok: true });
 });
 

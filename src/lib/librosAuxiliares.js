@@ -289,6 +289,33 @@ export const calcularRetencion = (bruto, tasa) => {
     return { bruto: b, retencion, liquido: b - retencion };
 };
 
+// ─────────────────────────────────────────────────────────── asientos
+
+// Las cuentas de los asientos que nacen de un auxiliar. Mismas cuentas de control
+// contra las que cuadra cada libro: si difirieran, el asiento no arreglaría el cuadre.
+export const CTA_GASTO_HONORARIOS = '4201-02';
+export const CTA_RETENCION = '2108-04';
+export const CTA_HONORARIOS_POR_PAGAR = '2105-04';
+export const CTA_RETIRO = { retiro: '1111-01', reinversion: '1111-02' };
+
+/** Devengo de la boleta: el gasto es el bruto; se debe la retención al SII y el líquido al prestador. */
+export const lineasHonorario = ({ bruto, retencion, liquido }) => [
+    { cuenta: CTA_GASTO_HONORARIOS, debe: bruto, haber: 0 },
+    { cuenta: CTA_RETENCION, debe: 0, haber: retencion },
+    { cuenta: CTA_HONORARIOS_POR_PAGAR, debe: 0, haber: liquido },
+].filter((l) => l.debe || l.haber);          // una tasa 0% no deja una línea en cero
+
+/** Pago de la boleta: se paga el líquido; la retención se salda aparte, con el F29. */
+export const lineasPagoHonorario = ({ liquido, ctaDinero }) => [
+    { cuenta: CTA_HONORARIOS_POR_PAGAR, debe: liquido, haber: 0 },
+    { cuenta: ctaDinero, debe: 0, haber: liquido },
+];
+
+export const lineasRetiro = ({ monto, tipo, ctaDinero }) => [
+    { cuenta: CTA_RETIRO[tipo] || CTA_RETIRO.retiro, debe: monto, haber: 0 },
+    { cuenta: ctaDinero, debe: 0, haber: monto },
+];
+
 // ─────────────────────────────────────────────────────────── activo fijo
 
 const mesIndice = (f) => Number(f.slice(0, 4)) * 12 + Number(f.slice(5, 7)) - 1;

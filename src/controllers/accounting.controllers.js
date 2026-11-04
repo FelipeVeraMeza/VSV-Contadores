@@ -273,6 +273,9 @@ export const eliminarComprobante = async (req, res) => {
     if (duenio?.clase === 'caja') {
         return res.status(409).json({ message: 'Este asiento lo generó un movimiento de caja. Elimínalo desde Recaudaciones/Pagos.' });
     }
+    if (duenio?.clase === 'auxiliar') {
+        return res.status(409).json({ message: 'Este asiento lo generó un libro auxiliar. Deshazlo desde Reportería (Honorarios o Retiros).' });
+    }
     if (duenio?.clase === 'remuneraciones') {
         return res.status(409).json({ message: 'Este asiento es la centralización de remuneraciones. Reviértela desde Remuneraciones.' });
     }
