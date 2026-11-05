@@ -25,7 +25,7 @@ Eres el ingeniero de VSV AI y trabajas con el jefe de IA, que decide qué se apr
 - **Probar los 50 temas válidos (IA-RF-045).**
 
 ## Decisión de Felipe
-**La meta del 90 % con otras palabras: no se alcanza comparando palabras (5 de 47).** «Se acabó la tinta» y «el tóner» no comparten ninguna. Las opciones son: bajar la meta y apoyarse en «también: …», o un modelo local de significado, sin API externa, con más memoria en Railway. **No se agrega nada hasta que Felipe elija.**
+**La meta del 90 % con otras palabras: no se alcanza comparando palabras (5 de 47).** «Se acabó la tinta» y «el tóner» no comparten ninguna. Las opciones son: bajar la meta y apoyarse en «también: …», o un modelo local de significado, sin API externa, con más memoria en Railway. **Felipe eligió el 05-11 seguir solo con reglas: no se agrega ningún modelo.** La meta sigue escrita, sin esperar que comparar palabras la alcance.
 
 ## Termina cuando
 - Pregunta, confirma, guarda y usa lo aprendido, también con otras palabras.

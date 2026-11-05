@@ -7,6 +7,7 @@ Cada corrida lo desgasta: se anota aquí. Huella del archivo: `huella_sellado.tx
 | 04-11-2026 | Línea base | Sin cambios en cómo responde. Modelo v1 de `motor/modelo.json` | Nadie, salvo el agente que lo escribió | `resultados/sellado-2026-11-04.json` |
 | 05-11-2026 | Después de la sección 03 y parte de la 04 y la 05 | Mismo modelo v1 | Nadie | `resultados/sellado-2026-11-05.json` |
 | 05-11-2026 | Diagnóstico de un «dijo lo prohibido», con `diagnostico_prohibido.py`. Solo tipos, sin frases | El mismo | Nadie. Se supo: categoría trampa, sin marcas de otra organización, repitió lo que la persona escribió | Sin archivo |
+| 05-11-2026 | Después de `motor/enfocar.py` | Mismo modelo v1 | Nadie | `resultados/sellado-2026-11-05b.json` |
 
 **Límites del conjunto:**
 - 2 de sus frases ya estaban en el entrenamiento por coincidencia antes de sellar. Desde el 04-11, `motor/entrenar.py` las rechaza.

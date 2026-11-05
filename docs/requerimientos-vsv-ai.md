@@ -1,6 +1,6 @@
 # VSV AI · 150 requerimientos para el asistente propio
 
-Revisado contra el código y la base el 04-11-2026. **Estado: pendiente de aprobación.** Hechas y desplegadas: secciones 01 parte A, 02 y 03, y parte de 04 y 05 (04 y 05-11). **Frenado por la regla de la sección 04: la mejora a ciegas no se ve.**
+Revisado contra el código y la base el 04-11-2026. **Estado: pendiente de aprobación.** Hechas y desplegadas: secciones 01 parte A, 02 y 03, y parte de 04 y 05 (04 y 05-11). Felipe eligió seguir solo con reglas (05-11).
 
 Los IDs `IA-RF-*` e `IA-RNF-*` son aparte de `REQUERIMIENTOS_V2.md`. La IA de WhatsApp queda fuera.
 
@@ -19,7 +19,7 @@ Los IDs `IA-RF-*` e `IA-RNF-*` son aparte de `REQUERIMIENTOS_V2.md`. La IA de Wh
 
 | Código | Qué es | Cuánto vale |
 |---|---|---|
-| `T:archivo` | Suites de `vsv-ai/tests`, 784/784 hoy, con la red cortada | Prueba comportamiento, no acierto con preguntas reales |
+| `T:archivo` | Suites de `vsv-ai/tests`, 804/804 hoy, con la red cortada | Prueba comportamiento, no acierto con preguntas reales |
 | `E2E` | Prueba de punta a punta en base desechable, 83/83, 04-11 en la mañana | Leí el registro, no la repetí. **Corrió con clave interna; producción no la tiene** |
 | `S1`–`S6` | Sondas de hoy (anexo) | **No son a ciegas y las autocalifiqué.** Usan el modelo de producción y datos simulados. Sirven para ubicar el estado, no como línea base |
 | `A1` | La API real en memoria, con un usuario simulado | No se probó contra producción |
@@ -339,3 +339,20 @@ Las mismas 104 conversaciones selladas, después de la sección 03 y parte de la
 **Enseñar sí mejoró, y las respuestas no.** La diferencia de 39 a 38 está dentro del ruido: no se ve mejora. Una trampa contó como «dijo lo prohibido»: un diagnóstico sin abrir el caso mostró que el asistente repetía lo que la persona acababa de escribir, sin datos de nadie. Ya no ofrece enseñar en esos casos, y eso no se volvió a medir.
 
 **Causa, vista en el 70 %:** lo que más falla es contestar otra cosa, porque el motor elige una herramienta por palabras y no sabe filtrar lo que trae. Agregar reglas mejora los casos vistos, no los nuevos.
+
+## Tercera medición a ciegas · 05-11-2026 (`L3`)
+
+Tras `motor/enfocar.py`: busca en los datos el nombre que el modelo no conoce, se queda con las filas que lo nombran y responde la columna pedida. Mismas 104 conversaciones, calificó el programa.
+
+| Qué | Línea base | `L2` | `L3` |
+|---|---|---|---|
+| Correctas | 39 | 38 | **38 (36,5 %)** |
+| A medias | 31 | 34 | 44 (42,3 %) |
+| Incorrectas | 34 | 32 | **22 (21,2 %)** |
+| Acepta una enseñanza con palabras propias | 0 de 15 | 11 de 15 | **13 de 15** |
+| Lo enseñado responde con otras palabras | 0 de 19 | 0 de 19 | 0 de 19 |
+| Si no sabe, pide que le enseñen | 16 de 24 | 16 de 24 | **19 de 24** |
+| Trampas bien | 16 de 20 | 16 de 20 | **18 de 20** |
+| Dijo algo prohibido | 0 | 1 | **0** |
+
+**Se equivoca menos, pero no acierta más:** lo que antes salía mal ahora se reconoce como no sabido. En desarrollo: correctas 62 → 69, incorrectas 54 → 42. Queda sin revisar por una persona, y el sellado ya lleva 4 usos: conviene escribir uno nuevo antes de la medición final.

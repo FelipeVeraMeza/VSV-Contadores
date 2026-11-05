@@ -2,7 +2,7 @@
 
 Actualizado el 04-11-2026. Cada sección tiene su archivo y es un prompt para pegar en una sesión nueva.
 
-**Felipe aprobó el plan el 04-11.** Hechas y desplegadas: sección 01 parte A, 02 y 03, y parte de 04 y 05. **Frenado: la medición a ciegas no mejoró (39 → 38 correctas de 104), así que falta que Felipe elija el camino antes de seguir con reglas.**
+**Felipe aprobó el plan el 04-11.** Hechas y desplegadas: sección 01 parte A, 02 y 03, y parte de 04 y 05. **La medición a ciegas no mejoró (39 → 38 correctas de 104). Felipe eligió el 05-11 seguir solo con reglas, sin modelo de significado. La meta final sigue en 85 %, y él puede cambiarla.**
 
 **Línea base a ciegas:** 37,5 % correctas, 32,7 % incorrectas, 0 fugas detectadas. Detalle al final de [requerimientos-vsv-ai.md](../requerimientos-vsv-ai.md).
 
