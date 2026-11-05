@@ -148,12 +148,60 @@ def _periodo_de(pregunta: str, destino: str) -> str:
     return f" {m.group(0)}" if m and not _PERIODO.search(destino) else ""
 
 
-def respuesta_aprendida(texto: str, reglas: list[Regla]) -> str | None:
-    candidatas = [(parecido(texto, r.origen), r) for r in reglas if r.tipo == "responde"]
+def _distintivos(t: str) -> set[str]:
+    return {x for x in _temas(t) if len(x) >= 4}
+
+
+def _calce(texto: str, r: Regla) -> float:
+    """Qué tan claro es que la pregunta habla de lo enseñado. «¿Cómo reseteo la
+    impresora?» calza con «la impresora»: el tema entero está en la pregunta, aunque
+    traiga más palabras. Dos palabras que distinguen el tema, contando también lo que
+    se respondió, valen igual: «¿a qué tienda le compran el tóner?» con «el tóner» y
+    «se compra en Ofimarket»."""
+    q = _distintivos(texto)
+    origen = _distintivos(r.origen)
+    if origen and origen <= q:
+        return 1.0
+    if len(q & (origen | _distintivos(r.destino))) >= 2:
+        return max(parecido(texto, r.origen), PARECIDO_MINIMO)
+    return parecido(texto, r.origen)
+
+
+def regla_que_responde(texto: str, reglas: list[Regla]) -> Regla | None:
+    candidatas = [(_calce(texto, r), r) for r in reglas if r.tipo == "responde"]
     candidatas = [c for c in candidatas if c[0] >= PARECIDO_MINIMO]
-    if not candidatas:
-        return None
-    return f"{max(candidatas, key=lambda c: c[0])[1].destino}\n(Lo enseñó el equipo.)"
+    return max(candidatas, key=lambda c: c[0])[1] if candidatas else None
+
+
+def respuesta_aprendida(texto: str, reglas: list[Regla]) -> str | None:
+    regla = regla_que_responde(texto, reglas)
+    return f"{regla.destino}\n(Lo enseñó el equipo.)" if regla else None
+
+
+def quiza_se_refiere(texto: str, reglas: list[Regla]) -> Regla | None:
+    """Una sola palabra en común no alcanza para responder, pero sí para preguntar."""
+    q = {x for x in _distintivos(texto) if len(x) >= 5}
+    candidatas = [(len(q & (_distintivos(r.origen) | _distintivos(r.destino))), r) for r in reglas if r.tipo == "responde"]
+    candidatas = [c for c in candidatas if c[0] >= 1]
+    return max(candidatas, key=lambda c: c[0])[1] if candidatas else None
+
+
+def regla_en_conflicto(nueva: Regla, reglas: list[Regla]) -> Regla | None:
+    """Lo mismo enseñado con otra respuesta: hay que preguntar cuál vale."""
+    for r in reglas:
+        if r.tipo == nueva.tipo and parecido(r.origen, nueva.origen) >= PARECIDO_MINIMO \
+                and normalizar(r.destino) != normalizar(nueva.destino):
+            return r
+    return None
+
+
+def sobre(tema: str | None, reglas: list[Regla]) -> list[Regla]:
+    """Lo enseñado sobre un tema, para «¿qué te enseñaron del horario?»."""
+    propias = [r for r in reglas if r.tipo in ("responde", "significa")]
+    if not tema:
+        return propias
+    q = _distintivos(tema)
+    return [r for r in propias if q & (_distintivos(r.origen) | _distintivos(r.destino))]
 
 
 def sin_periodo(texto: str) -> str:

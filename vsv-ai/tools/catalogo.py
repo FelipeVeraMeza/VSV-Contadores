@@ -506,6 +506,7 @@ APRENDER_MOTOR = Herramienta(
         "origen": Parametro(tipo="string", descripcion="Lo que dicen o preguntan."),
         "destino": Parametro(tipo="string", descripcion="Lo que significa o lo que hay que responder."),
         "intencion": Parametro(tipo="string", descripcion="Qué se estaba pidiendo, para proponerlo como ejemplo."),
+        "reemplaza": Parametro(tipo="string", descripcion="La regla que esta cambia: la persona ya lo confirmó."),
     },
     endpoint="POST /api/asistente/ia/reglas",
     devuelve="{ regla: { id, tipo, origen, destino, alcance } }",

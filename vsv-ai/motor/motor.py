@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
 from motor import aprendizaje, conocimiento, entender, memoria, redactar, saber
-from motor.clasificador import normalizar
+from motor.clasificador import _MASCARAS, normalizar
 from motor.memoria import RUTA_MODELO  # noqa: F401  (las pruebas y entrenar.py lo usan)
 
 log = logging.getLogger("vsv-ai.motor")
@@ -70,6 +70,29 @@ _AVISOS = ("Resultado de ", "La consulta fue rechazada", "La consulta falló", "
 _CONFIRMAR = re.compile(r"Entendí que «(.+?)» significa «(.+?)»\. ¿Lo guardo para todo el equipo\?")
 _SOLO_PARA_MI = re.compile(r"\bsolo (para|a|con) mi\b|\bpara mi solo\b")
 _NO_GUARDAR = re.compile(r"^(no|no gracias|mejor no|dejalo|dejemoslo)\b")
+# El diálogo de enseñar. Lo que viene se reconoce por lo último que se dijo: la
+# conversación es la única memoria que hay, y sobrevive a que cambie la instancia.
+_PIDE_RESPUESTA = re.compile(r"¿Qué debería responder cuando pregunten «(.+?)»\?", re.DOTALL)
+_CONFIRMAR_RESPUESTA = re.compile(r"Entendí que si preguntan «(.+?)», respondo «(.+?)»\. ¿Lo guardo para todo el equipo\?", re.DOTALL)
+_CAMBIAR = re.compile(r"Ya me enseñaron que si preguntan «(.+?)», respondo «(.+?)»\. ¿Lo cambio por «(.+?)»\?", re.DOTALL)
+_TE_REFIERES = re.compile(r"¿Te refieres a «(.+?)»\?", re.DOTALL)
+_RECIEN_APRENDIDO = re.compile(r"Listo, aprendido: Si preguntan «(.+?)»: (.+?)\. Lo voy a usar", re.DOTALL)
+_TAMBIEN = re.compile(r"^\s*(?:o\s+)?(?:tambi[eé]n|otra forma)[:,]?\s+(.+)$", re.IGNORECASE | re.DOTALL)
+_QUE_ENSENARON = re.compile(r"^(?:que|cuanto)\s+(?:te\s+|me\s+)?(?:ensen\w+|aprendiste|has aprendido|han ensenado|sabes de lo que te)\b(?:\s+(?:de|del|sobre|acerca de|de la|de los)\s+(.+))?$")
+_DEJARLO = re.compile(r"^(no|no gracias|mejor no|dejalo|dejemoslo|olvidalo|nada|da igual|no se|ni idea|paso|despues)\b")
+_PARA_EQUIPO = re.compile(r"\b(para todos|para el equipo|al equipo|todo el equipo|guardalo)\b")
+_ES_PREGUNTA = re.compile(r"^(que|cual|cuales|cuanto|cuanta|cuantos|cuantas|como|cuando|donde|adonde|a donde|a que|a quien|con quien|de quien|quien|quienes|por que|hay|tiene|tienen|tenemos|"
+                          r"dime|muestrame|dame|busca|necesito|quiero|crea|creame|agenda|agendame|anota|anotame|hola|gracias)\b|, *(a +)?(que|donde|quien|cuanto|cuando|como|cual)\b"
+                          r"|\b(quien|quienes|cuant[oa]s?|donde)\b")
+# «Y el de la imprenta», «perdón, era el 7003», «ese no, el otro»: sigue la conversación
+# anterior o la corrige. No es lo que hay que aprender.
+_SIGUE_LA_CHARLA = re.compile(r"^(y|e|no|ni|perdon|disculpa|ese|esa|esos|esas|el otro|la otra|me refiero|era|mejor|ahora|tambien|o sea)\b")
+# Con esta seguridad, o más, la pregunta es de datos aunque el equipo haya enseñado
+# algo parecido. Entre 0,40 y esto el clasificador solo está adivinando el tema: «el
+# pago con cheque» se iba a cobranza y «el adelanto de sueldo» a RRHH.
+UMBRAL_DATOS = 0.60
+UMBRAL_SEGURO = 0.95
+UMBRAL_DUDA = 0.80
 
 
 def _clasificar(texto: str, ctx: "Contexto") -> tuple[str, float]:
@@ -79,11 +102,36 @@ def _clasificar(texto: str, ctx: "Contexto") -> tuple[str, float]:
     return modelo.probabilidades(texto, permitidas)[0]
 
 
+def _palabras_ajenas(texto: str) -> list[str]:
+    """Las palabras con contenido que el modelo nunca vio. «El dueño de la cuenta de
+    Google» se parece a las cuentas bancarias por «cuenta», pero «dueño» y «Google» dicen
+    que habla de otra cosa."""
+    idf = memoria.clasificador().idf
+    # Los meses, los días y los números el modelo los ve como máscaras, no como palabras.
+    normal = normalizar(texto)
+    for patron, _ in _MASCARAS:
+        normal = patron.sub(" ", normal)
+    return [p for p in normal.split()
+            if len(p) >= 4 and p not in conocimiento._VACIAS and f"p:{p}" not in idf and f"r:{p[:5]}" not in idf]
+
+
+def _habla_de_otra_cosa(texto: str, seguridad: float) -> bool:
+    """Una palabra nueva pesa según qué tan seguro está el clasificador: «¿qué servicios
+    tenemos disponibles?» sigue siendo el catálogo, «el dueño de la cuenta de Google» no."""
+    if seguridad >= UMBRAL_SEGURO:
+        return False
+    ajenas = _palabras_ajenas(texto)
+    if not ajenas:
+        return False
+    contenido = [p for p in normalizar(texto).split() if len(p) >= 4 and p not in conocimiento._VACIAS]
+    return seguridad < UMBRAL_DUDA or len(ajenas) * 2 >= len(contenido)
+
+
 def _va_a_los_datos(texto: str, ctx: "Contexto") -> bool:
     """¿Esto se responde consultando VSV PRO? Si es así, nada enseñado lo reemplaza."""
     intencion, seguridad = _clasificar(texto, ctx)
-    return seguridad >= UMBRAL and intencion not in SIN_HERRAMIENTA and intencion not in ACCIONES \
-        and intencion not in ("aprender", "olvidar")
+    return seguridad >= UMBRAL_DATOS and intencion not in SIN_HERRAMIENTA and intencion not in ACCIONES \
+        and intencion not in ("aprender", "olvidar") and not _habla_de_otra_cosa(texto, seguridad)
 
 
 @dataclass
@@ -99,6 +147,10 @@ class Contexto:
 
     def ofrece(self, herramienta: str) -> bool:
         return herramienta in self.sistema
+
+    def empresa_nombrada(self, texto: str) -> bool:
+        """Un nombre propio es una palabra que el modelo no conoce, y eso no es raro."""
+        return bool(entender.nombre_propio(texto))
 
 
 def _contexto(sistema: str) -> Contexto:
@@ -491,6 +543,11 @@ def _responder_pregunta(texto: str, mensajes: list[dict], ctx: Contexto) -> str:
     memoria.anotar(intencion=intencion, seguridad=round(seguridad, 4))
     if seguridad < UMBRAL:
         return _sin_respuesta(texto, ctx)
+    # Elegir una herramienta por una palabra suelta es responder otra cosa: «¿cuánto dura
+    # una presentación a un prospecto?» listaba los prospectos.
+    if intencion not in SIN_HERRAMIENTA and intencion not in ACCIONES and intencion not in ("aprender", "olvidar", "buscar_empresa", "consultar_personas") \
+            and not ctx.empresa_nombrada(texto) and _habla_de_otra_cosa(texto, seguridad):
+        return _sin_respuesta(texto, ctx)
 
     # Las de RRHH responden por la EMPRESA SELECCIONADA. Preguntar por VSV mismo y
     # contestar con los datos de un cliente sería una respuesta falsa bien formada.
@@ -531,9 +588,11 @@ def _reglas_que_valen(ctx: Contexto) -> list:
             or (conocimiento.es_pregunta_exacta(r.destino) and not conocimiento.es_pregunta_exacta(r.origen))]
 
 
-def _guardar(regla: aprendizaje.Regla, ctx: Contexto, alcance: str = "equipo") -> str:
+def _guardar(regla: aprendizaje.Regla, ctx: Contexto, alcance: str = "equipo", reemplaza: str | None = None) -> str:
     parametros = {"texto": aprendizaje.frase_de(regla), "alcance": alcance, "tipo": regla.tipo,
                   "origen": regla.origen, "destino": regla.destino}
+    if reemplaza:
+        parametros["reemplaza"] = reemplaza
     if regla.tipo == "significa":
         intencion, seguridad = _clasificar(regla.destino, ctx)
         if seguridad >= UMBRAL:
@@ -554,12 +613,92 @@ def _por_que_no(regla: aprendizaje.Regla, ctx: Contexto) -> str | None:
     return None
 
 
+def _guardar_o_preguntar(regla: aprendizaje.Regla, ctx: Contexto, alcance: str = "equipo") -> str:
+    """Si ya enseñaron otra respuesta para lo mismo, no se pisa ni se dice «ya lo sabía»."""
+    otra = aprendizaje.regla_en_conflicto(regla, ctx.reglas) if regla.tipo == "responde" else None
+    if otra and otra.id:
+        return (f"Ya me enseñaron que si preguntan «{otra.origen}», respondo «{otra.destino}». "
+                f"¿Lo cambio por «{regla.destino.strip().rstrip('.')}»? Responde «sí» o «no».")
+    return _guardar(regla, ctx, alcance)
+
+
+def _parece_respuesta(texto: str, q: str, ctx: Contexto) -> bool:
+    """Después de «¿qué debería responder?», ¿esto es la respuesta o una pregunta nueva?
+    En la duda es una pregunta nueva: se pierde una enseñanza, no se guarda algo falso."""
+    if (texto or "").strip().endswith("?") or "¿" in (texto or "") or _ES_PREGUNTA.search(q) or _SIGUE_LA_CHARLA.match(q):
+        return False
+    intencion, seguridad = _clasificar(texto, ctx)
+    return not (seguridad >= UMBRAL_DATOS and intencion in ACCIONES) and not _va_a_los_datos(texto, ctx)
+
+
+def _dialogo(texto: str, q: str, ultimo: str, ctx: Contexto) -> str | None:
+    """Los pasos de enseñar conversando: qué debería responder → lo que entendí →
+    para quién. Nada se escribe hasta que la persona lo confirma."""
+    corta = len(q.split()) <= 4
+    m = _CONFIRMAR_RESPUESTA.search(ultimo)
+    if m:
+        regla = aprendizaje.Regla("responde", m.group(1), m.group(2))
+        if _SOLO_PARA_MI.search(q):
+            return _guardar_o_preguntar(regla, ctx, "personal")
+        if aprendizaje.afirma(texto) or _PARA_EQUIPO.search(q):
+            return _guardar_o_preguntar(regla, ctx)
+        return "Bueno, no lo guardo." if _DEJARLO.match(q) and corta else None
+
+    m = _CAMBIAR.search(ultimo)
+    if m:
+        vieja = next((r for r in ctx.reglas if r.origen == m.group(1) and r.destino == m.group(2)), None)
+        if aprendizaje.afirma(texto) and vieja:
+            return _guardar(aprendizaje.Regla("responde", vieja.origen, m.group(3)), ctx, vieja.alcance, reemplaza=vieja.id)
+        return f"Bueno, sigo respondiendo «{m.group(2)}»." if _DEJARLO.match(q) and corta else None
+
+    m = _PIDE_RESPUESTA.search(ultimo)
+    if m:
+        if _DEJARLO.match(q) and corta:
+            return "Bueno, lo dejamos."
+        if not _parece_respuesta(texto, q, ctx):
+            return None
+        origen = aprendizaje._limpiar(m.group(1))
+        destino = (texto or "").strip().rstrip(".")
+        problema = _por_que_no(aprendizaje.Regla("responde", origen, destino), ctx)
+        return problema or (f"Entendí que si preguntan «{origen}», respondo «{destino}». "
+                            "¿Lo guardo para todo el equipo? Responde «sí», «solo para mí» o «no».")
+
+    m = _TE_REFIERES.search(ultimo)
+    if m and aprendizaje.afirma(texto):
+        regla = next((r for r in ctx.reglas if r.origen == m.group(1)), None)
+        if regla:
+            return f"{regla.destino}\n(Lo enseñó el equipo.)"
+
+    m = _RECIEN_APRENDIDO.search(ultimo)
+    tambien = _TAMBIEN.match(texto or "")
+    if m and tambien:
+        return _guardar(aprendizaje.Regla("responde", aprendizaje._limpiar(tambien.group(1)), m.group(2)), ctx)
+    return None
+
+
+def _lo_ensenado(tema: str | None, ctx: Contexto) -> str:
+    reglas = aprendizaje.sobre(tema, ctx.reglas)
+    if not reglas:
+        return f"Sobre «{tema}» no me han enseñado nada." if tema else "Todavía no me han enseñado nada."
+    lineas = [f"· {aprendizaje.frase_de(r)}{f' (Lo enseñó {r.autor}.)' if r.autor else ''}" for r in reglas[:8]]
+    resto = f"\nY {len(reglas) - 8} más: están en «Lo que sé»." if len(reglas) > 8 else ""
+    return (f"Esto me enseñaron sobre «{tema}»:\n" if tema else "Esto me han enseñado:\n") + "\n".join(lineas) + resto
+
+
 def _ensenanza(texto: str, mensajes: list[dict], ctx: Contexto) -> str | None:
     """Instrucciones, correcciones y elegir entre dos opciones. Nada se guarda sin
     que una persona lo haya pedido o confirmado."""
     q = normalizar(texto)
     anterior = _pregunta_anterior(mensajes)
     ultimo = _ultimo_asistente(mensajes)
+
+    if ctx.aprendizaje:
+        paso = _dialogo(texto, q, ultimo, ctx)
+        if paso:
+            return paso
+        que = _QUE_ENSENARON.match(q)
+        if que:
+            return _lo_ensenado(que.group(1), ctx)
 
     # «¿Lo guardo para todo el equipo?»: una corrección la decide quien corrigió.
     pendiente = _CONFIRMAR.search(ultimo)
@@ -604,7 +743,7 @@ def _ensenanza(texto: str, mensajes: list[dict], ctx: Contexto) -> str | None:
             return problema
         return (f"Entendí que «{origen}» significa «{destino}». ¿Lo guardo para todo el equipo? "
                 "Responde «sí», «solo para mí» o «no».")
-    return _por_que_no(regla, ctx) or _guardar(regla, ctx)
+    return _por_que_no(regla, ctx) or _guardar_o_preguntar(regla, ctx)
 
 
 def _pregunta_anterior(mensajes: list[dict]) -> str | None:
@@ -643,14 +782,22 @@ def _contradiccion(texto: str, ctx: Contexto) -> str:
     return ""
 
 
-def _sin_respuesta(texto: str, ctx: Contexto, mensaje: str = NO_ENTENDI) -> str:
-    """Antes de rendirse busca en lo enseñado, y deja dicho cómo enseñárselo."""
+def _sin_respuesta(texto: str, ctx: Contexto, mensaje: str | None = None) -> str:
+    """Antes de rendirse busca en lo enseñado, y si no lo tiene pide que se lo enseñen."""
     nota = aprendizaje.nota_para(texto, ctx.notas)
     if nota:
         return f"Esto es lo que me enseñó el equipo sobre eso: {nota}"
-    if ctx.aprendizaje:
-        return mensaje + "\nSi me dices «me refiero a…» o «si preguntan esto, responde…», lo aprendo para la próxima."
-    return mensaje
+    if not ctx.aprendizaje:
+        return mensaje or NO_ENTENDI
+    quiza = aprendizaje.quiza_se_refiere(texto, ctx.reglas)
+    if quiza:
+        return f"¿Te refieres a «{quiza.origen}»?"
+    # Sin ninguna palabra con contenido no hay qué aprender: «cuánto es».
+    if not conocimiento.terminos(texto):
+        return mensaje or NO_ENTENDI
+    pregunta = aprendizaje._limpiar(texto)
+    return (f"{mensaje or 'No lo sé todavía y prefiero no inventarlo.'}\n"
+            f"¿Qué debería responder cuando pregunten «{pregunta}»? Cuéntamelo con tus palabras, o sigue con otra cosa.")
 
 
 def _seguimiento(herramienta: str, texto: str, mensajes: list[dict], ctx: Contexto) -> dict:

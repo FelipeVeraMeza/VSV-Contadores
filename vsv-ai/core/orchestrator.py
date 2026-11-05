@@ -212,6 +212,12 @@ class Orquestador:
         return RespuestaAsistente(frase, aprendizaje=modulo_conocimiento.publico(nota))
 
     def _ensenar_regla(self, texto: str, alcance: str, parametros: dict) -> RespuestaAsistente:
+        # Cambiar lo enseñado: la persona ya confirmó. La base no guarda dos activas
+        # para lo mismo, así que primero se retira la anterior.
+        if parametros.get("reemplaza"):
+            b = self.cliente.pedir("DELETE", f"/api/asistente/ia/reglas/{parametros['reemplaza']}")
+            if not b.ok:
+                return RespuestaAsistente("No pude cambiarlo ahora, así que sigo con lo que me habían enseñado. Puedes hacerlo desde «Lo que sé».")
         r = self.cliente.pedir("POST", "/api/asistente/ia/reglas", cuerpo={
             "tipo": parametros["tipo"], "origen": parametros.get("origen"), "destino": parametros.get("destino"),
             "alcance": alcance, "intencion": parametros.get("intencion"),
@@ -222,9 +228,15 @@ class Orquestador:
         regla = (r.datos or {}).get("regla") or {}
         nota = {"id": regla.get("id"), "texto": texto, "alcance": alcance, "regla": True}
         if (r.datos or {}).get("repetido"):
+            # Decir «ya lo sabía» con el dato nuevo, conservando el viejo, sería mentir.
+            guardada = (regla.get("destino") or "").strip().rstrip(".").lower()
+            if guardada and guardada != (parametros.get("destino") or "").strip().rstrip(".").lower():
+                return RespuestaAsistente(f"Ya tengo otra cosa guardada sobre eso: «{regla.get('destino')}». "
+                                          "Si ya no vale, pídeme que la olvide y me lo enseñas de nuevo.")
             return RespuestaAsistente(f"Eso ya lo sabía: {texto}", aprendizaje=nota)
         para = "solo contigo" if alcance == "personal" else "con todo el equipo"
-        return RespuestaAsistente(f"Listo, aprendido: {texto} Lo voy a usar {para}.", aprendizaje=nota)
+        otra_forma = " Si lo preguntan distinto, dime «también: …» con esa otra forma." if parametros.get("tipo") == "responde" else ""
+        return RespuestaAsistente(f"Listo, aprendido: {texto} Lo voy a usar {para}.{otra_forma}", aprendizaje=nota)
 
     def _reglas_como_notas(self) -> list[dict]:
         """Para «olvida lo de los colgados»: una regla se olvida igual que una nota."""
