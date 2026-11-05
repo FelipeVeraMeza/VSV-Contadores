@@ -119,7 +119,11 @@ revisar("con el aprendizaje apagado no guarda", como_json(r) is None and "no pue
 
 print("\n· una corrección se confirma antes de guardarla")
 r = preguntar("¿quién me anda debiendo?", "Respuesta.", "no, me refiero a los colgados de octubre")
-revisar("pregunta antes de guardar", como_json(r) is None and "¿Lo guardo para todo el equipo?" in r, r)
+_consulta = como_json(r)
+revisar("primero responde lo que se quiso preguntar, sin guardar", bool(_consulta) and _consulta["herramienta"] == "consultar_deudas", r)
+r = preguntar("¿quién me anda debiendo?", "Respuesta.", "no, me refiero a los colgados de octubre", json.dumps(_consulta),
+              'Resultado de consultar_deudas:\n{"total": 3, "vencidos": 1, "montoVencido": 1000}\n\nRedacta')
+revisar("y pregunta antes de guardar", como_json(r) is None and "¿Lo guardo para todo el equipo?" in r, r)
 revisar("no deja el mes fijo para siempre", "octubre" not in r.split("significa")[1], r)
 pedido = r
 r = como_json(preguntar("¿quién me anda debiendo?", "Respuesta.", "no, me refiero a los colgados de octubre", pedido, "sí"))

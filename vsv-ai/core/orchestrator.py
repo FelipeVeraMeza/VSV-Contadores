@@ -446,6 +446,11 @@ class Orquestador:
                 conversacion.agregar("assistant", propuesta.hablado)
                 return RespuestaAsistente(propuesta.hablado, traza, propuesta=propuesta)
 
+            # El motor propio lee el hilo en los mensajes: sin esto, «¿y Catalina?» no
+            # tenía de dónde sacar los filtros de la consulta anterior.
+            if self.motor_propio:
+                conversacion.agregar("assistant", crudo)
+
             import time
             inicio = time.monotonic()
             try:

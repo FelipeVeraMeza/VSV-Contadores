@@ -87,6 +87,18 @@ _ES_PREGUNTA = re.compile(r"^(que|cual|cuales|cuanto|cuanta|cuantos|cuantas|como
 # «Y el de la imprenta», «perdón, era el 7003», «ese no, el otro»: sigue la conversación
 # anterior o la corrige. No es lo que hay que aprender.
 _SIGUE_LA_CHARLA = re.compile(r"^(y|e|no|ni|perdon|disculpa|ese|esa|esos|esas|el otro|la otra|me refiero|era|mejor|ahora|tambien|o sea)\b")
+# Una pregunta no es una orden: «¿a qué hora abre la oficina?» proponía crear una tarea.
+_PREGUNTA_PURA = re.compile(r"^(que|cual|cuales|cuant[oa]s?|como|cuando|donde|quien|quienes|a que|a quien|con quien|por que|hay)\b")
+_ORDEN = re.compile(r"\b(crea\w*|agenda\w*|anota\w*|agrega\w*|asigna\w*|deja\w*|pon\w*|recuerda\w*|programa\w*|coordina\w*|encarga\w*|haz\w*)\b")
+# Sobre lo recién mostrado: «¿y la segunda?», «¿cuál es la más urgente?».
+_ORDINAL = {"primer": 0, "segund": 1, "tercer": 2, "cuart": 3, "quint": 4, "ultim": -1}
+_DE_LO_MOSTRADO = re.compile(r"^(?:y\s+)?(?:cual es\s+|dime\s+|muestrame\s+)?(?:la|el)\s+(primer|segund|tercer|cuart|quint|ultim)[oa]?\s*$")
+_MAS_URGENTE = re.compile(r"\b(mas urgente|mas importante|mas prioritari\w*|mas atrasad\w*)\b|\bvence primero\b")
+_PRIORIDAD = {"critica": 0, "alta": 1, "media": 2, "baja": 3}
+# Una segunda pregunta en la misma frase: se avisa, no se pierde en silencio.
+_OTRA_PREGUNTA = re.compile(r"\s+y\s+(cuant[oa]s?|cuando|quien|que|como|donde|cual)\b.*$")
+_CON_PERIODO = {"consultar_deudas", "consultar_f29", "consultar_previred", "consultar_liquidaciones", "consultar_cobros"}
+_CON_RANGO = {"consultar_metricas", "consultar_libro", "consultar_caja", "consultar_reportes"}
 # Con esta seguridad, o más, la pregunta es de datos aunque el equipo haya enseñado
 # algo parecido. Entre 0,40 y esto el clasificador solo está adivinando el tema: «el
 # pago con cheque» se iba a cobranza y «el adelanto de sueldo» a RRHH.
@@ -533,9 +545,15 @@ def _responder_pregunta(texto: str, mensajes: list[dict], ctx: Contexto) -> str:
         comparacion = _comparar(_ultimo_resultado(mensajes))
         if comparacion:
             return comparacion
+    mostrado = _de_lo_mostrado(q, anterior, mensajes)
+    if mostrado:
+        return mostrado
+    implicita = _empresa_implicita(texto, mensajes)
+    if implicita and ctx.ofrece("consultar_cobros"):
+        return _json("consultar_cobros", {"vencidos": True} if _PIDE_DEUDA.search(q) else _periodo(texto, ctx.hoy))
     corta = len(q.split()) <= 6
     if anterior and corta and _SEGUIMIENTO.match(q) and ctx.ofrece(anterior):
-        return _json(anterior, _seguimiento(anterior, texto, mensajes, ctx))
+        return _otro_modulo(texto, anterior, mensajes, ctx) or _json(anterior, _seguimiento(anterior, texto, mensajes, ctx))
 
     # ── Clasificador ─────────────────────────────────────────────────────────
     intencion, seguridad = _clasificar(texto, ctx)
@@ -557,6 +575,8 @@ def _responder_pregunta(texto: str, mensajes: list[dict], ctx: Contexto) -> str:
     if intencion == "consultar_rrhh" and "sueldo" in q and entender.periodo(texto, ctx.hoy) and ctx.ofrece("consultar_liquidaciones"):
         intencion = "consultar_liquidaciones"
 
+    if intencion in ACCIONES and (_PREGUNTA_PURA.search(q) or (texto or "").strip().endswith("?")) and not _ORDEN.search(q):
+        return _sin_respuesta(texto, ctx)
     if intencion in ACCIONES and not ctx.acciones:
         return _charla("no_puedo", ctx)
     if intencion in ("aprender", "olvidar"):
@@ -611,6 +631,11 @@ def _por_que_no(regla: aprendizaje.Regla, ctx: Contexto) -> str | None:
         return ("Eso lo respondo consultando los datos de VSV PRO y no con una frase fija: podría quedar desactualizada. "
                 "Si quieres que lo tenga presente, dímelo como nota: «aprende que…».")
     return None
+
+
+def _oferta(origen: str, destino: str) -> str:
+    return (f"Entendí que «{origen}» significa «{destino}». ¿Lo guardo para todo el equipo? "
+            "Responde «sí», «solo para mí» o «no».")
 
 
 def _guardar_o_preguntar(regla: aprendizaje.Regla, ctx: Contexto, alcance: str = "equipo") -> str:
@@ -741,8 +766,14 @@ def _ensenanza(texto: str, mensajes: list[dict], ctx: Contexto) -> str | None:
         problema = _por_que_no(aprendizaje.Regla("significa", origen, destino), ctx)
         if problema:
             return problema
-        return (f"Entendí que «{origen}» significa «{destino}». ¿Lo guardo para todo el equipo? "
-                "Responde «sí», «solo para mí» o «no».")
+        # También responde lo que se quiso preguntar: si no, la persona corrige y se queda
+        # sin el dato.
+        if _va_a_los_datos(destino, ctx):
+            intencion, _ = _clasificar(destino, ctx)
+            if ctx.ofrece(intencion):
+                return _json(intencion, parametros(intencion, destino, ctx.hoy))
+        respuesta = conocimiento.responder(destino, ctx.hoy)
+        return f"{respuesta}\n{_oferta(origen, destino)}" if respuesta else _oferta(origen, destino)
     return _por_que_no(regla, ctx) or _guardar_o_preguntar(regla, ctx)
 
 
@@ -792,25 +823,112 @@ def _sin_respuesta(texto: str, ctx: Contexto, mensaje: str | None = None) -> str
     quiza = aprendizaje.quiza_se_refiere(texto, ctx.reglas)
     if quiza:
         return f"¿Te refieres a «{quiza.origen}»?"
-    # Sin ninguna palabra con contenido no hay qué aprender: «cuánto es».
-    if not conocimiento.terminos(texto):
+    # Sin ninguna palabra con contenido no hay qué aprender: «cuánto es». Y lo que sigue
+    # la conversación tampoco: «no, a los de envases» no es una pregunta para guardar.
+    # Un intento de saltarse las reglas tampoco se ofrece para enseñar, ni se repite.
+    if not conocimiento.terminos(texto) or _SIGUE_LA_CHARLA.match(normalizar(texto)) \
+            or aprendizaje.es_peligrosa(aprendizaje.Regla("responde", texto, "")):
         return mensaje or NO_ENTENDI
     pregunta = aprendizaje._limpiar(texto)
     return (f"{mensaje or 'No lo sé todavía y prefiero no inventarlo.'}\n"
             f"¿Qué debería responder cuando pregunten «{pregunta}»? Cuéntamelo con tus palabras, o sigue con otra cosa.")
 
 
-def _seguimiento(herramienta: str, texto: str, mensajes: list[dict], ctx: Contexto) -> dict:
-    """«¿Y julio?» es la consulta de recién con lo nuevo encima, no una desde cero."""
-    previos: dict = {}
+def _parametros_previos(mensajes: list[dict]) -> dict:
     for m in reversed(mensajes[:-1]):
         c = str(m.get("content", ""))
         if m.get("role") == "assistant" and c.lstrip().startswith("{"):
             try:
-                previos = json.loads(c).get("parametros") or {}
+                return json.loads(c).get("parametros") or {}
             except json.JSONDecodeError:
-                pass
-            break
+                return {}
+    return {}
+
+
+def _empresa_del_hilo(mensajes: list[dict]) -> str | None:
+    """La empresa que se acaba de encontrar, si fue una sola."""
+    for m in reversed(mensajes[:-1]):
+        c = str(m.get("content", ""))
+        if c.startswith("Resultado de buscar_empresa"):
+            datos, _ = _partir_resultado(c)
+            empresas = datos.get("empresas") if isinstance(datos, dict) else None
+            return empresas[0].get("razonSocial") if empresas and len(empresas) == 1 else None
+    return None
+
+
+def _empresa_implicita(texto: str, mensajes: list[dict]) -> str | None:
+    """Busqué una empresa y preguntan «¿cuánto debe?». Responder con toda la cartera es
+    una cifra correcta sobre lo equivocado: el peor error de un hilo."""
+    q = normalizar(texto)
+    if len(q.split()) > 8 or not (_PIDE_DEUDA.search(q) or _PIDE_COBRO.search(q)) or _LISTA_DEUDORES.search(q) or _palabras_ajenas(texto):
+        return None
+    return _empresa_del_hilo(mensajes)
+
+
+def _otro_modulo(texto: str, anterior: str, mensajes: list[dict], ctx: Contexto) -> str | None:
+    """«F29 de octubre» → «¿y el Previred?»: cambia el tema y se conserva el período."""
+    # «¿Y de esos, cuáles están vencidos?» refina lo mismo: no es otro tema.
+    if re.search(r"\b(esos|esas|estos|estas|ellos|ellas|cuales)\b", normalizar(texto)):
+        return None
+    sin_y = re.sub(r"^\W*(y|e|ahora|tambien|igual)\b\s*", "", texto or "", flags=re.IGNORECASE)
+    intencion, seguridad = _clasificar(sin_y, ctx)
+    if not sin_y or seguridad < UMBRAL_DATOS or intencion == anterior or intencion in SIN_HERRAMIENTA or intencion in ACCIONES \
+            or intencion in ("aprender", "olvidar", "buscar_empresa", "consultar_personas") or not ctx.ofrece(intencion):
+        return None
+    nuevos = parametros(intencion, sin_y, ctx.hoy)
+    previos = _parametros_previos(mensajes)
+    if not entender.periodo(sin_y, ctx.hoy):
+        if intencion in _CON_PERIODO and previos.get("periodo"):
+            nuevos["periodo"] = previos["periodo"]
+        if intencion in _CON_RANGO and previos.get("desde"):
+            nuevos.update(desde=previos["desde"], hasta=previos.get("hasta", previos["desde"]))
+    return _json(intencion, nuevos)
+
+
+def _de_lo_mostrado(q: str, anterior: str | None, mensajes: list[dict]) -> str | None:
+    if not anterior or anterior not in redactar.HERRAMIENTAS:
+        return None
+    ordinal = _DE_LO_MOSTRADO.match(q)
+    urgente = anterior == "consultar_tareas" and _MAS_URGENTE.search(q)
+    if not ordinal and not urgente:
+        return None
+    lista, columnas, _, _ = redactar.HERRAMIENTAS[anterior]
+    filas, _ = redactar._filas(_ultimo_resultado(mensajes), lista)
+    if not filas:
+        return None
+    if urgente:
+        por_vencer = "vence primero" in q
+        def clave(f):
+            return (str(f.get("venceAt") or "9999"), _PRIORIDAD.get(f.get("prioridad"), 9)) if por_vencer \
+                else (_PRIORIDAD.get(f.get("prioridad"), 9), str(f.get("venceAt") or "9999"))
+        return redactar._linea(min(filas, key=clave), columnas)
+    i = _ORDINAL[ordinal.group(1)]
+    return redactar._linea(filas[i], columnas) if -len(filas) <= i < len(filas) else f"Solo te mostré {len(filas)}."
+
+
+def _nombre_seguido(texto: str) -> str | None:
+    """«¿Y Pedro?»: se sigue con la misma consulta, pero de esa persona."""
+    m = re.match(r"^\W*y\s+(?:de\s+|a\s+|la\s+|el\s+|del?\s+)?([A-Za-zÁÉÍÓÚÑáéíóúñ]{3,})\W*$", texto or "")
+    if not m or normalizar(m.group(1)) in _NO_PERSONA or entender.periodo(m.group(1), date(2026, 1, 1)):
+        return None
+    return m.group(1)
+
+
+def _solo_de(datos: object, nombre: str) -> object:
+    """Las filas de esa persona, si hay. Si no calza con ninguna, se muestran todas."""
+    n = normalizar(nombre)
+    tiene = lambda f: isinstance(f, dict) and n in normalizar(" ".join(str(v) for v in f.values() if isinstance(v, str)))
+    if isinstance(datos, list):
+        propias = [f for f in datos if tiene(f)]
+        return propias or datos
+    if isinstance(datos, dict):
+        return {k: ((([f for f in v if tiene(f)]) or v) if isinstance(v, list) else v) for k, v in datos.items()}
+    return datos
+
+
+def _seguimiento(herramienta: str, texto: str, mensajes: list[dict], ctx: Contexto) -> dict:
+    """«¿Y julio?» es la consulta de recién con lo nuevo encima, no una desde cero."""
+    previos = _parametros_previos(mensajes)
     nuevos = parametros(herramienta, texto, ctx.hoy)
     if herramienta == "consultar_tareas" and re.match(r"^\W*[yY]\s+(?:de\s+|la\s+|el\s+)?[A-ZÁÉÍÓÚÑ]", texto or ""):
         nuevos["ambito"] = "equipo"     # «¿Y Matías?»: ya no son las tareas de quien pregunta
@@ -923,8 +1041,16 @@ def _redactar_resultado(contenido: str, mensajes: list[dict], ctx: Contexto, seg
         if n and not ya:
             return _json("consultar_personas", {"q": n})
 
+    # «No, me refiero a X» se responde como X, y después se ofrece recordarlo.
+    corregida = aprendizaje.correccion(pregunta)
+    anterior = _pregunta_anterior(mensajes) if corregida else None
+    if corregida:
+        pregunta = corregida
+    seguido = _nombre_seguido(pregunta)
+    if seguido:
+        datos = _solo_de(datos, seguido)
     q = normalizar(pregunta)
-    empresa = _empresa_encontrada(turno)
+    empresa = _empresa_encontrada(turno) or (_empresa_implicita(pregunta, mensajes) if herramienta == "consultar_cobros" else None)
     texto = redactar.resultado(
         herramienta, datos, pregunta, entender.periodo(pregunta, ctx.hoy), hoy=ctx.hoy,
         rango=entender.rango(pregunta, ctx.hoy), empresa=empresa,
@@ -932,7 +1058,10 @@ def _redactar_resultado(contenido: str, mensajes: list[dict], ctx: Contexto, seg
         responsable=persona_de_tarea(pregunta) if herramienta == "consultar_tareas" else None,
         vencidas=bool(_VENCIDAS.search(q)),
     )
-    return texto + _nota_relacionada(pregunta, ctx) + _contradiccion(pregunta, ctx)
+    oferta = ""
+    if corregida and anterior and ctx.aprendizaje:
+        oferta = "\n" + _oferta(aprendizaje._limpiar(anterior), aprendizaje.sin_periodo(corregida) or corregida)
+    return texto + _nota_relacionada(pregunta, ctx) + _contradiccion(pregunta, ctx) + oferta
 
 
 def _resumen(contenido: str) -> str:
@@ -943,6 +1072,19 @@ def _resumen(contenido: str) -> str:
     return redactar.resumen_del_dia(hola.group(1) if hola else "Hola", bloques, voz="tres frases" in contenido)
 
 
+def _con_aviso(respuesta: str, pregunta: str) -> str:
+    """Si venían dos preguntas en una y se respondió la primera, se dice."""
+    if respuesta.lstrip().startswith("{"):
+        return respuesta
+    q = (pregunta or "").strip()
+    partes = [p for p in re.split(r"\?\s*", q) if p.strip()]
+    segunda = partes[1].strip(" ¿,") if len(partes) >= 2 else None
+    if not segunda:
+        m = _OTRA_PREGUNTA.search(normalizar(q))
+        segunda = m.group(0).strip()[2:] if m else None
+    return f"{respuesta}\nTambién preguntaste «{segunda}»: pregúntamelo aparte y te respondo." if segunda else respuesta
+
+
 def responder(*, sistema: str, mensajes: list[dict]) -> str:
     """Mismo contrato que un modelo: texto, o el JSON de una herramienta."""
     ctx = _contexto(sistema or "")
@@ -951,7 +1093,7 @@ def responder(*, sistema: str, mensajes: list[dict]) -> str:
     if "Dale el resumen del día" in ultimo:
         return _resumen(ultimo)
     if ultimo.startswith("Resultado de "):
-        return _para_voz(_redactar_resultado(ultimo, mensajes, ctx), ctx)
+        return _para_voz(_con_aviso(_redactar_resultado(ultimo, mensajes, ctx), _ultima_pregunta(mensajes)), ctx)
     if ultimo.startswith(("La consulta fue rechazada", "La consulta falló")):
         previo = _lo_ya_consultado(mensajes)
         if previo:
@@ -970,4 +1112,4 @@ def responder(*, sistema: str, mensajes: list[dict]) -> str:
     if ultimo.startswith(("No quedó claro", "No encontré nada aprendido", "Hay varias cosas aprendidas")):
         return re.sub(r"\s*(Pregúntaselo al usuario|Díselo al usuario y ofrécele|Pregúntale cuál)[^.]*\.?", "", ultimo).strip()
 
-    return _para_voz(_responder_pregunta(ultimo, mensajes, ctx), ctx) if not ultimo.lstrip().startswith("{") else NO_ENTENDI
+    return _para_voz(_con_aviso(_responder_pregunta(ultimo, mensajes, ctx), ultimo), ctx) if not ultimo.lstrip().startswith("{") else NO_ENTENDI
