@@ -13,8 +13,11 @@ Eres el ingeniero de VSV AI. Lee `docs/prompts-vsv-ai/00-reglas-comunes.md`.
 - `motor/entender.py` saca fechas, nombres y responsables con reglas. Fechas relativas y año implícito tienen prueba.
 - Funcionó en la sonda: «kuanto nos deven este mes», «k tareaz tengo pendientez», «quien esta pato».
 
-## Lo que hay que hacer
-1. **Pregunta no es orden (IA-RF-011).** «¿A qué hora abre la oficina?» propone `crear_tarea`. Es lo primero.
+## Hecho el 05-11, y frenado
+Pregunta no es orden (`T:test_hilo`), aviso de dos preguntas, y palabras que el modelo nunca vio frenan una herramienta dudosa. **A ciegas no mejoró: 39 → 38 correctas de 104. Se aplicó la regla de frenado:** falta que Felipe elija el camino.
+
+## Lo que falta (si Felipe sigue con reglas)
+1. ~~Pregunta no es orden (IA-RF-011).~~
 2. **Detectar lo que no es de ningún módulo (IA-RF-013).** Hoy 10 de 40 responden otra cosa.
 3. **Seguridad que sirva (IA-RF-014).** Hubo preguntas ajenas con 86 % a 100 %. Mide la curva antes de mover `UMBRAL`.
 4. **Varias preguntas en una (IA-RF-010).** Responde solo la primera y no avisa. Debe responder todas o decir cuál dejó afuera.

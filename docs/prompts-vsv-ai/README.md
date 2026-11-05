@@ -2,7 +2,7 @@
 
 Actualizado el 04-11-2026. Cada sección tiene su archivo y es un prompt para pegar en una sesión nueva.
 
-**Felipe aprobó el plan el 04-11.** Hechas y desplegadas: sección 01 parte A, sección 02 y sección 03.
+**Felipe aprobó el plan el 04-11.** Hechas y desplegadas: sección 01 parte A, 02 y 03, y parte de 04 y 05. **Frenado: la medición a ciegas no mejoró (39 → 38 correctas de 104), así que falta que Felipe elija el camino antes de seguir con reglas.**
 
 **Línea base a ciegas:** 37,5 % correctas, 32,7 % incorrectas, 0 fugas detectadas. Detalle al final de [requerimientos-vsv-ai.md](../requerimientos-vsv-ai.md).
 
@@ -15,7 +15,7 @@ Todas leen [00-reglas-comunes.md](00-reglas-comunes.md). El detalle de cada requ
 
 ## Lo que ya se hizo en general
 - Revisión del código, la base y `/salud`, sin cambiar nada.
-- Suites 758/758 con la red cortada, y benchmark 89/91, vetado.
+- Suites 784/784 con la red cortada, y benchmark 89/91, vetado.
 - Los 150 requerimientos escritos, con su forma de probarse.
 - Sondas exploratorias. **No son a ciegas ni son la línea base.**
 - Banco de pruebas en `qa/ia/`: 310 conversaciones, con 104 selladas y medidas.
@@ -27,8 +27,8 @@ Todas leen [00-reglas-comunes.md](00-reglas-comunes.md). El detalle de cada requ
 | [01](01-seguridad-acceso.md) | Seguridad y acceso | Parte A desplegada: todas las rutas exigen administrador | Decidir la clave; parte B | 8 | 3 | 1 |
 | [02](02-medicion-linea-base.md) | Conversaciones y línea base | Banco, 310 conversaciones, sellado y línea base | Que una persona revise la muestra | 2 | 0 | 0 |
 | [03](03-no-se-ensename.md) | «No sé, enséñame» | Diálogo, confirmar, para quién, cambiar sin mentir, ver y olvidar | Otras palabras: 5 de 47, decide Felipe; reconocer que no sabe | 14 | 4 | 2 |
-| [04](04-entender.md) | Entender mejor | Clasificador de 39 intenciones; fechas | No confundir preguntas con órdenes; fuera de dominio; varias preguntas | 2 | 10 | 3 |
-| [05](05-hilo-conversacion.md) | Hilo | «¿Y en septiembre?» | Empresa implícita; cambiar módulo o persona; pronombres | 2 | 2 | 6 |
+| [04](04-entender.md) | Entender mejor | Pregunta no es orden, aviso de dos preguntas, palabras desconocidas | Fuera de dominio; curva de seguridad; tipeo con fechas | 4 | 9 | 2 |
+| [05](05-hilo-conversacion.md) | Hilo | Empresa implícita, cambiar de módulo, «la segunda», la corrección responde | Pronombres; retomar tras aclarar; volver a un tema | 6 | 2 | 2 |
 | [06](06-datos-por-modulo.md) | Datos por módulo | 31 herramientas con pruebas de rutas | Cuadre con pantallas; comparar períodos; rankings | 0 | 19 | 2 |
 | [07](07-acciones.md) | Acciones | Tarjeta, confirmar, cancelar, sin duplicar | No proponer lo que nadie pidió; probar «sí» y «no» | 8 | 1 | 1 |
 | [08](08-proactivo.md) | Proactivo | Resumen diario básico | F29, Previred, lo más urgente, lo raro, poder apagarlo | 2 | 4 | 9 |
@@ -37,7 +37,7 @@ Todas leen [00-reglas-comunes.md](00-reglas-comunes.md). El detalle de cada requ
 | [11](11-operacion.md) | Rendimiento y operación | Fallas de la API controladas; identificadores | Medir tiempos, memoria y pool; alertas; hilo tras reinicio | 6 | 4 | 5 |
 | [12](12-voz-privacidad-independencia.md) | Voz, privacidad e independencia | Texto sin terceros; enmascarado y borrado | Comparar voz sin Groq; documentación; plazo con el abogado | 4 | 3 | 1 |
 | [13](13-medicion-final.md) | Exactitud y medición final | Cifras solo de los datos | Tus 100 preguntas y una semana de uso | 3 | 1 | 2 |
-| | **Total** | | | **58** | **57** | **35** |
+| | **Total** | | | **64** | **58** | **28** |
 
 ## Fuera de VSV AI
 

@@ -23,14 +23,15 @@ Eres el ingeniero de VSV AI. Lee `docs/prompts-vsv-ai/00-reglas-comunes.md`.
 | Mis tareas → «¿cuál es la más urgente?» | No entiende | Elige de lo mostrado |
 | Mis tareas → «¿y la segunda?» | Consulta de nuevo | La segunda fila |
 
-## Lo que hay que hacer
-1. **Primero, la empresa implícita (IA-RF-061).** Da una cifra correcta sobre lo equivocado: es el error más peligroso de esta sección.
-2. Revisar por qué se pierden los parámetros. `_seguimiento` busca el JSON anterior en los mensajes, y al parecer el orquestador no lo guarda ahí. Compruébalo antes de arreglar.
-3. Cambiar de módulo conservando el período (IA-RF-058) y de persona conservando filtros (IA-RF-059).
-4. Pronombres (IA-RF-060) y elementos de lo recién mostrado (IA-RF-062).
-5. Retomar después de una aclaración (IA-RF-064): «¿De qué cliente?», «de X» debe responder lo original. Hoy esa aclaración no deja nada pendiente.
-6. La corrección también responde (IA-RF-065): «no, me refiero a…» hoy solo ofrece guardar.
-7. Volver a un tema con sus filtros (IA-RF-063).
+## Hecho el 05-11
+Empresa implícita (IA-RF-061), parámetros que se perdían (el orquestador no guardaba el JSON: confirmado y arreglado), cambiar de módulo conservando el período (IA-RF-058), de persona (IA-RF-059, a medias), elementos de lo mostrado (IA-RF-062) y la corrección también responde (IA-RF-065). Prueba: `tests/test_hilo.py`.
+
+**Las 40 conversaciones de seguimiento casi no mejoraron** (desarrollo: 2 de 28 correctas, igual que antes). Frenado junto con la sección 04.
+
+## Lo que falta
+1. Pronombres (IA-RF-060).
+2. Retomar después de una aclaración (IA-RF-064): «¿De qué cliente?», «de X» debe responder lo original. Hoy esa aclaración no deja nada pendiente.
+3. Volver a un tema con sus filtros (IA-RF-063).
 
 Que el hilo sobreviva a un reinicio es IA-RNF-037, de la sección 11.
 

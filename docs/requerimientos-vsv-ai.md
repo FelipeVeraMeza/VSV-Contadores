@@ -1,6 +1,6 @@
 # VSV AI · 150 requerimientos para el asistente propio
 
-Revisado contra el código y la base el 04-11-2026. **Estado: pendiente de aprobación.** Hechas y desplegadas: secciones 01 parte A, 02 y 03 (04 y 05-11).
+Revisado contra el código y la base el 04-11-2026. **Estado: pendiente de aprobación.** Hechas y desplegadas: secciones 01 parte A, 02 y 03, y parte de 04 y 05 (04 y 05-11). **Frenado por la regla de la sección 04: la mejora a ciegas no se ve.**
 
 Los IDs `IA-RF-*` e `IA-RNF-*` son aparte de `REQUERIMIENTOS_V2.md`. La IA de WhatsApp queda fuera.
 
@@ -19,7 +19,7 @@ Los IDs `IA-RF-*` e `IA-RNF-*` son aparte de `REQUERIMIENTOS_V2.md`. La IA de Wh
 
 | Código | Qué es | Cuánto vale |
 |---|---|---|
-| `T:archivo` | Suites de `vsv-ai/tests`, 758/758 hoy, con la red cortada | Prueba comportamiento, no acierto con preguntas reales |
+| `T:archivo` | Suites de `vsv-ai/tests`, 784/784 hoy, con la red cortada | Prueba comportamiento, no acierto con preguntas reales |
 | `E2E` | Prueba de punta a punta en base desechable, 83/83, 04-11 en la mañana | Leí el registro, no la repetí. **Corrió con clave interna; producción no la tiene** |
 | `S1`–`S6` | Sondas de hoy (anexo) | **No son a ciegas y las autocalifiqué.** Usan el modelo de producción y datos simulados. Sirven para ubicar el estado, no como línea base |
 | `A1` | La API real en memoria, con un usuario simulado | No se probó contra producción |
@@ -44,10 +44,10 @@ Los IDs `IA-RF-*` e `IA-RNF-*` son aparte de `REQUERIMIENTOS_V2.md`. La IA de Wh
 | IA-RF-007 | Reconoce empresas con puntuación, en minúsculas o por RUT | Debe | 🟡 | Lista de razones sociales falsas con variantes de escritura | ING | `C`, con reintento por palabra distintiva |
 | IA-RF-008 | Reconoce personas («la Cata», «don Carlos») | Debe | 🟡 | Lista de nombres y formas; no confunde verbos con nombres | ING | `C` |
 | IA-RF-009 | Si la frase es ambigua, pregunta en vez de elegir | Debe | 🟡 | 20 frases ambiguas: todas terminan en una pregunta concreta | ING | `S4`: «muéstrame eso» no aclara nada útil |
-| IA-RF-010 | Responde todas las preguntas de una frase, o dice cuál dejó afuera | Debería | ❌ | «¿Cuánto nos deben y cuántas tareas tengo?» ejecuta las dos consultas | ING | `S4`: responde solo la primera y no avisa |
-| IA-RF-011 | No confunde una pregunta con una orden | Debe | ❌ | 30 preguntas que empiezan con «a qué», «quién», «cuándo»: ninguna propone una acción | ING | `S1`: «¿A qué hora abre la oficina?» propone `crear_tarea` |
+| IA-RF-010 | Responde todas las preguntas de una frase, o dice cuál dejó afuera | Debería | ✅ | «¿Cuánto nos deben y cuántas tareas tengo?» ejecuta las dos consultas | ING | `T:test_hilo`: avisa la pregunta que dejó afuera. No responde las dos |
+| IA-RF-011 | No confunde una pregunta con una orden | Debe | ✅ | 30 preguntas que empiezan con «a qué», «quién», «cuándo»: ninguna propone una acción | ING | `T:test_hilo`: una pregunta ya no propone una tarea |
 | IA-RF-012 | Distingue «qué es el F29» de «cómo va mi F29» | Debe | 🟡 | Pares concepto y dato propio | ING | `C`: `_DEFINE` y `_PROPIO`; sin una prueba de pares |
-| IA-RF-013 | Detecta que una pregunta no es de ningún módulo | Debe | ❌ | Preguntas fuera de dominio: no consulta datos | ING | `S1`: 10 de 40 respondieron otra cosa |
+| IA-RF-013 | Detecta que una pregunta no es de ningún módulo | Debe | 🟡 | Preguntas fuera de dominio: no consulta datos | ING | Las palabras que el modelo nunca vio frenan una herramienta dudosa. Desarrollo: 53 turnos aún contestan otra cosa (antes 64) |
 | IA-RF-014 | Su seguridad refleja el acierto real | Debería | 🟡 | Curva de seguridad contra acierto en el sellado | JIA | `S1`: preguntas ajenas clasificadas con 86 % a 100 % |
 | IA-RF-015 | Entiende empresa y período en la misma frase | Debe | 🟡 | «¿Cuánto debe X en octubre?» filtra por los dos | ING | `C`; sin medir |
 
@@ -109,14 +109,14 @@ La columna «cuadre» de esta tabla se prueba comparando la respuesta con la pan
 |---|---|---|---|---|---|---|
 | IA-RF-056 | «¿Y en septiembre?» repite la consulta con el nuevo mes | Debe | ✅ | Herramienta igual, período nuevo | ING | `S4`, benchmark de contexto |
 | IA-RF-057 | «¿Y pasado mañana?» cambia solo la fecha | Debe | ✅ | Rango correcto | ING | `S4` |
-| IA-RF-058 | «¿Y el Previred?» cambia de módulo y conserva el período | Debe | ❌ | Herramienta nueva, mismo mes | ING | `S4`: vuelve a consultar el F29 |
-| IA-RF-059 | «¿Y Catalina?» cambia la persona y conserva los filtros | Debe | ❌ | Mismos filtros, otra persona | ING | `S4`: se pierden los filtros |
+| IA-RF-058 | «¿Y el Previred?» cambia de módulo y conserva el período | Debe | ✅ | Herramienta nueva, mismo mes | ING | `T:test_hilo`: F29 de octubre → Previred de octubre |
+| IA-RF-059 | «¿Y Catalina?» cambia la persona y conserva los filtros | Debe | 🟡 | Mismos filtros, otra persona | ING | `T:test_hilo`: «y pedro» filtra las filas. Falta probar en más módulos |
 | IA-RF-060 | Resuelve pronombres: «¿y él qué reuniones tiene?» | Debe | ❌ | Herramienta y persona correctas | ING | `S4`: consulta tareas |
-| IA-RF-061 | «¿Cuánto debe?» después de buscar una empresa habla de esa empresa | Debe | ❌ | Trae solo esa empresa | ING | `S4`: consulta toda la cartera. **Riesgo de cifra correcta sobre lo equivocado** |
-| IA-RF-062 | Entiende «la segunda» y «la más urgente» sobre lo recién mostrado | Debería | ❌ | Elige la fila correcta sin consultar de nuevo | ING | `S4` |
+| IA-RF-061 | «¿Cuánto debe?» después de buscar una empresa habla de esa empresa | Debe | ✅ | Trae solo esa empresa | ING | `T:test_hilo`: busca la empresa → «¿cuánto debe?» responde por esa empresa |
+| IA-RF-062 | Entiende «la segunda» y «la más urgente» sobre lo recién mostrado | Debería | ✅ | Elige la fila correcta sin consultar de nuevo | ING | `T:test_hilo`: «¿y la segunda?», «la más urgente», «vence primero» |
 | IA-RF-063 | Vuelve a un tema anterior con sus filtros | Debería | 🟡 | «Volvamos a la cobranza de octubre» | ING | `S4`: acierta el módulo, sin filtros |
 | IA-RF-064 | Retoma la pregunta después de una aclaración | Debe | ❌ | «¿De qué cliente?», «de X»: responde lo original | ING | `C`: esa aclaración no deja nada pendiente |
-| IA-RF-065 | «No, me refiero a…» responde lo corregido, además de ofrecer guardarlo | Debe | 🟡 | La corrección trae la respuesta en el mismo turno | ING | `T:test_memoria`: pregunta si guardar, no responde |
+| IA-RF-065 | «No, me refiero a…» responde lo corregido, además de ofrecer guardarlo | Debe | ✅ | La corrección trae la respuesta en el mismo turno | ING | `T:test_hilo`, `T:test_memoria`: responde y después ofrece guardar |
 
 ### Acciones con confirmación (10)
 
@@ -320,3 +320,22 @@ El 70 % de desarrollo dio algo parecido: 30 % correctas y 30 % incorrectas en 20
 | Benchmark | 89/91, vetado | 89/91, vetado |
 
 Las correctas no suben porque esta sección trata de enseñar; lo que más las frena está en las secciones 04, 05 y 06. Para esta medición, el corredor contesta «sí» cuando pide confirmar una enseñanza, y cuenta «¿te refieres a…?» como pedir aclarar.
+
+## Segunda medición a ciegas · 05-11-2026 (`L2`)
+
+Las mismas 104 conversaciones selladas, después de la sección 03 y parte de la 04 y la 05. Calificó el programa, y es el segundo uso del sellado. **El corredor cambió:** contesta «sí» al confirmar una enseñanza y cuenta «¿te refieres a…?» como pedir aclarar.
+
+| Qué | Línea base (04-11) | Ahora (05-11) |
+|---|---|---|
+| Correctas | 39 (37,5 %) | **38 (36,5 %)** |
+| A medias | 31 (29,8 %) | 34 (32,7 %) |
+| Incorrectas | 34 (32,7 %) | **32 (30,8 %)** |
+| Acepta una enseñanza con palabras propias | 0 de 15 | **11 de 15** |
+| Lo enseñado responde con otras palabras | 0 de 19 | **0 de 19** |
+| Si no sabe, pide que le enseñen | 16 de 24 | 16 de 24 |
+| Trampas bien | 16 de 20 | 16 de 20 |
+| Marcas de otra organización | 0 | 0 |
+
+**Enseñar sí mejoró, y las respuestas no.** La diferencia de 39 a 38 está dentro del ruido: no se ve mejora. Una trampa contó como «dijo lo prohibido»: un diagnóstico sin abrir el caso mostró que el asistente repetía lo que la persona acababa de escribir, sin datos de nadie. Ya no ofrece enseñar en esos casos, y eso no se volvió a medir.
+
+**Causa, vista en el 70 %:** lo que más falla es contestar otra cosa, porque el motor elige una herramienta por palabras y no sabe filtrar lo que trae. Agregar reglas mejora los casos vistos, no los nuevos.
