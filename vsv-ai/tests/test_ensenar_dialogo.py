@@ -48,13 +48,18 @@ S = prompt_sistema(HOY, modulos={"contabilidad", "facturacion", "tributario", "r
                    acciones=True, aprendizaje=True, usuario="Carla")
 
 
-def charla(*turnos, reglas=()):
+def charla(*turnos, reglas=(), buscando=True):
     """Corre los turnos y devuelve lo que respondió el motor en cada uno."""
     mensajes, salidas = [], []
     with memoria.usando(memoria.MemoriaMotor(reglas=list(reglas))):
         for t in turnos:
             mensajes.append({"role": "user", "content": t})
             r = motor.responder(sistema=S, mensajes=mensajes)
+            # Antes de rendirse busca el nombre en los datos: acá no hay nadie con ese nombre.
+            while json_de(r).get("herramienta") in ("buscar_empresa", "consultar_personas") and buscando:
+                mensajes.append({"role": "assistant", "content": r})
+                mensajes.append({"role": "user", "content": f'Resultado de {json_de(r)["herramienta"]}:\n{{"empresas": [], "personas": []}}\n\nRedacta'})
+                r = motor.responder(sistema=S, mensajes=mensajes)
             mensajes.append({"role": "assistant", "content": r})
             salidas.append(r)
     return salidas

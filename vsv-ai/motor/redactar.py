@@ -96,6 +96,9 @@ def _hora_chile(valor: str) -> str:
 def _campo(clave: str, valor: Any) -> str:
     if isinstance(valor, bool):
         return "sí" if valor else "no"
+    # Son identificadores, no cantidades: el folio 7001 no es «7.001».
+    if clave in ("folio", "codigo", "numero", "numero_cuenta"):
+        return str(valor)
     if _es_plata(clave, valor) or clave in ("total", "monto"):
         return pesos(valor)
     if isinstance(valor, str) and len(valor) >= 10 and valor[4:5] == "-" and valor[7:8] == "-":

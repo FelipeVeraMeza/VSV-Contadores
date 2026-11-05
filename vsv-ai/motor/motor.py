@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
-from motor import aprendizaje, conocimiento, entender, memoria, redactar, saber
+from motor import aprendizaje, conocimiento, enfocar, entender, memoria, redactar, saber
 from motor.clasificador import _MASCARAS, normalizar
 from motor.memoria import RUTA_MODELO  # noqa: F401  (las pruebas y entrenar.py lo usan)
 
@@ -97,6 +97,8 @@ _MAS_URGENTE = re.compile(r"\b(mas urgente|mas importante|mas prioritari\w*|mas 
 _PRIORIDAD = {"critica": 0, "alta": 1, "media": 2, "baja": 3}
 # Una segunda pregunta en la misma frase: se avisa, no se pierde en silencio.
 _OTRA_PREGUNTA = re.compile(r"\s+y\s+(cuant[oa]s?|cuando|quien|que|como|donde|cual)\b.*$")
+_PIDE_REDACTAR = re.compile(r"\b(redact\w*|escrib\w*|borrador|mensaje|avisale|plantilla)\b")
+_DE_UNA_EMPRESA = {"consultar_f29", "consultar_previred", "consultar_tareas", "consultar_reuniones", "consultar_cobros", "consultar_deudas"}
 _CON_PERIODO = {"consultar_deudas", "consultar_f29", "consultar_previred", "consultar_liquidaciones", "consultar_cobros"}
 _CON_RANGO = {"consultar_metricas", "consultar_libro", "consultar_caja", "consultar_reportes"}
 # Con esta seguridad, o más, la pregunta es de datos aunque el equipo haya enseñado
@@ -137,6 +139,39 @@ def _habla_de_otra_cosa(texto: str, seguridad: float) -> bool:
         return False
     contenido = [p for p in normalizar(texto).split() if len(p) >= 4 and p not in conocimiento._VACIAS]
     return seguridad < UMBRAL_DUDA or len(ajenas) * 2 >= len(contenido)
+
+
+def _nombre_a_buscar(texto: str, ctx: "Contexto") -> str | None:
+    """Antes de decir «no lo sé», la palabra desconocida puede ser el nombre de alguien:
+    se busca en los datos reales. Es lo mismo para cualquier cliente, sin listas de nombres."""
+    if not ctx.ofrece("buscar_empresa") or _ESCRITURA.search(normalizar(texto)):
+        return None
+    ajenas = _palabras_ajenas(texto)
+    if not ajenas:
+        return None
+    intencion, seguridad = _clasificar(texto, ctx)
+    if intencion in ("buscar_empresa", "consultar_personas", "aprender", "olvidar", "saludo", "gracias", "capacidades", "no_puedo") or intencion in ACCIONES:
+        return None
+    if intencion == "redactar" and _PIDE_REDACTAR.search(normalizar(texto)):
+        return None
+    if intencion == "explicar" and conocimiento.responder(texto, ctx.hoy):
+        return None
+    if seguridad < UMBRAL or intencion in ("explicar", "redactar", "fuera_de_alcance") or _habla_de_otra_cosa(texto, seguridad):
+        return _como_se_escribio(texto, ajenas)
+    return None
+
+
+def _como_se_escribio(texto: str, ajenas: list[str]) -> str:
+    """La búsqueda de la API distingue las tildes: «condor» no encuentra «Cóndor». Y «fono»
+    no es un nombre: dice qué se pide, no de quién."""
+    nombres = [p for p in ajenas if not enfocar._DEL_TEMA.match(p)] or ajenas
+    return next((p for p in re.findall(r"[\wáéíóúñÁÉÍÓÚÑ]+", texto or "") if normalizar(p) == nombres[0]), nombres[0])
+
+
+def _nombra(datos: object, palabra: str) -> bool:
+    """La búsqueda de la API mira más que el nombre: «oficina» encontraba a quien la
+    necesitaba. Solo vale si la palabra está en el nombre de lo encontrado."""
+    return any(enfocar._calza(normalizar(palabra), set(normalizar(enfocar._titulo(f)).split())) for f in enfocar.tabla(datos))
 
 
 def _va_a_los_datos(texto: str, ctx: "Contexto") -> bool:
@@ -555,6 +590,11 @@ def _responder_pregunta(texto: str, mensajes: list[dict], ctx: Contexto) -> str:
     if anterior and corta and _SEGUIMIENTO.match(q) and ctx.ofrece(anterior):
         return _otro_modulo(texto, anterior, mensajes, ctx) or _json(anterior, _seguimiento(anterior, texto, mensajes, ctx))
 
+    # ── Un nombre que el modelo no conoce: se busca antes de rendirse ────────
+    nombre = _nombre_a_buscar(texto, ctx)
+    if nombre and not (de_la_base and conocimiento.responder(texto, ctx.hoy)):
+        return _json("buscar_empresa", {"q": nombre})
+
     # ── Clasificador ─────────────────────────────────────────────────────────
     intencion, seguridad = _clasificar(texto, ctx)
     log.info("Motor: %s (%.0f %%)", intencion, seguridad * 100)
@@ -594,6 +634,9 @@ def _responder_pregunta(texto: str, mensajes: list[dict], ctx: Contexto) -> str:
         return _charla(intencion, ctx)
     if intencion in ("buscar_empresa", "consultar_personas") and not entender.nombre_propio(texto) \
             and "prospecto" not in q:
+        ajenas = _palabras_ajenas(texto)
+        if ajenas:
+            return _json("buscar_empresa", {"q": _como_se_escribio(texto, ajenas)})
         return "¿De qué cliente o persona me hablas? Dime el nombre y lo busco."
     p = parametros(intencion, texto, ctx.hoy)
     if intencion == "agendar_reunion" and "inicio" not in p:
@@ -986,6 +1029,20 @@ def _siguiente_consulta(herramienta: str, datos: object, pregunta: str, turno, c
             and "pendiente" not in q and (datos.get("metricas", datos) or {}).get("facturadoMes") is None and ctx.ofrece("consultar_libro"):
         return _json("consultar_libro", {"libro": "ventas", **_rango_con_mes_por_omision(pregunta, ctx.hoy)})
     if herramienta == "buscar_empresa" and ctx.ofrece("consultar_cobros"):
+        a_buscar = _nombre_a_buscar(pregunta, ctx)
+        if a_buscar:
+            if redactar.esta_vacio(datos) or not _nombra(datos, a_buscar):
+                return None
+            # Se encontró la empresa: ahora, lo que se quería saber de ella.
+            otra, seguridad = _clasificar(pregunta, ctx)
+            ya = {n for n, _ in turno}
+            if _PIDE_DEUDA.search(q):
+                return _json("consultar_cobros", {"vencidos": True}) if "consultar_cobros" not in ya else None
+            if _PIDE_COBRO.search(q) and "consultar_cobros" not in ya:
+                return _json("consultar_cobros", _periodo(pregunta, ctx.hoy))
+            if seguridad >= UMBRAL and otra in _DE_UNA_EMPRESA and otra not in ya and ctx.ofrece(otra):
+                return _json(otra, parametros(otra, pregunta, ctx.hoy))
+            return None
         if redactar.esta_vacio(datos):
             buscadas = sum(1 for n, _ in turno if n == "buscar_empresa")
             nombre = entender.nombre_propio(pregunta)
@@ -1033,6 +1090,17 @@ def _redactar_resultado(contenido: str, mensajes: list[dict], ctx: Contexto, seg
     if siguiente:
         return siguiente
 
+    # Lo buscó el motor, no la persona: si no existe, sigue siendo algo que no sabe.
+    a_buscar = _nombre_a_buscar(pregunta, ctx)
+    if a_buscar and herramienta in ("buscar_empresa", "consultar_personas") and (redactar.esta_vacio(datos) or not _nombra(datos, a_buscar)):
+        ya = any(str(m.get("content", "")).startswith("Resultado de consultar_personas") for m in mensajes)
+        if herramienta == "buscar_empresa" and not ya and ctx.ofrece("consultar_personas"):
+            return _json("consultar_personas", {"q": a_buscar})
+        return _sin_respuesta(pregunta, ctx)
+    # Encontré a quién, pero la pregunta no pide nada que yo sepa responder de ello.
+    if a_buscar and herramienta in ("buscar_empresa", "consultar_personas") and not enfocar.pide_algo(pregunta, datos):
+        return _sin_respuesta(pregunta, ctx)
+
     # Decirle a alguien que su cliente no existe tras una sola búsqueda es peor
     # que tardar un segundo más: se prueba la otra lista antes de rendirse.
     if herramienta == "buscar_empresa" and redactar.esta_vacio(datos) and ctx.ofrece("consultar_personas"):
@@ -1049,6 +1117,11 @@ def _redactar_resultado(contenido: str, mensajes: list[dict], ctx: Contexto, seg
     seguido = _nombre_seguido(pregunta)
     if seguido:
         datos = _solo_de(datos, seguido)
+    # La respuesta puede estar en una fila y una columna de lo que ya llegó.
+    # El filtro ve la empresa encontrada, aunque la pregunta la nombre de otra forma.
+    enfocada = enfocar.responder(herramienta, datos, f"{pregunta} {empresa_vista}" if (empresa_vista := _empresa_encontrada(turno)) else pregunta) if not corregida else None
+    if enfocada:
+        return enfocada + _nota_relacionada(pregunta, ctx) + _contradiccion(pregunta, ctx)
     q = normalizar(pregunta)
     empresa = _empresa_encontrada(turno) or (_empresa_implicita(pregunta, mensajes) if herramienta == "consultar_cobros" else None)
     texto = redactar.resultado(
