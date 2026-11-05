@@ -258,6 +258,8 @@ def salud(verificar_modelo: bool = False):
         "aprendizaje": APRENDER,
         "clave_interna": bool(CLAVE_INTERNA),
         "registra_preguntas": os.environ.get("VSV_AI_NO_REGISTRAR") != "1",
+        # Railway la pone sola: dice qué commit está corriendo, sin necesitar una sesión.
+        "version": os.environ.get("RAILWAY_GIT_COMMIT_SHA", "")[:7],
         "modelos": ([m["nombre"] for m in provider.modelos_disponibles()]
                     if disponible and PROVEEDOR == "ollama" else []),
     }

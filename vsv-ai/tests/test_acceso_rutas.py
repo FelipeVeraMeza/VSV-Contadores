@@ -198,6 +198,7 @@ print("\n· lo que queda abierto a propósito")
 r = cliente.get("/salud")
 revisar("/salud responde sin sesión, para Railway", r.status_code == 200)
 revisar("y no trae datos de nadie", "conversaciones_en_memoria" in r.json() and "reuniones" not in r.text)
+revisar("dice qué versión corre", "version" in r.json())
 
 print("\n· en producción no se publica la lista de rutas")
 for ruta in ("/docs", "/redoc", "/openapi.json"):
