@@ -198,6 +198,34 @@ esperar_registro(api)
 revisar("la pregunta quedó registrada, con el modelo que respondió",
         api.registradas and api.registradas[0]["pregunta"] == "¿qué es el f29?" and api.registradas[0]["modeloVersion"] == 7, str(api.registradas))
 
+# Modo prueba (IA-RNF-018): una medición no ensucia el panel de errores ni cambia lo que
+# se responde.
+import time as _tiempo
+_api_sin_registro = ApiFalsa()
+os.environ["VSV_AI_NO_REGISTRAR"] = "1"
+_r_sin = orquestador(_api_sin_registro).responder("¿qué es el f29?", id_conversacion="modo-prueba")
+_tiempo.sleep(0.2)
+del os.environ["VSV_AI_NO_REGISTRAR"]
+revisar("con VSV_AI_NO_REGISTRAR=1 no se registra nada", _api_sin_registro.registradas == [], str(_api_sin_registro.registradas))
+revisar("y responde exactamente lo mismo", _r_sin.texto == r.texto, _r_sin.texto)
+_api_con_registro = ApiFalsa()
+orquestador(_api_con_registro).responder("¿qué es el f29?", id_conversacion="modo-normal")
+esperar_registro(_api_con_registro)
+revisar("sin la variable vuelve a registrar", len(_api_con_registro.registradas) == 1, str(_api_con_registro.registradas))
+
+# El 30 % sellado no puede entrar al entrenamiento (IA-RNF-026), ni con otras tildes o
+# mayúsculas. En el repo solo están sus huellas, no las frases.
+import tempfile as _temporal
+_huellas_reales = entrenar.HUELLAS_SELLADO
+with _temporal.TemporaryDirectory() as _carpeta:
+    entrenar.HUELLAS_SELLADO = Path(_carpeta) / "huellas.json"
+    entrenar.HUELLAS_SELLADO.write_text(json.dumps({"huellas": [entrenar.huella_de("¿Cuánta plata nos debe la Panadería?")]}), encoding="utf-8")
+    _limpias = entrenar.limpiar([("cuanta plata nos debe la panaderia", "deudas"), ("CUÁNTA PLATA NOS DEBE LA PANADERÍA", "deudas"), ("qué tareas tengo hoy", "tareas")])
+    revisar("el entrenamiento rechaza una frase del sellado por su huella", _limpias == [("qué tareas tengo hoy", "tareas")], str(_limpias))
+entrenar.HUELLAS_SELLADO = Path(_carpeta) / "no-existe.json"
+revisar("sin archivo de huellas el entrenamiento sigue funcionando", entrenar.limpiar([("qué tareas tengo hoy", "tareas")]) == [("qué tareas tengo hoy", "tareas")])
+entrenar.HUELLAS_SELLADO = _huellas_reales
+
 api.llamadas.clear()
 orquestador(api).responder("¿qué es el f29?", id_conversacion="b")
 revisar("si nada cambió, no vuelve a bajar nada", not any(x.endswith("/ia/base") or "/artefacto" in x for x in api.llamadas), str(api.llamadas))

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import threading
 from dataclasses import dataclass, field
@@ -329,7 +330,12 @@ class Orquestador:
 
     def _registrar(self, pregunta: str, salida: RespuestaAsistente, mem) -> None:
         """Lo que pasó con la pregunta, para ver qué falla más. Después de responder y
-        en otro hilo: un problema al registrar no puede demorar ni tumbar la respuesta."""
+        en otro hilo: un problema al registrar no puede demorar ni tumbar la respuesta.
+
+        VSV_AI_NO_REGISTRAR=1 es para las pruebas: las preguntas de una medición no son
+        uso real y ensuciarían el panel de errores. /salud lo informa."""
+        if os.environ.get("VSV_AI_NO_REGISTRAR") == "1":
+            return
         traza = salida.traza
         cuerpo = {
             "pregunta": pregunta,

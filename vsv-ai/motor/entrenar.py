@@ -7,13 +7,15 @@
 # nada.
 #
 # LAS PREGUNTAS DEL BENCHMARK NO ENTRAN AL ENTRENAMIENTO, ni por casualidad: si la
-# gramática generara una, se descarta. Si no, el benchmark mediría memoria.
+# gramática generara una, se descarta. Si no, el benchmark mediría memoria. Las del
+# 30 % sellado tampoco, y esas se reconocen por su huella.
 #
 #   python -m motor.entrenar                  → mide y guarda
 #   python -m motor.entrenar --solo-guardar
 # =============================================================================
 from __future__ import annotations
 
+import hashlib
 import json
 import random
 import sys
@@ -25,6 +27,7 @@ from motor.conocimiento import frases_de_entrenamiento
 from motor.memoria import RUTA_MODELO
 
 DATASET = Path(__file__).resolve().parent.parent / "evaluation" / "dataset"
+HUELLAS_SELLADO = Path(__file__).resolve().parent / "huellas_sellado.json"
 
 
 def preguntas_del_benchmark() -> set[str]:
@@ -48,9 +51,21 @@ def expandir() -> list[tuple[str, str]]:
     return gramatica()
 
 
+def huella_de(frase: str) -> str:
+    return hashlib.sha256(normalizar(frase).encode("utf-8")).hexdigest()
+
+
+def huellas_del_sellado() -> set[str]:
+    """Las frases del 30 % sellado (qa/ia/README.md) no están acá: solo sus huellas."""
+    if not HUELLAS_SELLADO.exists():
+        return set()
+    return set(json.loads(HUELLAS_SELLADO.read_text(encoding="utf-8")).get("huellas", []))
+
+
 def limpiar(ejemplos: list[tuple[str, str]]) -> list[tuple[str, str]]:
     prohibidas = preguntas_del_benchmark()
-    return [(t, c) for t, c in ejemplos if normalizar(t) not in prohibidas]
+    selladas = huellas_del_sellado()
+    return [(t, c) for t, c in ejemplos if normalizar(t) not in prohibidas and huella_de(t) not in selladas]
 
 
 def base() -> list[tuple[str, str]]:
