@@ -26,8 +26,8 @@ Todas leen [00-reglas-comunes.md](00-reglas-comunes.md). El detalle de cada requ
 |---|---|---|---|---|---|---|
 | [01](01-seguridad-acceso.md) | Seguridad y acceso | Parte A desplegada: todas las rutas exigen administrador | Decidir la clave; parte B | 8 | 3 | 1 |
 | [02](02-medicion-linea-base.md) | Conversaciones y línea base | Banco, 310 conversaciones, sellado y línea base | Que una persona revise la muestra | 2 | 0 | 0 |
-| [03](03-no-se-ensename.md) | «No sé, enséñame» | Diálogo, confirmar, para quién, cambiar sin mentir, ver y olvidar | Otras palabras: 5 de 47, decide Felipe; reconocer que no sabe | 14 | 4 | 2 |
-| [04](04-entender.md) | Entender mejor | Pregunta no es orden, aviso de dos preguntas, palabras desconocidas | Fuera de dominio; curva de seguridad; tipeo con fechas | 4 | 9 | 2 |
+| [03](03-no-se-ensename.md) | «No sé, enséñame» | Diálogo, confirmar, para quién, cambiar sin mentir, ver y olvidar | Otras palabras: 5 de 47, decide Felipe; reconocer que no sabe | 15 | 3 | 2 |
+| [04](04-entender.md) | Entender mejor | Pregunta no es orden, aviso de dos preguntas, palabras desconocidas | Fuera de dominio; curva de seguridad; tipeo con fechas | 4 | 11 | 0 |
 | [05](05-hilo-conversacion.md) | Hilo | Empresa implícita, cambiar de módulo, «la segunda», la corrección responde | Pronombres; retomar tras aclarar; volver a un tema | 6 | 2 | 2 |
 | [06](06-datos-por-modulo.md) | Datos por módulo | 31 herramientas con pruebas de rutas | Cuadre con pantallas; comparar períodos; rankings | 0 | 19 | 2 |
 | [07](07-acciones.md) | Acciones | Tarjeta, confirmar, cancelar, sin duplicar | No proponer lo que nadie pidió; probar «sí» y «no» | 8 | 1 | 1 |
