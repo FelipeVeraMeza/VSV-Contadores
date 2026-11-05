@@ -15,7 +15,7 @@ import os
 import re
 import sys
 import urllib.request
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -275,6 +275,17 @@ b = Clasificador.cargar(RUTA_MODELO).probabilidades("cuanto nos deben")[:3]
 revisar("la misma pregunta da siempre lo mismo", a == b)
 revisar("un resultado enorme recortado no se improvisa", "demasiado grande" in responder(
     sistema=SISTEMA, mensajes=[{"role": "user", "content": "balance"}, {"role": "user", "content": 'Resultado de consultar_balance:\n{"a": "b…"}\n\n[DATOS RECORTADOS: x]'}]))
+
+print("\n· las horas se muestran en hora de Chile")
+from motor import redactar as _redactar  # noqa: E402
+revisar("una reunión de las 10:00 no sale a las 13:00", _redactar._campo("iniciaAt", "2026-11-05T13:00:00.000Z") == "2026-11-05 10:00")
+revisar("de noche cambia también el día", _redactar._campo("iniciaAt", "2026-11-05T02:30:00.000Z") == "2026-11-04 23:30")
+revisar("en invierno son 4 horas", _redactar._campo("venceAt", "2026-07-01T14:00:00.000Z") == "2026-07-01 10:00")
+revisar("una fecha sin hora sigue siendo solo la fecha", _redactar._campo("fechaVencimiento", "2026-09-20T03:00:00.000Z") == "2026-09-20")
+revisar("un texto sin zona no se toca", _redactar._campo("x", "2026-11-05 10:30") == "2026-11-05 10:30")
+revisar("el respaldo sin base de zonas conoce el cambio de horario",
+        _redactar._desfase_chile(datetime(2026, 7, 1, tzinfo=timezone.utc)).total_seconds() == -4 * 3600
+        and _redactar._desfase_chile(datetime(2026, 11, 5, tzinfo=timezone.utc)).total_seconds() == -3 * 3600)
 
 print(f"\n{pruebas - len(fallos)}/{pruebas} pruebas pasaron")
 sys.exit(1 if fallos else 0)

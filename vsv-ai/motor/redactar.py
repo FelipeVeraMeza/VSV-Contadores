@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from motor.clasificador import normalizar
@@ -67,13 +67,39 @@ def _es_plata(clave: str, valor: Any) -> bool:
     return _num(valor) is not None and bool(set(_palabras(clave)) & _PALABRAS_PLATA)
 
 
+def _desfase_chile(instante: datetime) -> timedelta:
+    """UTC-3 en verano y UTC-4 en invierno, por si la imagen no trae la base de zonas
+    horarias: los cambios son el segundo domingo de abril y el de septiembre."""
+    def segundo_domingo(mes: int, hora: int) -> datetime:
+        d = datetime(instante.year, mes, 2, hora, tzinfo=timezone.utc)
+        return d + timedelta(days=(6 - d.weekday()) % 7)
+    return timedelta(hours=-4 if segundo_domingo(4, 3) <= instante < segundo_domingo(9, 4) else -3)
+
+
+def _hora_chile(valor: str) -> str:
+    """La API entrega la hora en UTC. Sin convertirla, una reunión de las 10:00 se
+    leía a las 13:00 (hallado en la línea base del 04-11-2026)."""
+    try:
+        instante = datetime.fromisoformat(valor.replace("Z", "+00:00"))
+    except ValueError:
+        return valor[:16].replace("T", " ")
+    if not instante.tzinfo:
+        return valor[:16].replace("T", " ")
+    try:
+        from zoneinfo import ZoneInfo
+        local = instante.astimezone(ZoneInfo("America/Santiago"))
+    except Exception:
+        local = (instante.astimezone(timezone.utc) + _desfase_chile(instante.astimezone(timezone.utc))).replace(tzinfo=None)
+    return f"{local:%Y-%m-%d %H:%M}"
+
+
 def _campo(clave: str, valor: Any) -> str:
     if isinstance(valor, bool):
         return "sí" if valor else "no"
     if _es_plata(clave, valor) or clave in ("total", "monto"):
         return pesos(valor)
     if isinstance(valor, str) and len(valor) >= 10 and valor[4:5] == "-" and valor[7:8] == "-":
-        return valor[:10] if valor[10:] in ("", "T00:00:00.000Z") or valor[10:16] in ("T00:00", "T03:00", "T04:00") else valor[:16].replace("T", " ")
+        return valor[:10] if valor[10:] in ("", "T00:00:00.000Z") or valor[10:16] in ("T00:00", "T03:00", "T04:00") else _hora_chile(valor)
     return numero(valor) if _num(valor) is not None else str(valor)
 
 
