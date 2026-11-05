@@ -17,7 +17,7 @@ Eres el ingeniero de VSV AI y respondes ante el jefe de QA, que puede frenar la 
 - No se probó contra producción, para no gastar cuota ni tocar nada.
 - En la base hay 3 administradores y 2 clientes.
 
-## Parte A: hecha el 04-11, sin desplegar
+## Parte A: hecha el 04-11 y desplegada
 
 Cada ruta pregunta a `/api/asistente/ia/estado`, que exige sesión y Administrador. Si la API no contesta, no pasa nadie (503). Prueba: `vsv-ai/tests/test_acceso_rutas.py`, 60/60. Sin el arreglo, en una copia, fallan 25.
 
@@ -35,7 +35,7 @@ Cada ruta pregunta a `/api/asistente/ia/estado`, que exige sesión y Administrad
 
 De punta a punta contra el backend real y la base falsa (`qa/ia/probar_acceso.mjs`): 18 de 24 rechazos dan 403. Los otros 6, con una sesión que no tiene formato de UUID, dan 503: tampoco pasan, pero la API responde con error en vez de rechazar.
 
-**Para desplegar:** solo VSV AI (`vsv-ai/`). No hace falta tocar el backend, ni migrar, ni variables. Reinicia VSV AI, así que hazlo fuera de una conversación en curso. Después comprueba que el chat, el resumen del día y la voz le sigan funcionando a un administrador.
+**En producción, 05-11:** con una sesión inventada `/api/resumen`, `/api/transcribir` y borrar hilo dan 403; `/openapi.json` y `/redoc` dan 404. **Falta que un administrador compruebe en la página** que el chat, el resumen del día y la voz le sigan funcionando.
 
 ## Lo que falta
 

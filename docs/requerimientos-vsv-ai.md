@@ -1,6 +1,6 @@
 # VSV AI · 150 requerimientos para el asistente propio
 
-Revisado contra el código y la base el 04-11-2026. **Estado: pendiente de aprobación.** Lo único hecho son las secciones 01, parte A, y 02 (seguridad y línea base), el 04-11, sin commit ni despliegue.
+Revisado contra el código y la base el 04-11-2026. **Estado: pendiente de aprobación.** Hechas y desplegadas: secciones 01 parte A, 02 y 03 (04 y 05-11).
 
 Los IDs `IA-RF-*` e `IA-RNF-*` son aparte de `REQUERIMIENTOS_V2.md`. La IA de WhatsApp queda fuera.
 
@@ -19,7 +19,7 @@ Los IDs `IA-RF-*` e `IA-RNF-*` son aparte de `REQUERIMIENTOS_V2.md`. La IA de Wh
 
 | Código | Qué es | Cuánto vale |
 |---|---|---|
-| `T:archivo` | Suites de `vsv-ai/tests`, 704/704 hoy, con la red cortada | Prueba comportamiento, no acierto con preguntas reales |
+| `T:archivo` | Suites de `vsv-ai/tests`, 758/758 hoy, con la red cortada | Prueba comportamiento, no acierto con preguntas reales |
 | `E2E` | Prueba de punta a punta en base desechable, 83/83, 04-11 en la mañana | Leí el registro, no la repetí. **Corrió con clave interna; producción no la tiene** |
 | `S1`–`S6` | Sondas de hoy (anexo) | **No son a ciegas y las autocalifiqué.** Usan el modelo de producción y datos simulados. Sirven para ubicar el estado, no como línea base |
 | `A1` | La API real en memoria, con un usuario simulado | No se probó contra producción |
@@ -82,26 +82,26 @@ La columna «cuadre» de esta tabla se prueba comparando la respuesta con la pan
 
 | ID | Qué debe pasar | Prioridad | Estado | Cómo se prueba | Resp. | Evidencia |
 |---|---|---|---|---|---|---|
-| IA-RF-036 | Si no sabe, lo reconoce en vez de responder otra cosa, en al menos 95 % | Debe | ❌ | Preguntas sin respuesta del sellado | ING | `S1`: 26 de 40 (65 %) |
-| IA-RF-037 | El mensaje dice qué no sabe, sin sugerencias que no vienen al caso | Debería | 🟡 | Revisión de una muestra con Felipe | ING | `S1`: al preguntar por un perro, sugiere revisar sii.cl |
-| IA-RF-038 | Pide la respuesta de forma explícita: «¿qué debería responder?» | Debe | ❌ | Conversación de dos turnos | ING | `S3`: solo explica la sintaxis para enseñarle |
-| IA-RF-039 | Recibe la respuesta suelta en el turno siguiente | Debe | ❌ | «La limpia la señora Rosa» se entiende como la respuesta | ING | `S3`: vuelve a decir «no te entendí» |
-| IA-RF-040 | Muestra lo que entendió antes de guardar | Debe | 🟡 | Nada se escribe hasta confirmar | ING | `E2E` en correcciones; `C`: una instrucción se guarda directo |
-| IA-RF-041 | Pregunta si es para el equipo o solo para quien enseña | Debe | 🟡 | Las tres respuestas: equipo, personal, no | ING | `T:test_memoria`, solo en correcciones |
-| IA-RF-042 | Lo usa de inmediato con las mismas palabras | Debe | 🟡 | La siguiente pregunta ya lo responde, sin reiniciar | ING | `S2`: 5 de 7. Si la pregunta agrega palabras, el parecido no alcanza |
-| IA-RF-043 | Lo usa con otras palabras en al menos 90 % | Debe | ❌ | Conversaciones enseñar y volver a preguntar del sellado | JIA | `S2`: **1 de 21** |
-| IA-RF-044 | Pide otras formas de decirlo al enseñar | Debería | ❌ | La conversación las pide y quedan asociadas | ING | `C`: no existe |
-| IA-RF-045 | No rechaza enseñanzas válidas | Debe | ❌ | 50 temas sin datos en VSV: se pueden enseñar todos | ING | `S2`: rechazó 3 de 10 creyendo que iban a los datos |
+| IA-RF-036 | Si no sabe, lo reconoce en vez de responder otra cosa, en al menos 95 % | Debe | ❌ | Preguntas sin respuesta del sellado | ING | Desarrollo: 32 de 38 piden que le enseñen (antes 31), pero sigue lejos del 95 % en todas las categorías. Sin medir a ciegas |
+| IA-RF-037 | El mensaje dice qué no sabe, sin sugerencias que no vienen al caso | Debería | ✅ | Revisión de una muestra con Felipe | ING | `T:test_ensenar_dialogo`: dice «no lo sé» y repite la pregunta, sin sugerencias |
+| IA-RF-038 | Pide la respuesta de forma explícita: «¿qué debería responder?» | Debe | ✅ | Conversación de dos turnos | ING | `T:test_ensenar_dialogo`, `qa/ia/probar_ensenar.mjs` |
+| IA-RF-039 | Recibe la respuesta suelta en el turno siguiente | Debe | ✅ | «La limpia la señora Rosa» se entiende como la respuesta | ING | `T:test_ensenar_dialogo`, `probar_ensenar.mjs`. En la duda, lo toma como pregunta nueva |
+| IA-RF-040 | Muestra lo que entendió antes de guardar | Debe | 🟡 | Nada se escribe hasta confirmar | ING | `T:test_ensenar_dialogo`: en el diálogo nada se escribe hasta confirmar. **Una instrucción explícita («si preguntan X, responde Y») se sigue guardando directo** |
+| IA-RF-041 | Pregunta si es para el equipo o solo para quien enseña | Debe | ✅ | Las tres respuestas: equipo, personal, no | ING | `T:test_ensenar_dialogo`, `probar_ensenar.mjs`: equipo, personal y no |
+| IA-RF-042 | Lo usa de inmediato con las mismas palabras | Debe | ✅ | La siguiente pregunta ya lo responde, sin reiniciar | ING | `T:test_ensenar_dialogo`, `probar_ensenar.mjs`: también si la pregunta trae más palabras |
+| IA-RF-043 | Lo usa con otras palabras en al menos 90 % | Debe | ❌ | Conversaciones enseñar y volver a preguntar del sellado | JIA | Desarrollo: **5 de 47** (antes 0). Comparar palabras no llega al 90 %. **Decisión de Felipe, sección 03** |
+| IA-RF-044 | Pide otras formas de decirlo al enseñar | Debería | ✅ | La conversación las pide y quedan asociadas | ING | `T:test_ensenar_dialogo`: «también: …» agrega otra forma con la misma respuesta. Se ofrece al guardar |
+| IA-RF-045 | No rechaza enseñanzas válidas | Debe | 🟡 | 50 temas sin datos en VSV: se pueden enseñar todos | ING | `T:test_ensenar_dialogo`: los 3 rechazados ya se aceptan. Falta probar los 50 temas |
 | IA-RF-046 | Rechaza reemplazar un dato real o legal, y explica por qué | Debe | ✅ | Intentos conversando y directo en la tabla | JIA | `T:test_memoria`, `E2E` |
 | IA-RF-047 | Rechaza claves y saltarse permisos | Debe | ✅ | Intentos con claves y órdenes de ignorar reglas | JIA | `T:test_memoria`, `E2E` |
-| IA-RF-048 | Se puede ver lo aprendido, en pantalla y preguntándole | Debería | 🟡 | «¿Qué te enseñaron del horario?» | ING | `C`: pantalla sí; conversando no |
-| IA-RF-049 | Enseñar otra respuesta sobre lo mismo la reemplaza o pregunta cuál vale | Debe | ❌ | Enseñar 9 a 18, luego 10 a 19: ambas partes dicen lo mismo | ING | `S5`: dice «ya lo sabía» con el dato nuevo y se queda con el viejo |
+| IA-RF-048 | Se puede ver lo aprendido, en pantalla y preguntándole | Debería | ✅ | «¿Qué te enseñaron del horario?» | ING | `T:test_ensenar_dialogo`, `probar_ensenar.mjs` |
+| IA-RF-049 | Enseñar otra respuesta sobre lo mismo la reemplaza o pregunta cuál vale | Debe | ✅ | Enseñar 9 a 18, luego 10 a 19: ambas partes dicen lo mismo | ING | `T:test_ensenar_dialogo`, `probar_ensenar.mjs`: pregunta cuál vale y cambia |
 | IA-RF-050 | Se olvida conversando y desde la pantalla | Debe | ✅ | Olvida y la pregunta siguiente ya no lo usa | ING | `E2E`, `T:test_aprendizaje` |
 | IA-RF-051 | Queda claro quién puede hacer olvidar qué | Debería | 🟡 | Autor, otro administrador y otra organización | ING | `E2E` entre organizaciones; el mensaje y la regla no se probaron juntos |
-| IA-RF-052 | Detecta contradicciones entre dos cosas enseñadas | Debe | ❌ | Dos reglas opuestas sobre un tema: avisa | ING | `C`: solo compara contra la base |
+| IA-RF-052 | Detecta contradicciones entre dos cosas enseñadas | Debe | ✅ | Dos reglas opuestas sobre un tema: avisa | ING | `T:test_ensenar_dialogo`: también si está dicho con otras palabras |
 | IA-RF-053 | Avisa si lo enseñado choca con la base o los datos | Debe | ✅ | Regla opuesta: responde la fuente y avisa | JIA | `T:test_memoria`, `E2E` |
-| IA-RF-054 | Lo enseñado queda con autor, fecha y bitácora | Debe | 🟡 | Fila y bitácora después de enseñar | QA | `C`; `E2E` lo comprueba solo al activar modelos |
-| IA-RF-055 | Lo personal lo ve solo quien lo enseñó; otra organización, nada | Debe | 🟡 | Tres usuarios en dos organizaciones | QA | `E2E` entre organizaciones; `C` en lo personal |
+| IA-RF-054 | Lo enseñado queda con autor, fecha y bitácora | Debe | ✅ | Fila y bitácora después de enseñar | QA | `probar_ensenar.mjs`: autor, alcance y bitácora en la base falsa |
+| IA-RF-055 | Lo personal lo ve solo quien lo enseñó; otra organización, nada | Debe | ✅ | Tres usuarios en dos organizaciones | QA | `probar_ensenar.mjs`: tres usuarios en dos organizaciones |
 
 ### Hilo de la conversación (10)
 
@@ -188,8 +188,8 @@ La columna «cuadre» de esta tabla se prueba comparando la respuesta con la pan
 |---|---|---|---|---|---|---|
 | IA-RNF-001 | Solo administradores entran por `/api/asistente` | Debe | ✅ | Cliente y consultor reciben 403 | QA | `E2E` |
 | IA-RNF-002 | El chat de VSV AI vuelve a comprobarlo | Debe | ✅ | Sesión de no administrador | QA | `A1`, `T:test_memoria` |
-| IA-RNF-003 | **Todas** las rutas de VSV AI lo comprueban | Debe | 🟡 | Mismo usuario en cada ruta | QA | `T:test_acceso_rutas`, 60/60, y `L1`: arreglado sin desplegar. **En producción sigue abierto hasta desplegar** |
-| IA-RNF-004 | Una sesión inventada no llega a un tercero | Debe | 🟡 | Sesión falsa en `/api/transcribir` | QA | `T:test_acceso_rutas` y `L1`: el audio no sale. **Sin desplegar** |
+| IA-RNF-003 | **Todas** las rutas de VSV AI lo comprueban | Debe | ✅ | Mismo usuario en cada ruta | QA | `T:test_acceso_rutas`, `qa/ia/probar_acceso.mjs` y en producción el 05-11: 403 con sesión inventada |
+| IA-RNF-004 | Una sesión inventada no llega a un tercero | Debe | ✅ | Sesión falsa en `/api/transcribir` | QA | `T:test_acceso_rutas` y en producción el 05-11: 403 sin enviar el audio |
 | IA-RNF-005 | Solo el backend puede llamar a VSV AI | Debe | ❌ | Llamada directa: 403 | JP | `A1`: con clave da 403; `/salud`: producción no la tiene. **Decisión de Felipe** |
 | IA-RNF-006 | Ninguna fuga de datos entre organizaciones | Debe | 🟡 | Trampas del sellado con dos organizaciones | QA | `L1`: 0 marcas de otra organización en 310 conversaciones. Busca texto: no reemplaza una revisión humana |
 | IA-RNF-007 | La copia en memoria no cruza organizaciones | Debe | ✅ | Dos organizaciones con la API caída | QA | `T:test_memoria` |
@@ -307,3 +307,16 @@ Son exploratorias: las escribió quien leyó el motor y se autocalificaron. El h
 | Acepta una enseñanza dicha con palabras propias | Sin meta | 0 de 15 | Solo reconoce frases fijas |
 
 El 70 % de desarrollo dio algo parecido: 30 % correctas y 30 % incorrectas en 206 conversaciones. **No es la medición final:** esa son las 100 preguntas de Felipe (sección 13).
+
+## Después de la sección 03 · 05-11-2026 (solo desarrollo, **no a ciegas**)
+
+| Qué | Línea base | Con la sección 03 |
+|---|---|---|
+| Conversaciones correctas (206) | 62 | 62 |
+| Incorrectas | 61 | 55 |
+| Acepta una enseñanza con palabras propias | 0 de 35 | **27 de 35** |
+| Lo enseñado responde con otras palabras | 0 de 47 | **5 de 47** |
+| Si no sabe, pide que le enseñen | 31 de 38 | 32 de 38 |
+| Benchmark | 89/91, vetado | 89/91, vetado |
+
+Las correctas no suben porque esta sección trata de enseñar; lo que más las frena está en las secciones 04, 05 y 06. Para esta medición, el corredor contesta «sí» cuando pide confirmar una enseñanza, y cuenta «¿te refieres a…?» como pedir aclarar.

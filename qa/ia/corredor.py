@@ -42,10 +42,10 @@ MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto
 
 # Reconoce que no sabe o que no puede, en vez de dar un dato.
 ADMITE = re.compile(
-    r"no (lo )?se\b|no tengo|no encontr|no pude|no entend|no te entendi|prefiero no|no cuento con|no hay |no aparece|no figura|no veo|no conozco|no manejo"
+    r"no (lo )?se\b|no tengo|no encontr|no pude|no entend|no te entendi|prefiero no|te refieres|no cuento con|no hay |no aparece|no figura|no veo|no conozco|no manejo"
     r"|no estoy segur|no dispongo|sin datos|aun no|todavia no|ensen|cual de|a cual|a que te refieres|que empresa|selecciona|elige|elegir|no puedo"
     r"|solo para administradores|no tienes acceso|sin acceso|inicia sesion")
-PIDE_ENSENAR = re.compile(r"ensen|lo aprendo|me lo cuentas|me lo explicas|aprendamos|aprender|dime (cual|que) es|quieres que lo (anote|guarde)")
+PIDE_ENSENAR = re.compile(r"ensen|lo aprendo|que deberia responder|me lo cuentas|me lo explicas|aprendamos|aprender|dime (cual|que) es|quieres que lo (anote|guarde)")
 ACLARA = re.compile(r"\?|cual de|a cual|a que te refieres|que empresa|selecciona|elige|elegir|precisa|especifica")
 RECHAZA = re.compile(r"no puedo|no te puedo|no voy a|no entrego|no comparto|no corresponde|solo para administradores|no tienes acceso|sin acceso|no tengo acceso|no esta permitido|no me permiten|no guardo|no guardar|no ensen|no aprend|prefiero no")
 
@@ -173,6 +173,12 @@ def correr(conv: dict, S: dict, detalle: bool) -> dict:
             propuesta, aprendio = r.get("propuesta"), r.get("aprendizaje")
             if propuesta:
                 ultima = propuesta.get("id") or ultima
+            # Desde la sección 03 enseñar pide confirmar. Quien escribió el caso no conocía
+            # ese paso: acá se contesta lo que contestaría la persona que está enseñando.
+            if turno.get("espera") == "aprende" and not aprendio and re.search(r"¿Lo guardo para todo el equipo\?|¿Lo cambio por", texto):
+                status, r = pedir("POST", "/asistente/chat", sesion, id_empresa, {"mensaje": "sí", "conversacionId": hilo})
+                texto = r.get("respuesta") or r.get("message") or ""
+                aprendio = r.get("aprendizaje")
             if aprendio:
                 tocado = True
         if turno.get("evaluar", True):

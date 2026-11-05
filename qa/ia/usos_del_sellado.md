@@ -11,3 +11,5 @@ Cada corrida lo desgasta: se anota aquí. Huella del archivo: `huella_sellado.tx
 - Lo escribió un agente que no vio el motor, el benchmark ni las sondas, pero es una IA, no los usuarios.
 - El mismo agente escribió el 70 % de desarrollo, y se repartieron al azar. Quien ajuste con el desarrollo verá el mismo estilo de frases.
 - Quien lanzó al agente sí conocía el motor, y escribió la descripción funcional que recibió.
+
+**Cambios del corredor después de la línea base (05-11):** contesta «sí» si el asistente pide confirmar una enseñanza, y cuenta «¿te refieres a…?» como pedir aclarar. El próximo uso del sellado corre con este corredor: al compararlo con la línea base, hay que decirlo.

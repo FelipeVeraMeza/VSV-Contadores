@@ -2,7 +2,7 @@
 
 Actualizado el 04-11-2026. Cada sección tiene su archivo y es un prompt para pegar en una sesión nueva.
 
-**Hecho hasta ahora (04-11, sin commit ni despliegue):** sección 01, parte A, y sección 02. El resto, y los 150 requerimientos, esperan la aprobación de Felipe.
+**Felipe aprobó el plan el 04-11.** Hechas y desplegadas: sección 01 parte A, sección 02 y sección 03.
 
 **Línea base a ciegas:** 37,5 % correctas, 32,7 % incorrectas, 0 fugas detectadas. Detalle al final de [requerimientos-vsv-ai.md](../requerimientos-vsv-ai.md).
 
@@ -15,7 +15,7 @@ Todas leen [00-reglas-comunes.md](00-reglas-comunes.md). El detalle de cada requ
 
 ## Lo que ya se hizo en general
 - Revisión del código, la base y `/salud`, sin cambiar nada.
-- Suites 704/704 con la red cortada, y benchmark 89/91, vetado.
+- Suites 758/758 con la red cortada, y benchmark 89/91, vetado.
 - Los 150 requerimientos escritos, con su forma de probarse.
 - Sondas exploratorias. **No son a ciegas ni son la línea base.**
 - Banco de pruebas en `qa/ia/`: 310 conversaciones, con 104 selladas y medidas.
@@ -24,9 +24,9 @@ Todas leen [00-reglas-comunes.md](00-reglas-comunes.md). El detalle de cada requ
 
 | # | Sección | Lo que ya se hizo | Lo que falta | ✅ | 🟡 | ❌ |
 |---|---|---|---|---|---|---|
-| [01](01-seguridad-acceso.md) | Seguridad y acceso | Parte A: todas las rutas exigen administrador, sin desplegar | Desplegar; decidir la clave; parte B | 6 | 5 | 1 |
+| [01](01-seguridad-acceso.md) | Seguridad y acceso | Parte A desplegada: todas las rutas exigen administrador | Decidir la clave; parte B | 8 | 3 | 1 |
 | [02](02-medicion-linea-base.md) | Conversaciones y línea base | Banco, 310 conversaciones, sellado y línea base | Que una persona revise la muestra | 2 | 0 | 0 |
-| [03](03-no-se-ensename.md) | «No sé, enséñame» | Enseñar con frases fijas, corregir y olvidar | Diálogo real; otras palabras (hoy 1 de 21); no mentir al corregir | 4 | 8 | 8 |
+| [03](03-no-se-ensename.md) | «No sé, enséñame» | Diálogo, confirmar, para quién, cambiar sin mentir, ver y olvidar | Otras palabras: 5 de 47, decide Felipe; reconocer que no sabe | 14 | 4 | 2 |
 | [04](04-entender.md) | Entender mejor | Clasificador de 39 intenciones; fechas | No confundir preguntas con órdenes; fuera de dominio; varias preguntas | 2 | 10 | 3 |
 | [05](05-hilo-conversacion.md) | Hilo | «¿Y en septiembre?» | Empresa implícita; cambiar módulo o persona; pronombres | 2 | 2 | 6 |
 | [06](06-datos-por-modulo.md) | Datos por módulo | 31 herramientas con pruebas de rutas | Cuadre con pantallas; comparar períodos; rankings | 0 | 19 | 2 |
@@ -37,7 +37,7 @@ Todas leen [00-reglas-comunes.md](00-reglas-comunes.md). El detalle de cada requ
 | [11](11-operacion.md) | Rendimiento y operación | Fallas de la API controladas; identificadores | Medir tiempos, memoria y pool; alertas; hilo tras reinicio | 6 | 4 | 5 |
 | [12](12-voz-privacidad-independencia.md) | Voz, privacidad e independencia | Texto sin terceros; enmascarado y borrado | Comparar voz sin Groq; documentación; plazo con el abogado | 4 | 3 | 1 |
 | [13](13-medicion-final.md) | Exactitud y medición final | Cifras solo de los datos | Tus 100 preguntas y una semana de uso | 3 | 1 | 2 |
-| | **Total** | | | **45** | **64** | **41** |
+| | **Total** | | | **58** | **57** | **35** |
 
 ## Fuera de VSV AI
 
@@ -50,7 +50,7 @@ Todas leen [00-reglas-comunes.md](00-reglas-comunes.md). El detalle de cada requ
 
 | Paso | Secciones | Por qué |
 |---|---|---|
-| Hecho | 01, parte A, y 02 | Falta desplegar la 01 y revisar la muestra de la 02 |
+| Hecho | 01 parte A, 02 y 03 | Falta revisar la muestra de la 02 y decidir la meta de la 03 |
 | Ya, cuando quieras | 14 y 15 | Son independientes. **Las claves de la 15 no deberían esperar** |
 | 3 | 09 | Previred caduca el 01-12-2026. Se puede avanzar en paralelo |
 | 4 | 03, después 04, después 05 | El corazón de Jarvis, en el orden de la prioridad |
