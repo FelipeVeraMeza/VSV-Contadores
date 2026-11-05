@@ -33,7 +33,9 @@ Corre las pruebas: `cd vsv-ai`, y `python tests/test_*.py` uno por uno. Deben pa
 
 ## Pendiente del incidente del 04-11-2026
 
-Entre las 10:04 y las 11:25 (hora de Chile) el pool estuvo en solo lectura por el seguro de una prueba. Ya se corrigió. No sé si producción usa ese pool ni si le fallaron escrituras. Busca en los registros del backend en Railway `read-only transaction` o `25006` en ese rango y dime qué falló. Lo primero que necesito saber es si quedó algo sin guardar, como facturas, pagos o logins.
+Entre las 10:04 y las 11:25 (hora de Chile; 13:04 a 14:25 UTC) el pool estuvo en solo lectura por el seguro de una prueba. Ya se corrigió. No sé si producción usa ese pool ni si le fallaron escrituras. Busca en los registros del backend en Railway `read-only transaction` o `25006` en ese rango y dime qué falló. Lo primero que necesito saber es si quedó algo sin guardar, como facturas, pagos, logins o mensajes de WhatsApp.
+
+Lo que ya se revisó en la base: en esa franja sí entraron escrituras (`whatsapp_credencial` 12, normal; `whatsapp_mensaje` 4, cuando el promedio es 32, y sin ninguno entre las 09:00 y las 10:40), y hubo 0 en `bitacora_sistema`, `documentos_emitidos`, `cobro_mensual` y `correo_envio`. Eso no prueba pérdidas ni descarta que las haya: solo los registros lo dicen.
 
 ## Pasos, en este orden
 
@@ -42,7 +44,7 @@ Entre las 10:04 y las 11:25 (hora de Chile) el pool estuvo en solo lectura por e
 3. **Desplegar el backend y el frontend** con la variable puesta. Todavía sin motor: el asistente sigue con su proveedor actual. Comprueba:
    - un administrador sigue usando el asistente;
    - un Consultor o un Cliente recibe 403 en `/api/asistente/*` y no ve el botón.
-4. **Desplegar VSV AI** con la clave, sin cambiar de proveedor. `/salud` debe decir `"clave_interna": true`. Un POST directo a `/api/chat` sin clave debe dar 403. Comprueba que el camino de Groq siga respondiendo.
+4. **Desplegar VSV AI** con la clave, sin cambiar de proveedor. Va siempre después del backend: al revés, rechaza al backend con 403 y cada pregunta falla aunque el panel se vea disponible. `/salud` debe decir `"clave_interna": true`. Un POST directo a `/api/chat` sin clave debe dar 403. Comprueba que el camino de Groq siga respondiendo.
 5. **Migración:** muéstrame `2026-11-04_ia_memoria.sql` y, con mi visto bueno, aplícala. Solo agrega 5 tablas: `ia_base_conocimiento`, `ia_regla`, `ia_interaccion`, `ia_ejemplo` e `ia_modelo`. `ia_conocimiento` ya existe y no se altera. Se ensayó en una base desechable: se repite sin error y la reversa funciona.
 6. **Cargar la memoria**, desde este computador con la sesión de un administrador de la organización dueña, sin imprimirla: `python -m motor.entrenar --solo-guardar` y después `python -m motor.sembrar`. Debe cargar 160 preguntas, 111 sinónimos, 3.663 frases y 1 modelo activo.
 7. **Cambiar a `VSV_AI_PROVEEDOR=vsv`** en VSV AI, con mi visto bueno, y reiniciar. Para volver atrás basta con poner el proveedor anterior: no toca la base.

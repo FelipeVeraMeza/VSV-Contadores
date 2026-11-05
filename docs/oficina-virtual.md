@@ -14,7 +14,7 @@ Estado al 20-10-2026. Venta de la oficina virtual anual de Simple Pyme, de punta
 | 2. Pago | Cliente | Escribe su correo y paga **$53.550** ($45.000 + IVA) con Flow. El monto lo pone el servidor. |
 | 3. Datos | Cliente | ¿Empresa o persona natural? (y, si es persona, su inicio de actividades). Razón social, RUT, representante, domicilio **donde vive el representante**, comuna, correo, teléfono, giro, código SII y si la empresa es nueva o se traslada. |
 | 4. Contrato | Cliente | Lee el contrato en la página (o en PDF), corrige si hace falta y lo **acepta**. Queda congelado con su sha256, IP, navegador y versión. |
-| 5. Firma | Simple Pyme | **Modo guiado**: Matías descarga el contrato aceptado, lo sube a MiGrup con los 2 firmantes y lo marca «Enviado a MiGrup». |
+| 5. Firma | Simple Pyme | **Modo guiado**: Matías descarga el contrato aceptado, lo sube a MiGrup con los 2 firmantes y lo marca «Enviado a MiGrup». Con `MIGRUP_AUTOMATICO=1` lo hace el robot (ver «Robot de firma»), que está construido pero apagado. |
 | 6. Entrega | Sistema | Al subir el PDF firmado, sale solo el correo final con el contrato firmado y los anexos activos. |
 
 Después: **«Dar de alta en el CRM»** desde el detalle de la solicitud.
@@ -105,7 +105,7 @@ Estados de excepción: `pago_rechazado`, `devolucion_solicitada`, `devuelta`, `r
 3. **Dominio: no hace falta.** El módulo vive dentro de VSV Contadores. Los anuncios apuntan a `https://vsv-contadores.vercel.app/oficina-virtual?utm_source=…`. Si algún día se quiere un dominio propio, el código ya reconoce `simple-pyme.cl`: basta con agregarlo en Vercel y definir `OV_URL_PUBLICA`.
 4. **Anexos:** entrar a *Oficina Virtual → Anexos* y subir «Dominio Vigente Ene 26.pdf» y «recepción final.pdf» (están en `C:\Users\felip\Downloads`). **No van a git**: traen datos personales de los dueños del inmueble.
 5. **MiGrup:**
-   - revisar la cuenta con Matías y ver si tiene API (hoy funciona en modo guiado);
+   - la API interna ya se conoce y el robot está construido (ver «Robot de firma en MiGrup»); hoy sigue en modo guiado;
    - después, **pedirle a Matías que cambie la clave**, porque quedó escrita en WhatsApp.
 
 ---
@@ -158,7 +158,7 @@ Pruebas: `qa/casos/ov-*.test.mjs`. Las que tocan la base corren dentro de una tr
 | RF-07 Borrador fiel | Cumplido | B76–B94, F20, P10–P11 |
 | RF-08 Corregir y aceptar | Cumplido | F23, F28, F32 |
 | RF-09 Fecha coherente | Cumplido | F27 |
-| RF-10 Firma en MiGrup | Cumplido en modo guiado (sin API) | F53, F55 |
+| RF-10 Firma en MiGrup | Cumplido en modo guiado; robot probado solo contra un MiGrup de mentira, apagado | F53, F55, M01–M25, R00–R79 |
 | RF-11 Entrega solo con todas las firmas | Cumplido | F52, F55–F58b |
 | RF-12 Devolución | Cumplido | F44–F51 |
 | RF-13 Seguimiento interno | Cumplido | F60–F63, M32–M36 |
@@ -182,7 +182,29 @@ Pruebas: `qa/casos/ov-*.test.mjs`. Las que tocan la base corren dentro de una tr
   - el .docx de Descargas (13:57) todavía dice «$53.550 (setenta mil pesos) más IVA… $83.300» en la 3ª. Se usó el texto que Matías confirmó a las 15:03 ($45.000 + IVA = $53.550);
   - en la persona natural, la 9ª dice «contacto real **del cliente**» (no hay representante) y la comparecencia conserva «con domicilio para fines judiciales en», por coherencia con la 9ª. Confirmar con Matías.
 - **Boleta electrónica de venta (39):** el robot no existe. Construirlo es un trabajo aparte y necesita el visto bueno de Felipe.
-- **MiGrup con API:** si existe, el conector va en `src/services/migrup/` con su token en `MIGRUP_*`.
+- **Robot de firma en MiGrup (04-11-2026):** construido y **apagado**; ver la sección siguiente.
+
+## Robot de firma en MiGrup
+
+**Estado al 04-11-2026:** construido y probado contra un MiGrup de mentira. **Nunca ha hablado con migrup.cl**: falta el envío real de prueba, que requiere permiso de Felipe en ese momento. Las rutas salieron del código de la página de MiGrup y pueden cambiar.
+
+Para encenderlo, en este orden:
+
+1. Felipe aplica `src/DatabaseThings/migrations/2026-11-04_ov_migrup_robot.sql` (se deshace con su `ROLLBACK_`).
+2. Matías confirma que acepta la firma automática con su certificado: al enviar, firma en ese mismo momento.
+3. Envío real de prueba, con permiso: un PDF «PRUEBA — NO FIRMAR». Confirma el login, el id que devuelve MiGrup (`src/services/migrup/cliente.js`) y que el sello cae sobre la línea.
+4. En Railway: `MIGRUP_RUN`, `MIGRUP_CLAVE`, `MIGRUP_CLAVE_FIRMA` y, al final, `MIGRUP_AUTOMATICO=1`.
+
+Cómo se comporta:
+
+- **Un contrato se envía una sola vez.** `migrup_estado` pasa a `enviando` con un UPDATE condicional.
+- **Antes de la llamada de envío** no existe ningún documento: un login fallido se reintenta en el barrido, hasta 3 veces.
+- **Desde esa llamada no se reintenta nunca:** Matías pudo haber firmado. Queda en `error`, con la tarea abierta y el aviso de revisar MiGrup.
+- **Las solicitudes antiguas en «aceptada» no salen solas al encenderlo:** el barrido solo retoma las que el robot ya tocó (`migrup_tomado_at`).
+- **Modo prueba:** una `PRUEBA-…` o `OV_MODO_PRUEBA=1` se simula y nunca abre MiGrup.
+- **Firma secuencial:** primero Matías, después el cliente.
+
+Las firmas se ubican leyendo el PDF aceptado (`src/lib/ovFirmasMigrup.js`). Desde el 04-11 hay 85 pt sobre la línea de firma: antes el sello pisaba 5 pt el último párrafo. Los contratos ya aceptados no cambian.
 - **Concurrencia real:** las pruebas van por una sola conexión. El `FOR UPDATE` y el UPDATE condicional de la factura son los mecanismos, pero dos conexiones simultáneas no se probaron.
 
 ---

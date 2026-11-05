@@ -27,6 +27,7 @@ const leerLogo = () => {
 const VERDE = '#1fa34a';
 const GRIS = '#2f3a40';
 const MARGEN = { top: 92, bottom: 64, left: 64, right: 64 };
+const ESPACIO_SOBRE_FIRMAS = 85;
 
 export const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
@@ -75,8 +76,11 @@ export async function generarContratoPdf(datos) {
   }
 
   // Firmas: las dos columnas juntas, nunca partidas entre páginas.
-  if (doc.y > doc.page.height - MARGEN.bottom - 130) doc.addPage();
-  doc.moveDown(3);
+  // 04-11-2026: el sello de MiGrup mide 53 pt y va sobre la línea. Con moveDown(3)
+  // pisaba 5 pt el último párrafo (medido en qa/casos/ov-firma-posicion). Los
+  // contratos ya aceptados no cambian: se guardan como bytes en ov_documento.
+  if (doc.y > doc.page.height - MARGEN.bottom - (ESPACIO_SOBRE_FIRMAS + 70)) doc.addPage();
+  doc.y += ESPACIO_SOBRE_FIRMAS;
   const y0 = doc.y;
   const col = (ancho - 40) / 2;
   c.firmas.forEach((lineas, i) => {

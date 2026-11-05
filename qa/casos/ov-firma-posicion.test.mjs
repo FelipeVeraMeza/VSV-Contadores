@@ -1,0 +1,138 @@
+// ============================================================================
+// OFICINA VIRTUAL · DÓNDE VAN LAS FIRMAS EN MIGRUP · 04-11-2026
+// ----------------------------------------------------------------------------
+// Sin base ni red. Lee contratos REALES generados con generarContratoPdf: la
+// línea de firma sube o baja según el largo del contrato, por eso no hay
+// coordenadas fijas. Los números de referencia salen de lo medido el 28-10 en
+// PRUEBA-2026-0594: Matías X≈120, cliente X≈382, Y = base del nombre + 15.
+// ============================================================================
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { generarContratoPdf } from '../../src/services/ov/contratoPdf.js';
+import { validarDatos } from '../../src/lib/ovSolicitud.js';
+import { actividadPorCodigo } from '../../src/lib/actividadesSii.js';
+import {
+  ALTO_SELLO, posicionFirmas, nombreDocumento, separarNombre, rutParaMigrup,
+} from '../../src/lib/ovFirmasMigrup.js';
+import { leerUltimaPagina } from '../../src/services/migrup/leerPdf.js';
+import { DATOS_EMPRESA, DATOS_PERSONA, RUT_REP } from '../ovArnes.mjs';
+
+const REPRESENTANTE = 'MATÍAS IGNACIO OLIVOS BUSTAMANTE';
+const fechas = { fechaContrato: '2026-11-04', inicioVigencia: '2026-11-04', finVigencia: '2027-11-03' };
+const datos = (base) => {
+  const v = validarDatos(base);
+  assert.ok(v.ok, JSON.stringify(v.errores));
+  return { ...v.datos, ...fechas };
+};
+const leer = async (d) => leerUltimaPagina((await generarContratoPdf(d)).pdf);
+const medir = (pagina, nombreCliente) => posicionFirmas({ ...pagina, representante: REPRESENTANTE, cliente: nombreCliente });
+
+describe('posicionFirmas con contratos reales', () => {
+  test('M01 empresa: cada recuadro en su columna y sobre su línea', async () => {
+    const d = datos(DATOS_EMPRESA);
+    const p = await leer(d);
+    const r = medir(p, d.repNombre);
+    assert.equal(r.pagina, p.paginas);
+    assert.ok(Math.abs(r.simplePyme.x - 120) < 12, `X de Matías: ${r.simplePyme.x}`);
+    assert.ok(Math.abs(r.cliente.x - 382) < 12, `X del cliente: ${r.cliente.x}`);
+    assert.equal(r.simplePyme.y, r.cliente.y);
+    assert.equal(r.simplePyme.y, Math.round(r.baseNombre + 15));
+  });
+  test('M02 persona natural: una columna derecha más corta, misma altura', async () => {
+    const d = datos(DATOS_PERSONA('segunda'));
+    const r = medir(await leer(d), d.repNombre);
+    assert.equal(r.simplePyme.y, r.cliente.y);
+    assert.ok(r.cliente.x > 306, 'el cliente va a la derecha');
+  });
+  test('M03 cabe el sello sobre la línea: no pisa el texto de arriba (D4)', async () => {
+    for (const base of [DATOS_EMPRESA, DATOS_PERSONA('segunda')]) {
+      const d = datos(base);
+      const r = medir(await leer(d), d.repNombre);
+      assert.ok(r.holgura >= 0, `el sello de ${ALTO_SELLO} pt pisa el texto por ${-r.holgura} pt`);
+    }
+  });
+  test('M04 contratos de distinto largo: siempre en la última página y dentro de ella', async () => {
+    const varios = [1, 2, 4, 8].map((n) => {
+      const actividades = ['620200', '702000', '691100', '692000', '631100', '702000', '731001', '749009']
+        .slice(0, n).map(actividadPorCodigo).filter(Boolean);
+      return { ...datos(DATOS_EMPRESA), actividades, repDireccion: 'Avenida muy larga '.repeat(n) };
+    });
+    const paginas = new Set();
+    for (const d of varios) {
+      const p = await leer(d);
+      const r = medir(p, d.repNombre);
+      paginas.add(p.paginas);
+      assert.equal(r.pagina, p.paginas);
+      assert.ok(r.cliente.y > 40 && r.cliente.y + ALTO_SELLO < p.alto - 60, `fuera de la página: ${r.cliente.y}`);
+      assert.ok(r.holgura >= 0, `pisa el texto por ${-r.holgura} pt (${p.paginas} páginas)`);
+    }
+    assert.ok(paginas.size >= 1);
+  });
+  test('M05 un nombre largo que se parte en dos líneas se reconoce igual', async () => {
+    const repNombre = 'Juana Antonia de las Mercedes Prueba Fernández de la Fuente Soto';
+    const d = datos({ ...DATOS_EMPRESA, repNombre });
+    const r = medir(await leer(d), d.repNombre);
+    assert.equal(r.simplePyme.y, r.cliente.y);
+  });
+  test('M06 un nombre con tildes y minúsculas calza igual', async () => {
+    const d = datos({ ...DATOS_EMPRESA, repNombre: 'María José Ñáñez Ríos' });
+    const r = medir(await leer(d), 'MARIA JOSE NANEZ RIOS');
+    assert.ok(r.cliente.x > 306);
+  });
+  test('M07 si falta el nombre de Simple Pyme: error, no adivina', async () => {
+    const d = datos(DATOS_EMPRESA);
+    const p = await leer(d);
+    assert.throws(() => posicionFirmas({ ...p, representante: 'OTRA PERSONA', cliente: d.repNombre }), /no aparece/i);
+  });
+  test('M08 si el cliente no está en la fila de firmas: error, no adivina', async () => {
+    const d = datos(DATOS_EMPRESA);
+    const p = await leer(d);
+    assert.throws(() => medir(p, 'PEDRO PICAPIEDRA'), /no aparece/i);
+  });
+  test('M09 un PDF sin firmas: error', async () => {
+    assert.throws(() => posicionFirmas({ paginas: 1, alto: 792, ancho: 612, items: [{ str: 'Hola', x: 10, y: 10, ancho: 10 }], representante: REPRESENTANTE, cliente: 'X' }), /no aparece/i);
+  });
+  test('M10 leerUltimaPagina rechaza lo que no es PDF', async () => {
+    await assert.rejects(leerUltimaPagina(Buffer.from('no soy un pdf')));
+  });
+  test('M11 el nombre del cliente en otra línea que no es la de firmas no engaña', () => {
+    const items = [
+      { str: 'MATÍAS IGNACIO OLIVOS BUSTAMANTE', x: 100, y: 500, ancho: 150 },
+      { str: 'JUANA SOTO', x: 400, y: 700, ancho: 60 },
+    ];
+    assert.throws(() => posicionFirmas({ paginas: 6, alto: 792, ancho: 612, items, representante: REPRESENTANTE, cliente: 'Juana Soto' }), /no aparece/i);
+  });
+});
+
+describe('Datos para MiGrup', () => {
+  test('M20 el nombre del documento nunca pasa de 20 caracteres (límite de MiGrup)', () => {
+    assert.equal(nombreDocumento('OV-2026-0594'), 'OV-2026-0594.pdf');
+    assert.equal(nombreDocumento('PRUEBA-2026-0594'), 'PRUEBA-2026-0594.pdf');
+    const largo = nombreDocumento('PRUEBA-2026-123456789');
+    assert.ok(largo.length <= 20, largo);
+    assert.match(largo, /123456789\.pdf$/);
+  });
+  test('M21 nombres y apellidos', () => {
+    assert.deepEqual(separarNombre('Juana Prueba Soto'), { nombres: 'Juana', paterno: 'Prueba', materno: 'Soto' });
+    assert.deepEqual(separarNombre('Juana Antonia Prueba Soto'), { nombres: 'Juana Antonia', paterno: 'Prueba', materno: 'Soto' });
+    assert.deepEqual(separarNombre('  Juana   Soto '), { nombres: 'Juana', paterno: 'Soto', materno: '' });
+  });
+  test('M22 apellidos con partícula quedan enteros', () => {
+    assert.deepEqual(separarNombre('Ana María de la Fuente Soto'), { nombres: 'Ana María', paterno: 'de la Fuente', materno: 'Soto' });
+    assert.deepEqual(separarNombre('Pedro Del Río'), { nombres: 'Pedro', paterno: 'Del Río', materno: '' });
+  });
+  test('M23 un nombre sin apellido no se puede enviar: error', () => {
+    assert.throws(() => separarNombre('Juana'), /apellido/i);
+    assert.throws(() => separarNombre(''), /apellido/i);
+  });
+  test('M24 el RUT va sin puntos ni dígito verificador, y el dígito aparte', () => {
+    const [cuerpo, dv] = RUT_REP.split('-');
+    assert.deepEqual(rutParaMigrup(RUT_REP), { rut: cuerpo, digitoVerificador: dv });
+    const conPuntos = `${cuerpo.slice(0, 2)}.${cuerpo.slice(2, 5)}.${cuerpo.slice(5)}-${dv}`;
+    assert.deepEqual(rutParaMigrup(conPuntos), { rut: cuerpo, digitoVerificador: dv });
+  });
+  test('M25 un RUT inválido: error', () => {
+    assert.throws(() => rutParaMigrup('12345678-0'), /RUT/);
+    assert.throws(() => rutParaMigrup(''), /RUT/);
+  });
+});

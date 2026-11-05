@@ -138,8 +138,11 @@ Lo que sabe vive en la base. Para pasarse a este motor, **en este orden**:
 
 1. Aplicar `src/DatabaseThings/migrations/2026-11-04_ia_memoria.sql`. Solo agrega
    cinco tablas; `ROLLBACK_2026-11-04_ia_memoria.sql` las saca.
-2. Desplegar el backend y VSV AI con el código nuevo y `VSV_AI_CLAVE_INTERNA` en los
-   dos. Con Groq todo sigue igual: el motor no se usa hasta el paso 4.
+2. Desplegar **primero el backend y el frontend**, con `VSV_AI_CLAVE_INTERNA` puesta en
+   el backend, y **después VSV AI** con la misma clave. Al revés, VSV AI rechaza al backend
+   con 403: el panel se ve disponible, porque `/salud` no pide clave, y cada pregunta
+   termina en «El asistente no pudo responder». Con Groq todo sigue igual: el motor no se
+   usa hasta el paso 4.
 3. Cargar la memoria, desde un computador con el repo y la sesión de un administrador
    de la organización dueña. No hace falta nada en la imagen; se puede repetir:
 

@@ -107,6 +107,9 @@ export async function migrupEnviado(organizacionId, id, usuario) {
     const s = await bloquearPorId(c, id, organizacionId);
     if (!s) throw new ErrorOv('No existe esa solicitud.', 404);
     if (s.estado === 'en_firma') return s;
+    // 04-11-2026: si el robot lo está enviando, marcarlo a mano y subirlo a mano
+    // terminaría en dos documentos firmados con el certificado de Matías.
+    if (s.migrup_estado === 'enviando') throw new ErrorOv('El robot está enviando este contrato a MiGrup. Espera un momento y revisa.', 409);
     return transicionar(c, s, 'en_firma', { ...quien(usuario), detalle: 'Contrato enviado a firma en MiGrup', campos: { migrup_estado: 'enviado', migrup_enviado_at: new Date() } });
   });
 }

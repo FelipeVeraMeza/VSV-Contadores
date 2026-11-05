@@ -100,6 +100,7 @@ const COLUMNAS = new Set([
   'aceptado_at', 'aceptado_ip', 'aceptado_ua', 'migrup_estado', 'migrup_enviado_at', 'firmado_at', 'correo_entregado_at',
   'correo_resultado', 'devolucion_solicitada_at', 'devolucion_datos_enc', 'devolucion_hecha_at', 'rechazo_motivo',
   'empresa_id', 'persona_id', 'tarea_id', 'alta_at', 'vencida_at', 'actividades',
+  'migrup_id', 'migrup_error', 'migrup_intentos', 'migrup_tomado_at',
 ]);
 
 function sets(campos, desde) {
@@ -558,7 +559,7 @@ const ADMIN_URL = () => `${(process.env.FRONTEND_URL || 'https://vsv-contadores.
  * día, se regenera con la fecha de hoy y se le pide revisarlo de nuevo (RF-09):
  * el contrato dice «En Providencia, a [fecha]» y empieza ese día.
  */
-export async function aceptar(token, { sha256, ip = null, ua = null } = {}, { hoy = hoyChile(), emitir = null } = {}) {
+export async function aceptar(token, { sha256, ip = null, ua = null } = {}, { hoy = hoyChile(), emitir = null, firmar = null } = {}) {
   const r = await enTransaccion(async (c) => {
     let s = await buscarPorToken(c, token, { bloquear: true });
     if (!s) return null;
@@ -640,6 +641,10 @@ export async function aceptar(token, { sha256, ip = null, ua = null } = {}, { ho
       const lanzar = emitir || ((id) => import('./documentoTributario.js').then((m) => m.emitirDocumento(id)));
       setImmediate(() => { Promise.resolve(lanzar(r.s.id)).catch((e) => console.error(`❌ [OV] ${r.s.codigo}: emisión del documento:`, e.message)); });
     }
+    // 04-11-2026: el robot de MiGrup, apagado salvo MIGRUP_AUTOMATICO=1. Tampoco
+    // se espera: si falla, sigue abierta la tarea manual creada arriba.
+    const lanzarFirma = firmar || ((id) => import('./firmaMigrup.js').then((m) => m.enviarAFirma(id)));
+    setImmediate(() => { Promise.resolve(lanzarFirma(r.s.id)).catch((e) => console.error(`❌ [OV] ${r.s.codigo}: envío a MiGrup:`, e.message)); });
   }
   return { regenerado: r.regenerado, solicitud: vistaPublica(r.s, r.extras) };
 }
