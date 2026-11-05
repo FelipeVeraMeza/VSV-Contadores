@@ -28,11 +28,27 @@
 //   null    nada calza
 // Solo «exacta» y «alta» entran en la aprobación en bloque; «registrado» se
 // archiva en bloque aparte (no cambia ninguna factura).
+//
+// UN PAGO ANTERIOR A LA FACTURA · 04-11-2026
+// Cualquier propuesta a una factura emitida después del pago baja un nivel y lo
+// avisa, salvo que la orden de Flow la nombre: ahí la orden es la prueba. Y si
+// la factura del mes de ese pago ya figura pagada a mano, se propone esa: con 16
+// casos en la bandeja, 11 tenían una factura ya pagada que calzaba por monto.
+//
+// UN PAGO POSTERIOR A LA MARCA · 04-11-2026
+// Flow no deja anular una orden por API: el enlace sigue abierto después de
+// marcar pagada su factura. Un pago que llega más de un día después de la marca
+// no es el que la pagó: puede ser un cobro doble. No se liga solo, se avisa y se
+// deja elegir. Medido el 04-11: en 24 de 26 el pago no es posterior a la marca.
 
 export const TOLERANCIA = 1 // pesos: redondeo del IVA ($59.499 vs $59.500)
 export const EN_BLOQUE = new Set(['exacta', 'alta'])
 const MAX_CANDIDATAS = 8
 const MAX_COMBINAR = 8 // facturas de una empresa que se prueban en combinaciones
+// Entre el pago y el día en que se marcó pagada a mano su factura. Medido el
+// 04-11: 1 a 4 días. Con facturas mensuales, 15 días no alcanzan a otro mes.
+const DIAS_PAGO_CERCANO = 15
+const DIAS_TRAS_LA_MARCA = 1
 
 const redondo = (n) => Math.round(Number(n) || 0)
 const igual = (a, b) => Math.abs(redondo(a) - redondo(b)) <= TOLERANCIA
@@ -95,6 +111,18 @@ export function proponer(pago = {}, { cobros = [], correos = new Map(), yaPagada
 
   // Un pago anterior a la emisión de una factura no la pagó (salvo anticipo).
   const posterior = (c) => !pago.fecha || !c.emision || String(pago.fecha).slice(0, 10) >= String(c.emision).slice(0, 10)
+  const ojoFecha = (lista) => (lista.every(posterior) ? '' : ' · ojo: el pago es anterior a la factura')
+  const porFecha = (conf, lista) => (lista.every(posterior) ? conf : bajar[conf])
+  // Facturas ya pagadas a mano que explican este pago: ya existían cuando se
+  // pagó, son por ese monto y se marcaron pagadas por esos mismos días.
+  const distancia = (c) => Math.abs(new Date(c.fechaPago) - new Date(pago.fecha)) / 864e5
+  const trasLaMarca = (c) => Boolean(pago.fecha && c.fechaPago)
+    && (new Date(String(pago.fecha).slice(0, 10)) - new Date(c.fechaPago)) / 864e5 > DIAS_TRAS_LA_MARCA
+  const pagoDoble = (c) => `la factura ${c.folio || 's/folio'} (${c.periodo || ''}, ${pesos(c.monto)}) ya figuraba pagada el ${c.fechaPago}, antes de este pago: posible pago doble. Revisa antes de ligarlo.`
+  const pagadasDelMomento = (deEmpresas) => (!pago.fecha ? [] : yaPagadas
+    .filter((c) => deEmpresas.has(c.empresaId) && igual(c.monto, monto) && c.fechaPago && posterior(c) && !trasLaMarca(c) && distancia(c) <= DIAS_PAGO_CERCANO)
+    .sort((a, b) => distancia(a) - distancia(b)))
+  const pagadaLaExplica = (r, futura) => `su factura ${r.folio || 's/folio'} (${r.periodo || ''}, ${pesos(r.monto)}) ya figura pagada el ${r.fechaPago} y la ${futura.folio || 's/folio'} se emitió después (${futura.emision}): se liga a la pagada. Revisa si no era para otra.`
 
   // 1 · LA ORDEN DE FLOW NOMBRA LA FACTURA
   let avisoOrden = ''
@@ -109,6 +137,15 @@ export function proponer(pago = {}, { cobros = [], correos = new Map(), yaPagada
       return res('media', `La orden es de la ${etiqueta(c)}, pero paga ${pesos(monto)}: sobran ${pesos(monto - c.saldo)} por revisar.`,
         aplicarTodo([c]), { excedente: monto - c.saldo })
     }
+    // Si esa factura se marcó pagada a mano, este pago es de ella: proponer otra
+    // pendiente daría por pagada una factura que el cliente sigue debiendo.
+    const pagadaDeLaOrden = yaPagadas.find((y) => y.id === pago.cobroOrdenId)
+    if (pagadaDeLaOrden && igual(pagadaDeLaOrden.monto, monto)) {
+      const r = pagadaDeLaOrden
+      if (trasLaMarca(r)) return res('media', `La orden de Flow nombra una factura ya pagada: ${pagoDoble(r)}`, [], { candidatas: [r] })
+      return res('registrado', `La orden de Flow es de la factura ${r.folio || 's/folio'} (${r.periodo || ''}, ${pesos(r.monto)}), que ya figura pagada${r.fechaPago ? ` el ${r.fechaPago}` : ''}: se liga a ella sin cambiarla.`,
+        [{ cobroId: r.id, monto }])
+    }
     avisoOrden = 'La factura de la orden ya no está pendiente. '
   }
 
@@ -117,7 +154,7 @@ export function proponer(pago = {}, { cobros = [], correos = new Map(), yaPagada
   if (folios.length) {
     const conFolio = pendientes.filter((c) => c.folio && folios.includes(String(c.folio)) && igual(c.saldo, monto))
     if (conFolio.length === 1) {
-      return res(avisoOrden ? 'media' : 'alta', `${avisoOrden}El pago menciona el N° ${conFolio[0].folio} y el monto es el saldo de esa ${etiqueta(conFolio[0])}.`,
+      return res(porFecha(avisoOrden ? 'media' : 'alta', conFolio), `${avisoOrden}El pago menciona el N° ${conFolio[0].folio} y el monto es el saldo de esa ${etiqueta(conFolio[0])}${ojoFecha(conFolio)}.`,
         aplicarTodo(conFolio))
     }
   }
@@ -135,7 +172,7 @@ export function proponer(pago = {}, { cobros = [], correos = new Map(), yaPagada
     // ¿Ya figura pagada una factura suya por ese monto? (registrada a mano)
     const registrada = () => {
       const delMonto = yaPagadas
-        .filter((c) => c.empresaId === empresaId && igual(c.monto, monto))
+        .filter((c) => c.empresaId === empresaId && igual(c.monto, monto) && !trasLaMarca(c))
         .sort((a, b) => Math.abs(new Date(a.fechaPago || a.emision || 0) - new Date(pago.fecha || 0))
           - Math.abs(new Date(b.fechaPago || b.emision || 0) - new Date(pago.fecha || 0)))
       return delMonto[0] || null
@@ -146,12 +183,18 @@ export function proponer(pago = {}, { cobros = [], correos = new Map(), yaPagada
         return res('registrado', `${quien} y su factura ${r.folio || 's/folio'} (${r.periodo || ''}, ${pesos(r.monto)}) ya figura pagada${r.fechaPago ? ` el ${r.fechaPago}` : ''}: se liga a ella sin cambiarla.`,
           [{ cobroId: r.id, monto }])
       }
+      const anteriores = yaPagadas.filter((c) => c.empresaId === empresaId && igual(c.monto, monto))
+      if (anteriores.length) return res('media', `${avisoOrden}${quien}; ${pagoDoble(anteriores[0])}`, [], { candidatas: anteriores })
       return res(null, `${avisoOrden}${quien}, pero no tiene facturas pendientes ni pagadas por ese monto (¿pago adelantado?).`)
     }
 
     const exactas = propias.filter((c) => igual(c.saldo, monto))
     if (exactas.length) {
       const c = exactas[0]
+      if (!posterior(c)) {
+        const [r] = pagadasDelMomento(new Set([empresaId]))
+        if (r) return res('registrado', `${avisoOrden}${quien}; ${pagadaLaExplica(r, c)}`, [{ cobroId: r.id, monto }], { candidatas: propias })
+      }
       const laMasAntigua = c.id === propias[0].id
       let conf = laMasAntigua ? 'alta' : 'media'
       if (!posterior(c)) conf = bajar[conf]
@@ -166,13 +209,13 @@ export function proponer(pago = {}, { cobros = [], correos = new Map(), yaPagada
       suma += redondo(propias[i].saldo)
       if (i > 0 && igual(suma, monto)) {
         const pagadas = propias.slice(0, i + 1)
-        return res(tope('alta'), `${avisoOrden}${quien} y el pago suma exacto sus ${pagadas.length} facturas más antiguas (${pagadas.map((c) => c.folio).join(', ')}).`,
+        return res(tope(porFecha('alta', pagadas)), `${avisoOrden}${quien} y el pago suma exacto sus ${pagadas.length} facturas más antiguas (${pagadas.map((c) => c.folio).join(', ')})${ojoFecha(pagadas)}.`,
           aplicarTodo(pagadas), { candidatas: propias })
       }
     }
     const combo = combinacion(propias, monto)
     if (combo) {
-      return res(tope('media'), `${avisoOrden}${quien} y el pago suma exacto las facturas ${combo.map((c) => c.folio).join(', ')} (no son las más antiguas: revisa).`,
+      return res(tope(porFecha('media', combo)), `${avisoOrden}${quien} y el pago suma exacto las facturas ${combo.map((c) => c.folio).join(', ')} (no son las más antiguas: revisa)${ojoFecha(combo)}.`,
         aplicarTodo(combo), { candidatas: propias })
     }
     // Debe otra cosa, pero el pago calza con una que ya figura pagada.
@@ -182,12 +225,12 @@ export function proponer(pago = {}, { cobros = [], correos = new Map(), yaPagada
         [{ cobroId: yaReg.id, monto }], { candidatas: propias })
     }
     if (monto < propias[0].saldo) {
-      return res(tope('media'), `${avisoOrden}${quien}; paga ${pesos(monto)} y su factura más antigua es de ${pesos(propias[0].saldo)}: abono parcial.`,
+      return res(tope(porFecha('media', [propias[0]])), `${avisoOrden}${quien}; paga ${pesos(monto)} y su factura más antigua es de ${pesos(propias[0].saldo)}: abono parcial${ojoFecha([propias[0]])}.`,
         [{ cobroId: propias[0].id, monto }], { candidatas: propias })
     }
     const total = propias.reduce((s, c) => s + redondo(c.saldo), 0)
     if (monto > total) {
-      return res(tope('media'), `${avisoOrden}${quien}; paga ${pesos(monto)}, más que todo lo que debe (${pesos(total)}): sobran ${pesos(monto - total)}.`,
+      return res(tope(porFecha('media', propias)), `${avisoOrden}${quien}; paga ${pesos(monto)}, más que todo lo que debe (${pesos(total)}): sobran ${pesos(monto - total)}${ojoFecha(propias)}.`,
         aplicarTodo(propias), { excedente: monto - total, candidatas: propias })
     }
     return res(tope('media'), `${avisoOrden}${quien}, pero ninguna combinación de sus facturas da ${pesos(monto)}: elige a cuál(es) aplicarlo.`,
@@ -199,7 +242,14 @@ export function proponer(pago = {}, { cobros = [], correos = new Map(), yaPagada
     const exactas = deEllas.filter((c) => igual(c.saldo, monto))
     const motivo = `${avisoOrden}El ${pago.pagador ? `correo ${pago.pagador}` : 'pagador'} está en ${empresas.size} empresas`
     if (exactas.length === 1) {
-      return res(tope('media'), `${motivo}; solo una tiene una factura con ese saldo: ${exactas[0].empresa}, ${etiqueta(exactas[0])}.`,
+      if (!posterior(exactas[0])) {
+        const delMomento = pagadasDelMomento(empresas)
+        // Si hay dos empresas con una pagada posible, no se adivina cuál.
+        if (delMomento.length === 1) {
+          return res('registrado', `${motivo}; ${pagadaLaExplica(delMomento[0], exactas[0])}`, [{ cobroId: delMomento[0].id, monto }], { candidatas: deEllas })
+        }
+      }
+      return res(tope(porFecha('media', exactas)), `${motivo}; solo una tiene una factura con ese saldo: ${exactas[0].empresa}, ${etiqueta(exactas[0])}${ojoFecha(exactas)}.`,
         aplicarTodo(exactas), { candidatas: deEllas })
     }
     // Visto en la revisión visual del 06-10: «está en 2 empresas: elige» sin
@@ -211,6 +261,7 @@ export function proponer(pago = {}, { cobros = [], correos = new Map(), yaPagada
       const pagadas = yaPagadas.filter((c) => empresas.has(c.empresaId) && igual(c.monto, monto))
       if (pagadas.length === 1) {
         const r = pagadas[0]
+        if (trasLaMarca(r)) return res('media', `${motivo}; ${pagoDoble(r)}`, [], { candidatas: [r] })
         return res('registrado', `${motivo}; la factura ${r.folio || 's/folio'} de ${r.empresa} (${r.periodo || ''}, ${pesos(r.monto)}) ya figura pagada por ese monto: se liga a ella.`,
           [{ cobroId: r.id, monto }], { candidatas: deEllas })
       }
@@ -235,7 +286,7 @@ export function proponer(pago = {}, { cobros = [], correos = new Map(), yaPagada
   if (delMonto.length === 1) {
     const c = delMonto[0]
     return res(tope(posterior(c) ? 'media' : 'baja'),
-      `${avisoOrden}No se sabe quién pagó, pero la única factura pendiente con ese saldo es de ${c.empresa}: ${etiqueta(c)}.`,
+      `${avisoOrden}No se sabe quién pagó, pero la única factura pendiente con ese saldo es de ${c.empresa}: ${etiqueta(c)}${ojoFecha([c])}.`,
       aplicarTodo([c]), { candidatas: delMonto })
   }
   if (delMonto.length > 1) {

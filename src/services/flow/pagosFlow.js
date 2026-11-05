@@ -238,7 +238,7 @@ export async function confirmarPorToken(token) {
 }
 
 /** Trae de Flow los pagos de un rango (máximo 92 días por vez, caso A44). */
-export async function sincronizar({ organizacionId, desde, hasta }) {
+export async function sincronizar({ organizacionId, desde, hasta }, { pagosDelDia = flow.pagosDelDia, estado = flow.estadoPorOrden } = {}) {
   const d0 = new Date(`${desde}T12:00:00Z`)
   const d1 = new Date(`${hasta}T12:00:00Z`)
   if (Number.isNaN(d0) || Number.isNaN(d1) || d1 < d0) throw new ErrorPago('Rango de fechas inválido.')
@@ -247,14 +247,58 @@ export async function sincronizar({ organizacionId, desde, hasta }) {
   let leidos = 0; let nuevos = 0; let pagados = 0
   for (let i = 0; i < dias; i++) {
     const dia = new Date(d0.getTime() + i * 864e5).toISOString().slice(0, 10)
-    for (const p of await flow.pagosDelDia(dia)) {
+    for (const p of await pagosDelDia(dia)) {
       leidos++
       const { nuevo, recienPagado } = await registrarDesdeFlow(p, { organizacionId })
       if (nuevo) nuevos++
       if (recienPagado) pagados++
     }
   }
-  return { dias, leidos, nuevos, pagados }
+  const enlaces = await revisarEnlacesPorAnular(organizacionId, { estado })
+  return { dias, leidos, nuevos, pagados, enlaces }
+}
+
+// ---------------------------------------------------------------------------
+// Enlaces abiertos sobre facturas que ya no se cobran · 04-11-2026
+// ---------------------------------------------------------------------------
+// La API de Flow no anula órdenes de pago: solo el botón «Anular» de su panel.
+// El enlace sigue cobrable después de marcar pagada la factura, y el cliente
+// pagaría dos veces. El sistema muestra cuáles hay que anular y se entera cuando
+// se anularon (cada vez que trae los pagos de Flow, también el automático).
+export async function enlacesPorAnular(organizacionId, cliente = pool) {
+  const { rows } = await cliente.query(
+    `SELECT p.id, p.commerce_order AS orden, p.flow_order AS "ordenFlow", TRIM(cm.folio) AS folio, e.razon_social AS empresa,
+            cm.estado AS factura, round(p.monto)::int AS monto,
+            to_char(p.vence_at AT TIME ZONE 'America/Santiago', 'YYYY-MM-DD') AS vence,
+            to_char(cm.fecha_pago AT TIME ZONE 'America/Santiago', 'YYYY-MM-DD') AS "fechaPago"
+       FROM pago_flow p
+       JOIN cobro_mensual cm ON cm.id = p.cobro_id
+       JOIN empresa e ON e.id = cm.empresa_id
+      WHERE p.organizacion_id IS NOT DISTINCT FROM $1::uuid
+        AND p.estado = 'pendiente' AND p.url IS NOT NULL
+        AND (p.vence_at IS NULL OR p.vence_at > now())
+        AND cm.estado IN ('PAGADA', 'ANULADA')
+      ORDER BY (p.vence_at IS NULL) DESC, cm.fecha_pago NULLS LAST, p.created_at`,
+    [organizacionId || null])
+  return rows
+}
+
+/** Pregunta a Flow por cada enlace de la lista. Si Flow falla con uno, sigue con los demás. */
+export async function revisarEnlacesPorAnular(organizacionId, { estado = flow.estadoPorOrden } = {}) {
+  let anulados = 0; let pagados = 0; let errores = 0
+  for (const e of await enlacesPorAnular(organizacionId)) {
+    try {
+      const f = await estado(e.orden)
+      if (f.estado === 'pendiente') continue
+      await registrarDesdeFlow({ ...f, commerceOrder: e.orden, monto: f.monto ?? e.monto }, { organizacionId })
+      if (f.estado === 'anulado') anulados++
+      if (f.estado === 'pagado') pagados++
+    } catch (err) {
+      errores++
+      console.warn(`⚠️ [FLOW] No se pudo revisar la orden ${e.orden}: ${err.message}`)
+    }
+  }
+  return { anulados, pagados, errores }
 }
 
 // ---------------------------------------------------------------------------
@@ -411,9 +455,10 @@ export const DIAS_BANDEJA = 90
 const ES_DIA = /^\d{4}-\d{2}-\d{2}$/
 
 export async function bandeja(organizacionId, { desde = null } = {}) {
-  const [cobros, correos, propia, yaPagadas, nombres, empresas] = await Promise.all([
+  const [cobros, correos, propia, yaPagadas, nombres, empresas, porAnular] = await Promise.all([
     cobrosPendientes(organizacionId), correosPorEmpresa(organizacionId), empresaPropia(organizacionId),
     cobrosYaPagados(organizacionId), nombresPorCorreo(organizacionId), nombresDeEmpresas(organizacionId),
+    enlacesPorAnular(organizacionId),
   ])
   const porId = new Map([...cobros, ...yaPagadas.map((c) => ({ ...c, saldo: 0, pagada: true }))].map((c) => [c.id, c]))
   const datos = { cobros, correos, yaPagadas }
@@ -519,6 +564,7 @@ export async function bandeja(organizacionId, { desde = null } = {}) {
   return {
     items,
     depositos: itemsDeposito,
+    enlacesPorAnular: porAnular,
     // Para «elegir otra factura» (D12): todas las pendientes, la más antigua arriba.
     pendientes: [...cobros].sort((a, b) => String(a.periodo).localeCompare(String(b.periodo))),
     resumen: {

@@ -129,9 +129,35 @@ describe('K · avisosDe con los textos REALES del motor', () => {
     test('K47 P · no se sabe quién pagó, del motor', () => assert.ok(textos(motor({ monto: 11900 }).motivo).includes('No se sabe quién pagó')));
     test('K48 P · ninguna factura calza, del motor', () => assert.ok(textos(motor({ monto: 999999 }).motivo).includes('Ninguna factura calza')));
     test('K49 P · orden de Flow, del motor', () => assert.ok(textos(motor({ monto: 35700, cobroOrdenId: 'b1' }).motivo).includes('Orden de Flow')));
+    // 04-11-2026: el aviso debe verse también en las ramas que no son saldo exacto.
+    test('K49b P · abono parcial anterior a la factura: las dos etiquetas y «revisar»', () => {
+        const prop = motor({ monto: 20000, pagador: 'b@b.cl', fecha: '2026-01-01' });
+        const t = textos(prop.motivo);
+        assert.ok(t.includes('Abono parcial') && t.includes('Pagó antes de la factura'), t.join(' | '));
+        assert.equal(accionDe({ propuesta: prop }), 'revisar');
+    });
+    test('K49c P · solo el monto y anterior a la factura: se ve la etiqueta', () => {
+        const t = textos(motor({ monto: 83300, fecha: '2026-01-01' }).motivo);
+        assert.ok(t.includes('Pagó antes de la factura'), t.join(' | '));
+    });
+    test('K49d P · posible pago doble: etiqueta en ámbar y va a «elegir», no a vincular', () => {
+        const prop = proponer({ monto: 35700, cobroOrdenId: 'yp', fecha: '2026-11-12' }, {
+            cobros: [], correos: new Map(),
+            yaPagadas: [{ id: 'yp', empresaId: 'Z', empresa: 'Z', folio: '1646', periodo: '2026-10', emision: '2026-10-01', monto: 35700, fechaPago: '2026-11-03' }],
+        });
+        const aviso = avisosDe(prop.motivo).find((a) => a.texto === 'Posible pago doble');
+        assert.equal(aviso?.tono, 'amber');
+        assert.equal(grupoDe({ propuesta: prop }), 'elegir');
+    });
 });
 
 describe('K · la pantalla', () => {
+    test('K49e · la bandeja muestra los enlaces por anular y dice cómo hacerlo en Flow', () => {
+        const src = readFileSync(new URL('../../src/components/bancos/BandejaPagos.jsx', import.meta.url), 'utf8');
+        assert.match(src, /datos\?\.enlacesPorAnular\?\.length > 0/);
+        assert.match(src, /Tus ventas/);
+        assert.match(src, /Anular/);
+    });
     test('K50 · la bandeja usa la lógica de src/lib y recuerda la vista elegida', () => {
         const src = readFileSync(new URL('../../src/components/bancos/BandejaPagos.jsx', import.meta.url), 'utf8');
         assert.match(src, /from '@\/lib\/bandejaPagos'/);

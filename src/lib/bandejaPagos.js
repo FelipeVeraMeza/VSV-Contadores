@@ -20,6 +20,7 @@ export const avisosDe = (motivo = '') => {
   const sobran = motivo.match(/sobran (\$\d{1,3}(?:\.\d{3})*)/);
   if (sobran) a.push({ texto: `Sobran ${sobran[1]}`, tono: 'amber' });
   if (/abono parcial/i.test(motivo)) a.push({ texto: 'Abono parcial', tono: 'amber' });
+  if (/posible pago doble/i.test(motivo)) a.push({ texto: 'Posible pago doble', tono: 'amber' });
   if (/anterior a la factura/i.test(motivo)) a.push({ texto: 'Pagó antes de la factura', tono: 'amber' });
   if (/no es la más antigua|no son las más antiguas/i.test(motivo)) a.push({ texto: 'No es la más antigua', tono: 'amber' });
   const enN = motivo.match(/está en (\d+) empresas/);

@@ -258,6 +258,276 @@ describe('D · dos empresas y facturas ya pagadas', () => {
     });
 });
 
+// ============================================================================
+// PAGOS ANTERIORES A LA FACTURA · 04-11-2026
+// Medido en la bandeja real: 16 propuestas apuntaban a una factura emitida
+// después del pago y 9 no lo avisaban. Solo la rama de saldo exacto miraba la
+// fecha. Además el motor prefería esa factura futura antes que la del mes, ya
+// pagada a mano: MIARTE paga el 04-09 y proponía la 1675 (emitida el 28-10) en
+// vez de la 1439, marcada pagada el 07-09.
+// ============================================================================
+describe('D · un pago anterior a la factura, en todas las ramas', () => {
+    const OCT = '2026-10-28';
+    const correosAntes = new Map([
+        ['a@a.cl', new Set(['A'])],
+        ['dos@ab.cl', new Set(['A', 'B'])],
+    ]);
+    const pend = (id, empresaId, folio, saldo, emision = OCT) =>
+        ({ id, empresaId, empresa: `EMPRESA ${empresaId}`, folio, periodo: emision.slice(0, 7), emision, saldo });
+    const pagada = (id, empresaId, folio, monto, emision, fechaPago) =>
+        ({ id, empresaId, empresa: `EMPRESA ${empresaId}`, folio, periodo: emision.slice(0, 7), emision, monto, fechaPago });
+    const yaAvisa = (r) => {
+        assert.match(r.motivo, /anterior a la factura/);
+        assert.ok(!EN_BLOQUE.has(r.confianza), `«${r.confianza}» entraría en la aprobación en bloque`);
+    };
+
+    test('D54 suma de facturas seguidas: avisa y baja de alta a media', () => {
+        const r = proponer({ monto: 71400, pagador: 'a@a.cl', fecha: '2026-09-01' },
+            { cobros: [pend('p1', 'A', '2001', 35700, '2026-09-30'), pend('p2', 'A', '2002', 35700)], correos: correosAntes });
+        assert.equal(r.confianza, 'media');
+        assert.deepEqual(ids(r), ['p1', 'p2']);
+        yaAvisa(r);
+    });
+    test('D55 suma seguida con una sola factura posterior al pago: también avisa', () => {
+        const r = proponer({ monto: 71400, pagador: 'a@a.cl', fecha: '2026-10-01' },
+            { cobros: [pend('p1', 'A', '2001', 35700, '2026-09-30'), pend('p2', 'A', '2002', 35700)], correos: correosAntes });
+        assert.equal(r.confianza, 'media');
+        yaAvisa(r);
+    });
+    test('D56 combinación: avisa y baja de media a baja', () => {
+        const r = proponer({ monto: 83300, pagador: 'a@a.cl', fecha: '2026-09-01' }, {
+            cobros: [pend('p1', 'A', '2001', 47600), pend('p2', 'A', '2002', 11900), pend('p3', 'A', '2003', 35700)],
+            correos: correosAntes,
+        });
+        assert.equal(r.confianza, 'baja');
+        assert.deepEqual(ids(r).sort(), ['p1', 'p3']);
+        yaAvisa(r);
+    });
+    test('D57 abono parcial: avisa y baja de media a baja', () => {
+        const r = proponer({ monto: 11000, pagador: 'a@a.cl', fecha: '2026-08-21' },
+            { cobros: [pend('p1', 'A', '2001', 35700)], correos: correosAntes });
+        assert.equal(r.confianza, 'baja');
+        assert.deepEqual(r.aplicaciones, [{ cobroId: 'p1', monto: 11000 }]);
+        assert.match(r.motivo, /abono parcial/);
+        yaAvisa(r);
+    });
+    test('D58 excedente: avisa y baja de media a baja', () => {
+        const r = proponer({ monto: 50000, pagador: 'a@a.cl', fecha: '2026-08-21' },
+            { cobros: [pend('p1', 'A', '2001', 35700)], correos: correosAntes });
+        assert.equal(r.confianza, 'baja');
+        assert.equal(r.excedente, 14300);
+        yaAvisa(r);
+    });
+    test('D59 correo en dos empresas con una sola factura de ese saldo: avisa y baja', () => {
+        const r = proponer({ monto: 35700, pagador: 'dos@ab.cl', fecha: '2026-09-01' },
+            { cobros: [pend('p1', 'A', '2001', 35700)], correos: correosAntes });
+        assert.equal(r.confianza, 'baja');
+        yaAvisa(r);
+    });
+    test('D60 solo el monto: ya bajaba, ahora también lo dice', () => {
+        const r = proponer({ monto: 35700, pagador: 'nadie@x.cl', fecha: '2026-09-01' },
+            { cobros: [pend('p1', 'A', '2001', 35700)], correos: correosAntes });
+        assert.equal(r.confianza, 'baja');
+        yaAvisa(r);
+    });
+    test('D61 la glosa menciona el folio de una factura que aún no existía: avisa y baja', () => {
+        const r = proponer({ monto: 35700, fecha: '2026-09-01', texto: 'pago factura 2001' },
+            { cobros: [pend('p1', 'A', '2001', 35700)], correos: correosAntes });
+        assert.equal(r.confianza, 'media');
+        yaAvisa(r);
+    });
+    test('D62 la orden de Flow nombra la factura: sigue exacta (la orden es la prueba)', () => {
+        const r = proponer({ monto: 35700, cobroOrdenId: 'p1', fecha: '2026-09-01' },
+            { cobros: [pend('p1', 'A', '2001', 35700)], correos: correosAntes });
+        assert.equal(r.confianza, 'exacta');
+    });
+    test('D63 sin fecha de pago no se inventa el aviso', () => {
+        const r = proponer({ monto: 71400, pagador: 'a@a.cl' },
+            { cobros: [pend('p1', 'A', '2001', 35700), pend('p2', 'A', '2002', 35700)], correos: correosAntes });
+        assert.equal(r.confianza, 'alta');
+        assert.doesNotMatch(r.motivo, /anterior a la factura/);
+    });
+    test('D64 emitida el mismo día del pago no es anterior', () => {
+        const r = proponer({ monto: 11000, pagador: 'a@a.cl', fecha: OCT },
+            { cobros: [pend('p1', 'A', '2001', 35700)], correos: correosAntes });
+        assert.equal(r.confianza, 'media');
+        assert.doesNotMatch(r.motivo, /anterior a la factura/);
+    });
+
+    // APRENDIZAJE ACTIVO: el enlace era de la 1380, que se marcó pagada a mano dos
+    // días después; el motor proponía dar por pagada la 1586, que sigue debiendo.
+    describe('la orden de Flow nombra una factura ya pagada a mano', () => {
+        const yaPagadas = [pagada('ord', 'A', '1380', 11900, '2026-08-28', '2026-10-13')];
+        const cobrosA = [pend('p1', 'A', '1586', 11900, '2026-09-30')];
+        test('D73 se liga a esa factura y no toca la pendiente', () => {
+            const r = proponer({ monto: 11900, cobroOrdenId: 'ord', pagador: 'a@a.cl', fecha: '2026-10-11' },
+                { cobros: cobrosA, correos: correosAntes, yaPagadas });
+            assert.equal(r.confianza, 'registrado');
+            assert.deepEqual(r.aplicaciones, [{ cobroId: 'ord', monto: 11900 }]);
+            assert.match(r.motivo, /1380/);
+        });
+        test('D74 con otro monto no se liga sola: sigue el camino de siempre', () => {
+            const r = proponer({ monto: 5000, cobroOrdenId: 'ord', pagador: 'a@a.cl', fecha: '2026-10-11' },
+                { cobros: cobrosA, correos: correosAntes, yaPagadas });
+            assert.notEqual(r.confianza, 'registrado');
+            assert.match(r.motivo, /ya no está pendiente/);
+        });
+        test('D75 la orden de una factura pendiente sigue siendo exacta', () => {
+            const r = proponer({ monto: 11900, cobroOrdenId: 'p1', pagador: 'a@a.cl', fecha: '2026-10-11' },
+                { cobros: cobrosA, correos: correosAntes, yaPagadas });
+            assert.equal(r.confianza, 'exacta');
+        });
+    });
+
+    // Flow no deja anular una orden por API: un enlace sigue abierto después de
+    // marcar pagada su factura. Si el cliente lo paga, «registrado» escondía el
+    // cobro doble en «Vincular en bloque». Medido el 04-11: en 24 de 26 el pago
+    // es anterior a la marca o del mismo día; las otras 2 son de Loreto.
+    describe('un pago posterior a la marca no es el que pagó esa factura', () => {
+        const noSeLigaSolo = (r, id) => {
+            assert.notEqual(r.confianza, 'registrado');
+            assert.ok(!EN_BLOQUE.has(r.confianza), `«${r.confianza}» entraría en la aprobación en bloque`);
+            assert.deepEqual(r.aplicaciones, []);
+            assert.ok(r.candidatas.includes(id), 'la factura pagada tiene que poder elegirse');
+            assert.match(r.motivo, /posible pago doble/);
+        };
+        const ord = pagada('ord', 'A', '1646', 142800, '2026-10-01', '2026-11-03');
+
+        test('D76 la orden nombra una factura marcada 9 días antes: avisa y no se liga sola', () => {
+            noSeLigaSolo(proponer({ monto: 142800, cobroOrdenId: 'ord', pagador: 'a@a.cl', fecha: '2026-11-12' },
+                { cobros: [], correos: correosAntes, yaPagadas: [ord] }), 'ord');
+        });
+        test('D77 aunque deba otra factura del mismo monto, no se la aplica sola', () => {
+            const r = proponer({ monto: 142800, cobroOrdenId: 'ord', pagador: 'a@a.cl', fecha: '2026-11-12' },
+                { cobros: [pend('p1', 'A', '1700', 142800, '2026-11-01')], correos: correosAntes, yaPagadas: [ord] });
+            noSeLigaSolo(r, 'ord');
+        });
+        test('D78 un día después de la marca es la misma plata: sigue «registrado»', () => {
+            const r = proponer({ monto: 142800, cobroOrdenId: 'ord', pagador: 'a@a.cl', fecha: '2026-11-04' },
+                { cobros: [], correos: correosAntes, yaPagadas: [ord] });
+            assert.equal(r.confianza, 'registrado');
+        });
+        test('D79 el mismo día de la marca: sigue «registrado»', () => {
+            const r = proponer({ monto: 142800, cobroOrdenId: 'ord', pagador: 'a@a.cl', fecha: '2026-11-03' },
+                { cobros: [], correos: correosAntes, yaPagadas: [ord] });
+            assert.equal(r.confianza, 'registrado');
+        });
+        test('D80 caso Loreto: sin orden ni deuda, marcada 31 días antes: no se liga sola', () => {
+            noSeLigaSolo(proponer({ monto: 35700, pagador: 'a@a.cl', fecha: '2026-10-29' },
+                { cobros: [], correos: correosAntes, yaPagadas: [pagada('sep', 'A', '1433', 35700, '2026-09-01', '2026-09-28')] }), 'sep');
+        });
+        test('D81 debe otra cosa y la pagada del monto es anterior: no se liga a ella', () => {
+            const r = proponer({ monto: 35700, pagador: 'a@a.cl', fecha: '2026-10-29' }, {
+                cobros: [pend('p1', 'A', '1700', 59500, '2026-10-01')], correos: correosAntes,
+                yaPagadas: [pagada('sep', 'A', '1433', 35700, '2026-09-01', '2026-09-28')],
+            });
+            assert.notEqual(r.confianza, 'registrado');
+        });
+        test('D82 correo en dos empresas y una sola pagada, anterior: no se liga sola', () => {
+            noSeLigaSolo(proponer({ monto: 35700, pagador: 'dos@ab.cl', fecha: '2026-10-29' }, {
+                cobros: [], correos: correosAntes,
+                yaPagadas: [pagada('sep', 'B', '1433', 35700, '2026-09-01', '2026-09-28')],
+            }), 'sep');
+        });
+        test('D83 la pendiente futura no cede ante una pagada marcada antes del pago', () => {
+            const r = proponer({ monto: 35700, pagador: 'a@a.cl', fecha: '2026-10-20' }, {
+                cobros: [pend('p1', 'A', '1675', 35700, '2026-10-28')], correos: correosAntes,
+                yaPagadas: [pagada('sep', 'A', '1433', 35700, '2026-09-01', '2026-10-10')],
+            });
+            assert.notEqual(r.confianza, 'registrado');
+            yaAvisa(r);
+        });
+        test('D84 sin fecha del pago no se puede comparar: sigue «registrado»', () => {
+            const r = proponer({ monto: 142800, cobroOrdenId: 'ord', pagador: 'a@a.cl' },
+                { cobros: [], correos: correosAntes, yaPagadas: [ord] });
+            assert.equal(r.confianza, 'registrado');
+        });
+    });
+
+    describe('la factura del mes ya pagada a mano le gana a la pendiente futura', () => {
+        const cobrosMiarte = [pend('p1', 'A', '1675', 35700)];
+        const fila = (o) => pagada(o.id, 'A', o.folio, o.monto ?? 35700, o.emision, o.fechaPago);
+
+        test('D65 el caso MIARTE: se liga a la pagada a 3 días, no a la del 28-10', () => {
+            const r = proponer({ monto: 35700, pagador: 'a@a.cl', fecha: '2026-09-04' }, {
+                cobros: cobrosMiarte, correos: correosAntes,
+                yaPagadas: [
+                    fila({ id: 'jul', folio: '1328', emision: '2026-07-28', fechaPago: '2026-08-06' }),
+                    fila({ id: 'ago', folio: '1439', emision: '2026-08-28', fechaPago: '2026-09-07' }),
+                    fila({ id: 'sep', folio: '1555', emision: '2026-09-30', fechaPago: '2026-10-14' }),
+                ],
+            });
+            assert.equal(r.confianza, 'registrado');
+            assert.deepEqual(ids(r), ['ago']);
+            assert.ok(r.candidatas.includes('p1'), 'la pendiente sigue a mano para elegirla');
+            assert.match(r.motivo, /1439/);
+            assert.match(r.motivo, /1675/);
+        });
+        test('D66 la pendiente ya existía al pagar: sigue primero la pendiente', () => {
+            const r = proponer({ monto: 35700, pagador: 'a@a.cl', fecha: '2026-10-29' }, {
+                cobros: cobrosMiarte, correos: correosAntes,
+                yaPagadas: [fila({ id: 'sep', folio: '1555', emision: '2026-09-30', fechaPago: '2026-10-27' })],
+            });
+            assert.notEqual(r.confianza, 'registrado');
+            assert.deepEqual(ids(r), ['p1']);
+        });
+        test('D67 la pagada es de otro mes, lejos del pago: no gana, sigue el aviso', () => {
+            const r = proponer({ monto: 35700, pagador: 'a@a.cl', fecha: '2026-09-04' }, {
+                cobros: cobrosMiarte, correos: correosAntes,
+                yaPagadas: [fila({ id: 'jun', folio: '1153', emision: '2026-06-29', fechaPago: '2026-07-28' })],
+            });
+            assert.deepEqual(ids(r), ['p1']);
+            yaAvisa(r);
+        });
+        test('D68 la pagada se emitió después del pago: tampoco lo explica', () => {
+            const r = proponer({ monto: 35700, pagador: 'a@a.cl', fecha: '2026-09-04' }, {
+                cobros: cobrosMiarte, correos: correosAntes,
+                yaPagadas: [fila({ id: 'sep', folio: '1555', emision: '2026-09-10', fechaPago: '2026-09-12' })],
+            });
+            assert.deepEqual(ids(r), ['p1']);
+            yaAvisa(r);
+        });
+        test('D69 la pagada es por otro monto: no gana', () => {
+            const r = proponer({ monto: 35700, pagador: 'a@a.cl', fecha: '2026-09-04' }, {
+                cobros: cobrosMiarte, correos: correosAntes,
+                yaPagadas: [fila({ id: 'ago', folio: '1439', monto: 11900, emision: '2026-08-28', fechaPago: '2026-09-07' })],
+            });
+            assert.deepEqual(ids(r), ['p1']);
+            yaAvisa(r);
+        });
+        test('D70 la pagada es de otra empresa: no gana', () => {
+            const r = proponer({ monto: 35700, pagador: 'a@a.cl', fecha: '2026-09-04' }, {
+                cobros: cobrosMiarte, correos: correosAntes,
+                yaPagadas: [pagada('otra', 'B', '1439', 35700, '2026-08-28', '2026-09-07')],
+            });
+            assert.deepEqual(ids(r), ['p1']);
+        });
+        test('D71 el caso J. JARA: correo en dos empresas, se liga a la pagada de la semana', () => {
+            const r = proponer({ monto: 119000, pagador: 'dos@ab.cl', fecha: '2026-08-30' }, {
+                cobros: [pend('tel', 'A', '1698', 119000)], correos: correosAntes,
+                yaPagadas: [
+                    pagada('ago', 'A', '1463', 119000, '2026-08-28', '2026-08-31'),
+                    pagada('sep', 'A', '1580', 119000, '2026-09-30', '2026-10-05'),
+                ],
+            });
+            assert.equal(r.confianza, 'registrado');
+            assert.deepEqual(ids(r), ['ago']);
+            assert.match(r.motivo, /está en 2 empresas/);
+        });
+        test('D72 correo en dos empresas y dos pagadas posibles: no adivina, avisa', () => {
+            const r = proponer({ monto: 119000, pagador: 'dos@ab.cl', fecha: '2026-08-30' }, {
+                cobros: [pend('tel', 'A', '1698', 119000)], correos: correosAntes,
+                yaPagadas: [
+                    pagada('a', 'A', '1463', 119000, '2026-08-28', '2026-08-31'),
+                    pagada('b', 'B', '1464', 119000, '2026-08-28', '2026-08-31'),
+                ],
+            });
+            assert.notEqual(r.confianza, 'registrado');
+            yaAvisa(r);
+        });
+    });
+});
+
 describe('D · orden de las facturas pagadas', () => {
     test('D53 la pagada más cercana a la fecha del pago va primero', () => {
         const P = (id, empresaId, folio, fechaPago) => ({ id, empresaId, empresa: `EMPRESA ${empresaId}`, folio, periodo: fechaPago.slice(0, 7), monto: 119000, fechaPago });

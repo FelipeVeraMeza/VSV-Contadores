@@ -1,21 +1,23 @@
 // ============================================================================
 // CONCILIACIÓN CON VISTO BUENO · el servicio contra la base real
 // ----------------------------------------------------------------------------
-// src/services/flow/pagosFlow.js abre sus propias transacciones, así que esta
-// prueba crea una empresa, facturas y pagos de prueba (todo marcado «QA») y los
-// borra al final, pase lo que pase. Casos del plan: A27, D10, D14–D16, D21,
-// D26–D29, D33, E08, E10–E12, E34.
+// Corre dentro de una transacción que se deshace al final (qa/ovArnes.mjs): las
+// transacciones de src/services/flow/pagosFlow.js pasan a ser SAVEPOINT. Antes
+// escribía de verdad y borraba al terminar: un pago «QA» se veía en la bandeja
+// real mientras corría. Casos del plan: A27, D10, D14–D16, D21, D26–D29, D33,
+// E08, E10–E12, E34.
 // ============================================================================
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { pool, cerrar } from '../arnes.mjs';
+import { pool } from '../../src/database/db.js';
+import { abrirTransaccion } from '../ovArnes.mjs';
 import * as pf from '../../src/services/flow/pagosFlow.js';
 
 const ORG = 'e5815fad-7ecb-4903-a28c-0c2188583e24';
 const usuario = { id: null, nombre: 'QA conciliación' };
 const marca = `QA-${Date.now().toString(36)}`;
-let empresaId; let propia;
+let empresaId; let propia; let transaccion;
 const creados = { cobros: [], pagos: [], movs: [] };
 
 const nuevoCobro = async ({ neto = 30000, estado = 'PENDIENTE_PAGO', folio = String(800000 + Math.floor(Math.random() * 99999)) } = {}) => {
@@ -41,6 +43,7 @@ const estadoCobro = async (id) => (await pool.query(
     `SELECT estado, medio_pago, (SELECT count(*)::int FROM cobro_abono WHERE cobro_id = $1) abonos FROM cobro_mensual WHERE id = $1`, [id])).rows[0];
 
 before(async () => {
+    transaccion = await abrirTransaccion();
     const { rows: [e] } = await pool.query(
         `INSERT INTO empresa (razon_social, organizacion_id, email_corporativo) VALUES ($1, $2, 'qa@qa-conciliacion.cl') RETURNING id`,
         [`EMPRESA ${marca}`, ORG]);
@@ -49,13 +52,7 @@ before(async () => {
 });
 
 after(async () => {
-    await pool.query('DELETE FROM conciliacion_pago WHERE cobro_id = ANY($1) OR pago_flow_id = ANY($2) OR movimiento_id = ANY($3)',
-        [creados.cobros, creados.pagos, creados.movs]);
-    await pool.query('DELETE FROM pago_flow WHERE id = ANY($1)', [creados.pagos]);
-    await pool.query('DELETE FROM movimientos_bancarios WHERE id = ANY($1)', [creados.movs]);
-    await pool.query('DELETE FROM cobro_mensual WHERE id = ANY($1)', [creados.cobros]);
-    await pool.query('DELETE FROM empresa WHERE id = $1', [empresaId]);
-    await cerrar();
+    await transaccion?.cerrar();
 });
 
 describe('Visto bueno de un pago de Flow', () => {
@@ -70,7 +67,9 @@ describe('Visto bueno de un pago de Flow', () => {
         assert.equal(r.aplicado[0].pagada, true);
         const ec = await estadoCobro(c.id);
         assert.equal(ec.estado, 'PAGADA');
-        assert.equal(ec.medio_pago, 'tarjeta');
+        // Desde el 23-10-2026 un pago de Flow se guarda como 'flow' (pagosFlow.js,
+        // MEDIO_FLOW); «Webpay Mall» sigue en pago_flow.medio.
+        assert.equal(ec.medio_pago, 'flow');
     });
 
     test('D27/D28 aprobar dos veces el mismo pago → 409', async () => {
@@ -243,5 +242,115 @@ describe('Lo que informa Flow', () => {
         assert.equal(r1.recienPagado, true);
         assert.equal(r2.nuevo, false);
         assert.equal(r2.recienPagado, false, 'avisaría dos veces el mismo pago');
+    });
+});
+
+// Flow no anula órdenes por API (solo «Anular» en su panel): lo que sí hace el
+// sistema es mostrar cuáles quedaron abiertas y enterarse cuando se anularon.
+describe('Enlaces abiertos sobre facturas que ya no se cobran', () => {
+    const enlace = async ({ cobroId, vence = null, estado = 'pendiente', url = 'https://www.flow.cl/app/web/pay.php?token=QA', org = ORG, monto = 35700 }) => {
+        const orden = `${marca}-${randomUUID().slice(0, 8)}`;
+        await pool.query(
+            `INSERT INTO pago_flow (organizacion_id, commerce_order, origen, cobro_id, asunto, monto, estado, url, vence_at)
+             VALUES ($1, $2, 'cobro', $3, 'QA', $4, $5, $6, $7::timestamptz)`,
+            [org, orden, cobroId, monto, estado, url, vence]);
+        return orden;
+    };
+    const laLista = async () => (await pf.enlacesPorAnular(ORG)).map((e) => e.orden);
+    const estadoDe = async (orden) => (await pool.query('SELECT estado FROM pago_flow WHERE commerce_order = $1', [orden])).rows[0].estado;
+
+    test('F90 el enlace sin vencimiento de una factura PAGADA aparece', async () => {
+        const c = await nuevoCobro({ estado: 'PAGADA' });
+        const orden = await enlace({ cobroId: c.id });
+        const fila = (await pf.enlacesPorAnular(ORG)).find((e) => e.orden === orden);
+        assert.equal(fila.folio, c.folio);
+        assert.equal(fila.monto, 35700);
+        assert.equal(fila.vence, null);
+        assert.equal(fila.empresa, `EMPRESA ${marca}`);
+    });
+    test('F91 el de una factura ANULADA también', async () => {
+        const c = await nuevoCobro({ estado: 'ANULADA' });
+        const orden = await enlace({ cobroId: c.id });
+        assert.ok((await laLista()).includes(orden));
+    });
+    test('F92 no aparece el de una factura pendiente: ese enlace sirve', async () => {
+        const c = await nuevoCobro();
+        const orden = await enlace({ cobroId: c.id });
+        assert.ok(!(await laLista()).includes(orden));
+    });
+    test('F93 no aparece el que ya venció: Flow ya no lo cobra', async () => {
+        const c = await nuevoCobro({ estado: 'PAGADA' });
+        const orden = await enlace({ cobroId: c.id, vence: '2026-01-01' });
+        assert.ok(!(await laLista()).includes(orden));
+    });
+    test('F94 sí aparece el que vence más adelante', async () => {
+        const c = await nuevoCobro({ estado: 'PAGADA' });
+        const orden = await enlace({ cobroId: c.id, vence: '2099-01-01' });
+        assert.ok((await laLista()).includes(orden));
+    });
+    test('F95 no aparece el que ya se pagó ni el anulado', async () => {
+        const c = await nuevoCobro({ estado: 'PAGADA' });
+        const lista = [await enlace({ cobroId: c.id, estado: 'pagado' }), await enlace({ cobroId: c.id, estado: 'anulado' })];
+        const hoy = await laLista();
+        assert.ok(lista.every((o) => !hoy.includes(o)));
+    });
+    test('F96 no aparece el de otra organización', async () => {
+        const c = await nuevoCobro({ estado: 'PAGADA' });
+        const orden = await enlace({ cobroId: c.id });
+        assert.ok(!(await pf.enlacesPorAnular(randomUUID())).some((e) => e.orden === orden));
+    });
+    test('F97 los que no vencen van primero: son los que no se resuelven solos', async () => {
+        const lista = await pf.enlacesPorAnular(ORG);
+        const primeroConFecha = lista.findIndex((e) => e.vence);
+        assert.ok(primeroConFecha >= 0);
+        assert.ok(lista.slice(primeroConFecha).every((e) => e.vence), 'un enlace sin vencimiento quedó debajo de uno con fecha');
+    });
+    test('F98 la bandeja trae la lista', async () => {
+        const c = await nuevoCobro({ estado: 'PAGADA' });
+        const orden = await enlace({ cobroId: c.id });
+        assert.ok((await pf.bandeja(ORG)).enlacesPorAnular.some((e) => e.orden === orden));
+    });
+    test('F99 lo anulado en el panel de Flow sale de la lista; lo pendiente se queda', async () => {
+        const c = await nuevoCobro({ estado: 'PAGADA' });
+        const anulado = await enlace({ cobroId: c.id });
+        const sigue = await enlace({ cobroId: c.id });
+        const estado = async (o) => ({ commerceOrder: o, flowOrder: null, estado: o === anulado ? 'anulado' : 'pendiente', monto: 35700, pagador: null, asunto: null, medio: null, fechaPago: null, comision: null, impuesto: null, neto: null, fechaDeposito: null });
+        const r = await pf.revisarEnlacesPorAnular(ORG, { estado });
+        assert.ok(r.anulados >= 1);
+        assert.equal(await estadoDe(anulado), 'anulado');
+        assert.equal(await estadoDe(sigue), 'pendiente');
+        const hoy = await laLista();
+        assert.ok(!hoy.includes(anulado));
+        assert.ok(hoy.includes(sigue));
+    });
+    test('F100 si en Flow ya está pagado, queda por revisar en la bandeja', async () => {
+        const c = await nuevoCobro({ estado: 'PAGADA' });
+        const pagado = await enlace({ cobroId: c.id });
+        const estado = async (o) => ({ commerceOrder: o, flowOrder: null, estado: o === pagado ? 'pagado' : 'pendiente', monto: 35700, pagador: 'qa@qa-conciliacion.cl', asunto: null, medio: 'Webpay', fechaPago: '2026-11-04 10:00:00', comision: null, impuesto: null, neto: null, fechaDeposito: null });
+        const r = await pf.revisarEnlacesPorAnular(ORG, { estado });
+        assert.ok(r.pagados >= 1);
+        const { rows: [f] } = await pool.query('SELECT estado, revision, cobro_id FROM pago_flow WHERE commerce_order = $1', [pagado]);
+        assert.deepEqual([f.estado, f.revision, f.cobro_id], ['pagado', 'por_revisar', c.id]);
+    });
+    test('F101 Flow falla con uno: se cuenta y sigue con los demás', async () => {
+        const c = await nuevoCobro({ estado: 'PAGADA' });
+        const malo = await enlace({ cobroId: c.id });
+        const bueno = await enlace({ cobroId: c.id });
+        const estado = async (o) => {
+            if (o === malo) throw new Error('Flow caído');
+            return { commerceOrder: o, flowOrder: null, estado: o === bueno ? 'anulado' : 'pendiente', monto: 35700, pagador: null, asunto: null, medio: null, fechaPago: null, comision: null, impuesto: null, neto: null, fechaDeposito: null };
+        };
+        const r = await pf.revisarEnlacesPorAnular(ORG, { estado });
+        assert.ok(r.errores >= 1);
+        assert.equal(await estadoDe(malo), 'pendiente');
+        assert.equal(await estadoDe(bueno), 'anulado');
+    });
+    test('F102 traer los pagos de Flow también revisa los enlaces', async () => {
+        const c = await nuevoCobro({ estado: 'PAGADA' });
+        const orden = await enlace({ cobroId: c.id });
+        const estado = async (o) => ({ commerceOrder: o, flowOrder: null, estado: o === orden ? 'anulado' : 'pendiente', monto: 35700, pagador: null, asunto: null, medio: null, fechaPago: null, comision: null, impuesto: null, neto: null, fechaDeposito: null });
+        const r = await pf.sincronizar({ organizacionId: ORG, desde: '2026-11-01', hasta: '2026-11-01' }, { pagosDelDia: async () => [], estado });
+        assert.ok(r.enlaces.anulados >= 1);
+        assert.equal(await estadoDe(orden), 'anulado');
     });
 });

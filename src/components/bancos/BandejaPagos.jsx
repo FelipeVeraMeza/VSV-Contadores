@@ -786,6 +786,28 @@ export default function BandejaPagos() {
         </section>
       )}
 
+      {/* Flow no anula órdenes por API: este enlace aún se puede pagar (04-11-2026) */}
+      {datos?.enlacesPorAnular?.length > 0 && (
+        <section className="rounded-xl border border-amber-200 bg-white">
+          <header className="border-b border-amber-200 bg-amber-50/70 rounded-t-xl px-4 py-2">
+            <p className="flex items-center gap-2 text-[13px] font-semibold text-amber-900">
+              <AlertTriangle size={13} className="shrink-0" /> {datos.enlacesPorAnular.length} enlaces de pago por anular en Flow
+            </p>
+            <p className="mt-0.5 text-xs text-amber-900">
+              Sus facturas ya no se cobran, pero el cliente todavía puede pagarlos y pagaría dos veces. En Flow: «Tus ventas», «Pendientes», abre el cobro y presiona «Anular». Después, «Traer pagos de Flow» los saca de esta lista.
+            </p>
+          </header>
+          {datos.enlacesPorAnular.map((e) => (
+            <div key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2 text-xs border-b border-slate-100 last:border-0">
+              <span className="tabular-nums font-medium text-slate-900">Orden Flow {e.ordenFlow || e.orden}</span>
+              <span className="font-semibold tabular-nums text-slate-900">{clp(e.monto)}</span>
+              <span className="flex-1 min-w-0 truncate text-slate-600">Factura {e.folio} · {e.empresa}</span>
+              <span className={e.vence ? 'text-slate-500' : 'font-medium text-rose-700'}>{e.vence ? `Vence el ${dia(e.vence)}` : 'No vence'}</span>
+            </div>
+          ))}
+        </section>
+      )}
+
       {eligiendo && (
         <ElegirFactura item={eligiendo} pendientes={datos?.pendientes || []} onCerrar={() => setEligiendo(null)}
           onAplicar={(aplicaciones) => { const it = eligiendo; setEligiendo(null); aprobar(it, aplicaciones, 'manual'); }} />
