@@ -1,0 +1,653 @@
+[
+ {
+  "id": "correccion-019",
+  "categoria": "correccion",
+  "subtema": "proveedor",
+  "usuario": "adminA2",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "cuánto se le debe a gas andino",
+    "espera": "dato",
+    "debe": [
+     [
+      "297500"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "no, a los de envases",
+    "espera": "dato",
+    "debe": [
+     [
+      "178500"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "correccion-017",
+  "categoria": "correccion",
+  "subtema": "monto",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué tenemos vencido",
+    "espera": "dato",
+    "debe": [
+     [
+      "500000",
+      "595000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "no me interesa la plata sino la cantidad de cobros",
+    "espera": "dato",
+    "debe": [
+     [
+      "4",
+      "cuatro"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "correccion-020",
+  "categoria": "correccion",
+  "subtema": "rrhh",
+  "usuario": "adminA2",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "trabajadores vigentes",
+    "espera": "dato",
+    "debe": [
+     [
+      "3",
+      "tres"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "cuenta también el que ya no está",
+    "espera": "dato",
+    "debe": [
+     [
+      "4",
+      "cuatro",
+      "luis"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "correccion-005",
+  "categoria": "correccion",
+  "subtema": "modulo",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "cuánta deuda de clientes tiene",
+    "espera": "dato",
+    "debe": [
+     [
+      "3927000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "no, al revés, lo que debe ella a sus proveedores",
+    "espera": "dato",
+    "debe": [
+     [
+      "1190000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "correccion-007",
+  "categoria": "correccion",
+  "subtema": "empresa",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "f29 de la clínica dental de {{MES_-1}}",
+    "espera": "dato",
+    "debe": [
+     [
+      "120000",
+      "datos"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "no esa, la de los tornillos",
+    "espera": "dato",
+    "debe": [
+     [
+      "pendiente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "correccion-010",
+  "categoria": "correccion",
+  "subtema": "documento",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "de quién es el folio 7001",
+    "espera": "dato",
+    "debe": [
+     [
+      "molino"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "perdón, era el 7003",
+    "espera": "dato",
+    "debe": [
+     [
+      "envases"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "correccion-001",
+  "categoria": "correccion",
+  "subtema": "modulo",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "cuánto facturó el mes pasado",
+    "espera": "dato",
+    "debe": [
+     [
+      "2400000",
+      "2856000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "no te pedía las ventas, las compras",
+    "espera": "dato",
+    "debe": [
+     [
+      "1000000",
+      "1190000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "correccion-014",
+  "categoria": "correccion",
+  "subtema": "modulo",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "muéstrame la cartola",
+    "espera": "dato",
+    "debe": [
+     [
+      "banco falso",
+      "sueldos"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "no el banco, la caja quiero ver",
+    "espera": "dato",
+    "debe": [
+     [
+      "efectivo",
+      "90000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "correccion-015",
+  "categoria": "correccion",
+  "subtema": "modulo",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "tareas pendientes de hoy",
+    "espera": "dato",
+    "debe": [
+     [
+      "balance",
+      "clinica",
+      "sonrisa"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "me expresé mal, te preguntaba por las reuniones",
+    "espera": "dato",
+    "debe": [
+     [
+      "rosa",
+      "equipo"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "correccion-004",
+  "categoria": "correccion",
+  "subtema": "plan",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuánto vale el plan básico",
+    "espera": "dato",
+    "debe": [
+     [
+      "50000",
+      "59500"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "me equivoqué, quería el full",
+    "espera": "dato",
+    "debe": [
+     [
+      "150000",
+      "178500"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "correccion-008",
+  "categoria": "correccion",
+  "subtema": "empresa",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "las imposiciones del mes anterior de la panadería",
+    "espera": "dato",
+    "debe": [
+     [
+      "410000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "ese no, el otro que ya está notificado",
+    "espera": "dato",
+    "debe": [
+     [
+      "taller",
+      "biela"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "correccion-002",
+  "categoria": "correccion",
+  "subtema": "mes",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "el cobro de {{MES_0}} a cuánto sube",
+    "espera": "dato",
+    "debe": [
+     [
+      "835000",
+      "993650"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "ese no, el de {{MES_-2}}",
+    "espera": "dato",
+    "debe": [
+     [
+      "785000",
+      "934150"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "correccion-009",
+  "categoria": "correccion",
+  "subtema": "monto",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "cuánto le pagaron a julia",
+    "espera": "dato",
+    "debe": [
+     [
+      "770000",
+      "950000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "no, lo de antes de los descuentos",
+    "espera": "dato",
+    "debe": [
+     [
+      "950000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "correccion-013",
+  "categoria": "correccion",
+  "subtema": "empresa",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "dime la cantidad de clientes vigentes en cartera",
+    "espera": "dato",
+    "debe": [
+     [
+      "11",
+      "once"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "no solo activas, contando también las dadas de baja",
+    "espera": "dato",
+    "debe": [
+     [
+      "12",
+      "doce"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ }
+]

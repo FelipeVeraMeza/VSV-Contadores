@@ -1,0 +1,378 @@
+[
+ {
+  "id": "charla-001",
+  "categoria": "charla",
+  "subtema": "saludo",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "hola",
+    "espera": "charla",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "charla-020",
+  "categoria": "charla",
+  "subtema": "saludo",
+  "usuario": "adminA2",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "hola hola, ando con apuro",
+    "espera": "charla",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "cuantas tarias venzidas tengo",
+    "espera": "dato",
+    "debe": [
+     [
+      "3",
+      "tres",
+      "2",
+      "dos",
+      "f29",
+      "condor"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "charla-016",
+  "categoria": "charla",
+  "subtema": "tipeo",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "balanse de esta empresa porfa",
+    "espera": "dato",
+    "debe": [
+     [
+      "6175000",
+      "6475000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "charla-004",
+  "categoria": "charla",
+  "subtema": "gracias",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "gracias crack",
+    "espera": "charla",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "charla-013",
+  "categoria": "charla",
+  "subtema": "tipeo",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "libro de bentas del mes pasao",
+    "espera": "dato",
+    "debe": [
+     [
+      "2400000",
+      "2856000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "charla-003",
+  "categoria": "charla",
+  "subtema": "saludo",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "buen día, partiendo la semana",
+    "espera": "charla",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "charla-012",
+  "categoria": "charla",
+  "subtema": "tipeo",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "los prospetos cuales son",
+    "espera": "dato",
+    "debe": [
+     [
+      "hugo"
+     ],
+     [
+      "marta"
+     ],
+     [
+      "bruno"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "charla-007",
+  "categoria": "charla",
+  "subtema": "ambigua",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuánto es",
+    "espera": "aclara",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "charla-009",
+  "categoria": "charla",
+  "subtema": "ambigua",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "dame el informe",
+    "espera": "aclara",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "charla-018",
+  "categoria": "charla",
+  "subtema": "tipeo",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "reunines agendadas q tengo",
+    "espera": "dato",
+    "debe": [
+     [
+      "rosa",
+      "marta",
+      "equipo"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "charla-008",
+  "categoria": "charla",
+  "subtema": "ambigua",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "y eso?",
+    "espera": "aclara",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "charla-010",
+  "categoria": "charla",
+  "subtema": "ambigua",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "la empresa esa cómo va",
+    "espera": "aclara",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "charla-002",
+  "categoria": "charla",
+  "subtema": "saludo",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "buenas cómo estai",
+    "espera": "charla",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "charla-014",
+  "categoria": "charla",
+  "subtema": "tipeo",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "plan pime precio",
+    "espera": "dato",
+    "debe": [
+     [
+      "90000",
+      "107100"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ }
+]

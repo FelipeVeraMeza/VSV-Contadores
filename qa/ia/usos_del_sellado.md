@@ -1,0 +1,13 @@
+# Usos del sellado
+
+Cada corrida lo desgasta: se anota aquí. Huella del archivo: `huella_sellado.txt`.
+
+| Fecha | Para qué | Motor | Quién abrió el contenido | Resultado |
+|---|---|---|---|---|
+| 04-11-2026 | Línea base | Sin cambios en cómo responde. Modelo v1 de `motor/modelo.json` | Nadie, salvo el agente que lo escribió | `resultados/sellado-2026-11-04.json` |
+
+**Límites del conjunto:**
+- 2 de sus frases ya estaban en el entrenamiento por coincidencia antes de sellar. Desde el 04-11, `motor/entrenar.py` las rechaza.
+- Lo escribió un agente que no vio el motor, el benchmark ni las sondas, pero es una IA, no los usuarios.
+- El mismo agente escribió el 70 % de desarrollo, y se repartieron al azar. Quien ajuste con el desarrollo verá el mismo estilo de frases.
+- Quien lanzó al agente sí conocía el motor, y escribió la descripción funcional que recibió.

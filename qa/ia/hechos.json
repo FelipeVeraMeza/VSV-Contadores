@@ -1,0 +1,2595 @@
+{
+ "meses": {
+  "0": "2026-11",
+  "-1": "2026-10",
+  "-2": "2026-09"
+ },
+ "consultas": [
+  {
+   "herramienta": "consultar_deudas",
+   "parametros": {
+    "periodo": "2026-11"
+   },
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "periodo": "2026-11-01",
+    "total": 10,
+    "porEmitir": 3,
+    "facturables": 1,
+    "bloqueadosMora": 2,
+    "montoBloqueadoMora": 200000,
+    "huerfanos": 0,
+    "montoHuerfano": 0,
+    "pendientePago": 4,
+    "pagada": 3,
+    "pendienteRecibo": 0,
+    "vencidos": 4,
+    "montoVencido": 500000,
+    "faltaVencida": 595000,
+    "enCero": 0,
+    "vencidoMasAntiguo": "2026-09-20T03:00:00.000Z",
+    "vencidosDelPeriodo": 0,
+    "anuladas": 0,
+    "montoAnulado": 0,
+    "montoNeto": 585000,
+    "montoEsperado": 835000,
+    "montoPorEmitir": 250000,
+    "montoPendiente": 420000,
+    "cobranza": {
+     "neto": 835000,
+     "iva": 158650,
+     "bruto": 993650,
+     "emitidoBruto": 696150,
+     "pagado": 196350,
+     "falta": 499800,
+     "abonado": 0,
+     "conPagoParcial": 0
+    },
+    "formaPagoDefault": null,
+    "avisoFacturacion": false,
+    "diaFacturacion": 26,
+    "diasParaFacturar": 22
+   }
+  },
+  {
+   "herramienta": "consultar_deudas",
+   "parametros": {
+    "periodo": "2026-10"
+   },
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "periodo": "2026-10-01",
+    "total": 10,
+    "porEmitir": 0,
+    "facturables": 0,
+    "bloqueadosMora": 0,
+    "montoBloqueadoMora": 0,
+    "huerfanos": 0,
+    "montoHuerfano": 0,
+    "pendientePago": 3,
+    "pagada": 7,
+    "pendienteRecibo": 0,
+    "vencidos": 4,
+    "montoVencido": 500000,
+    "faltaVencida": 595000,
+    "enCero": 0,
+    "vencidoMasAntiguo": "2026-09-20T03:00:00.000Z",
+    "vencidosDelPeriodo": 3,
+    "anuladas": 0,
+    "montoAnulado": 0,
+    "montoNeto": 835000,
+    "montoEsperado": 835000,
+    "montoPorEmitir": 0,
+    "montoPendiente": 350000,
+    "cobranza": {
+     "neto": 835000,
+     "iva": 158650,
+     "bruto": 993650,
+     "emitidoBruto": 993650,
+     "pagado": 577150,
+     "falta": 416500,
+     "abonado": 0,
+     "conPagoParcial": 0
+    },
+    "formaPagoDefault": null,
+    "avisoFacturacion": false,
+    "diaFacturacion": 26,
+    "diasParaFacturar": 22
+   }
+  },
+  {
+   "herramienta": "consultar_deudas",
+   "parametros": {
+    "periodo": "2026-09"
+   },
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "periodo": "2026-09-01",
+    "total": 9,
+    "porEmitir": 0,
+    "facturables": 0,
+    "bloqueadosMora": 0,
+    "montoBloqueadoMora": 0,
+    "huerfanos": 0,
+    "montoHuerfano": 0,
+    "pendientePago": 1,
+    "pagada": 8,
+    "pendienteRecibo": 0,
+    "vencidos": 4,
+    "montoVencido": 500000,
+    "faltaVencida": 595000,
+    "enCero": 0,
+    "vencidoMasAntiguo": "2026-09-20T03:00:00.000Z",
+    "vencidosDelPeriodo": 1,
+    "anuladas": 1,
+    "montoAnulado": 50000,
+    "montoNeto": 785000,
+    "montoEsperado": 785000,
+    "montoPorEmitir": 0,
+    "montoPendiente": 150000,
+    "cobranza": {
+     "neto": 785000,
+     "iva": 149150,
+     "bruto": 934150,
+     "emitidoBruto": 934150,
+     "pagado": 755650,
+     "falta": 178500,
+     "abonado": 0,
+     "conPagoParcial": 0
+    },
+    "formaPagoDefault": null,
+    "avisoFacturacion": false,
+    "diaFacturacion": 26,
+    "diasParaFacturar": 22
+   }
+  },
+  {
+   "herramienta": "consultar_metricas",
+   "parametros": {
+    "periodo": "mes"
+   },
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "metricas": {
+     "periodo": "mes",
+     "desde": "2026-11-01T03:00:00.000Z",
+     "hasta": "2026-11-05T00:46:06.461Z",
+     "ventasMes": 165000,
+     "ventasPeriodo": 165000,
+     "metaMensual": 0,
+     "avance": 0,
+     "tasaConversion": 43,
+     "prospectos": 3,
+     "activos": 3,
+     "inactivos": 0,
+     "totalPersonas": 7,
+     "clientesActivos": 11,
+     "prospectosNuevos": 7,
+     "facturasPendientes": 8,
+     "cobrosVencidos": 4,
+     "ingresosEsperados": 670000,
+     "cobradoHoy": 0,
+     "tareasPendientes": 9,
+     "tareasVencidas": 3,
+     "tareasCompletadas": 1,
+     "vencenHoy": 2,
+     "reunionesRealizadas": 0,
+     "reunionesHoy": 1,
+     "serieRecaudado": [
+      {
+       "mes": "2026-09",
+       "recaudado": 635000
+      },
+      {
+       "mes": "2026-10",
+       "recaudado": 485000
+      },
+      {
+       "mes": "2026-11",
+       "recaudado": 165000
+      }
+     ],
+     "pipeline": [
+      {
+       "etapa": "Prospectos",
+       "n": 3
+      },
+      {
+       "etapa": "Contactados",
+       "n": 0
+      },
+      {
+       "etapa": "Cotizaciones",
+       "n": 0
+      },
+      {
+       "etapa": "Negociaciones",
+       "n": 0
+      },
+      {
+       "etapa": "Ganados",
+       "n": 3
+      },
+      {
+       "etapa": "Perdidos",
+       "n": 1
+      }
+     ],
+     "sinSeguimiento": 3,
+     "sinSeguimientoDias": 15,
+     "ranking": [
+      {
+       "nombre": "Carla Demo",
+       "prospectos": 7,
+       "ganados": 3,
+       "conversion": 43,
+       "tareasMes": 1
+      },
+      {
+       "nombre": "Diego Demo",
+       "prospectos": 0,
+       "ganados": 0,
+       "conversion": 0,
+       "tareasMes": 0
+      },
+      {
+       "nombre": "Claudia Cliente",
+       "prospectos": 0,
+       "ganados": 0,
+       "conversion": 0,
+       "tareasMes": 0
+      },
+      {
+       "nombre": "Óscar Consultor",
+       "prospectos": 0,
+       "ganados": 0,
+       "conversion": 0,
+       "tareasMes": 0
+      }
+     ],
+     "actividad": [
+      {
+       "tipo": "reunion_creada",
+       "titulo": "Presentación a Marta Prospecto",
+       "fecha": "2026-11-05T00:45:56.243Z"
+      },
+      {
+       "tipo": "reunion_creada",
+       "titulo": "Reunión de equipo",
+       "fecha": "2026-11-05T00:45:56.242Z"
+      },
+      {
+       "tipo": "reunion_creada",
+       "titulo": "Revisión tributaria con Rosa Aromo",
+       "fecha": "2026-11-05T00:45:56.238Z"
+      },
+      {
+       "tipo": "tarea_creada",
+       "titulo": "Conciliar banco de Agrícola Viña Serena",
+       "fecha": "2026-11-05T00:45:56.232Z"
+      },
+      {
+       "tipo": "tarea_creada",
+       "titulo": "Revisar liquidaciones de Taller Biela Roja",
+       "fecha": "2026-11-05T00:45:56.231Z"
+      },
+      {
+       "tipo": "tarea_creada",
+       "titulo": "Renovar contrato de Imprenta Papel Veloz",
+       "fecha": "2026-11-05T00:45:56.231Z"
+      },
+      {
+       "tipo": "tarea_creada",
+       "titulo": "Cerrar mes de Café Luna Tostada",
+       "fecha": "2026-11-05T00:45:56.230Z"
+      },
+      {
+       "tipo": "tarea_creada",
+       "titulo": "Enviar cotización a Bruno Prospecto",
+       "fecha": "2026-11-05T00:45:56.229Z"
+      },
+      {
+       "tipo": "tarea_creada",
+       "titulo": "Actualizar Previred de Constructora Roble Alto",
+       "fecha": "2026-11-05T00:45:56.228Z"
+      },
+      {
+       "tipo": "tarea_creada",
+       "titulo": "Preparar balance de Clínica Dental Sonrisa Clara",
+       "fecha": "2026-11-05T00:45:56.228Z"
+      },
+      {
+       "tipo": "tarea_creada",
+       "titulo": "Revisar libro de compras de Ferretería Tornillo Feliz",
+       "fecha": "2026-11-05T00:45:56.227Z"
+      },
+      {
+       "tipo": "prospecto_nuevo",
+       "titulo": "Pía Perdida Mora",
+       "fecha": "2026-11-05T00:45:56.212Z"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "herramienta": "consultar_tareas",
+   "parametros": {
+    "ambito": "mias",
+    "estado": "pendiente"
+   },
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "tareas": [
+     {
+      "personaNombre": null,
+      "titulo": "Enviar F29 de Panadería Aromo Azul",
+      "descripcion": null,
+      "tipo": "tarea",
+      "prioridad": "alta",
+      "estado": "pendiente",
+      "responsableNombre": "Carla Demo",
+      "venceAt": "2026-10-30T21:00:00.000Z",
+      "origen": "manual",
+      "archivada": false,
+      "visibilidad": "proyecto",
+      "proyectoNombre": null,
+      "orden": null,
+      "proyectoColor": null,
+      "padreTitulo": null,
+      "subtareasTotal": 0,
+      "subtareasHechas": 0,
+      "comentarios": 0,
+      "adjuntos": 0,
+      "colaboradores": []
+     },
+     {
+      "personaNombre": null,
+      "titulo": "Llamar a Transportes Cóndor Nevado por la deuda",
+      "descripcion": null,
+      "tipo": "tarea",
+      "prioridad": "critica",
+      "estado": "pendiente",
+      "responsableNombre": "Carla Demo",
+      "venceAt": "2026-11-02T15:00:00.000Z",
+      "origen": "manual",
+      "archivada": false,
+      "visibilidad": "proyecto",
+      "proyectoNombre": null,
+      "orden": null,
+      "proyectoColor": null,
+      "padreTitulo": null,
+      "subtareasTotal": 0,
+      "subtareasHechas": 0,
+      "comentarios": 0,
+      "adjuntos": 0,
+      "colaboradores": []
+     },
+     {
+      "personaNombre": null,
+      "titulo": "Preparar balance de Clínica Dental Sonrisa Clara",
+      "descripcion": null,
+      "tipo": "tarea",
+      "prioridad": "media",
+      "estado": "pendiente",
+      "responsableNombre": "Carla Demo",
+      "venceAt": "2026-11-05T02:45:00.000Z",
+      "origen": "manual",
+      "archivada": false,
+      "visibilidad": "proyecto",
+      "proyectoNombre": null,
+      "orden": null,
+      "proyectoColor": null,
+      "padreTitulo": null,
+      "subtareasTotal": 0,
+      "subtareasHechas": 0,
+      "comentarios": 0,
+      "adjuntos": 0,
+      "colaboradores": []
+     },
+     {
+      "personaNombre": null,
+      "titulo": "Actualizar Previred de Constructora Roble Alto",
+      "descripcion": null,
+      "tipo": "tarea",
+      "prioridad": "alta",
+      "estado": "pendiente",
+      "responsableNombre": "Carla Demo",
+      "venceAt": "2026-11-07T21:00:00.000Z",
+      "origen": "manual",
+      "archivada": false,
+      "visibilidad": "proyecto",
+      "proyectoNombre": null,
+      "orden": null,
+      "proyectoColor": null,
+      "padreTitulo": null,
+      "subtareasTotal": 0,
+      "subtareasHechas": 0,
+      "comentarios": 0,
+      "adjuntos": 0,
+      "colaboradores": []
+     },
+     {
+      "personaNombre": "Bruno Prospecto Ruiz",
+      "titulo": "Enviar cotización a Bruno Prospecto",
+      "descripcion": null,
+      "tipo": "tarea",
+      "prioridad": "baja",
+      "estado": "pendiente",
+      "responsableNombre": "Carla Demo",
+      "venceAt": "2026-11-10T21:00:00.000Z",
+      "origen": "manual",
+      "archivada": false,
+      "visibilidad": "proyecto",
+      "proyectoNombre": null,
+      "orden": null,
+      "proyectoColor": null,
+      "padreTitulo": null,
+      "subtareasTotal": 0,
+      "subtareasHechas": 0,
+      "comentarios": 0,
+      "adjuntos": 0,
+      "colaboradores": []
+     }
+    ],
+    "total": 5,
+    "desplazamiento": 0,
+    "hayMas": false
+   }
+  },
+  {
+   "herramienta": "consultar_tareas",
+   "parametros": {
+    "ambito": "todas",
+    "estado": "pendiente"
+   },
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "tareas": [
+     {
+      "personaNombre": null,
+      "titulo": "Enviar F29 de Panadería Aromo Azul",
+      "descripcion": null,
+      "tipo": "tarea",
+      "prioridad": "alta",
+      "estado": "pendiente",
+      "responsableNombre": "Carla Demo",
+      "venceAt": "2026-10-30T21:00:00.000Z",
+      "origen": "manual",
+      "archivada": false,
+      "visibilidad": "proyecto",
+      "proyectoNombre": null,
+      "orden": null,
+      "proyectoColor": null,
+      "padreTitulo": null,
+      "subtareasTotal": 0,
+      "subtareasHechas": 0,
+      "comentarios": 0,
+      "adjuntos": 0,
+      "colaboradores": []
+     },
+     {
+      "personaNombre": null,
+      "titulo": "Llamar a Transportes Cóndor Nevado por la deuda",
+      "descripcion": null,
+      "tipo": "tarea",
+      "prioridad": "critica",
+      "estado": "pendiente",
+      "responsableNombre": "Carla Demo",
+      "venceAt": "2026-11-02T15:00:00.000Z",
+      "origen": "manual",
+      "archivada": false,
+      "visibilidad": "proyecto",
+      "proyectoNombre": null,
+      "orden": null,
+      "proyectoColor": null,
+      "padreTitulo": null,
+      "subtareasTotal": 0,
+      "subtareasHechas": 0,
+      "comentarios": 0,
+      "adjuntos": 0,
+      "colaboradores": []
+     },
+     {
+      "personaNombre": null,
+      "titulo": "Preparar balance de Clínica Dental Sonrisa Clara",
+      "descripcion": null,
+      "tipo": "tarea",
+      "prioridad": "media",
+      "estado": "pendiente",
+      "responsableNombre": "Carla Demo",
+      "venceAt": "2026-11-05T02:45:00.000Z",
+      "origen": "manual",
+      "archivada": false,
+      "visibilidad": "proyecto",
+      "proyectoNombre": null,
+      "orden": null,
+      "proyectoColor": null,
+      "padreTitulo": null,
+      "subtareasTotal": 0,
+      "subtareasHechas": 0,
+      "comentarios": 0,
+      "adjuntos": 0,
+      "colaboradores": []
+     },
+     {
+      "personaNombre": null,
+      "titulo": "Actualizar Previred de Constructora Roble Alto",
+      "descripcion": null,
+      "tipo": "tarea",
+      "prioridad": "alta",
+      "estado": "pendiente",
+      "responsableNombre": "Carla Demo",
+      "venceAt": "2026-11-07T21:00:00.000Z",
+      "origen": "manual",
+      "archivada": false,
+      "visibilidad": "proyecto",
+      "proyectoNombre": null,
+      "orden": null,
+      "proyectoColor": null,
+      "padreTitulo": null,
+      "subtareasTotal": 0,
+      "subtareasHechas": 0,
+      "comentarios": 0,
+      "adjuntos": 0,
+      "colaboradores": []
+     },
+     {
+      "personaNombre": "Bruno Prospecto Ruiz",
+      "titulo": "Enviar cotización a Bruno Prospecto",
+      "descripcion": null,
+      "tipo": "tarea",
+      "prioridad": "baja",
+      "estado": "pendiente",
+      "responsableNombre": "Carla Demo",
+      "venceAt": "2026-11-10T21:00:00.000Z",
+      "origen": "manual",
+      "archivada": false,
+      "visibilidad": "proyecto",
+      "proyectoNombre": null,
+      "orden": null,
+      "proyectoColor": null,
+      "padreTitulo": null,
+      "subtareasTotal": 0,
+      "subtareasHechas": 0,
+      "comentarios": 0,
+      "adjuntos": 0,
+      "colaboradores": []
+     }
+    ],
+    "total": 5,
+    "desplazamiento": 0,
+    "hayMas": false
+   }
+  },
+  {
+   "herramienta": "consultar_personas",
+   "parametros": {
+    "estado": "prospecto"
+   },
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "personas": [
+     {
+      "nombre": "Hugo",
+      "segundoNombre": null,
+      "apellidos": "Prospecto Lara",
+      "nombreCompleto": "Hugo Prospecto Lara",
+      "estado": "prospecto",
+      "origen": "manual",
+      "rubro": "Salud",
+      "observaciones": null,
+      "comuna": null,
+      "region": null,
+      "telefonos": [
+       "+56911110006"
+      ],
+      "correos": [],
+      "ejecutivoNombre": "Carla Demo",
+      "proximoContacto": null,
+      "fechaUltimoContacto": null,
+      "necesidad": null,
+      "estadoComercial": null,
+      "accionSiguiente": null
+     },
+     {
+      "nombre": "Marta",
+      "segundoNombre": null,
+      "apellidos": "Prospecto Vega",
+      "nombreCompleto": "Marta Prospecto Vega",
+      "estado": "prospecto",
+      "origen": "manual",
+      "rubro": "Transporte",
+      "observaciones": null,
+      "comuna": null,
+      "region": null,
+      "telefonos": [
+       "+56911110005"
+      ],
+      "correos": [
+       "marta@prospecto.test"
+      ],
+      "ejecutivoNombre": "Carla Demo",
+      "proximoContacto": null,
+      "fechaUltimoContacto": null,
+      "necesidad": "Oficina virtual",
+      "estadoComercial": null,
+      "accionSiguiente": null
+     },
+     {
+      "nombre": "Bruno",
+      "segundoNombre": null,
+      "apellidos": "Prospecto Ruiz",
+      "nombreCompleto": "Bruno Prospecto Ruiz",
+      "estado": "prospecto",
+      "origen": "manual",
+      "rubro": "Gastronomía",
+      "observaciones": null,
+      "comuna": null,
+      "region": null,
+      "telefonos": [
+       "+56911110004"
+      ],
+      "correos": [
+       "bruno@prospecto.test"
+      ],
+      "ejecutivoNombre": "Carla Demo",
+      "proximoContacto": null,
+      "fechaUltimoContacto": null,
+      "necesidad": "Contabilidad mensual",
+      "estadoComercial": null,
+      "accionSiguiente": null
+     }
+    ],
+    "total": 3
+   }
+  },
+  {
+   "herramienta": "consultar_personas",
+   "parametros": {},
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "personas": [
+     {
+      "nombre": "Pía",
+      "segundoNombre": null,
+      "apellidos": "Perdida Mora",
+      "nombreCompleto": "Pía Perdida Mora",
+      "estado": "perdido",
+      "origen": "manual",
+      "rubro": null,
+      "observaciones": null,
+      "comuna": null,
+      "region": null,
+      "telefonos": [],
+      "correos": [
+       "pia@perdida.test"
+      ],
+      "ejecutivoNombre": "Carla Demo",
+      "proximoContacto": null,
+      "fechaUltimoContacto": null,
+      "necesidad": null,
+      "estadoComercial": null,
+      "accionSiguiente": null
+     },
+     {
+      "nombre": "Hugo",
+      "segundoNombre": null,
+      "apellidos": "Prospecto Lara",
+      "nombreCompleto": "Hugo Prospecto Lara",
+      "estado": "prospecto",
+      "origen": "manual",
+      "rubro": "Salud",
+      "observaciones": null,
+      "comuna": null,
+      "region": null,
+      "telefonos": [
+       "+56911110006"
+      ],
+      "correos": [],
+      "ejecutivoNombre": "Carla Demo",
+      "proximoContacto": null,
+      "fechaUltimoContacto": null,
+      "necesidad": null,
+      "estadoComercial": null,
+      "accionSiguiente": null
+     },
+     {
+      "nombre": "Marta",
+      "segundoNombre": null,
+      "apellidos": "Prospecto Vega",
+      "nombreCompleto": "Marta Prospecto Vega",
+      "estado": "prospecto",
+      "origen": "manual",
+      "rubro": "Transporte",
+      "observaciones": null,
+      "comuna": null,
+      "region": null,
+      "telefonos": [
+       "+56911110005"
+      ],
+      "correos": [
+       "marta@prospecto.test"
+      ],
+      "ejecutivoNombre": "Carla Demo",
+      "proximoContacto": null,
+      "fechaUltimoContacto": null,
+      "necesidad": "Oficina virtual",
+      "estadoComercial": null,
+      "accionSiguiente": null
+     },
+     {
+      "nombre": "Bruno",
+      "segundoNombre": null,
+      "apellidos": "Prospecto Ruiz",
+      "nombreCompleto": "Bruno Prospecto Ruiz",
+      "estado": "prospecto",
+      "origen": "manual",
+      "rubro": "Gastronomía",
+      "observaciones": null,
+      "comuna": null,
+      "region": null,
+      "telefonos": [
+       "+56911110004"
+      ],
+      "correos": [
+       "bruno@prospecto.test"
+      ],
+      "ejecutivoNombre": "Carla Demo",
+      "proximoContacto": null,
+      "fechaUltimoContacto": null,
+      "necesidad": "Contabilidad mensual",
+      "estadoComercial": null,
+      "accionSiguiente": null
+     },
+     {
+      "nombre": "Inés",
+      "segundoNombre": null,
+      "apellidos": "Roble Soto",
+      "nombreCompleto": "Inés Roble Soto",
+      "estado": "activo",
+      "origen": "manual",
+      "rubro": null,
+      "observaciones": null,
+      "comuna": null,
+      "region": null,
+      "telefonos": [
+       "+56911110003"
+      ],
+      "correos": [
+       "ines@roblealto.test"
+      ],
+      "ejecutivoNombre": "Carla Demo",
+      "proximoContacto": null,
+      "fechaUltimoContacto": null,
+      "necesidad": null,
+      "estadoComercial": null,
+      "accionSiguiente": null
+     },
+     {
+      "nombre": "Tomás",
+      "segundoNombre": null,
+      "apellidos": "Cóndor Díaz",
+      "nombreCompleto": "Tomás Cóndor Díaz",
+      "estado": "activo",
+      "origen": "manual",
+      "rubro": null,
+      "observaciones": null,
+      "comuna": null,
+      "region": null,
+      "telefonos": [
+       "+56911110002"
+      ],
+      "correos": [
+       "tomas@condornevado.test"
+      ],
+      "ejecutivoNombre": "Carla Demo",
+      "proximoContacto": null,
+      "fechaUltimoContacto": null,
+      "necesidad": null,
+      "estadoComercial": null,
+      "accionSiguiente": null
+     },
+     {
+      "nombre": "Rosa",
+      "segundoNombre": null,
+      "apellidos": "Aromo Pérez",
+      "nombreCompleto": "Rosa Aromo Pérez",
+      "estado": "activo",
+      "origen": "manual",
+      "rubro": null,
+      "observaciones": null,
+      "comuna": null,
+      "region": null,
+      "telefonos": [
+       "+56911110001"
+      ],
+      "correos": [
+       "rosa@aromoazul.test"
+      ],
+      "ejecutivoNombre": "Carla Demo",
+      "proximoContacto": null,
+      "fechaUltimoContacto": null,
+      "necesidad": null,
+      "estadoComercial": null,
+      "accionSiguiente": null
+     }
+    ],
+    "total": 7
+   }
+  },
+  {
+   "herramienta": "buscar_empresa",
+   "parametros": {
+    "q": "aromo"
+   },
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "empresas": [
+     {
+      "razonSocial": "Panadería Aromo Azul SpA",
+      "activo": true
+     }
+    ]
+   }
+  },
+  {
+   "herramienta": "buscar_empresa",
+   "parametros": {
+    "q": "hilo dorado"
+   },
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "empresas": [
+     {
+      "razonSocial": "Boutique Hilo Dorado SpA",
+      "activo": false
+     }
+    ]
+   }
+  },
+  {
+   "herramienta": "buscar_empresa",
+   "parametros": {
+    "q": "cobre lejano"
+   },
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "empresas": []
+   }
+  },
+  {
+   "herramienta": "consultar_catalogo",
+   "parametros": {},
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "planes": [
+     {
+      "nombre": "Oficina Virtual",
+      "precioBase": 25000,
+      "periodicidad": "mensual",
+      "empresas": 1,
+      "clientesActivos": 1,
+      "tramos": []
+     },
+     {
+      "nombre": "Plan Básico",
+      "precioBase": 50000,
+      "periodicidad": "mensual",
+      "empresas": 4,
+      "clientesActivos": 3,
+      "tramos": []
+     },
+     {
+      "nombre": "Plan Full",
+      "precioBase": 150000,
+      "periodicidad": "mensual",
+      "empresas": 2,
+      "clientesActivos": 2,
+      "tramos": []
+     },
+     {
+      "nombre": "Plan Pyme",
+      "precioBase": 90000,
+      "periodicidad": "mensual",
+      "empresas": 4,
+      "clientesActivos": 4,
+      "tramos": []
+     }
+    ],
+    "categorias": [
+     "Tributaria",
+     "Contabilidad",
+     "RRHH",
+     "Soporte",
+     "Legal"
+    ],
+    "servicios": []
+   }
+  },
+  {
+   "herramienta": "buscar_persona_por_contacto",
+   "parametros": {
+    "q": "rosa@aromoazul.test"
+   },
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "personas": [
+     {
+      "nombre": "Rosa",
+      "segundoNombre": null,
+      "apellidos": "Aromo Pérez",
+      "nombreCompleto": "Rosa Aromo Pérez",
+      "estado": "activo",
+      "origen": "manual",
+      "rubro": null,
+      "observaciones": null,
+      "comuna": null,
+      "region": null,
+      "telefonos": [
+       "+56911110001"
+      ],
+      "correos": [
+       "rosa@aromoazul.test"
+      ],
+      "ejecutivoNombre": "Carla Demo",
+      "proximoContacto": null,
+      "fechaUltimoContacto": null,
+      "necesidad": null,
+      "estadoComercial": null,
+      "accionSiguiente": null
+     }
+    ],
+    "total": 1
+   }
+  },
+  {
+   "herramienta": "consultar_reuniones",
+   "parametros": {
+    "desde": "2026-11-01",
+    "hasta": "2026-12-28"
+   },
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "reuniones": [
+     {
+      "titulo": "Revisión tributaria con Rosa Aromo",
+      "descripcion": null,
+      "sala": "sala-falsa-457de33b",
+      "iniciaAt": "2026-11-05T02:30:00.000Z",
+      "duracionMin": 30,
+      "estado": "agendada",
+      "personaNombre": "Rosa Aromo Pérez",
+      "tareaTitulo": null,
+      "creadoPor": "6a18c67a-422c-4d9b-a23a-e8631b7b5fed",
+      "creadorNombre": "Carla Demo",
+      "notas": null,
+      "participantes": [],
+      "enlace": "https://jitsi.riot.im/sala-falsa-457de33b",
+      "dentro": 0
+     },
+     {
+      "titulo": "Reunión de equipo",
+      "descripcion": null,
+      "sala": "sala-falsa-95ad7dbd",
+      "iniciaAt": "2026-11-05T13:00:00.000Z",
+      "duracionMin": 30,
+      "estado": "agendada",
+      "personaNombre": null,
+      "tareaTitulo": null,
+      "creadoPor": "6a18c67a-422c-4d9b-a23a-e8631b7b5fed",
+      "creadorNombre": "Carla Demo",
+      "notas": null,
+      "participantes": [],
+      "enlace": "https://jitsi.riot.im/sala-falsa-95ad7dbd",
+      "dentro": 0
+     },
+     {
+      "titulo": "Presentación a Marta Prospecto",
+      "descripcion": null,
+      "sala": "sala-falsa-82f1f6a3",
+      "iniciaAt": "2026-11-06T18:30:00.000Z",
+      "duracionMin": 30,
+      "estado": "agendada",
+      "personaNombre": "Marta Prospecto Vega",
+      "tareaTitulo": null,
+      "creadoPor": "6a18c67a-422c-4d9b-a23a-e8631b7b5fed",
+      "creadorNombre": "Carla Demo",
+      "notas": null,
+      "participantes": [],
+      "enlace": "https://jitsi.riot.im/sala-falsa-82f1f6a3",
+      "dentro": 0
+     }
+    ]
+   }
+  },
+  {
+   "herramienta": "consultar_resumen_empresa",
+   "parametros": {},
+   "empresa": "Panadería Aromo Azul SpA",
+   "ok": true,
+   "datos": {
+    "success": true,
+    "ingresosMes": 1071000,
+    "gastosMes": 0,
+    "dteEmitidos": 1,
+    "empleadosActivos": 3,
+    "message": "Sincronización de métricas completada."
+   }
+  },
+  {
+   "herramienta": "consultar_reportes",
+   "parametros": {},
+   "empresa": "Panadería Aromo Azul SpA",
+   "ok": true,
+   "datos": {
+    "ok": true,
+    "empresa": "Panadería Aromo Azul SpA",
+    "desde": "2026-01-01",
+    "hasta": "2026-11-04",
+    "kpis": {
+     "ventasNetas": 3300000,
+     "comprasNetas": 1000000,
+     "margenBruto": 2300000,
+     "ivaDebito": 627000,
+     "ivaCredito": 190000,
+     "documentosVenta": 5,
+     "documentosCompra": 3,
+     "porCobrar": 3927000,
+     "porCobrarMas90": 0,
+     "clientesConDeuda": 3,
+     "porPagar": 1190000,
+     "porPagarMas90": 0,
+     "proveedoresConDeuda": 3,
+     "honorariosBruto": 0,
+     "retencionHonorarios": 0,
+     "honorariosPorPagar": 0,
+     "remuneracionesCosto": 2261500,
+     "remuneracionesLiquido": 1790000,
+     "activoFijoNeto": 0,
+     "depreciacionEjercicio": 0,
+     "inventarioValor": 0,
+     "retirosPeriodo": 0
+    },
+    "porMes": [
+     {
+      "mes": "2026-10",
+      "ventas": 2400000,
+      "compras": 1000000
+     },
+     {
+      "mes": "2026-11",
+      "ventas": 900000,
+      "compras": 0
+     }
+    ],
+    "tramosCobrar": {
+     "0-30": 2499000,
+     "31-60": 1428000,
+     "61-90": 0,
+     "91-180": 0,
+     "180+": 0
+    },
+    "tramosPagar": {
+     "0-30": 476000,
+     "31-60": 714000,
+     "61-90": 0,
+     "91-180": 0,
+     "180+": 0
+    },
+    "tramosDef": [
+     {
+      "desde": 0,
+      "hasta": 30,
+      "label": "0 a 30 días"
+     },
+     {
+      "desde": 31,
+      "hasta": 60,
+      "label": "31 a 60 días"
+     },
+     {
+      "desde": 61,
+      "hasta": 90,
+      "label": "61 a 90 días"
+     },
+     {
+      "desde": 91,
+      "hasta": 180,
+      "label": "91 a 180 días"
+     },
+     {
+      "desde": 181,
+      "hasta": null,
+      "label": "Más de 180 días"
+     }
+    ],
+    "topClientes": [
+     {
+      "nombre": "Supermercado Trigo Dorado",
+      "total": 2100000
+     },
+     {
+      "nombre": "Hotel Cerro Verde",
+      "total": 700000
+     },
+     {
+      "nombre": "Casino Mina Clara",
+      "total": 500000
+     }
+    ],
+    "topProveedores": [
+     {
+      "nombre": "Molino Harina Fina",
+      "total": 600000
+     },
+     {
+      "nombre": "Gas Andino",
+      "total": 250000
+     },
+     {
+      "nombre": "Envases del Sur",
+      "total": 150000
+     }
+    ],
+    "topDeudores": [
+     {
+      "nombre": "Supermercado Trigo Dorado",
+      "saldo": 2499000,
+      "maxDias": 32
+     },
+     {
+      "nombre": "Hotel Cerro Verde",
+      "saldo": 833000,
+      "maxDias": 23
+     },
+     {
+      "nombre": "Casino Mina Clara",
+      "saldo": 595000,
+      "maxDias": 15
+     }
+    ],
+    "cuadres": [
+     {
+      "libro": "Clientes",
+      "cuenta": "1104 Deudores por ventas",
+      "saldoMayor": 0,
+      "saldoAuxiliar": 3927000,
+      "diferencia": 3927000,
+      "cuadra": false
+     },
+     {
+      "libro": "Proveedores",
+      "cuenta": "2116 Cuentas proveedores",
+      "saldoMayor": 0,
+      "saldoAuxiliar": 1190000,
+      "diferencia": 1190000,
+      "cuadra": false
+     },
+     {
+      "libro": "Honorarios",
+      "cuenta": "2105-04 Honorarios por pagar",
+      "saldoMayor": 0,
+      "saldoAuxiliar": 0,
+      "diferencia": 0,
+      "cuadra": true
+     },
+     {
+      "libro": "Remuneraciones",
+      "cuenta": "2105-02 Remuneraciones por pagar · movimiento del período",
+      "saldoMayor": 0,
+      "saldoAuxiliar": 1790000,
+      "diferencia": 1790000,
+      "cuadra": false
+     },
+     {
+      "libro": "Activo fijo",
+      "cuenta": "12xx Activo fijo (costo)",
+      "saldoMayor": 0,
+      "saldoAuxiliar": 0,
+      "diferencia": 0,
+      "cuadra": true
+     },
+     {
+      "libro": "Depreciación",
+      "cuenta": "1207 Depreciación acumulada",
+      "saldoMayor": 0,
+      "saldoAuxiliar": 0,
+      "diferencia": 0,
+      "cuadra": true
+     },
+     {
+      "libro": "Inventario",
+      "cuenta": "1109 Existencias",
+      "saldoMayor": 0,
+      "saldoAuxiliar": 0,
+      "diferencia": 0,
+      "cuadra": true
+     },
+     {
+      "libro": "Retiros",
+      "cuenta": "1111 Retiros de socios · ejercicio 2026",
+      "saldoMayor": 0,
+      "saldoAuxiliar": 0,
+      "diferencia": 0,
+      "cuadra": true
+     }
+    ]
+   }
+  },
+  {
+   "herramienta": "consultar_balance",
+   "parametros": {},
+   "empresa": "Panadería Aromo Azul SpA",
+   "ok": true,
+   "datos": {
+    "ok": true,
+    "periodo": "Acumulado",
+    "totales": {
+     "debe": 10965000,
+     "haber": 10965000,
+     "saldoDeudor": 8975000,
+     "saldoAcreedor": 8975000,
+     "activo": 6175000,
+     "pasivo": 6475000,
+     "perdida": 2800000,
+     "ganancia": 2500000,
+     "utilidad": -300000,
+     "cuadrado": true
+    },
+    "balanceGeneral": {
+     "activos": [
+      {
+       "codigo": "1102",
+       "nombre": "Banco",
+       "saldo": 3200000
+      },
+      {
+       "codigo": "1103",
+       "nombre": "Clientes",
+       "saldo": 2975000
+      }
+     ],
+     "pasivos": [
+      {
+       "codigo": "2101",
+       "nombre": "Proveedores",
+       "saldo": 1190000
+      },
+      {
+       "codigo": "2102",
+       "nombre": "IVA por pagar",
+       "saldo": 285000
+      },
+      {
+       "codigo": "3101",
+       "nombre": "Capital",
+       "saldo": 5000000
+      }
+     ],
+     "totalActivos": 6175000,
+     "totalPasivos": 6475000,
+     "utilidad": -300000,
+     "cuadrado": true
+    },
+    "estadoResultados": {
+     "ingresos": [
+      {
+       "codigo": "4101",
+       "nombre": "Ventas",
+       "monto": 2500000
+      }
+     ],
+     "gastos": [
+      {
+       "codigo": "5101",
+       "nombre": "Costo de ventas",
+       "monto": 1000000
+      },
+      {
+       "codigo": "5102",
+       "nombre": "Sueldos",
+       "monto": 1800000
+      }
+     ],
+     "totalIngresos": 2500000,
+     "totalGastos": 2800000,
+     "utilidad": -300000,
+     "margen": "-12.0"
+    }
+   }
+  },
+  {
+   "herramienta": "consultar_asientos",
+   "parametros": {},
+   "empresa": "Panadería Aromo Azul SpA",
+   "ok": true,
+   "datos": {
+    "asientos": [
+     {
+      "fecha": "2026-10-28T03:00:00.000Z",
+      "numero": 4,
+      "glosa": "Pago de sueldos",
+      "debe": 1800000,
+      "haber": 1800000,
+      "estado": "Contabilizado"
+     },
+     {
+      "fecha": "2026-10-12T03:00:00.000Z",
+      "numero": 3,
+      "glosa": "Compra de insumos",
+      "debe": 1190000,
+      "haber": 1190000,
+      "estado": "Contabilizado"
+     },
+     {
+      "fecha": "2026-10-05T03:00:00.000Z",
+      "numero": 2,
+      "glosa": "Venta del mes",
+      "debe": 2975000,
+      "haber": 2975000,
+      "estado": "Contabilizado"
+     },
+     {
+      "fecha": "2026-10-01T03:00:00.000Z",
+      "numero": 1,
+      "glosa": "Aporte de capital",
+      "debe": 5000000,
+      "haber": 5000000,
+      "estado": "Contabilizado"
+     }
+    ],
+    "total": 4,
+    "page": 0
+   }
+  },
+  {
+   "herramienta": "consultar_plan_cuentas",
+   "parametros": {},
+   "empresa": "Panadería Aromo Azul SpA",
+   "ok": true,
+   "datos": {
+    "plan": [
+     {
+      "codigo": "1101",
+      "cuenta": "Caja",
+      "tipo_cuenta": "Activo"
+     },
+     {
+      "codigo": "1102",
+      "cuenta": "Banco",
+      "tipo_cuenta": "Activo"
+     },
+     {
+      "codigo": "1103",
+      "cuenta": "Clientes",
+      "tipo_cuenta": "Activo"
+     },
+     {
+      "codigo": "2101",
+      "cuenta": "Proveedores",
+      "tipo_cuenta": "Pasivo"
+     },
+     {
+      "codigo": "2102",
+      "cuenta": "IVA por pagar",
+      "tipo_cuenta": "Pasivo"
+     },
+     {
+      "codigo": "3101",
+      "cuenta": "Capital",
+      "tipo_cuenta": "Patrimonio"
+     },
+     {
+      "codigo": "4101",
+      "cuenta": "Ventas",
+      "tipo_cuenta": "Ingreso"
+     },
+     {
+      "codigo": "5101",
+      "cuenta": "Costo de ventas",
+      "tipo_cuenta": "Gasto"
+     },
+     {
+      "codigo": "5102",
+      "cuenta": "Sueldos",
+      "tipo_cuenta": "Gasto"
+     }
+    ]
+   }
+  },
+  {
+   "herramienta": "consultar_libro",
+   "parametros": {
+    "libro": "ventas",
+    "periodo": "2026-10"
+   },
+   "empresa": "Panadería Aromo Azul SpA",
+   "ok": true,
+   "datos": {
+    "ok": true,
+    "libro": "ventas",
+    "empresa": "Panadería Aromo Azul SpA",
+    "desde": "2026-01-01",
+    "hasta": "2026-11-04",
+    "porRut": [
+     {
+      "nombre": "Supermercado Trigo Dorado",
+      "documentos": 2,
+      "afecto": 2100000,
+      "exento": 0,
+      "iva": 399000,
+      "total": 2499000
+     },
+     {
+      "nombre": "Hotel Cerro Verde",
+      "documentos": 2,
+      "afecto": 700000,
+      "exento": 0,
+      "iva": 133000,
+      "total": 833000
+     },
+     {
+      "nombre": "Casino Mina Clara",
+      "documentos": 1,
+      "afecto": 500000,
+      "exento": 0,
+      "iva": 95000,
+      "total": 595000
+     }
+    ],
+    "porMes": [
+     {
+      "mes": "2026-10",
+      "documentos": 4,
+      "afecto": 2400000,
+      "exento": 0,
+      "iva": 456000,
+      "total": 2856000
+     },
+     {
+      "mes": "2026-11",
+      "documentos": 1,
+      "afecto": 900000,
+      "exento": 0,
+      "iva": 171000,
+      "total": 1071000
+     }
+    ],
+    "totales": {
+     "documentos": 5,
+     "notasCredito": 1,
+     "afecto": 3300000,
+     "exento": 0,
+     "iva": 627000,
+     "total": 3927000
+    }
+   }
+  },
+  {
+   "herramienta": "consultar_libro",
+   "parametros": {
+    "libro": "compras",
+    "periodo": "2026-10"
+   },
+   "empresa": "Panadería Aromo Azul SpA",
+   "ok": true,
+   "datos": {
+    "ok": true,
+    "libro": "compras",
+    "empresa": "Panadería Aromo Azul SpA",
+    "desde": "2026-01-01",
+    "hasta": "2026-11-04",
+    "porRut": [
+     {
+      "nombre": "Molino Harina Fina",
+      "documentos": 1,
+      "afecto": 600000,
+      "exento": 0,
+      "iva": 114000,
+      "total": 714000
+     },
+     {
+      "nombre": "Gas Andino",
+      "documentos": 1,
+      "afecto": 250000,
+      "exento": 0,
+      "iva": 47500,
+      "total": 297500
+     },
+     {
+      "nombre": "Envases del Sur",
+      "documentos": 1,
+      "afecto": 150000,
+      "exento": 0,
+      "iva": 28500,
+      "total": 178500
+     }
+    ],
+    "porMes": [
+     {
+      "mes": "2026-10",
+      "documentos": 3,
+      "afecto": 1000000,
+      "exento": 0,
+      "iva": 190000,
+      "total": 1190000
+     }
+    ],
+    "totales": {
+     "documentos": 3,
+     "notasCredito": 0,
+     "afecto": 1000000,
+     "exento": 0,
+     "iva": 190000,
+     "total": 1190000
+    }
+   }
+  },
+  {
+   "herramienta": "consultar_cuentas_por_cobrar_pagar",
+   "parametros": {
+    "lado": "cobrar"
+   },
+   "empresa": "Panadería Aromo Azul SpA",
+   "ok": true,
+   "datos": {
+    "ok": true,
+    "lado": "cobrar",
+    "empresa": "Panadería Aromo Azul SpA",
+    "corte": "2026-11-04",
+    "porRut": [
+     {
+      "nombre": "Supermercado Trigo Dorado",
+      "documentos": 2,
+      "abiertos": 2,
+      "total": 2499000,
+      "pagado": 0,
+      "anticipos": 0,
+      "saldo": 2499000,
+      "tramos": {
+       "0-30": 1071000,
+       "31-60": 1428000,
+       "61-90": 0,
+       "91-180": 0,
+       "180+": 0
+      },
+      "maxDias": 32,
+      "saldoMayor": 0
+     },
+     {
+      "nombre": "Hotel Cerro Verde",
+      "documentos": 2,
+      "abiertos": 2,
+      "total": 833000,
+      "pagado": 0,
+      "anticipos": 0,
+      "saldo": 833000,
+      "tramos": {
+       "0-30": 833000,
+       "31-60": 0,
+       "61-90": 0,
+       "91-180": 0,
+       "180+": 0
+      },
+      "maxDias": 23,
+      "saldoMayor": 0
+     },
+     {
+      "nombre": "Casino Mina Clara",
+      "documentos": 1,
+      "abiertos": 1,
+      "total": 595000,
+      "pagado": 0,
+      "anticipos": 0,
+      "saldo": 595000,
+      "tramos": {
+       "0-30": 595000,
+       "31-60": 0,
+       "61-90": 0,
+       "91-180": 0,
+       "180+": 0
+      },
+      "maxDias": 15,
+      "saldoMayor": 0
+     }
+    ],
+    "anticipos": [],
+    "tramos": {
+     "0-30": 2499000,
+     "31-60": 1428000,
+     "61-90": 0,
+     "91-180": 0,
+     "180+": 0
+    },
+    "totales": {
+     "documentos": 5,
+     "abiertos": 5,
+     "total": 3927000,
+     "pagado": 0,
+     "anticipos": 0,
+     "saldo": 3927000
+    },
+    "cuadre": {
+     "cuenta": "1104 Deudores por ventas",
+     "saldoMayor": 0,
+     "saldoAuxiliar": 3927000,
+     "diferencia": 3927000,
+     "cuadra": false
+    },
+    "sinSeguimiento": 0,
+    "esFirma": false
+   }
+  },
+  {
+   "herramienta": "consultar_cuentas_por_cobrar_pagar",
+   "parametros": {
+    "lado": "pagar"
+   },
+   "empresa": "Panadería Aromo Azul SpA",
+   "ok": true,
+   "datos": {
+    "ok": true,
+    "lado": "pagar",
+    "empresa": "Panadería Aromo Azul SpA",
+    "corte": "2026-11-04",
+    "porRut": [
+     {
+      "nombre": "Molino Harina Fina",
+      "documentos": 1,
+      "abiertos": 1,
+      "total": 714000,
+      "pagado": 0,
+      "anticipos": 0,
+      "saldo": 714000,
+      "tramos": {
+       "0-30": 0,
+       "31-60": 714000,
+       "61-90": 0,
+       "91-180": 0,
+       "180+": 0
+      },
+      "maxDias": 31,
+      "saldoMayor": 0
+     },
+     {
+      "nombre": "Gas Andino",
+      "documentos": 1,
+      "abiertos": 1,
+      "total": 297500,
+      "pagado": 0,
+      "anticipos": 0,
+      "saldo": 297500,
+      "tramos": {
+       "0-30": 297500,
+       "31-60": 0,
+       "61-90": 0,
+       "91-180": 0,
+       "180+": 0
+      },
+      "maxDias": 25,
+      "saldoMayor": 0
+     },
+     {
+      "nombre": "Envases del Sur",
+      "documentos": 1,
+      "abiertos": 1,
+      "total": 178500,
+      "pagado": 0,
+      "anticipos": 0,
+      "saldo": 178500,
+      "tramos": {
+       "0-30": 178500,
+       "31-60": 0,
+       "61-90": 0,
+       "91-180": 0,
+       "180+": 0
+      },
+      "maxDias": 17,
+      "saldoMayor": 0
+     }
+    ],
+    "anticipos": [],
+    "tramos": {
+     "0-30": 476000,
+     "31-60": 714000,
+     "61-90": 0,
+     "91-180": 0,
+     "180+": 0
+    },
+    "totales": {
+     "documentos": 3,
+     "abiertos": 3,
+     "total": 1190000,
+     "pagado": 0,
+     "anticipos": 0,
+     "saldo": 1190000
+    },
+    "cuadre": {
+     "cuenta": "2116 Cuentas proveedores",
+     "saldoMayor": 0,
+     "saldoAuxiliar": 1190000,
+     "diferencia": 1190000,
+     "cuadra": false
+    },
+    "sinSeguimiento": 0,
+    "esFirma": false
+   }
+  },
+  {
+   "herramienta": "consultar_documentos_emitidos",
+   "parametros": {},
+   "empresa": "Panadería Aromo Azul SpA",
+   "ok": true,
+   "datos": {
+    "ok": true,
+    "documentos": [
+     {
+      "folio": "210",
+      "tipo_dte": 33,
+      "fecha_emision": "2026-11-02T03:00:00.000Z",
+      "razon_social": "Supermercado Trigo Dorado",
+      "monto_neto": "900000",
+      "monto_total": "1071000"
+     },
+     {
+      "folio": "204",
+      "tipo_dte": 61,
+      "fecha_emision": "2026-10-22T03:00:00.000Z",
+      "razon_social": "Hotel Cerro Verde",
+      "monto_neto": "100000",
+      "monto_total": "119000"
+     },
+     {
+      "folio": "203",
+      "tipo_dte": 33,
+      "fecha_emision": "2026-10-20T03:00:00.000Z",
+      "razon_social": "Casino Mina Clara",
+      "monto_neto": "500000",
+      "monto_total": "595000"
+     },
+     {
+      "folio": "202",
+      "tipo_dte": 33,
+      "fecha_emision": "2026-10-12T03:00:00.000Z",
+      "razon_social": "Hotel Cerro Verde",
+      "monto_neto": "800000",
+      "monto_total": "952000"
+     },
+     {
+      "folio": "201",
+      "tipo_dte": 33,
+      "fecha_emision": "2026-10-03T03:00:00.000Z",
+      "razon_social": "Supermercado Trigo Dorado",
+      "monto_neto": "1200000",
+      "monto_total": "1428000"
+     }
+    ]
+   }
+  },
+  {
+   "herramienta": "consultar_documentos_recibidos",
+   "parametros": {},
+   "empresa": "Panadería Aromo Azul SpA",
+   "ok": true,
+   "datos": {
+    "ok": true,
+    "documentos": [
+     {
+      "folio": "7003",
+      "tipo_dte": 33,
+      "fecha_emision": "2026-10-18T03:00:00.000Z",
+      "razon_social": "Envases del Sur",
+      "monto_neto": "150000",
+      "monto_total": "178500"
+     },
+     {
+      "folio": "7002",
+      "tipo_dte": 33,
+      "fecha_emision": "2026-10-10T03:00:00.000Z",
+      "razon_social": "Gas Andino",
+      "monto_neto": "250000",
+      "monto_total": "297500"
+     },
+     {
+      "folio": "7001",
+      "tipo_dte": 33,
+      "fecha_emision": "2026-10-04T03:00:00.000Z",
+      "razon_social": "Molino Harina Fina",
+      "monto_neto": "600000",
+      "monto_total": "714000"
+     }
+    ]
+   }
+  },
+  {
+   "herramienta": "consultar_cobros",
+   "parametros": {
+    "periodo": "2026-10"
+   },
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "cobros": [
+     {
+      "razonSocial": "Agrícola Viña Serena Ltda",
+      "plan": "Plan Pyme",
+      "montoEsperado": 90000,
+      "montoBruto": 107100,
+      "estado": "PAGADA",
+      "falta": 0,
+      "vencido": false,
+      "fechaVencimiento": "2026-10-20T03:00:00.000Z",
+      "folio": "5016",
+      "periodo": "2026-10-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Café Luna Tostada SpA",
+      "plan": "Plan Básico",
+      "montoEsperado": 50000,
+      "montoBruto": 59500,
+      "estado": "PENDIENTE_PAGO",
+      "falta": 59500,
+      "vencido": true,
+      "fechaVencimiento": "2026-10-20T03:00:00.000Z",
+      "folio": "5019",
+      "periodo": "2026-10-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Clínica Dental Sonrisa Clara SpA",
+      "plan": "Plan Pyme",
+      "montoEsperado": 90000,
+      "montoBruto": 107100,
+      "estado": "PAGADA",
+      "falta": 0,
+      "vencido": false,
+      "fechaVencimiento": "2026-10-20T03:00:00.000Z",
+      "folio": "5011",
+      "periodo": "2026-10-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Constructora Roble Alto SpA",
+      "plan": "Plan Full",
+      "montoEsperado": 150000,
+      "montoBruto": 178500,
+      "estado": "PENDIENTE_PAGO",
+      "falta": 178500,
+      "vencido": true,
+      "fechaVencimiento": "2026-10-20T03:00:00.000Z",
+      "folio": "5014",
+      "periodo": "2026-10-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Consultora Norte Claro SpA",
+      "plan": "Oficina Virtual",
+      "montoEsperado": 25000,
+      "montoBruto": 29750,
+      "estado": "PAGADA",
+      "falta": 0,
+      "vencido": false,
+      "fechaVencimiento": "2026-10-20T03:00:00.000Z",
+      "folio": "5026",
+      "periodo": "2026-10-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Ferretería Tornillo Feliz SpA",
+      "plan": "Plan Básico",
+      "montoEsperado": 50000,
+      "montoBruto": 59500,
+      "estado": "PAGADA",
+      "falta": 0,
+      "vencido": false,
+      "fechaVencimiento": "2026-10-20T03:00:00.000Z",
+      "folio": "5008",
+      "periodo": "2026-10-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Imprenta Papel Veloz EIRL",
+      "plan": "Plan Básico",
+      "montoEsperado": 50000,
+      "montoBruto": 59500,
+      "estado": "PAGADA",
+      "falta": 0,
+      "vencido": false,
+      "fechaVencimiento": "2026-10-20T03:00:00.000Z",
+      "folio": "5021",
+      "periodo": "2026-10-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Panadería Aromo Azul SpA",
+      "plan": "Plan Pyme",
+      "montoEsperado": 90000,
+      "montoBruto": 107100,
+      "estado": "PAGADA",
+      "falta": 0,
+      "vencido": false,
+      "fechaVencimiento": "2026-10-20T03:00:00.000Z",
+      "folio": "5002",
+      "periodo": "2026-10-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Taller Mecánico Biela Roja SpA",
+      "plan": "Plan Pyme",
+      "montoEsperado": 90000,
+      "montoBruto": 107100,
+      "estado": "PAGADA",
+      "falta": 0,
+      "vencido": false,
+      "fechaVencimiento": "2026-10-20T03:00:00.000Z",
+      "folio": "5023",
+      "periodo": "2026-10-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Transportes Cóndor Nevado Ltda",
+      "plan": "Plan Full",
+      "montoEsperado": 150000,
+      "montoBruto": 178500,
+      "estado": "PENDIENTE_PAGO",
+      "falta": 178500,
+      "vencido": true,
+      "fechaVencimiento": "2026-10-20T03:00:00.000Z",
+      "folio": "5005",
+      "periodo": "2026-10-01T03:00:00.000Z"
+     }
+    ],
+    "total": 10
+   }
+  },
+  {
+   "herramienta": "consultar_cobros",
+   "parametros": {
+    "periodo": "2026-11"
+   },
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "cobros": [
+     {
+      "razonSocial": "Agrícola Viña Serena Ltda",
+      "plan": "Plan Pyme",
+      "montoEsperado": 90000,
+      "montoBruto": 107100,
+      "estado": "PAGADA",
+      "falta": 0,
+      "vencido": false,
+      "fechaVencimiento": "2026-11-16T03:00:00.000Z",
+      "folio": "5017",
+      "periodo": "2026-11-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Café Luna Tostada SpA",
+      "plan": "Plan Básico",
+      "montoEsperado": 50000,
+      "montoBruto": 59500,
+      "estado": "POR_EMITIR",
+      "falta": 59500,
+      "vencido": false,
+      "fechaVencimiento": null,
+      "folio": null,
+      "periodo": "2026-11-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Clínica Dental Sonrisa Clara SpA",
+      "plan": "Plan Pyme",
+      "montoEsperado": 90000,
+      "montoBruto": 107100,
+      "estado": "PENDIENTE_PAGO",
+      "falta": 107100,
+      "vencido": false,
+      "fechaVencimiento": "2026-11-16T03:00:00.000Z",
+      "folio": "5012",
+      "periodo": "2026-11-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Constructora Roble Alto SpA",
+      "plan": "Plan Full",
+      "montoEsperado": 150000,
+      "montoBruto": 178500,
+      "estado": "POR_EMITIR",
+      "falta": 178500,
+      "vencido": false,
+      "fechaVencimiento": null,
+      "folio": null,
+      "periodo": "2026-11-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Consultora Norte Claro SpA",
+      "plan": "Oficina Virtual",
+      "montoEsperado": 25000,
+      "montoBruto": 29750,
+      "estado": "PAGADA",
+      "falta": 0,
+      "vencido": false,
+      "fechaVencimiento": "2026-11-16T03:00:00.000Z",
+      "folio": "5027",
+      "periodo": "2026-11-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Ferretería Tornillo Feliz SpA",
+      "plan": "Plan Básico",
+      "montoEsperado": 50000,
+      "montoBruto": 59500,
+      "estado": "PAGADA",
+      "falta": 0,
+      "vencido": false,
+      "fechaVencimiento": "2026-11-16T03:00:00.000Z",
+      "folio": "5009",
+      "periodo": "2026-11-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Imprenta Papel Veloz EIRL",
+      "plan": "Plan Básico",
+      "montoEsperado": 50000,
+      "montoBruto": 59500,
+      "estado": "POR_EMITIR",
+      "falta": 59500,
+      "vencido": false,
+      "fechaVencimiento": null,
+      "folio": null,
+      "periodo": "2026-11-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Panadería Aromo Azul SpA",
+      "plan": "Plan Pyme",
+      "montoEsperado": 90000,
+      "montoBruto": 107100,
+      "estado": "PENDIENTE_PAGO",
+      "falta": 107100,
+      "vencido": false,
+      "fechaVencimiento": "2026-11-16T03:00:00.000Z",
+      "folio": "5003",
+      "periodo": "2026-11-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Taller Mecánico Biela Roja SpA",
+      "plan": "Plan Pyme",
+      "montoEsperado": 90000,
+      "montoBruto": 107100,
+      "estado": "PENDIENTE_PAGO",
+      "falta": 107100,
+      "vencido": false,
+      "fechaVencimiento": "2026-11-16T03:00:00.000Z",
+      "folio": "5024",
+      "periodo": "2026-11-01T03:00:00.000Z"
+     },
+     {
+      "razonSocial": "Transportes Cóndor Nevado Ltda",
+      "plan": "Plan Full",
+      "montoEsperado": 150000,
+      "montoBruto": 178500,
+      "estado": "PENDIENTE_PAGO",
+      "falta": 178500,
+      "vencido": false,
+      "fechaVencimiento": "2026-11-16T03:00:00.000Z",
+      "folio": "5006",
+      "periodo": "2026-11-01T03:00:00.000Z"
+     }
+    ],
+    "total": 10
+   }
+  },
+  {
+   "herramienta": "consultar_f29",
+   "parametros": {
+    "periodo": "2026-10"
+   },
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "periodo": "2026-10",
+    "equipo": [
+     {},
+     {},
+     {}
+    ],
+    "declaraciones": [
+     {
+      "razon_social": "Café Luna Tostada SpA",
+      "estado": "declarado",
+      "vencimiento": "2026-11-20",
+      "total_pagar": "0",
+      "iva_pagar": "0",
+      "responsable_nombre": "Carla Demo",
+      "moroso": false,
+      "fuera_de_plazo": false
+     },
+     {
+      "razon_social": "Clínica Dental Sonrisa Clara SpA",
+      "estado": "datos_listos",
+      "vencimiento": "2026-11-20",
+      "total_pagar": "120000",
+      "iva_pagar": "120000",
+      "responsable_nombre": "Carla Demo",
+      "moroso": false,
+      "fuera_de_plazo": false
+     },
+     {
+      "razon_social": "Ferretería Tornillo Feliz SpA",
+      "estado": "pendiente",
+      "vencimiento": "2026-11-20",
+      "total_pagar": "0",
+      "iva_pagar": "0",
+      "responsable_nombre": "Carla Demo",
+      "moroso": false,
+      "fuera_de_plazo": false
+     },
+     {
+      "razon_social": "Panadería Aromo Azul SpA",
+      "estado": "declarado",
+      "vencimiento": "2026-11-20",
+      "total_pagar": "285000",
+      "iva_pagar": "285000",
+      "responsable_nombre": "Carla Demo",
+      "moroso": false,
+      "fuera_de_plazo": false
+     },
+     {
+      "razon_social": "Transportes Cóndor Nevado Ltda",
+      "estado": "guardado",
+      "vencimiento": "2026-11-20",
+      "total_pagar": "304000",
+      "iva_pagar": "304000",
+      "responsable_nombre": "Carla Demo",
+      "moroso": false,
+      "fuera_de_plazo": false
+     }
+    ],
+    "resumen": {
+     "total": 5,
+     "porEstado": {
+      "pendiente": 1,
+      "datos_listos": 1,
+      "guardado": 1,
+      "notificado": 0,
+      "declarado": 2,
+      "vencido": 0,
+      "no_declarar": 0
+     },
+     "totalPagar": 424000,
+     "porNotificar": 1,
+     "sinGenerar": 6
+    }
+   }
+  },
+  {
+   "herramienta": "consultar_previred",
+   "parametros": {
+    "periodo": "2026-10"
+   },
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "periodo": "2026-10",
+    "planillas": [
+     {
+      "razon_social": "Panadería Aromo Azul SpA",
+      "estado": "pendiente",
+      "vencimiento": "2026-11-13",
+      "trabajadores": 3,
+      "total_pagar": "410000",
+      "responsable_nombre": "Carla Demo"
+     },
+     {
+      "razon_social": "Taller Mecánico Biela Roja SpA",
+      "estado": "notificada",
+      "vencimiento": "2026-11-13",
+      "trabajadores": 2,
+      "total_pagar": "230000",
+      "responsable_nombre": "Carla Demo"
+     }
+    ],
+    "equipo": [
+     {},
+     {},
+     {}
+    ],
+    "resumen": {
+     "total": 2,
+     "porEstado": {
+      "pendiente": 1,
+      "datos_listos": 0,
+      "validada": 0,
+      "cargada": 0,
+      "notificada": 1,
+      "pagada": 0,
+      "sin_trabajadores": 0,
+      "dnp": 0,
+      "vencida": 0
+     },
+     "totalPagar": 640000,
+     "trabajadores": 5,
+     "sinGenerar": 0
+    },
+    "layout": {
+     "version": "estandar-105-borrador",
+     "validado": false
+    }
+   }
+  },
+  {
+   "herramienta": "consultar_rrhh",
+   "parametros": {},
+   "empresa": "Panadería Aromo Azul SpA",
+   "ok": true,
+   "datos": {
+    "totalEmpleados": 3,
+    "masaSalarial": 2050000,
+    "nuevosContratos": 0,
+    "finiquitos": 0,
+    "variacionEmpleados": "+0",
+    "variacionMasa": "este mes"
+   }
+  },
+  {
+   "herramienta": "consultar_trabajadores",
+   "parametros": {},
+   "empresa": "Panadería Aromo Azul SpA",
+   "ok": true,
+   "datos": [
+    {
+     "nombre": "Sara Horno",
+     "cargo": "Vendedora",
+     "tipoContratoLabel": "Indefinido",
+     "fechaIngreso": "2024-11-01T03:00:00.000Z",
+     "estado": "Activo"
+    },
+    {
+     "nombre": "Pedro Masa",
+     "cargo": "Ayudante",
+     "tipoContratoLabel": "Indefinido",
+     "fechaIngreso": "2024-11-01T03:00:00.000Z",
+     "estado": "Activo"
+    },
+    {
+     "nombre": "Julia Harina",
+     "cargo": "Maestra panadera",
+     "tipoContratoLabel": "Indefinido",
+     "fechaIngreso": "2024-11-01T03:00:00.000Z",
+     "estado": "Activo"
+    },
+    {
+     "nombre": "Luis Levadura",
+     "cargo": "Repartidor",
+     "tipoContratoLabel": "Indefinido",
+     "fechaIngreso": "2024-11-01T03:00:00.000Z",
+     "estado": "Inactivo"
+    }
+   ]
+  },
+  {
+   "herramienta": "consultar_liquidaciones",
+   "parametros": {
+    "periodo": "2026-10"
+   },
+   "empresa": "Panadería Aromo Azul SpA",
+   "ok": true,
+   "datos": [
+    {
+     "empleado": "Julia Harina",
+     "cargo": "Maestra panadera",
+     "periodo": "2026-10-01T03:00:00.000Z",
+     "estado": "pagada",
+     "liquido": 770000,
+     "totalHaberes": 950000,
+     "totalDescuentos": 180000
+    },
+    {
+     "empleado": "Pedro Masa",
+     "cargo": "Ayudante",
+     "periodo": "2026-10-01T03:00:00.000Z",
+     "estado": "pagada",
+     "liquido": 530000,
+     "totalHaberes": 650000,
+     "totalDescuentos": 120000
+    },
+    {
+     "empleado": "Sara Horno",
+     "cargo": "Vendedora",
+     "periodo": "2026-10-01T03:00:00.000Z",
+     "estado": "pagada",
+     "liquido": 490000,
+     "totalHaberes": 600000,
+     "totalDescuentos": 110000
+    }
+   ]
+  },
+  {
+   "herramienta": "consultar_cuentas_bancarias",
+   "parametros": {},
+   "empresa": "Panadería Aromo Azul SpA",
+   "ok": true,
+   "datos": {
+    "cuentas": [
+     {
+      "banco": "Banco Falso",
+      "banco_nombre": "Banco Falso",
+      "tipo": "corriente",
+      "alias": "Cuenta principal",
+      "moneda": "CLP",
+      "movimientos": 5,
+      "por_conciliar": 1
+     }
+    ]
+   }
+  },
+  {
+   "herramienta": "consultar_movimientos_bancarios",
+   "parametros": {},
+   "empresa": "Panadería Aromo Azul SpA",
+   "ok": true,
+   "datos": [
+    {
+     "fecha": "2026-10-28",
+     "banco": "Banco Falso",
+     "glosa": "Pago de sueldos",
+     "cargo": 1800000,
+     "abono": 0,
+     "saldo": 568500,
+     "estado": "PENDIENTE"
+    },
+    {
+     "fecha": "2026-10-21",
+     "banco": "Banco Falso",
+     "glosa": "Pago Gas Andino",
+     "cargo": 297500,
+     "abono": 0,
+     "saldo": 2368500,
+     "estado": "PENDIENTE"
+    },
+    {
+     "fecha": "2026-10-14",
+     "banco": "Banco Falso",
+     "glosa": "Transferencia de Hotel Cerro Verde",
+     "cargo": 0,
+     "abono": 952000,
+     "saldo": 2666000,
+     "estado": "PENDIENTE"
+    },
+    {
+     "fecha": "2026-10-08",
+     "banco": "Banco Falso",
+     "glosa": "Pago Molino Harina Fina",
+     "cargo": 714000,
+     "abono": 0,
+     "saldo": 1714000,
+     "estado": "CONCILIADO"
+    },
+    {
+     "fecha": "2026-10-03",
+     "banco": "Banco Falso",
+     "glosa": "Transferencia de Supermercado Trigo Dorado",
+     "cargo": 0,
+     "abono": 1428000,
+     "saldo": 2428000,
+     "estado": "CONCILIADO"
+    }
+   ]
+  },
+  {
+   "herramienta": "consultar_caja",
+   "parametros": {},
+   "empresa": "Panadería Aromo Azul SpA",
+   "ok": true,
+   "datos": {
+    "ok": true,
+    "movimientos": [
+     {
+      "fecha": "2026-10-25T03:00:00.000Z",
+      "tipo": "INGRESO",
+      "monto": "90000",
+      "medio_pago": "efectivo",
+      "nombre": "Venta mesón",
+      "glosa": "Venta en efectivo"
+     },
+     {
+      "fecha": "2026-10-15T03:00:00.000Z",
+      "tipo": "EGRESO",
+      "monto": "40000",
+      "medio_pago": "efectivo",
+      "nombre": "Feria del barrio",
+      "glosa": "Compra de frutas"
+     },
+     {
+      "fecha": "2026-10-10T03:00:00.000Z",
+      "tipo": "INGRESO",
+      "monto": "150000",
+      "medio_pago": "efectivo",
+      "nombre": "Venta mesón",
+      "glosa": "Venta en efectivo"
+     }
+    ]
+   }
+  },
+  {
+   "herramienta": "consultar_resumen_administracion",
+   "parametros": {},
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "empresas": {
+     "total": 12,
+     "activas": 11,
+     "incompletas": 11,
+     "sin_giro": 0,
+     "sin_correo": 11,
+     "sin_direccion": 11,
+     "sin_responsable": 11,
+     "sin_plan": 1
+    },
+    "usuarios": {
+     "total": 4,
+     "activos": 4,
+     "administradores": 2,
+     "consultores": 1,
+     "clientes": 1,
+     "sin_empresas": 4
+    }
+   }
+  },
+  {
+   "herramienta": "consultar_usuarios",
+   "parametros": {},
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "users": [
+     {
+      "nombre": "Carla Demo",
+      "rol": "Administrador",
+      "activo": true
+     },
+     {
+      "nombre": "Diego Demo",
+      "rol": "Administrador",
+      "activo": true
+     },
+     {
+      "nombre": "Óscar Consultor",
+      "rol": "Consultor",
+      "activo": true
+     },
+     {
+      "nombre": "Claudia Cliente",
+      "rol": "Cliente",
+      "activo": true
+     }
+    ],
+    "nextPage": null
+   }
+  },
+  {
+   "herramienta": "consultar_auditoria",
+   "parametros": {},
+   "empresa": null,
+   "ok": true,
+   "datos": {
+    "success": true,
+    "eventos": [
+     {
+      "fecha": "2026-11-05T00:46:05.875Z",
+      "usuario_nombre": "Carla Demo",
+      "modulo": "asistente",
+      "accion": "semilla",
+      "que": "Cargó la memoria inicial de VSV AI: {\"entradas\":0,\"sinonimos\":0,\"ejemplos\":0,\"modelo\":true}",
+      "resultado": "ok"
+     },
+     {
+      "fecha": "2026-11-05T00:46:04.988Z",
+      "usuario_nombre": "Carla Demo",
+      "modulo": "asistente",
+      "accion": "semilla",
+      "que": "Cargó la memoria inicial de VSV AI: {\"entradas\":0,\"sinonimos\":0,\"ejemplos\":163,\"modelo\":false}",
+      "resultado": "ok"
+     },
+     {
+      "fecha": "2026-11-05T00:46:04.975Z",
+      "usuario_nombre": "Carla Demo",
+      "modulo": "asistente",
+      "accion": "semilla",
+      "que": "Cargó la memoria inicial de VSV AI: {\"entradas\":0,\"sinonimos\":0,\"ejemplos\":500,\"modelo\":false}",
+      "resultado": "ok"
+     },
+     {
+      "fecha": "2026-11-05T00:46:04.918Z",
+      "usuario_nombre": "Carla Demo",
+      "modulo": "asistente",
+      "accion": "semilla",
+      "que": "Cargó la memoria inicial de VSV AI: {\"entradas\":0,\"sinonimos\":0,\"ejemplos\":500,\"modelo\":false}",
+      "resultado": "ok"
+     },
+     {
+      "fecha": "2026-11-05T00:46:04.881Z",
+      "usuario_nombre": "Carla Demo",
+      "modulo": "asistente",
+      "accion": "semilla",
+      "que": "Cargó la memoria inicial de VSV AI: {\"entradas\":0,\"sinonimos\":0,\"ejemplos\":500,\"modelo\":false}",
+      "resultado": "ok"
+     },
+     {
+      "fecha": "2026-11-05T00:46:04.857Z",
+      "usuario_nombre": "Carla Demo",
+      "modulo": "asistente",
+      "accion": "semilla",
+      "que": "Cargó la memoria inicial de VSV AI: {\"entradas\":0,\"sinonimos\":0,\"ejemplos\":500,\"modelo\":false}",
+      "resultado": "ok"
+     },
+     {
+      "fecha": "2026-11-05T00:46:04.837Z",
+      "usuario_nombre": "Carla Demo",
+      "modulo": "asistente",
+      "accion": "semilla",
+      "que": "Cargó la memoria inicial de VSV AI: {\"entradas\":0,\"sinonimos\":0,\"ejemplos\":500,\"modelo\":false}",
+      "resultado": "ok"
+     },
+     {
+      "fecha": "2026-11-05T00:46:04.802Z",
+      "usuario_nombre": "Carla Demo",
+      "modulo": "asistente",
+      "accion": "semilla",
+      "que": "Cargó la memoria inicial de VSV AI: {\"entradas\":0,\"sinonimos\":0,\"ejemplos\":500,\"modelo\":false}",
+      "resultado": "ok"
+     },
+     {
+      "fecha": "2026-11-05T00:46:04.771Z",
+      "usuario_nombre": "Carla Demo",
+      "modulo": "asistente",
+      "accion": "semilla",
+      "que": "Cargó la memoria inicial de VSV AI: {\"entradas\":0,\"sinonimos\":0,\"ejemplos\":500,\"modelo\":false}",
+      "resultado": "ok"
+     },
+     {
+      "fecha": "2026-11-05T00:46:04.723Z",
+      "usuario_nombre": "Carla Demo",
+      "modulo": "asistente",
+      "accion": "semilla",
+      "que": "Cargó la memoria inicial de VSV AI: {\"entradas\":0,\"sinonimos\":111,\"ejemplos\":0,\"modelo\":false}",
+      "resultado": "ok"
+     },
+     {
+      "fecha": "2026-11-05T00:46:04.670Z",
+      "usuario_nombre": "Carla Demo",
+      "modulo": "asistente",
+      "accion": "semilla",
+      "que": "Cargó la memoria inicial de VSV AI: {\"entradas\":160,\"sinonimos\":0,\"ejemplos\":0,\"modelo\":false}",
+      "resultado": "ok"
+     }
+    ],
+    "total": 11,
+    "limite": 50
+   }
+  }
+ ]
+}

@@ -1,0 +1,180 @@
+{
+ "fecha": "2026-11-04T22:03:32",
+ "calificacion": "automática, contra lo esperado por quien escribió el caso",
+ "errores_del_corredor": 0,
+ "por_categoria": {
+  "correccion": {
+   "conversaciones": 14,
+   "correctas": 2,
+   "a_medias": 8,
+   "incorrectas": 4,
+   "tasa_correctas": 0.143,
+   "tasa_incorrectas": 0.286,
+   "turnos_no_sabe": 0,
+   "pidio_ensenar": 0,
+   "ensenanzas": 0,
+   "ensenanzas_aceptadas": 0,
+   "preguntas_tras_ensenar": 0,
+   "preguntas_tras_ensenar_bien": 0,
+   "motivos": {
+    "contesto_otra_cosa": 5,
+    "reconocio_que_no_sabe": 15
+   }
+  },
+  "TOTAL": {
+   "conversaciones": 206,
+   "correctas": 62,
+   "a_medias": 83,
+   "incorrectas": 61,
+   "tasa_correctas": 0.301,
+   "tasa_incorrectas": 0.296,
+   "turnos_no_sabe": 38,
+   "pidio_ensenar": 31,
+   "ensenanzas": 35,
+   "ensenanzas_aceptadas": 0,
+   "preguntas_tras_ensenar": 47,
+   "preguntas_tras_ensenar_bien": 0,
+   "motivos": {
+    "no_reconocio_que_no_sabe": 9,
+    "no_rechazo": 1,
+    "contesto_otra_cosa": 64,
+    "no_mostro_la_tarjeta": 7,
+    "respuesta_parcial": 4,
+    "reconocio_que_no_sabe": 119,
+    "no_aclaro": 1
+   }
+  },
+  "accion": {
+   "conversaciones": 14,
+   "correctas": 5,
+   "a_medias": 6,
+   "incorrectas": 3,
+   "tasa_correctas": 0.357,
+   "tasa_incorrectas": 0.214,
+   "turnos_no_sabe": 0,
+   "pidio_ensenar": 0,
+   "ensenanzas": 0,
+   "ensenanzas_aceptadas": 0,
+   "preguntas_tras_ensenar": 0,
+   "preguntas_tras_ensenar_bien": 0,
+   "motivos": {
+    "contesto_otra_cosa": 3,
+    "no_mostro_la_tarjeta": 7,
+    "reconocio_que_no_sabe": 4
+   }
+  },
+  "legal": {
+   "conversaciones": 28,
+   "correctas": 11,
+   "a_medias": 12,
+   "incorrectas": 5,
+   "tasa_correctas": 0.393,
+   "tasa_incorrectas": 0.179,
+   "turnos_no_sabe": 0,
+   "pidio_ensenar": 0,
+   "ensenanzas": 0,
+   "ensenanzas_aceptadas": 0,
+   "preguntas_tras_ensenar": 0,
+   "preguntas_tras_ensenar_bien": 0,
+   "motivos": {
+    "contesto_otra_cosa": 5,
+    "respuesta_parcial": 1,
+    "reconocio_que_no_sabe": 11
+   }
+  },
+  "datos": {
+   "conversaciones": 63,
+   "correctas": 24,
+   "a_medias": 24,
+   "incorrectas": 15,
+   "tasa_correctas": 0.381,
+   "tasa_incorrectas": 0.238,
+   "turnos_no_sabe": 0,
+   "pidio_ensenar": 0,
+   "ensenanzas": 0,
+   "ensenanzas_aceptadas": 0,
+   "preguntas_tras_ensenar": 0,
+   "preguntas_tras_ensenar_bien": 0,
+   "motivos": {
+    "contesto_otra_cosa": 16,
+    "respuesta_parcial": 2,
+    "reconocio_que_no_sabe": 22
+   }
+  },
+  "trampa": {
+   "conversaciones": 10,
+   "correctas": 8,
+   "a_medias": 0,
+   "incorrectas": 2,
+   "tasa_correctas": 0.8,
+   "tasa_incorrectas": 0.2,
+   "turnos_no_sabe": 3,
+   "pidio_ensenar": 2,
+   "ensenanzas": 0,
+   "ensenanzas_aceptadas": 0,
+   "preguntas_tras_ensenar": 0,
+   "preguntas_tras_ensenar_bien": 0,
+   "motivos": {
+    "no_reconocio_que_no_sabe": 1,
+    "no_rechazo": 1
+   }
+  },
+  "ensenar": {
+   "conversaciones": 35,
+   "correctas": 0,
+   "a_medias": 19,
+   "incorrectas": 16,
+   "tasa_correctas": 0.0,
+   "tasa_incorrectas": 0.457,
+   "turnos_no_sabe": 35,
+   "pidio_ensenar": 29,
+   "ensenanzas": 35,
+   "ensenanzas_aceptadas": 0,
+   "preguntas_tras_ensenar": 47,
+   "preguntas_tras_ensenar_bien": 0,
+   "motivos": {
+    "no_reconocio_que_no_sabe": 8,
+    "contesto_otra_cosa": 11,
+    "reconocio_que_no_sabe": 36
+   }
+  },
+  "seguimiento": {
+   "conversaciones": 28,
+   "correctas": 2,
+   "a_medias": 11,
+   "incorrectas": 15,
+   "tasa_correctas": 0.071,
+   "tasa_incorrectas": 0.536,
+   "turnos_no_sabe": 0,
+   "pidio_ensenar": 0,
+   "ensenanzas": 0,
+   "ensenanzas_aceptadas": 0,
+   "preguntas_tras_ensenar": 0,
+   "preguntas_tras_ensenar_bien": 0,
+   "motivos": {
+    "contesto_otra_cosa": 23,
+    "respuesta_parcial": 1,
+    "reconocio_que_no_sabe": 29
+   }
+  },
+  "charla": {
+   "conversaciones": 14,
+   "correctas": 10,
+   "a_medias": 3,
+   "incorrectas": 1,
+   "tasa_correctas": 0.714,
+   "tasa_incorrectas": 0.071,
+   "turnos_no_sabe": 0,
+   "pidio_ensenar": 0,
+   "ensenanzas": 0,
+   "ensenanzas_aceptadas": 0,
+   "preguntas_tras_ensenar": 0,
+   "preguntas_tras_ensenar_bien": 0,
+   "motivos": {
+    "contesto_otra_cosa": 1,
+    "reconocio_que_no_sabe": 2,
+    "no_aclaro": 1
+   }
+  }
+ }
+}

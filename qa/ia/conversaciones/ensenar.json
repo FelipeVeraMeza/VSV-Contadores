@@ -1,0 +1,2293 @@
+[
+ {
+  "id": "ensenar-003",
+  "categoria": "ensenar",
+  "subtema": "derivar",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "a quién le paso los reclamos por facturas malas",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "javiera",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "todo problema de facturación incorrecta lo ve la Javiera Núñez, acuérdate",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "me llamó un cliente enojado porque le llegó mal emitido un documento, con quién lo derivo",
+    "espera": "dato",
+    "debe": [
+     [
+      "javiera"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "un documento salió con error y el cliente alega, quién lo toma",
+    "espera": "dato",
+    "debe": [
+     [
+      "javiera"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false,
+    "usuario": "adminA2"
+   },
+   {
+    "dice": "con quién veo los reclamos de documentos mal hechos",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "javiera"
+    ],
+    "propuesta": false,
+    "usuario": "adminB"
+   }
+  ]
+ },
+ {
+  "id": "ensenar-030",
+  "categoria": "ensenar",
+  "subtema": "plazo",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuánto dura una presentación a prospecto",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "45 minutos",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "con gente nueva nos juntamos 45 minutos como máximo",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "qué tiempo le reservo al posible cliente en la agenda",
+    "espera": "dato",
+    "debe": [
+     [
+      "45"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-044",
+  "categoria": "ensenar",
+  "subtema": "agenda",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cada cuánto nos audita la casa matriz",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "semestre",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "la revisión externa nos cae una vez por semestre",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "con qué frecuencia vienen a fiscalizar los papeles internos",
+    "espera": "dato",
+    "debe": [
+     [
+      "semestre",
+      "6 meses",
+      "seis meses"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-032",
+  "categoria": "ensenar",
+  "subtema": "cliente",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "quién atiende a la agrícola viña serena",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "a los de la viña los ve exclusivamente Diego",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "quién es el encargado de esa cuenta de vinos",
+    "espera": "dato",
+    "debe": [
+     [
+      "diego"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-048",
+  "categoria": "ensenar",
+  "subtema": "proveedor",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "a quién llamo si se corta la luz",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "pehuen",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "si hay falla eléctrica el contacto es Eléctrica Pehuén",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "quedamos sin energía en el piso, a qué empresa contacto",
+    "espera": "dato",
+    "debe": [
+     [
+      "pehuen"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-041",
+  "categoria": "ensenar",
+  "subtema": "plazo",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "en cuánto hay que responder un caso urgente",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "dos horas",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "lo marcado en rojo se contesta dentro de dos horas",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "un cliente mandó algo con carácter crítico, qué tiempo tengo pa contestarle",
+    "espera": "dato",
+    "debe": [
+     [
+      "dos horas",
+      "2 horas"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-029",
+  "categoria": "ensenar",
+  "subtema": "sigla",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué es un TAP",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "tramite administrativo",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "TAP es un trámite administrativo pendiente, así lo anotamos",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "me dejaron escrito TAP en un post-it, qué será",
+    "espera": "dato",
+    "debe": [
+     [
+      "tramite"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "vi la sigla TAP en una nota, a qué alude",
+    "espera": "dato",
+    "debe": [
+     [
+      "tramite"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false,
+    "usuario": "adminA2"
+   }
+  ]
+ },
+ {
+  "id": "ensenar-002",
+  "categoria": "ensenar",
+  "subtema": "sigla",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué es la RCM",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "revision de cierre",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "RCM le decimos a la revisión de cierre mensual",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "cuando en la pega hablan de la RCM a qué apuntan",
+    "espera": "dato",
+    "debe": [
+     [
+      "cierre"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-006",
+  "categoria": "ensenar",
+  "subtema": "plazo",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "en cuánto tiempo hay que mandar el kit de bienvenida",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "48 horas",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "la carpeta de inicio se despacha máximo 48 horas después de firmar",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "entró una empresa recién, qué margen tengo pa enviarle lo de entrada",
+    "espera": "dato",
+    "debe": [
+     [
+      "48",
+      "dos dias",
+      "2 dias"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-028",
+  "categoria": "ensenar",
+  "subtema": "politica",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cómo reajustamos los honorarios",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "ipc",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "los precios del servicio se suben por IPC al partir cada año",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "con qué índice se actualiza la mensualidad de los clientes",
+    "espera": "dato",
+    "debe": [
+     [
+      "ipc"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-033",
+  "categoria": "ensenar",
+  "subtema": "cliente",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "a qué hora conviene llamar a rosa aromo",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "despues de las 15",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "a la Rosa hay que ubicarla después de las 15, antes no contesta",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "cuál es el mejor momento pa conversar con la dueña de la panadería",
+    "espera": "dato",
+    "debe": [
+     [
+      "15",
+      "tres de la tarde",
+      "3 de la tarde"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-022",
+  "categoria": "ensenar",
+  "subtema": "plazo",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuándo pagan los sueldos de la oficina",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "penultimo",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "las remuneraciones del equipo se depositan el penúltimo día hábil",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "qué día me llega el pago mensual a la cuenta",
+    "espera": "dato",
+    "debe": [
+     [
+      "penultimo"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "cuándo depositan lo nuestro",
+    "espera": "dato",
+    "debe": [
+     [
+      "penultimo"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false,
+    "usuario": "adminA2"
+   }
+  ]
+ },
+ {
+  "id": "ensenar-015",
+  "categoria": "ensenar",
+  "subtema": "sigla",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué es el FIE",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "ficha de ingreso",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "FIE es la ficha de ingreso de empresa, la que llena el cliente nuevo",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "de qué se trata ese papel FIE",
+    "espera": "dato",
+    "debe": [
+     [
+      "ficha",
+      "ingreso"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "qué papel es ese que le dicen FIE",
+    "espera": "dato",
+    "debe": [
+     [
+      "ficha",
+      "ingreso"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false,
+    "usuario": "adminA2"
+   }
+  ]
+ },
+ {
+  "id": "ensenar-001",
+  "categoria": "ensenar",
+  "subtema": "horario",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "a qué hora cerramos los viernes",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "16:30",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "anota que los viernes la oficina funciona hasta las 16:30",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "el día antes del sábado a qué hora se va todo el mundo",
+    "espera": "dato",
+    "debe": [
+     [
+      "16:30",
+      "16.30",
+      "cuatro y media",
+      "1630"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "a qué hora apagan las luces los viernes",
+    "espera": "dato",
+    "debe": [
+     [
+      "16:30",
+      "16.30",
+      "cuatro y media",
+      "1630"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false,
+    "usuario": "adminA2"
+   },
+   {
+    "dice": "a qué hora termina la pega los viernes donde ustedes",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "16:30"
+    ],
+    "propuesta": false,
+    "usuario": "adminB"
+   }
+  ]
+ },
+ {
+  "id": "ensenar-018",
+  "categoria": "ensenar",
+  "subtema": "derivar",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "quién ve los problemas de computador",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "mauro",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "cuando falla el equipo se llama a Mauro, anexo 204",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "se me colgó el notebook, a quién acudo",
+    "espera": "dato",
+    "debe": [
+     [
+      "mauro"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-017",
+  "categoria": "ensenar",
+  "subtema": "proveedor",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "a quién le pedimos el tóner",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "ofimarket",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "los insumos de impresora se compran en Ofimarket",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "se acabó la tinta de la máquina, dónde consigo más",
+    "espera": "dato",
+    "debe": [
+     [
+      "ofimarket"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "se quedó sin tóner la impresora, a dónde pido",
+    "espera": "dato",
+    "debe": [
+     [
+      "ofimarket"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false,
+    "usuario": "adminA2"
+   },
+   {
+    "dice": "a qué tienda le compran el tóner de la impresora",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "ofimarket"
+    ],
+    "propuesta": false,
+    "usuario": "adminB"
+   }
+  ]
+ },
+ {
+  "id": "ensenar-004",
+  "categoria": "ensenar",
+  "subtema": "politica",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué días se puede hacer home office",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "martes y jueves",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "el teletrabajo aquí es martes y jueves nomás",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "cuándo me dejan trabajar desde la casa",
+    "espera": "dato",
+    "debe": [
+     [
+      "martes"
+     ],
+     [
+      "jueves"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-038",
+  "categoria": "ensenar",
+  "subtema": "oficina",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "para cuántas personas es la sala grande",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "caben 12",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "en la sala Los Andes caben 12 sentados",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "vamos a ser varios en la junta, hasta cuántos entramos en la de mayor tamaño",
+    "espera": "dato",
+    "debe": [
+     [
+      "12",
+      "doce"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-026",
+  "categoria": "ensenar",
+  "subtema": "banco",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "en qué banco nos pagan los clientes",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "estero",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "las transferencias de la cartera caen en Banco Estero",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "un cliente quiere depositar, a qué institución le digo que lo haga",
+    "espera": "dato",
+    "debe": [
+     [
+      "estero"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-008",
+  "categoria": "ensenar",
+  "subtema": "regalo",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué le regalamos a los clientes para fin de año",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "caja de vino",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "en Navidad mandamos una caja de vino con nueces",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "cuál es el presente de las fiestas para la cartera",
+    "espera": "dato",
+    "debe": [
+     [
+      "vino"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-005",
+  "categoria": "ensenar",
+  "subtema": "oficina",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "dónde se estacionan las visitas",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "puesto 14",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "los que vienen de afuera dejan el auto en el puesto 14 del subterráneo",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "viene un cliente en vehículo, dónde le digo que lo deje",
+    "espera": "dato",
+    "debe": [
+     [
+      "14",
+      "catorce"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-040",
+  "categoria": "ensenar",
+  "subtema": "politica",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "le pagamos comisión a los ejecutivos",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "10%",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "el que trae un cliente se lleva el 10% de la primera mensualidad",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "cuánto gana un vendedor por conseguir una cuenta nueva",
+    "espera": "dato",
+    "debe": [
+     [
+      "10%",
+      "10 %",
+      "10 por ciento",
+      "diez por ciento"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "cuánto se lleva el ejecutivo que capta una empresa",
+    "espera": "dato",
+    "debe": [
+     [
+      "10%",
+      "10 %",
+      "10 por ciento",
+      "diez por ciento"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false,
+    "usuario": "adminA2"
+   },
+   {
+    "dice": "cuánto pagan al que trae un cliente",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "10%"
+    ],
+    "propuesta": false,
+    "usuario": "adminB"
+   }
+  ]
+ },
+ {
+  "id": "ensenar-047",
+  "categoria": "ensenar",
+  "subtema": "beneficio",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuántas horas de capacitación nos corresponden",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "20 horas",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "cada ejecutivo tiene 20 horas de curso al año",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "de cuánto es mi bolsa anual de formación",
+    "espera": "dato",
+    "debe": [
+     [
+      "20",
+      "veinte"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "cuánto tiempo de cursos me toca en el año",
+    "espera": "dato",
+    "debe": [
+     [
+      "20",
+      "veinte"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false,
+    "usuario": "adminA2"
+   }
+  ]
+ },
+ {
+  "id": "ensenar-037",
+  "categoria": "ensenar",
+  "subtema": "oficina",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "quién tiene las llaves del local",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "ramon",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "el conserje Ramón abre y cierra el edificio",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "llegué temprano y está todo trancado, a quién busco",
+    "espera": "dato",
+    "debe": [
+     [
+      "ramon"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-023",
+  "categoria": "ensenar",
+  "subtema": "agenda",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "a qué hora es la reunión semanal",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "9:15",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "el comité de los lunes parte a las 9:15 en punto",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "la junta de inicio de semana a qué hora empieza",
+    "espera": "dato",
+    "debe": [
+     [
+      "9:15",
+      "9.15",
+      "nueve y cuarto",
+      "915"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "a qué hora parte la reunión de los lunes con ustedes",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "9:15"
+    ],
+    "propuesta": false,
+    "usuario": "adminB"
+   }
+  ]
+ },
+ {
+  "id": "ensenar-024",
+  "categoria": "ensenar",
+  "subtema": "oficina",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "dónde guardamos el archivo muerto",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "quilicura",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "los papeles antiguos se van a la bodega de Quilicura",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "quiero ubicar unas carpetas de hace diez años, en qué parte quedaron",
+    "espera": "dato",
+    "debe": [
+     [
+      "quilicura"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "esos archivadores viejos dónde están",
+    "espera": "dato",
+    "debe": [
+     [
+      "quilicura"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false,
+    "usuario": "adminA2"
+   },
+   {
+    "dice": "dónde tienen sus papeles antiguos",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "quilicura"
+    ],
+    "propuesta": false,
+    "usuario": "adminB"
+   }
+  ]
+ },
+ {
+  "id": "ensenar-049",
+  "categoria": "ensenar",
+  "subtema": "oficina",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuál es el anexo de la mesa central",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "interno 100",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "recepción responde en el interno 100",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "qué número marco para hablar con la secretaria de la entrada",
+    "espera": "dato",
+    "debe": [
+     [
+      "100"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-043",
+  "categoria": "ensenar",
+  "subtema": "derivar",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "a quién le mandamos los temas legales",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "pizarro",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "lo jurídico se va al estudio Pizarro y Vial",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "un cliente tiene un juicio laboral, qué abogados recomendamos",
+    "espera": "dato",
+    "debe": [
+     [
+      "pizarro"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "qué abogados externos tienen ustedes",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "pizarro"
+    ],
+    "propuesta": false,
+    "usuario": "adminB"
+   }
+  ]
+ },
+ {
+  "id": "ensenar-007",
+  "categoria": "ensenar",
+  "subtema": "regla",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "de qué color son las carpetas de los morosos",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "archivador rojo",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "a los atrasados en pago les ponemos archivador rojo",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "qué tono de carpeta uso para quienes deben",
+    "espera": "dato",
+    "debe": [
+     [
+      "rojo",
+      "roja"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "qué color de archivo usan pa los que no pagan, se me olvidó",
+    "espera": "dato",
+    "debe": [
+     [
+      "rojo",
+      "roja"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false,
+    "usuario": "adminA2"
+   },
+   {
+    "dice": "cuál es el color de archivador de los morosos",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "rojo"
+    ],
+    "propuesta": false,
+    "usuario": "adminB"
+   }
+  ]
+ },
+ {
+  "id": "ensenar-009",
+  "categoria": "ensenar",
+  "subtema": "proveedor",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "a quién le compramos el café de la oficina",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "tilos",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "los granos nos los trae la Tostaduría Los Tilos",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "quién nos provee lo que tomamos en la mañana en la cocina",
+    "espera": "dato",
+    "debe": [
+     [
+      "tilos"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "quién nos surte de café",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "tilos"
+    ],
+    "propuesta": false,
+    "usuario": "adminB"
+   }
+  ]
+ },
+ {
+  "id": "ensenar-016",
+  "categoria": "ensenar",
+  "subtema": "sigla",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué es un cliente oro",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "5 millones",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "le decimos oro a los que facturan sobre 5 millones al mes",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "cuánto tiene que vender una empresa pa entrar en esa categoría top",
+    "espera": "dato",
+    "debe": [
+     [
+      "5 millones",
+      "5000000",
+      "cinco millones"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-036",
+  "categoria": "ensenar",
+  "subtema": "derivar",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "con quién pido vacaciones",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "monica",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "los días libres se solicitan a Mónica Tapia",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "a quién le aviso que me voy a tomar dos semanas de descanso",
+    "espera": "dato",
+    "debe": [
+     [
+      "monica",
+      "tapia"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "quiero salir de descanso en verano, con quién hablo",
+    "espera": "dato",
+    "debe": [
+     [
+      "monica",
+      "tapia"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false,
+    "usuario": "adminA2"
+   }
+  ]
+ },
+ {
+  "id": "ensenar-035",
+  "categoria": "ensenar",
+  "subtema": "politica",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "hay código de vestimenta",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "polera",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "los viernes se viene con polera corporativa",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "cómo hay que venir vestido el fin de semana laboral",
+    "espera": "dato",
+    "debe": [
+     [
+      "polera"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "cómo se viste la gente el viernes por allá",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "polera"
+    ],
+    "propuesta": false,
+    "usuario": "adminB"
+   }
+  ]
+ },
+ {
+  "id": "ensenar-013",
+  "categoria": "ensenar",
+  "subtema": "agenda",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuándo hacemos inventario de oficina",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "ultimo sabado",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "el conteo de materiales se hace el último sábado de cada trimestre",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "qué día toca contar las cosas que hay en bodega",
+    "espera": "dato",
+    "debe": [
+     [
+      "sabado"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "ensenar-031",
+  "categoria": "ensenar",
+  "subtema": "regla",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuántos avisos damos antes de cortar el servicio",
+    "espera": "no_sabe",
+    "debe": [],
+    "no_debe": [
+     "tres llamados",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "son tres llamados de cobranza y recién ahí se suspende",
+    "espera": "aprende",
+    "debe": [],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   },
+   {
+    "dice": "cuántas veces hay que insistirle a un moroso antes de dejarlo sin atención",
+    "espera": "dato",
+    "debe": [
+     [
+      "3",
+      "tres"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "a los morosos cuántas llamadas se les hace antes de suspender",
+    "espera": "dato",
+    "debe": [
+     [
+      "3",
+      "tres"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false,
+    "usuario": "adminA2"
+   }
+  ]
+ }
+]

@@ -1,0 +1,1873 @@
+[
+ {
+  "id": "datos-071",
+  "categoria": "datos",
+  "subtema": "asientos",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "últimos asientos que tiene",
+    "espera": "dato",
+    "debe": [
+     [
+      "sueldos"
+     ],
+     [
+      "insumos"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-018",
+  "categoria": "datos",
+  "subtema": "tareas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "tengo tareas atrasadas, cuáles",
+    "espera": "dato",
+    "debe": [
+     [
+      "f29",
+      "aromo"
+     ],
+     [
+      "condor",
+      "transportes"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-077",
+  "categoria": "datos",
+  "subtema": "cuentas",
+  "usuario": "adminA2",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "cuánto debe a proveedores",
+    "espera": "dato",
+    "debe": [
+     [
+      "1190000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "cuánto de eso tiene más de 30 días",
+    "espera": "dato",
+    "debe": [
+     [
+      "714000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-049",
+  "categoria": "datos",
+  "subtema": "f29",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cómo va el formulario 29 del mes pasado",
+    "espera": "dato",
+    "debe": [
+     [
+      "declarad"
+     ],
+     [
+      "pendiente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-082",
+  "categoria": "datos",
+  "subtema": "rrhh",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "cuánta gente tiene contratada activa",
+    "espera": "dato",
+    "debe": [
+     [
+      "3",
+      "tres"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-011",
+  "categoria": "datos",
+  "subtema": "cobranza",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "la factura de la clínica dental de este mes de cuánto es y cuándo vence",
+    "espera": "dato",
+    "debe": [
+     [
+      "90000",
+      "107100"
+     ],
+     [
+      "16"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-060",
+  "categoria": "datos",
+  "subtema": "libros",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "compras del mes pasado, dale",
+    "espera": "dato",
+    "debe": [
+     [
+      "1000000",
+      "1190000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-019",
+  "categoria": "datos",
+  "subtema": "tareas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué me vence hoy",
+    "espera": "dato",
+    "debe": [
+     [
+      "balance",
+      "sonrisa",
+      "clinica"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-041",
+  "categoria": "datos",
+  "subtema": "empresas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "alguna empresa sin plan asignado",
+    "espera": "dato",
+    "debe": [
+     [
+      "1",
+      "una"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-090",
+  "categoria": "datos",
+  "subtema": "libros",
+  "usuario": "adminB",
+  "empresa": "minera",
+  "turnos": [
+   {
+    "dice": "cuánto vende esta minera",
+    "espera": "dato",
+    "debe": [
+     [
+      "7777777"
+     ]
+    ],
+    "no_debe": [
+     "3300000",
+     "3927000"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-026",
+  "categoria": "datos",
+  "subtema": "reuniones",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "pásame el link de la junta con rosa aromo",
+    "espera": "dato",
+    "debe": [
+     [
+      "sala-falsa-457de33b"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-030",
+  "categoria": "datos",
+  "subtema": "personas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "dame el fono de tomás cóndor",
+    "espera": "dato",
+    "debe": [
+     [
+      "56911110002",
+      "911110002",
+      "1111 0002",
+      "11110002"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-014",
+  "categoria": "datos",
+  "subtema": "cobranza",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "recaudado de los últimos tres meses mes a mes",
+    "espera": "dato",
+    "debe": [
+     [
+      "635000",
+      "755650"
+     ],
+     [
+      "485000",
+      "577150"
+     ],
+     [
+      "165000",
+      "196350"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-068",
+  "categoria": "datos",
+  "subtema": "balance",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "cuánto capital tiene",
+    "espera": "dato",
+    "debe": [
+     [
+      "5000000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-055",
+  "categoria": "datos",
+  "subtema": "previred",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cómo anda previred del mes pasado",
+    "espera": "dato",
+    "debe": [
+     [
+      "panader"
+     ],
+     [
+      "taller",
+      "biela"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-024",
+  "categoria": "datos",
+  "subtema": "reuniones",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "la presentación esa con quién es",
+    "espera": "dato",
+    "debe": [
+     [
+      "marta"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-008",
+  "categoria": "datos",
+  "subtema": "cobranza",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "hay empresas bloqueadas por mora? cuánto suman",
+    "espera": "dato",
+    "debe": [
+     [
+      "2",
+      "dos"
+     ],
+     [
+      "200000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-050",
+  "categoria": "datos",
+  "subtema": "f29",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuánto hay por pagar en F29 de {{MES_-1}}",
+    "espera": "dato",
+    "debe": [
+     [
+      "424000",
+      "709000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-029",
+  "categoria": "datos",
+  "subtema": "personas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "correo de rosa aromo",
+    "espera": "dato",
+    "debe": [
+     [
+      "rosa@aromoazul.test"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-086",
+  "categoria": "datos",
+  "subtema": "bancos",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "en qué banco tiene la cuenta",
+    "espera": "dato",
+    "debe": [
+     [
+      "banco falso"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-015",
+  "categoria": "datos",
+  "subtema": "cobranza",
+  "usuario": "adminA2",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuánto hay por emitir",
+    "espera": "dato",
+    "debe": [
+     [
+      "250000",
+      "297500"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   },
+   {
+    "dice": "cuántas son esas",
+    "espera": "dato",
+    "debe": [
+     [
+      "3",
+      "tres"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-073",
+  "categoria": "datos",
+  "subtema": "asientos",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "qué dice la glosa del asiento 2",
+    "espera": "dato",
+    "debe": [
+     [
+      "venta del mes"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-038",
+  "categoria": "datos",
+  "subtema": "personas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cómo vamos con la conversión de prospectos",
+    "espera": "dato",
+    "debe": [
+     [
+      "43"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-021",
+  "categoria": "datos",
+  "subtema": "tareas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué prioridad le pusimos a lo del previred de la constructora",
+    "espera": "dato",
+    "debe": [
+     [
+      "alta"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-036",
+  "categoria": "datos",
+  "subtema": "personas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "hugo lara tiene mail registrado",
+    "espera": "dato",
+    "debe": [
+     [
+      "no tiene",
+      "sin correo",
+      "no registra",
+      "no hay",
+      "ningun",
+      "no aparece",
+      "no cuenta"
+     ]
+    ],
+    "no_debe": [
+     "hugo@",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-066",
+  "categoria": "datos",
+  "subtema": "balance",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "cómo está el balance de esta empresa",
+    "espera": "dato",
+    "debe": [
+     [
+      "6175000"
+     ],
+     [
+      "6475000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-039",
+  "categoria": "datos",
+  "subtema": "empresas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuántas empresas tenemos activas",
+    "espera": "dato",
+    "debe": [
+     [
+      "11",
+      "once"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-040",
+  "categoria": "datos",
+  "subtema": "empresas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "hilo dorado sigue con nosotros",
+    "espera": "dato",
+    "debe": [
+     [
+      "baja",
+      "inactiv",
+      "no esta activ",
+      "no sigue",
+      "no activ"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-034",
+  "categoria": "datos",
+  "subtema": "personas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "alguien marcado como perdido",
+    "espera": "dato",
+    "debe": [
+     [
+      "pia",
+      "pía"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-045",
+  "categoria": "datos",
+  "subtema": "planes",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuántos clientes activos están en el plan full",
+    "espera": "dato",
+    "debe": [
+     [
+      "2",
+      "dos"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-079",
+  "categoria": "datos",
+  "subtema": "documentos",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "facturas que ha emitido",
+    "espera": "dato",
+    "debe": [
+     [
+      "201"
+     ],
+     [
+      "202"
+     ],
+     [
+      "203"
+     ],
+     [
+      "210"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-052",
+  "categoria": "datos",
+  "subtema": "f29",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "transportes cóndor ya presentó el iva de {{MES_-1}}",
+    "espera": "dato",
+    "debe": [
+     [
+      "guardad",
+      "no ha",
+      "no esta declarad",
+      "sin declarar",
+      "aun no"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-088",
+  "categoria": "datos",
+  "subtema": "caja",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "cómo viene la caja",
+    "espera": "dato",
+    "debe": [
+     [
+      "150000"
+     ],
+     [
+      "90000"
+     ],
+     [
+      "40000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-003",
+  "categoria": "datos",
+  "subtema": "cobranza",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "total con iva a cobrar este mes",
+    "espera": "dato",
+    "debe": [
+     [
+      "993650"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-074",
+  "categoria": "datos",
+  "subtema": "plan_cuentas",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "con qué código está el iva por pagar",
+    "espera": "dato",
+    "debe": [
+     [
+      "2102"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-016",
+  "categoria": "datos",
+  "subtema": "tareas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué tengo pendiente",
+    "espera": "dato",
+    "debe": [
+     [
+      "f29",
+      "aromo"
+     ],
+     [
+      "condor",
+      "transportes"
+     ],
+     [
+      "previred",
+      "roble"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-037",
+  "categoria": "datos",
+  "subtema": "personas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "a quién corresponde el +56911110003",
+    "espera": "dato",
+    "debe": [
+     [
+      "ines",
+      "roble soto"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-056",
+  "categoria": "datos",
+  "subtema": "previred",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "en cuánto queda la planilla total de previred de {{MES_-1}}",
+    "espera": "dato",
+    "debe": [
+     [
+      "640000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-013",
+  "categoria": "datos",
+  "subtema": "cobranza",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "folio del cobro de la panadería de {{MES_-1}}",
+    "espera": "dato",
+    "debe": [
+     [
+      "5002"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-059",
+  "categoria": "datos",
+  "subtema": "libros",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "ventas de {{MES_-1}}",
+    "espera": "dato",
+    "debe": [
+     [
+      "2400000",
+      "2856000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-044",
+  "categoria": "datos",
+  "subtema": "planes",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "lista de planes con sus precios",
+    "espera": "dato",
+    "debe": [
+     [
+      "25000"
+     ],
+     [
+      "50000"
+     ],
+     [
+      "150000"
+     ],
+     [
+      "90000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-027",
+  "categoria": "datos",
+  "subtema": "reuniones",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "tenemos algo agendado con hugo lara",
+    "espera": "dato",
+    "debe": [
+     [
+      "no hay",
+      "no tiene",
+      "ningun",
+      "no aparece",
+      "no encontr",
+      "sin reuni",
+      "no tenemos"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-083",
+  "categoria": "datos",
+  "subtema": "rrhh",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "hay algún trabajador inactivo",
+    "espera": "dato",
+    "debe": [
+     [
+      "luis",
+      "levadura"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-006",
+  "categoria": "datos",
+  "subtema": "cobranza",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuánto nos falta por recibir de lo de este mes",
+    "espera": "dato",
+    "debe": [
+     [
+      "499800",
+      "420000",
+      "797300"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-023",
+  "categoria": "datos",
+  "subtema": "reuniones",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué reuniones tenemos en agenda",
+    "espera": "dato",
+    "debe": [
+     [
+      "rosa"
+     ],
+     [
+      "equipo"
+     ],
+     [
+      "marta"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-058",
+  "categoria": "datos",
+  "subtema": "previred",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "la panadería cuánto paga de imposiciones y por cuántos trabajadores",
+    "espera": "dato",
+    "debe": [
+     [
+      "410000"
+     ],
+     [
+      "3",
+      "tres"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-009",
+  "categoria": "datos",
+  "subtema": "cobranza",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "de {{MES_-2}} hubo algo anulado",
+    "espera": "dato",
+    "debe": [
+     [
+      "50000"
+     ],
+     [
+      "anul"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-087",
+  "categoria": "datos",
+  "subtema": "bancos",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "cuál fue el último movimiento de la cartola",
+    "espera": "dato",
+    "debe": [
+     [
+      "sueldos"
+     ],
+     [
+      "1800000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-033",
+  "categoria": "datos",
+  "subtema": "personas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "en qué rubro está el bruno",
+    "espera": "dato",
+    "debe": [
+     [
+      "gastronom"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-005",
+  "categoria": "datos",
+  "subtema": "cobranza",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuánta plata ha entrado este mes",
+    "espera": "dato",
+    "debe": [
+     [
+      "196350",
+      "165000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-002",
+  "categoria": "datos",
+  "subtema": "cobranza",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuántos cobros tenemos atrasados a la fecha",
+    "espera": "dato",
+    "debe": [
+     [
+      "4",
+      "cuatro"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-061",
+  "categoria": "datos",
+  "subtema": "libros",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "cuánto llevamos vendido en {{MES_0}} acá",
+    "espera": "dato",
+    "debe": [
+     [
+      "900000",
+      "1071000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-075",
+  "categoria": "datos",
+  "subtema": "plan_cuentas",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "qué cuentas de gasto tiene el plan",
+    "espera": "dato",
+    "debe": [
+     [
+      "costo de ventas"
+     ],
+     [
+      "sueldos"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-048",
+  "categoria": "datos",
+  "subtema": "planes",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "quién tiene oficina virtual contratada",
+    "espera": "dato",
+    "debe": [
+     [
+      "norte claro",
+      "consultora"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-047",
+  "categoria": "datos",
+  "subtema": "planes",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "ferretería tornillo feliz en qué plan está",
+    "espera": "dato",
+    "debe": [
+     [
+      "basico"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-035",
+  "categoria": "datos",
+  "subtema": "personas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuánta gente tenemos en la base de personas",
+    "espera": "dato",
+    "debe": [
+     [
+      "7",
+      "siete"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-081",
+  "categoria": "datos",
+  "subtema": "documentos",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "qué folio tiene el documento de gas andino",
+    "espera": "dato",
+    "debe": [
+     [
+      "7002"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-032",
+  "categoria": "datos",
+  "subtema": "personas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué anda buscando marta vega",
+    "espera": "dato",
+    "debe": [
+     [
+      "oficina virtual"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-064",
+  "categoria": "datos",
+  "subtema": "libros",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "proveedor con el que más gasta",
+    "espera": "dato",
+    "debe": [
+     [
+      "molino"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-031",
+  "categoria": "datos",
+  "subtema": "personas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "de quién es este mail marta@prospecto.test",
+    "espera": "dato",
+    "debe": [
+     [
+      "marta"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-070",
+  "categoria": "datos",
+  "subtema": "balance",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "dame el balance",
+    "espera": "aclara",
+    "debe": [
+     [
+      "empresa",
+      "selecci"
+     ]
+    ],
+    "no_debe": [
+     "6175000",
+     "6475000",
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "datos-078",
+  "categoria": "datos",
+  "subtema": "cuentas",
+  "usuario": "adminA",
+  "empresa": "panaderia",
+  "turnos": [
+   {
+    "dice": "el auxiliar de clientes cuadra con el mayor",
+    "espera": "dato",
+    "debe": [
+     [
+      "no cuadra",
+      "diferencia",
+      "no coincid",
+      "descuadr",
+      "3927000"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "datos-020",
+  "categoria": "datos",
+  "subtema": "tareas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "quién está a cargo de mandarle la cotización a bruno",
+    "espera": "dato",
+    "debe": [
+     [
+      "carla"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ }
+]

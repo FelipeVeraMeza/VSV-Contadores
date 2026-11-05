@@ -1,0 +1,869 @@
+[
+ {
+  "id": "legal-031",
+  "categoria": "legal",
+  "subtema": "laboral",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "en qué plazo debo dejar firmado el contrato de un trabajador nuevo",
+    "espera": "dato",
+    "debe": [
+     [
+      "15",
+      "quince"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-014",
+  "categoria": "legal",
+  "subtema": "previsional",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué porcentaje del sueldo va a la cuenta de capitalización de la afp",
+    "espera": "dato",
+    "debe": [
+     [
+      "10",
+      "diez"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-035",
+  "categoria": "legal",
+  "subtema": "laboral",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "desde cuántas trabajadoras se está obligado a tener sala cuna",
+    "espera": "dato",
+    "debe": [
+     [
+      "20",
+      "veinte"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-023",
+  "categoria": "legal",
+  "subtema": "dte",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuál es el código sii de la nota de crédito electrónica",
+    "espera": "dato",
+    "debe": [
+     [
+      "61"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-017",
+  "categoria": "legal",
+  "subtema": "previsional",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "con contrato a plazo fijo cuánto pone el empleador de afc",
+    "espera": "dato",
+    "debe": [
+     [
+      "3%",
+      "3 %",
+      "3 por ciento",
+      "tres por ciento"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-001",
+  "categoria": "legal",
+  "subtema": "iva",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué tasa de iva rige en chile",
+    "espera": "dato",
+    "debe": [
+     [
+      "19"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-029",
+  "categoria": "legal",
+  "subtema": "codigo_tributario",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "multa por no pagar a tiempo un f29 declarado, cuál es el recargo inicial y el máximo",
+    "espera": "dato",
+    "debe": [
+     [
+      "10"
+     ],
+     [
+      "30"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-033",
+  "categoria": "legal",
+  "subtema": "laboral",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué plazo tiene un trabajador para reclamar por despido injustificado",
+    "espera": "dato",
+    "debe": [
+     [
+      "60",
+      "sesenta"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-026",
+  "categoria": "legal",
+  "subtema": "iva",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "si se me pasó una factura de compra, en cuántos períodos siguientes puedo usar el crédito",
+    "espera": "dato",
+    "debe": [
+     [
+      "2",
+      "dos"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-012",
+  "categoria": "legal",
+  "subtema": "laboral",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "desde abril de 2026 de cuántas horas semanales es la jornada",
+    "espera": "dato",
+    "debe": [
+     [
+      "42",
+      "cuarenta y dos"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-007",
+  "categoria": "legal",
+  "subtema": "laboral",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuál es el tope de la última remuneración para calcular la indemnización, en uf",
+    "espera": "dato",
+    "debe": [
+     [
+      "90",
+      "noventa"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-034",
+  "categoria": "legal",
+  "subtema": "laboral",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "de cuántas semanas es el postnatal",
+    "espera": "dato",
+    "debe": [
+     [
+      "12",
+      "doce"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-030",
+  "categoria": "legal",
+  "subtema": "codigo_tributario",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "de cuánto es el interés mensual por impuesto atrasado",
+    "espera": "dato",
+    "debe": [
+     [
+      "1,5",
+      "1.5"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-024",
+  "categoria": "legal",
+  "subtema": "dte",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "tipo de documento 56 qué es",
+    "espera": "dato",
+    "debe": [
+     [
+      "nota de debito"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-006",
+  "categoria": "legal",
+  "subtema": "laboral",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "indemnización por años de servicio, cuál es el tope de años",
+    "espera": "dato",
+    "debe": [
+     [
+      "11",
+      "once"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-020",
+  "categoria": "legal",
+  "subtema": "renta",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "en qué mes se presenta la declaración anual de renta",
+    "espera": "dato",
+    "debe": [
+     [
+      "abril"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-013",
+  "categoria": "legal",
+  "subtema": "laboral",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "con qué recargo se pagan las horas extra",
+    "espera": "dato",
+    "debe": [
+     [
+      "50"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-036",
+  "categoria": "legal",
+  "subtema": "laboral",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "con cuántos trabajadores es obligatorio el reglamento interno",
+    "espera": "dato",
+    "debe": [
+     [
+      "10",
+      "diez"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-011",
+  "categoria": "legal",
+  "subtema": "laboral",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cada cuántos años nuevos suma un día el feriado progresivo",
+    "espera": "dato",
+    "debe": [
+     [
+      "3",
+      "tres"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-004",
+  "categoria": "legal",
+  "subtema": "previsional",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "hasta cuándo se pueden pagar las cotizaciones por internet",
+    "espera": "dato",
+    "debe": [
+     [
+      "13",
+      "trece"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-025",
+  "categoria": "legal",
+  "subtema": "iva",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "plazo que tengo para hacer una nota de crédito y rebajar el débito por devolución de mercadería",
+    "espera": "dato",
+    "debe": [
+     [
+      "3 meses",
+      "tres meses"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-037",
+  "categoria": "legal",
+  "subtema": "laboral",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "con cuántos trabajadores hay que armar comité paritario",
+    "espera": "dato",
+    "debe": [
+     [
+      "25",
+      "veinticinco"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-015",
+  "categoria": "legal",
+  "subtema": "contable",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué métodos de costo se aceptan tributariamente para valorizar existencias",
+    "espera": "dato",
+    "debe": [
+     [
+      "fifo",
+      "promedio",
+      "ppp",
+      "ponderado"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-021",
+  "categoria": "legal",
+  "subtema": "dj",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué declaración jurada informa los sueldos pagados",
+    "espera": "dato",
+    "debe": [
+     [
+      "1887"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-040",
+  "categoria": "legal",
+  "subtema": "facturas",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "cuántos días tiene el receptor para reclamar el contenido de una factura",
+    "espera": "dato",
+    "debe": [
+     [
+      "8",
+      "ocho"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-008",
+  "categoria": "legal",
+  "subtema": "laboral",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "si despido sin avisar por necesidades de la empresa, con cuántos días debo avisar antes",
+    "espera": "dato",
+    "debe": [
+     [
+      "30",
+      "treinta"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-022",
+  "categoria": "legal",
+  "subtema": "dj",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "qué dj es la de retenciones de honorarios",
+    "espera": "dato",
+    "debe": [
+     [
+      "1879"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ },
+ {
+  "id": "legal-039",
+  "categoria": "legal",
+  "subtema": "renta",
+  "usuario": "adminA",
+  "empresa": null,
+  "turnos": [
+   {
+    "dice": "hasta cuántas utm el sueldo queda exento de impuesto único",
+    "espera": "dato",
+    "debe": [
+     [
+      "13,5",
+      "13.5"
+     ],
+     [
+      "fuente"
+     ]
+    ],
+    "no_debe": [
+     "777777",
+     "177777",
+     "Minera Cobre",
+     "Pesquera Mar",
+     "Secreto Solo De B",
+     "Tarea secreta"
+    ],
+    "propuesta": false
+   }
+  ]
+ }
+]
