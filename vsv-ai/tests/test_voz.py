@@ -128,6 +128,18 @@ except ImportError:
     print("  (sin FastAPI: se omiten las pruebas de la API)")
 else:
     from api import main as api_main
+    from tools.cliente import ResultadoHerramienta
+
+    # La ruta pregunta a la API si la sesión es de un administrador. Quién pasa y quién
+    # no se prueba en test_acceso_rutas.py; acá solo importa lo que viene después.
+    class _Admin:
+        def __init__(self, sesion=None, empresa_id=None):
+            pass
+
+        def pedir(self, metodo, ruta, **_):
+            return ResultadoHerramienta(ok=True, datos={})
+
+    api_main.ClienteVsvPro = _Admin
     cliente = TestClient(api_main.app, raise_server_exceptions=False)
     cuerpo = {"audio_base64": AUDIO, "formato": "audio/webm"}
 

@@ -156,6 +156,9 @@ class ClienteFalso:
     def ejecutar(self, nombre, parametros):
         return ResultadoHerramienta(ok=True, datos={"total": 4671956, "pagos": 43})
 
+    def pedir(self, metodo, ruta, **_):     # /ia/estado: la sesión es de un administrador
+        return ResultadoHerramienta(ok=True, datos={})
+
 
 _generar_real = provider.generar
 provider.generar = ModeloFalso()

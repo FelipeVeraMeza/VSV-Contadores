@@ -88,6 +88,8 @@ app = FastAPI(
     description="Asistente interno de VSV PRO",
     version="0.1.0",
     docs_url=None if os.environ.get("RAILWAY_ENVIRONMENT") == "production" else "/docs",
+    # Sin esto, /openapi.json y /redoc seguían abiertos y sin sesión listaban todas las rutas.
+    openapi_url=None if os.environ.get("RAILWAY_ENVIRONMENT") == "production" else "/openapi.json",
 )
 
 app.add_middleware(
@@ -187,6 +189,22 @@ def _sesion(
     return Sesion(x_session_id, x_company_id)
 
 
+def _comprobar_administrador(sesion: Sesion) -> None:
+    """La misma pregunta que hace el chat con el motor propio: /ia/estado exige sesión y
+    Administrador. La clave interna no reemplaza esto: dice quién llama, no quién pregunta.
+    Si la API no contesta no se deja pasar: no se sabe quién es."""
+    r = ClienteVsvPro(sesion=sesion.session_id, empresa_id=sesion.empresa_id).pedir("GET", "/api/asistente/ia/estado")
+    if r.sin_acceso:
+        raise HTTPException(403, "VSV AI es solo para administradores.")
+    if not r.ok:
+        raise HTTPException(503, "No pude comprobar tu sesión. Inténtalo de nuevo en un rato.")
+
+
+def _administrador(sesion: Sesion = Depends(_sesion)) -> Sesion:
+    _comprobar_administrador(sesion)
+    return sesion
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 @app.middleware("http")
 async def registrar(request: Request, call_next):
@@ -239,6 +257,7 @@ def salud(verificar_modelo: bool = False):
         "acciones": ACCIONES,
         "aprendizaje": APRENDER,
         "clave_interna": bool(CLAVE_INTERNA),
+        "registra_preguntas": os.environ.get("VSV_AI_NO_REGISTRAR") != "1",
         "modelos": ([m["nombre"] for m in provider.modelos_disponibles()]
                     if disponible and PROVEEDOR == "ollama" else []),
     }
@@ -274,6 +293,10 @@ def chat(peticion: PeticionChat, sesion: Sesion = Depends(_sesion)):
     if not provider.esta_disponible(proveedor=PROVEEDOR):
         # 503 y no 500: es temporal y el frontend puede decir «vuelve a intentar».
         raise HTTPException(503, "El asistente no está disponible en este momento.")
+    # El motor propio ya lo pregunta en cada mensaje (motor/memoria.py). Con otro
+    # proveedor nadie lo haría, y una sesión de no administrador llegaría al modelo.
+    if PROVEEDOR != "vsv":
+        _comprobar_administrador(sesion)
 
     orquestador = Orquestador(
         modelo=MODELO,
@@ -314,7 +337,7 @@ TIEMPO_LIMITE_ENTRENAR_S = 140
 
 
 @app.post("/api/entrenar")
-def entrenar(sesion: Sesion = Depends(_sesion)):
+def entrenar(sesion: Sesion = Depends(_administrador)):
     if not _entrenando.acquire(blocking=False):
         raise HTTPException(400, "Ya hay un entrenamiento en curso. Espera a que termine.")
     try:
@@ -371,7 +394,7 @@ def _tras_la_accion(propuesta) -> None:
 
 
 @app.post("/api/acciones/{id_propuesta}/confirmar")
-def confirmar(id_propuesta: str, sesion: Sesion = Depends(_sesion)):
+def confirmar(id_propuesta: str, sesion: Sesion = Depends(_administrador)):
     estaba = propuestas.obtener(id_propuesta, sesion.session_id)
     ya_resuelta = estaba is not None and estaba.estado != "pendiente"
     p = propuestas.confirmar(
@@ -388,7 +411,7 @@ def confirmar(id_propuesta: str, sesion: Sesion = Depends(_sesion)):
 
 
 @app.post("/api/acciones/{id_propuesta}/cancelar")
-def cancelar(id_propuesta: str, sesion: Sesion = Depends(_sesion)):
+def cancelar(id_propuesta: str, sesion: Sesion = Depends(_administrador)):
     estaba = propuestas.obtener(id_propuesta, sesion.session_id)
     ya_resuelta = estaba is not None and estaba.estado != "pendiente"
     p = propuestas.cancelar(id_propuesta, sesion.session_id)
@@ -403,7 +426,7 @@ def cancelar(id_propuesta: str, sesion: Sesion = Depends(_sesion)):
 # RESUMEN DEL DÍA · el asistente habla primero
 # ─────────────────────────────────────────────────────────────────────────────
 @app.post("/api/resumen")
-def resumen(peticion: PeticionResumen, sesion: Sesion = Depends(_sesion)):
+def resumen(peticion: PeticionResumen, sesion: Sesion = Depends(_administrador)):
     if not VSV_API_URL:
         raise HTTPException(503, "El asistente no está configurado (falta VSV_API_URL).")
     if not provider.esta_disponible(proveedor=PROVEEDOR):
@@ -418,9 +441,9 @@ def resumen(peticion: PeticionResumen, sesion: Sesion = Depends(_sesion)):
 
 
 @app.post("/api/transcribir", response_model=RespuestaTranscribir)
-def transcribir(peticion: PeticionTranscribir, sesion: Sesion = Depends(_sesion)):
-    """Audio del micrófono → texto. Exige sesión igual que el chat: sin ella,
-    cualquiera que llegara a esta URL gastaría la cuota de Groq."""
+def transcribir(peticion: PeticionTranscribir, sesion: Sesion = Depends(_administrador)):
+    """Audio del micrófono → texto. La sesión se valida contra la API ANTES de mandar
+    el audio a un tercero: con una inventada, cualquiera gastaría la cuota de Groq."""
     try:
         resultado = voz.transcribir(peticion.audio_base64, peticion.formato)
     except voz.ErrorVoz as e:
@@ -430,6 +453,6 @@ def transcribir(peticion: PeticionTranscribir, sesion: Sesion = Depends(_sesion)
 
 
 @app.delete("/api/chat/{conversacion_id}")
-def olvidar(conversacion_id: str, sesion: Sesion = Depends(_sesion)):
+def olvidar(conversacion_id: str, sesion: Sesion = Depends(_administrador)):
     memoria.olvidar(f"{sesion.session_id}:{conversacion_id}")
     return {"ok": True}

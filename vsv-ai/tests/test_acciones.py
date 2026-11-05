@@ -305,13 +305,13 @@ else:
 
     revisar("confirmar sin sesión → 401",
             cliente_http.post(f"/api/acciones/{prop.id}/confirmar").status_code == 401)
-    revisar("confirmar desde otra sesión → 404",
-            cliente_http.post(f"/api/acciones/{prop.id}/confirmar", headers={"x-session-id": "B"}).status_code == 404)
 
     falsa = ApiFalsa()
     original_cliente = api_main.ClienteVsvPro
     api_main.ClienteVsvPro = lambda **kw: falsa
     try:
+        revisar("confirmar desde otra sesión → 404",
+                cliente_http.post(f"/api/acciones/{prop.id}/confirmar", headers={"x-session-id": "B"}).status_code == 404)
         r1 = cliente_http.post(f"/api/acciones/{prop.id}/confirmar", headers=S)
         r2 = cliente_http.post(f"/api/acciones/{prop.id}/confirmar", headers=S)
     finally:
