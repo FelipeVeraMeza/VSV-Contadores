@@ -6,7 +6,7 @@
 // asistente y se le escribe como lo haría alguien del equipo. Deja capturas.
 //
 //   VSV_PRUEBA_RUT=... VSV_PRUEBA_CLAVE=... node qa/ia-en-vivo.mjs
-//   VSV_PRUEBA_WEB=https://vsv-contadores.vercel.app   (por omisión)
+//   VSV_PRUEBA_WEB=https://simple-pyme.cl/octopus   (por omisión, desde el 06-11-2026)
 //
 // No escribe datos: solo pregunta. Las credenciales van como secretos del
 // entorno, nunca en el código.
@@ -14,7 +14,7 @@
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 
-const WEB = (process.env.VSV_PRUEBA_WEB || 'https://vsv-contadores.vercel.app').replace(/\/$/, '');
+const WEB = (process.env.VSV_PRUEBA_WEB || 'https://simple-pyme.cl/octopus').replace(/\/$/, '');
 const RUT = process.env.VSV_PRUEBA_RUT;
 const CLAVE = process.env.VSV_PRUEBA_CLAVE;
 const SALIDA = process.env.VSV_PRUEBA_SALIDA || 'qa/capturas-ia-en-vivo';

@@ -11,6 +11,8 @@
   ],
   "rewrites": [
     { "source": "/octopus", "destination": "/octopus/index.html" },
+    { "source": "/octopus/oficina-virtual", "destination": "/octopus/oficina-virtual/index.html" },
+    { "source": "/octopus/oficina-virtual/:ruta*", "destination": "/octopus/oficina-virtual/index.html" },
     { "source": "/octopus/:ruta((?!assets/).*)", "destination": "/octopus/index.html" }
   ],
   "headers": [

@@ -10,7 +10,7 @@ Estado al 20-10-2026. Venta de la oficina virtual anual de Simple Pyme, de punta
 
 | Paso | Quién | Qué pasa |
 |---|---|---|
-| 1. Información | Cliente | Entra a `vsv-contadores.vercel.app/oficina-virtual` desde un anuncio. Se guarda el origen (UTM, `gclid`, `fbclid`, `gad_source`) y se cuenta la visita. |
+| 1. Información | Cliente | Entra a `simple-pyme.cl/octopus/oficina-virtual` desde un anuncio. Se guarda el origen (UTM, `gclid`, `fbclid`, `gad_source`) y se cuenta la visita. |
 | 2. Pago | Cliente | Escribe su correo y paga **$53.550** ($45.000 + IVA) con Flow. El monto lo pone el servidor. |
 | 3. Datos | Cliente | ¿Empresa o persona natural? (y, si es persona, su inicio de actividades). Razón social, RUT, representante, domicilio **donde vive el representante**, comuna, correo, teléfono, giro, código SII y si la empresa es nueva o se traslada. |
 | 4. Contrato | Cliente | Lee el contrato en la página (o en PDF), corrige si hace falta y lo **acepta**. Queda congelado con su sha256, IP, navegador y versión. |
@@ -91,7 +91,7 @@ Estados de excepción: `pago_rechazado`, `devolucion_solicitada`, `devuelta`, `r
 
    | Variable | Valor | Para qué |
    |---|---|---|
-   | `OV_URL_PUBLICA` | *(no hace falta)* | La venta vive dentro de VSV Contadores: los enlaces van a `vsv-contadores.vercel.app`. Solo se define si algún día se usa otro dominio |
+   | `OV_URL_PUBLICA` | *(no hace falta)* | La venta vive dentro de la app: los enlaces van a `simple-pyme.cl/octopus` (`FRONTEND_URL` de `config.js`). Solo se define si algún día la venta se separa a otro dominio, y debe incluir la ruta de la app |
    | `OV_ORGANIZACION_ID` | `e5815fad-7ecb-4903-a28c-0c2188583e24` (V&O) | La organización que vende. Sin ella se usa la de la cuenta del SII del sistema |
    | `OV_ALERTA_SESION` | id de la sesión de WhatsApp que envía (hoy «mati personal»: `49101f40-03e3-428b-8e3a-bc51bc262580`) | Alerta del chatbot |
    | `OV_ALERTA_WHATSAPP` | `+56920134015` | Número que recibe la alerta (distinto del que envía) |
@@ -102,7 +102,7 @@ Estados de excepción: `pago_rechazado`, `devolucion_solicitada`, `devuelta`, `r
    | `OV_BARRIDO=0` / `OV_EMISION_AUTO=0` | *(opcionales)* | Apagan el barrido o la emisión automática de facturas |
 
    Ya existentes que se usan: `ENCRYPTION_KEY` (obligatoria: tokens, RUT y cuentas van cifrados), `FLOW_*`, `RESEND_API_KEY` o Gmail, `DTE_*` y `GEMINI_API_KEY`.
-3. **Dominio: no hace falta.** El módulo vive dentro de VSV Contadores. Los anuncios apuntan a `https://vsv-contadores.vercel.app/oficina-virtual?utm_source=…`. Si algún día se quiere un dominio propio, el código ya reconoce `simple-pyme.cl`: basta con agregarlo en Vercel y definir `OV_URL_PUBLICA`.
+3. **Dominio (06-11-2026):** la app vive en `simple-pyme.cl/octopus`, en Vercel, junto al sitio de marketing. Los anuncios deben apuntar a `https://simple-pyme.cl/octopus/oficina-virtual?utm_source=…`. Los enlaces viejos a `vsv-contadores.vercel.app/oficina-virtual` redirigen solos, conservando los UTM. La vista previa de WhatsApp y Facebook (título, descripción e imagen) la arma `scripts/armar-sitio.mjs`.
 4. **Anexos:** entrar a *Oficina Virtual → Anexos* y subir «Dominio Vigente Ene 26.pdf» y «recepción final.pdf» (están en `C:\Users\felip\Downloads`). **No van a git**: traen datos personales de los dueños del inmueble.
 5. **MiGrup:**
    - la API interna ya se conoce y el robot está construido (ver «Robot de firma en MiGrup»); hoy sigue en modo guiado;

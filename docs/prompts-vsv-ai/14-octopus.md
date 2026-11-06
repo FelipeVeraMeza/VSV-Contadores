@@ -1,5 +1,7 @@
 # Sección 14 · Octopus: redirección y nombre
 
+> **HECHO el 06-11-2026, por otro camino.** No se usó ninguna de las dos opciones de abajo: el dominio simple-pyme.cl completo pasó a Vercel. El sitio de marketing está en `sitio-simple-pyme/` y la app en `/octopus` (`scripts/armar-sitio.mjs`, `vercel.json`). El DNS se maneja en cPanel → Zone Editor; el correo y el FTP siguen en el hosting a través de `mail.simple-pyme.cl`. Lo que sigue queda solo como historia. Falta la Decisión 2 (el nombre).
+
 Pegar en una sesión nueva. Trabaja en español, directo y breve. Es independiente de VSV AI.
 
 **Repo:** `C:\Users\felip\OneDrive\Documentos\VS\VSV-Contadores`, rama `main`. Sin commit, push ni despliegue si Felipe no lo pide. Antes de editar, revisa si hay otra sesión en esta carpeta.

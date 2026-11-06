@@ -7,7 +7,7 @@
 // `npm run build` primero compila la app en dist/octopus y después corre esto,
 // que limpia lo demás de dist/ y copia el sitio de marketing encima.
 // Las reglas (redirecciones, la ruta de la app) están en vercel.json.
-import { cpSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const RAIZ = path.resolve(import.meta.dirname, '..');
@@ -31,5 +31,38 @@ for (const entrada of readdirSync(DIST)) {
 
 cpSync(SITIO, DIST, { recursive: true });
 
+// LA VISTA PREVIA DE LA LANDING DE LA OFICINA VIRTUAL
+// WhatsApp, Facebook y Google no ejecutan JavaScript: del enlace leen solo el
+// <head> del HTML. Como la app es una sola página, todos los enlaces mostraban
+// «VSV Empresas» sin descripción. Esta copia de index.html lleva el título, la
+// descripción y la imagen de la oficina virtual; vercel.json la sirve para
+// /octopus/oficina-virtual y sus subrutas. Los textos salen de los mismos
+// módulos que usa la landing, así que el precio no se desfasa.
+const { CONTENIDO_POR_DEFECTO: ov } = await import('../src/lib/ovContenido.js');
+const { PRECIO_TOTAL, pesos } = await import('../src/lib/ovSolicitud.js');
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const titulo = `${ov.encabezado} · Simple Pyme`;
+const descripcion = `Domicilio tributario y comercial en ${ov.direccion}, Providencia, con recepción de correspondencia. ${pesos(PRECIO_TOTAL)} al año, IVA incluido.`;
+const urlOv = `https://simple-pyme.cl/${APP}/oficina-virtual`;
+
+const base = readFileSync(path.join(DIST, APP, 'index.html'), 'utf8');
+const reemplazos = [
+  [/<title>[^<]*<\/title>/, `<title>${esc(titulo)}</title>`],
+  [/<meta name="description" content="[^"]*"/, `<meta name="description" content="${esc(descripcion)}"`],
+  [/<meta property="og:title" content="[^"]*"/, `<meta property="og:title" content="${esc(titulo)}"`],
+  [/<meta property="og:description" content="[^"]*"/, `<meta property="og:description" content="${esc(descripcion)}"`],
+];
+let ovHtml = base;
+for (const [patron, nuevo] of reemplazos) {
+  if (!patron.test(ovHtml)) {
+    console.error(`index.html ya no tiene ${patron}: revisa las etiquetas de vista previa.`);
+    process.exit(1);
+  }
+  ovHtml = ovHtml.replace(patron, nuevo);
+}
+ovHtml = ovHtml.replace('</head>', `\t<meta property="og:url" content="${urlOv}" />\n\t\t<link rel="canonical" href="${urlOv}" />\n\t</head>`);
+mkdirSync(path.join(DIST, APP, 'oficina-virtual'), { recursive: true });
+writeFileSync(path.join(DIST, APP, 'oficina-virtual', 'index.html'), ovHtml, 'utf8');
+
 const paginas = readdirSync(SITIO).filter((f) => f.endsWith('.html')).length;
-console.log(`Listo: dist/ con el sitio de marketing (${paginas} páginas) y la app en dist/${APP}/.`);
+console.log(`Listo: dist/ con el sitio de marketing (${paginas} páginas), la app en dist/${APP}/ y la vista previa de la oficina virtual.`);
