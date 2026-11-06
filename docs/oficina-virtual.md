@@ -158,7 +158,7 @@ Pruebas: `qa/casos/ov-*.test.mjs`. Las que tocan la base corren dentro de una tr
 | RF-07 Borrador fiel | Cumplido | B76–B94, F20, P10–P11 |
 | RF-08 Corregir y aceptar | Cumplido | F23, F28, F32 |
 | RF-09 Fecha coherente | Cumplido | F27 |
-| RF-10 Firma en MiGrup | Cumplido en modo guiado; robot probado solo contra un MiGrup de mentira, apagado | F53, F55, M01–M25, R00–R79 |
+| RF-10 Firma en MiGrup | Cumplido en modo guiado; robot con fase 2 probado contra un MiGrup de mentira, apagado | F53, F55, M01–M25, R00–R97 |
 | RF-11 Entrega solo con todas las firmas | Cumplido | F52, F55–F58b |
 | RF-12 Devolución | Cumplido | F44–F51 |
 | RF-13 Seguimiento interno | Cumplido | F60–F63, M32–M36 |
@@ -182,18 +182,43 @@ Pruebas: `qa/casos/ov-*.test.mjs`. Las que tocan la base corren dentro de una tr
   - el .docx de Descargas (13:57) todavía dice «$53.550 (setenta mil pesos) más IVA… $83.300» en la 3ª. Se usó el texto que Matías confirmó a las 15:03 ($45.000 + IVA = $53.550);
   - en la persona natural, la 9ª dice «contacto real **del cliente**» (no hay representante) y la comparecencia conserva «con domicilio para fines judiciales en», por coherencia con la 9ª. Confirmar con Matías.
 - **Boleta electrónica de venta (39):** el robot no existe. Construirlo es un trabajo aparte y necesita el visto bueno de Felipe.
-- **Robot de firma en MiGrup (04-11-2026):** construido y **apagado**; ver la sección siguiente.
+- **Robot de firma en MiGrup (05-11-2026):** construido con la fase 2, migración aplicada, **apagado**; ver la sección siguiente.
 
 ## Robot de firma en MiGrup
 
-**Estado al 04-11-2026:** construido y probado contra un MiGrup de mentira. **Nunca ha hablado con migrup.cl**: falta el envío real de prueba, que requiere permiso de Felipe en ese momento. Las rutas salieron del código de la página de MiGrup y pueden cambiar.
+**Estado al 05-11-2026:** construido, con la fase 2 (detectar la firma y entregar) y probado contra un MiGrup de mentira (63 pruebas en `qa/casos/ov-firma-robot.test.mjs`). La migración `2026-11-04_ov_migrup_robot.sql` **ya está aplicada** (05-11). **Todavía no ha enviado nada real a migrup.cl.** Las rutas salieron del código de la página de MiGrup y pueden cambiar.
 
-Para encenderlo, en este orden:
+Flujo completo con el robot encendido:
 
-1. Felipe aplica `src/DatabaseThings/migrations/2026-11-04_ov_migrup_robot.sql` (se deshace con su `ROLLBACK_`).
-2. Matías confirma que acepta la firma automática con su certificado: al enviar, firma en ese mismo momento.
-3. Envío real de prueba, con permiso: un PDF «PRUEBA — NO FIRMAR». Confirma el login, el id que devuelve MiGrup (`src/services/migrup/cliente.js`) y que el sello cae sobre la línea.
-4. En Railway: `MIGRUP_RUN`, `MIGRUP_CLAVE`, `MIGRUP_CLAVE_FIRMA` y, al final, `MIGRUP_AUTOMATICO=1`.
+1. El cliente paga, completa los datos y **acepta** el contrato. Se mantiene el «Acepto»: es la constancia de que lo leyó, y sin él cada corrección gastaría un documento de MiGrup.
+2. El robot entra a MiGrup, busca o crea al cliente como contacto, ubica las firmas leyendo el PDF y lo envía. Matías firma con su certificado en ese momento. La solicitud pasa a `en_firma`.
+3. MiGrup le escribe al cliente y este firma.
+4. **Fase 2:** el barrido revisa MiGrup cada 30 minutos como máximo. Si el documento está **Finalizado**, lo descarga y sigue por `subirFirmado`, como la subida manual: guarda el PDF, la solicitud pasa a «firmada», se da de alta en el CRM y sale el correo final. Si está **Rechazado** o **Cancelado**, queda en `error`, la tarea se reabre y llega un aviso.
+
+Para encenderlo en producción, en este orden:
+
+1. Matías confirma que acepta la firma automática con su certificado.
+2. Envío real de prueba en localhost (ver más abajo). Confirma el login, el id y que el sello cae sobre la línea.
+3. En Railway: `MIGRUP_RUN`, `MIGRUP_CLAVE`, `MIGRUP_CLAVE_FIRMA` y, al final, `MIGRUP_AUTOMATICO=1`. **No** definir `MIGRUP_EN_PRUEBA` ni `MIGRUP_VER` en Railway.
+
+Lo que se leyó en el código de la página de MiGrup (05-11-2026):
+
+- **El envío no devuelve el id del documento.** Devuelve `documentos[]` con `nombre` y `base64`, que es el PDF ya firmado por Matías. El id se busca después en `Dashboard/ListadoDocumentosConFiltros` por el nombre del documento (`OV-2026-0601.pdf`).
+- **La página le resta 8 pt a `firmaPosY` justo antes de enviar.** El robot hace lo mismo para que el sello caiga donde Matías lo vio.
+- **Estados** (`estadoDocumentoId`): 1 Rechazado, 2 Por firmar, 3 Por firmar otros, 4 Finalizado, 6 Cancelado.
+- **Descarga:** `Dashboard/GetFile` con `{ idDocumento }` devuelve `{ base64, nombre }`.
+- **Anular:** `ProcesoFirma/CancelarSolicitud` con `{ idDocumento, idUsuario, mantenerDoc }`. El robot todavía no la usa: las devoluciones siguen con su tarea manual.
+
+Lo que se vio en el recorrido en pantalla con Felipe (05-11-2026, envío real `PRUEBA-NOFIRMAR.pdf` a las 22:04):
+
+- **El recuadro de firma mide 136,8 × 54,7 pt.** Con el ancho supuesto de 110 pt quedaba corrido a la derecha. Ahora se centra en la línea: Matías en X≈107 y el cliente en X≈369, ambos en Y≈538.
+- **Los contactos nuevos van en MAYÚSCULAS**, como el resto de la cuenta. Se conservan las tildes y la Ñ (`separarNombre`).
+- **«Enviar documento(s) por correo electrónico» va marcado**, con «Enviar a mí» y «Enviar a participantes del flujo» (`enviarCopiaAMi` y `enviarCopiaAFirmantes` en `true`).
+- **En pantalla, el recuadro de un firmante aparece en la hoja que está a la vista:** hay que ir a la última hoja antes de agregarlo. El robot no tiene ese problema, porque manda `firmaPagina` directamente.
+- **El primer envío de prueba se hizo desde la pantalla** (`PRUEBA-NOFIRMAR.pdf`, 22:04).
+- **El robot ya envió de verdad** (`PRUEBA-2026-0837`, 23:14:38): del «Acepto» a MiGrup pasaron 4 segundos, la factura se simuló (P-0837) y el sello de Matías cayó centrado sobre su línea.
+- **La tarea no se cierra al enviar.** Pasa a «esperando la firma del cliente en MiGrup», con una nota de quién falta, y vence 3 días después del envío (`DIAS_PARA_FIRMAR`). La cierra la fase 2 cuando el documento queda Finalizado. Si queda Rechazado o Cancelado, se renombra y queda pendiente.
+- **El nombre del representante** se pasa a mayúscula inicial cuando viene todo en minúsculas o todo en mayúsculas (`nombrePropio` en `src/lib/ovSolicitud.js`): «felipe vera» → «Felipe Vera». Si viene mezclado, se respeta.
 
 Cómo se comporta:
 
@@ -202,10 +227,24 @@ Cómo se comporta:
 - **Desde esa llamada no se reintenta nunca:** Matías pudo haber firmado. Queda en `error`, con la tarea abierta y el aviso de revisar MiGrup.
 - **Las solicitudes antiguas en «aceptada» no salen solas al encenderlo:** el barrido solo retoma las que el robot ya tocó (`migrup_tomado_at`).
 - **Modo prueba:** una `PRUEBA-…` o `OV_MODO_PRUEBA=1` se simula y nunca abre MiGrup.
+- **`MIGRUP_EN_PRUEBA=1`, solo en local:** una `PRUEBA-…` sí va a MiGrup, pero con el contrato regenerado con la marca «PRUEBA — NO FIRMAR» en cada página. Si la marca no aparece en el PDF, no sale. Una solicitud normal con `OV_MODO_PRUEBA=1` se sigue simulando. Firma de verdad y gasta un documento del plan: se anula a mano en MiGrup.
+- **`MIGRUP_VER=1`, solo en local:** abre la ventana de Chrome a la vista para mirar el robot.
 - **Firma secuencial:** primero Matías, después el cliente.
 
 Las firmas se ubican leyendo el PDF aceptado (`src/lib/ovFirmasMigrup.js`). Desde el 04-11 hay 85 pt sobre la línea de firma: antes el sello pisaba 5 pt el último párrafo. Los contratos ya aceptados no cambian.
-- **Concurrencia real:** las pruebas van por una sola conexión. El `FOR UPDATE` y el UPDATE condicional de la factura son los mecanismos, pero dos conexiones simultáneas no se probaron.
+
+- **Concurrencia real:** las pruebas van por una sola conexión. El `FOR UPDATE` y el UPDATE condicional son los mecanismos, pero dos conexiones simultáneas no se probaron.
+
+### Prueba en localhost
+
+El frontend apunta a Railway, salvo que Vite se levante con `VITE_API_LOCAL=1` (`config.js`). El backend local va con `QA_SOLO_API=1`, para no tocar el esquema, WhatsApp, las campañas ni los barridos:
+
+```
+QA_SOLO_API=1 WHATSAPP_AUTOCONECTAR=0 OV_BARRIDO=0 DECLARACIONES_AUTO=0 OV_MODO_PRUEBA=1 MIGRUP_AUTOMATICO=1 MIGRUP_EN_PRUEBA=1 MIGRUP_VER=1 node src/server.js
+VITE_API_LOCAL=1 npm run dev
+```
+
+Se entra a `http://localhost:3000/oficina-virtual`, se completan los datos con un correo propio como firmante y se acepta. Como los barridos no corren en local, la fase 2 se lanza a mano después de firmar, con `barridoFirmados({ forzar: true })`.
 
 ---
 

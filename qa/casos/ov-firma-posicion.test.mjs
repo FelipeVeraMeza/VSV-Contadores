@@ -9,10 +9,10 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { generarContratoPdf } from '../../src/services/ov/contratoPdf.js';
-import { validarDatos } from '../../src/lib/ovSolicitud.js';
+import { validarDatos, nombrePropio } from '../../src/lib/ovSolicitud.js';
 import { actividadPorCodigo } from '../../src/lib/actividadesSii.js';
 import {
-  ALTO_SELLO, posicionFirmas, nombreDocumento, separarNombre, rutParaMigrup,
+  ALTO_SELLO, ANCHO_SELLO, posicionFirmas, nombreDocumento, separarNombre, rutParaMigrup,
 } from '../../src/lib/ovFirmasMigrup.js';
 import { leerUltimaPagina } from '../../src/services/migrup/leerPdf.js';
 import { DATOS_EMPRESA, DATOS_PERSONA, RUT_REP } from '../ovArnes.mjs';
@@ -33,8 +33,13 @@ describe('posicionFirmas con contratos reales', () => {
     const p = await leer(d);
     const r = medir(p, d.repNombre);
     assert.equal(r.pagina, p.paginas);
-    assert.ok(Math.abs(r.simplePyme.x - 120) < 12, `X de Matías: ${r.simplePyme.x}`);
-    assert.ok(Math.abs(r.cliente.x - 382) < 12, `X del cliente: ${r.cliente.x}`);
+    // 05-11-2026: con el ancho real del recuadro (137 pt) el centro cae en el de
+    // la línea: Matías X≈107, cliente X≈369 (antes 120/382, corridos a la derecha).
+    assert.ok(Math.abs(r.simplePyme.x - 107) < 6, `X de Matías: ${r.simplePyme.x}`);
+    assert.ok(Math.abs(r.cliente.x - 369) < 6, `X del cliente: ${r.cliente.x}`);
+    const centroLinea = (x) => x + ANCHO_SELLO / 2;
+    assert.ok(Math.abs(centroLinea(r.simplePyme.x) - (64 + 222 / 2)) < 3, 'Matías centrado en su línea');
+    assert.ok(Math.abs(centroLinea(r.cliente.x) - (64 + 262 + 222 / 2)) < 3, 'cliente centrado en su línea');
     assert.equal(r.simplePyme.y, r.cliente.y);
     assert.equal(r.simplePyme.y, Math.round(r.baseNombre + 15));
   });
@@ -113,13 +118,13 @@ describe('Datos para MiGrup', () => {
     assert.match(largo, /123456789\.pdf$/);
   });
   test('M21 nombres y apellidos', () => {
-    assert.deepEqual(separarNombre('Juana Prueba Soto'), { nombres: 'Juana', paterno: 'Prueba', materno: 'Soto' });
-    assert.deepEqual(separarNombre('Juana Antonia Prueba Soto'), { nombres: 'Juana Antonia', paterno: 'Prueba', materno: 'Soto' });
-    assert.deepEqual(separarNombre('  Juana   Soto '), { nombres: 'Juana', paterno: 'Soto', materno: '' });
+    assert.deepEqual(separarNombre('Juana Prueba Soto'), { nombres: 'JUANA', paterno: 'PRUEBA', materno: 'SOTO' });
+    assert.deepEqual(separarNombre('Juana Antonia Prueba Soto'), { nombres: 'JUANA ANTONIA', paterno: 'PRUEBA', materno: 'SOTO' });
+    assert.deepEqual(separarNombre('  Juana   Soto '), { nombres: 'JUANA', paterno: 'SOTO', materno: '' });
   });
   test('M22 apellidos con partícula quedan enteros', () => {
-    assert.deepEqual(separarNombre('Ana María de la Fuente Soto'), { nombres: 'Ana María', paterno: 'de la Fuente', materno: 'Soto' });
-    assert.deepEqual(separarNombre('Pedro Del Río'), { nombres: 'Pedro', paterno: 'Del Río', materno: '' });
+    assert.deepEqual(separarNombre('Ana María de la Fuente Soto'), { nombres: 'ANA MARÍA', paterno: 'DE LA FUENTE', materno: 'SOTO' });
+    assert.deepEqual(separarNombre('Pedro Del Río'), { nombres: 'PEDRO', paterno: 'DEL RÍO', materno: '' });
   });
   test('M23 un nombre sin apellido no se puede enviar: error', () => {
     assert.throws(() => separarNombre('Juana'), /apellido/i);
@@ -134,5 +139,26 @@ describe('Datos para MiGrup', () => {
   test('M25 un RUT inválido: error', () => {
     assert.throws(() => rutParaMigrup('12345678-0'), /RUT/);
     assert.throws(() => rutParaMigrup(''), /RUT/);
+  });
+});
+
+describe('El nombre del representante (05-11-2026)', () => {
+  test('M20 todo en minúsculas o todo en mayúsculas: mayúscula inicial, partículas en minúscula', () => {
+    assert.equal(nombrePropio('felipe vera'), 'Felipe Vera');
+    assert.equal(nombrePropio('FELIPE VERA MEZA'), 'Felipe Vera Meza');
+    assert.equal(nombrePropio('maría josé de la fuente'), 'María José de la Fuente');
+    assert.equal(nombrePropio('JUAN PABLO DEL RÍO'), 'Juan Pablo del Río');
+    assert.equal(nombrePropio("ana-maría o'higgins"), "Ana-María O'Higgins");
+  });
+  test('M21 mezclado: se respeta como lo escribió el cliente', () => {
+    assert.equal(nombrePropio('Felipe McKay'), 'Felipe McKay');
+    assert.equal(nombrePropio('José ÑUÑEZ'), 'José ÑUÑEZ');
+  });
+  test('M22 el formulario lo aplica: el contrato sale con «Felipe Vera»', () => {
+    const v = validarDatos({ ...DATOS_EMPRESA, repNombre: 'felipe vera' });
+    assert.ok(v.ok, JSON.stringify(v.errores));
+    assert.equal(v.datos.repNombre, 'Felipe Vera');
+    const p = validarDatos({ ...DATOS_PERSONA('segunda'), repNombre: 'JUAN PRUEBA ROJAS' });
+    assert.equal(p.datos.razonSocial, 'Juan Prueba Rojas', 'persona natural: la razón social es su nombre');
   });
 });

@@ -23,13 +23,27 @@
 //
 // MODO PRUEBA: una PRUEBA-… o OV_MODO_PRUEBA=1 NUNCA abre MiGrup. Se simula, y se
 // vuelve a mirar justo antes de enviar, sobre la fila ya tomada.
+//
+// LA EXCEPCIÓN, MIGRUP_EN_PRUEBA=1 (05-11-2026, pedido de Felipe para ver el flujo
+// entero en vivo): una PRUEBA-… SÍ va a MiGrup, pero con el contrato regenerado
+// con la marca «PRUEBA — NO FIRMAR» en cada página. Si la marca no aparece en el
+// PDF, no sale. Solo vale para las PRUEBA-…: una solicitud real con
+// OV_MODO_PRUEBA=1 se sigue simulando. Firma de verdad con el certificado de
+// Matías y gasta un documento del plan: se anula a mano en MiGrup después.
+//
+// FASE 2 · barridoFirmados: revisa en MiGrup los contratos en firma y, cuando
+// están Finalizados, descarga el PDF firmado y sigue como si alguien lo hubiera
+// subido a mano (subirFirmado: correo final + alta en el CRM). Uno rechazado o
+// cancelado allá queda en 'error' con aviso.
 // ============================================================================
 import { pool } from '../../database/db.js';
 import { decrypt } from '../../utils/crypto.js';
 import { puedeUsarCuentaDelSistema } from '../../utils/credencialesFacturacion.js';
 import { cuentaOcupada, tomarCuenta, soltarCuenta } from '../../utils/candadoSii.js';
 import { nombreDocumento, posicionFirmas, rutParaMigrup, separarNombre } from '../../lib/ovFirmasMigrup.js';
-import { enTransaccion, actualizar, anotar, transicionar, esPrueba } from './solicitudes.js';
+import { enTransaccion, actualizar, anotar, transicionar, esPrueba, datosDe, dia } from './solicitudes.js';
+import { generarContratoPdf } from './contratoPdf.js';
+import { ESTADO_MIGRUP } from '../migrup/cliente.js';
 import { avisarEquipo } from './avisos.js';
 
 export const MAX_INTENTOS = 3;
@@ -38,6 +52,10 @@ const REPRESENTANTE = 'MATÍAS IGNACIO OLIVOS BUSTAMANTE';
 
 const activo = (deps) => deps.activo ?? process.env.MIGRUP_AUTOMATICO === '1';
 const enPrueba = (s, deps) => esPrueba(s) || (deps.modoPrueba ?? process.env.OV_MODO_PRUEBA === '1');
+const pruebaReal = (s, deps) => esPrueba(s) && (deps.enPruebaReal ?? process.env.MIGRUP_EN_PRUEBA === '1');
+const simular = (s, deps) => enPrueba(s, deps) && !pruebaReal(s, deps);
+export const MARCA_PRUEBA = 'PRUEBA — NO FIRMAR';
+const sinTildes = (x) => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
 const credencialesMigrup = () => ({
   run: process.env.MIGRUP_RUN, clave: process.env.MIGRUP_CLAVE, claveFirma: process.env.MIGRUP_CLAVE_FIRMA,
 });
@@ -58,6 +76,26 @@ async function cerrarTarea(c, tareaId) {
   await c.query(
     `UPDATE tarea SET estado = 'completada', completed_at = now() WHERE id = $1 AND estado NOT IN ('completada', 'cancelada')`,
     [tareaId]);
+}
+
+// 05-11-2026, Felipe: al enviar, la tarea NO se cierra. Pasa a «esperando la
+// firma del cliente» y se cierra cuando la fase 2 ve el documento Finalizado.
+const TITULO_ENVIAR = 'enviar el contrato a firma en MiGrup';
+const TITULO_ESPERANDO = 'esperando la firma del cliente en MiGrup';
+const TITULO_FUERA = 'el documento quedó rechazado o cancelado en MiGrup';
+// El seguimiento parte cuando sale el correo de MiGrup (Felipe, 05-11-2026):
+// la tarea vence DIAS_PARA_FIRMAR días después del envío.
+export const DIAS_PARA_FIRMAR = 3;
+
+async function tareaEsperandoFirma(c, s) {
+  if (!s.tarea_id) return;
+  const nota = `✅ El robot lo envió a MiGrup el ${new Date().toLocaleString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}. Matías ya firmó; falta la firma de ${s.rep_nombre} (${s.rep_correo}). `
+    + 'Cuando firme, el sistema descarga el PDF y manda el correo final solo. Si pasan los días, reenvía la invitación desde MiGrup.\n\n';
+  await c.query(
+    `UPDATE tarea SET titulo = replace(titulo, $2, $3), descripcion = $4 || descripcion,
+            vence_at = now() + make_interval(days => $5)
+      WHERE id = $1 AND estado NOT IN ('completada', 'cancelada')`,
+    [s.tarea_id, TITULO_ENVIAR, TITULO_ESPERANDO, nota, DIAS_PARA_FIRMAR]);
 }
 
 /** Queda para una persona: la tarea del modo guiado sigue abierta, con el motivo. */
@@ -95,7 +133,7 @@ export async function enviarAFirma(id, deps = {}) {
     const s = await enTransaccion(async (c) => {
       const { rows: [x] } = await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [id]);
       if (!x || x.estado !== 'aceptada' || x.migrup_estado !== 'pendiente') return null;
-      if (enPrueba(x, deps)) {
+      if (simular(x, deps)) {
         const y = await transicionar(c, x, 'en_firma', {
           actor: 'Sistema', detalle: 'Modo prueba: no se envió a MiGrup',
           campos: { migrup_estado: 'enviado', migrup_enviado_at: new Date(), migrup_id: `P-${String(x.numero || 0).padStart(4, '0')}`, migrup_error: null },
@@ -136,7 +174,7 @@ export async function enviarAFirma(id, deps = {}) {
     if (!tomada) return { omitida: true };
 
     // Segundo candado: justo antes de abrir MiGrup se vuelve a mirar la fila tomada.
-    if (enPrueba(tomada, deps)) {
+    if (simular(tomada, deps)) {
       await enTransaccion(async (c) => {
         const x = await actualizar(c, id, { migrup_estado: 'pendiente' });
         await anotar(c, x, 'Se detuvo el envío: es una solicitud de prueba.');
@@ -150,10 +188,23 @@ export async function enviarAFirma(id, deps = {}) {
       const { rows: [doc] } = await pool.query(
         `SELECT contenido FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'aceptado' ORDER BY version DESC LIMIT 1`, [id]);
       if (!doc) throw new Error('no está el contrato aceptado');
-      const pdf = Buffer.from(doc.contenido);
-      const firmas = posicionFirmas({
-        ...(await (deps.leerPdf || leerPdfPorDefecto)(pdf)), representante: REPRESENTANTE, cliente: tomada.rep_nombre,
-      });
+      let pdf = Buffer.from(doc.contenido);
+      // Una prueba que va de verdad a MiGrup sale con la marca, nunca con el
+      // contrato limpio: es el mismo contrato (mismos datos y fechas), regenerado.
+      const conMarca = pruebaReal(tomada, deps);
+      if (conMarca) {
+        const d = datosDe(tomada);
+        if (!d) throw new Error('la solicitud de prueba no tiene los datos del contrato');
+        ({ pdf } = await generarContratoPdf({
+          ...d, fechaContrato: dia(tomada.fecha_contrato), inicioVigencia: dia(tomada.inicio_vigencia), finVigencia: dia(tomada.fin_vigencia),
+        }, { marca: MARCA_PRUEBA }));
+      }
+      const pagina = await (deps.leerPdf || leerPdfPorDefecto)(pdf);
+      // pdfjs parte la marca en trozos («PRUEBA — NO» y «FIRMAR»): se busca en el texto unido.
+      if (conMarca && !sinTildes((pagina.items || []).map((i) => i.str).join(' ')).replace(/\s+/g, ' ').includes('NO FIRMAR')) {
+        throw new Error('el contrato de prueba no lleva la marca «PRUEBA — NO FIRMAR»');
+      }
+      const firmas = posicionFirmas({ ...pagina, representante: REPRESENTANTE, cliente: tomada.rep_nombre });
       datos = {
         pdf,
         firmas,
@@ -229,7 +280,7 @@ export async function enviarAFirma(id, deps = {}) {
         campos: { ...sello, migrup_estado: 'enviado', migrup_enviado_at: new Date() },
       });
       if (!resultado?.id) await anotar(c, y, 'MiGrup no devolvió el identificador del documento: búscalo allá si hay que anularlo.');
-      await cerrarTarea(c, x.tarea_id);
+      await tareaEsperandoFirma(c, x);
       return { y };
     });
     if (final.cambio) {
@@ -266,4 +317,104 @@ export async function barridoFirmas(deps = {}) {
   const resultados = [];
   for (const { id } of rows) resultados.push(await enviarAFirma(id, deps));
   return { colgados: colgados.length, intentadas: rows.length, resultados };
+}
+
+// ---------------------------------------------------------------------------
+// FASE 2 · cuando firmaron todos (05-11-2026)
+// ---------------------------------------------------------------------------
+// Antes Matías miraba MiGrup, descargaba el firmado y lo subía al sistema. Ahora
+// el barrido lo revisa cada MINUTOS_ENTRE_REVISIONES y, si el documento está
+// Finalizado, lo descarga y llama a subirFirmado: el mismo camino que la subida
+// a mano (guarda el PDF, «firmada», alta en el CRM y correo final).
+//   · Solo mira lo que el robot envió y tiene id de MiGrup (las simuladas P-… no).
+//   · Abre MiGrup solo si hay algo que revisar, y con el mismo candado de cuenta.
+//   · Rechazado o Cancelado allá: 'error', la tarea se reabre y se avisa. Una
+//     prueba que Felipe anuló a mano cae acá, y está bien: no hay nada que entregar.
+export const MINUTOS_ENTRE_REVISIONES = 30;
+let ultimaRevision = 0;
+const SISTEMA_MIGRUP = { usuarioId: null, nombre: 'Sistema (MiGrup)' };
+
+async function fueraDeMiGrup(fila, doc) {
+  const motivo = `MiGrup dejó el documento ${doc.estadoId === 1 ? 'RECHAZADO' : 'CANCELADO'}`;
+  const s = await enTransaccion(async (c) => {
+    const { rows: [x] } = await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [fila.id]);
+    if (!x || x.estado !== 'en_firma' || x.migrup_estado !== 'enviado') return null;
+    const y = await actualizar(c, x.id, { migrup_estado: 'error', migrup_error: motivo });
+    await anotar(c, y, `${motivo}: no hay contrato firmado que entregar.`);
+    if (x.tarea_id) {
+      await c.query(
+        `UPDATE tarea SET estado = 'pendiente', completed_at = NULL, titulo = replace(titulo, $3, $4), descripcion = $2 || descripcion
+          WHERE id = $1`,
+        [x.tarea_id, `⚠️ ${motivo}. Revisa con el cliente si hay que enviarlo de nuevo o devolver el pago.\n\n`, TITULO_ESPERANDO, TITULO_FUERA]);
+    }
+    return y;
+  });
+  if (s) {
+    await avisarEquipo(s.organizacion_id, {
+      titulo: `Oficina virtual ${s.codigo}: ${motivo.toLowerCase()}`,
+      descripcion: 'Revisa con el cliente si hay que enviarlo de nuevo o devolver el pago.', solicitudId: s.id, prioridad: 'alta',
+    });
+  }
+  return s;
+}
+
+/** Revisa en MiGrup los contratos en firma. Nunca lanza. */
+export async function barridoFirmados(deps = {}) {
+  if (!activo(deps)) return { omitida: true };
+  const ahora = (deps.ahora || Date.now)();
+  if (!deps.forzar && ahora - ultimaRevision < MINUTOS_ENTRE_REVISIONES * 60_000) return { omitida: true, motivo: 'revisado hace poco' };
+  const candado = deps.candado || CANDADO;
+  const cred = (deps.credenciales || credencialesMigrup)();
+  const clave = claveCandado(cred);
+  let candadoTomado = false;
+  let sesion = null;
+  const resultados = [];
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, codigo, organizacion_id, migrup_id FROM ov_solicitud
+        WHERE estado = 'en_firma' AND migrup_estado = 'enviado' AND migrup_id IS NOT NULL AND migrup_id NOT LIKE 'P-%'
+        ORDER BY migrup_enviado_at NULLS LAST LIMIT 20`);
+    if (!rows.length) return { revisadas: 0, resultados };
+    if (!cred?.run || !cred?.clave) return { omitida: true, motivo: 'faltan MIGRUP_RUN o MIGRUP_CLAVE' };
+    if (candado.cuentaOcupada(clave) || candado.tomarCuenta(clave, 'revisar firmados', 'Oficina virtual') === false) {
+      return { reintentar: true, motivo: 'la cuenta de MiGrup está ocupada' };
+    }
+    candadoTomado = true;
+    ultimaRevision = ahora;
+    sesion = await (deps.abrirSesion || abrirSesionPorDefecto)();
+    await sesion.cliente.entrar({ run: cred.run, clave: cred.clave });
+    const docs = await sesion.cliente.documentos();
+    const subir = deps.subirFirmado || (async (...a) => (await import('./admin.js')).subirFirmado(...a));
+    for (const fila of rows) {
+      const doc = docs.get(String(fila.migrup_id));
+      try {
+        if (!doc) { resultados.push({ id: fila.id, estado: 'no_encontrado' }); continue; }
+        if (doc.estadoId === ESTADO_MIGRUP.FINALIZADO) {
+          const pdf = await sesion.cliente.descargar(doc.id);
+          await subir(fila.organizacion_id, fila.id, { pdf }, SISTEMA_MIGRUP);
+          // Ya firmaron los dos: la tarea «esperando la firma» se cierra sola.
+          await pool.query(
+            `UPDATE tarea SET estado = 'completada', completed_at = now()
+              WHERE id = (SELECT tarea_id FROM ov_solicitud WHERE id = $1) AND estado NOT IN ('completada', 'cancelada')`,
+            [fila.id]);
+          resultados.push({ id: fila.id, estado: 'firmada' });
+        } else if (doc.estadoId === ESTADO_MIGRUP.RECHAZADO || doc.estadoId === ESTADO_MIGRUP.CANCELADO) {
+          await fueraDeMiGrup(fila, doc);
+          resultados.push({ id: fila.id, estado: doc.estadoId === ESTADO_MIGRUP.RECHAZADO ? 'rechazado' : 'cancelado' });
+        } else {
+          resultados.push({ id: fila.id, estado: 'en_firma', firmas: doc.firmas, firmantes: doc.firmantes });
+        }
+      } catch (e) {
+        console.error(`❌ [OV] ${fila.codigo}: revisar el firmado en MiGrup:`, e.message);
+        resultados.push({ id: fila.id, estado: 'fallo', motivo: e.message });
+      }
+    }
+    return { revisadas: rows.length, resultados };
+  } catch (e) {
+    console.error('❌ [OV] barrido de firmados:', e.message);
+    return { ok: false, motivo: e.message, resultados };
+  } finally {
+    await sesion?.cerrar?.();
+    if (candadoTomado) candado.soltarCuenta(clave);
+  }
 }

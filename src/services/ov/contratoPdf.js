@@ -31,8 +31,13 @@ const ESPACIO_SOBRE_FIRMAS = 85;
 
 export const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
-/** El PDF del contrato. Devuelve { pdf: Buffer, sha256, version }. */
-export async function generarContratoPdf(datos) {
+/**
+ * El PDF del contrato. Devuelve { pdf: Buffer, sha256, version }.
+ * `marca` (05-11-2026): un texto en diagonal sobre cada página. Solo lo usa el
+ * robot de MiGrup para las solicitudes PRUEBA-… («PRUEBA — NO FIRMAR»), así un
+ * envío de prueba nunca parece un contrato real. Sin marca, el PDF es el de siempre.
+ */
+export async function generarContratoPdf(datos, { marca = null } = {}) {
   const c = armarContrato(datos);
   const fecha = new Date(`${datos.fechaContrato}T12:00:00Z`);
   const doc = new PDFDocument({
@@ -100,6 +105,13 @@ export async function generarContratoPdf(datos) {
   for (let i = rango.start; i < rango.start + rango.count; i++) {
     doc.switchToPage(i);
     if (imagen) doc.image(imagen, MARGEN.left, 30, { width: 200 });
+    if (marca) {
+      const { width: w, height: h } = doc.page;
+      doc.save().rotate(-35, { origin: [w / 2, h / 2] }).fillOpacity(0.18).fillColor('#dc2626')
+        .font('Helvetica-Bold').fontSize(60)
+        .text(String(marca), 0, h / 2 - 30, { width: w, align: 'center', lineBreak: false })
+        .restore();
+    }
     // El pie va dentro del margen inferior: se baja el margen un momento para
     // que pdfkit no abra una página nueva al escribirlo.
     const margenInf = doc.page.margins.bottom;

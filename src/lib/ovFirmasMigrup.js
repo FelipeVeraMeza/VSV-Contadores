@@ -15,8 +15,11 @@
 // queda unos 13 pt sobre el nombre.
 import { cleanRut, validateRut } from './rut.js';
 
-export const ALTO_SELLO = 53;
-export const ANCHO_SELLO = 110;
+// 05-11-2026: medido en la pantalla de MiGrup (el recuadro arrastrable mide
+// 136,8 × 54,7 pt). Con 110 de ancho el recuadro quedaba ~13 pt a la derecha
+// del centro de la línea (Felipe lo vio en el recorrido en vivo).
+export const ALTO_SELLO = 55;
+export const ANCHO_SELLO = 137;
 const SOBRE_EL_NOMBRE = 15;
 const LARGO_MAX_NOMBRE_DOC = 20;
 const MISMA_FILA = 2; // pt: dos textos con esta diferencia de altura van en la misma fila
@@ -69,8 +72,17 @@ const PARTICULAS = new Set(['DE', 'DEL', 'LA', 'LAS', 'LOS', 'Y', 'E', 'DA', 'VA
  * MiGrup pide nombres, paterno y materno por separado, y la solicitud guarda el
  * nombre entero. Se toman los apellidos desde el final, con sus partículas: «de
  * la Fuente» es un solo apellido. Sin apellido no se puede crear el contacto.
+ *
+ * EN MAYÚSCULAS (05-11-2026, Felipe): así están todos los contactos de la cuenta
+ * de MiGrup («FERNANDA COLPIANTE CASTAÑEDA»). Se conservan tildes y la Ñ.
  */
 export function separarNombre(completo) {
+  const p = separarSinFormato(completo);
+  const may = (s) => s.toLocaleUpperCase('es-CL');
+  return { nombres: may(p.nombres), paterno: may(p.paterno), materno: may(p.materno) };
+}
+
+function separarSinFormato(completo) {
   const partes = String(completo || '').trim().split(/\s+/).filter(Boolean);
   const apellidoDesdeElFinal = (lista) => {
     const trozo = [lista.pop()];

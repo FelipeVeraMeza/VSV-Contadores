@@ -377,7 +377,9 @@ describe('Factura como en el Facturador (22-10-2026)', () => {
   });
   test('F36g C · no se reintenta una factura ya emitida ni la de una prueba', async () => {
     const { reintentarFactura } = await import('../../src/services/ov/documentoTributario.js');
-    const { rows: [emitida] } = await q(`SELECT id FROM ov_solicitud WHERE doc_estado = 'emitido' LIMIT 1`);
+    // 05-11-2026: solo una NO de prueba (las de esta misma suite). Antes tomaba la
+    // primera de la base y, sin solicitudes reales, caía en una PRUEBA-… (otro mensaje).
+    const { rows: [emitida] } = await q(`SELECT id FROM ov_solicitud WHERE doc_estado = 'emitido' AND codigo NOT LIKE 'PRUEBA-%' ORDER BY created_at DESC LIMIT 1`);
     await falla(reintentarFactura(org, emitida.id, EQUIPO, { revisadoSii: true, emitir: async () => {} }), 409, /Ya tiene la factura/);
     const p = await aceptadaCon('qa-prueba-reintento@ejemplo.invalid', DATOS_EMPRESA, { prueba: true });
     await falla(reintentarFactura(org, p.id, EQUIPO, { revisadoSii: true, emitir: async () => {} }), 409, /prueba/);

@@ -210,6 +210,20 @@ export const ETIQUETA_CATEGORIA = {
 
 const texto = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
+// 05-11-2026, Felipe: «felipe vera» salía así en el contrato. Si el nombre viene
+// TODO en minúsculas o TODO en mayúsculas, se pasa a mayúscula inicial, con las
+// partículas en minúscula («María José de la Fuente»). Si viene mezclado se
+// respeta: el cliente sabe cómo se escribe su nombre («McKay», «D'Alessandro»).
+const PARTICULAS_NOMBRE = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'e', 'da', 'van', 'von']);
+export function nombrePropio(nombre) {
+  const s = String(nombre ?? '');
+  if (s !== s.toLocaleLowerCase('es-CL') && s !== s.toLocaleUpperCase('es-CL')) return s;
+  return s.toLocaleLowerCase('es-CL').split(' ').map((p, i) => (
+    i > 0 && PARTICULAS_NOMBRE.has(p) ? p
+      : p.replace(/(^|[-'])(\p{L})/gu, (_, sep, letra) => sep + letra.toLocaleUpperCase('es-CL'))
+  )).join(' ');
+}
+
 /**
  * Valida y normaliza los datos del paso 3. Devuelve { ok, datos, errores }:
  * `errores` es { campo: mensaje } para mostrarlo al lado de cada campo.
@@ -224,7 +238,7 @@ export function validarDatos(entrada = {}) {
   const categoriaSii = tipoCliente === 'persona' ? (CATEGORIAS_SII.includes(entrada.categoriaSii) ? entrada.categoriaSii : null) : null;
   if (tipoCliente === 'persona' && !categoriaSii) e.categoriaSii = 'Indica si tienes inicio de actividades y en qué categoría.';
 
-  const repNombre = texto(entrada.repNombre, 200);
+  const repNombre = nombrePropio(texto(entrada.repNombre, 200));
   if (repNombre.length < 5 || repNombre.split(' ').length < 2) {
     e.repNombre = tipoCliente === 'persona' ? 'Escribe tu nombre completo.' : 'Escribe el nombre completo del representante legal.';
   }

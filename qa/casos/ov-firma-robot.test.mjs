@@ -21,8 +21,9 @@ import {
 } from '../ovArnes.mjs';
 import * as sol from '../../src/services/ov/solicitudes.js';
 import * as adm from '../../src/services/ov/admin.js';
-import { enviarAFirma, barridoFirmas, MAX_INTENTOS, MINUTOS_ENVIANDO } from '../../src/services/ov/firmaMigrup.js';
-import { clienteMigrup, ErrorMigrup } from '../../src/services/migrup/cliente.js';
+import { enviarAFirma, barridoFirmas, barridoFirmados, MAX_INTENTOS, MINUTOS_ENVIANDO } from '../../src/services/ov/firmaMigrup.js';
+import { clienteMigrup, ErrorMigrup, ESTADO_MIGRUP } from '../../src/services/migrup/cliente.js';
+import { leerUltimaPagina } from '../../src/services/migrup/leerPdf.js';
 import { pasadaOficinaVirtual } from '../../src/utils/barridoOficinaVirtual.js';
 import { envioDePrueba } from '../../src/services/ov/correos.js';
 import { hoyChile } from '../../src/lib/hoyChile.js';
@@ -37,7 +38,7 @@ const CANDADO_LIBRE = { cuentaOcupada: () => null, tomarCuenta: () => true, solt
 let correlativo = 0;
 
 const fila = async (id) => (await q('SELECT * FROM ov_solicitud WHERE id = $1', [id])).rows[0];
-const tarea = async (id) => (await q('SELECT estado, descripcion FROM tarea WHERE id = $1', [id])).rows[0];
+const tarea = async (id) => (await q('SELECT estado, titulo, descripcion, vence_at, now() AS ahora FROM tarea WHERE id = $1', [id])).rows[0];
 const eventos = async (id) => (await q('SELECT detalle FROM ov_evento WHERE solicitud_id = $1', [id])).rows.map((e) => e.detalle).join(' | ');
 
 async function aceptada({ prueba = false, datos = DATOS_EMPRESA } = {}) {
@@ -51,8 +52,8 @@ async function aceptada({ prueba = false, datos = DATOS_EMPRESA } = {}) {
 }
 
 /** Un MiGrup de mentira: cuenta lo que se le pide y falla donde se le diga. */
-function migrup({ fallaEntrar = null, fallaContacto = null, fallaEnviar = null, id = '98765', alEnviar = null } = {}) {
-  const m = { aperturas: 0, entradas: [], contactos: [], envios: [], cierres: 0 };
+function migrup({ fallaEntrar = null, fallaContacto = null, fallaEnviar = null, id = '98765', alEnviar = null, docs = {}, pdf = null, fallaDescarga = null } = {}) {
+  const m = { aperturas: 0, entradas: [], contactos: [], envios: [], cierres: 0, descargas: [] };
   m.abrirSesion = async () => {
     m.aperturas++;
     return {
@@ -66,13 +67,20 @@ function migrup({ fallaEntrar = null, fallaContacto = null, fallaEnviar = null, 
           if (fallaEnviar) throw fallaEnviar;
           return { id };
         },
+        // Fase 2: `docs` es { idMigrup: estadoDocumentoId }.
+        documentos: async () => new Map(Object.entries(docs).map(([k, estadoId]) => [k, { id: k, estadoId, firmas: 1, firmantes: 2 }])),
+        descargar: async (idDoc) => {
+          if (idDoc === fallaDescarga) throw new Error('MiGrup no devolvió un PDF');
+          m.descargas.push(idDoc);
+          return pdf;
+        },
       },
     };
   };
   return m;
 }
 const robot = (m, extra = {}) => ({
-  activo: true, modoPrueba: false, credenciales: () => CLAVES, candado: CANDADO_LIBRE,
+  activo: true, modoPrueba: false, enPruebaReal: false, credenciales: () => CLAVES, candado: CANDADO_LIBRE,
   puedeUsarCuenta: async () => true, abrirSesion: m.abrirSesion, ...extra,
 });
 
@@ -129,7 +137,7 @@ describe('El interruptor', () => {
 });
 
 describe('El envío', () => {
-  test('R03 sale bien: en firma, id guardado, tarea cerrada, sesión cerrada', async () => {
+  test('R03 sale bien: en firma, id guardado, tarea «esperando la firma», sesión cerrada', async () => {
     const s = await aceptada();
     const m = migrup();
     const r = await enviarAFirma(s.id, robot(m));
@@ -137,7 +145,13 @@ describe('El envío', () => {
     const x = await fila(s.id);
     assert.equal(x.estado, 'en_firma'); assert.equal(x.migrup_estado, 'enviado');
     assert.equal(x.migrup_id, '98765'); assert.ok(x.migrup_enviado_at); assert.equal(x.migrup_error, null);
-    assert.equal((await tarea(x.tarea_id)).estado, 'completada');
+    // 05-11-2026: la tarea sigue abierta hasta que el cliente firma.
+    const t = await tarea(x.tarea_id);
+    assert.equal(t.estado, 'pendiente');
+    assert.match(t.titulo, /esperando la firma del cliente en MiGrup/); assert.doesNotMatch(t.titulo, /enviar el contrato/);
+    assert.match(t.descripcion, /Matías ya firmó; falta la firma de Juana Prueba Soto/);
+    // El seguimiento parte con el envío: vence 3 días después.
+    assert.ok(Math.abs(new Date(t.vence_at) - new Date(t.ahora) - 3 * 24 * 3600_000) < 60_000, `vence_at ${t.vence_at}`);
     assert.equal(m.envios.length, 1); assert.equal(m.cierres, 1);
     assert.match(await eventos(s.id), /enviado a firma en MiGrup \(automático\)/);
   });
@@ -154,7 +168,7 @@ describe('El envío', () => {
     assert.equal(e.simplePyme.y, e.cliente.y);
     assert.ok(e.pagina >= 1);
     assert.deepEqual(m.contactos[0], {
-      nombres: 'Juana', paterno: 'Prueba', materno: 'Soto',
+      nombres: 'JUANA', paterno: 'PRUEBA', materno: 'SOTO',
       rut: RUT_REP.split('-')[0], digitoVerificador: RUT_REP.split('-')[1], email: DATOS_EMPRESA.repCorreo,
     });
     assert.deepEqual(m.entradas[0], { run: CLAVES.run, clave: CLAVES.clave });
@@ -505,9 +519,11 @@ describe('El cliente de MiGrup, contra respuestas de mentira', () => {
     const d = b.documentos[0];
     assert.equal(d.doctoBase64, PDF.toString('base64')); assert.ok(!d.doctoBase64.startsWith('data:'));
     assert.equal(d.modoFirma, 1);
+    assert.equal(b.enviarCopiaAMi, true); assert.equal(b.enviarCopiaAFirmantes, true); assert.equal(b.listaCorreosEnvioCopia, '');
     assert.deepEqual(d.firmantes, [
-      { usuarioId: 'u1', contactoId: null, firmaOrden: 1, firmaPagina: 6, firmaPosX: 120, firmaPosY: 589 },
-      { usuarioId: null, contactoId: 7, firmaOrden: 2, firmaPagina: 6, firmaPosX: 382, firmaPosY: 589 },
+      // 589 − 8: la página de MiGrup resta 8 pt antes de enviar (05-11-2026).
+      { usuarioId: 'u1', contactoId: null, firmaOrden: 1, firmaPagina: 6, firmaPosX: 120, firmaPosY: 581 },
+      { usuarioId: null, contactoId: 7, firmaOrden: 2, firmaPagina: 6, firmaPosX: 382, firmaPosY: 581 },
     ]);
   });
   test('R77 código distinto de 200 o llamada caída: NO se puede reintentar', async () => {
@@ -530,5 +546,204 @@ describe('El cliente de MiGrup, contra respuestas de mentira', () => {
   test('R79 los errores no muestran las claves', async () => {
     const c = clienteMigrup(servidor({ 'Usuarios/UsuariosPorRutyClave': {} }));
     await assert.rejects(c.entrar({ run: '1-9', clave: 'SECRETO-LOGIN' }), (e) => !e.message.includes('SECRETO'));
+  });
+});
+
+describe('Prueba de verdad en MiGrup (MIGRUP_EN_PRUEBA=1)', () => {
+  test('R43 una PRUEBA-… va a MiGrup con la marca «PRUEBA — NO FIRMAR» y el mismo contrato', async () => {
+    const s = await aceptada({ prueba: true });
+    const m = migrup({ id: 'doc-prueba-43' });
+    const r = await enviarAFirma(s.id, robot(m, { enPruebaReal: true }));
+    assert.deepEqual(r, { ok: true, id: 'doc-prueba-43' });
+    assert.equal(m.aperturas, 1); assert.equal(m.envios.length, 1);
+    const e = m.envios[0];
+    assert.match(e.nombre, /^PRUEBA-\d{4}-\d+\.pdf$/); assert.ok(e.nombre.length <= 20, e.nombre);
+    const { rows: [doc] } = await q(`SELECT sha256 FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'aceptado'`, [s.id]);
+    assert.notEqual(sha256(e.pdf), doc.sha256, 'no se envía el contrato limpio');
+    const pag = await leerUltimaPagina(e.pdf);
+    assert.match(pag.items.map((i) => i.str).join(' ').replace(/\s+/g, ' '), /PRUEBA — NO FIRMAR/, 'la última página lleva la marca');
+    assert.ok(pag.items.some((i) => i.str.toUpperCase().includes('JUANA PRUEBA SOTO')), 'es el contrato de esta solicitud');
+    const x = await fila(s.id);
+    assert.equal(x.estado, 'en_firma'); assert.equal(x.migrup_id, 'doc-prueba-43');
+  });
+  test('R44 una solicitud normal con OV_MODO_PRUEBA=1 se sigue simulando aunque esté MIGRUP_EN_PRUEBA', async () => {
+    const s = await aceptada();
+    const m = migrup();
+    const r = await enviarAFirma(s.id, robot(m, { modoPrueba: true, enPruebaReal: true }));
+    assert.equal(r.simulada, true); assert.equal(m.aperturas, 0);
+  });
+  test('R45 si la marca no aparece en el PDF, no sale: tarea manual', async () => {
+    const s = await aceptada({ prueba: true });
+    const m = migrup();
+    const r = await enviarAFirma(s.id, robot(m, { enPruebaReal: true, leerPdf: async () => ({ paginas: 6, alto: 792, ancho: 612, items: [] }) }));
+    assert.equal(r.ok, false); assert.match(r.motivo, /marca/);
+    assert.equal(m.aperturas, 0);
+    assert.equal((await fila(s.id)).migrup_estado, 'error');
+  });
+  test('R46 sin la variable, una PRUEBA-… sigue simulándose', async () => {
+    const antes = process.env.MIGRUP_EN_PRUEBA;
+    delete process.env.MIGRUP_EN_PRUEBA;
+    const s = await aceptada({ prueba: true });
+    const m = migrup();
+    const { enPruebaReal, ...sin } = robot(m);
+    assert.equal(enPruebaReal, false);
+    const r = await enviarAFirma(s.id, sin);
+    if (antes !== undefined) process.env.MIGRUP_EN_PRUEBA = antes;
+    assert.equal(r.simulada, true); assert.equal(m.aperturas, 0);
+  });
+});
+
+describe('Fase 2: cuando firmaron todos', () => {
+  const enFirma = async (idMigrup) => {
+    const s = await aceptada();
+    await enviarAFirma(s.id, robot(migrup({ id: idMigrup })));
+    const x = await fila(s.id);
+    assert.equal(x.estado, 'en_firma');
+    return x;
+  };
+  const aceptadoDe = async (id) => Buffer.from((await q(`SELECT contenido FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'aceptado'`, [id])).rows[0].contenido);
+  const revisar = (m, extra = {}) => barridoFirmados({ ...robot(m), forzar: true, ...extra });
+
+  test('R90 apagado: no revisa nada', async () => {
+    const m = migrup();
+    assert.equal((await barridoFirmados({ ...robot(m), activo: false, forzar: true })).omitida, true);
+    assert.equal(m.aperturas, 0);
+  });
+  test('R91 Finalizado: descarga, queda firmada con el PDF de MiGrup y sigue al correo final', async () => {
+    const x = await enFirma('doc-fin-91');
+    const pdf = await aceptadoDe(x.id);
+    const m = migrup({ docs: { 'doc-fin-91': ESTADO_MIGRUP.FINALIZADO }, pdf });
+    const r = await revisar(m);
+    assert.deepEqual(r.resultados.find((z) => z.id === x.id), { id: x.id, estado: 'firmada' });
+    assert.deepEqual(m.descargas, ['doc-fin-91']);
+    const y = await fila(x.id);
+    assert.ok(['firmada', 'entregada'].includes(y.estado), y.estado);
+    assert.equal(y.migrup_estado, 'firmado');
+    const { rows: [f] } = await q(`SELECT sha256 FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'firmado'`, [x.id]);
+    assert.equal(f.sha256, sha256(pdf));
+    assert.match(await eventos(x.id), /PDF firmado subido/);
+    assert.equal((await tarea(y.tarea_id)).estado, 'completada', 'firmaron los dos: la tarea se cierra');
+    assert.equal(m.cierres, 1);
+  });
+  test('R92 Rechazado o Cancelado: error, tarea reabierta y aviso; no se entrega nada', async () => {
+    for (const [estadoId, palabra] of [[ESTADO_MIGRUP.RECHAZADO, 'RECHAZADO'], [ESTADO_MIGRUP.CANCELADO, 'CANCELADO']]) {
+      const idm = `doc-fuera-${estadoId}`;
+      const x = await enFirma(idm);
+      const m = migrup({ docs: { [idm]: estadoId } });
+      await revisar(m);
+      const y = await fila(x.id);
+      assert.equal(y.estado, 'en_firma'); assert.equal(y.migrup_estado, 'error');
+      assert.match(y.migrup_error, new RegExp(palabra));
+      const t = await tarea(y.tarea_id);
+      assert.equal(t.estado, 'pendiente'); assert.match(t.titulo, /rechazado o cancelado en MiGrup/);
+      assert.match(t.descripcion, new RegExp(palabra));
+      assert.equal(m.descargas.length, 0);
+    }
+  });
+  test('R93 todavía por firmar: no cambia nada (la tarea sigue esperando)', async () => {
+    const x = await enFirma('doc-pend-93');
+    const m = migrup({ docs: { 'doc-pend-93': ESTADO_MIGRUP.POR_FIRMAR_OTROS } });
+    const r = await revisar(m);
+    assert.equal(r.resultados.find((z) => z.id === x.id).estado, 'en_firma');
+    const y = await fila(x.id);
+    assert.equal(y.estado, 'en_firma'); assert.equal(y.migrup_estado, 'enviado');
+    assert.equal((await tarea(y.tarea_id)).estado, 'pendiente');
+  });
+  test('R94 una revisión cada 30 minutos como máximo', async () => {
+    await enFirma('doc-tiempo-94');
+    const m = migrup({ docs: {} });
+    const t0 = Date.now() + 10 * 24 * 3600_000;
+    await barridoFirmados({ ...robot(m), ahora: () => t0 });
+    const r = await barridoFirmados({ ...robot(m), ahora: () => t0 + 5 * 60_000 });
+    assert.equal(r.motivo, 'revisado hace poco');
+    assert.equal(m.aperturas, 1);
+    await barridoFirmados({ ...robot(m), ahora: () => t0 + 31 * 60_000 });
+    assert.equal(m.aperturas, 2);
+  });
+  test('R95 si una falla, las demás siguen; y la cuenta queda libre', async () => {
+    const a = await enFirma('doc-falla-95a');
+    const b = await enFirma('doc-falla-95b');
+    const pdf = await aceptadoDe(b.id);
+    const m = migrup({ docs: { 'doc-falla-95a': ESTADO_MIGRUP.FINALIZADO, 'doc-falla-95b': ESTADO_MIGRUP.FINALIZADO }, pdf, fallaDescarga: 'doc-falla-95a' });
+    const r = await revisar(m);
+    assert.equal(r.resultados.find((z) => z.id === a.id).estado, 'fallo');
+    assert.equal(r.resultados.find((z) => z.id === b.id).estado, 'firmada');
+    assert.equal((await fila(a.id)).estado, 'en_firma');
+    const clave = `migrup:${CLAVES.run.replace(/[^0-9kK]/gi, '')}`;
+    const r2 = await barridoFirmados({ ...robot(m), forzar: true, candado: { cuentaOcupada, tomarCuenta, soltarCuenta } });
+    assert.ok(r2.revisadas >= 1); assert.equal(cuentaOcupada(clave), null);
+  });
+  test('R96 una simulada (P-…) nunca se busca en MiGrup', async () => {
+    const s = await aceptada({ prueba: true });
+    await enviarAFirma(s.id, robot(migrup()));
+    const m = migrup({ docs: {} });
+    const r = await revisar(m);
+    assert.ok(!r.resultados.some((z) => z.id === s.id));
+  });
+  test('R97 la pasada de la oficina virtual también revisa los firmados', async () => {
+    let llamado = 0;
+    const p = await pasadaOficinaVirtual({ pagos: async () => ({}), documentos: async () => null, renovaciones: async () => null, firmas: async () => null, firmados: async () => { llamado += 1; return 'ok'; } });
+    assert.equal(llamado, 1); assert.equal(p.firmados, 'ok');
+  });
+});
+
+describe('El cliente de MiGrup: id, estado y descarga', () => {
+  const PDF = Buffer.from('%PDF-1.4 prueba');
+  const ENVIO = { pdf: PDF, nombre: 'OV-2026-0001.pdf', claveFirma: 'x', contactoId: 7, pagina: 6, simplePyme: { x: 120, y: 589 }, cliente: { x: 382, y: 589 } };
+  const LOGIN = { 'Usuarios/UsuariosPorRutyClave': { token: 'tok', userLogged: { usuarioId: 'u1' } } };
+  const servidor = (rutas) => {
+    const pedidos = [];
+    return {
+      pedidos,
+      llamar: async (ruta, cuerpo) => {
+        pedidos.push({ ruta, cuerpo });
+        const r = rutas[ruta];
+        if (r === undefined) throw new Error(`ruta inesperada: ${ruta}`);
+        return typeof r === 'function' ? r(cuerpo) : r;
+      },
+    };
+  };
+  const conectado = async (rutas) => { const s = servidor({ ...LOGIN, ...rutas }); const c = clienteMigrup(s); await c.entrar({ run: '1-9', clave: 'c' }); return { s, c }; };
+
+  test('R80 sin id en la respuesta (como responde MiGrup): lo busca por el nombre y toma el más nuevo', async () => {
+    const { s, c } = await conectado({
+      'ProcesoFirma/ProcesoFirmaDocumentos': { codigo: 200, documentos: [{ nombre: 'OV-2026-0001.pdf', base64: 'JVBERi0=' }] },
+      'Dashboard/ListadoDocumentosConFiltros': { paginatedList: [
+        { idDocumento: 'viejo', nombre: 'OV-2026-0001.pdf', fechaCreacion: '2026-11-01T10:00:00', estadoDocumentoId: 6 },
+        { idDocumento: 'nuevo', nombre: 'OV-2026-0001.pdf', fechaCreacion: '2026-11-05T10:00:00', estadoDocumentoId: 3 },
+        { idDocumento: 'otro', nombre: 'OV-2026-0001.pdf.copia', fechaCreacion: '2026-11-06T10:00:00', estadoDocumentoId: 3 },
+      ] },
+    });
+    assert.deepEqual(await c.enviarAFirma(ENVIO), { id: 'nuevo' });
+    const filtro = s.pedidos.at(-1).cuerpo;
+    assert.equal(filtro.nombreDocumento, 'OV-2026-0001.pdf'); assert.equal(filtro.idUsuario, 'u1'); assert.equal(filtro.estadoId, 0);
+  });
+  test('R81 si la búsqueda del id falla, el envío igual cuenta como hecho (id null, sin lanzar)', async () => {
+    const { c } = await conectado({
+      'ProcesoFirma/ProcesoFirmaDocumentos': { codigo: 200, documentos: [{}] },
+      'Dashboard/ListadoDocumentosConFiltros': () => { throw new Error('caída'); },
+    });
+    assert.deepEqual(await c.enviarAFirma(ENVIO), { id: null });
+  });
+  test('R82 firmaPosY va con los 8 pt que resta la página de MiGrup', async () => {
+    const { s, c } = await conectado({ 'ProcesoFirma/ProcesoFirmaDocumentos': { codigo: 200, documentos: [{ idDocumento: 1 }] } });
+    await c.enviarAFirma({ ...ENVIO, simplePyme: { x: 120, y: 538 }, cliente: { x: 382, y: 538 } });
+    const f = s.pedidos.at(-1).cuerpo.documentos[0].firmantes;
+    assert.deepEqual(f.map((z) => z.firmaPosY), [530, 530]);
+  });
+  test('R83 documentos: por id, con el estado de MiGrup', async () => {
+    const { c } = await conectado({ 'Dashboard/ListadoDocumentosConFiltros': { paginatedList: [{ idDocumento: 5, nombre: 'a.pdf', estadoDocumentoId: 4, nroFirmantes: 2, nroFirmasActual: 2 }] } });
+    const m = await c.documentos();
+    assert.deepEqual(m.get('5'), { id: '5', nombre: 'a.pdf', estadoId: 4, estado: null, firmantes: 2, firmas: 2, fecha: null });
+  });
+  test('R84 la lista cambió de forma: error', async () => {
+    const { c } = await conectado({ 'Dashboard/ListadoDocumentosConFiltros': { items: [] } });
+    await assert.rejects(c.documentos(), ErrorMigrup);
+  });
+  test('R85 descargar: devuelve el PDF; si no es PDF, error', async () => {
+    const { s, c } = await conectado({ 'Dashboard/GetFile': (b) => (b.idDocumento === 'ok' ? { base64: PDF.toString('base64'), nombre: 'a.pdf' } : { base64: Buffer.from('<html>').toString('base64') }) });
+    assert.deepEqual(await c.descargar('ok'), PDF);
+    assert.deepEqual(s.pedidos.at(-1).cuerpo, { idDocumento: 'ok' });
+    await assert.rejects(c.descargar('malo'), ErrorMigrup);
   });
 });
