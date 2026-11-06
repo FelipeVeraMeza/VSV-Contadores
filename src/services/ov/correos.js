@@ -16,14 +16,17 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { enviarCorreo } from '../../utils/mailer.js';
+import { FRONTEND_URL } from '../../../config.js';
 import { escaparValor as esc } from '../../utils/htmlCorreo.js';
 import { PRECIO_TOTAL, pesos, fechaEnPalabras, DIRECCION_OV } from '../../lib/ovSolicitud.js';
 import { CONTENIDO_POR_DEFECTO } from '../../lib/ovContenido.js';
 
-// La venta vive dentro de VSV Contadores (Felipe, 20-10-2026): sin dominio
-// propio, los enlaces van a vsv-contadores.vercel.app/oficina-virtual. Si algún
-// día se usa otro dominio, se define OV_URL_PUBLICA.
-export const URL_PUBLICA = () => (process.env.OV_URL_PUBLICA || process.env.FRONTEND_URL || 'https://vsv-contadores.vercel.app').replace(/\/+$/, '');
+// La venta vive dentro de la app (Felipe, 20-10-2026). Desde el 06-11-2026 la
+// app está en simple-pyme.cl/octopus, así que los enlaces van a
+// simple-pyme.cl/octopus/oficina-virtual/... (FRONTEND_URL de config.js).
+// OV_URL_PUBLICA solo si algún día la venta se separa a otro dominio: debe
+// incluir la ruta donde vive la app, o los enlaces caen fuera de ella.
+export const URL_PUBLICA = () => (process.env.OV_URL_PUBLICA || process.env.FRONTEND_URL || FRONTEND_URL).replace(/\/+$/, '');
 export const enlaceSolicitud = (token) => `${URL_PUBLICA()}/oficina-virtual/solicitud/${encodeURIComponent(token)}`;
 const REMITENTE = () => process.env.OV_CORREO_REMITENTE || undefined;      // si no, el de RESEND_FROM
 const RESPONDER_A = () => process.env.OV_CORREO_SOPORTE || CONTENIDO_POR_DEFECTO.soporteCorreo;

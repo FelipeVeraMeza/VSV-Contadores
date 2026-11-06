@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Diseño - SimplePyme</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap"
+        rel="stylesheet">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Symbols+Outlined" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Roboto', 'sans-serif'],
+                        display: ['Montserrat', 'sans-serif'],
+                    },
+                    fontSize: {
+                        'fluid-hero': 'clamp(3rem, 6vw + 1rem, 5rem)',
+                        'fluid-display': 'clamp(2.5rem, 4vw + 1rem, 3.5rem)',
+                        'fluid-h1': 'clamp(2rem, 3vw + 0.5rem, 2.75rem)',
+                        'fluid-h2': 'clamp(1.5rem, 2vw + 0.5rem, 2rem)',
+                        'fluid-body': 'clamp(1rem, 1vw + 0.5rem, 1.125rem)',
+                    },
+                    colors: {
+                        primary: {
+                            50: '#f0fdf4',
+                            100: '#dcfce7',
+                            200: '#bbf7d0',
+                            300: '#86efac',
+                            400: '#4ade80',
+                            500: '#22c55e',
+                            600: '#199b4d', // Base logo
+                            700: '#15803d',
+                            800: '#166534',
+                            900: '#14532d',
+                            950: '#052e16',
+                            DEFAULT: '#199b4d',
+                            on: '#ffffff',
+                            container: '#a0f8b9',
+                            onContainer: '#00210b',
+                        },
+                        secondary: {
+                            DEFAULT: '#364044',
+                            on: '#ffffff',
+                            container: '#d3e5eb',
+                            onContainer: '#0b1d22',
+                        },
+                        tertiary: {
+                            DEFAULT: '#b45309', // Complementario cálido (Ámbar/Cobre)
+                            on: '#ffffff',
+                            container: '#fef3c7',
+                            onContainer: '#451a03',
+                        },
+                        surface: {
+                            DEFAULT: '#fbfaf7',
+                            on: '#1a1c1e',
+                            variant: '#efe8dd',
+                            onVariant: '#4f4a43',
+                        },
+                        error: {
+                            DEFAULT: '#ba1a1a',
+                            on: '#ffffff',
+                            container: '#ffdad6',
+                            onContainer: '#410002',
+                        },
+                        outline: '#727972',
+                    },
+                    boxShadow: {
+                        'm3-1': '0px 1px 2px 0px rgba(0, 0, 0, 0.3), 0px 1px 3px 1px rgba(0, 0, 0, 0.15)',
+                        'm3-2': '0px 1px 2px 0px rgba(0, 0, 0, 0.3), 0px 2px 6px 2px rgba(0, 0, 0, 0.15)',
+                        'm3-3': '0px 1px 3px 0px rgba(0, 0, 0, 0.3), 0px 4px 8px 3px rgba(0, 0, 0, 0.15)',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #fbfaf7;
+            color: #1a1c1e;
+        }
+
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+
+        .hide-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+    </style>
+</head>
+
+<body class="p-8 md:p-12">
+
+    <header class="mb-12 border-b border-surface-variant pb-6">
+        <h1 class="font-display text-fluid-h1 font-bold text-secondary mb-2">Sistema de Diseño: SimplePyme</h1>
+        <p class="text-surface-onVariant">Basado en Material Design 3. Configuración tipográfica fluida y alto
+            contraste.</p>
+    </header>
+
+    <!-- 1. Colores -->
+    <section class="mb-16">
+        <h2 class="font-display text-fluid-h2 font-semibold mb-6 text-secondary">1. Paleta de Colores (Roles M3)</h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 mb-10">
+
+            <div class="flex flex-col rounded-2xl overflow-hidden shadow-m3-1 border border-surface-variant">
+                <div class="bg-primary text-primary-on p-4 h-24 flex items-end">
+                    <span class="font-medium">Primary</span>
+                </div>
+                <div class="bg-primary-container text-primary-onContainer p-4 h-24 flex items-end">
+                    <span class="font-medium">Primary Container</span>
+                </div>
+            </div>
+
+            <div class="flex flex-col rounded-2xl overflow-hidden shadow-m3-1 border border-surface-variant">
+                <div class="bg-secondary text-secondary-on p-4 h-24 flex items-end">
+                    <span class="font-medium">Secondary</span>
+                </div>
+                <div class="bg-secondary-container text-secondary-onContainer p-4 h-24 flex items-end">
+                    <span class="font-medium">Secondary Container</span>
+                </div>
+            </div>
+
+            <!-- Nuevo: Tertiary -->
+            <div class="flex flex-col rounded-2xl overflow-hidden shadow-m3-1 border border-surface-variant">
+                <div class="bg-tertiary text-tertiary-on p-4 h-24 flex items-end">
+                    <span class="font-medium">Tertiary</span>
+                </div>
+                <div class="bg-tertiary-container text-tertiary-onContainer p-4 h-24 flex items-end">
+                    <span class="font-medium">Tertiary Container</span>
+                </div>
+            </div>
+
+            <div class="flex flex-col rounded-2xl overflow-hidden shadow-m3-1 border border-surface-variant">
+                <div class="bg-surface text-surface-on p-4 h-24 flex items-end">
+                    <span class="font-medium">Surface</span>
+                </div>
+                <div class="bg-surface-variant text-surface-onVariant p-4 h-24 flex items-end">
+                    <span class="font-medium">Surface Variant</span>
+                </div>
+            </div>
+
+            <div class="flex flex-col rounded-2xl overflow-hidden shadow-m3-1 border border-surface-variant">
+                <div class="bg-error text-error-on p-4 h-24 flex items-end">
+                    <span class="font-medium">Error</span>
+                </div>
+                <div class="bg-error-container text-error-onContainer p-4 h-24 flex items-end">
+                    <span class="font-medium">Error Container</span>
+                </div>
+            </div>
+
+        </div>
+
+        <h3 class="font-sans text-lg font-medium mb-4 text-surface-onVariant">Paleta Tonal Primaria (Luminancia)</h3>
+        <div
+            class="flex flex-wrap md:flex-nowrap rounded-xl overflow-hidden shadow-m3-1 border border-surface-variant mb-10 w-full h-24">
+            <div class="bg-primary-50 flex-1 flex items-end p-2 text-xs text-primary-950">50</div>
+            <div class="bg-primary-100 flex-1 flex items-end p-2 text-xs text-primary-950">100</div>
+            <div class="bg-primary-200 flex-1 flex items-end p-2 text-xs text-primary-950">200</div>
+            <div class="bg-primary-300 flex-1 flex items-end p-2 text-xs text-primary-950">300</div>
+            <div class="bg-primary-400 flex-1 flex items-end p-2 text-xs text-primary-950">400</div>
+            <div class="bg-primary-500 flex-1 flex items-end p-2 text-xs text-primary-50">500</div>
+            <div
+                class="bg-primary-600 flex-1 flex items-end p-2 text-xs text-primary-50 font-bold border-b-4 border-white">
+                600 Base</div>
+            <div class="bg-primary-700 flex-1 flex items-end p-2 text-xs text-primary-50">700</div>
+            <div class="bg-primary-800 flex-1 flex items-end p-2 text-xs text-primary-50">800</div>
+            <div class="bg-primary-900 flex-1 flex items-end p-2 text-xs text-primary-50">900</div>
+            <div class="bg-primary-950 flex-1 flex items-end p-2 text-xs text-primary-50">950</div>
+        </div>
+
+        <h3 class="font-sans text-lg font-medium mb-4 text-surface-onVariant">Escala Alfa (Opacidades M3 / State Layers)
+        </h3>
+        <div class="grid grid-cols-2 md:grid-cols-6 gap-4">
+            <div class="bg-surface-variant rounded-xl p-4 border border-outline relative overflow-hidden h-24">
+                <div class="absolute inset-0 bg-primary opacity-[0.04]"></div>
+                <span class="relative z-10 text-sm font-medium text-surface-on">Hover (4%)</span>
+            </div>
+            <div class="bg-surface-variant rounded-xl p-4 border border-outline relative overflow-hidden h-24">
+                <div class="absolute inset-0 bg-primary opacity-[0.08]"></div>
+                <span class="relative z-10 text-sm font-medium text-surface-on">Focus (8%)</span>
+            </div>
+            <div class="bg-surface-variant rounded-xl p-4 border border-outline relative overflow-hidden h-24">
+                <div class="absolute inset-0 bg-primary opacity-[0.12]"></div>
+                <span class="relative z-10 text-sm font-medium text-surface-on">Pressed (12%)</span>
+            </div>
+            <div class="bg-surface-variant rounded-xl p-4 border border-outline relative overflow-hidden h-24">
+                <div class="absolute inset-0 bg-primary opacity-[0.38]"></div>
+                <span class="relative z-10 text-sm font-medium text-surface-on">Disabled (38%)</span>
+            </div>
+            <div class="bg-surface-variant rounded-xl p-4 border border-outline relative overflow-hidden h-24">
+                <div class="absolute inset-0 bg-secondary opacity-[0.50]"></div>
+                <span class="relative z-10 text-sm font-medium text-surface-on">Scrim/Modal (50%)</span>
+            </div>
+            <div
+                class="bg-surface-variant rounded-xl p-4 border border-outline relative overflow-hidden h-24 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiPgo8cmVjdCB3aWR0aD0iOCIgaGVpZ2h0PSI4IiBmaWxsPSIjZmZmIj48L3JlY3Q+CjxyZWN0IHdpZHRoPSI0IiBoZWlnaHQ9IjQiIGZpbGw9IiNlNWU3ZWIiPjwvcmVjdD4KPHJlY3QgeD0iNCIgeT0iNCIgd2lkdGg9IjQiIGhlaWdodD0iNCIgZmlsbD0iI2U1ZTdlYiI+PC9yZWN0Pgo8L3N2Zz4=')]">
+                <div class="absolute inset-0 bg-primary opacity-[0.80]"></div>
+                <span class="relative z-10 text-sm font-medium text-white shadow-sm">Overlay (80%)</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- 2. Tipografía -->
+    <section class="mb-16">
+        <h2 class="font-display text-fluid-h2 font-semibold mb-6 text-secondary">2. Estructura Tipográfica (Fluid)</h2>
+        <div class="bg-white rounded-3xl p-8 shadow-m3-1 border border-surface-variant space-y-6">
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 border-b border-surface-variant pb-4 items-center">
+                <div class="text-sm text-surface-onVariant">Hero Display<br>Montserrat Bold clamp(3rem, 6vw, 5rem)</div>
+                <div
+                    class="col-span-2 font-display text-fluid-hero leading-[1.05] tracking-tighter font-bold text-secondary">
+                    Impulsa tu <span class="text-primary">negocio</span>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 border-b border-surface-variant pb-4 items-center">
+                <div class="text-sm text-surface-onVariant">Display Large<br>Montserrat Regular clamp(2.5rem, 4vw,
+                    3.5rem)</div>
+                <div class="col-span-2 font-display text-fluid-display leading-[1.1] tracking-tight text-secondary">
+                    Consultoría
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 border-b border-surface-variant pb-4 items-center">
+                <div class="text-sm text-surface-onVariant">Headline Large<br>Montserrat Regular clamp(2rem, 3vw,
+                    2.75rem)</div>
+                <div class="col-span-2 font-display text-fluid-h1 leading-tight text-secondary">
+                    Servicios contables
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 border-b border-surface-variant pb-4 items-center">
+                <div class="text-sm text-surface-onVariant">Title Large<br>Roboto Medium clamp(1.5rem, 2vw, 2rem)</div>
+                <div class="col-span-2 font-sans text-fluid-h2 leading-snug font-medium text-surface-on">
+                    Planes para tu empresa
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 border-b border-surface-variant pb-4">
+                <div class="text-sm text-surface-onVariant">Body Large<br>Roboto Regular clamp(1rem, 1vw, 1.125rem)
+                </div>
+                <div class="col-span-2 font-sans text-fluid-body leading-relaxed text-surface-on">
+                    La tipografía body se utiliza para párrafos extensos, descripciones de servicios y artículos.
+                    Prioriza la legibilidad en pantallas densas de información contable.
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+    <!-- 3. Componentes -->
+    <section class="mb-16">
+        <h2 class="font-display text-fluid-h2 font-semibold mb-6 text-secondary">3. Componentes Base (M3)</h2>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+
+            <!-- Botones -->
+            <div class="bg-white rounded-3xl p-8 shadow-m3-1 border border-surface-variant">
+                <h3 class="font-sans text-lg font-medium mb-6">Botones</h3>
+                <div class="flex flex-wrap gap-4 items-center">
+                    <button
+                        class="bg-primary hover:bg-primary/90 text-primary-on font-sans text-sm font-medium px-6 py-2.5 rounded-full transition-colors flex items-center gap-2">
+                        Contratar plan
+                    </button>
+                    <button
+                        class="border border-outline text-primary hover:bg-primary/10 font-sans text-sm font-medium px-6 py-2.5 rounded-full transition-colors flex items-center gap-2">
+                        Ver detalles
+                    </button>
+                    <button
+                        class="text-primary hover:bg-primary/10 font-sans text-sm font-medium px-4 py-2.5 rounded-full transition-colors">
+                        Iniciar sesión
+                    </button>
+                    <button
+                        class="bg-secondary-container hover:bg-secondary-container/80 text-secondary-onContainer font-sans text-sm font-medium px-6 py-2.5 rounded-full transition-colors flex items-center gap-2">
+                        <span class="material-symbols-outlined text-[18px]">download</span>
+                        Descargar guía
+                    </button>
+                </div>
+            </div>
+
+            <!-- Inputs -->
+            <div class="bg-white rounded-3xl p-8 shadow-m3-1 border border-surface-variant">
+                <h3 class="font-sans text-lg font-medium mb-6">Campos de texto</h3>
+                <div class="space-y-6">
+                    <div class="relative">
+                        <input type="text" id="rut"
+                            class="block w-full px-4 py-4 text-surface-on bg-transparent border border-outline rounded-[4px] appearance-none focus:outline-none focus:ring-0 focus:border-primary peer"
+                            placeholder=" " />
+                        <label for="rut"
+                            class="absolute text-sm text-surface-onVariant duration-300 transform -translate-y-4 scale-75 top-2 z-10 origin-[0] bg-white px-2 peer-focus:px-2 peer-focus:text-primary peer-placeholder-shown:scale-100 peer-placeholder-shown:-translate-y-1/2 peer-placeholder-shown:top-1/2 peer-focus:top-2 peer-focus:scale-75 peer-focus:-translate-y-4 left-3">RUT
+                            Empresa</label>
+                    </div>
+
+                    <div class="relative">
+                        <select
+                            class="block w-full px-4 py-4 text-surface-on bg-surface-variant border-b border-surface-onVariant rounded-t-[4px] appearance-none focus:outline-none focus:border-primary focus:border-b-2 peer">
+                            <option>Plan Emprendedor</option>
+                            <option>Plan Pyme</option>
+                            <option>Plan Corporativo</option>
+                        </select>
+                        <label class="absolute text-xs text-primary transform -translate-y-2 top-3 left-4">Servicio
+                            requerido</label>
+                        <span
+                            class="material-symbols-outlined absolute right-4 top-4 text-surface-onVariant pointer-events-none">arrow_drop_down</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tarjetas (Cards) -->
+            <div class="bg-white rounded-3xl p-8 shadow-m3-1 border border-surface-variant lg:col-span-2">
+                <h3 class="font-sans text-lg font-medium mb-6">Tarjetas</h3>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+
+                    <div class="bg-surface rounded-2xl p-6 shadow-m3-2 flex flex-col">
+                        <div
+                            class="bg-primary-container text-primary-onContainer w-12 h-12 rounded-full flex items-center justify-center mb-4">
+                            <span class="material-symbols-outlined">calculate</span>
+                        </div>
+                        <h4 class="font-sans text-xl font-medium mb-2 text-surface-on">Contabilidad Mensual</h4>
+                        <p class="text-surface-onVariant text-sm mb-6 flex-grow">Gestión completa de libros,
+                            declaraciones juradas y balances.</p>
+                        <button
+                            class="bg-primary text-primary-on font-sans text-sm font-medium px-6 py-2.5 rounded-full self-start">Seleccionar</button>
+                    </div>
+
+                    <div class="bg-surface-variant rounded-2xl p-6 flex flex-col">
+                        <div
+                            class="bg-white text-secondary w-12 h-12 rounded-full flex items-center justify-center mb-4 shadow-sm">
+                            <span class="material-symbols-outlined">domain_add</span>
+                        </div>
+                        <h4 class="font-sans text-xl font-medium mb-2 text-surface-on">Creación de Empresa</h4>
+                        <p class="text-surface-onVariant text-sm mb-6 flex-grow">Asesoría legal y tributaria para
+                            iniciar tu negocio en un día.</p>
+                        <button
+                            class="bg-secondary text-secondary-on font-sans text-sm font-medium px-6 py-2.5 rounded-full self-start">Ver
+                            plan</button>
+                    </div>
+
+                    <div class="bg-transparent border border-outline rounded-2xl p-6 flex flex-col">
+                        <div
+                            class="bg-secondary-container text-secondary-onContainer w-12 h-12 rounded-full flex items-center justify-center mb-4">
+                            <span class="material-symbols-outlined">gavel</span>
+                        </div>
+                        <h4 class="font-sans text-xl font-medium mb-2 text-surface-on">Asesoría Tributaria</h4>
+                        <p class="text-surface-onVariant text-sm mb-6 flex-grow">Planificación y optimización de carga
+                            fiscal para pymes.</p>
+                        <button
+                            class="border border-outline text-primary hover:bg-primary/10 font-sans text-sm font-medium px-6 py-2.5 rounded-full self-start">Consultar</button>
+                    </div>
+
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+    <!-- 4. Secciones de Contenido -->
+    <section class="mb-16">
+        <h2 class="font-display text-fluid-h2 font-semibold mb-6 text-secondary">4. Patrones de Sección</h2>
+
+        <div class="space-y-12">
+
+            <!-- Call to Action (CTA) - Modificado por requerimiento de contraste -->
+            <div>
+                <h3 class="font-sans text-lg font-medium mb-4 text-surface-onVariant">Sección CTA (Conversión)</h3>
+                <div
+                    class="bg-secondary rounded-[32px] p-8 md:p-16 flex flex-col md:flex-row items-center justify-between gap-8 shadow-m3-2 relative overflow-hidden">
+                    <div
+                        class="absolute -right-24 -top-24 w-64 h-64 bg-primary opacity-20 rounded-full blur-3xl pointer-events-none">
+                    </div>
+
+                    <div class="max-w-2xl relative z-10">
+                        <h2
+                            class="font-display text-fluid-display font-bold text-secondary-on leading-[1.1] mb-4 tracking-tight">
+                            Ordena tu contabilidad hoy mismo.
+                        </h2>
+                        <p class="font-sans text-fluid-body text-secondary-on/80 mb-0">
+                            Deja los números complejos en manos de expertos y enfócate en hacer crecer tu pyme.
+                            Evaluamos tu situación sin costo inicial.
+                        </p>
+                    </div>
+                    <div class="flex flex-col sm:flex-row gap-4 w-full md:w-auto relative z-10">
+                        <button
+                            class="bg-primary hover:bg-primary/90 text-primary-on font-sans text-base font-medium px-8 py-4 rounded-full transition-colors whitespace-nowrap shadow-m3-1">
+                            Agendar evaluación
+                        </button>
+                        <button
+                            class="bg-transparent border border-primary-container text-primary-container hover:bg-primary/10 font-sans text-base font-medium px-8 py-4 rounded-full transition-colors whitespace-nowrap">
+                            Conocer planes
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Carrusel de Posts -->
+            <div>
+                <h3 class="font-sans text-lg font-medium mb-4 text-surface-onVariant">Carrusel de Artículos (Scroll
+                    Horizontal)</h3>
+                <div class="relative w-full">
+                    <div class="flex overflow-x-auto gap-6 pb-8 snap-x snap-mandatory hide-scrollbar"
+                        style="scrollbar-width: none; -ms-overflow-style: none;">
+
+                        <div
+                            class="snap-start shrink-0 w-[280px] md:w-[320px] bg-white rounded-2xl overflow-hidden shadow-m3-1 border border-surface-variant group cursor-pointer">
+                            <div class="h-40 bg-surface-variant w-full overflow-hidden">
+                                <img src="https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=400&q=80"
+                                    alt="Documentos financieros"
+                                    class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+                            </div>
+                            <div class="p-5">
+                                <span
+                                    class="text-xs font-bold text-primary tracking-wider uppercase mb-2 block">Tributación</span>
+                                <h4
+                                    class="font-sans text-fluid-h2 font-medium leading-tight mb-3 text-secondary group-hover:text-primary transition-colors">
+                                    Operación Renta 2026: Cambios clave</h4>
+                                <p class="text-surface-onVariant text-sm line-clamp-2">Conoce las modificaciones en los
+                                    regímenes propyme y cómo preparar tu declaración.</p>
+                            </div>
+                        </div>
+
+                        <div
+                            class="snap-start shrink-0 w-[280px] md:w-[320px] bg-white rounded-2xl overflow-hidden shadow-m3-1 border border-surface-variant group cursor-pointer">
+                            <div class="h-40 bg-surface-variant w-full overflow-hidden">
+                                <img src="https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=400&q=80"
+                                    alt="Gráficos de crecimiento"
+                                    class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+                            </div>
+                            <div class="p-5">
+                                <span
+                                    class="text-xs font-bold text-primary tracking-wider uppercase mb-2 block">Gestión</span>
+                                <h4
+                                    class="font-sans text-fluid-h2 font-medium leading-tight mb-3 text-secondary group-hover:text-primary transition-colors">
+                                    5 indicadores financieros que debes medir</h4>
+                                <p class="text-surface-onVariant text-sm line-clamp-2">Más allá del flujo de caja, estos
+                                    KPIs te dirán la salud real de tu negocio.</p>
+                            </div>
+                        </div>
+
+                        <div
+                            class="snap-start shrink-0 w-[280px] md:w-[320px] bg-white rounded-2xl overflow-hidden shadow-m3-1 border border-surface-variant group cursor-pointer">
+                            <div class="h-40 bg-surface-variant w-full overflow-hidden">
+                                <img src="https://images.unsplash.com/photo-1664575602276-acd073f104c1?auto=format&fit=crop&w=400&q=80"
+                                    alt="Reunión de trabajo"
+                                    class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+                            </div>
+                            <div class="p-5">
+                                <span
+                                    class="text-xs font-bold text-primary tracking-wider uppercase mb-2 block">Laboral</span>
+                                <h4
+                                    class="font-sans text-fluid-h2 font-medium leading-tight mb-3 text-secondary group-hover:text-primary transition-colors">
+                                    Ley 40 horas: Cómo adaptar contratos</h4>
+                                <p class="text-surface-onVariant text-sm line-clamp-2">Guía práctica para implementar la
+                                    reducción de jornada sin arriesgar multas.</p>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+</body>
+
+</html>

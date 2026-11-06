@@ -23,6 +23,7 @@
 //    sabría cuántos salieron. Mismo patrón que los recordatorios de pago.
 // ============================================================================
 import { pool } from '../database/db.js';
+import { FRONTEND_URL } from '../../config.js';
 import { registrar } from '../utils/bitacora.js';
 import { notificar } from '../utils/notificaciones.js';
 import { enviarCorreo, correoConfigurado } from '../utils/mailer.js';
@@ -834,7 +835,7 @@ const marcarEnvio = async (envioId, estado, motivo, proveedorId = null) => {
 // La dirección pública donde el cliente se da de baja. Sale del frontend porque
 // es una página que ve una persona, no una llamada de la API.
 const urlBajaPara = (correo, org) => {
-    const base = (process.env.FRONTEND_URL || 'https://vsv-contadores.vercel.app').replace(/\/$/, '');
+    const base = (process.env.FRONTEND_URL || FRONTEND_URL).replace(/\/$/, '');
     return `${base}/baja?t=${encodeURIComponent(tokenBaja(correo, org))}`;
 };
 

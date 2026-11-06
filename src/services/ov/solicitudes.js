@@ -18,6 +18,7 @@
 // ============================================================================
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { pool } from '../../database/db.js';
+import { FRONTEND_URL } from '../../../config.js';
 import { encrypt, decrypt, generateHash } from '../../utils/crypto.js';
 import { organizacionDelSistema } from '../../utils/credencialesFacturacion.js';
 import { feriados } from '../../utils/declaracionesComun.js';
@@ -552,7 +553,7 @@ export async function contratoPublico(token) {
 // ---------------------------------------------------------------------------
 // Paso 4 · aceptar
 // ---------------------------------------------------------------------------
-const ADMIN_URL = () => `${(process.env.FRONTEND_URL || 'https://vsv-contadores.vercel.app').replace(/\/+$/, '')}/oficina-virtual-admin`;
+const ADMIN_URL = () => `${(process.env.FRONTEND_URL || FRONTEND_URL).replace(/\/+$/, '')}/oficina-virtual-admin`;
 
 /**
  * Acepta el borrador que el cliente vio (su sha256). Si el borrador es de otro

@@ -11,6 +11,7 @@
 // página tiene que funcionar igual.
 // ============================================================================
 import { CLAVES_UTM, limpiarUtm } from '@/lib/ovSolicitud';
+import { BASE_APP } from '@/lib/rutaApp';
 
 const leer = (almacen, clave) => { try { return window[almacen].getItem(clave); } catch { return null; } };
 const escribir = (almacen, clave, valor) => { try { window[almacen].setItem(clave, valor); } catch { /* sin almacenamiento */ } };
@@ -32,7 +33,11 @@ export function capturarOrigen() {
   if (trae || !previo) {
     const utm = limpiarUtm({
       ...nuevo,
-      referrer: document.referrer && !document.referrer.startsWith(window.location.origin) ? document.referrer : undefined,
+      // Se descarta solo si viene de la propia app. Desde el 06-11-2026 la app
+      // vive en simple-pyme.cl/octopus, el mismo dominio que el sitio de
+      // marketing: comparar con el dominio entero borraría justo las visitas
+      // que llegan desde simple-pyme.cl.
+      referrer: document.referrer && !document.referrer.startsWith(`${window.location.origin}${BASE_APP}/`) ? document.referrer : undefined,
       landing_url: window.location.href.split('#')[0],
     });
     escribir('sessionStorage', 'ov_utm', JSON.stringify(utm));

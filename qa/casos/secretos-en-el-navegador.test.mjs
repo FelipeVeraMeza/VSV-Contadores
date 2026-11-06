@@ -27,7 +27,10 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
 
 const RAIZ = path.resolve(import.meta.dirname, '..', '..');
-const DIST = path.join(RAIZ, 'dist', 'assets');
+// Desde el 06-11-2026 la app se compila en dist/octopus/ (simple-pyme.cl/octopus).
+// Si no se mirara ahí, esta prueba se saltaría sola sin que nadie lo notara.
+const DIST = [path.join(RAIZ, 'dist', 'octopus', 'assets'), path.join(RAIZ, 'dist', 'assets')]
+    .find((d) => existsSync(d)) || path.join(RAIZ, 'dist', 'octopus', 'assets');
 
 /** Los valores del .env, para buscarlos dentro del paquete compilado. */
 function secretosDelEnv() {

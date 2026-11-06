@@ -7,6 +7,7 @@ import { AuthProvider } from '@/hooks/useAuth.jsx';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { recargarPorVersionNueva } from '@/lib/versionNueva';
+import { BASE_APP } from '@/lib/rutaApp';
 
 // Vite avisa con este evento cuando no pudo bajar un archivo que la sección
 // necesita (típico: se publicó una versión nueva y el viejo ya no existe).
@@ -44,8 +45,9 @@ const queryClient = new QueryClient({
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    {/* '/' en Vercel, '/octopus/' en simple-pyme.cl (ver lib/rutaApp.js). */}
-    <BrowserRouter basename={import.meta.env.BASE_URL}>
+    {/* '/octopus' en producción (ver lib/rutaApp.js). Sin la barra final:
+        así también funciona simple-pyme.cl/octopus, sin «/» al final. */}
+    <BrowserRouter basename={BASE_APP || '/'}>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
             <App/>

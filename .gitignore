@@ -1,7 +1,5 @@
 node_modules
 dist
-dist-octopus
-octopus-cpanel.zip
 AgregarDatosExcel/output/*
 perfil_temporal_robot
 .env

@@ -19,11 +19,16 @@ export const origenesOficinaVirtual = (url = process.env.OV_URL_PUBLICA || '') =
   } catch { return []; }
 };
 
+// Un origen es solo esquema + dominio: FRONTEND_URL lleva la ruta /octopus y,
+// tal cual, nunca calzaría con lo que manda el navegador.
+const origenDe = (url) => { try { return new URL(url).origin; } catch { return null; } };
+
 const allowedOrigins = [
-  FRONTEND_URL,
+  origenDe(FRONTEND_URL),
+  origenDe(process.env.FRONTEND_URL),
   ...origenesOficinaVirtual(),
-  // La app en el cPanel, bajo simple-pyme.cl/octopus/ (06-11-2026). El origen
-  // no lleva la ruta: es el dominio entero.
+  // La app en simple-pyme.cl/octopus/ (06-11-2026), con y sin
+  // www. Los despliegues de Vercel se aceptan más abajo, por nombre.
   'https://simple-pyme.cl',
   'https://www.simple-pyme.cl',
   'http://localhost:5173',

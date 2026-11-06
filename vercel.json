@@ -1,19 +1,35 @@
 {
-  "rewrites": [
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "redirects": [
     {
-      "source": "/((?!assets/).*)",
-      "destination": "/index.html"
+      "source": "/:ruta((?!octopus(?:/|$)).*)",
+      "has": [{ "type": "host", "value": "vsv-contadores.vercel.app" }],
+      "destination": "https://simple-pyme.cl/octopus/:ruta",
+      "permanent": false
     }
+  ],
+  "rewrites": [
+    { "source": "/octopus", "destination": "/octopus/index.html" },
+    { "source": "/octopus/:ruta((?!assets/).*)", "destination": "/octopus/index.html" }
   ],
   "headers": [
     {
-      "source": "/assets/(.*)",
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "X-Frame-Options", "value": "SAMEORIGIN" }
+      ]
+    },
+    {
+      "source": "/octopus/assets/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
       ]
     },
     {
-      "source": "/((?!assets/).*)",
+      "source": "/octopus/:ruta((?!assets/).*)",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache" }
       ]

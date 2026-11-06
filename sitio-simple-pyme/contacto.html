@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Contacto — SimplePyme</title>
+  <meta name="description" content="Contáctanos. Un asesor de SimplePyme te responderá en menos de 24 horas hábiles. Padre Mariano 103, Providencia. WhatsApp: +56 9 2013 4015." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="sp-global.css" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
+  <script src="sp-main.js" defer></script>
+  <style>
+    .sp-contact-layout {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 3rem;
+      align-items: start;
+    }
+    @media (min-width: 768px) {
+      .sp-contact-layout {
+        grid-template-columns: 3fr 2fr;
+      }
+    }
+    .sp-info-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 1rem;
+      padding: 1.5rem;
+      border-radius: var(--sp-radius-lg);
+      border: 1px solid var(--sp-color-outline-variant);
+      margin-bottom: 1rem;
+      background: var(--sp-color-surface);
+      transition: box-shadow 0.2s;
+    }
+    .sp-info-card:hover {
+      box-shadow: var(--sp-shadow-md);
+    }
+    .sp-info-card__icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: var(--sp-color-primary-container);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .sp-info-card__icon .sp-icon {
+      color: var(--sp-color-primary);
+    }
+    .sp-info-card__content h3 {
+      font-size: 0.875rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--sp-color-on-surface-variant);
+      margin: 0 0 0.25rem;
+    }
+    .sp-info-card__content p,
+    .sp-info-card__content a {
+      font-size: 1rem;
+      color: var(--sp-color-on-surface);
+      text-decoration: none;
+      display: block;
+      line-height: 1.5;
+    }
+    .sp-info-card__content a:hover {
+      color: var(--sp-color-primary);
+    }
+    .sp-map-placeholder {
+      min-height: 400px;
+      background: var(--sp-color-surface-variant);
+      border-radius: var(--sp-radius-lg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      color: var(--sp-color-on-surface-variant);
+      font-size: 1rem;
+      border: 2px dashed var(--sp-color-outline-variant);
+      padding: 2rem;
+    }
+    .sp-page-hero--sm {
+      min-height: 30vh !important;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- NAVBAR -->
+  <header class="sp-navbar" role="banner">
+    <div class="sp-container">
+      <nav class="sp-navbar__inner" aria-label="Navegación principal">
+        <a href="index.html" class="sp-navbar__logo" aria-label="SimplePyme — inicio">
+          <img src="logo-simple-pyme.jpg" alt="SimplePyme" />
+        </a>
+        <ul class="sp-navbar__menu" role="list">
+          <li class="sp-navbar__item sp-dropdown">
+            <button class="sp-navbar__link sp-dropdown__trigger">
+              Sociedades <span class="sp-icon sp-dropdown__arrow" aria-hidden="true">expand_more</span>
+            </button>
+            <ul class="sp-dropdown__menu" role="list">
+              <li><a href="creacion-de-empresa-en-chile.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">business</span>Creación de empresa en Chile</a></li>
+              <li><a href="creacion-de-llc-en-estados-unidos.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">public</span>Creación de LLC en EE.UU.</a></li>
+            </ul>
+          </li>
+          <li class="sp-navbar__item sp-dropdown">
+            <button class="sp-navbar__link sp-dropdown__trigger">
+              Contabilidad y RR.HH <span class="sp-icon sp-dropdown__arrow" aria-hidden="true">expand_more</span>
+            </button>
+            <ul class="sp-dropdown__menu" role="list">
+              <li><a href="servicio-de-contabilidad.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">calculate</span>Servicio de Contabilidad</a></li>
+              <li><a href="servicio-de-rr-hh.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">people</span>Servicio de RR.HH.</a></li>
+            </ul>
+          </li>
+          <li class="sp-navbar__item"><a href="auditorias.html" class="sp-navbar__link">Auditorías</a></li>
+          <li class="sp-navbar__item"><a href="marketing-digital.html" class="sp-navbar__link">Marketing Digital</a></li>
+          <li class="sp-navbar__item sp-dropdown">
+            <button class="sp-navbar__link sp-dropdown__trigger">
+              Otros Servicios <span class="sp-icon sp-dropdown__arrow" aria-hidden="true">expand_more</span>
+            </button>
+            <ul class="sp-dropdown__menu" role="list">
+              <li><a href="admin-de-condominios-y-edificios.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">apartment</span>Admin. de Condominios</a></li>
+              <li><a href="prevencion-de-riesgo-y-medio-ambiente.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">health_and_safety</span>Prevención de Riesgo</a></li>
+              <li><a href="postulacion-a-licitaciones-publicas.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">gavel</span>Licitaciones Públicas</a></li>
+              <li><a href="servicio-de-registro-de-marca.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">verified</span>Registro de Marca</a></li>
+              <li><a href="declaracion-de-renta.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">receipt_long</span>Declaración de Renta</a></li>
+            </ul>
+          </li>
+          <li class="sp-navbar__item"><a href="nosotros.html" class="sp-navbar__link">Nosotros</a></li>
+        </ul>
+        <div class="sp-navbar__actions">
+          <a href="contacto.html" class="sp-btn sp-btn--primary sp-btn--sm sp-navbar__item--active" aria-current="page">Inicia tu Pyme</a>
+          <button class="sp-hamburger" aria-label="Abrir menú"><span></span><span></span><span></span></button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <!-- MOBILE MENU -->
+  <div class="sp-mobile-menu" id="sp-mobile-menu" aria-hidden="true" role="dialog" aria-label="Menú móvil">
+    <ul role="list">
+      <li class="sp-mobile-menu__item sp-mobile-accordion">
+        <button class="sp-mobile-menu__link sp-mobile-accordion__trigger">Sociedades <span class="sp-icon sp-mobile-accordion__arrow" aria-hidden="true">expand_more</span></button>
+        <div class="sp-mobile-accordion__content">
+          <a href="creacion-de-empresa-en-chile.html" class="sp-mobile-accordion__sub-link">Creación de empresa en Chile</a>
+          <a href="creacion-de-llc-en-estados-unidos.html" class="sp-mobile-accordion__sub-link">Creación de LLC en EE.UU.</a>
+        </div>
+      </li>
+      <li class="sp-mobile-menu__item sp-mobile-accordion">
+        <button class="sp-mobile-menu__link sp-mobile-accordion__trigger">Contabilidad y RR.HH <span class="sp-icon sp-mobile-accordion__arrow" aria-hidden="true">expand_more</span></button>
+        <div class="sp-mobile-accordion__content">
+          <a href="servicio-de-contabilidad.html" class="sp-mobile-accordion__sub-link">Servicio de Contabilidad</a>
+          <a href="servicio-de-rr-hh.html" class="sp-mobile-accordion__sub-link">Servicio de RR.HH.</a>
+        </div>
+      </li>
+      <li class="sp-mobile-menu__item"><a href="auditorias.html" class="sp-mobile-menu__link">Auditorías</a></li>
+      <li class="sp-mobile-menu__item"><a href="marketing-digital.html" class="sp-mobile-menu__link">Marketing Digital</a></li>
+      <li class="sp-mobile-menu__item sp-mobile-accordion">
+        <button class="sp-mobile-menu__link sp-mobile-accordion__trigger">Otros Servicios <span class="sp-icon sp-mobile-accordion__arrow" aria-hidden="true">expand_more</span></button>
+        <div class="sp-mobile-accordion__content">
+          <a href="admin-de-condominios-y-edificios.html" class="sp-mobile-accordion__sub-link">Admin. de Condominios</a>
+          <a href="prevencion-de-riesgo-y-medio-ambiente.html" class="sp-mobile-accordion__sub-link">Prevención de Riesgo</a>
+          <a href="postulacion-a-licitaciones-publicas.html" class="sp-mobile-accordion__sub-link">Licitaciones Públicas</a>
+          <a href="servicio-de-registro-de-marca.html" class="sp-mobile-accordion__sub-link">Registro de Marca</a>
+          <a href="declaracion-de-renta.html" class="sp-mobile-accordion__sub-link">Declaración de Renta</a>
+        </div>
+      </li>
+      <li class="sp-mobile-menu__item"><a href="nosotros.html" class="sp-mobile-menu__link">Nosotros</a></li>
+    </ul>
+    <div class="sp-mobile-menu__actions">
+      <a href="contacto.html" class="sp-btn sp-btn--primary sp-btn--full" aria-current="page">Inicia tu Pyme</a>
+    </div>
+  </div>
+
+  <main id="main-content">
+
+    <!-- SECCIÓN: PAGE HERO (compact) -->
+    <section class="sp-page-hero sp-page-hero--sm" aria-labelledby="page-title">
+      <div class="sp-container">
+        <div class="sp-page-hero__content">
+          <nav class="sp-breadcrumb sp-mb-4" aria-label="Ruta de navegación">
+            <div class="sp-breadcrumb__item">
+              <a href="index.html">Inicio</a>
+            </div>
+            <span class="sp-breadcrumb__sep" aria-hidden="true">
+              <span class="sp-icon sp-icon--sm">chevron_right</span>
+            </span>
+            <div class="sp-breadcrumb__item sp-breadcrumb__item--active">
+              Contacto
+            </div>
+          </nav>
+          <h1 class="sp-page-hero__title" id="page-title">Hablemos</h1>
+          <p class="sp-page-hero__subtitle">
+            Un asesor te contactará en menos de 24 horas hábiles.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECCIÓN: CONTACTO LAYOUT -->
+    <section class="sp-section" aria-labelledby="contacto-title">
+      <div class="sp-container">
+        <div class="sp-contact-layout">
+
+          <!-- LEFT — FORMULARIO -->
+          <div class="sp-animate">
+            <div class="sp-accent-line"></div>
+            <h2 class="sp-section__title" id="contacto-title" style="text-align: left;">Envíanos un mensaje</h2>
+            <p style="color: var(--sp-color-on-surface-variant); margin-bottom: 2rem;">Completa el formulario y nos pondremos en contacto contigo a la brevedad.</p>
+
+            <form class="sp-form" id="sp-contact-form" novalidate>
+              <div class="sp-form__row">
+                <div class="sp-form__group">
+                  <label class="sp-label" for="nombre">Nombre completo *</label>
+                  <input type="text" class="sp-input" id="nombre" name="nombre" required placeholder="Juan Pérez">
+                </div>
+                <div class="sp-form__group">
+                  <label class="sp-label" for="email">Email *</label>
+                  <input type="email" class="sp-input" id="email" name="email" required placeholder="juan@empresa.cl">
+                </div>
+              </div>
+
+              <div class="sp-form__row">
+                <div class="sp-form__group">
+                  <label class="sp-label" for="telefono">Teléfono</label>
+                  <input type="tel" class="sp-input" id="telefono" name="telefono" placeholder="+56 9 XXXX XXXX">
+                </div>
+                <div class="sp-form__group">
+                  <label class="sp-label" for="servicio">Servicio de interés</label>
+                  <select class="sp-select" id="servicio" name="servicio">
+                    <option value="" disabled selected>Selecciona un servicio...</option>
+                    <option value="empresa-chile">Creación empresa en Chile</option>
+                    <option value="llc-eeuu">LLC en EE.UU.</option>
+                    <option value="contabilidad">Contabilidad</option>
+                    <option value="rrhh">RR.HH</option>
+                    <option value="auditorias">Auditorías</option>
+                    <option value="marketing-digital">Marketing Digital</option>
+                    <option value="admin-condominios">Admin. Condominios</option>
+                    <option value="prevencion-riesgo">Prevención de Riesgo</option>
+                    <option value="licitaciones">Licitaciones Públicas</option>
+                    <option value="registro-marca">Registro de Marca</option>
+                    <option value="declaracion-renta">Declaración de Renta</option>
+                    <option value="otro">Otro</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="sp-form__group">
+                <label class="sp-label" for="mensaje">Mensaje</label>
+                <textarea class="sp-textarea" id="mensaje" name="mensaje" rows="5" placeholder="Cuéntanos sobre tu empresa y cómo podemos ayudarte..."></textarea>
+              </div>
+
+              <button type="submit" class="sp-btn sp-btn--primary sp-btn--lg sp-btn--full">
+                <span class="sp-icon" aria-hidden="true">send</span>
+                Enviar consulta
+              </button>
+            </form>
+          </div>
+
+          <!-- RIGHT — INFO DE CONTACTO -->
+          <div class="sp-animate sp-animate--delay-2">
+            <div class="sp-accent-line"></div>
+            <h2 class="sp-section__title" style="text-align: left; font-size: 1.5rem;">Información de contacto</h2>
+            <p style="color: var(--sp-color-on-surface-variant); margin-bottom: 1.5rem;">También puedes comunicarte con nosotros directamente a través de cualquiera de estos canales.</p>
+
+            <div class="sp-info-card">
+              <div class="sp-info-card__icon">
+                <span class="sp-icon" aria-hidden="true">location_on</span>
+              </div>
+              <div class="sp-info-card__content">
+                <h3>Dirección</h3>
+                <p>Padre Mariano #103 Of. 201</p>
+                <p>Providencia, Metro Pedro de Valdivia</p>
+              </div>
+            </div>
+
+            <div class="sp-info-card">
+              <div class="sp-info-card__icon">
+                <span class="sp-icon" aria-hidden="true">phone</span>
+              </div>
+              <div class="sp-info-card__content">
+                <h3>Teléfono</h3>
+                <a href="tel:+56920134015">+56 9 2013 4015</a>
+              </div>
+            </div>
+
+            <div class="sp-info-card">
+              <div class="sp-info-card__icon">
+                <span class="sp-icon" aria-hidden="true">chat</span>
+              </div>
+              <div class="sp-info-card__content">
+                <h3>WhatsApp</h3>
+                <a href="https://wa.me/56920134015" target="_blank" rel="noopener">Escríbenos directo por WhatsApp</a>
+              </div>
+            </div>
+
+            <div class="sp-info-card">
+              <div class="sp-info-card__icon">
+                <span class="sp-icon" aria-hidden="true">mail</span>
+              </div>
+              <div class="sp-info-card__content">
+                <h3>Email</h3>
+                <a href="mailto:contacto@simplepyme.cl">contacto@simplepyme.cl</a>
+              </div>
+            </div>
+
+            <div class="sp-info-card">
+              <div class="sp-info-card__icon">
+                <span class="sp-icon" aria-hidden="true">schedule</span>
+              </div>
+              <div class="sp-info-card__content">
+                <h3>Horario de atención</h3>
+                <p>Lunes a Viernes: 9:00 — 18:00 hrs</p>
+                <p>Sábados: 9:00 — 13:00 hrs</p>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- SECCIÓN: MAPA -->
+    <section class="sp-section sp-section--alt" aria-labelledby="mapa-title">
+      <div class="sp-container">
+        <div class="sp-text-center sp-mb-12">
+          <div class="sp-accent-line sp-accent-line--center sp-animate"></div>
+          <h2 class="sp-section__title sp-animate" id="mapa-title">Encuéntranos</h2>
+          <p class="sp-section__subtitle sp-text-center sp-animate sp-animate--delay-1" style="margin: 0 auto;">
+            Padre Mariano #103, Oficina 201, Providencia — A pasos del Metro Pedro de Valdivia.
+          </p>
+        </div>
+
+        <div class="sp-animate sp-animate--delay-2">
+          <div class="sp-map-placeholder" role="img" aria-label="Mapa de ubicación de SimplePyme en Providencia">
+            <div>
+              <span class="sp-icon sp-icon--lg" style="display: block; margin: 0 auto 1rem; color: var(--sp-color-primary);" aria-hidden="true">map</span>
+              <p style="font-size: 1.125rem; font-weight: 600; margin-bottom: 0.5rem;">Mapa no disponible</p>
+              <p style="font-size: 0.875rem;">Agregar embed de Google Maps<br>Padre Mariano 103, Providencia, Santiago</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="sp-footer">
+    <div class="sp-footer__inner sp-container">
+      <div class="sp-footer__brand">
+        <img src="logo-simple-pyme-sin-fondo.png" alt="SimplePyme" class="sp-footer__logo" height="36">
+        <p>Tu socio estratégico para el crecimiento de tu PyME en Chile.</p>
+      </div>
+      <div class="sp-footer__col">
+        <h3 class="sp-footer__heading">Sociedades</h3>
+        <a href="creacion-de-empresa-en-chile.html" class="sp-footer__link">Empresa en Chile</a>
+        <a href="creacion-de-llc-en-estados-unidos.html" class="sp-footer__link">LLC en EE.UU</a>
+      </div>
+      <div class="sp-footer__col">
+        <h3 class="sp-footer__heading">Servicios</h3>
+        <a href="servicio-de-contabilidad.html" class="sp-footer__link">Contabilidad</a>
+        <a href="servicio-de-rr-hh.html" class="sp-footer__link">RR.HH</a>
+        <a href="auditorias.html" class="sp-footer__link">Auditorías</a>
+        <a href="marketing-digital.html" class="sp-footer__link">Marketing Digital</a>
+      </div>
+      <div class="sp-footer__col">
+        <h3 class="sp-footer__heading">Otros</h3>
+        <a href="admin-de-condominios-y-edificios.html" class="sp-footer__link">Admin. Condominios</a>
+        <a href="postulacion-a-licitaciones-publicas.html" class="sp-footer__link">Licitaciones</a>
+        <a href="servicio-de-registro-de-marca.html" class="sp-footer__link">Registro de Marca</a>
+        <a href="declaracion-de-renta.html" class="sp-footer__link">Declaración de Renta</a>
+      </div>
+      <div class="sp-footer__col">
+        <h3 class="sp-footer__heading">Contacto</h3>
+        <p class="sp-footer__link">Padre Mariano #103 Of. 201, Providencia</p>
+        <a href="tel:+56920134015" class="sp-footer__link">+56 9 2013 4015</a>
+        <a href="mailto:contacto@simplepyme.cl" class="sp-footer__link">contacto@simplepyme.cl</a>
+      </div>
+    </div>
+    <div class="sp-footer__bottom">
+      <div class="sp-container">
+        <p>&copy; 2025 SimplePyme. Todos los derechos reservados.</p>
+      </div>
+    </div>
+  </footer>
+
+  <!-- WhatsApp Float -->
+  <a href="https://wa.me/56920134015" class="sp-whatsapp-float" target="_blank" rel="noopener" aria-label="Contactar por WhatsApp">
+    <span class="material-symbols-outlined">chat</span>
+  </a>
+
+</body>
+</html>

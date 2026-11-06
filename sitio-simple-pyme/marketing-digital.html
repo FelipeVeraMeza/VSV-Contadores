@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Web y Marketing Digital — SimplePyme</title>
+  <meta name="description" content="Diseñamos tu presencia digital: sitio web, redes sociales, campañas publicitarias y producción de videos para PyMEs chilenas." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="sp-global.css" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
+  <script src="sp-main.js" defer></script>
+</head>
+<body>
+
+  <!-- NAVBAR -->
+  <header class="sp-navbar" role="banner">
+    <div class="sp-container">
+      <nav class="sp-navbar__inner" aria-label="Navegación principal">
+        <a href="index.html" class="sp-navbar__logo" aria-label="SimplePyme — inicio">
+          <img src="logo-simple-pyme.jpg" alt="SimplePyme" />
+        </a>
+        <ul class="sp-navbar__menu" role="list">
+          <li class="sp-navbar__item sp-dropdown">
+            <button class="sp-navbar__link sp-dropdown__trigger">
+              Sociedades <span class="sp-icon sp-dropdown__arrow" aria-hidden="true">expand_more</span>
+            </button>
+            <ul class="sp-dropdown__menu" role="list">
+              <li><a href="creacion-de-empresa-en-chile.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">business</span>Creación de empresa en Chile</a></li>
+              <li><a href="creacion-de-llc-en-estados-unidos.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">public</span>Creación de LLC en EE.UU.</a></li>
+            </ul>
+          </li>
+          <li class="sp-navbar__item sp-dropdown">
+            <button class="sp-navbar__link sp-dropdown__trigger">
+              Contabilidad y RR.HH <span class="sp-icon sp-dropdown__arrow" aria-hidden="true">expand_more</span>
+            </button>
+            <ul class="sp-dropdown__menu" role="list">
+              <li><a href="servicio-de-contabilidad.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">calculate</span>Servicio de Contabilidad</a></li>
+              <li><a href="servicio-de-rr-hh.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">people</span>Servicio de RR.HH.</a></li>
+            </ul>
+          </li>
+          <li class="sp-navbar__item"><a href="auditorias.html" class="sp-navbar__link">Auditorías</a></li>
+          <li class="sp-navbar__item"><a href="marketing-digital.html" class="sp-navbar__link sp-navbar__item--active" aria-current="page">Marketing Digital</a></li>
+          <li class="sp-navbar__item sp-dropdown">
+            <button class="sp-navbar__link sp-dropdown__trigger">
+              Otros Servicios <span class="sp-icon sp-dropdown__arrow" aria-hidden="true">expand_more</span>
+            </button>
+            <ul class="sp-dropdown__menu" role="list">
+              <li><a href="admin-de-condominios-y-edificios.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">apartment</span>Admin. de Condominios</a></li>
+              <li><a href="prevencion-de-riesgo-y-medio-ambiente.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">health_and_safety</span>Prevención de Riesgo</a></li>
+              <li><a href="postulacion-a-licitaciones-publicas.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">gavel</span>Licitaciones Públicas</a></li>
+              <li><a href="servicio-de-registro-de-marca.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">verified</span>Registro de Marca</a></li>
+              <li><a href="declaracion-de-renta.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">receipt_long</span>Declaración de Renta</a></li>
+            </ul>
+          </li>
+          <li class="sp-navbar__item"><a href="nosotros.html" class="sp-navbar__link">Nosotros</a></li>
+        </ul>
+        <div class="sp-navbar__actions">
+          <a href="contacto.html" class="sp-btn sp-btn--primary sp-btn--sm">Inicia tu Pyme</a>
+          <button class="sp-hamburger" aria-label="Abrir menú"><span></span><span></span><span></span></button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <!-- MOBILE MENU -->
+  <div class="sp-mobile-menu" id="sp-mobile-menu" aria-hidden="true" role="dialog" aria-label="Menú móvil">
+    <ul role="list">
+      <li class="sp-mobile-menu__item sp-mobile-accordion">
+        <button class="sp-mobile-menu__link sp-mobile-accordion__trigger">Sociedades <span class="sp-icon sp-mobile-accordion__arrow" aria-hidden="true">expand_more</span></button>
+        <div class="sp-mobile-accordion__content">
+          <a href="creacion-de-empresa-en-chile.html" class="sp-mobile-accordion__sub-link">Creación de empresa en Chile</a>
+          <a href="creacion-de-llc-en-estados-unidos.html" class="sp-mobile-accordion__sub-link">Creación de LLC en EE.UU.</a>
+        </div>
+      </li>
+      <li class="sp-mobile-menu__item sp-mobile-accordion">
+        <button class="sp-mobile-menu__link sp-mobile-accordion__trigger">Contabilidad y RR.HH <span class="sp-icon sp-mobile-accordion__arrow" aria-hidden="true">expand_more</span></button>
+        <div class="sp-mobile-accordion__content">
+          <a href="servicio-de-contabilidad.html" class="sp-mobile-accordion__sub-link">Servicio de Contabilidad</a>
+          <a href="servicio-de-rr-hh.html" class="sp-mobile-accordion__sub-link">Servicio de RR.HH.</a>
+        </div>
+      </li>
+      <li class="sp-mobile-menu__item"><a href="auditorias.html" class="sp-mobile-menu__link">Auditorías</a></li>
+      <li class="sp-mobile-menu__item"><a href="marketing-digital.html" class="sp-mobile-menu__link" aria-current="page">Marketing Digital</a></li>
+      <li class="sp-mobile-menu__item sp-mobile-accordion">
+        <button class="sp-mobile-menu__link sp-mobile-accordion__trigger">Otros Servicios <span class="sp-icon sp-mobile-accordion__arrow" aria-hidden="true">expand_more</span></button>
+        <div class="sp-mobile-accordion__content">
+          <a href="admin-de-condominios-y-edificios.html" class="sp-mobile-accordion__sub-link">Admin. de Condominios</a>
+          <a href="prevencion-de-riesgo-y-medio-ambiente.html" class="sp-mobile-accordion__sub-link">Prevención de Riesgo</a>
+          <a href="postulacion-a-licitaciones-publicas.html" class="sp-mobile-accordion__sub-link">Licitaciones Públicas</a>
+          <a href="servicio-de-registro-de-marca.html" class="sp-mobile-accordion__sub-link">Registro de Marca</a>
+          <a href="declaracion-de-renta.html" class="sp-mobile-accordion__sub-link">Declaración de Renta</a>
+        </div>
+      </li>
+      <li class="sp-mobile-menu__item"><a href="nosotros.html" class="sp-mobile-menu__link">Nosotros</a></li>
+    </ul>
+    <div class="sp-mobile-menu__actions">
+      <a href="contacto.html" class="sp-btn sp-btn--primary sp-btn--full">Inicia tu Pyme</a>
+    </div>
+  </div>
+
+  <main id="main-content">
+
+    <!-- SECCIÓN: PAGE HERO -->
+    <section class="sp-page-hero" aria-labelledby="page-title">
+      <div class="sp-container">
+        <div class="sp-page-hero__inner">
+          <div class="sp-page-hero__content">
+            <nav class="sp-breadcrumb sp-mb-4" aria-label="Ruta de navegación">
+              <div class="sp-breadcrumb__item">
+                <a href="index.html">Inicio</a>
+              </div>
+              <span class="sp-breadcrumb__sep" aria-hidden="true">
+                <span class="sp-icon sp-icon--sm">chevron_right</span>
+              </span>
+              <div class="sp-breadcrumb__item sp-breadcrumb__item--active">
+                Marketing Digital
+              </div>
+            </nav>
+            <div class="sp-page-hero__badge">
+              <span class="sp-icon sp-icon--sm" aria-hidden="true">campaign</span>
+              Marketing Digital
+            </div>
+            <h1 class="sp-page-hero__title" id="page-title">Web y Marketing Digital para PyMEs</h1>
+            <p class="sp-page-hero__subtitle">
+              Diseñamos tu presencia digital de cero: sitio web, redes sociales, campañas publicitarias y producción de videos.
+            </p>
+            <a href="#formulario" class="sp-btn sp-btn--white sp-btn--lg">
+              <span class="sp-icon" aria-hidden="true">rocket_launch</span>
+              Crear mi estrategia
+            </a>
+          </div>
+          <div class="sp-page-hero__image">
+            <img src="images/marketing.png" alt="Marketing digital para PyMEs" loading="lazy" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECCIÓN: SERVICIOS -->
+    <section class="sp-section sp-section--alt" aria-labelledby="servicios-title">
+      <div class="sp-container">
+        <div class="sp-text-center sp-mb-12">
+          <div class="sp-accent-line sp-accent-line--center sp-animate"></div>
+          <h2 class="sp-section__title sp-animate" id="servicios-title">¿Qué incluye nuestro servicio?</h2>
+          <p class="sp-section__subtitle sp-text-center sp-animate sp-animate--delay-1" style="margin: 0 auto;">
+            Todo lo que tu empresa necesita para destacar en el mundo digital.
+          </p>
+        </div>
+
+        <div class="sp-service-grid sp-service-grid--2col">
+          <div class="sp-card sp-card--elevated sp-animate">
+            <div class="sp-card__icon">
+              <span class="sp-icon sp-icon--lg" aria-hidden="true">web</span>
+            </div>
+            <h3 class="sp-card__title">Creación de Páginas Web</h3>
+            <p class="sp-card__body">Diseñamos sitios web a medida, modernos y funcionales, optimizados para todos los dispositivos y preparados para convertir visitantes en clientes.</p>
+          </div>
+
+          <div class="sp-card sp-card--elevated sp-animate sp-animate--delay-1">
+            <div class="sp-card__icon">
+              <span class="sp-icon sp-icon--lg" aria-hidden="true">campaign</span>
+            </div>
+            <h3 class="sp-card__title">Marketing Digital</h3>
+            <p class="sp-card__body">Implementamos estrategias efectivas en redes sociales y motores de búsqueda para aumentar tu visibilidad y generar más leads calificados.</p>
+          </div>
+
+          <div class="sp-card sp-card--elevated sp-animate sp-animate--delay-2">
+            <div class="sp-card__icon">
+              <span class="sp-icon sp-icon--lg" aria-hidden="true">palette</span>
+            </div>
+            <h3 class="sp-card__title">Diseño Gráfico</h3>
+            <p class="sp-card__body">Piezas gráficas para redes sociales, campañas publicitarias y materiales de marketing que reflejan la identidad de tu marca.</p>
+          </div>
+
+          <div class="sp-card sp-card--elevated sp-animate sp-animate--delay-3">
+            <div class="sp-card__icon">
+              <span class="sp-icon sp-icon--lg" aria-hidden="true">videocam</span>
+            </div>
+            <h3 class="sp-card__title">Producción de Videos</h3>
+            <p class="sp-card__body">Videos corporativos, explicativos y promocionales de alta calidad para potenciar tu comunicación y aumentar el engagement de tu audiencia.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECCIÓN: PROCESO -->
+    <section class="sp-section" aria-labelledby="proceso-title">
+      <div class="sp-container">
+        <div class="sp-text-center sp-mb-12">
+          <div class="sp-accent-line sp-accent-line--center sp-animate"></div>
+          <h2 class="sp-section__title sp-animate" id="proceso-title">Nuestro proceso de trabajo</h2>
+          <p class="sp-section__subtitle sp-text-center sp-animate sp-animate--delay-1" style="margin: 0 auto;">
+            Un enfoque estructurado para garantizar resultados medibles y consistentes.
+          </p>
+        </div>
+
+        <div style="max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 1.5rem;">
+          <div class="sp-feature-item sp-feature-item--numbered sp-animate">
+            <div class="sp-feature-icon">1</div>
+            <div class="sp-feature-item__content">
+              <h3>Diagnóstico de tu presencia actual</h3>
+              <p>Analizamos tu situación digital actual: sitio web, redes sociales, reputación online y competencia para entender el punto de partida.</p>
+            </div>
+          </div>
+          <div class="sp-feature-item sp-feature-item--numbered sp-animate sp-animate--delay-1">
+            <div class="sp-feature-icon">2</div>
+            <div class="sp-feature-item__content">
+              <h3>Diseño de estrategia personalizada</h3>
+              <p>Creamos un plan de acción a medida, con objetivos claros, canales prioritarios y KPIs definidos para tu tipo de negocio.</p>
+            </div>
+          </div>
+          <div class="sp-feature-item sp-feature-item--numbered sp-animate sp-animate--delay-2">
+            <div class="sp-feature-icon">3</div>
+            <div class="sp-feature-item__content">
+              <h3>Implementación y producción</h3>
+              <p>Ejecutamos la estrategia: desarrollamos el sitio web, producimos contenido, lanzamos campañas y activamos todos los canales definidos.</p>
+            </div>
+          </div>
+          <div class="sp-feature-item sp-feature-item--numbered sp-animate sp-animate--delay-3">
+            <div class="sp-feature-icon">4</div>
+            <div class="sp-feature-item__content">
+              <h3>Seguimiento y optimización continua</h3>
+              <p>Monitoreamos los resultados en tiempo real y ajustamos la estrategia para maximizar el retorno de tu inversión en marketing digital.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECCIÓN: CTA -->
+    <section class="sp-section" aria-labelledby="cta-title">
+      <div class="sp-container">
+        <div class="sp-cta sp-animate">
+          <div class="sp-cta__inner">
+            <h2 class="sp-cta__title" id="cta-title">¡Transforma tu presencia online con SimplePyme!</h2>
+            <p class="sp-cta__text">
+              Deja de ser invisible en internet. Nuestro equipo digital te ayuda a construir una presencia profesional que genera resultados reales para tu negocio.
+            </p>
+            <div class="sp-cta__actions">
+              <a href="#formulario" class="sp-btn sp-btn--white sp-btn--lg">
+                <span class="sp-icon" aria-hidden="true">rocket_launch</span>
+                Crear mi estrategia
+              </a>
+              <a href="https://wa.me/56920134015" target="_blank" rel="noopener noreferrer" class="sp-btn sp-btn--outlined-white sp-btn--lg">
+                Consultar por WhatsApp
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECCIÓN: FORMULARIO -->
+    <section class="sp-section" id="formulario" aria-labelledby="form-title">
+      <div class="sp-container">
+        <div class="sp-form-wrapper">
+          <h2 class="sp-section__title" id="form-title">¿Listo para comenzar?</h2>
+          <p class="sp-section__subtitle">Cuéntanos sobre tu empresa y un asesor te contactará en menos de 24 horas.</p>
+          <form class="sp-form" id="sp-contact-form" novalidate>
+            <div class="sp-form__row">
+              <div class="sp-form__group">
+                <label class="sp-label" for="nombre">Nombre completo *</label>
+                <input type="text" class="sp-input" id="nombre" name="nombre" required placeholder="Juan Pérez">
+              </div>
+              <div class="sp-form__group">
+                <label class="sp-label" for="email">Email *</label>
+                <input type="email" class="sp-input" id="email" name="email" required placeholder="juan@empresa.cl">
+              </div>
+            </div>
+            <div class="sp-form__group">
+              <label class="sp-label" for="telefono">Teléfono</label>
+              <input type="tel" class="sp-input" id="telefono" name="telefono" placeholder="+56 9 XXXX XXXX">
+            </div>
+            <div class="sp-form__group">
+              <label class="sp-label" for="mensaje">Mensaje</label>
+              <textarea class="sp-textarea" id="mensaje" name="mensaje" rows="4" placeholder="Cuéntanos sobre tu empresa y qué necesitas para tu presencia digital..."></textarea>
+            </div>
+            <button type="submit" class="sp-btn sp-btn--primary sp-btn--lg sp-btn--full">Enviar consulta</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="sp-footer">
+    <div class="sp-footer__inner sp-container">
+      <div class="sp-footer__brand">
+        <img src="logo-simple-pyme-sin-fondo.png" alt="SimplePyme" class="sp-footer__logo" height="36">
+        <p>Tu socio estratégico para el crecimiento de tu PyME en Chile.</p>
+      </div>
+      <div class="sp-footer__col">
+        <h3 class="sp-footer__heading">Sociedades</h3>
+        <a href="creacion-de-empresa-en-chile.html" class="sp-footer__link">Empresa en Chile</a>
+        <a href="creacion-de-llc-en-estados-unidos.html" class="sp-footer__link">LLC en EE.UU</a>
+      </div>
+      <div class="sp-footer__col">
+        <h3 class="sp-footer__heading">Servicios</h3>
+        <a href="servicio-de-contabilidad.html" class="sp-footer__link">Contabilidad</a>
+        <a href="servicio-de-rr-hh.html" class="sp-footer__link">RR.HH</a>
+        <a href="auditorias.html" class="sp-footer__link">Auditorías</a>
+        <a href="marketing-digital.html" class="sp-footer__link">Marketing Digital</a>
+      </div>
+      <div class="sp-footer__col">
+        <h3 class="sp-footer__heading">Otros</h3>
+        <a href="admin-de-condominios-y-edificios.html" class="sp-footer__link">Admin. Condominios</a>
+        <a href="postulacion-a-licitaciones-publicas.html" class="sp-footer__link">Licitaciones</a>
+        <a href="servicio-de-registro-de-marca.html" class="sp-footer__link">Registro de Marca</a>
+        <a href="declaracion-de-renta.html" class="sp-footer__link">Declaración de Renta</a>
+      </div>
+      <div class="sp-footer__col">
+        <h3 class="sp-footer__heading">Contacto</h3>
+        <p class="sp-footer__link">Padre Mariano #103 Of. 201, Providencia</p>
+        <a href="tel:+56920134015" class="sp-footer__link">+56 9 2013 4015</a>
+        <a href="mailto:contacto@simplepyme.cl" class="sp-footer__link">contacto@simplepyme.cl</a>
+      </div>
+    </div>
+    <div class="sp-footer__bottom">
+      <div class="sp-container">
+        <p>&copy; 2025 SimplePyme. Todos los derechos reservados.</p>
+      </div>
+    </div>
+  </footer>
+
+  <!-- WhatsApp Float -->
+  <a href="https://wa.me/56920134015" class="sp-whatsapp-float" target="_blank" rel="noopener" aria-label="Contactar por WhatsApp">
+    <span class="material-symbols-outlined">chat</span>
+  </a>
+
+</body>
+</html>

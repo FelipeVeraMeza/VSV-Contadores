@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Servicio de Contabilidad — SimplePyme</title>
+  <meta name="description" content="Planes de contabilidad para PyMEs: Plan Go, Plan Executive y Plan Advance. Declaraciones, conciliaciones, asesoría mensual y más con SimplePyme." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="sp-global.css" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
+</head>
+<body>
+
+  <!-- NAVBAR -->
+  <header class="sp-navbar" role="banner">
+    <div class="sp-container">
+      <nav class="sp-navbar__inner" aria-label="Navegación principal">
+        <a href="index.html" class="sp-navbar__logo" aria-label="SimplePyme — inicio">
+          <img src="logo-simple-pyme.jpg" alt="SimplePyme" />
+        </a>
+        <ul class="sp-navbar__menu" role="list">
+          <li class="sp-navbar__item sp-dropdown">
+            <button class="sp-navbar__link sp-dropdown__trigger">Sociedades <span class="sp-icon sp-dropdown__arrow" aria-hidden="true">expand_more</span></button>
+            <ul class="sp-dropdown__menu" role="list">
+              <li><a href="creacion-de-empresa-en-chile.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">business</span>Creación de empresa en Chile</a></li>
+              <li><a href="creacion-de-llc-en-estados-unidos.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">public</span>Creación de LLC en EE.UU.</a></li>
+            </ul>
+          </li>
+          <li class="sp-navbar__item sp-dropdown">
+            <button class="sp-navbar__link sp-dropdown__trigger">Contabilidad y RR.HH <span class="sp-icon sp-dropdown__arrow" aria-hidden="true">expand_more</span></button>
+            <ul class="sp-dropdown__menu" role="list">
+              <li><a href="servicio-de-contabilidad.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">calculate</span>Servicio de Contabilidad</a></li>
+              <li><a href="servicio-de-rr-hh.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">people</span>Servicio de RR.HH.</a></li>
+            </ul>
+          </li>
+          <li class="sp-navbar__item"><a href="auditorias.html" class="sp-navbar__link">Auditorías</a></li>
+          <li class="sp-navbar__item"><a href="marketing-digital.html" class="sp-navbar__link">Marketing Digital</a></li>
+          <li class="sp-navbar__item sp-dropdown">
+            <button class="sp-navbar__link sp-dropdown__trigger">Otros Servicios <span class="sp-icon sp-dropdown__arrow" aria-hidden="true">expand_more</span></button>
+            <ul class="sp-dropdown__menu" role="list">
+              <li><a href="admin-de-condominios-y-edificios.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">apartment</span>Admin. de Condominios</a></li>
+              <li><a href="prevencion-de-riesgo-y-medio-ambiente.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">health_and_safety</span>Prevención de Riesgo</a></li>
+              <li><a href="postulacion-a-licitaciones-publicas.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">gavel</span>Licitaciones Públicas</a></li>
+              <li><a href="servicio-de-registro-de-marca.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">verified</span>Registro de Marca</a></li>
+              <li><a href="declaracion-de-renta.html" class="sp-dropdown__item"><span class="sp-icon" aria-hidden="true">receipt_long</span>Declaración de Renta</a></li>
+            </ul>
+          </li>
+          <li class="sp-navbar__item"><a href="nosotros.html" class="sp-navbar__link">Nosotros</a></li>
+        </ul>
+        <div class="sp-navbar__actions">
+          <a href="contacto.html" class="sp-btn sp-btn--primary sp-btn--sm">Inicia tu Pyme</a>
+          <button class="sp-hamburger" aria-label="Abrir menú"><span></span><span></span><span></span></button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <!-- MOBILE MENU -->
+  <div class="sp-mobile-menu" id="sp-mobile-menu" aria-hidden="true" role="dialog" aria-label="Menú móvil">
+    <ul role="list">
+      <li class="sp-mobile-menu__item sp-mobile-accordion">
+        <button class="sp-mobile-menu__link sp-mobile-accordion__trigger">Sociedades <span class="sp-icon sp-mobile-accordion__arrow" aria-hidden="true">expand_more</span></button>
+        <div class="sp-mobile-accordion__content">
+          <a href="creacion-de-empresa-en-chile.html" class="sp-mobile-accordion__sub-link">Creación de empresa en Chile</a>
+          <a href="creacion-de-llc-en-estados-unidos.html" class="sp-mobile-accordion__sub-link">Creación de LLC en EE.UU.</a>
+        </div>
+      </li>
+      <li class="sp-mobile-menu__item sp-mobile-accordion">
+        <button class="sp-mobile-menu__link sp-mobile-accordion__trigger">Contabilidad y RR.HH <span class="sp-icon sp-mobile-accordion__arrow" aria-hidden="true">expand_more</span></button>
+        <div class="sp-mobile-accordion__content">
+          <a href="servicio-de-contabilidad.html" class="sp-mobile-accordion__sub-link">Servicio de Contabilidad</a>
+          <a href="servicio-de-rr-hh.html" class="sp-mobile-accordion__sub-link">Servicio de RR.HH.</a>
+        </div>
+      </li>
+      <li class="sp-mobile-menu__item"><a href="auditorias.html" class="sp-mobile-menu__link">Auditorías</a></li>
+      <li class="sp-mobile-menu__item"><a href="marketing-digital.html" class="sp-mobile-menu__link">Marketing Digital</a></li>
+      <li class="sp-mobile-menu__item sp-mobile-accordion">
+        <button class="sp-mobile-menu__link sp-mobile-accordion__trigger">Otros Servicios <span class="sp-icon sp-mobile-accordion__arrow" aria-hidden="true">expand_more</span></button>
+        <div class="sp-mobile-accordion__content">
+          <a href="admin-de-condominios-y-edificios.html" class="sp-mobile-accordion__sub-link">Admin. de Condominios</a>
+          <a href="prevencion-de-riesgo-y-medio-ambiente.html" class="sp-mobile-accordion__sub-link">Prevención de Riesgo</a>
+          <a href="postulacion-a-licitaciones-publicas.html" class="sp-mobile-accordion__sub-link">Licitaciones Públicas</a>
+          <a href="servicio-de-registro-de-marca.html" class="sp-mobile-accordion__sub-link">Registro de Marca</a>
+          <a href="declaracion-de-renta.html" class="sp-mobile-accordion__sub-link">Declaración de Renta</a>
+        </div>
+      </li>
+      <li class="sp-mobile-menu__item"><a href="nosotros.html" class="sp-mobile-menu__link">Nosotros</a></li>
+    </ul>
+    <div class="sp-mobile-menu__actions">
+      <a href="contacto.html" class="sp-btn sp-btn--primary sp-btn--full">Inicia tu Pyme</a>
+    </div>
+  </div>
+
+  <main id="main-content">
+
+    <!-- PAGE HERO -->
+    <section class="sp-page-hero" aria-labelledby="page-title">
+      <div class="sp-container">
+        <div class="sp-page-hero__inner">
+          <div class="sp-page-hero__content">
+            <nav class="sp-breadcrumb sp-mb-4" aria-label="Ruta de navegación">
+              <div class="sp-breadcrumb__item"><a href="index.html">Inicio</a></div>
+              <span class="sp-breadcrumb__sep" aria-hidden="true"><span class="sp-icon sp-icon--sm">chevron_right</span></span>
+              <div class="sp-breadcrumb__item sp-breadcrumb__item--active">Contabilidad</div>
+            </nav>
+            <div class="sp-page-hero__badge">
+              <span class="sp-icon sp-icon--sm" aria-hidden="true">calculate</span>
+              Contabilidad
+            </div>
+            <h1 class="sp-page-hero__title" id="page-title">Servicio de Contabilidad</h1>
+            <p class="sp-page-hero__subtitle">
+              Tu contabilidad al día, sin estrés. Planes adaptados al tamaño y complejidad de tu empresa, con contadores auditores certificados.
+            </p>
+            <a href="#planes" class="sp-btn sp-btn--white sp-btn--lg">
+              <span class="sp-icon" aria-hidden="true">arrow_downward</span>
+              Ver planes
+            </a>
+          </div>
+          <div class="sp-page-hero__image">
+            <img src="images/contabilidad vsv.png" alt="Servicio de contabilidad para PyMEs" loading="lazy" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- QUE INCLUYE -->
+    <section class="sp-section" aria-labelledby="incluye-title">
+      <div class="sp-container">
+        <div class="sp-text-center sp-mb-12">
+          <div class="sp-accent-line sp-accent-line--center sp-animate"></div>
+          <h2 class="sp-section__title sp-animate" id="incluye-title">Una contabilidad ordenada transforma tu empresa</h2>
+          <p class="sp-section__subtitle sp-text-center sp-animate sp-animate--delay-1" style="margin: 0 auto;">
+            Más allá del cumplimiento tributario, una buena contabilidad es información estratégica para crecer.
+          </p>
+        </div>
+
+        <div class="sp-service-grid sp-service-grid--2col" style="max-width: 900px; margin: 0 auto;">
+          <div class="sp-feature-item sp-animate">
+            <div class="sp-feature-icon"><span class="sp-icon" aria-hidden="true">done_all</span></div>
+            <div class="sp-feature-item__content">
+              <h3>Cumplimiento sin sorpresas</h3>
+              <p>Declaraciones F29 al día, sin multas ni notificaciones del SII. Nos anticipamos a las fechas límite para que nunca estés atrasado.</p>
+            </div>
+          </div>
+          <div class="sp-feature-item sp-animate sp-animate--delay-1">
+            <div class="sp-feature-icon"><span class="sp-icon" aria-hidden="true">insights</span></div>
+            <div class="sp-feature-item__content">
+              <h3>Información para decidir</h3>
+              <p>Balances y estados financieros que te ayudan a entender el estado real de tu empresa y tomar mejores decisiones de negocio.</p>
+            </div>
+          </div>
+          <div class="sp-feature-item sp-animate sp-animate--delay-2">
+            <div class="sp-feature-icon"><span class="sp-icon" aria-hidden="true">schedule_send</span></div>
+            <div class="sp-feature-item__content">
+              <h3>Puntualidad garantizada</h3>
+              <p>Todos los trámites y declaraciones se procesan dentro del plazo, sin que tengas que recordarnos o hacer seguimiento.</p>
+            </div>
+          </div>
+          <div class="sp-feature-item sp-animate sp-animate--delay-3">
+            <div class="sp-feature-icon"><span class="sp-icon" aria-hidden="true">person_check</span></div>
+            <div class="sp-feature-item__content">
+              <h3>Asesor de cabecera</h3>
+              <p>En los planes superiores, tienes un asesor asignado que conoce tu empresa en profundidad y te orienta mes a mes.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PLANES -->
+    <section class="sp-section sp-section--alt" id="planes" aria-labelledby="planes-title">
+      <div class="sp-container">
+        <div class="sp-text-center sp-mb-12">
+          <div class="sp-accent-line sp-accent-line--center sp-animate"></div>
+          <h2 class="sp-section__title sp-animate" id="planes-title">Elige el plan que se adapta a tu empresa</h2>
+          <p class="sp-section__subtitle sp-text-center sp-animate sp-animate--delay-1" style="margin: 0 auto;">
+            Todos los planes incluyen atención en español, reportes mensuales y respaldo de expertos certificados.
+          </p>
+        </div>
+
+        <div class="sp-plans-grid">
+          <!-- Plan Go -->
+          <div class="sp-plan sp-animate">
+            <div>
+              <h3 class="sp-plan__name">Plan Go</h3>
+              <p class="sp-plan__desc">Ideal para empresas que parten y necesitan cumplimiento tributario básico.</p>
+            </div>
+            <ul class="sp-plan__features" role="list">
+              <li class="sp-plan__feature">
+                <span class="sp-icon" aria-hidden="true">check_circle</span>
+                Contabilización de compras y ventas con facturas
+              </li>
+              <li class="sp-plan__feature">
+                <span class="sp-icon" aria-hidden="true">check_circle</span>
+                Declaración mensual Formulario 29 (F29)
+              </li>
+              <li class="sp-plan__feature">
+                <span class="sp-icon" aria-hidden="true">check_circle</span>
+                Balance anual de la empresa
+              </li>
+              <li class="sp-plan__feature">
+                <span class="sp-icon" aria-hidden="true">check_circle</span>
+                Soporte por correo y WhatsApp
+              </li>
+            </ul>
+            <div class="sp-plan__action">
+              <a href="#formulario" class="sp-btn sp-btn--outlined sp-btn--full">
+                Contratar Plan Go
+                <span class="sp-icon" aria-hidden="true">arrow_forward</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Plan Executive (FEATURED) -->
+          <div class="sp-plan sp-plan--featured sp-animate sp-animate--delay-1">
+            <div>
+              <span class="sp-plan__badge">Más popular</span>
+              <h3 class="sp-plan__name" style="margin-top: 0.75rem;">Plan Executive</h3>
+              <p class="sp-plan__desc">Para empresas en crecimiento que necesitan mayor control y asesoría continua.</p>
+            </div>
+            <ul class="sp-plan__features" role="list">
+              <li class="sp-plan__feature">
+                <span class="sp-icon" aria-hidden="true">check_circle</span>
+                Todo lo incluido en Plan Go
+              </li>
+              <li class="sp-plan__feature">
+                <span class="sp-icon" aria-hidden="true">check_circle</span>
+                Conciliación bancaria mensual
+              </li>
+              <li class="sp-plan__feature">
+                <span class="sp-icon" aria-hidden="true">check_circle</span>
+                Registro de gastos con boleta
+              </li>
+              <li class="sp-plan__feature">
+                <span class="sp-icon" aria-hidden="true">check_circle</span>
+                Reunión mensual con tu asesor
+              </li>
+              <li class="sp-plan__feature">
+                <span class="sp-icon" aria-hidden="true">check_circle</span>
+                Nóminas de hasta 2 trabajadores
+              </li>
+              <li class="sp-plan__feature">
+                <span class="sp-icon" aria-hidden="true">check_circle</span>
+                Prioridad en tiempos de respuesta
+              </li>
+            </ul>
+            <div class="sp-plan__action">
+              <a href="#formulario" class="sp-btn sp-btn--white sp-btn--full">
+                Contratar Plan Executive
+                <span class="sp-icon" aria-hidden="true">arrow_forward</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Plan Advance -->
+          <div class="sp-plan sp-animate sp-animate--delay-2">
+            <div>
+              <h3 class="sp-plan__name">Plan Advance</h3>
+              <p class="sp-plan__desc">Para empresas con operaciones complejas que requieren soluciones a medida.</p>
+            </div>
+            <ul class="sp-plan__features" role="list">
+              <li class="sp-plan__feature">
+                <span class="sp-icon" aria-hidden="true">check_circle</span>
+                Soluciones personalizadas según tu empresa
+              </li>
+              <li class="sp-plan__feature">
+                <span class="sp-icon" aria-hidden="true">check_circle</span>
+                Soporte dedicado con asesor exclusivo
+              </li>
+              <li class="sp-plan__feature">
+                <span class="sp-icon" aria-hidden="true">check_circle</span>
+                Nóminas sin límite de trabajadores
+              </li>
+              <li class="sp-plan__feature">
+                <span class="sp-icon" aria-hidden="true">check_circle</span>
+                Escalabilidad según crecimiento
+              </li>
+              <li class="sp-plan__feature">
+                <span class="sp-icon" aria-hidden="true">check_circle</span>
+                Reportes avanzados y análisis financiero
+              </li>
+              <li class="sp-plan__feature">
+                <span class="sp-icon" aria-hidden="true">check_circle</span>
+                Acceso prioritario al equipo directivo
+              </li>
+            </ul>
+            <div class="sp-plan__action">
+              <a href="#formulario" class="sp-btn sp-btn--outlined sp-btn--full">
+                Cotizar Plan Advance
+                <span class="sp-icon" aria-hidden="true">arrow_forward</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div class="sp-alert sp-alert--info sp-animate" style="max-width: 600px; margin: 2rem auto 0;">
+          <span class="sp-icon" aria-hidden="true">info</span>
+          <p>Los precios se informan en cotización personalizada según el volumen de transacciones y características específicas de tu empresa.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA SECTION -->
+    <section class="sp-section" aria-labelledby="cta-title">
+      <div class="sp-container">
+        <div class="sp-cta sp-animate">
+          <div class="sp-cta__inner">
+            <h2 class="sp-cta__title" id="cta-title">¿No sabes qué plan elegir? Hablemos.</h2>
+            <p class="sp-cta__text">
+              Cuéntanos sobre tu empresa y te recomendaremos el plan que realmente necesitas — sin venderte más de lo necesario.
+            </p>
+            <div class="sp-cta__actions">
+              <a href="#formulario" class="sp-btn sp-btn--white sp-btn--lg">
+                <span class="sp-icon" aria-hidden="true">send</span>
+                Solicitar asesoría gratuita
+              </a>
+              <a href="https://wa.me/56920134015" target="_blank" rel="noopener noreferrer" class="sp-btn sp-btn--outlined-white sp-btn--lg">
+                Consultar por WhatsApp
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FORMULARIO -->
+    <section class="sp-section sp-section--alt" id="formulario" aria-labelledby="form-title">
+      <div class="sp-container">
+        <div style="max-width: 680px; margin: 0 auto;">
+          <div class="sp-text-center sp-mb-8 sp-animate">
+            <div class="sp-accent-line sp-accent-line--center"></div>
+            <h2 class="sp-section__title" id="form-title">Contrata o cotiza tu plan contable</h2>
+            <p class="sp-section__subtitle" style="margin: 0 auto;">
+              Completa el formulario y un contador asesor te contactará en menos de 24 horas hábiles.
+            </p>
+          </div>
+
+          <div class="sp-card sp-card--elevated sp-animate sp-animate--delay-1">
+            <form class="sp-form sp-contact-form" novalidate>
+              <div class="sp-form__row">
+                <div class="sp-form__group">
+                  <label for="nombre" class="sp-label sp-label--required">Nombre completo</label>
+                  <input type="text" id="nombre" name="nombre" class="sp-input" placeholder="Tu nombre" required autocomplete="name" />
+                </div>
+                <div class="sp-form__group">
+                  <label for="email" class="sp-label sp-label--required">Correo electrónico</label>
+                  <input type="email" id="email" name="email" class="sp-input" placeholder="tu@email.com" required autocomplete="email" />
+                </div>
+              </div>
+              <div class="sp-form__row">
+                <div class="sp-form__group">
+                  <label for="telefono" class="sp-label">Teléfono / WhatsApp</label>
+                  <input type="tel" id="telefono" name="telefono" class="sp-input" placeholder="+56 9 XXXX XXXX" autocomplete="tel" />
+                </div>
+                <div class="sp-form__group">
+                  <label for="plan" class="sp-label">Plan de interés</label>
+                  <select id="plan" name="plan" class="sp-select">
+                    <option value="">Seleccionar...</option>
+                    <option value="go">Plan Go</option>
+                    <option value="executive">Plan Executive</option>
+                    <option value="advance">Plan Advance</option>
+                    <option value="no-se">No sé, necesito orientación</option>
+                  </select>
+                </div>
+              </div>
+              <div class="sp-form__group">
+                <label for="trabajadores" class="sp-label">Número aproximado de trabajadores</label>
+                <select id="trabajadores" name="trabajadores" class="sp-select">
+                  <option value="">Seleccionar...</option>
+                  <option value="0">Solo yo (sin trabajadores)</option>
+                  <option value="1-2">1 a 2 trabajadores</option>
+                  <option value="3-5">3 a 5 trabajadores</option>
+                  <option value="6-15">6 a 15 trabajadores</option>
+                  <option value="15+">Más de 15 trabajadores</option>
+                </select>
+              </div>
+              <div class="sp-form__group">
+                <label for="mensaje" class="sp-label">Cuéntanos sobre tu empresa</label>
+                <textarea id="mensaje" name="mensaje" class="sp-textarea" placeholder="Giro, actividad, si ya tienes contabilidad actual, tamaño aproximado de facturación, etc."></textarea>
+              </div>
+              <button type="submit" class="sp-btn sp-btn--primary sp-btn--lg sp-btn--full">
+                <span class="sp-icon" aria-hidden="true">send</span>
+                Solicitar cotización
+              </button>
+              <p style="font-size: 0.8125rem; color: var(--sp-on-surface-variant); text-align: center; margin-top: 0.5rem;">
+                Al enviar aceptas ser contactado por SimplePyme para orientarte en tu plan contable.
+              </p>
+            </form>
+            <div class="sp-form__success" role="alert" aria-live="polite">
+              <span class="sp-icon" aria-hidden="true">check_circle</span>
+              <h3 style="font-family: var(--sp-font-display); font-weight:700;">¡Solicitud enviada!</h3>
+              <p>Un contador asesor de SimplePyme se contactará contigo en menos de 24 horas hábiles. También puedes escribirnos por <a href="https://wa.me/56920134015" style="color: var(--sp-primary); font-weight:600;">WhatsApp</a>.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="sp-footer" role="contentinfo">
+    <div class="sp-container">
+      <div class="sp-footer__inner">
+        <div>
+          <div class="sp-footer__logo"><img src="logo-simple-pyme-sin-fondo.png" alt="SimplePyme" /></div>
+          <p class="sp-footer__tagline">El equipo multidisciplinario que tu PyME necesita para crecer con orden.</p>
+        </div>
+        <div>
+          <h3 class="sp-footer__heading">Sociedades</h3>
+          <nav class="sp-footer__nav">
+            <a href="creacion-de-empresa-en-chile.html" class="sp-footer__link">Empresa en Chile</a>
+            <a href="creacion-de-llc-en-estados-unidos.html" class="sp-footer__link">LLC en EE.UU.</a>
+          </nav>
+        </div>
+        <div>
+          <h3 class="sp-footer__heading">Servicios</h3>
+          <nav class="sp-footer__nav">
+            <a href="servicio-de-contabilidad.html" class="sp-footer__link">Contabilidad</a>
+            <a href="servicio-de-rr-hh.html" class="sp-footer__link">Recursos Humanos</a>
+            <a href="auditorias.html" class="sp-footer__link">Auditorías</a>
+            <a href="marketing-digital.html" class="sp-footer__link">Marketing Digital</a>
+            <a href="declaracion-de-renta.html" class="sp-footer__link">Declaración de Renta</a>
+          </nav>
+        </div>
+        <div>
+          <h3 class="sp-footer__heading">Contacto</h3>
+          <address style="font-style:normal;">
+            <nav class="sp-footer__nav">
+              <span class="sp-footer__link">Padre Mariano #103 Of. 201, Providencia</span>
+              <a href="tel:+56920134015" class="sp-footer__link">+56 9 2013 4015</a>
+              <a href="mailto:email@simplepyme.cl" class="sp-footer__link">email@simplepyme.cl</a>
+              <a href="contacto.html" class="sp-footer__link">Formulario de contacto</a>
+            </nav>
+          </address>
+        </div>
+      </div>
+    </div>
+    <div class="sp-footer__bottom">
+      <div class="sp-container">
+        <div class="sp-footer__bottom-inner">
+          <p class="sp-footer__copy">&copy; 2024 SimplePyme. Todos los derechos reservados.</p>
+          <p class="sp-footer__copy">Padre Mariano #103 Of. 201 — Providencia, Santiago</p>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <a href="https://wa.me/56920134015" target="_blank" rel="noopener noreferrer" class="sp-whatsapp-float" aria-label="Contactar por WhatsApp">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.374 0 0 5.373 0 12c0 2.117.549 4.107 1.508 5.845L.057 23.982l6.305-1.654A11.954 11.954 0 0012 24c6.627 0 12-5.374 12-12S18.627 0 12 0zm0 21.818c-1.9 0-3.67-.512-5.19-1.403l-.37-.22-3.842 1.008 1.027-3.748-.241-.386A9.799 9.799 0 012.182 12C2.182 6.57 6.568 2.182 12 2.182c5.43 0 9.818 4.388 9.818 9.818 0 5.43-4.388 9.818-9.818 9.818z"/></svg>
+  </a>
+
+  <script src="sp-main.js"></script>
+</body>
+</html>

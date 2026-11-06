@@ -13,6 +13,7 @@
 // persona aprueba.
 import { randomBytes } from 'node:crypto'
 import { pool } from '../../database/db.js'
+import { FRONTEND_URL } from '../../../config.js'
 import * as flow from './flowApi.js'
 import { saldoDeCobro, montosDeCobro } from '../../lib/montosCobro.js'
 import { generateHash } from '../../utils/crypto.js'
@@ -21,7 +22,7 @@ import { proponer, detectarDepositosFlow, EN_BLOQUE, empresasDelCorreo } from '.
 import { puntajePago, sugerido, ordenarCandidatos, errorDePagoManual, repartirPago } from '../../lib/pagoDeCobro.js'
 
 const PUBLIC_API = (process.env.PUBLIC_API_URL || 'https://vsv-contadores-production-b077.up.railway.app/api').replace(/\/+$/, '')
-export const FRONT = (process.env.FRONTEND_URL || 'https://vsv-contadores.vercel.app').replace(/\/+$/, '')
+export const FRONT = (process.env.FRONTEND_URL || FRONTEND_URL).replace(/\/+$/, '')
 export const urlConfirmacion = () => `${PUBLIC_API}/flow/confirmacion`
 export const urlRetorno = () => `${PUBLIC_API}/flow/retorno`
 

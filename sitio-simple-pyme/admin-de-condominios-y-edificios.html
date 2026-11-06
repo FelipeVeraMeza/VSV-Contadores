@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Administración de Condominios y Edificios — SimplePyme</title>
+  <meta name="description"
+    content="Gestión integral de tu comunidad: finanzas, mantenimiento, personal y proveedores. Transparencia y cumplimiento legal garantizados." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="sp-global.css" />
+  <link rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" />
+  <link rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
+  <script src="sp-main.js" defer></script>
+</head>
+
+<body>
+
+  <!-- NAVBAR -->
+  <header class="sp-navbar" role="banner">
+    <div class="sp-container">
+      <nav class="sp-navbar__inner" aria-label="Navegación principal">
+        <a href="index.html" class="sp-navbar__logo" aria-label="SimplePyme — inicio">
+          <img src="logo-simple-pyme.jpg" alt="SimplePyme" />
+        </a>
+        <ul class="sp-navbar__menu" role="list">
+          <li class="sp-navbar__item sp-dropdown">
+            <button class="sp-navbar__link sp-dropdown__trigger">
+              Sociedades <span class="sp-icon sp-dropdown__arrow" aria-hidden="true">expand_more</span>
+            </button>
+            <ul class="sp-dropdown__menu" role="list">
+              <li><a href="creacion-de-empresa-en-chile.html" class="sp-dropdown__item"><span class="sp-icon"
+                    aria-hidden="true">business</span>Creación de empresa en Chile</a></li>
+              <li><a href="creacion-de-llc-en-estados-unidos.html" class="sp-dropdown__item"><span class="sp-icon"
+                    aria-hidden="true">public</span>Creación de LLC en EE.UU.</a></li>
+            </ul>
+          </li>
+          <li class="sp-navbar__item sp-dropdown">
+            <button class="sp-navbar__link sp-dropdown__trigger">
+              Contabilidad y RR.HH <span class="sp-icon sp-dropdown__arrow" aria-hidden="true">expand_more</span>
+            </button>
+            <ul class="sp-dropdown__menu" role="list">
+              <li><a href="servicio-de-contabilidad.html" class="sp-dropdown__item"><span class="sp-icon"
+                    aria-hidden="true">calculate</span>Servicio de Contabilidad</a></li>
+              <li><a href="servicio-de-rr-hh.html" class="sp-dropdown__item"><span class="sp-icon"
+                    aria-hidden="true">people</span>Servicio de RR.HH.</a></li>
+            </ul>
+          </li>
+          <li class="sp-navbar__item"><a href="auditorias.html" class="sp-navbar__link">Auditorías</a></li>
+          <li class="sp-navbar__item"><a href="marketing-digital.html" class="sp-navbar__link">Marketing Digital</a>
+          </li>
+          <li class="sp-navbar__item sp-dropdown">
+            <button class="sp-navbar__link sp-dropdown__trigger">
+              Otros Servicios <span class="sp-icon sp-dropdown__arrow" aria-hidden="true">expand_more</span>
+            </button>
+            <ul class="sp-dropdown__menu" role="list">
+              <li><a href="admin-de-condominios-y-edificios.html" class="sp-dropdown__item sp-dropdown__item--active"
+                  aria-current="page"><span class="sp-icon" aria-hidden="true">apartment</span>Admin. de Condominios</a>
+              </li>
+              <li><a href="prevencion-de-riesgo-y-medio-ambiente.html" class="sp-dropdown__item"><span class="sp-icon"
+                    aria-hidden="true">health_and_safety</span>Prevención de Riesgo</a></li>
+              <li><a href="postulacion-a-licitaciones-publicas.html" class="sp-dropdown__item"><span class="sp-icon"
+                    aria-hidden="true">gavel</span>Licitaciones Públicas</a></li>
+              <li><a href="servicio-de-registro-de-marca.html" class="sp-dropdown__item"><span class="sp-icon"
+                    aria-hidden="true">verified</span>Registro de Marca</a></li>
+              <li><a href="declaracion-de-renta.html" class="sp-dropdown__item"><span class="sp-icon"
+                    aria-hidden="true">receipt_long</span>Declaración de Renta</a></li>
+            </ul>
+          </li>
+          <li class="sp-navbar__item"><a href="nosotros.html" class="sp-navbar__link">Nosotros</a></li>
+        </ul>
+        <div class="sp-navbar__actions">
+          <a href="contacto.html" class="sp-btn sp-btn--primary sp-btn--sm">Inicia tu Pyme</a>
+          <button class="sp-hamburger" aria-label="Abrir menú"><span></span><span></span><span></span></button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <!-- MOBILE MENU -->
+  <div class="sp-mobile-menu" id="sp-mobile-menu" aria-hidden="true" role="dialog" aria-label="Menú móvil">
+    <ul role="list">
+      <li class="sp-mobile-menu__item sp-mobile-accordion">
+        <button class="sp-mobile-menu__link sp-mobile-accordion__trigger">Sociedades <span
+            class="sp-icon sp-mobile-accordion__arrow" aria-hidden="true">expand_more</span></button>
+        <div class="sp-mobile-accordion__content">
+          <a href="creacion-de-empresa-en-chile.html" class="sp-mobile-accordion__sub-link">Creación de empresa en
+            Chile</a>
+          <a href="creacion-de-llc-en-estados-unidos.html" class="sp-mobile-accordion__sub-link">Creación de LLC en
+            EE.UU.</a>
+        </div>
+      </li>
+      <li class="sp-mobile-menu__item sp-mobile-accordion">
+        <button class="sp-mobile-menu__link sp-mobile-accordion__trigger">Contabilidad y RR.HH <span
+            class="sp-icon sp-mobile-accordion__arrow" aria-hidden="true">expand_more</span></button>
+        <div class="sp-mobile-accordion__content">
+          <a href="servicio-de-contabilidad.html" class="sp-mobile-accordion__sub-link">Servicio de Contabilidad</a>
+          <a href="servicio-de-rr-hh.html" class="sp-mobile-accordion__sub-link">Servicio de RR.HH.</a>
+        </div>
+      </li>
+      <li class="sp-mobile-menu__item"><a href="auditorias.html" class="sp-mobile-menu__link">Auditorías</a></li>
+      <li class="sp-mobile-menu__item"><a href="marketing-digital.html" class="sp-mobile-menu__link">Marketing
+          Digital</a></li>
+      <li class="sp-mobile-menu__item sp-mobile-accordion">
+        <button class="sp-mobile-menu__link sp-mobile-accordion__trigger">Otros Servicios <span
+            class="sp-icon sp-mobile-accordion__arrow" aria-hidden="true">expand_more</span></button>
+        <div class="sp-mobile-accordion__content">
+          <a href="admin-de-condominios-y-edificios.html" class="sp-mobile-accordion__sub-link"
+            aria-current="page">Admin. de Condominios</a>
+          <a href="prevencion-de-riesgo-y-medio-ambiente.html" class="sp-mobile-accordion__sub-link">Prevención de
+            Riesgo</a>
+          <a href="postulacion-a-licitaciones-publicas.html" class="sp-mobile-accordion__sub-link">Licitaciones
+            Públicas</a>
+          <a href="servicio-de-registro-de-marca.html" class="sp-mobile-accordion__sub-link">Registro de Marca</a>
+          <a href="declaracion-de-renta.html" class="sp-mobile-accordion__sub-link">Declaración de Renta</a>
+        </div>
+      </li>
+      <li class="sp-mobile-menu__item"><a href="nosotros.html" class="sp-mobile-menu__link">Nosotros</a></li>
+    </ul>
+    <div class="sp-mobile-menu__actions">
+      <a href="contacto.html" class="sp-btn sp-btn--primary sp-btn--full">Inicia tu Pyme</a>
+    </div>
+  </div>
+
+  <main id="main-content">
+
+    <!-- SECCIÓN: PAGE HERO -->
+    <section class="sp-page-hero" aria-labelledby="page-title">
+      <div class="sp-container">
+        <div class="sp-page-hero__inner">
+          <div class="sp-page-hero__content">
+            <nav class="sp-breadcrumb sp-mb-4" aria-label="Ruta de navegación">
+              <div class="sp-breadcrumb__item">
+                <a href="index.html">Inicio</a>
+              </div>
+              <span class="sp-breadcrumb__sep" aria-hidden="true">
+                <span class="sp-icon sp-icon--sm">chevron_right</span>
+              </span>
+              <div class="sp-breadcrumb__item">
+                <span>Otros Servicios</span>
+              </div>
+              <span class="sp-breadcrumb__sep" aria-hidden="true">
+                <span class="sp-icon sp-icon--sm">chevron_right</span>
+              </span>
+              <div class="sp-breadcrumb__item sp-breadcrumb__item--active">
+                Admin. Condominios
+              </div>
+            </nav>
+            <div class="sp-page-hero__badge">
+              <span class="sp-icon sp-icon--sm" aria-hidden="true">apartment</span>
+              Otros Servicios
+            </div>
+            <h1 class="sp-page-hero__title" id="page-title">Administración de Condominios y Edificios</h1>
+            <p class="sp-page-hero__subtitle">
+              Gestión integral de tu comunidad: finanzas, mantenimiento, personal y proveedores. Transparencia y
+              cumplimiento legal garantizados.
+            </p>
+            <a href="#formulario" class="sp-btn sp-btn--white sp-btn--lg">
+              <span class="sp-icon" aria-hidden="true">send</span>
+              Cotizar servicio
+            </a>
+          </div>
+          <div class="sp-page-hero__image">
+            <img src="images/edificios.png" alt="Administración de condominios y edificios" loading="lazy" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECCIÓN: SERVICIOS -->
+    <section class="sp-section sp-section--alt" aria-labelledby="servicios-title">
+      <div class="sp-container">
+        <div class="sp-text-center sp-mb-12">
+          <div class="sp-accent-line sp-accent-line--center sp-animate"></div>
+          <h2 class="sp-section__title sp-animate" id="servicios-title">Gestión integral de tu comunidad</h2>
+          <p class="sp-section__subtitle sp-text-center sp-animate sp-animate--delay-1" style="margin: 0 auto;">
+            Nos hacemos cargo de todos los aspectos de la administración para que tu comunidad funcione sin problemas.
+          </p>
+        </div>
+
+        <div class="sp-service-grid sp-service-grid--2col">
+
+          <!-- Gestión Financiera -->
+          <div class="sp-card sp-card--elevated sp-animate">
+            <div class="sp-card__icon">
+              <span class="sp-icon sp-icon--lg" aria-hidden="true">account_balance</span>
+            </div>
+            <h3 class="sp-card__title">Gestión Financiera Completa</h3>
+            <ul class="sp-checklist">
+              <li class="sp-checklist__item">
+                <span class="sp-icon sp-icon--sm" aria-hidden="true">check_circle</span>
+                Administración de recursos y fondo de reserva
+              </li>
+              <li class="sp-checklist__item">
+                <span class="sp-icon sp-icon--sm" aria-hidden="true">check_circle</span>
+                Generación y cobranza de gastos comunes
+              </li>
+              <li class="sp-checklist__item">
+                <span class="sp-icon sp-icon--sm" aria-hidden="true">check_circle</span>
+                Gestión de pagos a proveedores y servicios
+              </li>
+              <li class="sp-checklist__item">
+                <span class="sp-icon sp-icon--sm" aria-hidden="true">check_circle</span>
+                Registro detallado de gastos de la comunidad
+              </li>
+              <li class="sp-checklist__item">
+                <span class="sp-icon sp-icon--sm" aria-hidden="true">check_circle</span>
+                Gestión contable e impuestos
+              </li>
+            </ul>
+          </div>
+
+          <!-- Mantenimiento -->
+          <div class="sp-card sp-card--elevated sp-animate sp-animate--delay-1">
+            <div class="sp-card__icon">
+              <span class="sp-icon sp-icon--lg" aria-hidden="true">construction</span>
+            </div>
+            <h3 class="sp-card__title">Mantenimiento y Reparaciones</h3>
+            <ul class="sp-checklist">
+              <li class="sp-checklist__item">
+                <span class="sp-icon sp-icon--sm" aria-hidden="true">check_circle</span>
+                Coordinación de mantenimientos preventivos y correctivos
+              </li>
+              <li class="sp-checklist__item">
+                <span class="sp-icon sp-icon--sm" aria-hidden="true">check_circle</span>
+                Gestión de reparaciones urgentes y programadas
+              </li>
+              <li class="sp-checklist__item">
+                <span class="sp-icon sp-icon--sm" aria-hidden="true">check_circle</span>
+                Supervisión de servicios externos contratados
+              </li>
+              <li class="sp-checklist__item">
+                <span class="sp-icon sp-icon--sm" aria-hidden="true">check_circle</span>
+                Control de calidad de trabajos realizados
+              </li>
+            </ul>
+          </div>
+
+          <!-- Personal -->
+          <div class="sp-card sp-card--elevated sp-animate sp-animate--delay-2">
+            <div class="sp-card__icon">
+              <span class="sp-icon sp-icon--lg" aria-hidden="true">badge</span>
+            </div>
+            <h3 class="sp-card__title">Administración de Personal</h3>
+            <ul class="sp-checklist">
+              <li class="sp-checklist__item">
+                <span class="sp-icon sp-icon--sm" aria-hidden="true">check_circle</span>
+                Liquidaciones de sueldo, contratos y nóminas
+              </li>
+              <li class="sp-checklist__item">
+                <span class="sp-icon sp-icon--sm" aria-hidden="true">check_circle</span>
+                Cálculo y pago de imposiciones previsionales
+              </li>
+              <li class="sp-checklist__item">
+                <span class="sp-icon sp-icon--sm" aria-hidden="true">check_circle</span>
+                Finiquitos y cálculo de antigüedad laboral
+              </li>
+              <li class="sp-checklist__item">
+                <span class="sp-icon sp-icon--sm" aria-hidden="true">check_circle</span>
+                Representación ante la Dirección del Trabajo
+              </li>
+            </ul>
+          </div>
+
+          <!-- Proveedores -->
+          <div class="sp-card sp-card--elevated sp-animate sp-animate--delay-3">
+            <div class="sp-card__icon">
+              <span class="sp-icon sp-icon--lg" aria-hidden="true">handshake</span>
+            </div>
+            <h3 class="sp-card__title">Contratación de Servicios</h3>
+            <ul class="sp-checklist">
+              <li class="sp-checklist__item">
+                <span class="sp-icon sp-icon--sm" aria-hidden="true">check_circle</span>
+                Selección y contratación de proveedores (seguridad, aseo, mantención)
+              </li>
+              <li class="sp-checklist__item">
+                <span class="sp-icon sp-icon--sm" aria-hidden="true">check_circle</span>
+                Negociación de contratos y condiciones
+              </li>
+              <li class="sp-checklist__item">
+                <span class="sp-icon sp-icon--sm" aria-hidden="true">check_circle</span>
+                Seguimiento y evaluación del desempeño
+              </li>
+              <li class="sp-checklist__item">
+                <span class="sp-icon sp-icon--sm" aria-hidden="true">check_circle</span>
+                Gestión de garantías y reclamos
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECCIÓN: DIFERENCIADORES -->
+    <section class="sp-section" aria-labelledby="diferenciadores-title">
+      <div class="sp-container">
+        <div class="sp-text-center sp-mb-12">
+          <div class="sp-accent-line sp-accent-line--center sp-animate"></div>
+          <h2 class="sp-section__title sp-animate" id="diferenciadores-title">¿Por qué elegirnos?</h2>
+          <p class="sp-section__subtitle sp-text-center sp-animate sp-animate--delay-1" style="margin: 0 auto;">
+            Nuestro enfoque profesional marca la diferencia en la administración de tu comunidad.
+          </p>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 1rem; justify-content: center;" role="list">
+          <div class="sp-animate" role="listitem"
+            style="display: flex; align-items: center; gap: 0.5rem; background: var(--sp-color-primary); color: #000000; padding: 0.75rem 1.5rem; border-radius: 999px; font-weight: 600;">
+            <span class="sp-icon sp-icon--sm" aria-hidden="true">star</span>
+            Experiencia comprobada
+          </div>
+          <div class="sp-animate sp-animate--delay-1" role="listitem"
+            style="display: flex; align-items: center; gap: 0.5rem; background: var(--sp-color-primary); color: #000000; padding: 0.75rem 1.5rem; border-radius: 999px; font-weight: 600;">
+            <span class="sp-icon sp-icon--sm" aria-hidden="true">gavel</span>
+            Cumplimiento Legal
+          </div>
+          <div class="sp-animate sp-animate--delay-2" role="listitem"
+            style="display: flex; align-items: center; gap: 0.5rem; background: var(--sp-color-primary); color: #000000; padding: 0.75rem 1.5rem; border-radius: 999px; font-weight: 600;">
+            <span class="sp-icon sp-icon--sm" aria-hidden="true">visibility</span>
+            Transparencia total
+          </div>
+          <div class="sp-animate sp-animate--delay-3" role="listitem"
+            style="display: flex; align-items: center; gap: 0.5rem; background: var(--sp-color-primary); color: #000000; padding: 0.75rem 1.5rem; border-radius: 999px; font-weight: 600;">
+            <span class="sp-icon sp-icon--sm" aria-hidden="true">person_pin</span>
+            Personalización
+          </div>
+          <div class="sp-animate sp-animate--delay-4" role="listitem"
+            style="display: flex; align-items: center; gap: 0.5rem; background: var(--sp-color-primary); color: #000000; padding: 0.75rem 1.5rem; border-radius: 999px; font-weight: 600;">
+            <span class="sp-icon sp-icon--sm" aria-hidden="true">sentiment_satisfied</span>
+            Tranquilidad garantizada
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECCIÓN: CTA -->
+    <section class="sp-section" aria-labelledby="cta-title">
+      <div class="sp-container">
+        <div class="sp-cta sp-animate">
+          <div class="sp-cta__inner">
+            <h2 class="sp-cta__title" id="cta-title">Tu comunidad merece una administración profesional.</h2>
+            <p class="sp-cta__text">
+              Deja de preocuparte por los detalles administrativos. Nuestro equipo se hace cargo de todo para que tu
+              comunidad funcione de forma eficiente y transparente.
+            </p>
+            <div class="sp-cta__actions">
+              <a href="#formulario" class="sp-btn sp-btn--white sp-btn--lg">
+                <span class="sp-icon" aria-hidden="true">send</span>
+                Cotizar servicio
+              </a>
+              <a href="https://wa.me/56920134015" target="_blank" rel="noopener noreferrer"
+                class="sp-btn sp-btn--outlined-white sp-btn--lg">
+                Consultar por WhatsApp
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECCIÓN: FORMULARIO -->
+    <section class="sp-section" id="formulario" aria-labelledby="form-title">
+      <div class="sp-container">
+        <div class="sp-form-wrapper">
+          <h2 class="sp-section__title" id="form-title">¿Listo para comenzar?</h2>
+          <p class="sp-section__subtitle">Cuéntanos sobre tu comunidad y un asesor te contactará en menos de 24 horas.
+          </p>
+          <form class="sp-form" id="sp-contact-form" novalidate>
+            <div class="sp-form__row">
+              <div class="sp-form__group">
+                <label class="sp-label" for="nombre">Nombre completo *</label>
+                <input type="text" class="sp-input" id="nombre" name="nombre" required placeholder="Juan Pérez">
+              </div>
+              <div class="sp-form__group">
+                <label class="sp-label" for="email">Email *</label>
+                <input type="email" class="sp-input" id="email" name="email" required placeholder="juan@empresa.cl">
+              </div>
+            </div>
+            <div class="sp-form__group">
+              <label class="sp-label" for="telefono">Teléfono</label>
+              <input type="tel" class="sp-input" id="telefono" name="telefono" placeholder="+56 9 XXXX XXXX">
+            </div>
+            <div class="sp-form__group">
+              <label class="sp-label" for="mensaje">Mensaje</label>
+              <textarea class="sp-textarea" id="mensaje" name="mensaje" rows="4"
+                placeholder="Cuéntanos sobre tu condominio o edificio y qué necesitas..."></textarea>
+            </div>
+            <button type="submit" class="sp-btn sp-btn--primary sp-btn--lg sp-btn--full">Enviar consulta</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="sp-footer">
+    <div class="sp-footer__inner sp-container">
+      <div class="sp-footer__brand">
+        <img src="logo-simple-pyme-sin-fondo.png" alt="SimplePyme" class="sp-footer__logo" height="36">
+        <p>Tu socio estratégico para el crecimiento de tu PyME en Chile.</p>
+      </div>
+      <div class="sp-footer__col">
+        <h3 class="sp-footer__heading">Sociedades</h3>
+        <a href="creacion-de-empresa-en-chile.html" class="sp-footer__link">Empresa en Chile</a>
+        <a href="creacion-de-llc-en-estados-unidos.html" class="sp-footer__link">LLC en EE.UU</a>
+      </div>
+      <div class="sp-footer__col">
+        <h3 class="sp-footer__heading">Servicios</h3>
+        <a href="servicio-de-contabilidad.html" class="sp-footer__link">Contabilidad</a>
+        <a href="servicio-de-rr-hh.html" class="sp-footer__link">RR.HH</a>
+        <a href="auditorias.html" class="sp-footer__link">Auditorías</a>
+        <a href="marketing-digital.html" class="sp-footer__link">Marketing Digital</a>
+      </div>
+      <div class="sp-footer__col">
+        <h3 class="sp-footer__heading">Otros</h3>
+        <a href="admin-de-condominios-y-edificios.html" class="sp-footer__link">Admin. Condominios</a>
+        <a href="postulacion-a-licitaciones-publicas.html" class="sp-footer__link">Licitaciones</a>
+        <a href="servicio-de-registro-de-marca.html" class="sp-footer__link">Registro de Marca</a>
+        <a href="declaracion-de-renta.html" class="sp-footer__link">Declaración de Renta</a>
+      </div>
+      <div class="sp-footer__col">
+        <h3 class="sp-footer__heading">Contacto</h3>
+        <p class="sp-footer__link">Padre Mariano #103 Of. 201, Providencia</p>
+        <a href="tel:+56920134015" class="sp-footer__link">+56 9 2013 4015</a>
+        <a href="mailto:contacto@simplepyme.cl" class="sp-footer__link">contacto@simplepyme.cl</a>
+      </div>
+    </div>
+    <div class="sp-footer__bottom">
+      <div class="sp-container">
+        <p>&copy; 2025 SimplePyme. Todos los derechos reservados.</p>
+      </div>
+    </div>
+  </footer>
+
+  <!-- WhatsApp Float -->
+  <a href="https://wa.me/56920134015" class="sp-whatsapp-float" target="_blank" rel="noopener"
+    aria-label="Contactar por WhatsApp">
+    <span class="material-symbols-outlined">chat</span>
+  </a>
+
+</body>
+
+</html>

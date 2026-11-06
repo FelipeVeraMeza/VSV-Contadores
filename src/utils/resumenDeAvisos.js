@@ -43,6 +43,7 @@
 // acción que lo provocó— aplicada un nivel más arriba.
 // ============================================================================
 import { pool } from '../database/db.js';
+import { FRONTEND_URL } from '../../config.js';
 import { enviarCorreo, correoConfigurado } from './mailer.js';
 import { decrypt } from './crypto.js';
 
@@ -166,7 +167,7 @@ const COLOR = {
     verde: '#199b4d',
 };
 
-const FRONT = process.env.FRONTEND_URL || 'https://vsv-contadores.vercel.app';
+const FRONT = process.env.FRONTEND_URL || FRONTEND_URL;
 
 // LOS ENLACES LLEVAN A LA TAREA · 06-10-2026
 // El botón apuntaba a /tickets, una ruta que NO existe en la app: el comodín la

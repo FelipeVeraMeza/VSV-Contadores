@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SimplePyme — Hacemos crecer tu PyME</title>
+  <meta name="description"
+    content="SimplePyme: el equipo multidisciplinario que tu empresa necesita. Contabilidad, sociedades, RRHH, auditorías y más, todo en un solo lugar. Más de 400 empresas constituidas." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="sp-global.css" />
+  <link rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
+</head>
+
+<body>
+
+  <!-- =====================================================
+       NAVBAR
+       ===================================================== -->
+  <header class="sp-navbar" role="banner">
+    <div class="sp-container">
+      <nav class="sp-navbar__inner" aria-label="Navegación principal">
+        <a href="index.html" class="sp-navbar__logo" aria-label="SimplePyme — inicio">
+          <img src="logo-simple-pyme.jpg" alt="SimplePyme" />
+        </a>
+
+        <ul class="sp-navbar__menu" role="list">
+          <!-- Sociedades -->
+          <li class="sp-navbar__item sp-dropdown">
+            <button class="sp-navbar__link sp-dropdown__trigger" aria-haspopup="true" aria-expanded="false">
+              Sociedades
+              <span class="sp-icon sp-dropdown__arrow" aria-hidden="true">expand_more</span>
+            </button>
+            <ul class="sp-dropdown__menu" role="list">
+              <li>
+                <a href="creacion-de-empresa-en-chile.html" class="sp-dropdown__item">
+                  <span class="sp-icon" aria-hidden="true">business</span>
+                  Creación de empresa en Chile
+                </a>
+              </li>
+              <li>
+                <a href="creacion-de-llc-en-estados-unidos.html" class="sp-dropdown__item">
+                  <span class="sp-icon" aria-hidden="true">public</span>
+                  Creación de LLC en EE.UU.
+                </a>
+              </li>
+            </ul>
+          </li>
+
+          <!-- Contabilidad y RRHH -->
+          <li class="sp-navbar__item sp-dropdown">
+            <button class="sp-navbar__link sp-dropdown__trigger" aria-haspopup="true" aria-expanded="false">
+              Contabilidad y RR.HH
+              <span class="sp-icon sp-dropdown__arrow" aria-hidden="true">expand_more</span>
+            </button>
+            <ul class="sp-dropdown__menu" role="list">
+              <li>
+                <a href="servicio-de-contabilidad.html" class="sp-dropdown__item">
+                  <span class="sp-icon" aria-hidden="true">calculate</span>
+                  Servicio de Contabilidad
+                </a>
+              </li>
+              <li>
+                <a href="servicio-de-rr-hh.html" class="sp-dropdown__item">
+                  <span class="sp-icon" aria-hidden="true">people</span>
+                  Servicio de RR.HH.
+                </a>
+              </li>
+            </ul>
+          </li>
+
+          <!-- Auditorías -->
+          <li class="sp-navbar__item">
+            <a href="auditorias.html" class="sp-navbar__link">Auditorías</a>
+          </li>
+
+          <!-- Marketing Digital -->
+          <li class="sp-navbar__item">
+            <a href="marketing-digital.html" class="sp-navbar__link">Marketing Digital</a>
+          </li>
+
+          <!-- Otros Servicios -->
+          <li class="sp-navbar__item sp-dropdown">
+            <button class="sp-navbar__link sp-dropdown__trigger" aria-haspopup="true" aria-expanded="false">
+              Otros Servicios
+              <span class="sp-icon sp-dropdown__arrow" aria-hidden="true">expand_more</span>
+            </button>
+            <ul class="sp-dropdown__menu" role="list">
+              <li>
+                <a href="admin-de-condominios-y-edificios.html" class="sp-dropdown__item">
+                  <span class="sp-icon" aria-hidden="true">apartment</span>
+                  Admin. de Condominios
+                </a>
+              </li>
+              <li>
+                <a href="prevencion-de-riesgo-y-medio-ambiente.html" class="sp-dropdown__item">
+                  <span class="sp-icon" aria-hidden="true">health_and_safety</span>
+                  Prevención de Riesgo
+                </a>
+              </li>
+              <li>
+                <a href="postulacion-a-licitaciones-publicas.html" class="sp-dropdown__item">
+                  <span class="sp-icon" aria-hidden="true">gavel</span>
+                  Licitaciones Públicas
+                </a>
+              </li>
+              <li>
+                <a href="servicio-de-registro-de-marca.html" class="sp-dropdown__item">
+                  <span class="sp-icon" aria-hidden="true">verified</span>
+                  Registro de Marca
+                </a>
+              </li>
+              <li>
+                <a href="declaracion-de-renta.html" class="sp-dropdown__item">
+                  <span class="sp-icon" aria-hidden="true">receipt_long</span>
+                  Declaración de Renta
+                </a>
+              </li>
+            </ul>
+          </li>
+
+          <!-- Nosotros -->
+          <li class="sp-navbar__item">
+            <a href="nosotros.html" class="sp-navbar__link">Nosotros</a>
+          </li>
+        </ul>
+
+        <div class="sp-navbar__actions">
+          <a href="contacto.html" class="sp-btn sp-btn--primary" style="display:none" id="sp-nav-cta">Inicia tu Pyme</a>
+          <a href="contacto.html" class="sp-btn sp-btn--primary sp-btn--sm" id="sp-nav-cta-visible">Inicia tu Pyme</a>
+          <button class="sp-hamburger" aria-label="Abrir menú" aria-controls="sp-mobile-menu" aria-expanded="false">
+            <span></span>
+            <span></span>
+            <span></span>
+          </button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Mobile Menu -->
+  <div class="sp-mobile-menu" id="sp-mobile-menu" aria-hidden="true" role="dialog" aria-label="Menú móvil">
+    <ul role="list">
+      <li class="sp-mobile-menu__item sp-mobile-accordion">
+        <button class="sp-mobile-menu__link sp-mobile-accordion__trigger">
+          Sociedades
+          <span class="sp-icon sp-mobile-accordion__arrow" aria-hidden="true">expand_more</span>
+        </button>
+        <div class="sp-mobile-accordion__content">
+          <a href="creacion-de-empresa-en-chile.html" class="sp-mobile-accordion__sub-link">Creación de empresa en
+            Chile</a>
+          <a href="creacion-de-llc-en-estados-unidos.html" class="sp-mobile-accordion__sub-link">Creación de LLC en
+            EE.UU.</a>
+        </div>
+      </li>
+      <li class="sp-mobile-menu__item sp-mobile-accordion">
+        <button class="sp-mobile-menu__link sp-mobile-accordion__trigger">
+          Contabilidad y RR.HH
+          <span class="sp-icon sp-mobile-accordion__arrow" aria-hidden="true">expand_more</span>
+        </button>
+        <div class="sp-mobile-accordion__content">
+          <a href="servicio-de-contabilidad.html" class="sp-mobile-accordion__sub-link">Servicio de Contabilidad</a>
+          <a href="servicio-de-rr-hh.html" class="sp-mobile-accordion__sub-link">Servicio de RR.HH.</a>
+        </div>
+      </li>
+      <li class="sp-mobile-menu__item">
+        <a href="auditorias.html" class="sp-mobile-menu__link">Auditorías</a>
+      </li>
+      <li class="sp-mobile-menu__item">
+        <a href="marketing-digital.html" class="sp-mobile-menu__link">Marketing Digital</a>
+      </li>
+      <li class="sp-mobile-menu__item sp-mobile-accordion">
+        <button class="sp-mobile-menu__link sp-mobile-accordion__trigger">
+          Otros Servicios
+          <span class="sp-icon sp-mobile-accordion__arrow" aria-hidden="true">expand_more</span>
+        </button>
+        <div class="sp-mobile-accordion__content">
+          <a href="admin-de-condominios-y-edificios.html" class="sp-mobile-accordion__sub-link">Admin. de
+            Condominios</a>
+          <a href="prevencion-de-riesgo-y-medio-ambiente.html" class="sp-mobile-accordion__sub-link">Prevención de
+            Riesgo</a>
+          <a href="postulacion-a-licitaciones-publicas.html" class="sp-mobile-accordion__sub-link">Licitaciones
+            Públicas</a>
+          <a href="servicio-de-registro-de-marca.html" class="sp-mobile-accordion__sub-link">Registro de Marca</a>
+          <a href="declaracion-de-renta.html" class="sp-mobile-accordion__sub-link">Declaración de Renta</a>
+        </div>
+      </li>
+      <li class="sp-mobile-menu__item">
+        <a href="nosotros.html" class="sp-mobile-menu__link">Nosotros</a>
+      </li>
+    </ul>
+    <div class="sp-mobile-menu__actions">
+      <a href="contacto.html" class="sp-btn sp-btn--primary sp-btn--full">Inicia tu Pyme</a>
+    </div>
+  </div>
+
+  <main id="main-content">
+
+    <!-- =====================================================
+         HERO
+         ===================================================== -->
+    <section class="sp-hero" aria-labelledby="hero-title">
+      <div class="sp-container">
+        <div class="sp-hero__inner">
+          <div class="sp-hero__content">
+            <div class="sp-hero__badge sp-animate">
+              <span class="sp-icon sp-icon--sm" aria-hidden="true">verified</span>
+              400+ empresas constituidas
+            </div>
+            <h1 class="sp-hero__title sp-animate sp-animate--delay-1" id="hero-title">
+              Hacemos crecer<br />tu <span>PyME</span>
+            </h1>
+            <p class="sp-hero__subtitle sp-animate sp-animate--delay-2">
+              Somos el equipo multidisciplinario que tu empresa necesita. Contabilidad, sociedades, RRHH, auditorías y
+              más — todo en un solo lugar.
+            </p>
+            <div class="sp-hero__actions sp-animate sp-animate--delay-3">
+              <a href="contacto.html" class="sp-btn sp-btn--primary sp-btn--lg">
+                <span class="sp-icon" aria-hidden="true">send</span>
+                Solicitar evaluación gratuita
+              </a>
+              <a href="#servicios" class="sp-btn sp-btn--outlined sp-btn--lg">
+                Ver servicios
+                <span class="sp-icon" aria-hidden="true">arrow_downward</span>
+              </a>
+            </div>
+          </div>
+          <div class="sp-hero__image sp-animate sp-animate--delay-2">
+            <div class="sp-hero__blob"></div>
+            <img src="images/simplepymeteamilu.png" alt="Equipo SimplePyme" style="
+              width: 100%;
+              max-width: 540px;
+              height: auto;
+              border-radius: var(--sp-radius-xl);
+              box-shadow: var(--sp-shadow-3);
+              display: block;
+              position: relative;
+              z-index: 1;
+            " />
+            <!-- hidden placeholder kept for fallback -->
+            <div style="display:none">
+                <p
+                  style="font-family:var(--sp-font-display); font-weight:700; font-size:1.25rem; margin-top:1rem; color: var(--sp-on-primary-container);">
+                  Tu empresa, en orden.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================
+         STATS STRIP
+         ===================================================== -->
+    <div class="sp-stats-strip" aria-label="Estadísticas de SimplePyme">
+      <div class="sp-container">
+        <div class="sp-stats">
+          <div class="sp-stat sp-animate">
+            <span class="sp-stat__number">400+</span>
+            <span class="sp-stat__sep">·</span>
+            <span class="sp-stat__label">Empresas constituidas</span>
+          </div>
+          <div class="sp-stat sp-animate sp-animate--delay-1">
+            <span class="sp-stat__number">3 años</span>
+            <span class="sp-stat__sep">·</span>
+            <span class="sp-stat__label">De experiencia</span>
+          </div>
+          <div class="sp-stat sp-animate sp-animate--delay-2">
+            <span class="sp-stat__number">12</span>
+            <span class="sp-stat__sep">·</span>
+            <span class="sp-stat__label">Servicios disponibles</span>
+          </div>
+          <div class="sp-stat sp-animate sp-animate--delay-3">
+            <span class="sp-stat__number">100%</span>
+            <span class="sp-stat__sep">·</span>
+            <span class="sp-stat__label">Compromiso con tu éxito</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SECCIÓN: CLIENTES / LOGO CAROUSEL -->
+    <section class="sp-logos-section" aria-label="Empresas que confían en SimplePyme">
+      <div class="sp-container">
+        <p class="sp-logos-section__label">Empresas que confían en nosotros</p>
+      </div>
+      <div class="sp-logos-track-wrapper">
+        <div class="sp-logos-track" aria-hidden="true">
+          <!-- set 1 -->
+          <div class="sp-logos-track__item"><img src="images/LOGOS VSV_Mesa de trabajo 1.png" alt="" /></div>
+          <div class="sp-logos-track__item"><img src="images/LOGOS VSV-02.png" alt="" /></div>
+          <div class="sp-logos-track__item"><img src="images/LOGOS VSV-03.png" alt="" /></div>
+          <div class="sp-logos-track__item"><img src="images/LOGOS VSV-04.png" alt="" /></div>
+          <!-- set 2 -->
+          <div class="sp-logos-track__item"><img src="images/LOGOS VSV_Mesa de trabajo 1.png" alt="" /></div>
+          <div class="sp-logos-track__item"><img src="images/LOGOS VSV-02.png" alt="" /></div>
+          <div class="sp-logos-track__item"><img src="images/LOGOS VSV-03.png" alt="" /></div>
+          <div class="sp-logos-track__item"><img src="images/LOGOS VSV-04.png" alt="" /></div>
+          <!-- set 3 -->
+          <div class="sp-logos-track__item"><img src="images/LOGOS VSV_Mesa de trabajo 1.png" alt="" /></div>
+          <div class="sp-logos-track__item"><img src="images/LOGOS VSV-02.png" alt="" /></div>
+          <div class="sp-logos-track__item"><img src="images/LOGOS VSV-03.png" alt="" /></div>
+          <div class="sp-logos-track__item"><img src="images/LOGOS VSV-04.png" alt="" /></div>
+          <!-- set 4 -->
+          <div class="sp-logos-track__item"><img src="images/LOGOS VSV_Mesa de trabajo 1.png" alt="" /></div>
+          <div class="sp-logos-track__item"><img src="images/LOGOS VSV-02.png" alt="" /></div>
+          <div class="sp-logos-track__item"><img src="images/LOGOS VSV-03.png" alt="" /></div>
+          <div class="sp-logos-track__item"><img src="images/LOGOS VSV-04.png" alt="" /></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================
+         SERVICIOS
+         ===================================================== -->
+    <section class="sp-section" id="servicios" aria-labelledby="servicios-title">
+      <div class="sp-container">
+        <div class="sp-text-center sp-mb-12">
+          <div class="sp-accent-line sp-accent-line--center sp-animate"></div>
+          <h2 class="sp-section__title sp-animate" id="servicios-title">Todos los servicios que tu empresa necesita</h2>
+          <p class="sp-section__subtitle sp-text-center sp-animate sp-animate--delay-1" style="margin: 0 auto;">
+            Un equipo multidisciplinario bajo un mismo techo. Simplificamos la gestión empresarial para que tú te
+            enfoques en lo que importa.
+          </p>
+        </div>
+
+        <div class="sp-service-grid">
+          <!-- 1 -->
+          <article class="sp-card sp-card--elevated sp-animate">
+            <div class="sp-card__icon">
+              <span class="sp-icon sp-icon--lg" aria-hidden="true">business</span>
+            </div>
+            <h3 class="sp-card__title">Creación de Empresas</h3>
+            <p class="sp-card__body">Constituimos tu sociedad en Chile o LLC en EE.UU. con todo incluido: RUT,
+              facturación electrónica y cuenta bancaria empresarial.</p>
+            <div class="sp-card__footer" style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <a href="creacion-de-empresa-en-chile.html" class="sp-btn sp-btn--text sp-btn--sm">
+                Chile <span class="sp-icon sp-icon--sm" aria-hidden="true">arrow_forward</span>
+              </a>
+              <a href="creacion-de-llc-en-estados-unidos.html" class="sp-btn sp-btn--text sp-btn--sm">
+                EE.UU. <span class="sp-icon sp-icon--sm" aria-hidden="true">arrow_forward</span>
+              </a>
+            </div>
+          </article>
+
+          <!-- 2 -->
+          <article class="sp-card sp-card--elevated sp-animate sp-animate--delay-1">
+            <div class="sp-card__icon">
+              <span class="sp-icon sp-icon--lg" aria-hidden="true">calculate</span>
+            </div>
+            <h3 class="sp-card__title">Contabilidad</h3>
+            <p class="sp-card__body">Planes adaptados a tu tamaño: desde declaraciones básicas hasta conciliaciones
+              bancarias y reuniones mensuales con tu asesor.</p>
+            <div class="sp-card__footer">
+              <a href="servicio-de-contabilidad.html" class="sp-btn sp-btn--text sp-btn--sm">
+                Ver planes <span class="sp-icon sp-icon--sm" aria-hidden="true">arrow_forward</span>
+              </a>
+            </div>
+          </article>
+
+          <!-- 3 -->
+          <article class="sp-card sp-card--elevated sp-animate sp-animate--delay-2">
+            <div class="sp-card__icon">
+              <span class="sp-icon sp-icon--lg" aria-hidden="true">people</span>
+            </div>
+            <h3 class="sp-card__title">Recursos Humanos</h3>
+            <p class="sp-card__body">Reclutamiento, contratos, liquidaciones de sueldo, cotizaciones previsionales y
+              trámites de licencias médicas.</p>
+            <div class="sp-card__footer">
+              <a href="servicio-de-rr-hh.html" class="sp-btn sp-btn--text sp-btn--sm">
+                Ver servicio <span class="sp-icon sp-icon--sm" aria-hidden="true">arrow_forward</span>
+              </a>
+            </div>
+          </article>
+
+          <!-- 4 -->
+          <article class="sp-card sp-card--elevated sp-animate">
+            <div class="sp-card__icon">
+              <span class="sp-icon sp-icon--lg" aria-hidden="true">manage_search</span>
+            </div>
+            <h3 class="sp-card__title">Auditorías</h3>
+            <p class="sp-card__body">Revisión y validación de tus procesos contables y financieros para garantizar el
+              cumplimiento y detectar oportunidades de mejora.</p>
+            <div class="sp-card__footer">
+              <a href="auditorias.html" class="sp-btn sp-btn--text sp-btn--sm">
+                Ver servicio <span class="sp-icon sp-icon--sm" aria-hidden="true">arrow_forward</span>
+              </a>
+            </div>
+          </article>
+
+          <!-- 5 -->
+          <article class="sp-card sp-card--elevated sp-animate sp-animate--delay-1">
+            <div class="sp-card__icon">
+              <span class="sp-icon sp-icon--lg" aria-hidden="true">campaign</span>
+            </div>
+            <h3 class="sp-card__title">Marketing Digital</h3>
+            <p class="sp-card__body">Estrategias digitales para hacer crecer tu presencia online: redes sociales,
+              publicidad, branding y generación de leads.</p>
+            <div class="sp-card__footer">
+              <a href="marketing-digital.html" class="sp-btn sp-btn--text sp-btn--sm">
+                Ver servicio <span class="sp-icon sp-icon--sm" aria-hidden="true">arrow_forward</span>
+              </a>
+            </div>
+          </article>
+
+          <!-- 6 -->
+          <article class="sp-card sp-card--elevated sp-animate sp-animate--delay-2">
+            <div class="sp-card__icon">
+              <span class="sp-icon sp-icon--lg" aria-hidden="true">more_horiz</span>
+            </div>
+            <h3 class="sp-card__title">Otros Servicios</h3>
+            <p class="sp-card__body">Registro de marca, licitaciones públicas, prevención de riesgos, administración de
+              condominios y declaración de renta.</p>
+            <div class="sp-card__footer">
+              <a href="contacto.html" class="sp-btn sp-btn--text sp-btn--sm">
+                Consultar <span class="sp-icon sp-icon--sm" aria-hidden="true">arrow_forward</span>
+              </a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================
+         PROPUESTA DE VALOR
+         ===================================================== -->
+    <section class="sp-section sp-section--alt" aria-labelledby="valor-title">
+      <div class="sp-container">
+        <div class="sp-text-center sp-mb-12">
+          <div class="sp-accent-line sp-accent-line--center sp-animate"></div>
+          <h2 class="sp-section__title sp-animate" id="valor-title">¿Por qué elegir SimplePyme?</h2>
+          <p class="sp-section__subtitle sp-text-center sp-animate sp-animate--delay-1" style="margin: 0 auto;">
+            No somos un estudio contable más. Somos el socio estratégico que acompaña a tu empresa en cada etapa.
+          </p>
+        </div>
+
+        <div class="sp-service-grid sp-service-grid--2col" style="max-width: 900px; margin: 0 auto;">
+          <div class="sp-feature-item sp-animate">
+            <div class="sp-feature-icon">
+              <span class="sp-icon" aria-hidden="true">hub</span>
+            </div>
+            <div class="sp-feature-item__content">
+              <h3>Visión integral</h3>
+              <p>Conectamos todas las áreas de tu empresa — contabilidad, personas, legal y marketing — para una gestión
+                sin silos y con foco en resultados.</p>
+            </div>
+          </div>
+
+          <div class="sp-feature-item sp-animate sp-animate--delay-1">
+            <div class="sp-feature-icon">
+              <span class="sp-icon" aria-hidden="true">person_check</span>
+            </div>
+            <div class="sp-feature-item__content">
+              <h3>Enfoque personalizado</h3>
+              <p>Cada empresa es distinta. Diseñamos soluciones a medida según tu industria, tamaño y objetivos — sin
+                planes genéricos que no encajan.</p>
+            </div>
+          </div>
+
+          <div class="sp-feature-item sp-animate sp-animate--delay-2">
+            <div class="sp-feature-icon">
+              <span class="sp-icon" aria-hidden="true">school</span>
+            </div>
+            <div class="sp-feature-item__content">
+              <h3>Profesionales de primer nivel</h3>
+              <p>Contadores auditores, abogados, expertos en RRHH y marketers con experiencia real en el mercado chileno
+                y formación de excelencia.</p>
+            </div>
+          </div>
+
+          <div class="sp-feature-item sp-animate sp-animate--delay-3">
+            <div class="sp-feature-icon">
+              <span class="sp-icon" aria-hidden="true">handshake</span>
+            </div>
+            <div class="sp-feature-item__content">
+              <h3>Compromiso con tu éxito</h3>
+              <p>Tu crecimiento es nuestra métrica de éxito. Nos mantenemos disponibles, proactivos y alineados con los
+                objetivos de tu negocio.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================
+         SOBRE NOSOTROS PREVIEW
+         ===================================================== -->
+    <section class="sp-section" aria-labelledby="nosotros-title">
+      <div class="sp-container">
+        <div class="sp-two-col">
+          <div class="sp-animate">
+            <div class="sp-accent-line"></div>
+            <h2 class="sp-section__title" id="nosotros-title">Fundada con propósito en 2021</h2>
+            <p style="color: var(--sp-on-surface-variant); line-height: 1.8; margin-bottom: 1.5rem;">
+              SimplePyme nació en julio de 2021 con una misión clara: democratizar el acceso a servicios empresariales
+              de calidad para las pequeñas y medianas empresas de Chile.
+            </p>
+            <p style="color: var(--sp-on-surface-variant); line-height: 1.8; margin-bottom: 2rem;">
+              En tres años hemos acompañado a más de 400 empresarios en la constitución de sus sociedades, el orden de
+              sus finanzas y el crecimiento de sus negocios. Hoy operamos desde Providencia con un equipo
+              multidisciplinario comprometido con el éxito de cada cliente.
+            </p>
+            <a href="nosotros.html" class="sp-btn sp-btn--outlined">
+              Conocer nuestro equipo
+              <span class="sp-icon" aria-hidden="true">arrow_forward</span>
+            </a>
+          </div>
+
+          <div class="sp-animate sp-animate--delay-2">
+            <div style="
+              background: linear-gradient(135deg, var(--sp-primary) 0%, #0f7a3a 100%);
+              border-radius: var(--sp-radius-xl);
+              padding: 3rem 2.5rem;
+              color: white;
+            ">
+              <span class="sp-icon"
+                style="font-size:3rem; color: rgba(255,255,255,0.7); font-variation-settings:'FILL' 1,'wght' 400,'GRAD' 0,'opsz' 48;"
+                aria-hidden="true">format_quote</span>
+              <p style="font-size: 1.125rem; line-height: 1.7; margin: 1rem 0 1.5rem; color: rgba(255,255,255,0.95);">
+                "Creemos que toda PyME merece acceso a un equipo de profesionales completo, sin importar su tamaño. Eso
+                es SimplePyme."
+              </p>
+              <div style="display:flex; align-items:center; gap:0.75rem;">
+                <div style="
+                  width:44px; height:44px; border-radius:50%;
+                  background: rgba(255,255,255,0.2);
+                  display:flex; align-items:center; justify-content:center;
+                ">
+                  <span class="sp-icon" aria-hidden="true">person</span>
+                </div>
+                <div>
+                  <div style="font-weight:700; font-size:0.9375rem;">Equipo SimplePyme</div>
+                  <div style="font-size:0.8125rem; opacity:0.7;">Desde 2021 — Providencia, Santiago</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================
+         CTA
+         ===================================================== -->
+    <section class="sp-section" aria-labelledby="cta-title">
+      <div class="sp-container">
+        <div class="sp-cta sp-animate">
+          <div class="sp-cta__inner">
+            <h2 class="sp-cta__title" id="cta-title">Ordena tu empresa hoy mismo</h2>
+            <p class="sp-cta__text">
+              Más de 400 empresarios ya confían en SimplePyme. Agenda una evaluación gratuita y descubre cómo podemos
+              ayudarte a crecer.
+            </p>
+            <div class="sp-cta__actions">
+              <a href="contacto.html" class="sp-btn sp-btn--white sp-btn--lg">
+                <span class="sp-icon" aria-hidden="true">send</span>
+                Solicitar evaluación gratuita
+              </a>
+              <a href="https://wa.me/56920134015" target="_blank" rel="noopener noreferrer"
+                class="sp-btn sp-btn--outlined-white sp-btn--lg">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"
+                  aria-hidden="true">
+                  <path
+                    d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z" />
+                  <path
+                    d="M12 0C5.374 0 0 5.373 0 12c0 2.117.549 4.107 1.508 5.845L.057 23.982l6.305-1.654A11.954 11.954 0 0012 24c6.627 0 12-5.374 12-12S18.627 0 12 0zm0 21.818c-1.9 0-3.67-.512-5.19-1.403l-.37-.22-3.842 1.008 1.027-3.748-.241-.386A9.799 9.799 0 012.182 12C2.182 6.57 6.568 2.182 12 2.182c5.43 0 9.818 4.388 9.818 9.818 0 5.43-4.388 9.818-9.818 9.818z" />
+                </svg>
+                Escribir por WhatsApp
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================
+         CONTACTO RÁPIDO
+         ===================================================== -->
+    <section class="sp-section sp-section--alt" aria-labelledby="contacto-rapido-title">
+      <div class="sp-container">
+        <div class="sp-text-center sp-mb-8 sp-animate">
+          <h2 class="sp-section__title" id="contacto-rapido-title">Estamos en Providencia</h2>
+          <p class="sp-section__subtitle" style="margin: 0 auto;">Visítanos o escríbenos por cualquier canal.</p>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr; gap: 1.5rem; max-width: 720px; margin: 0 auto;">
+          <div style="display: grid; grid-template-columns: 1fr; gap: 1.5rem;">
+            <div class="sp-card sp-card--elevated sp-animate" style="display:flex; align-items:flex-start; gap:1rem;">
+              <div class="sp-contact-info__icon">
+                <span class="sp-icon" aria-hidden="true">location_on</span>
+              </div>
+              <div>
+                <div class="sp-contact-info__label">Dirección</div>
+                <div class="sp-contact-info__value">Padre Mariano #103 Of. 201<br />Providencia — Metro Pedro de
+                  Valdivia</div>
+              </div>
+            </div>
+
+            <div class="sp-card sp-card--elevated sp-animate sp-animate--delay-1"
+              style="display:flex; align-items:flex-start; gap:1rem;">
+              <div class="sp-contact-info__icon">
+                <span class="sp-icon" aria-hidden="true">phone</span>
+              </div>
+              <div>
+                <div class="sp-contact-info__label">Teléfono</div>
+                <div class="sp-contact-info__value">
+                  <a href="tel:+56920134015">+56 9 2013 4015</a>
+                </div>
+              </div>
+            </div>
+
+            <div class="sp-card sp-card--elevated sp-animate sp-animate--delay-2"
+              style="display:flex; align-items:flex-start; gap:1rem;">
+              <div class="sp-contact-info__icon" style="background-color: rgba(37,211,102,0.12); color: #25d366;">
+                <span class="sp-icon" aria-hidden="true">chat</span>
+              </div>
+              <div>
+                <div class="sp-contact-info__label">WhatsApp</div>
+                <div class="sp-contact-info__value">
+                  <a href="https://wa.me/56920134015" target="_blank" rel="noopener noreferrer">Escribir por
+                    WhatsApp</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- =====================================================
+       FOOTER
+       ===================================================== -->
+  <footer class="sp-footer" role="contentinfo">
+    <div class="sp-container">
+      <div class="sp-footer__inner">
+        <div>
+          <div class="sp-footer__logo">
+            <img src="logo-simple-pyme-sin-fondo.png" alt="SimplePyme" />
+          </div>
+          <p class="sp-footer__tagline">El equipo multidisciplinario que tu PyME necesita para crecer con orden.</p>
+          <div class="sp-footer__socials">
+            <a href="https://wa.me/56920134015" target="_blank" rel="noopener noreferrer" class="sp-footer__social"
+              aria-label="WhatsApp">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="white"
+                aria-hidden="true">
+                <path
+                  d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z" />
+                <path
+                  d="M12 0C5.374 0 0 5.373 0 12c0 2.117.549 4.107 1.508 5.845L.057 23.982l6.305-1.654A11.954 11.954 0 0012 24c6.627 0 12-5.374 12-12S18.627 0 12 0zm0 21.818c-1.9 0-3.67-.512-5.19-1.403l-.37-.22-3.842 1.008 1.027-3.748-.241-.386A9.799 9.799 0 012.182 12C2.182 6.57 6.568 2.182 12 2.182c5.43 0 9.818 4.388 9.818 9.818 0 5.43-4.388 9.818-9.818 9.818z" />
+              </svg>
+            </a>
+          </div>
+        </div>
+
+        <div>
+          <h3 class="sp-footer__heading">Sociedades</h3>
+          <nav class="sp-footer__nav" aria-label="Sociedades">
+            <a href="creacion-de-empresa-en-chile.html" class="sp-footer__link">Empresa en Chile</a>
+            <a href="creacion-de-llc-en-estados-unidos.html" class="sp-footer__link">LLC en EE.UU.</a>
+          </nav>
+        </div>
+
+        <div>
+          <h3 class="sp-footer__heading">Servicios</h3>
+          <nav class="sp-footer__nav" aria-label="Servicios">
+            <a href="servicio-de-contabilidad.html" class="sp-footer__link">Contabilidad</a>
+            <a href="servicio-de-rr-hh.html" class="sp-footer__link">Recursos Humanos</a>
+            <a href="auditorias.html" class="sp-footer__link">Auditorías</a>
+            <a href="marketing-digital.html" class="sp-footer__link">Marketing Digital</a>
+            <a href="declaracion-de-renta.html" class="sp-footer__link">Declaración de Renta</a>
+            <a href="servicio-de-registro-de-marca.html" class="sp-footer__link">Registro de Marca</a>
+          </nav>
+        </div>
+
+        <div>
+          <h3 class="sp-footer__heading">Contacto</h3>
+          <address style="font-style:normal;">
+            <nav class="sp-footer__nav" aria-label="Contacto">
+              <span class="sp-footer__link">Padre Mariano #103 Of. 201<br />Providencia, Santiago</span>
+              <a href="tel:+56920134015" class="sp-footer__link">+56 9 2013 4015</a>
+              <a href="mailto:email@simplepyme.cl" class="sp-footer__link">email@simplepyme.cl</a>
+              <a href="nosotros.html" class="sp-footer__link">Nosotros</a>
+              <a href="contacto.html" class="sp-footer__link">Contacto</a>
+            </nav>
+          </address>
+        </div>
+      </div>
+    </div>
+
+    <div class="sp-footer__bottom">
+      <div class="sp-container">
+        <div class="sp-footer__bottom-inner">
+          <p class="sp-footer__copy">&copy; 2024 SimplePyme. Todos los derechos reservados.</p>
+          <p class="sp-footer__copy">Padre Mariano #103 Of. 201 — Providencia, Santiago — Metro Pedro de Valdivia</p>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- WhatsApp Float -->
+  <a href="https://wa.me/56920134015" target="_blank" rel="noopener noreferrer" class="sp-whatsapp-float"
+    aria-label="Contactar por WhatsApp">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z" />
+      <path
+        d="M12 0C5.374 0 0 5.373 0 12c0 2.117.549 4.107 1.508 5.845L.057 23.982l6.305-1.654A11.954 11.954 0 0012 24c6.627 0 12-5.374 12-12S18.627 0 12 0zm0 21.818c-1.9 0-3.67-.512-5.19-1.403l-.37-.22-3.842 1.008 1.027-3.748-.241-.386A9.799 9.799 0 012.182 12C2.182 6.57 6.568 2.182 12 2.182c5.43 0 9.818 4.388 9.818 9.818 0 5.43-4.388 9.818-9.818 9.818z" />
+    </svg>
+  </a>
+
+  <script src="sp-main.js"></script>
+</body>
+
+</html>
