@@ -4,6 +4,12 @@ import { useAuth } from '@/hooks/useAuth.jsx';
 import { Toaster } from '@/components/ui/toaster';
 import { Loader2 } from 'lucide-react';
 import { esDominioOficinaVirtual, esRutaPublicaOv } from '@/lib/ovDominio';
+import { BASE_APP, rutaSinBase } from '@/lib/rutaApp';
+
+// La raíz de simple-pyme.cl es la landing de la oficina virtual solo si la app
+// ocupa la raíz del dominio. En simple-pyme.cl/octopus/ (06-11-2026) la raíz
+// de la app es el CRM, como en Vercel.
+const landingEnLaRaiz = () => esDominioOficinaVirtual() && !BASE_APP;
 import ErrorDePantalla from '@/components/ui/ErrorDePantalla';
 
 const LoginPage = lazy(() => import('../components/autenticacion/LoginPage.jsx'));
@@ -81,7 +87,7 @@ function App() {
       {/* La de afuera cubre el login, las públicas y el propio MainPage; cada
           sección tiene además la suya dentro de MainPage, con el menú a salvo. */}
       <ErrorDePantalla>
-      <Suspense fallback={esRutaPublicaOv(window.location.pathname) || esDominioOficinaVirtual() ? (
+      <Suspense fallback={esRutaPublicaOv(rutaSinBase(window.location.pathname)) || landingEnLaRaiz() ? (
         // Quien llega desde un anuncio no ve la pantalla negra del CRM.
         <div className="h-screen w-full flex items-center justify-center bg-[#f6f7f5]">
           <Loader2 className="h-8 w-8 text-[#1fa34a] animate-spin" />
@@ -125,7 +131,7 @@ function App() {
           <Route path="/oficina-virtual" element={<LandingOficinaVirtual />} />
           <Route path="/oficina-virtual/contratar" element={<ContratarOficinaVirtual />} />
           <Route path="/oficina-virtual/solicitud/:token" element={<SolicitudOficinaVirtual />} />
-          {esDominioOficinaVirtual() && <Route path="/" element={<Navigate to={`/oficina-virtual${window.location.search}`} replace />} />}
+          {landingEnLaRaiz() && <Route path="/" element={<Navigate to={`/oficina-virtual${window.location.search}`} replace />} />}
 
           {/* --- 🔐 RUTAS PRIVADAS --- */}
           <Route element={<ProtectedRoute isAdminRequired={false} />}>

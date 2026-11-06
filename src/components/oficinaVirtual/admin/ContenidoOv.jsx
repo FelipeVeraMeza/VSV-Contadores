@@ -7,6 +7,7 @@ import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
 import { ovAdmin } from '@/services/ovApi';
 import { BTN, inputCls, Campo, Seccion, Interruptor } from '@/components/admin/AdminUI';
+import { rutaApp } from '@/lib/rutaApp';
 
 const area = `${inputCls} h-auto py-1.5 leading-snug`;
 const ETIQUETA_CHAT = {
@@ -56,7 +57,7 @@ export default function ContenidoOv() {
       <div className="rounded-xl border border-[#efe8dd] bg-white px-4 py-3">
         <div className="mb-2 flex items-center justify-between">
           <p className="text-[13px] font-semibold text-slate-800">Landing</p>
-          <a href="/oficina-virtual" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12px] text-slate-500 hover:text-slate-800">Ver la landing <ExternalLink size={11} /></a>
+          <a href={rutaApp('/oficina-virtual')} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12px] text-slate-500 hover:text-slate-800">Ver la landing <ExternalLink size={11} /></a>
         </div>
         <p className="mb-2 text-[11px] text-slate-400">El precio ($45.000 + IVA al año) lo pone el sistema y no se edita aquí.</p>
         {['encabezado', 'subtitulo'].map((k) => (

@@ -22,6 +22,10 @@ export const origenesOficinaVirtual = (url = process.env.OV_URL_PUBLICA || '') =
 const allowedOrigins = [
   FRONTEND_URL,
   ...origenesOficinaVirtual(),
+  // La app en el cPanel, bajo simple-pyme.cl/octopus/ (06-11-2026). El origen
+  // no lleva la ruta: es el dominio entero.
+  'https://simple-pyme.cl',
+  'https://www.simple-pyme.cl',
   'http://localhost:5173',
   'http://localhost:3000',
   'http://127.0.0.1:5173',

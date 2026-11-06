@@ -44,7 +44,8 @@ const queryClient = new QueryClient({
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <BrowserRouter>
+    {/* '/' en Vercel, '/octopus/' en simple-pyme.cl (ver lib/rutaApp.js). */}
+    <BrowserRouter basename={import.meta.env.BASE_URL}>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
             <App/>

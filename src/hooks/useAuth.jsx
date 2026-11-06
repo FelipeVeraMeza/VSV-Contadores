@@ -7,6 +7,7 @@ import { loginApi } from '../services/authService.js';
 import { saveUserApi, deleteUserApi } from '../services/userService.js';
 import { saveCompanyApi, deleteCompanyApi, getEmpresasListaApi } from '../services/companyService.js';
 import { cleanRut } from '../lib/rut';
+import { rutaApp, rutaSinBase } from '../lib/rutaApp.js';
 
 const AuthContext = createContext(null);
 
@@ -59,9 +60,9 @@ export const AuthProvider = ({ children }) => {
         
         // 3. Redirección
         if (typeof param === 'string' && param.includes("inactividad")) {
-            window.location.href = '/login?expired=true';
+            window.location.href = rutaApp('/login?expired=true');
         } else {
-            window.location.href = '/login';
+            window.location.href = rutaApp('/login');
         }
     }, [queryClient]);
 
@@ -273,7 +274,7 @@ export const AuthProvider = ({ children }) => {
             localStorage.setItem('selectedCompany', JSON.stringify(company));
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             queryClient.invalidateQueries({ queryKey: ['stats'] });
-            if (window.location.pathname !== '/dashboard') navigate('/dashboard');
+            if (rutaSinBase(window.location.pathname) !== '/dashboard') navigate('/dashboard');
         }
     }), [user, selectedCompany, loading, login, logout, saveUser, saveCompany, navigate, queryClient]);
 

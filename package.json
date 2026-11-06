@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --host :: --port 3000",
     "build": "vite build",
+    "build:octopus": "vite build --base=/octopus/ --outDir dist-octopus --emptyOutDir && node scripts/htaccess-octopus.mjs",
     "preview": "vite preview --host :: --port 3000",
     "server": "node ./src/server.js",
     "excel:import": "node ./AgregarDatosExcel/agregarDatos.mjs",

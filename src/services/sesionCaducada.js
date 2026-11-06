@@ -27,6 +27,8 @@
 // sesión ya no vale.
 // =====================================================================
 
+import { rutaApp, rutaSinBase } from '../lib/rutaApp.js';
+
 // Una sola vez. Con varias peticiones en vuelo —y siempre las hay: la campana,
 // el panel, la lista— el 401 llega repetido, y sin esta marca cada una
 // intentaría redirigir y limpiar por su cuenta.
@@ -51,8 +53,8 @@ export const sesionCaducada = () => {
     // `?expired=true` es lo que ya entendía el login para explicar el motivo:
     // se reutiliza en vez de inventar otro parámetro (ver useAuth.logout).
     try {
-        const yaEnLogin = window.location.pathname.startsWith('/login');
-        if (!yaEnLogin) window.location.href = '/login?expired=true';
+        const yaEnLogin = rutaSinBase(window.location.pathname).startsWith('/login');
+        if (!yaEnLogin) window.location.href = rutaApp('/login?expired=true');
     } catch { /* fuera del navegador (pruebas) no hay a dónde ir */ }
 
     return true;
