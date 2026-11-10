@@ -75,7 +75,7 @@ const LoginPage = ({ onLogin }) => {
       } else {
         toast({
           title: "Acceso Concedido",
-          description: "Bienvenido al ecosistema VSV Pro.",
+          description: "Bienvenido a Octopus.",
           className: "bg-emerald-500 border-none text-white",
         });
         // VOLVER A DONDE IBA · 06-10-2026
@@ -104,7 +104,7 @@ const LoginPage = ({ onLogin }) => {
   return (
     <>
       <Helmet>
-        <title>Acceso - VSV Pro</title>
+        <title>Acceso - Octopus</title>
       </Helmet>
       
       <div className="min-h-screen w-full flex items-center justify-center bg-[#fbfaf7] p-4 font-sans relative overflow-hidden">
@@ -127,7 +127,7 @@ const LoginPage = ({ onLogin }) => {
                   <ShieldCheck className="h-9 w-9 text-white" />
                 </motion.div>
                 <h1 className="text-4xl font-black text-[#1a1c1e] text-center tracking-tighter uppercase italic leading-none">
-                  VSV <span className="text-[#199b4d] text-3xl">PRO</span>
+                  OCTO<span className="text-[#199b4d]">PUS</span>
                 </h1>
                 <p className="text-slate-500 text-[10px] font-bold uppercase tracking-[0.4em] mt-3">
                   Sistema de Gestión Central
@@ -236,7 +236,7 @@ const LoginPage = ({ onLogin }) => {
           </motion.div>
           
           <div className="mt-8 flex items-center justify-center gap-4 text-[9px] text-slate-400 font-bold uppercase tracking-[0.3em]">
-             <span>VSV PRO v2.0</span>
+             <span>Octopus v2.0</span>
              <div className="w-1 h-1 bg-slate-300 rounded-full" />
              <span>Secure Access</span>
           </div>

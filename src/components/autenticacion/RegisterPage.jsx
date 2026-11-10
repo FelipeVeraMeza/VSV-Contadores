@@ -115,7 +115,7 @@ const RegisterPage = ({ onRegister }) => {
   return (
     <>
       <Helmet>
-        <title>Registro de Usuario - VSV Pro</title>
+        <title>Registro de Usuario - Octopus</title>
       </Helmet>
       
       <div className="min-h-screen w-full flex items-center justify-center bg-[#fbfaf7] p-4 font-sans relative overflow-hidden">

@@ -14,6 +14,7 @@ import { mesDe } from '../lib/vencimiento.js';
 import { esFechaValida, hoyChile, mesChile, diaDe } from '../lib/hoyChile.js';
 import { SQL_PRECIO_PLAN, generarCobrosDelMes, sincronizarFicha } from '../services/cobrosPorPlan.js';
 import { errorDePagoManual } from '../lib/pagoDeCobro.js';
+import { avisarPagoAlCliente, avisarCorreccionPago } from '../utils/avisoPagoCliente.js';
 
 // ============================================================================
 // CICLO DE COBRO MENSUAL (honorarios del despacho a sus clientes)
@@ -1156,8 +1157,18 @@ export const registrarAbono = async (req, res) => {
             },
         });
 
+        // «Avisar al cliente» (10-11-2026): el correo de pago registrado. El
+        // abono ya está guardado; si el aviso falla, se informa y nada más.
+        const aviso = req.body?.avisarCliente === true
+            ? await avisarPagoAlCliente({
+                usuario: { usuarioId: req.user?.usuarioId || null, nombre: req.user?.nombre || null, organizacionId },
+                cobroId: cobro.id, monto: montoAbono, fecha: fechaPago || hoyChile(), medio: medioPago || null,
+            })
+            : null;
+
         return res.json({
             success: true,
+            aviso,
             message: (saldo.falta === 0
                 ? 'Pago registrado. El cobro queda pagado por completo.'
                 : `Pago registrado. Quedan $${saldo.falta.toLocaleString('es-CL')} por cobrar.`)
@@ -1200,7 +1211,10 @@ export const eliminarAbono = async (req, res) => {
             detalle: { abonoId, monto: parseFloat(rows[0].monto) || 0, saldo, estado: estadoFinal },
         });
 
-        return res.json({ success: true, message: 'Pago borrado.', saldo, estado: estadoFinal });
+        // Mismo caso que revertir: si se le avisó el pago, se le corrige (10-11-2026).
+        const correccion = await avisarCorreccionPago({
+            usuario: { usuarioId: req.user?.usuarioId || null, nombre: req.user?.nombre || null, organizacionId }, cobroId: cobro.id });
+        return res.json({ success: true, message: 'Pago borrado.', saldo, estado: estadoFinal, correccion });
     } catch (err) {
         console.error('❌ Error borrando el pago parcial:', err.message);
         return res.status(500).json({ success: false, message: 'Error al borrar el pago parcial.' });
@@ -1388,7 +1402,13 @@ export const cambiarEstadoCobro = async (req, res) => {
             });
         }
         if (!rows.length) return res.status(404).json({ success: false, message: 'Cobro no encontrado.' });
-        return res.json({ success: true, message: 'Estado actualizado.' });
+        // CORRECCIÓN AL CLIENTE (10-11-2026): si se le dijo «su pago quedó
+        // registrado» y ahora se revierte, se le escribe. El motivo de la
+        // reversión es interno y no va en el correo. null = no había que corregir.
+        const correccion = revierte
+            ? await avisarCorreccionPago({ usuario: { usuarioId: req.user?.usuarioId || null, nombre: req.user?.nombre || null, organizacionId }, cobroId: id })
+            : null;
+        return res.json({ success: true, message: 'Estado actualizado.', correccion });
     } catch (err) {
         console.error('❌ Error cambiando estado del cobro:', err.message);
         return res.status(500).json({ success: false, message: 'Error al actualizar el estado.' });

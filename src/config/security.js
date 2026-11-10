@@ -179,6 +179,23 @@ export const envioMasivoLimiter = rateLimit({
 // «Pedir un cambio» desde la ficha de un cliente (28-10-2026). Cada pedido
 // crea un ticket y un aviso para la oficina: cinco por hora alcanzan de sobra
 // para quien de verdad necesita algo, y cortan el botón apretado veinte veces.
+// RESERVAR REUNIONES Y ENVIAR GASTOS · 10-11-2026
+// Compartían el freno de «Pedir un cambio» (5 por hora) y contaban también los
+// intentos con error: un cliente que corregía su planilla tres veces quedaba
+// bloqueado una hora. Acá solo cuenta lo que salió bien, y el tope es más alto.
+export const portalClienteLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 15,
+  skipFailedRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.usuarioId || ipKeyGenerator(req.ip),
+  message: {
+    success: false,
+    message: 'Hiciste varias solicitudes en la última hora. Espera un poco o escríbenos por WhatsApp si es urgente.'
+  }
+});
+
 export const pedidoClienteLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 5,

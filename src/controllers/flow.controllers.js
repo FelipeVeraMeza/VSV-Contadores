@@ -4,6 +4,8 @@ import * as pf from '../services/flow/pagosFlow.js'
 import { ErrorFlow } from '../services/flow/flowApi.js'
 import { registrar } from '../utils/bitacora.js'
 import { estadoSincronizacionFlow } from '../utils/sincronizacionFlow.js'
+import { avisarPagoAlCliente } from '../utils/avisoPagoCliente.js'
+import { hoyChile } from '../lib/hoyChile.js'
 
 const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const usuarioDe = (req) => ({ id: req.user?.usuarioId || null, nombre: req.user?.nombre || null })
@@ -249,7 +251,23 @@ export const pagarCobro = async (req, res) => {
         detalle: { medio: b.medio, pago: b.pago || null, fecha: b.fecha || null, pagadoPor: b.pagadoPor || null, aceptarDiferencia: b.aceptarDiferencia === true },
       })
     }
-    return res.json({ success: true, ...r })
+    // «Avisar al cliente» (10-11-2026): solo si quien registra lo deja marcado.
+    // El pago ya está guardado: si el aviso falla, se informa y nada más.
+    // Un pago repartido avisa una vez por factura (cada una tiene su folio).
+    let aviso = null
+    if (b.avisarCliente === true) {
+      const usuario = { usuarioId: req.user?.usuarioId || null, nombre: req.user?.nombre || null, organizacionId: org(req) }
+      const avisos = []
+      const porFactura = r.ligado ? r.aplicado.map((a) => ({ cobroId: a.cobroId, monto: a.monto })) : [{ cobroId: req.params.cobroId, monto: r.monto }]
+      for (const f of porFactura) {
+        avisos.push(await avisarPagoAlCliente({
+          usuario, cobroId: f.cobroId, monto: f.monto, medio: b.medio,
+          fecha: r.ligado ? null : (b.fecha || hoyChile()),
+        }))
+      }
+      aviso = avisos.find((a) => !a.enviado) || avisos[0] || null
+    }
+    return res.json({ success: true, ...r, aviso })
   } catch (e) {
     if (e instanceof pf.ErrorPago && e.diferencia) {
       return res.status(409).json({ success: false, message: e.message, diferencia: e.diferencia })

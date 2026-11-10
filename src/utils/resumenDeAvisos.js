@@ -299,7 +299,7 @@ export const armarHtml = ({ porProyecto, total, nombre }) => {
             <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
               <tr>
                 <td style="font-family:Arial,Helvetica,sans-serif;font-size:13px;
-                           font-weight:bold;color:${COLOR.tinta};letter-spacing:.5px">VSV PRO</td>
+                           font-weight:bold;color:${COLOR.tinta};letter-spacing:.5px">OCTOPUS</td>
                 <td align="right" style="font-family:Arial,Helvetica,sans-serif;
                            font-size:11px;color:${COLOR.tenue}">Resumen de tareas</td>
               </tr>
@@ -359,7 +359,7 @@ export const armarHtml = ({ porProyecto, total, nombre }) => {
                      font-size:11px;line-height:17px;color:${COLOR.tenue}">
             ${nombre ? `Para ${escapar(nombre)}. ` : ''}Este resumen agrupa los cambios de los
             últimos minutos para no llenarte la bandeja.<br>
-            Aviso automático de VSV PRO · no respondas a este correo.
+            Aviso automático de Octopus · no respondas a este correo.
           </td>
         </tr>
       </table>

@@ -33,7 +33,8 @@ export async function crearAsientoAuxiliar(client, { empId, fecha, tipo, glosa, 
     await client.query(
       `INSERT INTO comprobantes_detalle (id, comprobante_id, cuenta_codigo, rut_asociado, debe, haber)
        VALUES (gen_random_uuid(), $1, $2, $3, $4, $5)`,
-      [comp.id, l.cuenta, rut || null, l.debe, l.haber]
+      // Cada línea puede traer su propio RUT (gastos menores: el de cada proveedor, 10-11-2026).
+      [comp.id, l.cuenta, (l.rut !== undefined ? l.rut : rut) || null, l.debe, l.haber]
     );
   }
   return { id: comp.id, numero };

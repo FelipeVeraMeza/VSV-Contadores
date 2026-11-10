@@ -29,6 +29,7 @@ import { saldoDeCobro } from '../lib/montosCobro.js';
 import { hoyChile } from '../lib/hoyChile.js';
 import { registrar } from '../utils/bitacora.js';
 import { notificarA } from '../utils/notificaciones.js';
+import { responsableDeEmpresa } from '../utils/responsablePorDefecto.js';
 import { credencialesParaFacturar, describirCredenciales } from '../utils/credencialesFacturacion.js';
 import { claveDeCuenta, cuentaOcupada, tomarCuenta, soltarCuenta, motivoOcupada } from '../utils/candadoSii.js';
 import { emitirFacturaPuppeteer, estadoFacturaManual } from '../components/facturacion/scripts/factura_manual.mjs';
@@ -66,7 +67,7 @@ const rutLegible = (cifrado) => {
  * La empresa, si es del cliente de la sesión. null = 404, nunca "sin filtro".
  * La principal (la firma) queda fuera aunque alguien la asigne por error.
  */
-const empresaDelPortal = async (req, empresaId) => {
+export const empresaDelPortal = async (req, empresaId) => {
     if (!await empresaPermitida(req, empresaId)) return null;
     const { rows: [e] } = await pool.query(
         `SELECT id, razon_social, rut_encrypted, giro, regimen_tributario, email_corporativo,
@@ -628,12 +629,8 @@ export const pedirCambio = async (req, res) => {
     if (mensaje.length > LARGO_PEDIDO.max) return res.status(400).json({ success: false, message: `Máximo ${LARGO_PEDIDO.max} caracteres.` });
 
     try {
-        const { rows: [destino] } = await pool.query(
-            `SELECT COALESCE(
-                (SELECT responsable_id FROM empresa WHERE id = $1),
-                (SELECT id FROM usuario WHERE rol = 'Administrador' AND activo
-                    AND organizacion_id IS NOT DISTINCT FROM $2::uuid ORDER BY created_at LIMIT 1)) AS id`,
-            [empresa.id, req.user.organizacionId || null]);
+        // Responsable de la empresa → responsable por defecto → admin más antiguo (10-11-2026).
+        const destino = await responsableDeEmpresa(empresa.id, req.user.organizacionId || null);
 
         const titulo = `Pedido de ${empresa.razon_social}: ${mensaje.split('\n')[0].slice(0, 80)}`;
         const { rows: [tarea] } = await pool.query(

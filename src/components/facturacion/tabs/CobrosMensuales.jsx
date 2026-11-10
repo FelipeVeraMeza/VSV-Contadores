@@ -330,7 +330,12 @@ const PanelPagosParciales = ({ cobro, sessionId, onCambio, onCerrar }) => {
       const res = await eliminarAbonoApi(sessionId, cobro.id, abono.id);
       const d = await res.json();
       if (d?.success) {
-        toast({ title: 'Pago borrado', description: `Quedan ${clp(d.saldo?.falta)} por cobrar.` });
+        toast({
+          title: 'Pago borrado',
+          description: `Quedan ${clp(d.saldo?.falta)} por cobrar.${d.correccion
+            ? (d.correccion.enviado ? ` Se le mandó la corrección al cliente (${d.correccion.para}).` : ` Ojo: al cliente se le había avisado el pago y la corrección no salió (${d.correccion.motivo}).`)
+            : ''}`,
+        });
         await traer();
         onCambio?.();
       } else {
@@ -1038,6 +1043,15 @@ const CobrosMensuales = () => {
       const res = await cambiarEstadoCobroApi(user.sessionId, cobro.id, estado, motivo?.trim());
       const d = await res.json();
       if (d?.success) {
+        if (d.correccion) {
+          toast({
+            title: d.correccion.enviado ? 'Se le avisó al cliente' : 'No se pudo avisar al cliente',
+            description: d.correccion.enviado
+              ? `Le habíamos dicho que su pago estaba registrado: se le mandó la corrección a ${d.correccion.para}.`
+              : `Le habíamos dicho que su pago estaba registrado y la corrección no salió (${d.correccion.motivo}). Avísale tú.`,
+            ...(d.correccion.enviado ? {} : { variant: 'destructive' }),
+          });
+        }
         setCobros(prev => prev.map(c => c.id === cobro.id ? { ...c, estado, vencido: false } : c));
         cargar();
       } else {

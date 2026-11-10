@@ -873,8 +873,16 @@ export async function candidatosDeCobro({ organizacionId, cobroId }) {
         AND COALESCE(fecha_pago, created_at) >= $2::date
       ORDER BY fecha_pago DESC NULLS LAST LIMIT 300`, [organizacionId || null, desde])
   let bancoRows = []
+  // HASTA DÓNDE LLEGA LA CARTOLA · 10-11-2026. «Solo muestra los depósitos de
+  // mayo» no eran fechas malas: la cartola de la oficina no se cargaba desde el
+  // 09-06 y llegaba al 29-05. El diálogo ahora lo dice, en vez de mostrar una
+  // lista corta que parece un error.
+  let cartolaHasta = null
   if (propia) {
-    ({ rows: bancoRows } = await pool.query(
+    const { rows: [u] } = await pool.query(
+      `SELECT to_char(max(fecha), 'YYYY-MM-DD') AS hasta FROM movimientos_bancarios WHERE empresa_id = $1`, [propia.id])
+    cartolaHasta = u?.hasta || null
+    ;({ rows: bancoRows } = await pool.query(
       `SELECT id, to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion, documento, abono::float8 AS abono
          FROM movimientos_bancarios
         WHERE empresa_id = $1 AND abono > 0 AND estado = 'PENDIENTE' AND fecha >= $2::date
@@ -925,6 +933,7 @@ export async function candidatosDeCobro({ organizacionId, cobroId }) {
       ...x, otraFactura: otraFactura ? { folio: otraFactura.folio, empresa: otraFactura.empresa } : null,
     })),
     cartola: !!propia,
+    cartolaHasta,
   }
 }
 
@@ -1013,7 +1022,8 @@ export async function pagarCobro({
         RETURNING id, TRIM(folio) AS folio`,
       [cobroId, fecha || null, medio, quien, textoNota, usuario?.id || null, usuario?.nombre || null])
     if (!cm) throw new ErrorPago('La factura cambió mientras la marcabas: recarga e intenta de nuevo.', 409)
-    return { folio: cobro.folio, empresa: cobro.empresa, ligado: false, medio }
+    // `monto`: lo que se pagó, o sea lo que debía. Lo usa el aviso al cliente (10-11-2026).
+    return { folio: cobro.folio, empresa: cobro.empresa, ligado: false, medio, monto: cobro.saldo }
   })
 }
 

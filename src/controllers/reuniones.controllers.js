@@ -26,6 +26,7 @@ import { registrar } from '../utils/bitacora.js';
 import { notificarA } from '../utils/notificaciones.js';
 import { configVideo, dominioVideo } from '../utils/videoReunion.js';
 import { confirmarReunionAlCliente, avisarCambioAlCliente } from '../utils/confirmacionReunion.js';
+import { clientesEntre, avisarClientesDeReunion } from '../utils/avisoReunionCliente.js';
 import { instanteDesdeTexto } from '../lib/hoyChile.js';
 import { ES_UUID } from '../middleware/uuid.middleware.js';
 import { juzgarPermisoTarea } from '../utils/permisosTarea.js';
@@ -270,7 +271,10 @@ export const crearReunion = async (req, res) => {
             })
             : null;
 
-        await notificarA(invitados.filter(x => x !== uid), ahora
+        // Las cuentas de CLIENTE invitadas no reciben el aviso interno: abajo
+        // les va su propio correo, con cómo entrar desde su Inicio (10-11-2026).
+        const clientesInvitados = await clientesEntre(invitados.filter(x => x !== uid));
+        await notificarA(invitados.filter(x => x !== uid && !clientesInvitados.has(x)), ahora
             ? {
                 actor: req.user,
                 tipo: 'reunion_ahora',                       // sin correo, a propósito
@@ -304,6 +308,9 @@ export const crearReunion = async (req, res) => {
             organizacionId: req.user?.organizacionId || null,
             enlace: completa.enlace,          // ya lo arma `reunionCompleta`
         });
+        if (clientesInvitados.size && !ahora) {
+            await avisarClientesDeReunion({ reunionId: id, tipo: 'agendada', remitenteId: uid, soloA: clientesInvitados });
+        }
 
         await registrar(req, {
             modulo: 'reuniones', accion: 'crear', entidad: 'reunion', entidadId: id,
@@ -373,12 +380,16 @@ export const entrarReunion = async (req, res) => {
         // una variable de entorno, sin recompilar ni redesplegar la pantalla.
         const video = configVideo({ usuario: req.user, sala: r.sala });
 
+        // Al CLIENTE no le viajan las notas: son lo que anota la oficina (10-11-2026).
+        const completa = await reunionCompleta(r.id);
+        if (req.user?.rol === 'Cliente' && completa) delete completa.notas;
+
         return res.json({
             success: true,
             sala: video.sala,
             dominio: video.dominio,
             jwt: video.jwt,
-            reunion: await reunionCompleta(r.id),
+            reunion: completa,
         });
     } catch (error) {
         console.error('❌ Error entrando a la reunión:', error.message);
@@ -636,7 +647,8 @@ export const cancelarReunion = async (req, res) => {
         const { rows: otros } = await pool.query(
             `SELECT usuario_id FROM reunion_participante WHERE reunion_id=$1 AND usuario_id <> $2`,
             [rows[0].id, req.user?.usuarioId || null]);
-        await notificarA(otros.map(o => o.usuario_id), {
+        const clientesC = await clientesEntre(otros.map(o => o.usuario_id));
+        await notificarA(otros.map(o => o.usuario_id).filter(x => !clientesC.has(x)), {
             actor: req.user, tipo: 'reunion_cancelada',
             titulo: `Se canceló la reunión: ${rows[0].titulo}`,
             entidad: 'reunion', entidadId: rows[0].id,
@@ -648,6 +660,7 @@ export const cancelarReunion = async (req, res) => {
         const confirmacion = await avisarCambioAlCliente(completa, {
             organizacionId: req.user?.organizacionId || null, motivo: 'cancelada',
         });
+        if (clientesC.size) await avisarClientesDeReunion({ reunionId: rows[0].id, tipo: 'cancelada', remitenteId: req.user?.usuarioId || null });
 
         return res.json({ success: true, confirmacion });
     } catch (error) {
@@ -717,7 +730,8 @@ export const reagendarReunion = async (req, res) => {
         const { rows: otros } = await pool.query(
             `SELECT usuario_id FROM reunion_participante WHERE reunion_id=$1 AND usuario_id <> $2`,
             [rows[0].id, req.user?.usuarioId || null]);
-        await notificarA(otros.map(o => o.usuario_id), {
+        const clientesR = await clientesEntre(otros.map(o => o.usuario_id));
+        await notificarA(otros.map(o => o.usuario_id).filter(x => !clientesR.has(x)), {
             actor: req.user, tipo: 'reunion_agendada',
             titulo: `Se movió la reunión: ${completa.titulo}`,
             descripcion: `Ahora es el ${new Date(completa.iniciaAt).toLocaleString('es-CL', {
@@ -729,6 +743,7 @@ export const reagendarReunion = async (req, res) => {
         const confirmacion = await avisarCambioAlCliente(completa, {
             organizacionId: req.user?.organizacionId || null, motivo: 'reagendada',
         });
+        if (clientesR.size) await avisarClientesDeReunion({ reunionId: rows[0].id, tipo: 'cambiada', remitenteId: req.user?.usuarioId || null });
 
         await registrar(req, {
             modulo: 'reuniones', accion: 'editar', entidad: 'reunion', entidadId: rows[0].id,

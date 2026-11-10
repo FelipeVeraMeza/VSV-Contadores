@@ -30,13 +30,18 @@ const RUTAS_DEL_CLIENTE = [
   { exacta: '/api/dte-consulta/historial', metodos: ['GET'] },    // Historial de documentos
   { exacta: '/api/dte-consulta/compras', metodos: ['GET'] },
   { prefijo: '/api/dte-consulta/documento', metodos: ['GET'] },
+  // Entrar y salir de SUS reuniones (10-11-2026). Solo esas dos acciones: crear,
+  // invitar, terminar o cancelar siguen cerradas. Que la reunión sea suya lo
+  // controla `puedoVerla` (ser participante) dentro del controlador.
+  { patron: /^\/api\/reuniones\/[0-9a-f-]{36}\/(entrar|salir)$/i, metodos: ['POST'] },
 ];
 
-const clientePuedeEntrar = (req) => {
+export const clientePuedeEntrar = (req) => {
   const ruta = String(req.originalUrl || '').split('?')[0].replace(/\/+$/, '');
-  return RUTAS_DEL_CLIENTE.some(({ prefijo, exacta, metodos }) => {
+  return RUTAS_DEL_CLIENTE.some(({ prefijo, exacta, patron, metodos }) => {
     if (metodos && !metodos.includes(req.method)) return false;
     if (exacta) return ruta === exacta;
+    if (patron) return patron.test(ruta);
     return ruta === prefijo || ruta.startsWith(`${prefijo}/`);
   });
 };
@@ -156,7 +161,7 @@ export const requireAdmin = (req, res, next) => {
   if (req.user?.rol !== 'Administrador') {
     return res.status(403).json({
       success: false,
-      message: "Acceso Denegado: Esta acción requiere privilegios de Administrador de VSV Pro."
+      message: "Acceso Denegado: Esta acción requiere privilegios de Administrador de Octopus."
     });
   }
   next();

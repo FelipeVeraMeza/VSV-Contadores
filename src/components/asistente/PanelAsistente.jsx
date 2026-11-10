@@ -781,7 +781,7 @@ export default function PanelAsistente({ modo = 'flotante', onModo }) {
                       : estado.motivo === 'modelo_caido'
                         ? 'El asistente está conectado pero el modelo no responde. Vuelve a intentar en un rato.'
                         : 'No se pudo conectar con el asistente. Vuelve a intentar en un rato.'}
-                    {' '}Puedes seguir usando el resto de VSV PRO con normalidad.
+                    {' '}Puedes seguir usando el resto de Octopus con normalidad.
                   </p>
                 </div>
               )}

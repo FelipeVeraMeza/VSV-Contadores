@@ -69,7 +69,7 @@ const Documentacion = () => {
 
     return (
         <>
-            <Helmet><title>Documentación · VSV PRO</title></Helmet>
+            <Helmet><title>Documentación · Octopus</title></Helmet>
             <div className="h-full flex flex-col gap-3">
                 <div>
                     <h2 className="text-[15px] font-semibold text-slate-900 tracking-[-0.01em] flex items-center gap-2">

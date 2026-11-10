@@ -65,7 +65,7 @@ function Reglas({ credenciales }) {
     <Marco error={error} cargando={reglas === null}>
       <p className="text-[12px] text-slate-500">
         Se enseñan conversando: «si preguntan por el horario, responde…» o «cuando diga los colgados me refiero a morosos».
-        Sirven de inmediato en tu organización, pero nunca reemplazan un dato de VSV PRO ni una respuesta con fuente.
+        Sirven de inmediato en tu organización, pero nunca reemplazan un dato de Octopus ni una respuesta con fuente.
       </p>
       {reglas?.length === 0 && <Vacio>Todavía no hay reglas.</Vacio>}
       {reglas?.map((r) => (

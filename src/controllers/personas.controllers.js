@@ -915,7 +915,7 @@ export const catalogosCRM = async (req, res) => {
         const [etiq, ejec, serv] = await Promise.all([
             pool.query(`SELECT id, nombre, color FROM etiqueta ORDER BY nombre`),
             pool.query(
-                `SELECT id, nombre FROM usuario
+                `SELECT id, nombre, rol::text = 'Cliente' AS es_cliente FROM usuario
                  WHERE activo = true AND organizacion_id IS NOT DISTINCT FROM $1::uuid
                  ORDER BY nombre`, [org]),
             pool.query(`SELECT id, nombre, categoria FROM servicio
@@ -943,7 +943,10 @@ export const catalogosCRM = async (req, res) => {
         return res.json({
             success: true,
             etiquetas: etiq.rows,
-            ejecutivos: ejec.rows.map(u => ({ id: u.id, nombre: u.nombre })),
+            // `esCliente` (10-11-2026): Reuniones muestra las cuentas de cliente
+            // aparte. OJO: esta lista incluye clientes; para ASIGNAR un ejecutivo
+            // hay que filtrarlos (hallazgo anotado como tarea aparte).
+            ejecutivos: ejec.rows.map(u => ({ id: u.id, nombre: u.nombre, esCliente: u.es_cliente === true })),
             servicios: serv.rows.map(s => ({ id: s.id, nombre: s.nombre, categoria: s.categoria })),
             estadosComerciales,
             accionesSugeridas: ['Llamar', 'Enviar WhatsApp', 'Enviar correo', 'Agendar reunión', 'Hacer seguimiento'],

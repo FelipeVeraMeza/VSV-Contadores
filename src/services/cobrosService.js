@@ -93,9 +93,9 @@ export const getAbonosApi = (sessionId, cobroId) =>
   fetchWithAuth(`/cobros/${cobroId}/abonos`, sessionId);
 
 // `excedenteASaldoFavor`: el cliente pagó de más y lo que sobra queda a su favor.
-export const registrarAbonoApi = (sessionId, cobroId, { monto, fecha, medioPago, nota, excedenteASaldoFavor } = {}) =>
+export const registrarAbonoApi = (sessionId, cobroId, { monto, fecha, medioPago, nota, excedenteASaldoFavor, avisarCliente } = {}) =>
   fetchWithAuth(`/cobros/${cobroId}/abonos`, sessionId,
-    { method: 'POST', body: { monto, fecha, medioPago, nota, ...(excedenteASaldoFavor ? { excedenteASaldoFavor: true } : {}) } });
+    { method: 'POST', body: { monto, fecha, medioPago, nota, ...(excedenteASaldoFavor ? { excedenteASaldoFavor: true } : {}), ...(avisarCliente ? { avisarCliente: true } : {}) } });
 
 export const eliminarAbonoApi = (sessionId, cobroId, abonoId) =>
   fetchWithAuth(`/cobros/${cobroId}/abonos/${abonoId}`, sessionId, { method: 'DELETE' });

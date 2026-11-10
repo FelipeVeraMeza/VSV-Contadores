@@ -292,7 +292,8 @@ export const LlamadaProvider = ({ children }) => {
         // La pantalla vive en Comunicaciones desde el 27-08-2026; antes estaba en
         // Tickets. Si esta ruta queda vieja, «volver a la reunión» lleva a una
         // pantalla sin hueco y la llamada se queda flotando sin acoplarse.
-        navigate('/comunicaciones?sub=reuniones');
+        // El cliente no tiene Comunicaciones: su hueco está en su Inicio (10-11-2026).
+        navigate(getUser()?.rol === 'Cliente' ? '/dashboard' : '/comunicaciones?sub=reuniones');
     }, [navigate]);
 
     // Recargar la página SÍ corta la llamada —el navegador tira el iframe— y es

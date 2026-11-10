@@ -24,3 +24,19 @@ export const getReceptoresPortalApi = (sessionId, empresaId, rut = '') =>
 // «Pedir un cambio» desde su ficha: entra como ticket a la oficina.
 export const pedirCambioPortalApi = (sessionId, empresaId, mensaje) =>
     fetchWithAuth(`/portal/empresas/${empresaId}/pedidos`, sessionId, { method: 'POST', body: { mensaje } });
+
+// Reuniones y gastos menores desde su Inicio (10-11-2026).
+export const getReunionesPortalApi = (sessionId) =>
+    fetchWithAuth('/portal/reuniones', sessionId);
+
+export const agendarReunionPortalApi = (sessionId, empresaId, { iniciaAt, tema }) =>
+    fetchWithAuth(`/portal/empresas/${empresaId}/reuniones`, sessionId, { method: 'POST', body: { iniciaAt, tema } });
+
+export const enviarGastosPortalApi = (sessionId, empresaId, { nombre, dataBase64, respaldos = [] }) =>
+    fetchWithAuth(`/portal/empresas/${empresaId}/gastos-menores`, sessionId, { method: 'POST', body: { nombre, dataBase64, respaldos } });
+
+export const cancelarReunionPortalApi = (sessionId, reunionId) =>
+    fetchWithAuth(`/portal/reuniones/${reunionId}/cancelar`, sessionId, { method: 'POST' });
+
+export const reagendarReunionPortalApi = (sessionId, reunionId, iniciaAt) =>
+    fetchWithAuth(`/portal/reuniones/${reunionId}`, sessionId, { method: 'PATCH', body: { iniciaAt } });

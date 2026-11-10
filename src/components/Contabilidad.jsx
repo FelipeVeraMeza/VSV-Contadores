@@ -9,11 +9,12 @@ import AsientosContables from '@/components/contabilidad/AsientosContables';
 import ConciliacionBancaria from '@/components/contabilidad/ConciliacionBancaria';
 import ReportesHub from '@/components/contabilidad/ReportesHub';
 import GestionCaja from '@/components/contabilidad/GestionCaja';
+import GastosMenoresContador from '@/components/contabilidad/GastosMenoresContador';
 import CampoFecha from '@/components/ui/CampoFecha';
 import { hoyChile } from '@/lib/hoyChile';
 
 const TITULOS = {
-  compras: 'Compras', ventas: 'Ventas', honorarios: 'Honorarios',
+  compras: 'Compras', ventas: 'Ventas', honorarios: 'Honorarios', 'gastos-menores': 'Gastos menores',
   recaudaciones: 'Recaudaciones', pagos: 'Pagos', centralizacion: 'Centralización',
   traspaso: 'Traspaso Apertura', reportes: 'Reportería',
 };
@@ -144,6 +145,7 @@ const Contabilidad = () => {
       case 'compras':       return <MovimientosContables empresaId={empresaId} tipoInicial="compras" ocultarTabs rango={rango} />;
       case 'ventas':        return <MovimientosContables empresaId={empresaId} tipoInicial="ventas" ocultarTabs rango={rango} />;
       case 'honorarios':    return <MovimientosContables empresaId={empresaId} tipoInicial="honorarios" ocultarTabs rango={rango} />;
+      case 'gastos-menores':return <GastosMenoresContador empresaId={empresaId} />;
       case 'recaudaciones': return <GestionCaja empresaId={empresaId} rango={rango} tipo="recaudacion" />;
       case 'pagos':         return <GestionCaja empresaId={empresaId} rango={rango} tipo="pago" />;
       case 'centralizacion':return <AsientosContables empresaId={empresaId} rango={rango} />;

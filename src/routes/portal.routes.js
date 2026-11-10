@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { requireSession } from '../middleware/auth.js';
-import { envioMasivoLimiter, pedidoClienteLimiter } from '../config/security.js';
+import { envioMasivoLimiter, pedidoClienteLimiter, portalClienteLimiter } from '../config/security.js';
 import { resumen, ficha, emitirFactura, progreso, receptores, pedirCambio } from '../controllers/portal.controllers.js';
+import { listarReunionesCliente, agendarReunionCliente, enviarGastosMenores, cancelarReunionCliente, reagendarReunionCliente } from '../controllers/portalAgenda.controllers.js';
 
 // Lo que la página necesita para una cuenta de CLIENTE y no existía para la
 // oficina: el resumen de compras y ventas del Dashboard, la ficha en solo
@@ -29,5 +30,12 @@ router.get('/progreso', progreso);
 router.get('/empresas/:id/receptores', receptores);
 // Cada pedido es un ticket y un aviso para la oficina: con freno propio.
 router.post('/empresas/:id/pedidos', pedidoClienteLimiter, pedirCambio);
+// Reuniones y gastos menores desde su Inicio (10-11-2026). Entrar y salir de
+// la sala usan /api/reuniones/:id/entrar|salir (ver RUTAS_DEL_CLIENTE).
+router.get('/reuniones', listarReunionesCliente);
+router.post('/empresas/:id/reuniones', portalClienteLimiter, agendarReunionCliente);
+router.post('/reuniones/:id/cancelar', portalClienteLimiter, cancelarReunionCliente);
+router.patch('/reuniones/:id', portalClienteLimiter, reagendarReunionCliente);
+router.post('/empresas/:id/gastos-menores', portalClienteLimiter, enviarGastosMenores);
 
 export default router;

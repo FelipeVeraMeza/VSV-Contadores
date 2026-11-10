@@ -35,6 +35,7 @@ import reunionesRoutes from './routes/reuniones.routes.js';
 import dteRoutes from "./routes/dte.routes.js";
 import accountingRoutes from './routes/accounting.routes.js';
 import reporteriaRoutes from './routes/reporteria.routes.js';
+import gastosMenoresRoutes from './routes/gastosMenores.routes.js';
 import rrhhRoutes from './routes/rrhh.routes.js';
 import rentaRoutes from './routes/renta.routes.js';
 import bancoRoutes from './routes/bancos.routes.js';
@@ -60,6 +61,7 @@ import ovPublicoRoutes from './routes/ovPublico.routes.js';
 import ovRoutes from './routes/ov.routes.js';
 import { iniciarBarridoOficinaVirtual } from './utils/barridoOficinaVirtual.js';
 import { iniciarRecordatoriosProgramados } from './utils/recordatoriosProgramados.js';
+import { iniciarRecordatorioReunionesCliente } from './utils/avisoReunionCliente.js';
 import { iniciarBarridoIa } from './utils/barridoIa.js';
 import { cerrarCampanasZombi } from "./controllers/correos.controllers.js";
 import { reconectarSesionesGuardadas } from "./services/whatsapp/whatsappBot.js";
@@ -165,6 +167,8 @@ app.use('/api/reuniones', apiLimiter, requireSession, reunionesRoutes);
 app.use('/api/accounting', apiLimiter, requireSession, requireModulo('contabilidad'), accountingRoutes);
 // REPORTERÍA · 28-10-2026. Dashboard y libros auxiliares de Contabilidad: mismo candado de módulo.
 app.use('/api/reporteria', apiLimiter, requireSession, requireModulo('contabilidad'), reporteriaRoutes);
+// Gastos menores que sube el cliente: el contador los autoriza y se contabilizan (10-11-2026).
+app.use('/api/gastos-menores', apiLimiter, requireSession, requireModulo('contabilidad'), gastosMenoresRoutes);
 app.use('/api/rrhh', apiLimiter, requireSession, requireModulo('rrhh'), rrhhRoutes);
 app.use('/api/renta', apiLimiter, requireSession, requireModulo('operacion_renta'), rentaRoutes);
 app.use('/api/bancos', apiLimiter, bancoRoutes);
@@ -550,6 +554,8 @@ if (!SOLO_API) {
     // Recordatorios de pago los días que cada organización eligió (27-10-2026).
     // Revisa a las 10:00, pero no manda nada a quien no los activó.
     iniciarRecordatoriosProgramados();
+    // El día de una reunión, a las 08:00, correo al cliente que participa (10-11-2026).
+    iniciarRecordatorioReunionesCliente();
 }
 
 // `/static` servía la carpeta `tmp` SIN sesión: ahí se escriben los adjuntos de

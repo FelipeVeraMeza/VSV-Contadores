@@ -170,7 +170,7 @@ const CrearReunionModal = ({ onClose, onCreada, usuarios, ahoraPorDefecto, fecha
                     <div>
                         <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Con quién</span>
                         <div className="flex flex-wrap gap-1.5 mt-1">
-                            {usuarios.filter(u => u.id !== yo).map(u => (
+                            {usuarios.filter(u => u.id !== yo && !u.esCliente).map(u => (
                                 <button type="button" key={u.id} onClick={() => toggle(u.id)}
                                     className={`text-[10px] font-bold px-2 py-1 rounded-lg border transition-colors ${
                                         form.participantes.includes(u.id)
@@ -181,6 +181,26 @@ const CrearReunionModal = ({ onClose, onCreada, usuarios, ahoraPorDefecto, fecha
                             ))}
                         </div>
                     </div>
+
+                    {/* CUENTAS DE CLIENTE (10-11-2026): el cliente que tiene acceso a la
+                        plataforma. Invitado acá, ve la reunión en su Inicio, entra desde
+                        ahí y le llega su propio correo (no el aviso interno). */}
+                    {usuarios.some(u => u.esCliente) && (
+                        <div>
+                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Cuenta del cliente (entra desde su Inicio)</span>
+                            <div className="flex flex-wrap gap-1.5 mt-1">
+                                {usuarios.filter(u => u.esCliente).map(u => (
+                                    <button type="button" key={u.id} onClick={() => toggle(u.id)}
+                                        className={`text-[10px] font-bold px-2 py-1 rounded-lg border transition-colors ${
+                                            form.participantes.includes(u.id)
+                                                ? 'bg-sky-600 border-sky-500 text-white'
+                                                : 'bg-slate-50 border-[#efe8dd] text-slate-500'}`}>
+                                        {u.nombre}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
 
                     {/* El cliente. Es opcional: una reunión interna no tiene. */}
                     <div>

@@ -69,6 +69,8 @@ function MainPage() {
     { id: 'compras',        name: 'Compras',           icon: ShoppingCart },
     { id: 'ventas',         name: 'Ventas',            icon: TrendingUp },
     { id: 'honorarios',     name: 'Honorarios',        icon: UserCheck },
+    // Las planillas de gastos sin factura que suben los clientes (10-11-2026).
+    { id: 'gastos-menores', name: 'Gastos menores',    icon: Receipt },
     { id: 'recaudaciones',  name: 'Recaudaciones',     icon: Wallet },
     { id: 'pagos',          name: 'Pagos',             icon: CreditCard },
     { id: 'centralizacion', name: 'Centralización',    icon: BookCopy },
@@ -308,7 +310,7 @@ function MainPage() {
   return (
     <LlamadaProvider>
       {/* El cliente conoce a su contador como Simple Pyme, no como «VSV Pro». */}
-      <Helmet><title>{esCliente ? MARCA_CLIENTE.tituloPestana : 'VSV Pro | Sistema Contable'}</title></Helmet>
+      <Helmet><title>{esCliente ? MARCA_CLIENTE.tituloPestana : 'Octopus | Sistema Contable'}</title></Helmet>
       <div className="flex h-screen overflow-hidden bg-gradient-to-br from-[#fdfcf9] via-[#f4eee3] to-[#eadfce] font-sans">
         
         {/* Fondo oscuro detrás del menú en teléfono.
@@ -348,7 +350,7 @@ function MainPage() {
               <div className={`flex items-center ${rail ? 'justify-center' : 'justify-between'} gap-2 h-[68px] px-4 border-b border-[#efe8dd] flex-shrink-0`}>
                 {!rail && (
                   <h1 className="text-[#1a1c1e] font-black text-lg flex items-center gap-2 italic uppercase tracking-tighter min-w-0">
-                    <ShieldCheck className="text-[#199b4d] h-6 w-6 flex-shrink-0" />{/* pr-1: la cursiva inclina la última letra fuera de la caja y `truncate` la cortaba («VSV PR»). */}<span className="truncate pr-1">{esCliente ? MARCA_CLIENTE.nombre : 'VSV Pro'}</span>
+                    <ShieldCheck className="text-[#199b4d] h-6 w-6 flex-shrink-0" />{/* pr-1: la cursiva inclina la última letra fuera de la caja y `truncate` la cortaba («VSV PR», hoy «Octopu»). */}<span className="truncate pr-1">{esCliente ? MARCA_CLIENTE.nombre : 'Octopus'}</span>
                   </h1>
                 )}
                 <button onClick={toggleRail} title={rail ? 'Expandir panel' : 'Colapsar panel'}

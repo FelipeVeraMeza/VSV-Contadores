@@ -210,3 +210,28 @@ export function errorDePagoManual({ medio, fecha, nota }, hoy) {
   }
   return null;
 }
+
+// MONTO MENOR AL DE LA FACTURA AL MARCAR PAGADA · 10-11-2026
+// «En cobros del mes intenté ingresar un monto menor al de la factura y solo
+// puedo marcar el total» (Víctor, vía Felipe, 10-11-2026). El registro «a mano»
+// marcaba la factura entera; el abono existía, pero en otro botón («Pagos»).
+// Ahora el mismo diálogo pide el monto: igual al saldo → pagada; menor → abono
+// (la factura sigue pendiente por la diferencia); mayor → se rechaza acá, porque
+// el saldo a favor tiene su propio camino en «Pagos».
+//
+// El monto llega como texto de pantalla: «59.500» son cincuenta y nueve mil
+// quinientos (el punto es separador de miles), y el signo se mira ANTES de
+// limpiar, igual que en registrarAbono.
+export function decidirPagoManual(texto, saldo) {
+  const debe = redondo(saldo);
+  const crudo = String(texto ?? '').trim();
+  if (!crudo) return { tipo: 'total', monto: debe };
+  if (/-/.test(crudo)) return { tipo: 'error', mensaje: 'El monto no puede ser negativo.' };
+  const monto = redondo(crudo.replace(/[^0-9]/g, ''));
+  if (monto <= 0) return { tipo: 'error', mensaje: 'El monto tiene que ser mayor que cero.' };
+  if (monto > debe + 1) {
+    return { tipo: 'error', mensaje: `El monto supera lo que debe (${pesos(debe)}). Si pagó de más, regístralo en «Pagos» como saldo a favor.` };
+  }
+  if (monto >= debe - 1) return { tipo: 'total', monto: debe };
+  return { tipo: 'abono', monto, falta: debe - monto };
+}
