@@ -152,8 +152,14 @@ const levantarServicios = async () => {
   const ia = lanzar('vsv-ai', PY, [path.join(AQUI, 'guarda_red.py'), '-m', 'uvicorn', 'api.main:app', '--host', '127.0.0.1', '--port', '8001', '--log-level', 'warning'], {
     cwd: IMAGEN,
     env: entornoLimpio({
-      VSV_AI_PROVEEDOR: 'vsv', VSV_API_URL: API, VSV_AI_MODELO: 'vsv-motor', VSV_AI_CLAVE_INTERNA: CLAVE_FALSA,
-      VSV_AI_NO_REGISTRAR: '1', LOG_LEVEL: 'WARNING', PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1',
+      // QA_IA_PROVEEDOR=mixto mide el motor con el modelo de lenguaje detrás. El modelo
+      // corre en el Ollama de esta máquina (127.0.0.1): la guarda de red lo deja pasar y
+      // nada sale. Sin la variable, el motor solo, como en producción hasta el 07-11.
+      VSV_AI_PROVEEDOR: process.env.QA_IA_PROVEEDOR || 'vsv', VSV_API_URL: API, VSV_AI_MODELO: 'vsv-motor', VSV_AI_CLAVE_INTERNA: CLAVE_FALSA,
+      VSV_AI_NO_REGISTRAR: '1', LOG_LEVEL: process.env.QA_IA_LOG || 'WARNING', PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1',
+      OLLAMA_HOST: 'http://127.0.0.1:11434',
+      ...Object.fromEntries(['VSV_AI_RESPALDO', 'VSV_AI_MODELO_RESPALDO', 'VSV_AI_MIXTO_SEGURIDAD', 'VSV_AI_RESPALDO_TIEMPO', 'OLLAMA_CONTEXTO']
+        .filter((k) => process.env[k]).map((k) => [k, process.env[k]])),
     }),
   });
   fs.writeFileSync(PIDS, JSON.stringify({ backend, ia }));

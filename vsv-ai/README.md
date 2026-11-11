@@ -3,8 +3,10 @@
 Sistema de inteligencia artificial privado y especializado para VSV PRO.
 Python · sin dependencias de terceros en el núcleo.
 
-**Estado:** funcionando de punta a punta con datos reales · 174 pruebas en verde.
-Responde en ~1 s usando Groq (gratis) con modelos abiertos.
+**Estado (07-11-2026):** en producción con el motor propio (`VSV_AI_PROVEEDOR=vsv`),
+sin API externa para el texto · 846 pruebas en verde, sin red. En piloto: el **modo
+mixto** (`mixto`), el motor más un modelo de lenguaje propio para lo que no sabe; ver
+«Modo mixto» más abajo y `DESPLIEGUE.md`, opción D.
 
 ---
 
@@ -139,6 +141,7 @@ python tests/test_aprendizaje.py  # 25 · aprender, usar lo aprendido, olvidar
 python tests/test_ia_propia.py    # 25 · modelo y voz propios, sin ninguna API key
 python tests/test_produccion.py   # 12 · cuota de Groq tras el resumen (incidente 02-11-2026)
 python tests/test_evaluacion.py   # 111 · cada caso del benchmark es resoluble
+python tests/test_mixto.py        # 42 · modo mixto: cuándo entra el modelo y el filtro de cifras
 node ../tmp/test_puente.mjs       # 36 · el puente en el backend de VSV PRO
 ```
 
@@ -211,7 +214,9 @@ uvicorn api.main:app --reload
 | `VSV_AI_MODELO_VOZ` | Modelo de transcripción | `whisper-large-v3-turbo` |
 | `VSV_AI_ACCIONES` | `0` vuelve el asistente a solo lectura | `1` |
 | `VSV_AI_APRENDER` | `0` deja de aprender y de usar lo aprendido | `1` |
-| `VSV_AI_PROVEEDOR` | `vsv` (motor propio, sin GPU), `ollama`, `local`, `embebido` (propios, sin API key) o `groq` | `ollama` |
+| `VSV_AI_PROVEEDOR` | `vsv` (motor propio, sin GPU), `mixto` (motor + modelo de lenguaje para lo que no sabe), `ollama`, `local`, `embebido` (propios, sin API key) o `groq` | `ollama` |
+| `VSV_AI_RESPALDO`, `VSV_AI_MODELO_RESPALDO` | Solo `mixto`: quién corre el modelo de lenguaje y cuál | `ollama`, `qwen2.5:7b` |
+| `VSV_AI_MIXTO_SEGURIDAD`, `VSV_AI_MIXTO_BASE`, `VSV_AI_RESPALDO_TIEMPO` | Solo `mixto`: bajo qué seguridad o similitud decide el modelo, y cuánto se le espera | `0.6`, `0.6`, `40` |
 | `VSV_AI_URL_MODELO` | Servidor compatible OpenAI propio (llama.cpp, vLLM…) | — |
 | `VSV_AI_RUTA_MODELO` | Archivo `.gguf` para `embebido` | — |
 | `VSV_AI_URL_VOZ` | Whisper propio (speaches/faster-whisper) | — |
@@ -234,6 +239,29 @@ pregunta → reglas (inyección, cálculo, «¿y julio?») → clasificador (mot
 - **Probar:** `python tests/test_motor.py` y `python tests/test_memoria.py` (sin red).
 - **Lo que no es:** un ChatGPT. No conversa libre: lo que nadie le enseñó responde
   «no te entendí», y los correos son plantillas con huecos.
+
+### Modo mixto · el motor, y un modelo de lenguaje para lo que no sabe (`VSV_AI_PROVEEDOR=mixto`)
+
+Medido el 07-11-2026: el motor casi nunca dice «no sé»; cuando no entiende, **adivina**
+(busca «plorf» como empresa, o la base contesta la rectificatoria a «¿cómo le explico que
+el F29 se declara aunque no venda?» con 0,40 de similitud). El mixto le pasa al modelo
+de lenguaje esas preguntas —«no sé», nombre adivinado, seguridad bajo 0,6, base bajo
+0,6— y deja todo lo demás en el motor.
+
+```
+pregunta → motor ─ seguro ──────────────────────────────────────→ responde el motor
+              └─ no seguro → modelo de lenguaje ─ pide una consulta → el MOTOR redacta
+                                                └─ responde en texto → filtro de cifras
+```
+
+- Las cifras siguen saliendo de los datos: el modelo elige la consulta, `redactar.py` la
+  escribe. Un texto del modelo con una cifra que no tuvo delante se descarta
+  (`security/cifras.py`).
+- El modelo no propone acciones ni aprende. Si falla, no sabe o tarda más de 40 s,
+  responde el motor: el mixto nunca queda por debajo del motor solo.
+- **Medir:** `python evaluation/runner.py --proveedor mixto --modelo vsv-motor` y el banco
+  con `QA_IA_PROVEEDOR=mixto node qa/ia/banco.mjs levantar` (Ollama en 127.0.0.1).
+- Detalle y variables: `models/provider.py · _generar_mixto` y `DESPLIEGUE.md`, opción D.
 
 #### Lo que sabe vive en la base; acá queda el motor
 
