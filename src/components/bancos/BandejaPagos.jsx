@@ -27,7 +27,7 @@ import {
 } from '@/services/conciliacionService';
 import { hoyChile, sumarDias } from '@/lib/hoyChile';
 import {
-  grupoDe, avisosDe, resumenSinFactura, nombrePropio, accionDe, pistaDe, conceptoDe, facturasDe,
+  grupoDe, avisosDelPago, resumenSinFactura, nombrePropio, accionDe, pistaDe, conceptoDe, facturasDe,
   debeDe, cuadre, mesesDe, textoAutomatico, alternarFactura,
 } from '@/lib/bandejaPagos';
 
@@ -223,7 +223,7 @@ function Detalle({ it, grupo, ocupado, elegidas, onElegir, onAprobar, onLigar, o
   const concepto = conceptoDe(it);
   const pista = pistaDe(it);
   const facturas = facturasDe(it);
-  const avisos = avisosDe(p.motivo);
+  const avisos = avisosDelPago(it);
   const elegidasF = facturas.filter((f) => elegidas.includes(f.id));
   const c = cuadre(it.monto, elegidasF);
   const todasPagadas = elegidasF.length > 0 && elegidasF.every((f) => f.pagada);
@@ -282,7 +282,7 @@ function Detalle({ it, grupo, ocupado, elegidas, onElegir, onAprobar, onLigar, o
           <p className="leading-relaxed text-slate-700">{p.motivo || (it.ventaNueva ? 'Pago de una venta nueva cerrada por WhatsApp: no tiene factura todavía.' : 'Sin propuesta.')}</p>
           {avisos.length > 0 && (
             <div className="mt-1.5 flex flex-wrap gap-1">
-              {avisos.map((a) => <span key={a.texto} className={`rounded px-1.5 py-px text-[10px] ring-1 ring-inset ${TONO_AVISO[a.tono]}`}>{a.texto}</span>)}
+              {avisos.map((a) => <span key={a.texto} title={a.titulo} className={`rounded px-1.5 py-px text-[10px] ring-1 ring-inset ${TONO_AVISO[a.tono]}`}>{a.texto}</span>)}
             </div>
           )}
         </section>
@@ -366,7 +366,7 @@ function Fila({ it, grupo, abierto, onAbrir, ocupado, ...acciones }) {
   const accion = accionDe(it);
   const facturas = facturasDe(it);
   const propuestas = facturas.filter((f) => f.propuesta);
-  const avisos = avisosDe(p.motivo).filter((a) => a.tono === 'amber');
+  const avisos = avisosDelPago(it).filter((a) => a.tono === 'amber');
   const sinFactura = resumenSinFactura(p.motivo);
   const nombre = it.pagadorNombre ? nombrePropio(it.pagadorNombre) : null;
   const ocupadoAqui = ocupado === `ap-${it.id}` || ocupado === `li-${it.id}`;
@@ -459,7 +459,7 @@ function Fila({ it, grupo, abierto, onAbrir, ocupado, ...acciones }) {
           )}
           {avisos.length > 0 && (
             <div className="mt-1 flex flex-wrap gap-1">
-              {avisos.map((a) => <span key={a.texto} className={`rounded px-1.5 py-px text-[10px] ring-1 ring-inset ${TONO_AVISO[a.tono]}`}>{a.texto}</span>)}
+              {avisos.map((a) => <span key={a.texto} title={a.titulo} className={`rounded px-1.5 py-px text-[10px] ring-1 ring-inset ${TONO_AVISO[a.tono]}`}>{a.texto}</span>)}
             </div>
           )}
         </div>

@@ -1,11 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Check, Search, AlertTriangle, Loader2 } from 'lucide-react';
+import { X, Check, Search, AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
-import { hoyChile } from '@/lib/hoyChile';
-import { candidatosDeCobroApi, pagarCobroApi } from '@/services/conciliacionService';
+import { hoyChile, sumarDias } from '@/lib/hoyChile';
+import { candidatosDeCobroApi, pagarCobroApi, sincronizarFlowApi } from '@/services/conciliacionService';
 import { registrarAbonoApi } from '@/services/cobrosService';
-import { MEDIOS_PAGO, NOMBRE_MEDIO, MEDIO_CON_VINCULO, coincideBusqueda, facturasQueCubre, repartirPago, decidirPagoManual } from '@/lib/pagoDeCobro';
+import { MEDIOS_PAGO, NOMBRE_MEDIO, MEDIO_CON_VINCULO, coincideBusqueda, facturasQueCubre, repartirPago, decidirPagoManual, textoPagoDoble } from '@/lib/pagoDeCobro';
 
 // «MARCAR PAGADA» CON EL MEDIO DE PAGO · 23-10-2026
 // Flow → se elige el pago de Flow (el sistema sugiere «¿es este?»).
@@ -17,6 +17,11 @@ import { MEDIOS_PAGO, NOMBRE_MEDIO, MEDIO_CON_VINCULO, coincideBusqueda, factura
 // «Avisar al cliente» (10-11-2026): al guardar, el servidor le manda al cliente
 // el correo de pago registrado. Viene marcado; se desmarca si no corresponde.
 // Lógica pura y textos: src/lib/pagoDeCobro.js. Servidor: pagosFlow.pagarCobro.
+// PAGOS DE FLOW RECIÉN HECHOS (11-11-2026): la lista sale de lo ya traído de
+// Flow. Si se elige Flow y nada calza, se le pregunta a Flow en ese momento por
+// los últimos días (una vez por diálogo) y también hay un botón para hacerlo.
+// Antes, un pago de las 10:03 no aparecía hasta la pasada del día siguiente.
+const DIAS_FLOW_AHORA = 3;
 
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
 const fechaCorta = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('-') : '');
@@ -83,6 +88,11 @@ const FilaPago = ({ c, elegido, onElegir }) => (
           {c.razones.join(' · ')}
         </span>
       )}
+      {c.posibleDoble && (
+        <span className="block text-[11px] text-amber-700 whitespace-normal" title={textoPagoDoble(c.posibleDoble)}>
+          <AlertTriangle size={10} className="inline -mt-0.5 mr-1" />{textoPagoDoble(c.posibleDoble)}
+        </span>
+      )}
       {c.otraFactura && (
         <span className="block text-[11px] text-amber-700 truncate">
           El sistema lo asocia a la factura {c.otraFactura.folio || 's/folio'} de {c.otraFactura.empresa}
@@ -107,28 +117,61 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
   const [facturasPago, setFacturasPago] = useState([cobro.id]); // las que paga el pago elegido
   const [montoTexto, setMontoTexto] = useState('');   // vacío = paga todo lo que debe
   const [avisarCliente, setAvisarCliente] = useState(true);
+  const [trayendoFlow, setTrayendoFlow] = useState(false);
+  const [flowTraido, setFlowTraido] = useState(null); // { nuevos } de la última consulta a Flow
+  const vivo = useRef(true);
+  const yaPregunto = useRef(false);
+  useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
+
+  // `inicial`: al abrir. Si el sistema ya sabe que entró por Flow, parte ahí.
+  const cargar = useCallback(async (inicial = false) => {
+    try {
+      const res = await candidatosDeCobroApi(sessionId, cobro.id);
+      const d = await res.json();
+      if (!vivo.current) return null;
+      if (d?.success) {
+        setDatos(d);
+        if (inicial && d.sugerido?.flow) { setMedio('flow'); setElegido(d.sugerido.flow); }
+        return d;
+      }
+      toast({ variant: 'destructive', title: 'No se pudieron buscar los pagos', description: d?.message || '' });
+    } catch {
+      if (vivo.current) toast({ variant: 'destructive', title: 'Error', description: 'No se pudieron buscar los pagos.' });
+    }
+    return null;
+  }, [sessionId, cobro.id]);
 
   useEffect(() => {
-    let vivo = true;
-    (async () => {
-      try {
-        const res = await candidatosDeCobroApi(sessionId, cobro.id);
-        const d = await res.json();
-        if (!vivo) return;
-        if (d?.success) {
-          setDatos(d);
-          // Si el sistema ya sabe que entró por Flow, el diálogo parte ahí.
-          if (d.sugerido?.flow) { setMedio('flow'); setElegido(d.sugerido.flow); }
-        } else {
-          toast({ variant: 'destructive', title: 'No se pudieron buscar los pagos', description: d?.message || '' });
-        }
-      } catch {
-        if (vivo) toast({ variant: 'destructive', title: 'Error', description: 'No se pudieron buscar los pagos.' });
+    (async () => { await cargar(true); if (vivo.current) setCargando(false); })();
+  }, [cargar]);
+
+  // Le pregunta a Flow por los pagos de los últimos días y vuelve a buscar.
+  // `solo`: la consulta automática; no molesta con avisos si no hubo nada.
+  const traerDeFlow = useCallback(async (solo = false) => {
+    if (trayendoFlow) return;
+    yaPregunto.current = true;
+    setTrayendoFlow(true);
+    try {
+      const hoy = hoyChile();
+      const res = await sincronizarFlowApi(sessionId, sumarDias(hoy, -(DIAS_FLOW_AHORA - 1)), hoy, { desdeMarcarPagada: true });
+      const r = await res.json();
+      if (!vivo.current) return;
+      if (!r?.success) {
+        if (!solo) toast({ variant: 'destructive', title: 'No se pudo consultar Flow', description: r?.message || '' });
+        return;
       }
-      if (vivo) setCargando(false);
-    })();
-    return () => { vivo = false; };
-  }, [sessionId, cobro.id]);
+      setFlowTraido({ nuevos: r.nuevos || 0 });
+      if (r.nuevos || r.pagados) {
+        const d = await cargar(false);
+        // Si con lo nuevo hay uno que calza claro, se propone; lo elegido a mano no se toca.
+        if (d?.sugerido?.flow) setElegido((e) => e || d.sugerido.flow);
+      }
+    } catch {
+      if (vivo.current && !solo) toast({ variant: 'destructive', title: 'No se pudo consultar Flow' });
+    } finally {
+      if (vivo.current) setTrayendoFlow(false);
+    }
+  }, [sessionId, cargar, trayendoFlow]);
 
   useEffect(() => {
     const alTeclear = (e) => { if (e.key === 'Escape') onCerrar(); };
@@ -138,6 +181,12 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
 
   const origen = MEDIO_CON_VINCULO[medio] || null;
   const sugerencia = origen ? datos?.sugerido?.[origen] : null;
+
+  // Eligió Flow y nada calza claro: puede ser un pago de hace un rato que aún no
+  // se trae. Se pregunta una sola vez por diálogo.
+  useEffect(() => {
+    if (!cargando && origen === 'flow' && !sugerencia && !yaPregunto.current) traerDeFlow(true);
+  }, [cargando, origen, sugerencia, traerDeFlow]);
   const lista = useMemo(() => (datos?.candidatos || [])
     .filter((c) => c.origen === origen)
     .filter((c) => coincideBusqueda(c, buscar)), [datos, origen, buscar]);
@@ -306,13 +355,32 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
                   {lista.length === 0 ? (
                     <p className="px-3 py-4 text-[12px] text-slate-400 text-center">
                       {origen === 'flow'
-                        ? 'No hay pagos de Flow sin ligar con esa búsqueda. Si el pago es reciente, tráelo en Bancos → «Traer pagos de Flow».'
+                        ? (trayendoFlow
+                          ? 'Buscando pagos recientes en Flow…'
+                          : flowTraido
+                            ? `No hay pagos de Flow sin ligar con esa búsqueda. Ya se consultó a Flow por los últimos ${DIAS_FLOW_AHORA} días: si pagó antes, tráelo en Bancos → «Traer pagos de Flow».`
+                            : 'No hay pagos de Flow sin ligar con esa búsqueda. Si el pago es reciente, usa «Consultar Flow ahora».')
                         : datos?.cartola ? 'No hay abonos sin conciliar con esa búsqueda.' : 'No hay cartola de la oficina cargada.'}
                     </p>
                   ) : lista.map((c) => (
                     <FilaPago key={`${c.origen}-${c.id}`} c={c} elegido={elegido?.id === c.id} onElegir={setElegido} />
                   ))}
                 </div>
+                {origen === 'flow' && (
+                  <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                    <span>
+                      {trayendoFlow ? (
+                        <span className="inline-flex items-center gap-1"><Loader2 size={11} className="animate-spin" /> Consultando a Flow…</span>
+                      ) : flowTraido ? (
+                        `Flow consultado recién · ${flowTraido.nuevos ? `${flowTraido.nuevos} pago${flowTraido.nuevos === 1 ? '' : 's'} nuevo${flowTraido.nuevos === 1 ? '' : 's'}` : 'sin pagos nuevos'}`
+                      ) : 'La lista tiene los pagos ya traídos de Flow.'}
+                    </span>
+                    <button type="button" disabled={trayendoFlow} onClick={() => traerDeFlow(false)}
+                      className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900 disabled:opacity-50 shrink-0">
+                      <RefreshCw size={11} /> Consultar Flow ahora
+                    </button>
+                  </div>
+                )}
               </div>
 
               {repartible && (

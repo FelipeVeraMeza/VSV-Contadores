@@ -161,7 +161,8 @@ describe('K · la pantalla', () => {
     test('K50 · la bandeja usa la lógica de src/lib y recuerda la vista elegida', () => {
         const src = readFileSync(new URL('../../src/components/bancos/BandejaPagos.jsx', import.meta.url), 'utf8');
         assert.match(src, /from '@\/lib\/bandejaPagos'/);
-        assert.match(src, /grupoDe, avisosDe, resumenSinFactura/);
+        // avisosDelPago (11-11-2026) envuelve avisosDe y le suma el aviso de pago doble.
+        assert.match(src, /grupoDe, avisosDelPago, resumenSinFactura/);
         assert.doesNotMatch(src, /export const grupoDe/);                     // una sola copia de la regla
         assert.match(src, /bancos\.bandeja\.vista/);                           // la vista queda guardada
         assert.doesNotMatch(src, /window\.prompt/);                            // descartar ya no usa prompt()

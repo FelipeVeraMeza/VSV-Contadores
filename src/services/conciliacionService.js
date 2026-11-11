@@ -5,8 +5,8 @@ import { fetchWithAuth } from './apiClient';
 export const bandejaPagosApi = (sessionId, desde) =>
   fetchWithAuth(`/conciliacion/bandeja${desde ? `?desde=${desde}` : ''}`, sessionId);
 
-export const sincronizarFlowApi = (sessionId, desde, hasta) =>
-  fetchWithAuth('/conciliacion/sincronizar', sessionId, { method: 'POST', body: { desde, hasta } });
+export const sincronizarFlowApi = (sessionId, desde, hasta, extra = {}) =>
+  fetchWithAuth('/conciliacion/sincronizar', sessionId, { method: 'POST', body: { desde, hasta, ...extra } });
 
 export const aprobarPagoApi = (sessionId, datos) =>
   fetchWithAuth('/conciliacion/aprobar', sessionId, { method: 'POST', body: datos });

@@ -2,6 +2,7 @@
 // Lógica pura de «Pagos por aprobar» (src/components/bancos/BandejaPagos.jsx),
 // aparte para poder probarla: qa/casos/bandeja-pagos.test.mjs.
 import { sumarDias } from './hoyChile.js';
+import { textoPagoDoble } from './pagoDeCobro.js';
 
 export const grupoDe = (it) => {
   const p = it?.propuesta || {};
@@ -31,6 +32,18 @@ export const avisosDe = (motivo = '') => {
   if (/orden de Flow|La orden es/i.test(motivo)) a.push({ texto: 'Orden de Flow', tono: 'emerald' });
   if (/menciona el N°/i.test(motivo)) a.push({ texto: 'Menciona el folio', tono: 'emerald' });
   return a;
+};
+
+// Los avisos del motivo más el de PAGO DOBLE que cruza el servidor (11-11-2026:
+// misma persona, mismo monto, poco tiempo entre ellos). El motor solo lo decía
+// cuando la factura ya figuraba pagada; dos pagos sueltos no levantaban nada.
+export const avisosDelPago = (it) => {
+  const a = avisosDe(it?.propuesta?.motivo);
+  if (!it?.posibleDoble) return a;
+  const titulo = textoPagoDoble(it.posibleDoble);
+  const ya = a.find((x) => /pago doble/i.test(x.texto));
+  if (ya) { ya.titulo = titulo; return a; }
+  return [{ texto: 'Posible pago doble', tono: 'amber', titulo }, ...a];
 };
 
 // «Sin factura que calce», en una línea y un detalle, en vez del párrafo del
@@ -171,7 +184,8 @@ export const mesesDe = (it) => [...new Set(facturasDe(it).map((f) => f.periodo).
  */
 export const textoAutomatico = (auto, hoy) => {
   if (!auto?.activa) return { tono: 'slate', texto: 'Flow no se trae solo en este servidor: usa «Traer pagos de Flow».' };
-  const base = `Flow se trae solo cada día a las ${auto.horario || '07:00'}`;
+  // `cada` (11-11-2026): además de las 07:00 hay una pasada cada 30 minutos.
+  const base = auto.cada ? `Flow se trae solo ${auto.cada}` : `Flow se trae solo cada día a las ${auto.horario || '07:00'}`;
   const u = auto.ultima;
   if (!u?.at) return { tono: 'slate', texto: `${base} · aún no corre desde que se reinició el servidor` };
   const f = new Date(u.at);
