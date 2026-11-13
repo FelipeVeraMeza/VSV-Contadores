@@ -59,7 +59,7 @@ export default function ContenidoOv() {
           <p className="text-[13px] font-semibold text-slate-800">Landing</p>
           <a href={rutaApp('/oficina-virtual')} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12px] text-slate-500 hover:text-slate-800">Ver la landing <ExternalLink size={11} /></a>
         </div>
-        <p className="mb-2 text-[11px] text-slate-400">El precio ($45.000 + IVA al año) lo pone el sistema y no se edita aquí.</p>
+        <p className="mb-2 text-[11px] text-slate-400">Los precios (anual $45.000, 3 años $105.000 y 5 años $120.000, + IVA) los pone el sistema y no se editan aquí.</p>
         {['encabezado', 'subtitulo'].map((k) => (
           <Bloque key={k} titulo={k === 'encabezado' ? 'Encabezado' : 'Subtítulo'} clave={k} valor={c[k]} {...p}>
             <textarea rows={k === 'subtitulo' ? 3 : 1} className={area} value={c[k]} onChange={(e) => set(k, e.target.value)} />

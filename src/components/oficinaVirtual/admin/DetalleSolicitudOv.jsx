@@ -117,6 +117,7 @@ export default function DetalleSolicitudOv({ id, onCerrar, onCambio }) {
 
           <Seccion titulo="Pago" derecha={<Link to="/bancos" className="inline-flex items-center gap-1 text-[12px] text-slate-500 hover:text-slate-800">Pagos por aprobar <ExternalLink size={11} /></Link>}>
             <dl>
+              <Fila etiqueta="Plan">{s.plan || 'Anual'}</Fila>
               <Fila etiqueta="Monto">{clp(s.monto)}</Fila>
               <Fila etiqueta="Pagado">{s.pagadoAt ? fechaHora(s.pagadoAt) : 'No'}</Fila>
               {d.pagos.map((p) => <Fila key={p.id} etiqueta={`Flow ${p.commerceOrder}`}>{p.estado} · revisión {p.revision?.replace('_', ' ')}{p.medio ? ` · ${p.medio}` : ''}</Fila>)}

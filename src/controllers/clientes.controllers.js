@@ -1588,7 +1588,7 @@ export const representanteExistente = async (req, res) => {
 // de actividades, constitución) no son mensuales ni anuales, y había que
 // elegirles una periodicidad falsa. La lista para las pantallas, con sus
 // etiquetas, vive en src/lib/periodicidades.js; acá solo se valida.
-const PERIODICIDADES = ['mensual', 'bimensual', 'trimestral', 'cuatrimestral', 'semestral', 'anual', 'una_vez'];
+const PERIODICIDADES = ['mensual', 'bimensual', 'trimestral', 'cuatrimestral', 'semestral', 'anual', 'trienal', 'quinquenal', 'una_vez'];
 
 // PRECIO EN PESOS · 02-10-2026
 // Quitar todo lo que no es dígito convertía «-45.000» en 45.000 y

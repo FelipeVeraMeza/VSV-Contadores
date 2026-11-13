@@ -25,11 +25,12 @@ import { feriados } from '../../utils/declaracionesComun.js';
 import * as pf from '../flow/pagosFlow.js';
 import { hoyChile, sumarDias, instanteChile } from '../../lib/hoyChile.js';
 import {
-  PRECIO_TOTAL, ETIQUETA_ESTADO, ESTADOS_EDITABLES, puedeTransicionar, puedePedirDevolucion, pasoDelCliente,
+  ETIQUETA_ESTADO, PLAN_ANUAL, planOv, planDeSolicitud, ESTADOS_EDITABLES, puedeTransicionar, puedePedirDevolucion, pasoDelCliente,
   validarCorreo, validarDatos, validarDevolucion, limpiarUtm, documentoTributario, finDeVigencia, fechaCorta, pesos,
   rutParaMostrar,
 } from '../../lib/ovSolicitud.js';
 import { generarContratoPdf } from './contratoPdf.js';
+import { validarExtras, textoExtras } from '../../lib/ovServiciosExtra.js';
 import { crearTarea, avisarEquipo } from './avisos.js';
 import * as correos from './correos.js';
 
@@ -119,6 +120,17 @@ function sets(campos, desde) {
 // formulario no se cae. Se recuerda solo el «sí»: al aplicar la migración se
 // nota sin reiniciar el servidor.
 let hayColumnaActividades = false;
+// Lo mismo con `plan_meses` (migración del 12-11-2026, planes de 3 y 5 años).
+// Sin la columna, el plan se deduce del monto (planDeSolicitud).
+let hayColumnaPlanMeses = false;
+export async function tieneColumnaPlanMeses(c = pool) {
+  if (hayColumnaPlanMeses) return true;
+  const { rows } = await c.query(
+    `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ov_solicitud' AND column_name = 'plan_meses'`);
+  hayColumnaPlanMeses = rows.length > 0;
+  return hayColumnaPlanMeses;
+}
+
 export async function tieneColumnaActividades(c = pool) {
   if (hayColumnaActividades) return true;
   const { rows } = await c.query(
@@ -183,6 +195,8 @@ export function datosDe(s) {
     repDireccion: s.rep_direccion, repComuna: s.rep_comuna, repRegion: s.rep_region, repCorreo: s.rep_correo,
     repTelefono: s.rep_telefono, giro: s.giro, codigoActividad: s.codigo_actividad, situacion: s.situacion,
     domicilioActual: s.domicilio_actual,
+    // El plazo del contrato (12, 36 o 60 meses): lo necesita la plantilla.
+    meses: planDeSolicitud(s).meses,
     // Varios giros del SII (22-10-2026). Un expediente anterior, o sin la
     // migración, tiene uno solo: el de `giro` y `codigo_actividad`.
     actividades: Array.isArray(s.actividades) && s.actividades.length
@@ -217,6 +231,7 @@ export function vistaPublica(s, { borrador = null, firmado = false, urlPago = nu
     paso: pasoDelCliente(s.estado),
     correo: s.correo,
     monto: Number(s.monto),
+    plan: (({ id, nombre, plazo, plazoLargo, meses, neto, iva, total }) => ({ id, nombre, plazo, plazoLargo, meses, neto, iva, total }))(planDeSolicitud(s)),
     pagadoAt: s.pagado_at,
     urlPago,
     datos: d ? { ...d, rutEmpresa: rutParaMostrar(d.rutEmpresa), repRut: rutParaMostrar(d.repRut) } : null,
@@ -342,9 +357,13 @@ export const rutaSolicitud = (token) => `/oficina-virtual/solicitud/${encodeURIC
  * compra (cualquiera que escriba ese correo entraría a los datos de otro): se le
  * manda el enlace a ese correo.
  */
-export async function crearSolicitud({ correo, utm, tokenPrevio = null, otra = false } = {}, deps = {}) {
+export async function crearSolicitud({ correo, utm, tokenPrevio = null, otra = false, plan: planPedido = null, extras = [] } = {}, deps = {}) {
   const email = validarCorreo(correo);
   if (!email) throw new ErrorOv('Escribe un correo válido: Flow te manda ahí el comprobante.');
+  // El plan lo elige el cliente; el MONTO sale de acá, nunca del navegador.
+  // Sin plan es el anual (lo que había antes del 12-11-2026).
+  const plan = planPedido === null || planPedido === undefined || planPedido === '' ? PLAN_ANUAL : planOv(planPedido);
+  if (!plan) throw new ErrorOv('Elige uno de los planes: anual, 3 años o 5 años.');
   const org = await (deps.orgOv || orgOv)();
   if (!org) throw new ErrorOv('La venta online no está configurada en este servidor (falta OV_ORGANIZACION_ID).', 503);
   const crearEnlace = deps.crearEnlace || pf.crearEnlace;
@@ -357,8 +376,9 @@ export async function crearSolicitud({ correo, utm, tokenPrevio = null, otra = f
     // En modo prueba NO se reutiliza una solicitud normal (OV-…): quedaría
     // «pagada» sin pago y sin la marca PRUEBA, y el robot saldría a emitir una
     // factura real (pasó con la OV-2026-0092, 22-10-2026). Se abre una PRUEBA-….
+    // Otro plan es otra compra (otro monto): esa solicitud sin pagar se deja.
     if (s && s.organizacion_id === org && ESTADOS_DE_PAGO.includes(s.estado) && s.correo === email && !s.vencida_at
-        && (!prueba || esPrueba(s))) {
+        && (!prueba || esPrueba(s)) && planDeSolicitud(s).meses === plan.meses) {
       sol = s; token = tokenPrevio;
     }
   }
@@ -379,21 +399,24 @@ export async function crearSolicitud({ correo, utm, tokenPrevio = null, otra = f
     }
     const t = nuevoToken();
     if (!t.enc) throw new ErrorOv('El servidor no tiene configurado el cifrado (ENCRYPTION_KEY).', 503);
+    const conPlan = await (deps.tieneColumnaPlanMeses || tieneColumnaPlanMeses)();
     sol = await enTransaccion(async (c) => {
       const { rows: [s] } = await c.query(
-        `INSERT INTO ov_solicitud (organizacion_id, numero, codigo, token_hash, token_enc, correo, monto, utm)
+        `INSERT INTO ov_solicitud (organizacion_id, numero, codigo, token_hash, token_enc, correo, monto, utm${conPlan ? ', plan_meses' : ''})
          SELECT $1::uuid, n.v, $7::text || to_char(now() AT TIME ZONE 'America/Santiago', 'YYYY') || '-' || lpad(n.v::text, 4, '0'),
-                $2, $3, $4, $5, $6::jsonb
+                $2, $3, $4, $5, $6::jsonb${conPlan ? ', $8' : ''}
            FROM (SELECT nextval('ov_solicitud_numero_seq') AS v) n
          RETURNING *`,
-        [org, t.hash, t.enc, email, PRECIO_TOTAL, JSON.stringify(limpiarUtm(utm)), prueba ? 'PRUEBA-' : 'OV-']);
+        [org, t.hash, t.enc, email, plan.total, JSON.stringify(limpiarUtm(utm)), prueba ? 'PRUEBA-' : 'OV-', ...(conPlan ? [plan.meses] : [])]);
       await c.query(
         `INSERT INTO ov_evento (solicitud_id, de, a, detalle, actor, created_at) VALUES ($1, NULL, 'iniciada', $2, 'Cliente', clock_timestamp())`,
-        [s.id, otra ? 'Solicitud nueva (el correo ya tenía otra)' : 'Solicitud creada desde la landing']);
+        [s.id, `${otra ? 'Solicitud nueva (el correo ya tenía otra)' : 'Solicitud creada desde la landing'} · plan ${plan.nombre.toLowerCase()}`]);
       return s;
     });
     token = t.token;
   }
+
+  await registrarExtras(sol, email, extras);
 
   // Modo prueba: sin Flow. Queda pagada y el cliente va directo a sus datos.
   if (prueba) {
@@ -414,9 +437,9 @@ export async function crearSolicitud({ correo, utm, tokenPrevio = null, otra = f
   let enlace;
   try {
     enlace = await crearEnlace({
-      organizacionId: org, origen: 'oficina_virtual', asunto: `Oficina virtual Simple Pyme · 12 meses · ${sol.codigo}`,
-      // El monto lo pone el servidor, siempre (RF-04).
-      monto: PRECIO_TOTAL, email, detalle: { ovSolicitud: sol.id },
+      organizacionId: org, origen: 'oficina_virtual', asunto: `Oficina virtual Simple Pyme · ${planDeSolicitud(sol).plazoLargo} · ${sol.codigo}`,
+      // El monto lo pone el servidor, siempre (RF-04): el de la solicitud.
+      monto: Number(sol.monto), email, detalle: { ovSolicitud: sol.id },
     });
   } catch (e) {
     console.error(`❌ [OV] ${sol.codigo}: no se pudo crear el enlace de Flow:`, e.message);
@@ -432,6 +455,41 @@ export async function crearSolicitud({ correo, utm, tokenPrevio = null, otra = f
     }
   });
   return { token, codigo: sol.codigo, urlPago: enlace.enlace };
+}
+
+/**
+ * Servicios extra marcados al contratar (12-11-2026): se cotizan, no se cobran.
+ * Quedan en el historial y en una tarea para el equipo, una sola vez por
+ * solicitud y lista (volver a pagar con lo mismo no repite la tarea). Nunca
+ * lanza: un problema acá no puede impedir el pago.
+ */
+async function registrarExtras(sol, email, extras) {
+  const lineas = textoExtras(validarExtras(extras));
+  if (!lineas.length) return;
+  const detalle = `Pidió cotizar: ${lineas.join('; ')}`.slice(0, 1000);
+  try {
+    await enTransaccion(async (c) => {
+      const { rows: [s] } = await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [sol.id]);
+      const { rows: [ya] } = await c.query('SELECT 1 FROM ov_evento WHERE solicitud_id = $1 AND detalle = $2 LIMIT 1', [s.id, detalle]);
+      if (ya) return;
+      await anotar(c, s, detalle, { actor: 'Cliente' });
+      await crearTarea(c, {
+        organizacionId: s.organizacion_id, prioridad: 'alta', esPrueba: esPrueba(s),
+        venceAt: instanteChile(sumarDias(hoyChile(), 1), 12),
+        titulo: `Cotizar servicios extra · ${email} (${s.codigo})`,
+        descripcion: [
+          `Al contratar la oficina virtual (${s.codigo}, plan ${planDeSolicitud(s).nombre.toLowerCase()}) pidió cotizar:`,
+          ...lineas.map((l) => `• ${l}`),
+          '',
+          `Correo: ${email}`,
+          'No se cobró nada de esto: el pago de Flow es solo la oficina virtual. Escríbele con la cotización.',
+          'Ojo: revisa que el giro se pueda con oficina virtual antes de ofrecer la creación de empresa.',
+        ].join('\n'),
+      });
+    });
+  } catch (e) {
+    console.warn(`⚠️ [OV] ${sol.codigo}: no se registraron los servicios extra:`, e.message);
+  }
 }
 
 /** GET del cliente. De paso, si Flow ya confirmó el pago, avanza. */
@@ -482,8 +540,9 @@ async function siguienteVersion(c, solicitudId, tipo) {
  * crea un contrato nuevo (RF-06).
  */
 export async function generarBorrador(c, s, datos, hoy, { actor = 'Cliente', detalle = null } = {}) {
-  const fin = finDeVigencia(hoy);
-  const { pdf, sha256, version } = await generarContratoPdf({ ...datos, fechaContrato: hoy, inicioVigencia: hoy, finVigencia: fin });
+  const { meses } = planDeSolicitud(s);
+  const fin = finDeVigencia(hoy, meses);
+  const { pdf, sha256, version } = await generarContratoPdf({ ...datos, meses, fechaContrato: hoy, inicioVigencia: hoy, finVigencia: fin });
   const { rows: [vigente] } = await c.query(
     `SELECT id, sha256, fecha_contrato FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'borrador' AND vigente`, [s.id]);
   // Igual al vigente Y del mismo día: no hay nada nuevo. (Solo el sha256 no
@@ -622,7 +681,7 @@ export async function aceptar(token, { sha256, ip = null, ua = null } = {}, { ho
       await crearTarea(c, {
         organizacionId: org, prioridad: 'alta', venceAt: instanteChile(sumarDias(hoy, 1), 18),
         titulo: `Oficina virtual ${s.codigo}: emitir boleta a ${s.rep_nombre}`,
-        descripcion: `Persona natural con inicio de actividades en segunda categoría: le corresponde boleta, no factura.\nNombre: ${s.rep_nombre}\nRUT: ${rutParaMostrar(decrypt(s.rep_rut_enc))}\nCorreo: ${s.rep_correo}\nMonto: ${pesos(PRECIO_TOTAL)} (IVA incluido), pagado por Flow.\nEl sistema todavía no emite la boleta electrónica de venta (39): emítela en el SII y anota el folio en el expediente.`,
+        descripcion: `Persona natural con inicio de actividades en segunda categoría: le corresponde boleta, no factura.\nNombre: ${s.rep_nombre}\nRUT: ${rutParaMostrar(decrypt(s.rep_rut_enc))}\nCorreo: ${s.rep_correo}\nMonto: ${pesos(s.monto)} (IVA incluido), pagado por Flow. Plan: ${planDeSolicitud(s).plazoLargo}.\nEl sistema todavía no emite la boleta electrónica de venta (39): emítela en el SII y anota el folio en el expediente.`,
       });
     } else if (doc === 'ninguno') {
       await crearTarea(c, {

@@ -22,6 +22,9 @@ export const PERIODICIDADES = [
     { valor: 'cuatrimestral', label: 'Cuatrimestral' },
     { valor: 'semestral',     label: 'Semestral' },
     { valor: 'anual',         label: 'Anual' },
+    // Oficina virtual de 3 y 5 años, pago único por el período (12-11-2026).
+    { valor: 'trienal',       label: 'Cada 3 años' },
+    { valor: 'quinquenal',    label: 'Cada 5 años' },
     { valor: 'una_vez',       label: 'Una sola vez' },
 ];
 
@@ -57,6 +60,7 @@ export const sumaAlMes = (periodicidad) => (periodicidad || 'mensual') === 'mens
 // ============================================================================
 export const MESES_POR_PERIODICIDAD = {
     mensual: 1, bimensual: 2, trimestral: 3, cuatrimestral: 4, semestral: 6, anual: 12,
+    trienal: 36, quinquenal: 60,
 };
 
 /** Cada cuántos meses se cobra. «Una sola vez» → Infinity; desconocido → mensual. */

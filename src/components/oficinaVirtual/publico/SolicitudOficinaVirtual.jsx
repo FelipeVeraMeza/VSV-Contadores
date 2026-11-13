@@ -77,7 +77,7 @@ export default function SolicitudOficinaVirtual() {
       <div className="mx-auto max-w-2xl px-4 py-8 sm:py-10">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <Pasos actual={['devolucion', 'rechazada'].includes(paso) ? 'pago' : paso} />
-          <span className="text-[12px] text-slate-500">Solicitud {s.codigo}</span>
+          <span className="text-[12px] text-slate-500">Solicitud {s.codigo}{s.plan ? ` · Plan ${s.plan.nombre.toLowerCase()}` : ''}</span>
         </div>
         {paso === 'pago' && <PasoPago s={s} token={token} recargar={cargar} volvioDeFlow={Boolean(params.get('pago'))} />}
         {paso === 'datos' && (

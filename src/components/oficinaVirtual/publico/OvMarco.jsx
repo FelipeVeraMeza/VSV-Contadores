@@ -8,7 +8,7 @@ import { Link } from 'react-router-dom';
 import logo from '@/lib/ov/logo-oficinas-tributarias.png';
 import { ovPublico } from '@/services/ovApi';
 import { CONTENIDO_POR_DEFECTO } from '@/lib/ovContenido';
-import { PRECIO_NETO, PRECIO_IVA, PRECIO_TOTAL, EQUIVALENTE_MENSUAL, PASOS_VISIBLES } from '@/lib/ovSolicitud';
+import { PRECIO_NETO, PRECIO_IVA, PRECIO_TOTAL, EQUIVALENTE_MENSUAL, PASOS_VISIBLES, PLANES_OV } from '@/lib/ovSolicitud';
 import ChatOficinaVirtual from './ChatOficinaVirtual';
 
 export const VERDE = '#1fa34a';
@@ -19,13 +19,15 @@ export function useContenidoOv() {
   const [estado, setEstado] = useState(() => cache || {
     contenido: CONTENIDO_POR_DEFECTO,
     precio: { neto: PRECIO_NETO, iva: PRECIO_IVA, total: PRECIO_TOTAL, mensual: EQUIVALENTE_MENSUAL },
+    // Los tres plazos (12-11-2026). Los del servidor mandan; estos son los mismos.
+    planes: PLANES_OV,
     cargado: false,
   });
   useEffect(() => {
     if (cache) return;
     let vivo = true;
     ovPublico.contenido()
-      .then((d) => { cache = { contenido: d.contenido, precio: d.precio, modoPrueba: Boolean(d.modoPrueba), cargado: true }; if (vivo) setEstado(cache); })
+      .then((d) => { cache = { contenido: d.contenido, precio: d.precio, planes: d.planes?.length ? d.planes : PLANES_OV, modoPrueba: Boolean(d.modoPrueba), cargado: true }; if (vivo) setEstado(cache); })
       .catch(() => { if (vivo) setEstado((e) => ({ ...e, cargado: true })); });
     return () => { vivo = false; };
   }, []);

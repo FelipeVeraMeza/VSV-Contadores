@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { enviarCorreo } from '../../utils/mailer.js';
 import { FRONTEND_URL } from '../../../config.js';
 import { escaparValor as esc } from '../../utils/htmlCorreo.js';
-import { PRECIO_TOTAL, pesos, fechaEnPalabras, DIRECCION_OV } from '../../lib/ovSolicitud.js';
+import { PRECIO_TOTAL, pesos, fechaEnPalabras, DIRECCION_OV, planDeSolicitud } from '../../lib/ovSolicitud.js';
 import { CONTENIDO_POR_DEFECTO } from '../../lib/ovContenido.js';
 
 // La venta vive dentro de la app (Felipe, 20-10-2026). Desde el 06-11-2026 la
@@ -88,7 +88,7 @@ export function correoPagoRecibido(s, token, envio) {
     to: s.correo,
     subject: `Recibimos tu pago · oficina virtual Simple Pyme (${s.codigo})`,
     html: marco('¡Recibimos tu pago!', `
-      <p>Confirmamos tu pago de <strong>${esc(pesos(s.monto || PRECIO_TOTAL))}</strong> por la oficina virtual en Providencia (12 meses).</p>
+      <p>Confirmamos tu pago de <strong>${esc(pesos(s.monto || PRECIO_TOTAL))}</strong> por la oficina virtual en Providencia (${esc(planDeSolicitud(s).plazoLargo)}).</p>
       <p>Ahora completa los datos para el contrato. Te toma unos minutos: razón social, RUT, representante, giro y código de actividad.</p>
       ${boton(enlaceSolicitud(token), 'Completar mis datos')}
       <p>Tu código de solicitud es <strong>${esc(s.codigo)}</strong>. Guarda este correo: el enlace es tu acceso a la solicitud.</p>`),
@@ -138,7 +138,9 @@ export function correoRenovacion(s, { fin, dias }, envio) {
       : `Renueva tu oficina virtual: vence el ${fechaEnPalabras(fin)}`,
     html: marco(urgente ? `Tu oficina virtual vence en ${dias} días` : 'Es hora de renovar tu oficina virtual', `
       <p>El contrato de oficina virtual de <strong>${esc(s.razon_social)}</strong> en ${esc(DIRECCION_OV)} tiene como último día de vigencia el <strong>${esc(fechaEnPalabras(fin))}</strong>.</p>
-      <p>El contrato <strong>no se renueva solo</strong>. Para seguir usando la dirección sin interrupción, la renovación tiene que quedar acordada y pagada antes de esa fecha. El precio sigue siendo <strong>${esc(pesos(PRECIO_TOTAL))}</strong> al año, IVA incluido.</p>
+      <p>El contrato <strong>no se renueva solo</strong>. Para seguir usando la dirección sin interrupción, la renovación tiene que quedar acordada y pagada antes de esa fecha. ${planDeSolicitud(s).meses === 12
+        ? `El precio sigue siendo <strong>${esc(pesos(PRECIO_TOTAL))}</strong> al año, IVA incluido.`
+        : `Puedes renovar por otros ${esc(planDeSolicitud(s).plazo)} a <strong>${esc(pesos(planDeSolicitud(s).total))}</strong>, IVA incluido, o elegir otro plazo.`}</p>
       <p><strong>¿Quieres renovar?</strong> Responde este correo y te enviamos el contrato del nuevo período.</p>
       ${urgente ? '<p>Si no vas a renovar, recuerda cambiar el domicilio ante el SII y la municipalidad antes del vencimiento.</p>' : ''}`),
   }, [], envio, s);
@@ -177,7 +179,7 @@ export function correoFacturaSimulada(s, { folio, pdf }, envio) {
     to: destinatarios(s),
     subject: `Factura N° ${folio} · oficina virtual Simple Pyme (${s.codigo})`,
     html: marco('Tu factura', `
-      <p>Adjuntamos la factura N° <strong>${esc(folio)}</strong> por la oficina virtual (12 meses), <strong>pagada</strong> con Flow.</p>
+      <p>Adjuntamos la factura N° <strong>${esc(folio)}</strong> por la oficina virtual (${esc(planDeSolicitud(s).plazoLargo)}), <strong>pagada</strong> con Flow.</p>
       <p>No tienes que pagar nada más.</p>`),
   }, pdf ? [{ nombre: `Factura ${folio} (PRUEBA, sin validez).pdf`, contenido: pdf }] : [], envio, s);
 }

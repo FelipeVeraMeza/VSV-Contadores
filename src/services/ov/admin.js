@@ -10,7 +10,7 @@
 import { pool } from '../../database/db.js';
 import { decrypt, encrypt, generateHash } from '../../utils/crypto.js';
 import {
-  ETIQUETA_ESTADO, ESTADOS, PRECIO_NETO, PLAN_OV_ONLINE, MAX_PDF_BYTES, esPdf, rutParaMostrar, canalDeUtm, pesos, fechaCorta,
+  ETIQUETA_ESTADO, ESTADOS, planDeSolicitud, MAX_PDF_BYTES, esPdf, rutParaMostrar, canalDeUtm, pesos, fechaCorta,
 } from '../../lib/ovSolicitud.js';
 import { partirNombre } from '../../lib/nombrePersona.js';
 import { mezclarContenido, validarValorContenido } from '../../lib/ovContenido.js';
@@ -44,12 +44,14 @@ export async function listar(organizacionId, { estado = null, desde = null, hast
   const { rows } = await pool.query(
     `SELECT s.id, s.codigo, s.estado, s.correo, s.monto, s.tipo_cliente, s.razon_social, s.rep_nombre, s.utm,
             s.contrato_version, s.doc_tipo, s.doc_estado, s.doc_folio, s.migrup_estado, s.correo_resultado,
-            s.created_at, s.pagado_at, s.aceptado_at, s.firmado_at, s.alta_at, s.vencida_at, s.empresa_id
+            s.created_at, s.pagado_at, s.aceptado_at, s.firmado_at, s.alta_at, s.vencida_at, s.empresa_id,
+            -- Con to_jsonb: la columna llega con la migración del 12-11-2026.
+            (to_jsonb(s)->>'plan_meses')::int AS plan_meses
        FROM ov_solicitud s
       WHERE ${filtros.join(' AND ')}
       ORDER BY s.created_at DESC
       LIMIT 500`, v);
-  const filas = rows.map((r) => ({ ...r, canal: canalDeUtm(r.utm || {}), etiqueta_estado: ETIQUETA_ESTADO[r.estado] }))
+  const filas = rows.map((r) => ({ ...r, plan: planDeSolicitud(r).nombre, canal: canalDeUtm(r.utm || {}), etiqueta_estado: ETIQUETA_ESTADO[r.estado] }))
     .filter((r) => !canal || r.canal === canal);
   const conteos = {};
   for (const r of filas) conteos[r.estado] = (conteos[r.estado] || 0) + 1;
@@ -77,6 +79,7 @@ export async function detalle(organizacionId, id) {
     solicitud: {
       ...resto,
       etiqueta_estado: ETIQUETA_ESTADO[s.estado],
+      plan: planDeSolicitud(s).nombre,
       canal: canalDeUtm(s.utm || {}),
       rut_empresa: d ? rutParaMostrar(d.rutEmpresa) : null,
       rep_rut: d ? rutParaMostrar(d.repRut) : null,
@@ -273,9 +276,12 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
     const d = datosDe(s);
     if (!d?.rutEmpresa || !d?.repRut) throw new ErrorOv('No se pueden leer los RUT del expediente (revisa ENCRYPTION_KEY).', 503);
     const avisos = [];
+    // 12, 36 o 60 meses (12-11-2026): cada plazo es su plan del catálogo, con
+    // su periodicidad, para que el Cobro del Mes no lo cobre antes de tiempo.
+    const planVenta = planDeSolicitud(s);
     const { rows: [plan] } = await c.query(
-      `SELECT id FROM plan WHERE nombre = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid LIMIT 1`, [PLAN_OV_ONLINE, organizacionId]);
-    if (!plan) throw new ErrorOv(`No existe el plan «${PLAN_OV_ONLINE}» en el catálogo (¿se aplicó la migración?).`, 409);
+      `SELECT id FROM plan WHERE nombre = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid LIMIT 1`, [planVenta.plan, organizacionId]);
+    if (!plan) throw new ErrorOv(`No existe el plan «${planVenta.plan}» en el catálogo (¿se aplicó la migración?).`, 409);
 
     // 1. La empresa: la que ligó la factura, o la del mismo RUT, o una nueva.
     const rutHash = huella(d.rutEmpresa);
@@ -340,7 +346,7 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
       if (cobroId) await c.query('UPDATE cobro_mensual SET empresa_id = $2 WHERE id = $1 AND empresa_id <> $2', [cobroId, emp.id]);
     }
     if (!cobroId) {
-      const nota = `Oficina virtual online · ${s.codigo} · pagada por Flow${s.doc_tipo === 'boleta' ? ' (boleta pendiente)' : s.doc_tipo === 'ninguno' ? ' (sin documento tributario: persona sin inicio de actividades)' : ''}`;
+      const nota = `Oficina virtual online${planVenta.meses === 12 ? '' : ` ${planVenta.plazo}`} · ${s.codigo} · pagada por Flow${s.doc_tipo === 'boleta' ? ' (boleta pendiente)' : s.doc_tipo === 'ninguno' ? ' (sin documento tributario: persona sin inicio de actividades)' : ''}`;
       // Si el Cobro del Mes ya le había creado un cobro POR_EMITIR de ese mes, se usa ese.
       const { rows: [porEmitir] } = await c.query(
         `SELECT id FROM cobro_mensual WHERE empresa_id = $1 AND periodo = $2::date AND (folio IS NULL OR TRIM(folio) = '') AND estado = 'POR_EMITIR' LIMIT 1`,
@@ -349,7 +355,7 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
         await c.query(
           `UPDATE cobro_mensual SET estado = 'PAGADA', monto_esperado = $2, fecha_pago = $3, medio_pago = 'flow',
                   servicio_desde = $4::date, servicio_hasta = $5::date, nota_precio = $6 WHERE id = $1`,
-          [porEmitir.id, PRECIO_NETO, s.pagado_at || new Date(), dia(s.inicio_vigencia), dia(s.fin_vigencia), nota]);
+          [porEmitir.id, planVenta.neto, s.pagado_at || new Date(), dia(s.inicio_vigencia), dia(s.fin_vigencia), nota]);
         cobroId = porEmitir.id;
       } else {
         // En una prueba el cobro lleva el folio simulado («P-NNNN») y la marca.
@@ -357,8 +363,8 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
           `INSERT INTO cobro_mensual (organizacion_id, empresa_id, periodo, monto_esperado, estado, fecha_pago, medio_pago,
                                       servicio_desde, servicio_hasta, nota_precio, es_prueba, folio, monto_facturado)
            VALUES ($1::uuid, $2, $3::date, $4, 'PAGADA', $5, 'flow', $6::date, $7::date, $8, $9, $10, $11) RETURNING id`,
-          [organizacionId, emp.id, periodo, PRECIO_NETO, s.pagado_at || new Date(), dia(s.inicio_vigencia), dia(s.fin_vigencia),
-           prueba ? `[PRUEBA] ${nota}` : nota, prueba, prueba ? (s.doc_folio || null) : null, prueba && s.doc_folio ? PRECIO_NETO : null]);
+          [organizacionId, emp.id, periodo, planVenta.neto, s.pagado_at || new Date(), dia(s.inicio_vigencia), dia(s.fin_vigencia),
+           prueba ? `[PRUEBA] ${nota}` : nota, prueba, prueba ? (s.doc_folio || null) : null, prueba && s.doc_folio ? planVenta.neto : null]);
         cobroId = nuevo.id;
       }
     }
@@ -367,7 +373,7 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
     }
 
     s = await actualizar(c, s.id, { empresa_id: emp.id, persona_id: per.id, alta_at: new Date() });
-    await anotar(c, s, `Dado de alta en el CRM con el plan «${PLAN_OV_ONLINE}»${avisos.length ? `. Avisos: ${avisos.join(' ')}` : ''}`, quien(usuario));
+    await anotar(c, s, `Dado de alta en el CRM con el plan «${planVenta.plan}»${avisos.length ? `. Avisos: ${avisos.join(' ')}` : ''}`, quien(usuario));
     return { solicitud: s, empresaId: emp.id, personaId: per.id, cobroId, avisos };
   };
   return cliente ? trabajo(cliente) : enTransaccion(trabajo);

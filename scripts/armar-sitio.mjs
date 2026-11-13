@@ -39,10 +39,11 @@ cpSync(SITIO, DIST, { recursive: true });
 // /octopus/oficina-virtual y sus subrutas. Los textos salen de los mismos
 // módulos que usa la landing, así que el precio no se desfasa.
 const { CONTENIDO_POR_DEFECTO: ov } = await import('../src/lib/ovContenido.js');
-const { PRECIO_TOTAL, pesos } = await import('../src/lib/ovSolicitud.js');
+const { PLANES_OV, pesos } = await import('../src/lib/ovSolicitud.js');
+const [anual, , cinco] = PLANES_OV;
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const titulo = `${ov.encabezado} · Simple Pyme`;
-const descripcion = `Domicilio tributario y comercial en ${ov.direccion}, Providencia, con recepción de correspondencia. ${pesos(PRECIO_TOTAL)} al año, IVA incluido.`;
+const descripcion = `Domicilio tributario y comercial en ${ov.direccion}, Providencia, con recepción de correspondencia. Desde ${pesos(cinco.mensual)} + IVA al mes (plan de ${cinco.plazo}) o ${pesos(anual.neto)} + IVA al año.`;
 const urlOv = `https://simple-pyme.cl/${APP}/oficina-virtual`;
 
 const base = readFileSync(path.join(DIST, APP, 'index.html'), 'utf8');

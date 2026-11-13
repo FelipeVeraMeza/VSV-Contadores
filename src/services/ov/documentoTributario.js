@@ -32,7 +32,7 @@ import { credencialesDelSistema, puedeUsarCuentaDelSistema } from '../../utils/c
 import { claveDeCuenta, cuentaOcupada, tomarCuenta, soltarCuenta } from '../../utils/candadoSii.js';
 import { cleanRut } from '../../lib/rut.js';
 import { mesPagoPorDefecto } from '../../lib/vencimiento.js';
-import { PRECIO_NETO, PRECIO_TOTAL, PLAN_OV_ONLINE, fechaCorta, pesos, rutParaMostrar } from '../../lib/ovSolicitud.js';
+import { planDeSolicitud, fechaCorta, pesos, rutParaMostrar } from '../../lib/ovSolicitud.js';
 import { enTransaccion, actualizar, anotar, datosDe, dia, esPrueba, ErrorOv } from './solicitudes.js';
 import { crearTarea, avisarEquipo } from './avisos.js';
 
@@ -50,7 +50,12 @@ const ESTADOS_SIN_FACTURA = ['devolucion_solicitada', 'devuelta', 'rechazada'];
  *     mes de pago = el sugerido (el siguiente);
  *   · y queda PAGADA (el «el cliente ya pagó» de esa pantalla): ver pagarConFlow.
  */
+// Planes de 3 y 5 años (12-11-2026): el concepto, el monto y el detalle son los
+// del plan de la solicitud. El anual sale igual que antes.
+const detallePlan = (plan) => (plan.meses === 12 ? 'OFICINA VIRTUAL ANUAL' : `OFICINA VIRTUAL ${plan.plazo.toUpperCase()} (${plan.meses} MESES)`);
+
 export function datosParaRobot(s, datos, organizacionId, empresaId = null) {
+  const plan = planDeSolicitud(s);
   const [cuerpo, dv] = cleanRut(datos.rutEmpresa).split('-');
   const inicio = dia(s.inicio_vigencia); const fin = dia(s.fin_vigencia);
   const periodo = (dia(s.fecha_contrato) || '').slice(0, 7) || null;
@@ -66,11 +71,11 @@ export function datosParaRobot(s, datos, organizacionId, empresaId = null) {
     ciudadReceptor: 'Santiago',
     contactoReceptor: datos.repCorreo,
     producto: {
-      nombre: PLAN_OV_ONLINE,
+      nombre: plan.plan,
       cantidad: '1',
       unidad: '1',
-      precio: String(PRECIO_NETO),
-      descripcion: `OFICINA VIRTUAL ANUAL · VIGENCIA ${fechaCorta(inicio)} AL ${fechaCorta(fin)} · ${s.codigo}`,
+      precio: String(plan.neto),
+      descripcion: `${detallePlan(plan)} · VIGENCIA ${fechaCorta(inicio)} AL ${fechaCorta(fin)} · ${s.codigo}`,
     },
     tipo_documento: '33',
     organizacion_id: organizacionId,
@@ -98,8 +103,8 @@ const datosFacturaTexto = (s, datos) => [
   `RUT: ${rutParaMostrar(datos.rutEmpresa)}`,
   `Giro: ${datos.giro} (código ${datos.codigoActividad})`,
   `Correo: ${datos.repCorreo}`,
-  `Monto: ${pesos(PRECIO_NETO)} neto + IVA = ${pesos(PRECIO_TOTAL)} (ya pagado por Flow)`,
-  `Detalle: Oficina virtual anual, vigencia ${fechaCorta(dia(s.inicio_vigencia))} al ${fechaCorta(dia(s.fin_vigencia))}, solicitud ${s.codigo}.`,
+  `Monto: ${pesos(planDeSolicitud(s).neto)} neto + IVA = ${pesos(planDeSolicitud(s).total)} (ya pagado por Flow)`,
+  `Detalle: Oficina virtual ${planDeSolicitud(s).meses === 12 ? 'anual' : `por ${planDeSolicitud(s).plazo}`}, vigencia ${fechaCorta(dia(s.inicio_vigencia))} al ${fechaCorta(dia(s.fin_vigencia))}, solicitud ${s.codigo}.`,
 ].join('\n');
 
 /**
@@ -242,9 +247,9 @@ export async function facturaPruebaPdf(s, folio) {
     ['Solicitud', s.codigo],
     ['Razón social', datos.razonSocial || '—'],
     ['RUT', datos.rutEmpresa ? rutParaMostrar(datos.rutEmpresa) : '—'],
-    ['Detalle', `Oficina virtual anual · vigencia ${fechaCorta(dia(s.inicio_vigencia))} al ${fechaCorta(dia(s.fin_vigencia))}`],
-    ['Neto', pesos(PRECIO_NETO)],
-    ['Total con IVA', pesos(PRECIO_TOTAL)],
+    ['Detalle', `Oficina virtual ${planDeSolicitud(s).meses === 12 ? 'anual' : `por ${planDeSolicitud(s).plazo}`} · vigencia ${fechaCorta(dia(s.inicio_vigencia))} al ${fechaCorta(dia(s.fin_vigencia))}`],
+    ['Neto', pesos(planDeSolicitud(s).neto)],
+    ['Total con IVA', pesos(planDeSolicitud(s).total)],
   ];
   for (const [k, v] of filas) doc.font('Helvetica-Bold').text(`${k}: `, { continued: true }).font('Helvetica').text(String(v));
   doc.end();
@@ -299,14 +304,14 @@ export async function ligarFacturaAlCrm(c, s, folio) {
       WHERE e.id = $1
       RETURNING e.id, e.plan_id, e.precio_mensual,
                 (SELECT nombre FROM plan WHERE id = e.plan_id) AS plan`,
-    [cobro.empresa_id, PLAN_OV_ONLINE, s.organizacion_id, s.giro, s.rep_correo, s.rep_nombre, s.rep_telefono]);
+    [cobro.empresa_id, planDeSolicitud(s).plan, s.organizacion_id, s.giro, s.rep_correo, s.rep_nombre, s.rep_telefono]);
   const x = await actualizar(c, s.id, { empresa_id: cobro.empresa_id });
-  if (emp && emp.plan !== PLAN_OV_ONLINE) {
+  if (emp && emp.plan !== planDeSolicitud(s).plan) {
     await anotar(c, x, `La empresa ya tenía el plan «${emp.plan}»: no se cambió. Revisar al darla de alta (la oficina virtual se cobra aparte).`);
   } else if (emp && emp.precio_mensual !== null) {
     await anotar(c, x, 'La empresa tiene honorario propio: el Cobro del Mes le cobraría todos los meses. Revisar al darla de alta.');
   } else {
-    await anotar(c, x, `Empresa ligada en el CRM con el plan «${PLAN_OV_ONLINE}»; el pago de Flow quedó ligado a la factura N° ${folio} para aprobarlo en «Pagos por aprobar».`);
+    await anotar(c, x, `Empresa ligada en el CRM con el plan «${planDeSolicitud(s).plan}»; el pago de Flow quedó ligado a la factura N° ${folio} para aprobarlo en «Pagos por aprobar».`);
   }
   return x;
 }

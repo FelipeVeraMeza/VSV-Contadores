@@ -9,7 +9,7 @@
 import * as sol from '../services/ov/solicitudes.js';
 import { responderChat } from '../services/ov/chat.js';
 import { leerContenido } from '../services/ov/admin.js';
-import { PRECIO_NETO, PRECIO_IVA, PRECIO_TOTAL, EQUIVALENTE_MENSUAL, DIRECCION_OV } from '../lib/ovSolicitud.js';
+import { PRECIO_NETO, PRECIO_IVA, PRECIO_TOTAL, EQUIVALENTE_MENSUAL, DIRECCION_OV, PLANES_OV } from '../lib/ovSolicitud.js';
 
 const responderError = (res, e, contexto) => {
   if (e instanceof sol.ErrorOv) return res.status(e.status || 400).json({ success: false, message: e.message, ...e.extra });
@@ -31,6 +31,9 @@ export const contenido = async (_req, res) => {
       modoPrueba: sol.modoPrueba(),
       // El precio lo pone el sistema, no un texto editable.
       precio: { neto: PRECIO_NETO, iva: PRECIO_IVA, total: PRECIO_TOTAL, mensual: EQUIVALENTE_MENSUAL },
+      // Los tres plazos (12-11-2026), el anual primero.
+      planes: PLANES_OV.map(({ id, nombre, plazo, plazoLargo, meses, neto, iva, total, mensual, porAno, ahorro }) => (
+        { id, nombre, plazo, plazoLargo, meses, neto, iva, total, mensual, porAno, ahorro })),
     });
   } catch (e) { return responderError(res, e, 'contenido'); }
 };
@@ -45,6 +48,8 @@ export const crear = async (req, res) => {
   try {
     const r = await sol.crearSolicitud({
       correo: req.body?.correo, utm: req.body?.utm, tokenPrevio: req.body?.tokenPrevio || null, otra: req.body?.otra === true,
+      plan: typeof req.body?.plan === 'string' ? req.body.plan : null,
+      extras: Array.isArray(req.body?.extras) ? req.body.extras : [],
     });
     return res.status(201).json({ success: true, ...r });
   } catch (e) { return responderError(res, e, 'crear'); }

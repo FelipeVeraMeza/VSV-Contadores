@@ -138,7 +138,7 @@ export default function SolicitudesOv() {
                   <span className="mt-0.5 block truncate text-[13px] text-slate-700">{s.razonSocial || s.correo}</span>
                   <span className="mt-0.5 flex justify-between gap-2 text-[11px] text-slate-500">
                     <span className="truncate">{s.canal} · {fechaHora(s.createdAt)}</span>
-                    <span className="tabular-nums">{clp(s.monto)}</span>
+                    <span className="tabular-nums">{s.plan && s.plan !== 'Anual' ? `${s.plan} · ` : ''}{clp(s.monto)}</span>
                   </span>
                 </button>
               </li>
@@ -171,7 +171,7 @@ export default function SolicitudesOv() {
                     <td className="px-3 py-2.5"><EstadoOv estado={s.estado} /></td>
                     <td className={`whitespace-nowrap px-3 py-2.5 text-[12px] ${s.docEstado === 'error' ? 'font-medium text-rose-700' : 'text-slate-600'}`}>{textoDocumento(s.docTipo, s.docEstado, s.docFolio)}</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-[12px] text-slate-600">{fechaHora(s.createdAt)}</td>
-                    <td className="whitespace-nowrap py-2.5 pl-3 pr-4 text-right text-[13px] tabular-nums text-slate-900">{clp(s.monto)}</td>
+                    <td className="whitespace-nowrap py-2.5 pl-3 pr-4 text-right text-[13px] tabular-nums text-slate-900">{clp(s.monto)}{s.plan && s.plan !== 'Anual' && <span className="block text-[11px] font-normal text-slate-500">{s.plan}</span>}</td>
                   </tr>
                 ))}
               </tbody>

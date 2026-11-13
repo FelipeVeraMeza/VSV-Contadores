@@ -26,11 +26,19 @@
 // suya en `ov_solicitud.contrato_version` y en el PDF guardado.
 // Archivo puro: arma los párrafos; el PDF lo hace src/services/ov/contratoPdf.js.
 // ============================================================================
-import { fechaEnPalabras } from './ovSolicitud.js';
+import { fechaEnPalabras, planOv, PLAN_ANUAL, pesos } from './ovSolicitud.js';
 import { formatRut } from './rut.js';
 import { regionOficial } from './comunasChile.js';
 
 export const VERSION_CONTRATO = 'OV-2026-10-20';
+
+// PLANES DE 3 Y 5 AÑOS (12-11-2026). «Plazo y valor»: Matías pidió que en el
+// contrato cambien solo el plazo (cláusula 7ª) y el precio (3ª). Las otras dos
+// menciones del «año» (13ª y 15ª) pasan a decir «del período». El anual sigue
+// con su texto y su versión de siempre, letra por letra.
+export const VERSION_CONTRATO_PLURIANUAL = 'OV-2026-11-12';
+/** La versión de la plantilla para un plan de `meses`. */
+export const versionDelContrato = (meses = 12) => (Number(meses) === 12 ? VERSION_CONTRATO : VERSION_CONTRATO_PLURIANUAL);
 
 export const SIMPLE_PYME = {
   razonSocial: 'VOLLAIRE & OLIVOS SIMPLE PYME LTDA',
@@ -70,6 +78,8 @@ export function variablesDelContrato(d = {}) {
     fecha: fechaEnPalabras(d.fechaContrato),
     inicio: fechaEnPalabras(d.inicioVigencia),
     fin: fechaEnPalabras(d.finVigencia),
+    // Sin `meses` es el anual (todo lo generado antes del 12-11-2026).
+    plan: d.meses === undefined || d.meses === null ? PLAN_ANUAL : planOv(d.meses) || (() => { throw new Error(`Plan de ${d.meses} meses desconocido.`); })(),
   };
 }
 
@@ -95,6 +105,7 @@ export function armarContrato(datos) {
 
   // 9ª: en la persona natural no hay representante; el contacto es el suyo.
   const contactoReal = v.persona ? 'del cliente' : 'del representante';
+  const anual = v.plan.meses === 12;
 
   const clausulas = [
     {
@@ -111,7 +122,7 @@ export function armarContrato(datos) {
     },
     {
       numero: 'TERCERO', titulo: 'Precio y forma de pago', parrafos: [
-        'El precio anual es de $45.000 (cuarenta y cinco mil pesos) más IVA. Con una tasa de IVA del 19%, el total asciende a $53.550. Se pagará íntegramente por anticipado, a más tardar al inicio de la vigencia, por un medio informado por SIMPLE PYME. Esta emitirá el documento tributario correspondiente.',
+        `${anual ? 'El precio anual es de' : `El precio del período de ${v.plan.plazo} es de`} ${pesos(v.plan.neto)} (${v.plan.netoEnPalabras}) más IVA. Con una tasa de IVA del 19%, el total asciende a ${pesos(v.plan.total)}. Se pagará íntegramente por anticipado, a más tardar al inicio de la vigencia, por un medio informado por SIMPLE PYME. Esta emitirá el documento tributario correspondiente.`,
         'El precio comprende exclusivamente las prestaciones pactadas. No contempla cuotas ni prorrateo por decisión unilateral del cliente. La habilitación inicial exige contrato firmado por ambas partes y pago íntegro. La renovación se rige por la cláusula séptima.',
       ],
     },
@@ -143,7 +154,7 @@ export function armarContrato(datos) {
     },
     {
       numero: 'SÉPTIMO', titulo: 'Vigencia y renovación expresa con pago anticipado', parrafos: [
-        'El período contratado tendrá una duración de doce meses. Las partes completarán las siguientes fechas de forma concordante antes de firmar:',
+        `El período contratado tendrá una duración de ${v.plan.mesesEnPalabras}. Las partes completarán las siguientes fechas de forma concordante antes de firmar:`,
         { sangria: true, texto: `Inicio de vigencia: ${v.inicio}` },
         { sangria: true, texto: `Último día de vigencia: ${v.fin}` },
         'Al finalizar el último día de vigencia, el contrato terminará por vencimiento del plazo, sin renovación automática o tácita y sin días de gracia. Para continuar sin interrupción, antes de ese momento deberán concurrir conjuntamente: a) acuerdo escrito de renovación aceptado expresamente por ambas partes, mediante nuevo contrato o anexo firmado; y b) pago íntegro del precio del nuevo período.',
@@ -189,7 +200,7 @@ export function armarContrato(datos) {
     },
     {
       numero: 'DÉCIMO TERCERO', titulo: 'Término anticipado y continuidad del título', parrafos: [
-        'El cliente podrá terminar anticipadamente mediante aviso escrito con treinta días corridos de anticipación. La salida voluntaria no genera por sí sola devolución proporcional del precio anual, salvo acuerdo escrito o derecho legal aplicable. El incumplimiento de SIMPLE PYME se regirá por los remedios que correspondan conforme a la ley.',
+        `El cliente podrá terminar anticipadamente mediante aviso escrito con treinta días corridos de anticipación. La salida voluntaria no genera por sí sola devolución proporcional del precio ${anual ? 'anual' : 'del período'}, salvo acuerdo escrito o derecho legal aplicable. El incumplimiento de SIMPLE PYME se regirá por los remedios que correspondan conforme a la ley.`,
         'SIMPLE PYME podrá comunicar término anticipado por incumplimiento grave, indicando los hechos y la fecha efectiva, especialmente por uso ilícito o engañoso, cesión o subarriendo prohibidos, ocupación física no autorizada, datos falsos esenciales, falta de pago exigible o amenazas y actos graves contra personas o bienes. La sola existencia de una deuda, demanda o fiscalización del cliente no bastará para imputarle un uso ilícito.',
         'Si SIMPLE PYME pierde el título o autorización necesarios, o no puede mantener el domicilio por una causa que afecte al inmueble, lo informará sin demora, precisando la fecha de cese. No impondrá otro domicilio sin consentimiento del cliente. Restituirá el precio correspondiente al período no prestado, proporcional a sus días, sin perjuicio de las responsabilidades legales que correspondan.',
       ],
@@ -204,7 +215,7 @@ export function armarContrato(datos) {
     },
     {
       numero: 'DÉCIMO QUINTO', titulo: 'Saldos y responsabilidad', parrafos: [
-        'El término no extingue sumas legítimamente devengadas ni responsabilidades pendientes. Sin renovación aceptada y pagada no se generará automáticamente la deuda del precio de un nuevo año. Cualquier cobro por servicios adicionales deberá contar con respaldo del encargo; los perjuicios deberán acreditarse conforme a derecho.',
+        `El término no extingue sumas legítimamente devengadas ni responsabilidades pendientes. Sin renovación aceptada y pagada no se generará automáticamente la deuda del precio de un nuevo ${anual ? 'año' : 'período'}. Cualquier cobro por servicios adicionales deberá contar con respaldo del encargo; los perjuicios deberán acreditarse conforme a derecho.`,
         'Cada parte responde por su propio incumplimiento en los términos legales. Las exclusiones de servicios delimitan el encargo y no liberan a SIMPLE PYME de responsabilidad por dolo, culpa grave u otras responsabilidades irrenunciables. La cobranza y el eventual tratamiento de información comercial deberán ajustarse a la normativa, sin habilitación genérica para publicar deudas o datos personales.',
       ],
     },
@@ -230,7 +241,7 @@ export function armarContrato(datos) {
   ];
 
   return {
-    version: VERSION_CONTRATO,
+    version: versionDelContrato(v.plan.meses),
     titulo: 'Contrato de subarriendo de oficina virtual para domicilio tributario comercial',
     encabezado: [sp.razonSocial, v.razonSocial],
     lugarFecha: `En Providencia, a ${v.fecha}, comparecen:`,

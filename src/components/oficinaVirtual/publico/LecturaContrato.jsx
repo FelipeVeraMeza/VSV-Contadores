@@ -6,11 +6,11 @@
 // servidor; si la versión de la plantilla no calza, no se muestra esta vista
 // (la página cae al PDF).
 import React, { useMemo } from 'react';
-import { armarContrato, VERSION_CONTRATO } from '@/lib/ovContrato';
+import { armarContrato, versionDelContrato } from '@/lib/ovContrato';
 import { cleanRut } from '@/lib/rut';
 
 export function puedeLeerse(s) {
-  return Boolean(s?.datos && s?.contrato && s.borrador?.contratoVersion === VERSION_CONTRATO);
+  return Boolean(s?.datos && s?.contrato && s.borrador?.contratoVersion === versionDelContrato(s.plan?.meses ?? 12));
 }
 
 export default function LecturaContrato({ s }) {
@@ -18,7 +18,7 @@ export default function LecturaContrato({ s }) {
     try {
       const d = s.datos;
       return armarContrato({
-        ...d, rutEmpresa: cleanRut(d.rutEmpresa || ''), repRut: cleanRut(d.repRut || ''),
+        ...d, rutEmpresa: cleanRut(d.rutEmpresa || ''), repRut: cleanRut(d.repRut || ''), meses: s.plan?.meses ?? d.meses ?? 12,
         fechaContrato: s.borrador?.fechaContrato || s.contrato.fechaContrato, inicioVigencia: s.contrato.inicio, finVigencia: s.contrato.fin,
       });
     } catch { return null; }

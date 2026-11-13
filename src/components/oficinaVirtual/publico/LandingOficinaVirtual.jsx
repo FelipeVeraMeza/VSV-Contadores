@@ -10,7 +10,7 @@
 // ============================================================================
 import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { MapPin, Building2, Mail, FileCheck2, XCircle, ChevronDown, CreditCard, FileText, PenLine, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { MapPin, Building2, Mail, FileCheck2, XCircle, ChevronDown, CreditCard, FileText, PenLine, CheckCircle2, ShieldCheck, CalendarDays, ArrowRight, ExternalLink, Check } from 'lucide-react';
 import OvMarco, { useContenidoOv, pesos, BOTON } from './OvMarco';
 import { ovPublico } from '@/services/ovApi';
 import { capturarOrigen, sesionVisita, visitaRegistrada, marcarVisita } from './sesionOv';
@@ -23,8 +23,50 @@ const COMO = [
   { icono: PenLine, titulo: 'Firmas por MiGrup', texto: 'Firma electrónica, incluida en el precio.' },
 ];
 
+// Lo que incluye, en la columna derecha. La patente: la dirección sirve para
+// SOLICITARLA; la aprobación la decide el municipio (no se promete).
+const INCLUYE = [
+  'Dirección tributaria válida ante el SII',
+  'Dirección para solicitar tu patente municipal',
+  'Recepción de correspondencia',
+  'Contrato de subarriendo con firma electrónica incluida',
+];
+
+/**
+ * Un plan: plazo, precio + IVA, el ahorro frente al anual y cuánto equivale.
+ * El de 5 años dice «$2.000 + IVA al mes»: es la cifra de los anuncios.
+ */
+function TarjetaPlan({ plan: p }) {
+  const largo = p.meses > 12;
+  const equivale = p.meses === 60
+    ? <>Equivale a <b className="text-[#1fa34a]">{pesos(p.mensual)}</b> + IVA al mes</>
+    : <>Equivale a <b className="text-[#1fa34a]">{pesos(p.porAno)}</b> + IVA por año</>;
+  return (
+    <li className={`flex flex-col gap-3 rounded-2xl border p-4 shadow-[0_6px_24px_-14px_rgba(15,23,42,0.35)] sm:flex-row sm:items-center sm:gap-4 ${largo ? 'border-[#1fa34a]/30 bg-gradient-to-r from-[#f1faf4] to-white' : 'border-slate-200 bg-white'}`}>
+      <div className="flex items-center gap-3 sm:w-40 sm:shrink-0">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#1fa34a]/10"><CalendarDays size={22} className="text-[#1fa34a]" /></span>
+        <div>
+          <p className="text-[19px] font-bold leading-tight text-[#2f3a40]">{p.nombre}</p>
+          <p className="text-[13px] text-slate-500">{largo ? `(${p.plazoLargo})` : p.plazo}</p>
+        </div>
+      </div>
+      <div className="min-w-0 flex-1 sm:border-l sm:border-slate-200 sm:pl-4">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="text-[28px] font-bold leading-none text-[#1fa34a]">{pesos(p.neto)}</span>
+          <span className="text-[14px] font-medium text-[#2f3a40]">+ IVA</span>
+          {p.ahorro > 0 && <span className="rounded-full bg-[#1fa34a] px-2 py-0.5 text-[12px] font-semibold text-white">Ahorra {p.ahorro}%</span>}
+        </div>
+        <p className="mt-1.5 inline-block rounded-full bg-slate-100 px-2.5 py-0.5 text-[12.5px] text-[#2f3a40]">
+          {largo ? equivale : <>Un solo pago por 12 meses</>}
+        </p>
+      </div>
+      <Link to={`/oficina-virtual/contratar?plan=${p.id}`} className={`${BOTON} shrink-0 sm:w-36`} aria-label={`Contratar el plan ${p.nombre.toLowerCase()}`}>Contratar</Link>
+    </li>
+  );
+}
+
 export default function LandingOficinaVirtual() {
-  const { contenido: c, precio } = useContenidoOv();
+  const { contenido: c, planes } = useContenidoOv();
 
   useEffect(() => {
     const utm = capturarOrigen();
@@ -33,52 +75,65 @@ export default function LandingOficinaVirtual() {
 
   const direccion = `${c.direccion}, ${c.comuna}`;
   const mapa = `https://www.google.com/maps?q=${encodeURIComponent(`${c.direccion}, Providencia, Chile`)}&output=embed`;
+  const enlaceMaps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${c.direccion}, Providencia, Chile`)}`;
+  const desde = planes.reduce((m, p) => (p.mensual < m.mensual ? p : m), planes[0]);
 
   return (
     <OvMarco>
-      {/* Encabezado con el precio */}
+      {/* Encabezado: los tres planes (12-11-2026) y el mapa */}
       <section className="relative overflow-hidden bg-gradient-to-b from-[#e9f6ee] via-[#f4faf6] to-[#f6f7f5]">
         <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[#1fa34a]/10 blur-3xl" />
         <div aria-hidden className="pointer-events-none absolute -left-20 bottom-0 h-56 w-56 rounded-full bg-[#1fa34a]/5 blur-3xl" />
-        <div className="relative mx-auto grid max-w-5xl gap-8 px-4 pb-10 pt-8 sm:pb-14 sm:pt-12 md:grid-cols-[1.15fr_1fr] md:items-center">
-          <div>
+        <div className="relative mx-auto grid max-w-6xl gap-8 px-4 pb-10 pt-8 sm:pb-14 sm:pt-12 lg:grid-cols-[1.35fr_1fr]">
+          <div className="min-w-0">
             <p className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-[#1fa34a]/20 bg-white/80 px-3 py-1 text-[13px] font-medium text-[#188a3e]">
               <MapPin size={14} /> {c.direccion}, Providencia
             </p>
             <h1 className="text-[32px] font-bold leading-[1.1] tracking-tight text-[#2f3a40] sm:text-[44px]">{c.encabezado}</h1>
             <p className="mt-3 max-w-xl text-[16px] leading-relaxed text-slate-600 sm:text-[17px]">{c.subtitulo}</p>
 
-            <div className="mt-5 rounded-2xl border border-[#1fa34a]/25 bg-white p-4 shadow-[0_8px_30px_-12px_rgba(31,163,74,0.35)] sm:p-5">
-              <div className="flex flex-wrap items-end gap-x-2 gap-y-1">
-                <span className="text-[34px] font-bold leading-none text-[#1fa34a] sm:text-[40px]">{pesos(precio.neto)}</span>
-                <span className="pb-1 text-[16px] font-medium text-[#2f3a40]">+ IVA al año</span>
-              </div>
-              <p className="mt-1.5 text-[13px] text-slate-500">
-                Equivale a {pesos(precio.mensual)} + IVA al mes · un solo pago de {pesos(precio.total)} por 12 meses
+            <ul className="mt-6 space-y-3" aria-label="Planes de oficina virtual">
+              {planes.map((p) => <TarjetaPlan key={p.id} plan={p} />)}
+            </ul>
+
+            <div className="mt-6 flex flex-col items-center gap-3">
+              <Link to={`/oficina-virtual/contratar?plan=${planes[0]?.id || 'anual'}`} className={`${BOTON} w-full max-w-sm py-3.5 text-[17px] sm:text-[18px]`}>
+                Contratar ahora <ArrowRight size={20} />
+              </Link>
+              <p className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[13px] text-slate-500">
+                <span className="inline-flex items-center gap-1"><ShieldCheck size={15} className="text-[#1fa34a]" /> Pago seguro con Flow</span>
+                <span className="inline-flex items-center gap-1"><PenLine size={15} className="text-[#1fa34a]" /> Firma electrónica incluida</span>
               </p>
-              <ul className="mt-3 grid gap-1.5 text-[14px] text-[#2f3a40] sm:grid-cols-2">
-                {['Domicilio tributario ante el SII', 'Recepción de correspondencia', 'Contrato y firma en línea', 'Sin renovación automática'].map((t) => (
-                  <li key={t} className="flex items-center gap-2"><CheckCircle2 size={16} className="shrink-0 text-[#1fa34a]" /> {t}</li>
+            </div>
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-4">
+            <div className="overflow-hidden rounded-2xl border border-white bg-white shadow-xl shadow-slate-900/5 ring-1 ring-slate-200">
+              <div className="relative h-56 bg-slate-100 sm:h-64">
+                <iframe title={`Mapa: ${direccion}`} src={mapa} className="h-full w-full border-0" loading="lazy" referrerPolicy="no-referrer" />
+                <a href={enlaceMaps} target="_blank" rel="noopener noreferrer"
+                  className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[13px] font-medium text-[#1a73e8] shadow-md hover:underline">
+                  Abrir en Maps <ExternalLink size={13} />
+                </a>
+              </div>
+              <div className="flex items-start gap-2.5 px-4 py-3 text-[14px]">
+                <MapPin size={18} className="mt-0.5 shrink-0 text-[#1fa34a]" />
+                <div>
+                  <p className="font-medium text-[#2f3a40]">{direccion}</p>
+                  {c.metro && <p className="text-slate-500">Metro: {c.metro}</p>}
+                  {c.oficinaSii && <p className="text-slate-500">Oficina del SII: {c.oficinaSii}</p>}
+                </div>
+              </div>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h2 className="text-[20px] font-bold text-[#2f3a40]">Incluye:</h2>
+              <ul className="mt-3 space-y-2.5">
+                {INCLUYE.map((t) => (
+                  <li key={t} className="flex gap-2.5 text-[14px] leading-snug text-[#2f3a40]">
+                    <Check size={18} strokeWidth={3} className="mt-0.5 shrink-0 text-[#1fa34a]" /> <span>{t}</span>
+                  </li>
                 ))}
               </ul>
-              <Link to="/oficina-virtual/contratar" className={`${BOTON} mt-4 w-full sm:w-auto`}>Contratar ahora</Link>
-            </div>
-            <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-slate-500">
-              <span className="inline-flex items-center gap-1"><ShieldCheck size={14} className="text-[#1fa34a]" /> Pago seguro con Flow</span>
-              <span className="inline-flex items-center gap-1"><PenLine size={14} className="text-[#1fa34a]" /> Firma electrónica incluida</span>
-            </p>
-          </div>
-          <div className="overflow-hidden rounded-2xl border border-white bg-white shadow-xl shadow-slate-900/5 ring-1 ring-slate-200">
-            <div className="h-64 bg-slate-100 sm:h-80">
-              <iframe title={`Mapa: ${direccion}`} src={mapa} className="h-full w-full border-0" loading="lazy" referrerPolicy="no-referrer" />
-            </div>
-            <div className="flex items-start gap-2.5 px-4 py-3 text-[14px]">
-              <MapPin size={18} className="mt-0.5 shrink-0 text-[#1fa34a]" />
-              <div>
-                <p className="font-medium text-[#2f3a40]">{direccion}</p>
-                {c.metro && <p className="text-slate-500">Metro: {c.metro}</p>}
-                {c.oficinaSii && <p className="text-slate-500">Oficina del SII: {c.oficinaSii}</p>}
-              </div>
             </div>
           </div>
         </div>
@@ -121,7 +176,7 @@ export default function LandingOficinaVirtual() {
           <div className="flex flex-col gap-2 rounded-xl bg-[#2f3a40] p-5 text-white sm:flex-row sm:items-center sm:justify-between sm:p-6">
             <div>
               <p className="text-[13px] text-white/70">Nuestro precio</p>
-              <p className="text-[24px] font-bold">{pesos(precio.total)} <span className="text-[15px] font-normal text-white/80">al año con IVA</span></p>
+              <p className="text-[24px] font-bold">{pesos(planes[0].total)} <span className="text-[15px] font-normal text-white/80">al año con IVA</span></p>
             </div>
             <p className="max-w-md text-[14px] text-white/80">{c.comparacion.texto}</p>
           </div>
@@ -160,8 +215,9 @@ export default function LandingOficinaVirtual() {
       </section>
 
       <section className="mx-auto max-w-5xl px-4 pb-16 text-center">
-        <p className="text-[18px] font-semibold text-[#2f3a40]">Tu domicilio tributario en Providencia por {pesos(precio.neto)} + IVA al año</p>
-        <Link to="/oficina-virtual/contratar" className={`${BOTON} mt-4`}>Contratar ahora</Link>
+        <p className="text-[18px] font-semibold text-[#2f3a40]">Tu domicilio tributario en Providencia desde {pesos(desde.mensual)} + IVA al mes</p>
+        <p className="mt-1 text-[14px] text-slate-500">Plan de {desde.plazo}: {pesos(desde.neto)} + IVA, un solo pago. También anual por {pesos(planes[0].neto)} + IVA.</p>
+        <Link to={`/oficina-virtual/contratar?plan=${planes[0].id}`} className={`${BOTON} mt-4`}>Contratar ahora</Link>
       </section>
     </OvMarco>
   );

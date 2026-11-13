@@ -35,9 +35,68 @@ export const DIRECCION_OV = 'Padre Mariano 103, oficina 201, Providencia, Regió
 export const pesos = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
 
 // ---------------------------------------------------------------------------
-// VIGENCIA · empieza el día del contrato y dura 12 meses: el último día es el
-// inicio + 1 año − 1 día. Un inicio el 29-02 cae al 01-03 del año siguiente
-// (ese día no existe) y el último día queda el 28-02.
+// PLANES DE 1, 3 Y 5 AÑOS · 12-11-2026
+// «Que como primera opción salgan los $45.000 + IVA anuales, con valor a uno y
+// a tres años» (Matías, 12-11-2026). La campaña de Meta anuncia «desde $2.000
+// mensuales»: es el de 5 años ($120.000 / 60 meses). Un solo pago anticipado
+// por todo el período; en el contrato cambian solo el plazo y el valor, y no
+// hay devolución por salir antes («no hay devoluciones», Matías, 12-11-2026).
+//
+// El anual queda PRIMERO y sus constantes (PRECIO_NETO y compañía) siguen
+// siendo las de arriba: lo que ya existía no cambia.
+// Cada plan tiene su plan del catálogo con su periodicidad, para que el Cobro
+// del Mes no le vuelva a facturar al año a quien pagó 5
+// (src/lib/periodicidades.js · trienal y quinquenal).
+// ---------------------------------------------------------------------------
+const armarPlan = (p) => {
+  const iva = Math.round(p.neto * TASA_IVA);
+  const anualSinDescuento = PRECIO_NETO * (p.meses / 12);
+  return {
+    ...p,
+    iva,
+    total: p.neto + iva,
+    mensual: Math.round(p.neto / p.meses),          // referencia, no es un pago mensual
+    porAno: Math.round(p.neto / (p.meses / 12)),    // referencia
+    ahorro: Math.round((1 - p.neto / anualSinDescuento) * 100),   // % frente a pagar el anual cada año
+  };
+};
+export const PLANES_OV = [
+  { id: 'anual', meses: 12, neto: PRECIO_NETO, nombre: 'Anual', plazo: '1 año', plazoLargo: '12 meses',
+    plan: PLAN_OV_ONLINE, periodicidad: 'anual',
+    netoEnPalabras: 'cuarenta y cinco mil pesos', mesesEnPalabras: 'doce meses' },
+  { id: '3anos', meses: 36, neto: 105000, nombre: '3 años', plazo: '3 años', plazoLargo: '36 meses',
+    plan: `${PLAN_OV_ONLINE} 3 AÑOS`, periodicidad: 'trienal',
+    netoEnPalabras: 'ciento cinco mil pesos', mesesEnPalabras: 'treinta y seis meses' },
+  { id: '5anos', meses: 60, neto: 120000, nombre: '5 años', plazo: '5 años', plazoLargo: '60 meses',
+    plan: `${PLAN_OV_ONLINE} 5 AÑOS`, periodicidad: 'quinquenal',
+    netoEnPalabras: 'ciento veinte mil pesos', mesesEnPalabras: 'sesenta meses' },
+].map(armarPlan);
+export const PLAN_ANUAL = PLANES_OV[0];
+export const MESES_PLANES = PLANES_OV.map((p) => p.meses);
+
+/** El plan por su id («anual», «3anos», «5anos») o sus meses. Desconocido → null. */
+export function planOv(clave) {
+  if (clave === undefined || clave === null || clave === '') return null;
+  const t = String(clave).trim().toLowerCase();
+  return PLANES_OV.find((p) => p.id === t || String(p.meses) === t) || null;
+}
+
+/**
+ * El plan de una solicitud. Las de antes del 12-11-2026 (o sin la columna
+ * `plan_meses`) son anuales; si falta la columna, el monto cobrado lo dice.
+ */
+export function planDeSolicitud(s) {
+  if (!s) return PLAN_ANUAL;
+  const porMeses = planOv(s.plan_meses ?? s.planMeses);
+  if (porMeses) return porMeses;
+  const monto = Math.round(Number(s.monto));
+  return PLANES_OV.find((p) => p.total === monto) || PLAN_ANUAL;
+}
+
+// ---------------------------------------------------------------------------
+// VIGENCIA · empieza el día del contrato y dura los meses del plan (12, 36 o
+// 60): el último día es el inicio + N meses − 1 día. Un inicio el 29-02 cae al
+// 01-03 del año en que ese día no existe y el último día queda el 28-02.
 // ---------------------------------------------------------------------------
 const ES_DIA = /^\d{4}-\d{2}-\d{2}$/;
 const sumarDiasIso = (dia, n) => {
@@ -45,10 +104,12 @@ const sumarDiasIso = (dia, n) => {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 };
-export function finDeVigencia(inicio) {
+export function finDeVigencia(inicio, meses = 12) {
   if (!ES_DIA.test(String(inicio || ''))) return null;
+  const n = Number(meses);
+  if (!Number.isInteger(n) || n <= 0) return null;
   const [a, m, d] = inicio.split('-').map(Number);
-  const siguiente = new Date(Date.UTC(a + 1, m - 1, d, 12));   // 29-02 → 01-03 solo
+  const siguiente = new Date(Date.UTC(a, m - 1 + n, d, 12));   // 29-02 → 01-03 solo
   return sumarDiasIso(siguiente.toISOString().slice(0, 10), -1);
 }
 

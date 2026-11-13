@@ -131,7 +131,9 @@ describe('La conversación contra la base', () => {
     assert.equal(r.sinRespuesta, false); assert.match(r.respuesta, /horario hábil/);
   });
   test('H36 C · la IA que inventa un precio se descarta → «estamos verificando»', async () => {
-    const r = await responderChat({ sesion: sesion(3), mensaje: '¿Hay descuento por pago anual adelantado?' }, deps(async () => 'Sí, queda en $30.000.'));
+    // 12-11-2026: «¿descuento por pago anual?» ya la contesta la respuesta de
+    // precios (los planes de 3 y 5 años son el descuento). Esta va a la IA.
+    const r = await responderChat({ sesion: sesion(3), mensaje: '¿Me hacen descuento si traigo a un amigo?' }, deps(async () => 'Sí, queda en $30.000.'));
     assert.equal(r.sinRespuesta, true); assert.equal(r.respuesta, R.sinRespuesta);
   });
   test('H37 P · «no sé»: conversación marcada, tarea y alerta', async () => {

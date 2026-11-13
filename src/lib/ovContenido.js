@@ -13,11 +13,15 @@
 // El PRECIO no es un texto editable: lo pone el sistema (ovSolicitud.js).
 // Archivo puro: lo usan el servidor y la pantalla.
 // ============================================================================
-import { PRECIO_NETO, PRECIO_TOTAL, EQUIVALENTE_MENSUAL, pesos } from './ovSolicitud.js';
+import { PRECIO_NETO, PRECIO_TOTAL, EQUIVALENTE_MENSUAL, PLANES_OV, pesos } from './ovSolicitud.js';
+
+// Los tres plazos en una frase (12-11-2026): «anual $45.000 + IVA; 3 años …».
+const [, TRES, CINCO] = PLANES_OV;
+const PLANES_EN_TEXTO = PLANES_OV.map((p) => `${p.meses === 12 ? 'anual' : p.plazo} ${pesos(p.neto)} + IVA (${pesos(p.total)} en total)`).join('; ');
 
 export const CONTENIDO_POR_DEFECTO = {
   encabezado: 'Oficina virtual en Providencia',
-  subtitulo: 'Domicilio tributario y comercial para tu empresa, con recepción de correspondencia. Un solo pago al año.',
+  subtitulo: 'Domicilio tributario y comercial para tu empresa, con recepción de correspondencia. Un solo pago por el período que elijas.',
   direccion: 'Padre Mariano 103, oficina 201',
   comuna: 'Providencia, Región Metropolitana',
   // Datos de la ficha que se completan cuando Simple Pyme los tenga (fotos,
@@ -40,8 +44,9 @@ export const CONTENIDO_POR_DEFECTO = {
     texto: 'Un plan equivalente en el mercado cuesta $59.500 al año con IVA.',
   },
   preguntas: [
-    { p: '¿Cuánto cuesta?', r: `${pesos(PRECIO_NETO)} + IVA al año (${pesos(PRECIO_TOTAL)} en total). Es un solo pago anticipado por 12 meses; equivale a ${pesos(EQUIVALENTE_MENSUAL)} + IVA al mes, pero no se paga mes a mes.` },
-    { p: '¿Se renueva sola?', r: 'No. Al terminar los 12 meses el contrato vence. Para seguir se firma una renovación y se paga el nuevo período.' },
+    { p: '¿Cuánto cuesta?', r: `Hay tres planes, cada uno con un solo pago anticipado: anual ${pesos(PRECIO_NETO)} + IVA (${pesos(PRECIO_TOTAL)} en total); 3 años ${pesos(TRES.neto)} + IVA (${pesos(TRES.total)}), equivale a ${pesos(TRES.porAno)} + IVA al año; y 5 años ${pesos(CINCO.neto)} + IVA (${pesos(CINCO.total)}), equivale a ${pesos(CINCO.mensual)} + IVA al mes. No se paga mes a mes.` },
+    { p: '¿Se renueva sola?', r: 'No. Al terminar el período que contrataste (1, 3 o 5 años) el contrato vence. Para seguir se firma una renovación y se paga el nuevo período.' },
+    { p: '¿Puedo terminar antes y que me devuelvan lo que queda?', r: 'Puedes terminar con aviso de 30 días, pero el precio se paga por el período completo y no se devuelve la parte no usada. Elige el plazo que te sirva.' },
     { p: '¿Qué correspondencia reciben?', r: 'Cartas y sobres ordinarios dirigidos a tu empresa. Te avisamos por correo dentro de un día hábil y los guardamos tres meses para que los retires.' },
     { p: '¿Puedo usarla como bodega o para atender clientes?', r: 'No. Es solo domicilio tributario y recepción de correspondencia: no se puede atender público, guardar productos ni instalar trabajadores.' },
     { p: '¿Sirve para la patente municipal?', r: 'Puedes usar la dirección para solicitar la patente en la Municipalidad de Providencia. La aprobación la decide el municipio y la tramitación se contrata aparte.' },
@@ -55,7 +60,7 @@ export const CONTENIDO_POR_DEFECTO = {
   // documento de requerimientos). Editables; el precio lo agrega el sistema.
   chat: {
     saludo: '¡Hola! Soy el asistente de Simple Pyme. Te ayudo con la oficina virtual en Providencia. ¿Qué quieres saber?',
-    precio: `La oficina virtual cuesta ${pesos(PRECIO_NETO)} + IVA al año (${pesos(PRECIO_TOTAL)} en total), en un solo pago por 12 meses. No se renueva sola.`,
+    precio: `Hay tres planes, todos con un solo pago anticipado: ${PLANES_EN_TEXTO}. El de 5 años equivale a ${pesos(CINCO.mensual)} + IVA al mes. No se renueva solo.`,
     direccion: 'Queda en Padre Mariano 103, oficina 201, Providencia, Región Metropolitana.',
     bodega: 'No. La oficina virtual es solo domicilio tributario y recepción de correspondencia: no sirve como bodega, local ni para guardar productos.',
     sala: 'No. No incluye secretaria, sala de reuniones ni puestos de trabajo: es un domicilio tributario con recepción de correspondencia ordinaria.',
@@ -129,7 +134,7 @@ export const INTENCIONES = [
   { clave: 'sala', patron: /\b(secretari\w*|sala\w*|reunion\w*|escritorio|puesto de trabajo|cowork\w*|recepcionista)\b/ },
   { clave: 'patente', patron: /\b(patente\w*|municipal\w*|municipio)\b/ },
   { clave: 'correspondencia', patron: /\b(correspondencia|cartas?|sobres?|encomienda\w*|paquete\w*)\b/ },
-  { clave: 'precio', patron: /\b(precio|cuanto (cuesta|vale|sale|es)|valor|costo|cobran|tarifa|\$|iva|pagar)\b/ },
+  { clave: 'precio', patron: /\b(precio|cuanto (cuesta|vale|sale|es)|valor|costo|cobran|tarifa|\$|iva|pagar|mensual\w*|al mes|planes?|[135] anos?|anual)\b/ },
   { clave: 'direccion', patron: /\b(donde (queda|esta|es)|direccion|ubicaci\w*|ubicad\w*|mapa|calle)\b/ },
   { clave: 'contratar', patron: /\b(contrat\w*|comprar|como (lo )?(hago|empiezo)|quiero (la|una) oficina)\b/ },
 ];
@@ -154,7 +159,7 @@ export function conocimientoParaIa(contenido = CONTENIDO_POR_DEFECTO) {
   const c = mezclarContenido(contenido);
   return [
     'OFICINA VIRTUAL SIMPLE PYME (lo único que vende este chat).',
-    `Precio: ${pesos(PRECIO_NETO)} + IVA al año (${pesos(PRECIO_TOTAL)} total), pago único anticipado por 12 meses. Sin renovación automática.`,
+    `Precios (pago único anticipado por todo el período, sin renovación automática ni devolución por salir antes): ${PLANES_EN_TEXTO}.`,
     `Dirección: ${c.direccion}, ${c.comuna}.`,
     'Incluye: ' + c.prestaciones.map((p) => `${p.titulo}: ${p.texto}`).join(' | '),
     'No incluye: ' + c.exclusiones.join(' | '),
@@ -178,7 +183,10 @@ Reglas que no se rompen:
 
 // Montos que el chatbot puede decir: los del sistema. Cualquier otro número con
 // signo peso en una respuesta del modelo la invalida.
-export const MONTOS_PERMITIDOS = new Set([PRECIO_NETO, PRECIO_TOTAL, EQUIVALENTE_MENSUAL, 59500, 6000]);
+export const MONTOS_PERMITIDOS = new Set([
+  PRECIO_NETO, PRECIO_TOTAL, EQUIVALENTE_MENSUAL, 59500, 6000,
+  ...PLANES_OV.flatMap((p) => [p.neto, p.iva, p.total, p.mensual, p.porAno]),
+]);
 export function respuestaSegura(texto) {
   const t = String(texto ?? '').trim();
   if (!t || /\[\[SIN_RESPUESTA\]\]/.test(t)) return null;
