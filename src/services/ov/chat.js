@@ -8,9 +8,10 @@
 //   1. Las preguntas mínimas (precio, dirección, bodega, sala, patente, firma,
 //      correo que no llegó…) se contestan con el texto fijo de ovContenido.js,
 //      sin la IA: una pregunta de precio nunca recibe un precio inventado.
-//   2. Lo demás va a la IA (ia.js) con el conocimiento de la oficina virtual.
-//      Su respuesta pasa por `respuestaSegura`: con un monto que no es del
-//      sistema, una promesa de bodega o sala, o un pedido de claves, se descarta.
+//   2. Lo demás se busca en los textos de la página (preguntas frecuentes, qué
+//      incluye, qué no incluye) y se devuelve tal cual. SIN IA desde el
+//      14-11-2026: «solamente con la información rescatable de la página, no
+//      de IA» (Felipe). Antes iba al modelo de ia.js.
 //   3. Si no sabe: «Estamos verificando los datos, te contactamos», la
 //      conversación queda «sin respuesta» y sale la alerta (una por
 //      conversación, con tope por hora): tarea + campana + WhatsApp.
@@ -19,9 +20,7 @@
 // ============================================================================
 import { createHash } from 'node:crypto';
 import { pool } from '../../database/db.js';
-import {
-  intencionDe, contactoEnMensaje, conocimientoParaIa, INSTRUCCIONES_CHAT, respuestaSegura,
-} from '../../lib/ovContenido.js';
+import { intencionDe, contactoEnMensaje, respuestaDeLaPagina, cortesiaDe } from '../../lib/ovContenido.js';
 import { enTransaccion, orgOv, buscarPorToken, ErrorOv } from './solicitudes.js';
 import { leerContenido } from './admin.js';
 import { crearTarea, avisarEquipo, alertaWhatsapp } from './avisos.js';
@@ -31,15 +30,9 @@ export const MAX_LARGO = 500;              // caracteres por mensaje
 export const ALERTAS_POR_HORA = () => Number(process.env.OV_ALERTAS_POR_HORA) || 10;
 const SESION_VALIDA = /^[A-Za-z0-9_-]{16,64}$/;
 
-const iaPorDefecto = async ({ historial, mensaje, conocimiento, instrucciones }) => {
-  const ia = await import('../whatsapp/ia.js');
-  if (!ia.iaDisponible()) return null;
-  return ia.responder({ historial, mensaje, conocimiento, instrucciones });
-};
-
 /**
- * Un mensaje del visitante → la respuesta. `deps` reemplaza la IA y la alerta
- * en las pruebas.
+ * Un mensaje del visitante → la respuesta. `deps` reemplaza la organización,
+ * el contenido y la alerta en las pruebas.
  */
 export async function responderChat({ sesion, mensaje, token = null, ip = null } = {}, deps = {}) {
   if (!SESION_VALIDA.test(String(sesion || ''))) throw new ErrorOv('Sesión de chat inválida.');
@@ -65,28 +58,22 @@ export async function responderChat({ sesion, mensaje, token = null, ip = null }
     return ch;
   });
 
-  const { rows: historialDb } = await pool.query(
-    `SELECT rol, texto FROM ov_chat_mensaje WHERE chat_id = $1 ORDER BY created_at DESC, (rol = 'bot') DESC, id DESC LIMIT 8`, [chat.id]);
-  const historial = historialDb.reverse().map((m) => ({ role: m.rol === 'bot' ? 'model' : 'user', parts: [{ text: m.texto }] }));
-
   let respuesta = null; let intencion = intencionDe(texto); let sinRespuesta = false; let contacto = null;
 
   // ¿Es el contacto que se le pidió después de un «te contactamos»?
   if (chat.sin_respuesta && !chat.contacto) contacto = contactoEnMensaje(texto);
+  const cortesia = cortesiaDe(texto);
   if (contacto) {
     respuesta = r.contactoRecibido; intencion = 'contacto';
+  } else if (cortesia) {
+    respuesta = cortesia === 'saludo' ? r.saludo : '¡Con gusto! Si tienes otra duda, pregúntame.'; intencion = cortesia;
   } else if (intencion && r[intencion]) {
     respuesta = r[intencion];
   } else {
-    try {
-      const ia = deps.ia || iaPorDefecto;
-      const crudo = await ia({ historial, mensaje: texto, conocimiento: conocimientoParaIa(contenido), instrucciones: INSTRUCCIONES_CHAT });
-      respuesta = respuestaSegura(crudo);
-      intencion = respuesta ? 'ia' : null;
-    } catch (e) {
-      console.warn('⚠️ [OV] chatbot: la IA no respondió:', e.message);
-      respuesta = null;
-    }
+    // SIN IA (14-11-2026): lo que no calza con una intención se busca en los
+    // textos de la página y se devuelve tal cual. Si no está, «te contactamos».
+    respuesta = respuestaDeLaPagina(texto, contenido);
+    intencion = respuesta ? 'pagina' : null;
     if (!respuesta) { respuesta = r.sinRespuesta; sinRespuesta = true; intencion = 'sin_respuesta'; }
   }
 

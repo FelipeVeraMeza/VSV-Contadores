@@ -18,6 +18,7 @@ import { enTransaccion, bloquearPorId, transicionar, actualizar, anotar, datosDe
 import { sha256 } from './contratoPdf.js';
 import * as correos from './correos.js';
 import { avisarEquipo } from './avisos.js';
+import { agregarPlan, reabrirPlanPrincipal } from '../cobrosPorPlan.js';
 
 // La huella del RUT de una prueba se arma sobre el RUT limpio, para que
 // «76.123.456-7» y «761234567» den la misma (ver darDeAlta).
@@ -257,6 +258,36 @@ export async function devolucionHecha(organizacionId, id, usuario) {
 // La venta online entra con el plan «OFICINA VIRTUAL ONLINE» y SIN honorario
 // propio, y con un cobro del mes del contrato: así el Cobro del Mes no la
 // vuelve a cobrar hasta 12 meses después (qa/casos/ov-crm.test.mjs).
+/**
+ * Deja el plan que se vendió entre los planes contratados de la empresa
+ * (empresa_plan) y devuelve su id. Nunca le quita ni le cambia un plan.
+ *   · Si la ficha tenía un plan sin registrar en empresa_plan (cliente antiguo),
+ *     primero se registra ese, para no perderlo al agregar la oficina.
+ *   · Si ya tenía ESTE plan vigente, se usa ese (dar de alta no lo duplica).
+ *   · Si tenía OTRA oficina virtual vigente, queda el aviso: se cobrarían las dos.
+ */
+async function registrarPlanContratado(c, { emp, plan, planVenta, organizacionId, avisos, notas }) {
+  if (emp.plan_id && emp.plan_id !== plan.id) await reabrirPlanPrincipal(c, emp.id);
+  const { rows: antes } = await c.query(
+    `SELECT ep.id, ep.plan_id, p.nombre FROM empresa_plan ep JOIN plan p ON p.id = ep.plan_id
+      WHERE ep.empresa_id = $1 AND ep.fecha_termino IS NULL`, [emp.id]);
+  const ya = antes.find((r) => r.plan_id === plan.id);
+  if (ya) return ya.id;
+  if (!antes.length && emp.precio_mensual !== null && emp.precio_mensual !== undefined) {
+    avisos.push(`La empresa tenía un honorario propio de ${pesos(emp.precio_mensual)} sin plan registrado: ahora su único plan es «${planVenta.plan}». Revisa su ficha.`);
+  }
+  const r = await agregarPlan(c, { empresaId: emp.id, planId: plan.id, organizacionId });
+  if (r.error) throw new ErrorOv(`No se pudo agregar el plan «${planVenta.plan}»: ${r.error}`, 409);
+  const otras = antes.filter((x) => /oficina\s*virtual/i.test(x.nombre)).map((x) => `«${x.nombre}»`);
+  if (otras.length) {
+    avisos.push(`Ya tenía ${otras.join(' y ')} vigente: si esta compra lo reemplaza, dalo de baja en su ficha (si no, se cobrarán los dos).`);
+  }
+  // Que siga con sus otros planes es lo esperado: va al historial, no es un aviso.
+  const resto = antes.filter((x) => !/oficina\s*virtual/i.test(x.nombre)).map((x) => `«${x.nombre}»`);
+  if (resto.length) notas.push(`se sumó a sus planes (sigue con ${resto.join(', ')})`);
+  return r.id;
+}
+
 export async function darDeAlta(organizacionId, id, usuario, { cliente = null } = {}) {
   exigirUuid(id);
   const trabajo = async (c) => {
@@ -299,15 +330,22 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
         [prueba ? `[PRUEBA] ${d.razonSocial}` : d.razonSocial, encrypt(d.rutEmpresa), rutHash, d.giro, d.tipoCliente === 'persona' ? 'Persona' : 'Empresa',
          d.repCorreo, d.repTelefono, d.repNombre, encrypt(d.repRut), huella(d.repRut), organizacionId, plan.id, prueba]));
     } else {
-      if (!emp.plan_id) await c.query('UPDATE empresa SET plan_id = $2 WHERE id = $1', [emp.id, plan.id]);
-      else if (emp.plan_id !== plan.id) avisos.push('La empresa ya tenía otro plan: no se cambió. La oficina virtual queda registrada por su cobro; revisa si corresponde agregarla como servicio.');
-      if (emp.precio_mensual !== null && emp.precio_mensual !== undefined) avisos.push('La empresa tiene honorario propio: el Cobro del Mes le cobrará ese honorario todos los meses. Revísalo en su ficha.');
       await c.query(
         `UPDATE empresa SET nombre_rep = COALESCE(NULLIF(nombre_rep, ''), $2), rut_rep_encrypted = COALESCE(rut_rep_encrypted, $3),
                 rut_rep_hash = COALESCE(rut_rep_hash, $4), email_corporativo = COALESCE(NULLIF(email_corporativo, ''), $5),
                 giro = CASE WHEN giro IS NULL OR giro = 'Por definir' THEN $6 ELSE giro END
           WHERE id = $1`, [emp.id, d.repNombre, encrypt(d.repRut), generateHash(d.repRut), d.repCorreo, d.giro]);
     }
+
+    // 1b. LO QUE CONTRATÓ VA A SUS PLANES (13-11-2026). Desde el 28-10 el Cobro
+    //     del Mes cobra lo que está en empresa_plan, no empresa.plan_id. Antes el
+    //     alta solo tocaba la ficha: una empresa nueva quedaba sin planes (la
+    //     renovación nunca se cobraba) y a una que ya existía no se le agregaba
+    //     la oficina virtual. «Si no existe la empresa se debe crear y si existe
+    //     se le debe añadir lo que contrató con la periodicidad determinada»
+    //     (Felipe). Se SUMA a lo que ya tenía; no le cambia sus otros planes.
+    const notas = [];
+    const empresaPlanId = await registrarPlanContratado(c, { emp, plan, planVenta, organizacionId, avisos, notas });
 
     // 2. La persona del representante (o la persona natural).
     const repHash = huella(d.repRut);
@@ -347,10 +385,13 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
     }
     if (!cobroId) {
       const nota = `Oficina virtual online${planVenta.meses === 12 ? '' : ` ${planVenta.plazo}`} · ${s.codigo} · pagada por Flow${s.doc_tipo === 'boleta' ? ' (boleta pendiente)' : s.doc_tipo === 'ninguno' ? ' (sin documento tributario: persona sin inicio de actividades)' : ''}`;
-      // Si el Cobro del Mes ya le había creado un cobro POR_EMITIR de ese mes, se usa ese.
+      // Si el Cobro del Mes ya le había creado un cobro POR_EMITIR de ese mes, se
+      // usa ese, pero solo uno suelto o de este mismo plan: el de otro plan (la
+      // contabilidad GO del mes, p. ej.) es otro cobro y no se toca.
       const { rows: [porEmitir] } = await c.query(
-        `SELECT id FROM cobro_mensual WHERE empresa_id = $1 AND periodo = $2::date AND (folio IS NULL OR TRIM(folio) = '') AND estado = 'POR_EMITIR' LIMIT 1`,
-        [emp.id, periodo]);
+        `SELECT id FROM cobro_mensual WHERE empresa_id = $1 AND periodo = $2::date AND (folio IS NULL OR TRIM(folio) = '') AND estado = 'POR_EMITIR'
+            AND (empresa_plan_id IS NULL OR empresa_plan_id = $3) LIMIT 1`,
+        [emp.id, periodo, empresaPlanId]);
       if (porEmitir) {
         await c.query(
           `UPDATE cobro_mensual SET estado = 'PAGADA', monto_esperado = $2, fecha_pago = $3, medio_pago = 'flow',
@@ -368,12 +409,17 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
         cobroId = nuevo.id;
       }
     }
+    // El cobro pagado queda como el de ESTE plan: así el Cobro del Mes sabe que
+    // ya se cobró y no lo vuelve a cobrar hasta que se cumpla el período.
+    if (cobroId && empresaPlanId) {
+      await c.query(`UPDATE cobro_mensual SET empresa_plan_id = $2 WHERE id = $1 AND empresa_plan_id IS NULL`, [cobroId, empresaPlanId]);
+    }
     if (s.pago_flow_id && cobroId && !prueba) {
       await c.query(`UPDATE pago_flow SET cobro_id = COALESCE(cobro_id, $2), empresa_id = COALESCE(empresa_id, $3) WHERE id = $1`, [s.pago_flow_id, cobroId, emp.id]);
     }
 
     s = await actualizar(c, s.id, { empresa_id: emp.id, persona_id: per.id, alta_at: new Date() });
-    await anotar(c, s, `Dado de alta en el CRM con el plan «${planVenta.plan}»${avisos.length ? `. Avisos: ${avisos.join(' ')}` : ''}`, quien(usuario));
+    await anotar(c, s, `Dado de alta en el CRM con el plan «${planVenta.plan}»${notas.length ? `; ${notas.join('; ')}` : ''}${avisos.length ? `. Avisos: ${avisos.join(' ')}` : ''}`, quien(usuario));
     return { solicitud: s, empresaId: emp.id, personaId: per.id, cobroId, avisos };
   };
   return cliente ? trabajo(cliente) : enTransaccion(trabajo);

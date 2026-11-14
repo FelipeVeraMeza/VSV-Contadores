@@ -200,20 +200,25 @@ export default function ContratarOficinaVirtual() {
                 {INCLUYE.map((t) => <li key={t} className="flex gap-2 text-[13.5px] text-[#2f3a40]"><Check size={17} strokeWidth={3} className="mt-0.5 shrink-0 text-[#1fa34a]" /> {t}</li>)}
               </ul>
 
-              {pedidos.length > 0 && (
-                <div className="mt-4 rounded-xl border border-dashed border-slate-300 p-3">
-                  <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-500">Para cotizar (no se cobra ahora)</p>
-                  <ul className="mt-1.5 space-y-1">
-                    {pedidos.map((x) => <li key={x.clave} className="flex justify-between gap-2 text-[13px] text-[#2f3a40]"><span>{x.texto}</span><span className="shrink-0 text-slate-500">{x.precio}</span></li>)}
-                  </ul>
-                </div>
-              )}
-
+              {/* «Hoy pagas» es SOLO la oficina virtual (13-11-2026): con extras
+                  marcados, «Total a pagar $45.000» arriba de ellos se leía como
+                  un total que no los sumaba («no coinciden los montos», Felipe).
+                  Lo marcado va aparte, debajo, y dice que no se suma. */}
               <div className="mt-4 border-t border-slate-200 pt-4 text-center">
-                <p className="text-[15px] text-[#2f3a40]">Total a pagar</p>
+                <p className="text-[15px] text-[#2f3a40]">{pedidos.length > 0 ? 'Hoy pagas solo la oficina virtual' : 'Total a pagar'}</p>
                 <p className="mt-0.5"><span className="text-[38px] font-bold leading-none text-[#1fa34a]">{pesos(plan.neto)}</span> <span className="text-[17px] font-semibold text-[#2f3a40]">+ IVA</span></p>
                 <p className="mt-1 text-[13px] text-slate-500">({plan.meses === 12 ? 'pago anual' : `pago único por ${plan.plazo}`}) · IVA {pesos(plan.iva)} · total {pesos(plan.total)}</p>
               </div>
+
+              {pedidos.length > 0 && (
+                <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 p-3">
+                  <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-500">Te lo cotizamos por correo</p>
+                  <p className="text-[12px] text-slate-500">No se suma a este pago: lo contratas aparte si te acomoda.</p>
+                  <ul className="mt-1.5 space-y-1">
+                    {pedidos.map((x) => <li key={x.clave} className="flex justify-between gap-2 text-[13px] text-[#2f3a40]"><span>{x.texto}</span><span className="shrink-0 text-right text-slate-500">{x.precio}</span></li>)}
+                  </ul>
+                </div>
+              )}
 
               <form className="mt-4" onSubmit={(e) => { e.preventDefault(); pagar(false); }} noValidate>
                 <label htmlFor="ov-correo" className="block text-[14px] font-medium text-[#2f3a40]">Tu correo</label>

@@ -14,7 +14,10 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { abrirTransaccion, orgVyO } from '../ovArnes.mjs';
-import { intencionDe, respuestaSegura, contactoEnMensaje, CONTENIDO_POR_DEFECTO, conocimientoParaIa } from '../../src/lib/ovContenido.js';
+import {
+  intencionDe, respuestaSegura, contactoEnMensaje, CONTENIDO_POR_DEFECTO, conocimientoParaIa,
+  respuestaDeLaPagina, piezasDeLaPagina, cortesiaDe,
+} from '../../src/lib/ovContenido.js';
 import { configuracionAlerta, alertaWhatsapp } from '../../src/services/ov/avisos.js';
 import { responderChat, MAX_MENSAJES } from '../../src/services/ov/chat.js';
 import * as adm from '../../src/services/ov/admin.js';
@@ -126,19 +129,23 @@ describe('La conversación contra la base', () => {
     const { rows } = await q(`SELECT m.rol FROM ov_chat_mensaje m JOIN ov_chat c ON c.id = m.chat_id WHERE c.sesion = $1 ORDER BY m.created_at, m.rol`, [sesion(1)]);
     assert.equal(rows.length, 2);
   });
-  test('H35 P · lo que no calza va a la IA, y una respuesta segura se usa', async () => {
-    const r = await responderChat({ sesion: sesion(2), mensaje: '¿Atienden los sábados?' }, deps(async () => 'La atención es por correo; te respondemos en horario hábil.'));
-    assert.equal(r.sinRespuesta, false); assert.match(r.respuesta, /horario hábil/);
+  // 14-11-2026: SIN IA. «Solamente con la información rescatable de la página,
+  // no de IA» (Felipe). Lo que no calza con una intención se busca en la página.
+  test('H35 P · lo que no calza se responde con el texto de la página, sin llamar a la IA', async () => {
+    let usoIa = false;
+    const r = await responderChat({ sesion: sesion(2), mensaje: '¿Se renueva sola?' }, deps(async () => { usoIa = true; return 'x'; }));
+    assert.equal(usoIa, false); assert.equal(r.sinRespuesta, false);
+    assert.equal(r.respuesta, CONTENIDO_POR_DEFECTO.preguntas.find((x) => x.p === '¿Se renueva sola?').r);
   });
-  test('H36 C · la IA que inventa un precio se descarta → «estamos verificando»', async () => {
-    // 12-11-2026: «¿descuento por pago anual?» ya la contesta la respuesta de
-    // precios (los planes de 3 y 5 años son el descuento). Esta va a la IA.
-    const r = await responderChat({ sesion: sesion(3), mensaje: '¿Me hacen descuento si traigo a un amigo?' }, deps(async () => 'Sí, queda en $30.000.'));
-    assert.equal(r.sinRespuesta, true); assert.equal(r.respuesta, R.sinRespuesta);
+  test('H36 C · lo que la página no dice → «estamos verificando», y la IA no se llama', async () => {
+    let usoIa = false;
+    const r = await responderChat({ sesion: sesion(3), mensaje: '¿Me hacen descuento si traigo a un amigo?' }, deps(async () => { usoIa = true; return 'Sí, queda en $30.000.'; }));
+    assert.equal(usoIa, false); assert.equal(r.sinRespuesta, true); assert.equal(r.respuesta, R.sinRespuesta);
   });
   test('H37 P · «no sé»: conversación marcada, tarea y alerta', async () => {
     const antes = alertas.length;
-    await responderChat({ sesion: sesion(4), mensaje: '¿Puedo usarla para una sucursal en regiones?' }, deps());
+    // 14-11: «¿sucursal en regiones?» ya la contesta la página («no sirve como … sucursal»).
+    await responderChat({ sesion: sesion(4), mensaje: '¿Tienen convenio con algún banco?' }, deps());
     const { rows: [c] } = await q(`SELECT * FROM ov_chat WHERE sesion = $1`, [sesion(4)]);
     assert.equal(c.sin_respuesta, true); assert.ok(c.alerta_enviada_at); assert.ok(c.tarea_id);
     assert.equal(alertas.length, antes + 1);
@@ -154,7 +161,7 @@ describe('La conversación contra la base', () => {
     const { rows: [c] } = await q(`SELECT c.contacto, t.descripcion FROM ov_chat c JOIN tarea t ON t.id = c.tarea_id WHERE c.sesion = $1`, [sesion(4)]);
     assert.equal(c.contacto, 'visitante@ejemplo.invalid'); assert.match(c.descripcion, /visitante@ejemplo\.invalid/);
   });
-  test('H40 C · la IA caída también es «no sé» (no un error para el visitante)', async () => {
+  test('H40 C · algo que la página no dice es «no sé» (no un error para el visitante)', async () => {
     const r = await responderChat({ sesion: sesion(5), mensaje: '¿Tienen estacionamiento?' }, deps(async () => { throw new Error('Gemini 503'); }));
     assert.equal(r.sinRespuesta, true);
   });
@@ -199,5 +206,42 @@ describe('La conversación contra la base', () => {
     await responderChat({ sesion: sesion(9), mensaje: '¿Dónde queda?', ip: '200.1.2.3' }, deps());
     const { rows: [c] } = await q(`SELECT ip_hash FROM ov_chat WHERE sesion = $1`, [sesion(9)]);
     assert.match(c.ip_hash, /^[0-9a-f]{64}$/);
+  });
+  test('H51 C · un «hola» se contesta con el saludo: NO es «sin respuesta» ni alerta a nadie', async () => {
+    const antes = alertas.length;
+    const r = await responderChat({ sesion: sesion(20), mensaje: 'Hola, buenas tardes' }, deps());
+    assert.equal(r.sinRespuesta, false); assert.equal(r.respuesta, R.saludo); assert.equal(alertas.length, antes);
+  });
+  test('H52 C · un «gracias» tampoco alerta', async () => {
+    const r = await responderChat({ sesion: sesion(21), mensaje: 'gracias!' }, deps());
+    assert.equal(r.sinRespuesta, false);
+  });
+});
+
+describe('Respuestas sacadas de la página, sin IA (14-11-2026)', () => {
+  const P = Object.fromEntries(CONTENIDO_POR_DEFECTO.preguntas.map((x) => [x.p, x.r]));
+  for (const [i, [pregunta, esperado]] of [
+    ['¿Se renueva sola?', P['¿Se renueva sola?']],
+    ['¿Puedo terminar antes?', P['¿Puedo terminar antes y que me devuelvan lo que queda?']],
+    ['¿puedo poner trabajadores ahí?', P['¿Puedo usarla como bodega o para atender clientes?']],
+    ['¿atienden público?', P['¿Puedo usarla como bodega o para atender clientes?']],
+  ].entries()) {
+    test(`H${53 + i} P · «${pregunta}» → la pregunta frecuente de la página, tal cual`, () => assert.equal(respuestaDeLaPagina(pregunta), esperado));
+  }
+  test('H57 P · «¿sirve para iniciar actividades?» → lo que incluye: domicilio tributario', () => assert.match(respuestaDeLaPagina('¿sirve para iniciar actividades?'), /^Domicilio tributario ante el SII/));
+  test('H65 P · «¿puedo usarla para una sucursal en regiones?» → lo que no incluye: «no sirve como … sucursal»', () => assert.match(respuestaDeLaPagina('¿Puedo usarla para una sucursal en regiones?'), /sucursal/));
+  for (const [i, pregunta] of ['¿Atienden los sábados?', '¿Tienen estacionamiento?', '¿Me hacen descuento si traigo a un amigo?', '¿y la cuenta bancaria?', 'hola'].entries()) {
+    test(`H${58 + i} C · «${pregunta}» no está en la página → null (no se inventa)`, () => assert.equal(respuestaDeLaPagina(pregunta), null));
+  }
+  test('H63 C · nunca devuelve un texto que no esté en la página', () => {
+    const textos = new Set(piezasDeLaPagina().map((x) => x.texto));
+    for (const q of ['¿qué incluye?', '¿reciben cartas?', '¿puedo cambiar mi domicilio?', '¿la patente la tramitan ustedes?', 'quiero contabilidad']) {
+      const r = respuestaDeLaPagina(q);
+      if (r !== null) assert.ok(textos.has(r), `«${q}» → ${r}`);
+    }
+  });
+  test('H64 P · saludos y agradecimientos se reconocen; una pregunta no', () => {
+    assert.equal(cortesiaDe('Buenas tardes!'), 'saludo'); assert.equal(cortesiaDe('muchas gracias'), 'gracias');
+    assert.equal(cortesiaDe('hola, ¿cuánto cuesta?'), null);
   });
 });

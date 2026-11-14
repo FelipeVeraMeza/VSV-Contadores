@@ -79,7 +79,7 @@ export default function OvMarco({ children, token = null, mostrarContratar = tru
           </p>
         </div>
       </footer>
-      <ChatOficinaVirtual token={token} saludo={contenido.chat?.saludo} />
+      <ChatOficinaVirtual token={token} saludo={contenido.chat?.saludo} preguntas={contenido.preguntas || []} />
     </div>
   );
 }

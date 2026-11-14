@@ -145,6 +145,55 @@ export function intencionDe(mensaje) {
   return INTENCIONES.find((i) => i.patron.test(t))?.clave || null;
 }
 
+// ---------------------------------------------------------------------------
+// RESPUESTA SACADA DE LA PÁGINA, SIN IA · 14-11-2026
+// ---------------------------------------------------------------------------
+// «Un asistente pequeño solamente con la información rescatable de la página,
+// no de IA» (Felipe). Lo que no calza con una intención busca, palabra por
+// palabra, en lo que la landing ya dice: las preguntas frecuentes, qué incluye
+// y qué no incluye. Devuelve ese texto tal cual, o null (y entonces el chat
+// muestra las preguntas que sí sabe contestar). Nunca redacta nada nuevo.
+const PALABRAS_VACIAS = new Set(('para como cual cuales cuando donde esta este esto estos estas tiene tienen tengo puedo puede pueden quiero '
+  + 'hacer hace sobre desde hasta porque pero entre todo toda todos todas algo alguna alguno mucho muy usted ustedes ellos nosotros '
+  + 'oficina virtual simple pyme hola gracias favor necesito saber consulta pregunta sirve sirven servir usar usarla usarlo usarse ocupar ocuparla').split(' '));
+const raices = (t) => [...new Set(sinTildes(t).replace(/[^a-z0-9ñ\s]/g, ' ').split(/\s+/)
+  .filter((w) => w.length >= 4 && !PALABRAS_VACIAS.has(w)).map((w) => w.slice(0, 5)))];
+
+/** Lo que la página dice, en piezas que se pueden devolver tal cual. */
+export function piezasDeLaPagina(contenido = CONTENIDO_POR_DEFECTO) {
+  const c = mezclarContenido(contenido);
+  return [
+    ...c.preguntas.map((q) => ({ titulo: q.p, texto: q.r })),
+    ...c.prestaciones.map((p) => ({ titulo: p.titulo, texto: `${p.titulo}: ${p.texto}` })),
+    ...c.exclusiones.map((x) => ({ titulo: '', texto: x })),
+  ];
+}
+
+/** La pieza de la página que mejor responde, o null si ninguna calza bien. */
+export function respuestaDeLaPagina(mensaje, contenido = CONTENIDO_POR_DEFECTO) {
+  const buscadas = raices(mensaje);
+  if (!buscadas.length) return null;
+  let mejor = null; let puntaje = 0;
+  for (const pieza of piezasDeLaPagina(contenido)) {
+    const enTitulo = new Set(raices(pieza.titulo));
+    const enTexto = new Set(raices(pieza.texto));
+    // Una palabra en la pregunta frecuente vale doble que una en su respuesta.
+    const p = buscadas.reduce((s, w) => s + (enTitulo.has(w) ? 2 : enTexto.has(w) ? 1 : 0), 0);
+    if (p > puntaje) { mejor = pieza; puntaje = p; }
+  }
+  // Con una o dos palabras con sentido («¿atienden público?») basta una que
+  // calce; con más, se piden dos para no contestar algo que no se preguntó.
+  return puntaje >= (buscadas.length <= 2 ? 1 : 2) ? mejor.texto : null;
+}
+
+/** «hola», «gracias»: se contestan sin buscar ni alertar a nadie. */
+export function cortesiaDe(mensaje) {
+  const t = sinTildes(mensaje).replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^(hola|holi|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hola buenas( tardes| noches| dias)?)$/.test(t)) return 'saludo';
+  if (/^(gracias|muchas gracias|ok|okay|vale|perfecto|genial|listo|entendido)( gracias)?$/.test(t)) return 'gracias';
+  return null;
+}
+
 /** Un correo o un teléfono que el visitante deja para que lo contacten. */
 export function contactoEnMensaje(mensaje) {
   const t = String(mensaje ?? '');

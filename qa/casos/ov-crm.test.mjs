@@ -23,6 +23,7 @@ import { emitirDocumento } from '../../src/services/ov/documentoTributario.js';
 import { envioDePrueba } from '../../src/services/ov/correos.js';
 import { sqlPlanTocaEnMes, SQL_PERIODICIDAD_PLAN } from '../../src/utils/planPeriodico.js';
 import { hoyChile } from '../../src/lib/hoyChile.js';
+import { generarCobrosDelMes } from '../../src/services/cobrosPorPlan.js';
 
 let tx; let q; let org; let flow;
 const hoy = hoyChile();
@@ -33,8 +34,8 @@ const hash = (r) => createHash('sha256').update(r).digest('hex');
 const falla = (p, status, patron) => assert.rejects(p, (e) => { assert.equal(e.status, status, e.message); if (patron) assert.match(e.message, patron); return true; });
 
 /** Un expediente de punta a punta hasta «entregada». */
-async function entregada(correo, datos, { factura = true, hasta = 'entregada' } = {}) {
-  const r = await sol.crearSolicitud({ correo }, { crearEnlace: flow.crearEnlace });
+async function entregada(correo, datos, { factura = true, hasta = 'entregada', plan = null } = {}) {
+  const r = await sol.crearSolicitud({ correo, plan }, { crearEnlace: flow.crearEnlace });
   const s0 = await fila(r.token);
   await flowConfirma(q, s0.pago_flow_id, 'pagado');
   await sol.verSolicitud(r.token);
@@ -56,6 +57,10 @@ async function altaDe(id) {
        FROM ov_solicitud s LEFT JOIN pago_flow p ON p.id = s.pago_flow_id WHERE s.id = $1`, [id]);
   return x;
 }
+/** Los planes vigentes de la empresa (empresa_plan), por nombre. */
+const planesDe = async (empresaId) => (await q(
+  `SELECT p.nombre FROM empresa_plan ep JOIN plan p ON p.id = ep.plan_id WHERE ep.empresa_id = $1 AND ep.fecha_termino IS NULL ORDER BY p.nombre`,
+  [empresaId])).rows.map((r) => r.nombre);
 const eventoCon = async (id, texto) => (await q(`SELECT 1 FROM ov_evento WHERE solicitud_id = $1 AND detalle ILIKE $2`, [id, `%${texto}%`])).rows.length > 0;
 
 /** ¿El Cobro del Mes la cobraría en el mes `n` meses después del contrato? */
@@ -168,17 +173,20 @@ describe('Alta de un cliente que ya estaba en el CRM', () => {
     const { rows: [x] } = await q(`SELECT estado, monto_esperado FROM cobro_mensual WHERE id = $1`, [c.id]);
     assert.equal(x.estado, 'PAGADA'); assert.equal(Number(x.monto_esperado), 45000);
   });
-  test('C27 P · una empresa que ya tenía OTRO plan no se le cambia, y queda el aviso', async () => {
+  // 13-11-2026: «si existe se le debe añadir lo que contrató» (Felipe). Antes
+  // quedaba igual, con un aviso, y la oficina virtual no entraba a sus planes.
+  test('C27 P · una empresa que ya tenía OTRO plan lo conserva y se le SUMA la oficina virtual', async () => {
     const otroRut = rutPrueba(77990333);
     const { rows: [plan] } = await q(`SELECT id FROM plan WHERE nombre = 'GO'`);
     await q(`INSERT INTO empresa (razon_social, rut_hash, organizacion_id, plan_id) VALUES ('CLIENTE ACTUAL QA SPA', $1, $2, $3)`, [hash(otroRut), org, plan.id]);
     const s = await entregada('qa-crm-otroplan@ejemplo.invalid', { ...DATOS_EMPRESA, razonSocial: 'CLIENTE ACTUAL QA SPA', rutEmpresa: otroRut }, { factura: false });
     const alta = await altaDe(s.id);
     const { rows: [e] } = await q(`SELECT plan_id FROM empresa WHERE id = $1`, [alta.empresaId]);
-    assert.equal(e.plan_id, plan.id);
-    assert.equal(await eventoCon(s.id, 'otro plan'), true);
+    assert.equal(e.plan_id, plan.id, 'el principal sigue siendo GO');
+    assert.deepEqual(await planesDe(alta.empresaId), ['GO', 'OFICINA VIRTUAL ONLINE']);
+    assert.equal(await eventoCon(s.id, 'se sumó a sus planes'), true);
   });
-  test('C28 P · una empresa con honorario propio queda avisada (el Cobro del Mes la cobraría cada mes)', async () => {
+  test('C28 P · una empresa con honorario propio y sin plan registrado queda avisada', async () => {
     const otroRut = rutPrueba(77990444);
     await q(`INSERT INTO empresa (razon_social, rut_hash, organizacion_id, precio_mensual) VALUES ('CON HONORARIO QA SPA', $1, $2, 10000)`, [hash(otroRut), org]);
     const s = await entregada('qa-crm-honorario@ejemplo.invalid', { ...DATOS_EMPRESA, razonSocial: 'CON HONORARIO QA SPA', rutEmpresa: otroRut }, { factura: false });
@@ -197,5 +205,71 @@ describe('Alta de un cliente que ya estaba en el CRM', () => {
     const { rows: [s] } = await q(`SELECT id FROM ov_solicitud WHERE estado = 'entregada' LIMIT 1`);
     const { rows: [otra] } = await q(`SELECT id FROM organizacion WHERE id <> $1 LIMIT 1`, [org]);
     await falla(adm.darDeAlta(otra.id, s.id, EQUIPO), 404);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 13-11-2026 · LO CONTRATADO QUEDA EN SUS PLANES, CON SU PERIODICIDAD
+// «Si no existe la empresa se debe crear y si existe se le debe añadir lo que
+// contrató con la periodicidad determinada» (Felipe). El Cobro del Mes cobra lo
+// que está en empresa_plan (cobrosPorPlan.js): sin esa fila la renovación no se
+// cobraba nunca y a un cliente que ya existía no se le agregaba la oficina.
+// ---------------------------------------------------------------------------
+describe('Lo contratado queda en los planes de la empresa', () => {
+  /** El Cobro del Mes de `n` meses después, solo para esa empresa: ¿le creó un cobro al plan? */
+  async function generaEnMes(empresaId, empresaPlanId, n) {
+    const mes = `(date_trunc('month', '${hoy}'::date) + make_interval(months => ${Number(n)}))::date`;
+    await generarCobrosDelMes({ query: q },{ organizacionId: org, mes, empresaIds: [empresaId] });
+    const { rows } = await q(`SELECT 1 FROM cobro_mensual WHERE empresa_plan_id = $1 AND periodo = ${mes}`, [empresaPlanId]);
+    return rows.length > 0;
+  }
+  let nueva; let ep;
+  before(async () => {
+    const rut = rutPrueba(77990555);
+    const s = await entregada('qa-crm-5anos@ejemplo.invalid', { ...DATOS_EMPRESA, razonSocial: 'CINCO AÑOS QA SPA', rutEmpresa: rut }, { factura: false, plan: '5anos' });
+    nueva = await altaDe(s.id);
+    ({ rows: [ep] } = await q(
+      `SELECT ep.id, p.nombre, p.periodicidad FROM empresa_plan ep JOIN plan p ON p.id = ep.plan_id WHERE ep.empresa_id = $1 AND ep.fecha_termino IS NULL`,
+      [nueva.empresaId]));
+  });
+  test('C32 P · empresa nueva: queda con el plan de 5 años registrado, quinquenal', async () => {
+    assert.ok(ep, 'la empresa no quedó con planes');
+    assert.equal(ep.nombre, 'OFICINA VIRTUAL ONLINE 5 AÑOS');
+    assert.equal(ep.periodicidad, 'quinquenal');
+  });
+  test('C33 P · el cobro pagado es el de ese plan, por $120.000 neto', async () => {
+    const { rows: [c] } = await q(`SELECT empresa_plan_id, estado, monto_esperado FROM cobro_mensual WHERE id = $1`, [nueva.cobroId]);
+    assert.equal(c.empresa_plan_id, ep.id); assert.equal(c.estado, 'PAGADA'); assert.equal(Number(c.monto_esperado), 120000);
+  });
+  for (const n of [1, 12, 36, 59]) {
+    test(`C34 C · el Cobro del Mes NO le cobra los 5 años de nuevo ${n} mes(es) después`, async () => assert.equal(await generaEnMes(nueva.empresaId, ep.id, n), false));
+  }
+  test('C35 P · y SÍ a los 60 meses (la renovación)', async () => assert.equal(await generaEnMes(nueva.empresaId, ep.id, 60), true));
+
+  test('C36 C · el cobro de OTRO plan del mes (GO por emitir) no se usa para la oficina', async () => {
+    const rut = rutPrueba(77990666);
+    const { rows: [go] } = await q(`SELECT id FROM plan WHERE nombre = 'GO'`);
+    const { rows: [e] } = await q(`INSERT INTO empresa (razon_social, rut_hash, organizacion_id, plan_id) VALUES ('CON GO QA SPA', $1, $2, $3) RETURNING id`, [hash(rut), org, go.id]);
+    const { rows: [epGo] } = await q(`INSERT INTO empresa_plan (empresa_id, plan_id, principal) VALUES ($1, $2, true) RETURNING id`, [e.id, go.id]);
+    const { rows: [cGo] } = await q(
+      `INSERT INTO cobro_mensual (organizacion_id, empresa_id, empresa_plan_id, periodo, monto_esperado, estado)
+       VALUES ($1, $2, $3, date_trunc('month', $4::date)::date, 30000, 'POR_EMITIR') RETURNING id`, [org, e.id, epGo.id, hoy]);
+    const s = await entregada('qa-crm-congo@ejemplo.invalid', { ...DATOS_EMPRESA, razonSocial: 'CON GO QA SPA', rutEmpresa: rut }, { factura: false });
+    const alta = await altaDe(s.id);
+    assert.equal(alta.empresaId, e.id);
+    assert.notEqual(alta.cobroId, cGo.id);
+    const { rows: [x] } = await q(`SELECT estado, monto_esperado, empresa_plan_id FROM cobro_mensual WHERE id = $1`, [cGo.id]);
+    assert.equal(x.estado, 'POR_EMITIR'); assert.equal(Number(x.monto_esperado), 30000); assert.equal(x.empresa_plan_id, epGo.id);
+    assert.deepEqual(await planesDe(e.id), ['GO', 'OFICINA VIRTUAL ONLINE']);
+  });
+  test('C37 P · si ya tenía otra oficina virtual vigente, queda el aviso (se cobrarían las dos)', async () => {
+    const rut = rutPrueba(77990777);
+    const { rows: [vieja] } = await q(`SELECT id FROM plan WHERE nombre = 'OFICINA VIRTUAL' AND organizacion_id = $1`, [org]);
+    const { rows: [e] } = await q(`INSERT INTO empresa (razon_social, rut_hash, organizacion_id, plan_id) VALUES ('OV VIEJA QA SPA', $1, $2, $3) RETURNING id`, [hash(rut), org, vieja.id]);
+    await q(`INSERT INTO empresa_plan (empresa_id, plan_id, principal) VALUES ($1, $2, true)`, [e.id, vieja.id]);
+    const s = await entregada('qa-crm-ovvieja@ejemplo.invalid', { ...DATOS_EMPRESA, razonSocial: 'OV VIEJA QA SPA', rutEmpresa: rut }, { factura: false, plan: '3anos' });
+    assert.ok((await altaDe(s.id)).altaAt);
+    assert.deepEqual(await planesDe(e.id), ['OFICINA VIRTUAL', 'OFICINA VIRTUAL ONLINE 3 AÑOS']);
+    assert.equal(await eventoCon(s.id, 'dalo de baja'), true);
   });
 });
