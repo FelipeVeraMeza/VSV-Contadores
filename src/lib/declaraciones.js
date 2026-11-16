@@ -103,6 +103,33 @@ export const puedeIrPrevired = (desde, hasta) => (TRANSICIONES_PREVIRED[desde] |
 export const PREVIRED_CERRADO = new Set(['pagada', 'sin_trabajadores']);
 
 // ---------------------------------------------------------------------------
+// POR QUÉ FALLÓ UNA EXTRACCIÓN DEL SII · 16-11-2026
+// ---------------------------------------------------------------------------
+// «Necesitamos una extracción masiva y decir cuáles tienen problemas de clave.»
+// Los mensajes ya existían (sincronizador_sii.mjs y credencialesSii.js); esto
+// los ordena en cuatro grupos para que la pantalla ofrezca la salida correcta:
+//   clave     → el SII rechazó el ingreso (clave mala, bloqueada, RUT sin
+//               representación): «Colocar nueva clave».
+//   sin_clave → no hay clave guardada: «Colocar clave».
+//   datos     → falta el RUT de la empresa o del representante: la ficha.
+//   otro      → el portal se cayó, cambió, no apareció la empresa, etc.
+// Se clasifica por el TEXTO del motivo, así sirve también para los eventos
+// anotados antes de esta fecha.
+export const tipoFallaExtraccion = (motivo) => {
+    const t = String(motivo || '');
+    if (/No se puede extraer de/i.test(t)) return /la clave del SII/i.test(t) ? 'sin_clave' : 'datos';
+    if (/El SII respondi[óo]|no complet[óo] el ingreso|no permiti[óo] el ingreso/i.test(t)) return 'clave';
+    return 'otro';
+};
+
+export const FALLA_EXTRACCION = {
+    clave: { t: 'Clave rechazada por el SII', corto: 'Clave rechazada', boton: 'Colocar nueva clave' },
+    sin_clave: { t: 'Sin clave del SII guardada', corto: 'Sin clave', boton: 'Colocar clave' },
+    datos: { t: 'Faltan RUT en la ficha', corto: 'Faltan datos', boton: null },
+    otro: { t: 'Otro error del SII', corto: 'Error', boton: null },
+};
+
+// ---------------------------------------------------------------------------
 // PERIODOS Y VENCIMIENTOS
 // ---------------------------------------------------------------------------
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',

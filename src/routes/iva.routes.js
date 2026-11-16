@@ -7,6 +7,7 @@ import {
     listarF29, generarF29, detalleF29, recalcularF29, editarF29, cambiarEstadoF29, estadoMasivoF29,
     vistaAvisoF29, avisarF29, progresoAvisosF29, extraerF29, progresoExtraccionF29,
     leerFicha, guardarFicha, leerIndicadores, guardarIndicadores, comenzarF29, mesesF29,
+    problemasExtraccionF29, guardarClaveSiiF29,
 } from '../controllers/iva.controllers.js';
 
 const router = Router();
@@ -21,6 +22,11 @@ router.get('/avisar/progreso', progresoAvisosF29);
 // la sincronización manual (/api/sincronizar-sii).
 router.post('/extraer', requireAdmin, extraerF29);
 router.get('/extraer/progreso', progresoExtraccionF29);
+// Cuáles fallaron en su última extracción y por qué (clave rechazada, sin clave…).
+router.get('/extraer/problemas', problemasExtraccionF29);
+// La clave nueva del SII desde el aviso de «clave rechazada». Solo administradores,
+// igual que extraer: es la clave con la que el robot entra al SII del cliente.
+router.put('/clave-sii/:empresaId', requireAdmin, uuidValido('empresaId'), guardarClaveSiiF29);
 router.get('/indicadores', leerIndicadores);
 // La UTM y la UF son nacionales y las comparten todas las organizaciones.
 router.put('/indicadores', requireAdmin, guardarIndicadores);

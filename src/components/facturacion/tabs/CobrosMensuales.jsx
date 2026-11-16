@@ -37,6 +37,7 @@ import { mesPagoSugerido, vencimientoDe, textoFecha } from '@/lib/vencimiento';
 import SelectorMesPago from '@/components/facturacion/SelectorMesPago';
 import { enlacePagoCobroApi } from '@/services/conciliacionService';
 import RegistrarPagoCobro from '@/components/facturacion/modals/RegistrarPagoCobro';
+import SelectorFecha from '@/components/ui/SelectorFecha';
 import RevisionExcelCobros from '@/components/facturacion/tabs/RevisionExcelCobros';
 import { comoSePago } from '@/lib/pagoDeCobro';
 
@@ -201,9 +202,7 @@ const PanelDatosFacturacion = ({ cobro, formaDefault, onGuardar, onGuardarDefaul
 
           <div>
             <label className="block text-[11px] font-medium text-slate-600 mb-1">Fecha de facturación</label>
-            <input type="date" value={fecha} min={min} max={max}
-              onChange={(e) => setFecha(e.target.value)}
-              className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px] text-slate-900 focus:outline-none focus:border-slate-500" />
+            <SelectorFecha value={fecha} min={min} max={max} onChange={setFecha} ariaLabel="Fecha de facturación" />
             <p className="text-[10px] text-slate-400 mt-1">
               {hoy.getDate() >= 9
                 ? 'Hoy es día 9 o más: solo se puede fechar en este mes.'
@@ -400,9 +399,7 @@ const PanelPagosParciales = ({ cobro, sessionId, onCambio, onCerrar }) => {
             </div>
             <div className="col-span-1">
               <label className="block text-[11px] font-medium text-slate-600 mb-1">Fecha del pago</label>
-              <input type="date" value={fecha} max={hoyChile()}
-                onChange={(e) => setFecha(e.target.value)}
-                className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px] text-slate-900 focus:outline-none focus:border-slate-500" />
+              <SelectorFecha value={fecha} max={hoyChile()} onChange={setFecha} ariaLabel="Fecha del pago" />
             </div>
             <div className="col-span-1">
               <label className="block text-[11px] font-medium text-slate-600 mb-1">
@@ -1711,8 +1708,7 @@ const CobrosMensuales = () => {
                   <option value="transferencia">Transferencia</option><option value="efectivo">Efectivo</option>
                   <option value="cheque">Cheque</option><option value="tarjeta">Tarjeta</option><option value="otro">Otro</option>
                 </select>
-                <input type="date" value={pagoMasivo.fecha} max={hoyChile()} onChange={(e) => setPagoMasivo(p => ({ ...p, fecha: e.target.value }))}
-                  className="border border-slate-300 rounded-md px-2 py-1.5 text-[13px]" aria-label="Fecha del pago" />
+                <SelectorFecha value={pagoMasivo.fecha} max={hoyChile()} onChange={(f) => setPagoMasivo(p => ({ ...p, fecha: f }))} ariaLabel="Fecha del pago" />
               </div>
               <input value={pagoMasivo.nota} onChange={(e) => setPagoMasivo(p => ({ ...p, nota: e.target.value }))}
                 placeholder={pagoMasivo.medio === 'otro' ? 'Cuál fue el medio (obligatorio)' : 'Nota (opcional): un depósito por los 3 meses…'}

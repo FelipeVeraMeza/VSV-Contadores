@@ -461,33 +461,41 @@ const TONO = {
 };
 
 /** Título de la pantalla con su ícono y lo que va a la derecha (el mes). */
+// ESPACIO PARA LA TABLA · 16-11-2026. En una pantalla de notebook la tabla del
+// F29 mostraba DOS filas: encabezado, tarjetas altas con su explicación, aviso,
+// búsqueda y filtros se comían el alto. Todo lo de arriba quedó más bajo; las
+// explicaciones de las tarjetas pasan a la ayuda al pasar el mouse (y se ven
+// escritas solo en pantallas grandes).
 export const Encabezado = ({ icono: Icono, titulo, subtitulo, derecha }) => (
-    <div className="flex items-center justify-between gap-4 flex-shrink-0 flex-wrap">
-        <div className="flex items-center gap-3 min-w-0">
-            <span className="h-11 w-11 rounded-xl bg-white border border-[#efe8dd] shadow-sm flex items-center justify-center shrink-0">
-                <Icono size={20} className="text-slate-700" />
+    <div className="flex items-center justify-between gap-3 flex-shrink-0 flex-wrap">
+        <div className="flex items-center gap-2.5 min-w-0">
+            <span className="h-9 w-9 rounded-lg bg-white border border-[#efe8dd] shadow-sm flex items-center justify-center shrink-0">
+                <Icono size={17} className="text-slate-700" />
             </span>
             <div className="min-w-0">
-                <h1 className="text-xl font-semibold text-slate-900 leading-tight">{titulo}</h1>
-                {subtitulo && <p className="text-[13px] text-slate-500">{subtitulo}</p>}
+                <h1 className="text-lg font-semibold text-slate-900 leading-tight">{titulo}</h1>
+                {subtitulo && <p className="text-[12px] text-slate-500 leading-snug">{subtitulo}</p>}
             </div>
         </div>
         {derecha}
     </div>
 );
 
-/** Tarjeta de resumen: ícono, qué es, cuánto, y una línea que lo explica. */
+/** Tarjeta de resumen en una línea: ícono, qué es y cuánto. La explicación va
+ *  en la ayuda del mouse, y escrita debajo solo en pantallas grandes. */
 export const TarjetaResumen = ({ icono: Icono, tono = 'slate', titulo, valor, descripcion, onClick, activo }) => (
-    <button type="button" onClick={onClick}
-        className={`text-left bg-white rounded-xl border px-4 py-3.5 transition-all flex gap-3 items-start ${
+    <button type="button" onClick={onClick} title={descripcion || undefined}
+        className={`text-left bg-white rounded-lg border px-3 py-2 transition-all flex gap-2.5 items-center min-w-0 ${
             activo ? 'border-slate-400 ring-2 ring-slate-200 shadow-sm' : 'border-[#efe8dd] hover:border-slate-300 hover:shadow-sm'}`}>
-        <span className={`h-9 w-9 rounded-lg flex items-center justify-center shrink-0 ${TONO[tono]}`}>
-            <Icono size={18} />
+        <span className={`h-7 w-7 rounded-md flex items-center justify-center shrink-0 ${TONO[tono]}`}>
+            <Icono size={15} />
         </span>
-        <span className="min-w-0">
-            <span className="block text-[13px] font-medium text-slate-700">{titulo}</span>
-            <span className={`block text-2xl font-semibold tabular-nums leading-tight ${Number(valor) === 0 ? 'text-slate-300' : 'text-slate-900'}`}>{valor}</span>
-            {descripcion && <span className="block text-[11px] text-slate-500 leading-snug mt-0.5">{descripcion}</span>}
+        <span className="min-w-0 flex-1">
+            <span className="flex items-baseline justify-between gap-2">
+                <span className="text-[12px] font-medium text-slate-700 truncate">{titulo}</span>
+                <span className={`text-lg font-semibold tabular-nums leading-none ${Number(valor) === 0 ? 'text-slate-300' : 'text-slate-900'}`}>{valor}</span>
+            </span>
+            {descripcion && <span className="hidden 2xl:block text-[11px] text-slate-500 leading-snug mt-0.5 truncate">{descripcion}</span>}
         </span>
     </button>
 );
@@ -553,8 +561,8 @@ export const Aviso = ({ icono: Icono, tono = 'sky', children, accion }) => {
         red: 'bg-red-50/70 border-red-200 text-red-900',
     }[tono];
     return (
-        <div className={`flex items-center gap-3 rounded-xl border px-4 py-2.5 text-[13px] flex-shrink-0 ${c}`}>
-            {Icono && <Icono size={17} className="shrink-0 opacity-80" />}
+        <div className={`flex items-center gap-2.5 rounded-lg border px-3 py-1.5 text-[12px] flex-shrink-0 ${c}`}>
+            {Icono && <Icono size={15} className="shrink-0 opacity-80" />}
             <span className="flex-1">{children}</span>
             {accion}
         </div>
@@ -568,7 +576,7 @@ export const Filtros = ({ opciones, valor, onChange }) => (
             const activo = valor === o.id;
             return (
                 <button key={o.id} onClick={() => onChange(o.id)}
-                    className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[13px] border transition-colors ${
+                    className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md text-[12px] border transition-colors ${
                         activo ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-[#efe8dd] text-slate-600 hover:border-slate-300 hover:text-slate-900'}`}>
                     {o.label}
                     <span className={`min-w-[20px] px-1.5 rounded-md text-[11px] tabular-nums ${activo ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'}`}>{o.n ?? 0}</span>

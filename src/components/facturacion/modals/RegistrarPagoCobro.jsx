@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Check, Search, AlertTriangle, Loader2 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { hoyChile } from '@/lib/hoyChile';
+import SelectorFecha from '@/components/ui/SelectorFecha';
 import { candidatosDeCobroApi, pagarCobroApi } from '@/services/conciliacionService';
 import { registrarAbonoApi } from '@/services/cobrosService';
+import { sincronizarCuentaApi } from '@/services/bancoService';
 import { MEDIOS_PAGO, NOMBRE_MEDIO, MEDIO_CON_VINCULO, coincideBusqueda, facturasQueCubre, repartirPago, decidirPagoManual } from '@/lib/pagoDeCobro';
 
 // «MARCAR PAGADA» CON EL MEDIO DE PAGO · 23-10-2026
@@ -24,6 +26,9 @@ const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'o
 const mesCorto = (p) => (p && /^\d{4}-\d{2}/.test(p) ? `${MESES[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}` : p || '');
 // Una cartola con más de esto sin movimientos nuevos se avisa como atrasada.
 const DIAS_CARTOLA_VIEJA = 7;
+// Entre dos bajadas automáticas de la cartola (el robot tarda 1-2 minutos y
+// entra al banco: no se repite por cada factura que se abre).
+const HORAS_ENTRE_BAJADAS = 3;
 const diasDesde = (iso) => Math.floor((Date.parse(`${hoyChile()}T12:00:00Z`) - Date.parse(`${String(iso).slice(0, 10)}T12:00:00Z`)) / 864e5);
 
 // Un pago mayor a lo que debe esta factura puede pagar otras de la misma empresa
@@ -108,27 +113,65 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
   const [montoTexto, setMontoTexto] = useState('');   // vacío = paga todo lo que debe
   const [avisarCliente, setAvisarCliente] = useState(true);
 
-  useEffect(() => {
-    let vivo = true;
-    (async () => {
-      try {
-        const res = await candidatosDeCobroApi(sessionId, cobro.id);
-        const d = await res.json();
-        if (!vivo) return;
-        if (d?.success) {
-          setDatos(d);
-          // Si el sistema ya sabe que entró por Flow, el diálogo parte ahí.
-          if (d.sugerido?.flow) { setMedio('flow'); setElegido(d.sugerido.flow); }
-        } else {
-          toast({ variant: 'destructive', title: 'No se pudieron buscar los pagos', description: d?.message || '' });
-        }
-      } catch {
-        if (vivo) toast({ variant: 'destructive', title: 'Error', description: 'No se pudieron buscar los pagos.' });
+  // `inicial`: la primera búsqueda puede elegir Flow sola; la que se repite
+  // después de bajar la cartola no le cambia al usuario lo que ya eligió.
+  const vivo = useRef(true);
+  useEffect(() => () => { vivo.current = false; }, []);
+  const buscarPagos = useCallback(async (inicial) => {
+    try {
+      const res = await candidatosDeCobroApi(sessionId, cobro.id);
+      const d = await res.json();
+      if (!vivo.current) return;
+      if (d?.success) {
+        setDatos(d);
+        // Si el sistema ya sabe que entró por Flow, el diálogo parte ahí.
+        if (inicial && d.sugerido?.flow) { setMedio('flow'); setElegido(d.sugerido.flow); }
+      } else {
+        toast({ variant: 'destructive', title: 'No se pudieron buscar los pagos', description: d?.message || '' });
       }
-      if (vivo) setCargando(false);
-    })();
-    return () => { vivo = false; };
+    } catch {
+      if (vivo.current) toast({ variant: 'destructive', title: 'Error', description: 'No se pudieron buscar los pagos.' });
+    }
+    if (vivo.current) setCargando(false);
   }, [sessionId, cobro.id]);
+  useEffect(() => { buscarPagos(true); }, [buscarPagos]);
+
+  // BAJAR LA CARTOLA SOLA · 16-11-2026. Al elegir «Transferencia» con la
+  // cartola atrasada, se corre el robot del banco (el mismo de Bancos →
+  // sincronizar) y se vuelven a buscar los pagos. Solo si la cuenta tiene la
+  // clave guardada y no se intentó en las últimas horas: así no se lanza un
+  // robot por cada factura que se abre. El botón «Actualizar ahora» lo fuerza.
+  const [bajando, setBajando] = useState(false);
+  const [resultadoBajada, setResultadoBajada] = useState(null); // { ok, texto }
+  const yaIntento = useRef(false);
+  const cuentaBanco = datos?.cuentaBanco || null;
+  const cartolaAtrasada = !!datos?.cartolaHasta && diasDesde(datos.cartolaHasta) > DIAS_CARTOLA_VIEJA;
+  const bajarCartola = useCallback(async () => {
+    if (!cuentaBanco?.id || bajando) return;
+    yaIntento.current = true;
+    setBajando(true);
+    setResultadoBajada(null);
+    try {
+      const res = await sincronizarCuentaApi(sessionId, cuentaBanco.id);
+      const d = await res.json().catch(() => ({}));
+      if (!vivo.current) return;
+      if (res.ok) {
+        setResultadoBajada({ ok: true, texto: d.nuevos ? `Cartola actualizada: ${d.nuevos} movimiento(s) nuevo(s).` : 'Cartola revisada: el banco no tenía movimientos nuevos.' });
+        await buscarPagos(false);
+      } else {
+        setResultadoBajada({ ok: false, texto: d.message || 'No se pudo bajar la cartola del banco.' });
+      }
+    } catch {
+      if (vivo.current) setResultadoBajada({ ok: false, texto: 'No se pudo bajar la cartola del banco.' });
+    }
+    if (vivo.current) setBajando(false);
+  }, [sessionId, cuentaBanco?.id, bajando, buscarPagos]);
+  useEffect(() => {
+    if (medio !== 'transferencia' || !cartolaAtrasada || !cuentaBanco?.conClave || yaIntento.current) return;
+    const ultima = cuentaBanco.ultimaSincronizacion ? Date.parse(cuentaBanco.ultimaSincronizacion) : 0;
+    if (Date.now() - ultima < HORAS_ENTRE_BAJADAS * 36e5) return;
+    bajarCartola();
+  }, [medio, cartolaAtrasada, cuentaBanco, bajarCartola]);
 
   useEffect(() => {
     const alTeclear = (e) => { if (e.key === 'Escape') onCerrar(); };
@@ -268,14 +311,40 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
 
           {!cargando && origen && !sinVinculo && (
             <div className="px-5 py-3 space-y-3">
-              {origen === 'banco' && datos?.cartolaHasta && diasDesde(datos.cartolaHasta) > DIAS_CARTOLA_VIEJA && (
+              {origen === 'banco' && bajando && (
+                <div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 flex items-start gap-2">
+                  <Loader2 size={14} className="text-sky-600 mt-0.5 shrink-0 animate-spin" />
+                  <p className="text-[12px] text-sky-800">
+                    Bajando la cartola del {cuentaBanco?.banco || 'banco'}… tarda uno o dos minutos y la lista se actualiza sola.
+                    Si no quieres esperar, registra la transferencia a mano.
+                  </p>
+                </div>
+              )}
+              {origen === 'banco' && !bajando && resultadoBajada && (
+                <p className={`text-[12px] ${resultadoBajada.ok ? 'text-emerald-700' : 'text-red-600'}`}>{resultadoBajada.texto}</p>
+              )}
+              {origen === 'banco' && !bajando && cartolaAtrasada && (
                 <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 flex items-start gap-2">
                   <AlertTriangle size={14} className="text-amber-600 mt-0.5 shrink-0" />
-                  <p className="text-[12px] text-amber-800">
-                    La cartola de la oficina llega solo hasta el <strong>{fechaCorta(datos.cartolaHasta)}</strong>.
-                    Los depósitos posteriores no aparecen hasta cargar las cartolas nuevas en <strong>Bancos</strong>.
-                    Mientras tanto puedes registrar la transferencia a mano.
-                  </p>
+                  <div className="text-[12px] text-amber-800 flex-1">
+                    <p>
+                      La cartola de la oficina llega solo hasta el <strong>{fechaCorta(datos.cartolaHasta)}</strong>:
+                      los depósitos posteriores todavía no aparecen.
+                    </p>
+                    {cuentaBanco?.conClave ? (
+                      <button type="button" onClick={bajarCartola}
+                        className="mt-1.5 text-[12px] font-medium text-amber-900 bg-white border border-amber-300 rounded-md px-2.5 py-0.5 hover:bg-amber-100">
+                        Actualizar cartola ahora
+                      </button>
+                    ) : (
+                      <p className="mt-1">
+                        {cuentaBanco
+                          ? <>La cuenta {cuentaBanco.banco} no tiene la clave guardada, así que no se puede bajar sola. Guárdala una vez en <strong>Bancos → Cuentas</strong> y desde ahí se actualiza al elegir «Transferencia».</>
+                          : <>Carga las cartolas nuevas en <strong>Bancos</strong>.</>}
+                        {' '}Mientras tanto, registra la transferencia a mano.
+                      </p>
+                    )}
+                  </div>
                 </div>
               )}
               {sugerencia ? (
@@ -344,8 +413,7 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
               )}
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">Fecha del pago</label>
-                <input type="date" value={fecha} max={hoyChile()} onChange={(e) => setFecha(e.target.value)}
-                  className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px] text-slate-900 focus:outline-none focus:border-slate-500" />
+                <SelectorFecha value={fecha} max={hoyChile()} onChange={setFecha} ariaLabel="Fecha del pago" />
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">

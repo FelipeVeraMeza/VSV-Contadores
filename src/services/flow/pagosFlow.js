@@ -18,6 +18,7 @@ import * as flow from './flowApi.js'
 import { saldoDeCobro, montosDeCobro } from '../../lib/montosCobro.js'
 import { generateHash } from '../../utils/crypto.js'
 import { cleanRut } from '../../lib/rut.js'
+import { bancoConRobot } from '../../lib/cartola.js'
 import { proponer, detectarDepositosFlow, EN_BLOQUE, empresasDelCorreo } from '../conciliacion/motor.js'
 import { puntajePago, sugerido, ordenarCandidatos, errorDePagoManual, repartirPago } from '../../lib/pagoDeCobro.js'
 
@@ -878,10 +879,27 @@ export async function candidatosDeCobro({ organizacionId, cobroId }) {
   // 09-06 y llegaba al 29-05. El diálogo ahora lo dice, en vez de mostrar una
   // lista corta que parece un error.
   let cartolaHasta = null
+  // LA CUENTA QUE SE PUEDE BAJAR SOLA · 16-11-2026. Con la cartola atrasada, el
+  // diálogo ofrece bajarla del banco con el robot (Bancos → sincronizar). Para
+  // eso necesita saber qué cuenta es, si tiene la clave guardada y cuándo se
+  // intentó por última vez (para no lanzar el robot en cada factura que se abre).
+  let cuentaBanco = null
   if (propia) {
     const { rows: [u] } = await pool.query(
       `SELECT to_char(max(fecha), 'YYYY-MM-DD') AS hasta FROM movimientos_bancarios WHERE empresa_id = $1`, [propia.id])
     cartolaHasta = u?.hasta || null
+    const { rows: cuentas } = await pool.query(
+      `SELECT id, banco, (usuario_encrypted IS NOT NULL AND clave_encrypted IS NOT NULL) AS con_clave,
+              ultima_sincronizacion, ultimo_resultado
+         FROM cuenta_bancaria WHERE empresa_id = $1 AND activo
+        ORDER BY (usuario_encrypted IS NULL), created_at`, [propia.id])
+    const c = cuentas.find((x) => bancoConRobot(x.banco))
+    if (c) {
+      cuentaBanco = {
+        id: c.id, banco: c.banco, conClave: c.con_clave,
+        ultimaSincronizacion: c.ultima_sincronizacion, ultimoResultado: c.ultimo_resultado,
+      }
+    }
     ;({ rows: bancoRows } = await pool.query(
       `SELECT id, to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion, documento, abono::float8 AS abono
          FROM movimientos_bancarios
@@ -934,6 +952,7 @@ export async function candidatosDeCobro({ organizacionId, cobroId }) {
     })),
     cartola: !!propia,
     cartolaHasta,
+    cuentaBanco,
   }
 }
 

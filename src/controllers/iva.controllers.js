@@ -22,8 +22,8 @@
 // ============================================================================
 import { pool } from '../database/db.js';
 import { empresaPermitida, empresasVisibles } from '../utils/scope.js';
-import { decrypt } from '../utils/crypto.js';
-import { formatRut } from '../lib/rut.js';
+import { decrypt, encrypt, generateHash } from '../utils/crypto.js';
+import { formatRut, cleanRut, validateRut } from '../lib/rut.js';
 import { registrar } from '../utils/bitacora.js';
 import { notificar } from '../utils/notificaciones.js';
 import {
@@ -31,7 +31,7 @@ import {
 } from '../lib/f29Calculo.js';
 import {
     puedeIrF29, esRetrocesoF29, ESTADO_EMPRESA_DE_F29, ESTADO_F29, vencimientoDelPeriodo,
-    sumarMesesPeriodo, nombrePeriodo, ESTADOS_F29, ESTADO_F29_DE_EMPRESA,
+    sumarMesesPeriodo, nombrePeriodo, ESTADOS_F29, ESTADO_F29_DE_EMPRESA, tipoFallaExtraccion,
 } from '../lib/declaraciones.js';
 import {
     leerPeriodo, fechaPeriodo, feriados, indicadoresDe, tasaRetencionDe, alcance, filaPermitida,
@@ -1019,8 +1019,11 @@ export const extraerF29 = async (req, res) => {
                         estado.exitos++;
                     } catch (e) {
                         estado.fallidos++;
-                        estado.errores.push({ id: d.id, razonSocial: nombre, motivo: e.message });
-                        await anotarF29(null, d.id, reqCopia, { tipo: 'extraccion', desde: d.estado, hasta: d.estado, motivo: e.message, detalle: { error: true } });
+                        // El tipo de falla (16-11-2026) es lo que permite decir
+                        // «estas tienen la clave mala» y ofrecer cambiarla ahí mismo.
+                        const tipo = tipoFallaExtraccion(e.message);
+                        estado.errores.push({ id: d.id, empresaId: d.empresa_id, razonSocial: nombre, motivo: e.message, tipo });
+                        await anotarF29(null, d.id, reqCopia, { tipo: 'extraccion', desde: d.estado, hasta: d.estado, motivo: e.message, detalle: { error: true, falla: tipo } });
                     }
                 }
                 terminarSincronizacion(estado.fallidos === 0, `Extracción F29: ${estado.exitos} listas, ${estado.fallidos} con error.`);
@@ -1037,6 +1040,124 @@ export const extraerF29 = async (req, res) => {
     } catch (error) {
         console.error('❌ [IVA] Error lanzando la extracción:', error.message);
         return res.status(500).json({ success: false, message: 'No se pudo lanzar la extracción.' });
+    }
+};
+
+// ---------------------------------------------------------------------------
+// PROBLEMAS DE LA EXTRACCIÓN · 16-11-2026
+// ---------------------------------------------------------------------------
+// «Decir cuáles tienen problemas de clave.» El progreso de la extracción vive en
+// memoria y se pierde al reiniciar el servidor; esto sale del historial: por
+// cada declaración del mes, su ÚLTIMA extracción, y si falló, por qué. Una que
+// después se extrajo bien deja de aparecer sola.
+export const problemasExtraccionF29 = async (req, res) => {
+    try {
+        const periodo = leerPeriodo(req.query.periodo);
+        if (!periodo) return res.status(400).json({ success: false, message: 'Período inválido (YYYY-MM).' });
+        const s = await alcance(req, 'd', 2);
+        // Además de la última extracción, lo que se sabe SIN entrar al SII: si
+        // falta la clave o un RUT, la extracción va a fallar igual. Al 16-11-2026
+        // eran 28 sin clave y 29 sin RUT del representante de 108.
+        const { rows } = await pool.query(
+            `SELECT d.id, d.empresa_id, d.estado, e.razon_social,
+                    e.rut_encrypted, e.rut_rep_encrypted, ec.sii_password_encrypted,
+                    ev.motivo, ev.detalle, ev.created_at, ev.usuario_nombre
+               FROM f29_declaracion d
+               JOIN empresa e ON e.id = d.empresa_id
+               LEFT JOIN empresa_credenciales ec ON ec.empresa_id = e.id
+               LEFT JOIN LATERAL (
+                    SELECT motivo, detalle, created_at, usuario_nombre FROM f29_evento
+                     WHERE declaracion_id = d.id AND tipo = 'extraccion'
+                     ORDER BY created_at DESC LIMIT 1) ev ON true
+              WHERE d.periodo = $1::date AND d.vigente AND ${s.sql}
+                AND d.estado NOT IN ('declarado', 'no_declarar')
+              ORDER BY e.razon_social`,
+            [fechaPeriodo(periodo), ...s.params]);
+        const lleno = (x) => { try { const v = x ? decrypt(x) : null; return Boolean(v && String(v).trim()); } catch { return false; } };
+        const problemas = [];
+        for (const r of rows) {
+            const faltan = [];
+            if (!lleno(r.rut_encrypted)) faltan.push('el RUT de la empresa');
+            if (!lleno(r.rut_rep_encrypted)) faltan.push('el RUT del representante legal');
+            const sinClave = !lleno(r.sii_password_encrypted);
+            const base = { id: r.id, empresaId: r.empresa_id, razonSocial: r.razon_social, estado: r.estado };
+            if (sinClave || faltan.length) {
+                problemas.push({ ...base, origen: 'ficha',
+                    tipo: sinClave ? 'sin_clave' : 'datos',
+                    motivo: `Falta ${[...faltan, ...(sinClave ? ['la clave del SII'] : [])].join(' y ')}.`,
+                    faltaRut: faltan.length > 0 });
+                continue;
+            }
+            if (r.detalle?.error === true) {
+                problemas.push({ ...base, origen: 'extraccion', tipo: tipoFallaExtraccion(r.motivo),
+                    motivo: r.motivo, fecha: r.created_at, usuario: r.usuario_nombre, faltaRut: false });
+            }
+        }
+        return res.json({ success: true, problemas });
+    } catch (error) {
+        console.error('❌ [IVA] Error leyendo los problemas de extracción:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudieron leer los problemas de la extracción.' });
+    }
+};
+
+// LA CLAVE NUEVA DEL SII, desde el mismo aviso de «clave rechazada» (16-11-2026).
+// Antes había que ir a la ficha del cliente, buscar el campo y volver. Solo la
+// clave del SII: el RUT del representante y el de la empresa siguen en la
+// ficha. Misma tabla y misma forma de guardar que la ficha (clientes.controllers).
+export const guardarClaveSiiF29 = async (req, res) => {
+    try {
+        const empresaId = req.params.empresaId;
+        if (!await empresaPermitida(req, empresaId)) {
+            return res.status(404).json({ success: false, message: 'Esa empresa no existe.' });
+        }
+        // Las dos cosas que suele faltar para entrar al SII: la clave y el RUT del
+        // representante legal (con él se hace el login). Se puede mandar una o
+        // las dos; lo que no viene no se toca.
+        const clave = typeof req.body?.clave === 'string' ? req.body.clave.trim() : '';
+        const rutRep = typeof req.body?.rutRepresentante === 'string' ? req.body.rutRepresentante.trim() : '';
+        if (!clave && !rutRep) return res.status(400).json({ success: false, message: 'Escribe la clave del SII.' });
+        if (clave.length > 100) return res.status(400).json({ success: false, message: 'La clave es demasiado larga.' });
+        if (rutRep && !validateRut(rutRep)) {
+            return res.status(400).json({ success: false, message: 'El RUT del representante no es válido (revisa el dígito verificador).' });
+        }
+        const cli = await pool.connect();
+        try {
+            await cli.query('BEGIN');
+            if (clave) {
+                const cifrada = encrypt(clave);
+                if (!cifrada) throw new Error('SIN_LLAVE');
+                await cli.query(
+                    `INSERT INTO empresa_credenciales
+                        (empresa_id, sii_rut_encrypted, sii_email_encrypted, sii_password_encrypted, web_password_encrypted)
+                     SELECT e.id, COALESCE(e.rut_encrypted, ''), '', $2, ''
+                       FROM empresa e WHERE e.id = $1
+                     ON CONFLICT (empresa_id) DO UPDATE SET
+                        sii_password_encrypted = $2, updated_at = NOW()`,
+                    [empresaId, cifrada]);
+            }
+            if (rutRep) {
+                // Igual que la ficha del cliente: limpio, cifrado y con su hash.
+                const limpio = cleanRut(rutRep);
+                await cli.query(`UPDATE empresa SET rut_rep_encrypted = $2, rut_rep_hash = $3 WHERE id = $1`,
+                    [empresaId, encrypt(limpio), generateHash(limpio)]);
+            }
+            await cli.query('COMMIT');
+        } catch (e) {
+            await cli.query('ROLLBACK').catch(() => {});
+            if (e.message === 'SIN_LLAVE') return res.status(500).json({ success: false, message: 'El servidor no pudo cifrar la clave.' });
+            throw e;
+        } finally { cli.release(); }
+        const { rows: [e] } = await pool.query(`SELECT razon_social FROM empresa WHERE id = $1`, [empresaId]);
+        const que = [clave && 'la clave del SII', rutRep && 'el RUT del representante'].filter(Boolean).join(' y ');
+        // La bitácora dice QUIÉN cambió qué y de qué empresa; nunca el valor.
+        await registrar(req, {
+            modulo: 'iva', accion: 'cambiar_clave_sii', entidad: 'empresa', entidadId: empresaId,
+            descripcion: `Cambió ${que} de ${e?.razon_social || 'la empresa'} desde el F29`,
+        });
+        return res.json({ success: true, message: `Guardado: ${que}.` });
+    } catch (error) {
+        console.error('❌ [IVA] Error guardando la clave del SII:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudo guardar la clave.' });
     }
 };
 

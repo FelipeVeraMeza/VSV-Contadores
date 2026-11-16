@@ -12,15 +12,16 @@ import { Loader2, RefreshCw, Copy, Check, AlertCircle, DownloadCloud, Send, Chec
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
 import { calcularF29, lineasSii, ETIQUETA_CAMPO_F29 } from '@/lib/f29Calculo';
-import { ESTADO_F29, nombrePeriodo, diasHasta, esRetrocesoF29 } from '@/lib/declaraciones';
+import { ESTADO_F29, nombrePeriodo, diasHasta, esRetrocesoF29, FALLA_EXTRACCION } from '@/lib/declaraciones';
 import {
     detalleF29Api, recalcularF29Api, editarF29Api, estadoF29Api, guardarFichaApi, vistaAvisoF29Api,
     avisarF29Api, extraerF29Api, leerOFallar, comenzarF29Api,
 } from '@/services/declaracionesService';
 import {
     clp, fechaCorta, PanelLateral, Seccion, Boton, ModalEstado, ModalAviso, Historial,
-    FichaTributaria, Campo, inputCls, EtiquetaEstado, NavegacionMeses,
+    FichaTributaria, Campo, inputCls, EtiquetaEstado, NavegacionMeses, Modal, mesLargo,
 } from './comunes';
+import { ModalClaveSii } from './ClavesSii';
 
 const FUENTE = {
     sii: { t: 'SII', c: 'text-sky-700 bg-sky-50 border-sky-200' },
@@ -56,7 +57,87 @@ const leerInput = (k, txt) => {
     return Number(s.replace(/\./g, '').replace(',', '.')) || 0;
 };
 
-const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr }) => {
+
+// «COMENZAR PROCESO» PREGUNTA ANTES · 16-11-2026
+// Antes el botón comenzaba a ciegas: si no había documentos del SII no pasaba
+// nada visible (un aviso de un segundo) y no quedaba claro de QUÉ MES era la
+// declaración — el detalle se abre también en meses anteriores sin cerrar.
+// Ahora dice el mes, hasta cuándo se declara, si falta cerrar uno anterior y
+// de dónde van a salir las cifras, y deja elegir: extraer del SII y comenzar,
+// o comenzar e ingresarlas a mano.
+const ModalComenzar = ({ d, esAdmin, problema, onComenzar, onIr, onClave, onCerrar }) => {
+    const [trabajando, setTrabajando] = useState(null); // 'extraer' | 'mano'
+    const sinDocs = (d.alertas || []).some(a => a.codigo === 'sin_documentos');
+    const faltan = diasHasta(d.vencimiento);
+    const anteriores = (d.otrosPendientes || []).filter(x => x.periodo < d.periodo);
+    const bloqueaExtraer = problema && problema.origen === 'ficha';
+    const puedeExtraer = esAdmin && !bloqueaExtraer;
+    const ir = async (modo) => {
+        setTrabajando(modo);
+        try { await onComenzar(modo === 'extraer'); } finally { setTrabajando(null); }
+    };
+    return (
+        <Modal titulo={`Comenzar el F29 de ${mesLargo(d.periodo)}`} subtitulo={d.empresa?.razonSocial} onCerrar={onCerrar}
+            pie={<>
+                <Boton onClick={onCerrar}>Cancelar</Boton>
+                <Boton primario={!sinDocs || !puedeExtraer} onClick={() => ir('mano')} cargando={trabajando === 'mano'} disabled={!!trabajando}>
+                    {sinDocs ? 'Comenzar e ingresar a mano' : 'Comenzar con estas cifras'}
+                </Boton>
+                {puedeExtraer && (
+                    <Boton primario={sinDocs} onClick={() => ir('extraer')} cargando={trabajando === 'extraer'} disabled={!!trabajando}>
+                        {trabajando !== 'extraer' && <DownloadCloud size={14} />} {sinDocs ? 'Extraer del SII y comenzar' : 'Extraer de nuevo y comenzar'}
+                    </Boton>
+                )}
+            </>}>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <p className="text-[11px] text-slate-500 uppercase tracking-wide">Mes que se declara</p>
+                <p className="text-[16px] font-semibold text-slate-900">{mesLargo(d.periodo)}</p>
+                <p className="text-[12px] text-slate-600">
+                    Las ventas y compras de {nombrePeriodo(d.periodo)}. Se declara y paga hasta el <strong>{fechaCorta(d.vencimiento)}</strong>
+                    {faltan !== null && (faltan < 0
+                        ? <span className="text-red-600"> · venció hace {-faltan} día{faltan === -1 ? '' : 's'}</span>
+                        : faltan === 0 ? <span className="text-amber-700"> · vence hoy</span> : <span> · faltan {faltan} día{faltan === 1 ? '' : 's'}</span>)}
+                </p>
+            </div>
+            {anteriores.length > 0 && (
+                <div className="text-[12px] text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+                    Ojo: este cliente tiene {anteriores.length === 1 ? 'un mes anterior' : `${anteriores.length} meses anteriores`} sin cerrar.
+                    Lo normal es partir por el más antiguo:{' '}
+                    {anteriores.map((x, i) => (
+                        <button key={x.id} type="button" onClick={() => onIr(x.id)} className="font-medium underline underline-offset-2">
+                            {mesLargo(x.periodo)}{i < anteriores.length - 1 ? ', ' : ''}
+                        </button>
+                    ))}
+                </div>
+            )}
+            <div className="text-[12px] text-slate-700 space-y-1">
+                <p className="font-medium text-slate-800">De dónde salen las cifras</p>
+                {sinDocs ? (
+                    <p>No hay documentos del SII de {nombrePeriodo(d.periodo)} en el sistema. {puedeExtraer
+                        ? 'Lo más rápido es extraerlos: el robot entra con la clave del cliente y al terminar las cifras se cargan solas.'
+                        : 'Ingrésalas a mano o pide a un administrador que las extraiga del SII.'}</p>
+                ) : (
+                    <p>Ya hay documentos del SII de {nombrePeriodo(d.periodo)}{d.extraidoAt ? ` (extraídos el ${fechaCorta(d.extraidoAt)})` : ''}: se cargan al comenzar y quedan para revisar.</p>
+                )}
+                <p className="text-slate-500">El impuesto único sale de Remuneraciones y el remanente, del mes anterior.</p>
+            </div>
+            {problema && (
+                <div className="text-[12px] text-red-800 bg-red-50 border border-red-200 rounded-md px-3 py-2 flex items-start gap-2">
+                    <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                    <span className="flex-1">{FALLA_EXTRACCION[problema.tipo]?.t}: {problema.motivo}</span>
+                    {esAdmin && (FALLA_EXTRACCION[problema.tipo]?.boton || problema.faltaRut) && (
+                        <button type="button" onClick={onClave}
+                            className="shrink-0 text-[11px] font-medium text-red-900 bg-white border border-red-300 rounded-md px-2 py-0.5 hover:bg-red-100">
+                            {FALLA_EXTRACCION[problema.tipo]?.boton || 'Completar RUT'}
+                        </button>
+                    )}
+                </div>
+            )}
+        </Modal>
+    );
+};
+
+const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirComenzar = false, problema = null }) => {
     const { user } = useAuth();
     const sid = user?.sessionId;
     const [d, setD] = useState(null);
@@ -68,6 +149,9 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr }) => {
     const [copiado, setCopiado] = useState(null);
     const [pestana, setPestana] = useState('resumen');
     const [notas, setNotas] = useState('');
+    // La pregunta de «Comenzar proceso» y la ventana de la clave del SII.
+    const [preguntaComenzar, setPreguntaComenzar] = useState(pedirComenzar);
+    const [claveAbierta, setClaveAbierta] = useState(false);
 
     const cargar = useCallback(async () => {
         try {
@@ -130,14 +214,17 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr }) => {
     };
 
     const [comenzando, setComenzando] = useState(false);
-    const comenzar = async () => {
+    // `conExtraccion`: después de comenzar, lanza el robot del SII para este mes.
+    const comenzar = async (conExtraccion = false) => {
         setComenzando(true);
         try {
             const r = await leerOFallar(comenzarF29Api(sid, id));
             actualizar(r.declaracion);
-            toast({ title: 'Proceso comenzado', description: r.conDocumentos
+            setPreguntaComenzar(false);
+            if (conExtraccion) { await extraer(); return; }
+            toast({ title: `F29 de ${nombrePeriodo(r.declaracion.periodo)} comenzado`, description: r.conDocumentos
                 ? 'Se cargaron las cifras que el sistema ya tenía. Revísalas.'
-                : 'No hay documentos del SII de este mes: extráelos o ingresa las cifras a mano.' });
+                : 'Sin documentos del SII: ingresa las cifras abajo, en «Cifras del mes».' });
         } catch (e) {
             toast({ variant: 'destructive', title: 'No se pudo comenzar', description: e.message });
         } finally { setComenzando(false); }
@@ -146,7 +233,7 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr }) => {
     const extraer = async () => {
         try {
             await leerOFallar(extraerF29Api(sid, [id]));
-            toast({ title: 'Extrayendo del SII', description: 'Con las claves de este cliente. Verás el avance en la lista; al terminar se recalcula solo.' });
+            toast({ title: `Extrayendo del SII · ${nombrePeriodo(d?.periodo)}`, description: 'Con las claves de este cliente. Verás el avance en la lista; al terminar se recalcula solo.' });
             onCerrar();
             onCambio?.();
         } catch (e) {
@@ -233,7 +320,7 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr }) => {
     // LOS BOTONES según el estado: uno principal y los demás como enlaces.
     const pasos = {
         pendiente: [
-            { t: 'Comenzar proceso', i: Play, on: comenzar, cargando: comenzando, primario: true },
+            { t: 'Comenzar proceso', i: Play, on: () => setPreguntaComenzar(true), cargando: comenzando, primario: true },
             esAdmin && { t: 'Extraer del SII', i: DownloadCloud, on: extraer },
             { t: 'Recalcular', i: RefreshCw, on: recalcular, cargando: recalculando },
             { t: 'No declarar este mes', on: () => pedirEstado('no_declarar', 'Excluir') },
@@ -335,7 +422,9 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr }) => {
                     )}
                     <div className="flex items-start gap-4 flex-wrap">
                         <div className="flex-1 min-w-[220px]">
-                            <p className="text-[11px] font-medium text-slate-400 uppercase tracking-wide">Próximo paso</p>
+                            <p className="text-[11px] font-medium text-slate-400 uppercase tracking-wide">
+                                Próximo paso · <span className="text-slate-700">F29 de {mesLargo(d.periodo)}</span>
+                            </p>
                             <p className="text-[14px] text-slate-800 mt-0.5">{queToca}</p>
                             {!cerrada && (
                                 <p className={`text-[12px] mt-1 ${faltan !== null && faltan < 0 ? 'text-red-600' : 'text-slate-500'}`}>
@@ -367,6 +456,22 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr }) => {
                         </div>
                     </div>
                 </section>
+
+                {problema && (
+                    <div className={`flex items-start gap-2 text-[13px] rounded-lg px-3 py-2 border ${
+                        problema.tipo === 'clave' ? 'text-red-800 bg-red-50 border-red-200' : 'text-amber-900 bg-amber-50 border-amber-200'}`}>
+                        <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                        <span className="flex-1">
+                            <span className="font-medium">{FALLA_EXTRACCION[problema.tipo]?.t}.</span> {problema.motivo}
+                        </span>
+                        {esAdmin && (FALLA_EXTRACCION[problema.tipo]?.boton || problema.faltaRut) && (
+                            <button type="button" onClick={() => setClaveAbierta(true)}
+                                className="shrink-0 text-[12px] font-medium bg-white border border-current/30 rounded-md px-2.5 py-0.5 hover:bg-white/70">
+                                {FALLA_EXTRACCION[problema.tipo]?.boton || 'Completar RUT'}
+                            </button>
+                        )}
+                    </div>
+                )}
 
                 {alertas.length > 0 && (
                     <ul className="space-y-1.5">
@@ -540,6 +645,20 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr }) => {
                 <ModalAviso titulo={modal.aviso === 'disponible' ? 'Avisar «F29 disponible para pago»' : 'Avisar «F29 declarado»'}
                     cantidad={1} sinCorreo={(modal.vista?.correos || []).length ? 0 : 1} vista={modal.vista}
                     onEnviar={enviarAviso} onCerrar={() => setModal(null)} />
+            )}
+            {preguntaComenzar && d.estado === 'pendiente' && !claveAbierta && (
+                <ModalComenzar d={d} esAdmin={esAdmin} problema={problema}
+                    onComenzar={comenzar} onClave={() => setClaveAbierta(true)}
+                    onIr={(otro) => { setPreguntaComenzar(false); onIr?.(otro); }}
+                    onCerrar={() => setPreguntaComenzar(false)} />
+            )}
+            {claveAbierta && problema && (
+                <ModalClaveSii sid={sid} problema={problema} onCerrar={() => setClaveAbierta(false)}
+                    onGuardado={async ({ reextraer }) => {
+                        setClaveAbierta(false);
+                        setPreguntaComenzar(false);
+                        if (reextraer) await extraer(); else onCambio?.();
+                    }} />
             )}
         </PanelLateral>
     );

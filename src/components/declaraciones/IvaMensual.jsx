@@ -24,8 +24,9 @@ import { ESTADO_F29, periodoQueToca, periodoValido, nombrePeriodo, diasHasta } f
 import {
     listarF29Api, generarF29Api, estadoMasivoF29Api, avisarF29Api, progresoAvisosF29Api,
     extraerF29Api, progresoExtraccionF29Api, vistaAvisoF29Api, leerIndicadoresApi, guardarIndicadoresApi, leerOFallar,
-    comenzarF29Api, mesesF29Api,
+    comenzarF29Api, mesesF29Api, problemasExtraccionF29Api,
 } from '@/services/declaracionesService';
+import { PanelProblemasSii, ModalClaveSii } from './ClavesSii';
 import { descargarCsv } from '@/services/rrhhReportes';
 import {
     clp, fechaCorta, claveCamel, Boton, ModalEstado, ModalAviso, BarraProgreso, Modal, Campo, inputCls,
@@ -74,6 +75,8 @@ const FILTROS = [
     { id: 'atrasados', label: 'Con meses sin cerrar' },
     { id: 'no_declarar', label: 'No declarar', estados: ['no_declarar'] },
 ];
+// Los que ya son tarjeta arriba: no se repiten como botón de filtro.
+const EN_TARJETA = new Set(['preparar', 'guardado', 'notificado', 'vencido', 'declarado']);
 
 const aptaParaAviso = (d, tipo) => (tipo === 'disponible'
     ? ['guardado', 'notificado', 'vencido'].includes(d.estado) && Number(d.totalPagar) > 0
@@ -164,6 +167,12 @@ const IvaMensual = () => {
     const [cargandoMatriz, setCargandoMatriz] = useState(false);
     const [comenzando, setComenzando] = useState(null);
     const [porPagina, setPorPagina] = useRecordado('f29_por_pagina', 50);
+    // CLAVES DEL SII (16-11-2026): quiénes no se pueden extraer y por qué, y la
+    // ventana para colocar la clave nueva sin ir a la ficha.
+    const [problemas, setProblemas] = useState([]);
+    const [claveDe, setClaveDe] = useState(null);
+    // «Comenzar proceso» desde la fila abre el detalle con la pregunta del mes.
+    const [pedirComenzar, setPedirComenzar] = useState(false);
 
     const cargar = useCallback(async () => {
         if (!sid) return;
@@ -174,6 +183,13 @@ const IvaMensual = () => {
         } finally { setCargando(false); }
     }, [sid, periodo]);
     useEffect(() => { setCargando(true); setSeleccion(new Set()); setPagina(1); cargar(); }, [cargar]);
+
+    const cargarProblemas = useCallback(async () => {
+        if (!sid) return;
+        try { setProblemas((await leerOFallar(problemasExtraccionF29Api(sid, periodo))).problemas || []); }
+        catch { setProblemas([]); }
+    }, [sid, periodo]);
+    useEffect(() => { cargarProblemas(); }, [cargarProblemas]);
 
     const [indicadores, setIndicadores] = useState(null);
     const cargarIndicadores = useCallback(async () => {
@@ -209,11 +225,15 @@ const IvaMensual = () => {
             ]);
             const ex = a?.progreso || null;
             const av = b?.progreso || null;
-            setExtraccion(prev => { if (prev?.activo && ex && !ex.activo) cargar(); return ex; });
+            setExtraccion(prev => {
+                if (prev?.activo && ex && !ex.activo) { cargar(); cargarProblemas(); }
+                else if (ex && prev && (ex.fallidos || 0) !== (prev.fallidos || 0)) cargarProblemas();
+                return ex;
+            });
             setAvisos(prev => { if (prev?.activo && av && !av.activo) cargar(); return av; });
             return (ex?.activo || av?.activo);
         } catch { return false; }
-    }, [sid, cargar]);
+    }, [sid, cargar, cargarProblemas]);
     useEffect(() => {
         let vivo = true;
         const tic = async () => {
@@ -270,6 +290,7 @@ const IvaMensual = () => {
     const extraer = async (lista) => {
         try {
             const ids = lista.filter(d => ['pendiente', 'datos_listos', 'guardado'].includes(d.estado)).map(d => d.id);
+            setModal(null);
             if (!ids.length) { toast({ title: 'Nada que extraer', description: 'Solo se extrae lo que todavía no se avisó al cliente.' }); return; }
             const d = await leerOFallar(extraerF29Api(sid, ids));
             setExtraccion(d.progreso);
@@ -330,22 +351,9 @@ const IvaMensual = () => {
     }, [sid, periodo, nMeses]);
     useEffect(() => { if (vista === 'clientes') cargarMatriz(); }, [vista, cargarMatriz]);
 
-    // COMENZAR PROCESO: toma la declaración, trae las cifras que ya hay y la abre.
-    const comenzar = async (d) => {
-        setComenzando(d.id);
-        try {
-            const r = await leerOFallar(comenzarF29Api(sid, d.id));
-            toast({
-                title: 'Proceso comenzado',
-                description: r.conDocumentos ? 'Se cargaron las cifras que el sistema ya tenía. Revísalas.'
-                    : 'No hay documentos del SII de este mes: extráelos o ingresa las cifras a mano.',
-            });
-            await cargar();
-            setAbierto(d.id);
-        } catch (e) {
-            toast({ variant: 'destructive', title: 'No se pudo comenzar', description: e.message });
-        } finally { setComenzando(null); }
-    };
+    // COMENZAR PROCESO de UNA (16-11-2026): ya no se lanza a ciegas desde la
+    // fila. Abre el detalle con la pregunta «¿qué mes, y de dónde salen las
+    // cifras?» (ModalComenzar en DetalleF29). El masivo sigue en comenzarVarias.
 
     // MARCAR DECLARADO: el paso de «notificado» a «declarado», una o varias.
     const declarar = async ({ fechaPago, folio }) => {
@@ -387,7 +395,7 @@ const IvaMensual = () => {
     const ejecutarPaso = (d) => {
         const p = proximoPaso(d);
         if (p.accion === 'detalle') setAbierto(d.id);
-        else if (p.accion === 'comenzar') comenzar(d);
+        else if (p.accion === 'comenzar') { setPedirComenzar(true); setAbierto(d.id); }
         else if (p.accion === 'declarar') pedirDeclarar([d]);
         else abrirAviso(p.accion, [d]);
     };
@@ -425,7 +433,7 @@ const IvaMensual = () => {
     const accionMenu = 'text-[13px] cursor-pointer gap-2';
 
     return (
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-4 h-full min-h-0">
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-2.5 h-full min-h-0">
             <Encabezado icono={FileText} titulo="IVA · F29"
                 subtitulo="Declaración mensual de cada cliente: cifras, aviso y pago."
                 derecha={<div className="flex items-center gap-2 flex-wrap">
@@ -433,7 +441,7 @@ const IvaMensual = () => {
                     <MenuMes periodo={periodo} onChange={setPeriodo} prefijo={vista === 'clientes' ? 'Hasta ' : 'F29 de '} />
                 </div>} />
 
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 flex-shrink-0">
                 <TarjetaResumen icono={FileEdit} tono="sky" titulo="Por preparar" valor={n('pendiente') + n('datos_listos')}
                     descripcion="Faltan cifras o revisarlas antes de guardar en el SII."
                     onClick={() => setFiltro(filtro === 'preparar' ? 'todos' : 'preparar')} activo={filtro === 'preparar'} />
@@ -464,24 +472,43 @@ const IvaMensual = () => {
                 </Aviso>
             )}
             {extraccion && (extraccion.activo || extraccion.errores?.length > 0) && (
-                <BarraProgreso progreso={extraccion} texto={extraccion.activo ? 'Extrayendo del SII con las claves de cada cliente…'
+                // Los errores van ordenados en la franja de abajo, no como lista roja acá.
+                <BarraProgreso progreso={{ ...extraccion, errores: [] }} texto={extraccion.activo ? 'Extrayendo del SII con las claves de cada cliente…'
                     : `Extracción terminada: ${extraccion.exitos} listas, ${extraccion.fallidos} con error`} />
             )}
+            <PanelProblemasSii problemas={problemas} esAdmin={esAdmin}
+                onArreglar={setClaveDe} onAbrir={(p) => setAbierto(p.id)} />
             {avisos && (avisos.activo || avisos.errores?.length > 0) && (
                 <BarraProgreso progreso={avisos} texto={avisos.activo ? `Enviando avisos${avisos.prueba ? ' de prueba' : ''}…`
                     : `Avisos: ${avisos.enviados} enviados, ${avisos.fallidos} fallidos`} />
             )}
 
-            <div className="flex flex-col md:flex-row md:items-center gap-2 flex-shrink-0">
+            {/* Búsqueda, filtros que no tienen tarjeta y acciones en UNA fila
+                (16-11-2026). Los de etapa —Por preparar, Por avisar…— ya están
+                en las tarjetas de arriba: repetirlos acá costaba una fila entera. */}
+            <div className="flex flex-col md:flex-row md:items-center gap-2 flex-shrink-0 flex-wrap">
                 <div className="relative flex-1 min-w-[200px]">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                     <input placeholder="Buscar empresa, RUT o responsable…" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
                         className="w-full h-9 pl-9 pr-3 bg-white border border-[#efe8dd] rounded-lg text-[13px] text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-400" />
                 </div>
-                <div className="w-full md:w-60">
+                {vista !== 'clientes' && (
+                    <Filtros valor={filtro} onChange={setFiltro}
+                        opciones={FILTROS.filter(f => !EN_TARJETA.has(f.id)).map(f => ({ ...f, n: f.id === 'todos' ? declaraciones.length
+                            : f.id === 'alertas' ? declaraciones.filter(d => (d.alertas || []).length).length
+                                : f.id === 'atrasados' ? declaraciones.filter(d => (d.periodosPendientes || []).length).length
+                                    : (f.estados || []).reduce((s, e) => s + n(e), 0) }))} />
+                )}
+                <div className="w-full md:w-56">
                     <ThemedSelect value={responsable} onChange={setResponsable} options={opcionesResponsable}
                         className="h-9 bg-white border-[#efe8dd] text-[13px] text-slate-700 rounded-lg" />
                 </div>
+                {esAdmin && vista !== 'clientes' && (
+                    <Boton onClick={() => setModal({ tipo: 'extraerTodas' })} disabled={procesoActivo} className="h-9"
+                        title="Extrae del SII todos los clientes del mes que todavía no se avisan">
+                        <DownloadCloud size={14} /> Extraer todas
+                    </Boton>
+                )}
                 <Boton onClick={exportar} title="Descargar la lista filtrada en CSV (abre en Excel)" className="h-9"><Download size={14} /> Exportar</Boton>
                 <Boton onClick={() => { setCargando(true); cargar(); }} title="Recargar" className="h-9 w-9 px-0"><RefreshCw size={14} /></Boton>
             </div>
@@ -494,11 +521,6 @@ const IvaMensual = () => {
                     nMeses={nMeses} onMeses={setNMeses} onExportar={exportarMatriz}
                     onAbrir={(c) => setAbierto(c.id)} />
             ) : (<>
-            <Filtros valor={filtro} onChange={setFiltro}
-                opciones={FILTROS.map(f => ({ ...f, n: f.id === 'todos' ? declaraciones.length
-                    : f.id === 'alertas' ? declaraciones.filter(d => (d.alertas || []).length).length
-                        : f.id === 'atrasados' ? declaraciones.filter(d => (d.periodosPendientes || []).length).length
-                            : (f.estados || []).reduce((s, e) => s + n(e), 0) }))} />
 
             {elegidas.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2 bg-slate-900 text-white rounded-xl px-4 py-2.5 shadow-sm flex-shrink-0">
@@ -668,8 +690,10 @@ const IvaMensual = () => {
             </>)}
 
             {abierto && (
-                <DetalleF29 key={abierto} id={abierto} equipo={equipo} esAdmin={esAdmin} onIr={setAbierto}
-                    onCerrar={() => setAbierto(null)} onCambio={() => { cargar(); if (vista === 'clientes') cargarMatriz(); }} />
+                <DetalleF29 key={abierto} id={abierto} equipo={equipo} esAdmin={esAdmin} onIr={(id) => { setPedirComenzar(false); setAbierto(id); }}
+                    pedirComenzar={pedirComenzar} problema={problemas.find(p => p.id === abierto) || null}
+                    onCerrar={() => { setPedirComenzar(false); setAbierto(null); }}
+                    onCambio={() => { cargar(); cargarProblemas(); if (vista === 'clientes') cargarMatriz(); }} />
             )}
             {modal?.tipo === 'aviso' && (
                 <ModalAviso titulo={modal.aviso === 'disponible' ? 'Avisar «F29 disponible para pago»' : 'Avisar «F29 declarado»'}
@@ -686,6 +710,49 @@ const IvaMensual = () => {
                     nota={modal.pidePago ? null : 'No tienen impuesto a pagar: quedan declaradas sin fecha de pago.'}
                     textoBoton="Marcar declarado"
                     onConfirmar={declarar} onCerrar={() => setModal(null)} />
+            )}
+            {modal?.tipo === 'extraerTodas' && (() => {
+                const aptas = declaraciones.filter(d => ['pendiente', 'datos_listos', 'guardado'].includes(d.estado));
+                const sinDatos = new Set(problemas.filter(p => p.origen === 'ficha').map(p => p.id));
+                const conDatos = aptas.filter(d => !sinDatos.has(d.id));
+                const saltadas = aptas.length - conDatos.length;
+                return (
+                    <Modal titulo={`Extraer del SII · F29 de ${nombrePeriodo(periodo)}`} subtitulo="Cada cliente con sus propias claves"
+                        onCerrar={() => setModal(null)}
+                        pie={<>
+                            <Boton onClick={() => setModal(null)}>Cancelar</Boton>
+                            <Boton primario disabled={!conDatos.length} onClick={() => extraer(conDatos)}>
+                                <DownloadCloud size={14} /> Extraer {conDatos.length}
+                            </Boton>
+                        </>}>
+                        <p className="text-[13px] text-slate-700">
+                            Se van a extraer <strong>{conDatos.length}</strong> de {declaraciones.length} clientes.
+                            Las ya avisadas o declaradas no se tocan.
+                        </p>
+                        {saltadas > 0 && (
+                            <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+                                Se saltan <strong>{saltadas}</strong> que no tienen la clave del SII o el RUT del representante:
+                                fallarían igual. Están en la franja «no se pueden extraer», con el botón para completarlas.
+                            </p>
+                        )}
+                        <p className="text-[12px] text-slate-500">
+                            El robot entra al SII de a un cliente: calcula cerca de un minuto por cliente. Puedes seguir trabajando;
+                            al terminar, la franja dice cuáles tuvieron la clave rechazada.
+                        </p>
+                    </Modal>
+                );
+            })()}
+            {claveDe && (
+                <ModalClaveSii sid={sid} problema={claveDe} puedeReextraer={!procesoActivo}
+                    onCerrar={() => setClaveDe(null)}
+                    onGuardado={async ({ reextraer }) => {
+                        setClaveDe(null);
+                        await cargarProblemas();
+                        if (reextraer) {
+                            const d = declaraciones.find(x => x.id === claveDe.id);
+                            if (d) await extraer([d]);
+                        }
+                    }} />
             )}
             {modal?.tipo === 'utm' && indicadores && (
                 <ModalUtm indicadores={indicadores} onGuardar={guardarUtm} onCerrar={() => setModal(null)} />
