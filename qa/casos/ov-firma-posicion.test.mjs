@@ -18,7 +18,7 @@ import { leerUltimaPagina } from '../../src/services/migrup/leerPdf.js';
 import { DATOS_EMPRESA, DATOS_PERSONA, RUT_REP } from '../ovArnes.mjs';
 
 const REPRESENTANTE = 'MATÍAS IGNACIO OLIVOS BUSTAMANTE';
-const fechas = { fechaContrato: '2026-11-04', inicioVigencia: '2026-11-04', finVigencia: '2027-11-03' };
+const fechas = { folio: 'OV-2026-0001', fechaContrato: '2026-11-04', inicioVigencia: '2026-11-04', finVigencia: '2027-11-03' };
 const datos = (base) => {
   const v = validarDatos(base);
   assert.ok(v.ok, JSON.stringify(v.errores));

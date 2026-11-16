@@ -103,6 +103,11 @@ const COLUMNAS = new Set([
   'correo_resultado', 'devolucion_solicitada_at', 'devolucion_datos_enc', 'devolucion_hecha_at', 'rechazo_motivo',
   'empresa_id', 'persona_id', 'tarea_id', 'alta_at', 'vencida_at', 'actividades',
   'migrup_id', 'migrup_error', 'migrup_intentos', 'migrup_tomado_at',
+  // Contratos del equipo (14-11-2026): el equipo edita el correo, el monto y
+  // el plazo del borrador mientras no se envía (contratosEquipo.js).
+  'correo', 'monto', 'plan_meses', 'precio_neto', 'acuerdos_especiales', 'motivo',
+  // Contrato nuevo (16-11-2026): actividad y lugar real, y si lleva el poder.
+  'operacion', 'con_poder',
 ]);
 
 function sets(campos, desde) {
@@ -129,6 +134,18 @@ export async function tieneColumnaPlanMeses(c = pool) {
     `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ov_solicitud' AND column_name = 'plan_meses'`);
   hayColumnaPlanMeses = rows.length > 0;
   return hayColumnaPlanMeses;
+}
+
+// Contrato nuevo (migración 2026-11-16): `operacion` y `con_poder`. Sin ellas
+// el código no se cae: no guarda esos dos datos (y el contrato los pide igual).
+let hayColumnasContratoNuevo = false;
+export async function tieneColumnasContratoNuevo(c = pool) {
+  if (hayColumnasContratoNuevo) return true;
+  const { rows } = await c.query(
+    `SELECT count(*)::int AS n FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'ov_solicitud' AND column_name IN ('operacion', 'con_poder')`);
+  hayColumnasContratoNuevo = rows[0].n === 2;
+  return hayColumnasContratoNuevo;
 }
 
 export async function tieneColumnaActividades(c = pool) {
@@ -197,6 +214,14 @@ export function datosDe(s) {
     domicilioActual: s.domicilio_actual,
     // El plazo del contrato (12, 36 o 60 meses): lo necesita la plantilla.
     meses: planDeSolicitud(s).meses,
+    // Contratos del equipo (14-11-2026): precio pactado y acuerdos especiales.
+    precioNeto: s.precio_neto ?? null,
+    acuerdos: s.acuerdos_especiales ?? '',
+    // Contrato nuevo (16-11-2026): folio (el código), actividad y lugar real, y
+    // si lleva el mandato para la patente.
+    folio: s.codigo,
+    operacion: s.operacion ?? '',
+    conPoder: Boolean(s.con_poder),
     // Varios giros del SII (22-10-2026). Un expediente anterior, o sin la
     // migración, tiene uno solo: el de `giro` y `codigo_actividad`.
     actividades: Array.isArray(s.actividades) && s.actividades.length
@@ -303,6 +328,49 @@ export async function efectosDePagada(s, token = null) {
   await avisarEquipo(s.organizacion_id, { titulo: `Oficina virtual ${s.codigo}: pago recibido`, descripcion: `${s.correo} pagó ${pesos(s.monto)}. Falta que complete sus datos.`, solicitudId: s.id });
 }
 
+// ---------------------------------------------------------------------------
+// CONTRATOS DEL EQUIPO · el pago (14-11-2026)
+// ---------------------------------------------------------------------------
+// En la landing se paga primero y después se firma. En un contrato que arma el
+// equipo (renovación o cliente nuevo) el cliente recibe JUNTOS el enlace de
+// Flow y el contrato para firmar: el pago puede llegar con el contrato ya
+// aceptado, en firma o firmado. No mueve el estado: deja `pagado_at` y la
+// factura pendiente. La cláusula 3ª exige las dos cosas para habilitar, así que
+// el alta en el CRM y el correo final salen cuando están el pago Y la firma.
+const ESTADOS_PAGO_EQUIPO = ['aceptada', 'en_firma', 'firmada', 'entregada', 'error'];
+export const esDelEquipo = (s) => s?.origen === 'equipo';
+
+export async function marcarPagadoEquipo(c, s, pago) {
+  if (!esDelEquipo(s) || s.pagado_at || !ESTADOS_PAGO_EQUIPO.includes(s.estado)) return { s, recien: false };
+  if (Math.round(Number(pago.monto)) !== Math.round(Number(s.monto))) {
+    await anotar(c, s, `Flow informó un pago de ${pesos(pago.monto)} y el contrato es por ${pesos(s.monto)}: revisar.`);
+    return { s, recien: false };
+  }
+  const n = await actualizar(c, s.id, {
+    pagado_at: pago.fecha_pago || new Date(), pago_flow_id: pago.id,
+    ...(s.doc_tipo === 'factura' && !s.doc_estado ? { doc_estado: 'pendiente' } : {}),
+  });
+  await anotar(c, n, `Pago confirmado por Flow (orden ${pago.commerce_order || '—'})`);
+  return { s: n, recien: true };
+}
+
+/** Después del COMMIT de un pago del equipo: factura y, si ya firmó, alta y correo final. Nunca lanza. */
+export async function efectosDePagoEquipo(s, deps = {}) {
+  await avisarEquipo(s.organizacion_id, { titulo: `Oficina virtual ${s.codigo}: pago recibido`, descripcion: `${s.razon_social || s.correo} pagó ${pesos(s.monto)}.`, solicitudId: s.id }).catch(() => {});
+  if (s.doc_estado === 'pendiente') {
+    // `deps.emitir` en las pruebas: nunca abren el robot del SII.
+    const emitir = deps.emitir || ((id) => import('./documentoTributario.js').then((m) => m.emitirDocumento(id)));
+    setImmediate(() => { Promise.resolve(emitir(s.id)).catch((e) => console.error(`❌ [OV] ${s.codigo}: emisión del documento:`, e.message)); });
+  }
+  if (s.estado === 'firmada') {
+    try {
+      const adm = await import('./admin.js');
+      await adm.altaAutomatica(s.organizacion_id, s.id, { nombre: 'Sistema' });
+      await adm.enviarCorreoFinal(s.organizacion_id, s.id, { nombre: 'Sistema' });
+    } catch (e) { console.error(`❌ [OV] ${s.codigo}: cierre después del pago:`, e.message); }
+  }
+}
+
 /** Lo llama flow.controllers.js (efectosDePago) cuando Flow confirma un pago. */
 export async function alConfirmarPagoFlow(pago) {
   if (pago?.origen !== 'oficina_virtual') return null;
@@ -313,9 +381,9 @@ export async function alConfirmarPagoFlow(pago) {
         ORDER BY (pago_flow_id = $1::uuid) DESC LIMIT 1 FOR UPDATE`,
       [pago.id, String(pago.detalle?.ovSolicitud || '').match(/^[0-9a-f-]{36}$/i)?.[0] || '']);
     if (!s) return null;
-    return marcarPagada(c, s, pago);
+    return esDelEquipo(s) ? { ...(await marcarPagadoEquipo(c, s, pago)), equipo: true } : marcarPagada(c, s, pago);
   });
-  if (r?.recien) await efectosDePagada(r.s);
+  if (r?.recien) await (r.equipo ? efectosDePagoEquipo(r.s) : efectosDePagada(r.s));
   return r?.s || null;
 }
 
@@ -418,6 +486,14 @@ export async function crearSolicitud({ correo, utm, tokenPrevio = null, otra = f
 
   await registrarExtras(sol, email, extras);
 
+  // TRAMITACIÓN DE PATENTE (16-11-2026): quien la pide en la landing recibe el
+  // contrato «con poder» (el mandato para tramitarla en Providencia). La
+  // tramitación se cotiza aparte, como dice la misma cláusula.
+  const quierePatente = validarExtras(extras).some((x) => x.servicio === 'patente');
+  if (quierePatente !== Boolean(sol.con_poder) && await tieneColumnasContratoNuevo()) {
+    sol = await enTransaccion((c) => actualizar(c, sol.id, { con_poder: quierePatente }));
+  }
+
   // Modo prueba: sin Flow. Queda pagada y el cliente va directo a sus datos.
   if (prueba) {
     const pagada = await enTransaccion(async (c) => {
@@ -443,6 +519,9 @@ export async function crearSolicitud({ correo, utm, tokenPrevio = null, otra = f
     });
   } catch (e) {
     console.error(`❌ [OV] ${sol.codigo}: no se pudo crear el enlace de Flow:`, e.message);
+    // Queda en el historial (16-11-2026): la OV-2026-1184 quedó «iniciada» sin
+    // enlace y sin rastro de por qué. El cliente ve el aviso de reintentar.
+    await enTransaccion((c) => anotar(c, sol, `No se pudo crear el enlace de pago de Flow: ${String(e.message).slice(0, 300)}`)).catch(() => {});
     throw new ErrorOv('No pudimos conectar con el medio de pago. Intenta de nuevo en un momento.', 502, { token, codigo: sol.codigo });
   }
 
@@ -528,7 +607,7 @@ export async function verificarPago(token, deps = {}) {
 // ---------------------------------------------------------------------------
 // Paso 3 y 4 · datos y borrador
 // ---------------------------------------------------------------------------
-async function siguienteVersion(c, solicitudId, tipo) {
+export async function siguienteVersion(c, solicitudId, tipo) {
   const { rows: [r] } = await c.query(
     `SELECT COALESCE(MAX(version), 0) + 1 AS v FROM ov_documento WHERE solicitud_id = $1 AND tipo = $2`, [solicitudId, tipo]);
   return Number(r.v);
@@ -542,7 +621,9 @@ async function siguienteVersion(c, solicitudId, tipo) {
 export async function generarBorrador(c, s, datos, hoy, { actor = 'Cliente', detalle = null } = {}) {
   const { meses } = planDeSolicitud(s);
   const fin = finDeVigencia(hoy, meses);
-  const { pdf, sha256, version } = await generarContratoPdf({ ...datos, meses, fechaContrato: hoy, inicioVigencia: hoy, finVigencia: fin });
+  const { pdf, sha256, version } = await generarContratoPdf({
+    ...datos, meses, folio: s.codigo, conPoder: Boolean(s.con_poder), fechaContrato: hoy, inicioVigencia: hoy, finVigencia: fin,
+  });
   const { rows: [vigente] } = await c.query(
     `SELECT id, sha256, fecha_contrato FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'borrador' AND vigente`, [s.id]);
   // Igual al vigente Y del mismo día: no hay nada nuevo. (Solo el sha256 no
@@ -560,6 +641,22 @@ export async function generarBorrador(c, s, datos, hoy, { actor = 'Cliente', det
   });
 }
 
+/** Los datos validados (validarDatos) como columnas de ov_solicitud, con los RUT cifrados. */
+export async function camposDeDatos(c, d) {
+  const rutEmpresaEnc = encrypt(d.rutEmpresa); const repRutEnc = encrypt(d.repRut);
+  if (!rutEmpresaEnc || !repRutEnc) throw new ErrorOv('El servidor no tiene configurado el cifrado (ENCRYPTION_KEY).', 503);
+  return {
+    tipo_cliente: d.tipoCliente, categoria_sii: d.categoriaSii, razon_social: d.razonSocial,
+    rut_empresa_enc: rutEmpresaEnc, rut_empresa_hash: generateHash(d.rutEmpresa),
+    rep_nombre: d.repNombre, rep_rut_enc: repRutEnc, rep_rut_hash: generateHash(d.repRut),
+    rep_direccion: d.repDireccion, rep_comuna: d.repComuna, rep_region: d.repRegion,
+    rep_correo: d.repCorreo, rep_telefono: d.repTelefono, giro: d.giro, codigo_actividad: d.codigoActividad,
+    situacion: d.situacion, domicilio_actual: d.domicilioActual,
+    ...(await tieneColumnasContratoNuevo(c) ? { operacion: d.operacion } : {}),
+    ...(await tieneColumnaActividades(c) ? { actividades: JSON.stringify(d.actividades) } : {}),
+  };
+}
+
 /** PUT de los datos: valida, guarda y genera el borrador. */
 export async function guardarDatos(token, entrada, { hoy = hoyChile() } = {}) {
   const v = validarDatos(entrada);
@@ -574,17 +671,7 @@ export async function guardarDatos(token, entrada, { hoy = hoyChile() } = {}) {
         ? 'Todavía no tenemos la confirmación del pago. Espera unos segundos y vuelve a intentar.'
         : 'El contrato ya fue aceptado: los datos no se pueden cambiar.', 409);
     }
-    const rutEmpresaEnc = encrypt(d.rutEmpresa); const repRutEnc = encrypt(d.repRut);
-    if (!rutEmpresaEnc || !repRutEnc) throw new ErrorOv('El servidor no tiene configurado el cifrado (ENCRYPTION_KEY).', 503);
-    const campos = {
-      tipo_cliente: d.tipoCliente, categoria_sii: d.categoriaSii, razon_social: d.razonSocial,
-      rut_empresa_enc: rutEmpresaEnc, rut_empresa_hash: generateHash(d.rutEmpresa),
-      rep_nombre: d.repNombre, rep_rut_enc: repRutEnc, rep_rut_hash: generateHash(d.repRut),
-      rep_direccion: d.repDireccion, rep_comuna: d.repComuna, rep_region: d.repRegion,
-      rep_correo: d.repCorreo, rep_telefono: d.repTelefono, giro: d.giro, codigo_actividad: d.codigoActividad,
-      situacion: d.situacion, domicilio_actual: d.domicilioActual,
-      ...(await tieneColumnaActividades(c) ? { actividades: JSON.stringify(d.actividades) } : {}),
-    };
+    const campos = await camposDeDatos(c, d);
     const corrige = s.estado !== 'pagada';
     s = s.estado === 'pagada'
       ? await transicionar(c, s, 'datos_completos', { actor: 'Cliente', detalle: 'Datos del contrato completados', campos })
@@ -612,7 +699,7 @@ export async function contratoPublico(token) {
 // ---------------------------------------------------------------------------
 // Paso 4 · aceptar
 // ---------------------------------------------------------------------------
-const ADMIN_URL = () => `${(process.env.FRONTEND_URL || FRONTEND_URL).replace(/\/+$/, '')}/oficina-virtual-admin`;
+export const ADMIN_URL = () =>`${(process.env.FRONTEND_URL || FRONTEND_URL).replace(/\/+$/, '')}/oficina-virtual-admin`;
 
 /**
  * Acepta el borrador que el cliente vio (su sha256). Si el borrador es de otro
@@ -802,10 +889,24 @@ export async function barridoPagos() {
     }).catch((e) => { console.error('❌ [OV] barrido de pagos:', e.message); return null; });
     if (r?.recien) { pagadas++; await efectosDePagada(r.s); }
   }
+  // Contratos del equipo con el pago de Flow ya confirmado y sin marcar (si el
+  // aviso de Flow no llegó). Sin la columna `origen` no hay ninguno.
+  const { rows: equipo } = await pool.query(
+    `SELECT s.id FROM ov_solicitud s JOIN pago_flow p ON p.id = s.pago_flow_id
+      WHERE to_jsonb(s)->>'origen' = 'equipo' AND s.pagado_at IS NULL AND p.estado = 'pagado'
+        AND s.estado = ANY($1::text[])`, [ESTADOS_PAGO_EQUIPO]);
+  for (const { id } of equipo) {
+    const r = await enTransaccion(async (c) => {
+      const { rows: [s] } = await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [id]);
+      const { rows: [p] } = await c.query('SELECT id, estado, monto, fecha_pago, commerce_order FROM pago_flow WHERE id = $1', [s?.pago_flow_id]);
+      return s && p ? marcarPagadoEquipo(c, s, p) : null;
+    }).catch((e) => { console.error('❌ [OV] barrido de pagos (equipo):', e.message); return null; });
+    if (r?.recien) { pagadas++; await efectosDePagoEquipo(r.s); }
+  }
   // Sin pagar por más de 7 días: vencida (no se borra; sale del embudo activo).
   const { rowCount: vencidas } = await pool.query(
     `UPDATE ov_solicitud SET vencida_at = now()
       WHERE estado IN ('iniciada', 'pago_pendiente', 'pago_rechazado') AND vencida_at IS NULL
         AND created_at < now() - interval '7 days'`);
-  return { revisadas: rows.length, pagadas, vencidas };
+  return { revisadas: rows.length + equipo.length, pagadas, vencidas };
 }

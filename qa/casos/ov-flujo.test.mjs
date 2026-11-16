@@ -219,7 +219,8 @@ describe('Paso 3 y 4 · datos, borrador y aceptación', () => {
     assert.equal(v.datos.actividades.length, 2);
     const { default: pdfParse } = await import('pdf-parse/lib/pdf-parse.js');
     const texto = (await pdfParse((await sol.contratoPublico(token)).contenido)).text.replace(/\s+/g, ' ');
-    assert.match(texto, /Código de actividad SII: 620200, 702000/);
+    // Contrato nuevo (16-11-2026): los giros van en el ANEXO A, cada uno con su código.
+    assert.match(texto, /620200 · .+; 702000 · /);
   });
   test('F24 P · el PDF que ve el cliente es el borrador vigente', async () => {
     const s = await fila(token);
@@ -249,7 +250,7 @@ describe('Paso 3 y 4 · datos, borrador y aceptación', () => {
     const r = await sol.aceptar(token, { sha256: vigente.sha256, ip: '200.1.2.3', ua: 'QA navegador' }, { hoy, emitir: async (id) => { emitidos.push(id); } });
     assert.equal(r.regenerado, false); assert.equal(r.solicitud.estado, 'aceptada');
     const x = await fila(token);
-    assert.equal(x.aceptado_ip, '200.1.2.3'); assert.equal(x.aceptado_ua, 'QA navegador'); assert.equal(x.contrato_version, 'OV-2026-10-20');
+    assert.equal(x.aceptado_ip, '200.1.2.3'); assert.equal(x.aceptado_ua, 'QA navegador'); assert.equal(x.contrato_version, 'OV-2026-11-16');
     const [aceptado] = await documentos(s.id, 'aceptado');
     assert.equal(aceptado.sha256, vigente.sha256);
     assert.equal(x.doc_tipo, 'factura'); assert.equal(x.doc_estado, 'pendiente');
@@ -601,7 +602,8 @@ describe('Modo prueba total (23-10-2026): sin pago, factura simulada, todo marca
     const robot = robotDeMentira(q);
     const antes = enviados.length;
     await sol.aceptar(r.token, { sha256: v.borrador.sha256 }, { hoy, emitir: (sid) => emitirDocumento(sid, robotDeps({ robot: robot.robot })) });
-    await new Promise((x) => setTimeout(x, 300));
+    // La factura simulada sale después (setImmediate): se espera hasta 5 s, no un tiempo fijo.
+    for (let i = 0; i < 50 && enviados.length - antes < 2; i++) await new Promise((x) => setTimeout(x, 100));
     const s = await fila(r.token);
     assert.equal(s.doc_estado, 'emitido'); assert.match(s.doc_folio, /^P-\d{4}$/);
     assert.equal(robot.llamadas.length, 0, 'el robot del SII no se abre en una prueba');

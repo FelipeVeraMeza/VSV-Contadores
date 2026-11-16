@@ -15,6 +15,7 @@ import LecturaContrato, { puedeLeerse } from './LecturaContrato';
 import { ovPublico } from '@/services/ovApi';
 import { fechaEnPalabras, validarDevolucion, TIPOS_CUENTA } from '@/lib/ovSolicitud';
 import { guardarSolicitud, origenGuardado } from './sesionOv';
+import { informarCompraMeta } from '@/lib/metaPixel';
 
 const Tarjeta = ({ children }) => <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">{children}</div>;
 const Aviso = ({ tono = 'amber', children }) => (
@@ -56,6 +57,14 @@ export default function SolicitudOficinaVirtual() {
     const id = setTimeout(() => { intentos.current++; cargar(); }, 5000);
     return () => clearTimeout(id);
   }, [s, params, cargar]);
+
+  // Meta: la compra se informa cuando el servidor ya la dio por pagada (no al
+  // volver de Flow, que puede ser un rechazo). Una vez por solicitud.
+  useEffect(() => {
+    if (s && !s.prueba && ['datos', 'contrato', 'firma', 'entregado'].includes(s.paso)) {
+      informarCompraMeta({ codigo: s.codigo, monto: s.monto, plan: s.plan?.id });
+    }
+  }, [s]);
 
   if (error && !s) {
     return (

@@ -12,11 +12,12 @@
 //     Ver src/lib/ovServiciosExtra.js.
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Lock, Loader2, AlertTriangle, ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown, Rocket, Calculator, Monitor, Info, Star, Clock } from 'lucide-react';
+import { Lock, Loader2, AlertTriangle, ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown, Rocket, Calculator, Monitor, Info, Star, Clock, Landmark } from 'lucide-react';
 import OvMarco, { useContenidoOv, pesos, BOTON, BOTON_SECUNDARIO, CAMPO, Pasos } from './OvMarco';
 import { ovPublico } from '@/services/ovApi';
 import { validarCorreo } from '@/lib/ovSolicitud';
 import { SERVICIOS_EXTRA, precioExtra } from '@/lib/ovServiciosExtra';
+import { eventoMeta, pixelActivo } from '@/lib/metaPixel';
 import { capturarOrigen, origenGuardado, tokenGuardado, correoGuardado, guardarSolicitud } from './sesionOv';
 
 const INCLUYE = [
@@ -30,7 +31,7 @@ const Registrada = ({ size = 22, className = '' }) => (
   <span className={`flex items-center justify-center rounded-full border-[2.5px] border-current font-bold leading-none ${className}`}
     style={{ width: size, height: size, fontSize: size * 0.55 }} aria-hidden>R</span>
 );
-const ICONOS = { rocket: Rocket, calculator: Calculator, monitor: Monitor, registered: Registrada };
+const ICONOS = { rocket: Rocket, calculator: Calculator, monitor: Monitor, registered: Registrada, landmark: Landmark };
 
 /** Una opción de un servicio (Plan GO, Landing page…). */
 function Opcion({ servicio, opcion: o, elegida, onElegir }) {
@@ -134,6 +135,11 @@ export default function ContratarOficinaVirtual() {
         correo: email, plan: plan.id, extras, utm: origenGuardado() || {}, tokenPrevio: correoGuardado() === email ? previo : null, otra,
       });
       guardarSolicitud(r.token, email);
+      // Meta: empezó a pagar. Un respiro para que el evento salga antes de irse a Flow.
+      if (pixelActivo() && !modoPrueba) {
+        eventoMeta('InitiateCheckout', { currency: 'CLP', content_name: 'Oficina virtual', content_ids: [plan.id], num_items: 1 });
+        await new Promise((ok) => setTimeout(ok, 400));
+      }
       window.location.assign(r.urlPago);
     } catch (e) {
       setEnviando(false);

@@ -171,10 +171,13 @@ export const DATOS_EMPRESA = {
   repNombre: 'Juana Prueba Soto', repRut: RUT_REP, repDireccion: 'Avenida Los Aromos 1234, depto. 56',
   repComuna: 'Ñuñoa', repCorreo: 'qa-ov@ejemplo.invalid', repTelefono: '9 1234 5678',
   giro: 'Servicios de consultoría', codigoActividad: '620200', situacion: 'nueva',
+  // Contrato nuevo (16-11-2026): obligatorio, va en el ANEXO A.
+  operacion: 'Consultoría informática para pymes; trabajo remoto desde Ñuñoa.',
 };
 export const DATOS_PERSONA = (categoriaSii) => ({
   tipoCliente: 'persona', categoriaSii, repNombre: 'Juan Prueba Rojas', repRut: RUT_PERSONA,
   repDireccion: 'Pasaje Las Rosas 45', repComuna: 'Maipú', repCorreo: 'qa-ov-persona@ejemplo.invalid',
   repTelefono: '+56 9 8765 4321', giro: 'Asesorías', codigoActividad: '702000', situacion: 'traslado',
   domicilioActual: 'Calle Antigua 99, Santiago',
+  operacion: 'Asesorías a domicilio en Maipú; atiendo en las casas de los clientes.',
 });

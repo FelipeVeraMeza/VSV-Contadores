@@ -1,0 +1,357 @@
+// ============================================================================
+// OFICINA VIRTUAL · CONTRATOS QUE ARMA EL EQUIPO (RENOVACIONES) · 14-11-2026
+// ----------------------------------------------------------------------------
+// «Seleccionar una empresa y del contrato que ya tenemos poder editarlo… y
+// cuando estemos ok hacer la información en MiGrup» (Felipe). Se prueba:
+//   · la plantilla: precio pactado (en números y en letras), la cláusula de
+//     acuerdos especiales y la vista previa con huecos; el contrato de siempre
+//     sale idéntico;
+//   · lo que manda el editor se valida igual que la landing;
+//   · el circuito: borrador → editar → enviar (contrato + enlace de Flow +
+//     MiGrup) → firma y pago en CUALQUIER orden → alta en el CRM y correo final
+//     solo con los dos; la renovación da de baja la oficina anterior.
+// Las de base van dentro de una transacción que se deshace (qa/ovArnes.mjs) y
+// necesitan la migración 2026-11-14_ov_contratos_equipo.sql: sin ella se avisa
+// con una línea ℹ y no corren.
+// ============================================================================
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { armarContrato, textoDelContrato, SUFIJO_ACUERDOS } from '../../src/lib/ovContrato.js';
+import { planDeSolicitud, PLANES_OV, finDeVigencia } from '../../src/lib/ovSolicitud.js';
+import { hoyChile, sumarDias } from '../../src/lib/hoyChile.js';
+import { abrirTransaccion, orgVyO, flowDeMentira, flowConfirma, rutPrueba } from '../ovArnes.mjs';
+
+const hoy = hoyChile();
+const BASE = {
+  tipoCliente: 'empresa', razonSocial: 'BEDOMAX SPA', rutEmpresa: rutPrueba(77990999), repNombre: 'Ana Pérez Soto', repRut: rutPrueba(15990333),
+  repDireccion: 'Los Aromos 12', repComuna: 'Ñuñoa', repRegion: 'Metropolitana de Santiago', repCorreo: 'qa-equipo@ejemplo.invalid',
+  repTelefono: '+56912345678', giro: 'Asesorías', codigoActividad: '702000', fechaContrato: '2026-11-14', inicioVigencia: '2026-11-14', finVigencia: '2029-11-13',
+  operacion: 'Asesorías en gestión; trabajo desde mi casa en Ñuñoa.', folio: 'OV-2026-0099',
+};
+
+describe('La plantilla con precio pactado y acuerdos especiales', () => {
+  // Contrato nuevo (16-11-2026): una sola versión para los tres plazos; el
+  // precio va en la quinta (neto, IVA y total, sin palabras).
+  test('Q01 P · sin precio pactado ni acuerdos: la versión del contrato nuevo, en los tres plazos', () => {
+    for (const m of [12, 36, 60]) assert.equal(armarContrato({ ...BASE, meses: m }).version, 'OV-2026-11-16');
+  });
+  test('Q02 P · el precio pactado sale en la quinta, con su IVA y su total', () => {
+    const t = textoDelContrato(armarContrato({ ...BASE, meses: 36, precioNeto: 95000 }));
+    assert.match(t, /con precio neto de \$95\.000, IVA aplicable de \$18\.050 y precio total de \$113\.050/);
+    assert.match(t, /Precio neto \/ IVA \/ total \$95\.000 \/ \$18\.050 \/ \$113\.050/);
+  });
+  test('Q03 C · un precio pactado igual al de lista no cambia nada', () => {
+    assert.equal(textoDelContrato(armarContrato({ ...BASE, meses: 36, precioNeto: 105000 })), textoDelContrato(armarContrato({ ...BASE, meses: 36 })));
+  });
+  test('Q04 P · los acuerdos especiales van antes de la de integridad (19ª y 20ª), con versión +AE', () => {
+    const c = armarContrato({ ...BASE, meses: 36, acuerdos: 'Primer acuerdo.\n\nSegundo acuerdo.' });
+    assert.equal(c.version, `OV-2026-11-16${SUFIJO_ACUERDOS}`);
+    const [a, f] = c.clausulas.slice(-2);
+    assert.equal(a.numero, 'DÉCIMO NOVENO'); assert.equal(a.titulo, 'Acuerdos especiales'); assert.deepEqual(a.parrafos, ['Primer acuerdo.', 'Segundo acuerdo.']);
+    assert.equal(f.numero, 'VIGÉSIMO'); assert.equal(f.titulo, 'Integridad, anexos, jurisdicción y firmas');
+  });
+  test('Q04b P · con poder y acuerdos: mandato 19ª, acuerdos 20ª, integridad 21ª', () => {
+    const c = armarContrato({ ...BASE, meses: 12, conPoder: true, acuerdos: 'Un acuerdo.' });
+    assert.deepEqual(c.clausulas.slice(-3).map((x) => x.numero), ['DÉCIMO NOVENO', 'VIGÉSIMO', 'VIGÉSIMO PRIMERO']);
+    assert.equal(c.version, 'OV-2026-11-16-P+AE');
+  });
+  test('Q05 C · solo espacios en los acuerdos = sin acuerdos', () => assert.equal(armarContrato({ ...BASE, meses: 12, acuerdos: '  \n ' }).clausulas.length, 19));
+  test('Q06 P · la vista previa no lanza: muestra «[razón social]» donde falta', () => {
+    const c = armarContrato({ tipoCliente: 'empresa', meses: 12 }, { tolerante: true });
+    assert.ok(c.faltan.includes('razonSocial')); assert.match(c.comparecencia[0], /\[razón social\]/);
+  });
+  test('Q07 C · sin la opción tolerante, lo incompleto sigue lanzando', () => assert.throws(() => armarContrato({ tipoCliente: 'empresa', meses: 12 }), /Faltan datos/));
+  test('Q08 P · el plan de una solicitud con precio pactado trae ese neto, IVA y total', () => {
+    const p = planDeSolicitud({ plan_meses: 60, monto: 130900, precio_neto: 110000 });
+    assert.equal(p.neto, 110000); assert.equal(p.iva, 20900); assert.equal(p.total, 130900); assert.equal(p.pactado, true); assert.equal(p.plan, PLANES_OV[2].plan);
+  });
+  test('Q09 C · y sin precio pactado, el de lista', () => assert.equal(planDeSolicitud({ plan_meses: 60, monto: 142800 }).neto, 120000));
+});
+
+describe('Lo que manda el editor se valida', async () => {
+  const { validarContrato } = await import('../../src/services/ov/contratosEquipo.js');
+  const ENTRADA = { motivo: 'renovacion', meses: 36, inicio: hoy, datos: { ...BASE, actividades: [{ codigo: '620200' }] } };
+  const errores = (e) => { try { validarContrato(e, { hoy }); return {}; } catch (x) { return x.extra?.errores || { _: x.message }; } };
+  test('Q10 P · lo completo pasa, con el último día a 36 meses', () => {
+    const x = validarContrato(ENTRADA, { hoy });
+    assert.equal(x.meses, 36); assert.equal(x.fin, finDeVigencia(hoy, 36));
+  });
+  test('Q11 C · sin motivo ni plazo', () => { const e = errores({ ...ENTRADA, motivo: 'otro', meses: 24 }); assert.ok(e.motivo); assert.ok(e.meses); });
+  test('Q12 C · un precio de $500 no', () => assert.ok(errores({ ...ENTRADA, precioNeto: 500 }).precioNeto));
+  test('Q13 P · el precio de lista no queda como «pactado»', () => assert.equal(validarContrato({ ...ENTRADA, precioNeto: '105.000' }, { hoy }).precioNeto, null));
+  test('Q14 C · un inicio de hace 3 meses no', () => assert.ok(errores({ ...ENTRADA, inicio: sumarDias(hoy, -90) }).inicio));
+  test('Q15 C · los datos del cliente se revisan como en la landing (RUT malo)', () => assert.ok(errores({ ...ENTRADA, datos: { ...ENTRADA.datos, rutEmpresa: `${rutPrueba(77990999).slice(0, -1)}${rutPrueba(77990999).endsWith('1') ? '2' : '1'}` } }).rutEmpresa));
+  test('Q16 C · acuerdos de más de 4000 caracteres no', () => assert.ok(errores({ ...ENTRADA, acuerdos: 'x'.repeat(4001) }).acuerdos));
+  // Cláusula 7ª: «sin cobertura retroactiva del período intermedio».
+  test('Q17 C · ni siquiera ayer: el contrato no cubre fechas pasadas', () => assert.match(errores({ ...ENTRADA, inicio: sumarDias(hoy, -1) }).inicio || '', /fechas pasadas/));
+  test('Q18 P · hoy sí', () => assert.equal(validarContrato({ ...ENTRADA, inicio: hoy }, { hoy }).inicio, hoy));
+});
+
+// ---------------------------------------------------------------------------
+// Contra la base
+// ---------------------------------------------------------------------------
+let tx; let q; let org; let flow; let ce; let sol; let adm; let correos;
+let hayColumna = false;
+const enviados = [];
+const EQUIPO = { usuarioId: null, nombre: 'QA contratos' };
+const PDF = Buffer.from('%PDF-1.4\n% firmado QA equipo\n%%EOF');
+const RUT = rutPrueba(77990888);
+
+// Se mira al cargar: el «skip» de cada prueba se decide al definirla.
+tx = await abrirTransaccion(); q = tx.q;
+hayColumna = (await q(`SELECT 1 FROM information_schema.columns WHERE table_name = 'ov_solicitud' AND column_name = 'origen'`)).rows.length > 0;
+if (!hayColumna) console.log('ℹ Falta aplicar 2026-11-14_ov_contratos_equipo.sql: las pruebas contra la base de los contratos del equipo no corren.');
+
+before(async () => {
+  if (!hayColumna) return;
+  org = await orgVyO(q);
+  process.env.OV_ORGANIZACION_ID = org;
+  delete process.env.OV_MODO_PRUEBA;
+  flow = flowDeMentira(q);
+  ce = await import('../../src/services/ov/contratosEquipo.js');
+  sol = await import('../../src/services/ov/solicitudes.js');
+  adm = await import('../../src/services/ov/admin.js');
+  correos = await import('../../src/services/ov/correos.js');
+  correos.envioDePrueba.fn = async (o) => { enviados.push(o); return true; };
+});
+after(async () => { if (correos) correos.envioDePrueba.fn = null; await tx?.cerrar(); });
+
+const sinMigracion = () => (hayColumna ? false : 'falta la migración 2026-11-14_ov_contratos_equipo.sql');
+const DEPS = () => ({ crearEnlace: flow.crearEnlace, firmar: async () => ({ omitida: true }), emitir: async () => {}, modoPrueba: false, hoy });
+const fila = async (id) => (await q('SELECT * FROM ov_solicitud WHERE id = $1', [id])).rows[0];
+
+describe('Una renovación de punta a punta (firma antes que el pago)', () => {
+  let empresa; let ct;
+  before(async () => {
+    if (!hayColumna) return;
+    const { rows: [vieja] } = await q(`SELECT id FROM plan WHERE nombre = 'OFICINA VIRTUAL' AND organizacion_id = $1`, [org]);
+    const { generateHash, encrypt } = await import('../../src/utils/crypto.js');
+    ({ rows: [empresa] } = await q(
+      `INSERT INTO empresa (razon_social, rut_hash, rut_encrypted, organizacion_id, plan_id) VALUES ('RENUEVA QA SPA', $1, $2, $3, $4) RETURNING id`,
+      [generateHash(RUT), encrypt(RUT), org, vieja.id]));
+    await q(`INSERT INTO empresa_plan (empresa_id, plan_id, principal) VALUES ($1, $2, true)`, [empresa.id, vieja.id]);
+  });
+  const entrada = (extra = {}) => ({
+    empresaId: empresa.id, motivo: 'renovacion', meses: 36, inicio: hoy, precioNeto: 95000, acuerdos: 'Se mantiene el precio del período anterior.',
+    datos: { ...BASE, razonSocial: 'RENUEVA QA SPA', rutEmpresa: RUT, actividades: [{ codigo: '620200' }] }, ...extra,
+  });
+
+  test('Q20 P · buscar la empresa por nombre y por RUT; sale con su oficina virtual', { skip: sinMigracion() }, async () => {
+    const porNombre = await ce.buscarEmpresas(org, 'RENUEVA QA');
+    assert.equal(porNombre[0]?.id, empresa.id); assert.equal(porNombre[0].planOv, 'OFICINA VIRTUAL');
+    assert.equal((await ce.buscarEmpresas(org, RUT))[0]?.id, empresa.id);
+  });
+  test('Q21 P · sin contrato previo, los datos salen del CRM y sugiere «renovación»', { skip: sinMigracion() }, async () => {
+    const p = await ce.prepararDesdeEmpresa(org, empresa.id, { hoy });
+    assert.equal(p.datos.razonSocial, 'RENUEVA QA SPA'); assert.equal(p.origenDatos, 'la ficha del CRM'); assert.equal(p.sugerido.motivo, 'renovacion');
+  });
+  test('Q22 P · guardar el borrador: monto con el precio pactado, versión +AE y su PDF', { skip: sinMigracion() }, async () => {
+    ct = await ce.guardarContrato(org, entrada(), EQUIPO, { hoy });
+    const s = await fila(ct.id);
+    assert.equal(s.estado, 'borrador_generado'); assert.equal(s.origen, 'equipo'); assert.equal(s.motivo, 'renovacion');
+    assert.equal(Number(s.monto), 113050); assert.equal(s.precio_neto, 95000); assert.match(s.contrato_version, /\+AE$/);
+    assert.equal(s.empresa_id, empresa.id);
+    assert.equal(ct.documentos.filter((d) => d.tipo === 'borrador').length, 1);
+  });
+  test('Q23 P · editarlo cambia el monto y deja un borrador nuevo', { skip: sinMigracion() }, async () => {
+    ct = await ce.guardarContrato(org, { ...entrada({ precioNeto: 100000 }), id: ct.id }, EQUIPO, { hoy });
+    assert.equal(Number((await fila(ct.id)).monto), 119000);
+    assert.equal(ct.documentos.filter((d) => d.tipo === 'borrador').length, 2);
+  });
+  test('Q24 P · enviar: queda fijo, con enlace de Flow por el monto y correo con el contrato', { skip: sinMigracion() }, async () => {
+    enviados.length = 0;
+    const r = await ce.enviarContrato(org, ct.id, EQUIPO, DEPS());
+    const s = await fila(ct.id);
+    assert.equal(s.estado, 'aceptada'); assert.equal(s.migrup_estado, 'pendiente'); assert.ok(s.pago_flow_id); assert.equal(s.pagado_at, null);
+    assert.equal(s.doc_estado, null, 'la factura espera el pago');
+    assert.equal(flow.llamadas.at(-1).monto, 119000);
+    assert.ok(r.urlPago); assert.deepEqual(r.avisos, []);
+    const correo = enviados.find((o) => /contrato para firmar/.test(o.subject));
+    assert.ok(correo, 'no salió el correo del contrato'); assert.match(correo.html, /Pagar \$119\.000/); assert.equal(correo.attachments?.length, 1);
+  });
+  test('Q25 C · enviado ya no se edita ni se descarta', { skip: sinMigracion() }, async () => {
+    await assert.rejects(ce.guardarContrato(org, { ...entrada(), id: ct.id }, EQUIPO, { hoy }), (e) => e.status === 409);
+    await assert.rejects(ce.descartarContrato(org, ct.id), (e) => e.status === 409);
+  });
+  test('Q26 C · firmado sin pagar: NO hay alta en el CRM ni correo final todavía', { skip: sinMigracion() }, async () => {
+    enviados.length = 0;
+    await adm.subirFirmado(org, ct.id, { pdf: PDF }, EQUIPO);
+    const s = await fila(ct.id);
+    assert.equal(s.estado, 'firmada'); assert.equal(s.alta_at, null); assert.equal(s.correo_entregado_at, null);
+    assert.equal(enviados.length, 0);
+  });
+  test('Q27 P · llega el pago: factura pendiente, alta en el CRM y correo final', { skip: sinMigracion() }, async () => {
+    enviados.length = 0;
+    const s0 = await fila(ct.id);
+    const pago = await flowConfirma(q, s0.pago_flow_id, 'pagado');
+    const r = await sol.enTransaccion(async (c) => sol.marcarPagadoEquipo(c, (await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [ct.id])).rows[0], pago));
+    assert.equal(r.recien, true); assert.equal(r.s.doc_estado, 'pendiente');
+    await sol.efectosDePagoEquipo(r.s, { emitir: async () => {} });
+    const s = await fila(ct.id);
+    assert.ok(s.pagado_at); assert.ok(s.alta_at); assert.equal(s.estado, 'entregada');
+    assert.ok(enviados.some((o) => /está firmado/.test(o.subject)), 'no salió el correo final');
+  });
+  test('Q28 P · la renovación reemplaza la oficina vieja: queda solo la de 3 años, a $100.000', { skip: sinMigracion() }, async () => {
+    const { rows } = await q(
+      `SELECT p.nombre, ep.precio_pactado, ep.fecha_termino IS NULL AS vigente FROM empresa_plan ep JOIN plan p ON p.id = ep.plan_id WHERE ep.empresa_id = $1 ORDER BY p.nombre`, [empresa.id]);
+    const vigentes = rows.filter((r) => r.vigente);
+    assert.deepEqual(vigentes.map((r) => r.nombre), ['OFICINA VIRTUAL ONLINE 3 AÑOS']);
+    assert.equal(Number(vigentes[0].precio_pactado), 100000);
+    assert.ok(rows.some((r) => r.nombre === 'OFICINA VIRTUAL' && !r.vigente), 'la oficina vieja no se dio de baja');
+  });
+  test('Q29 P · el cobro del período: PAGADO, $100.000 neto, ligado al plan nuevo', { skip: sinMigracion() }, async () => {
+    const { rows: [c] } = await q(
+      `SELECT cm.estado, cm.monto_esperado, p.nombre FROM cobro_mensual cm JOIN empresa_plan ep ON ep.id = cm.empresa_plan_id JOIN plan p ON p.id = ep.plan_id
+        WHERE cm.empresa_id = $1`, [empresa.id]);
+    assert.equal(c.estado, 'PAGADA'); assert.equal(Number(c.monto_esperado), 100000); assert.equal(c.nombre, 'OFICINA VIRTUAL ONLINE 3 AÑOS');
+  });
+  test('Q30 P · la factura sale por el precio pactado', { skip: sinMigracion() }, async () => {
+    const { datosParaRobot } = await import('../../src/services/ov/documentoTributario.js');
+    const s = await fila(ct.id);
+    const d = datosParaRobot(s, sol.datosDe(s), org);
+    assert.equal(JSON.stringify(d).includes('100000'), true);
+  });
+  test('Q31 P · la próxima vez, los datos salen de este contrato y el inicio es el día después', { skip: sinMigracion() }, async () => {
+    const p = await ce.prepararDesdeEmpresa(org, empresa.id, { hoy });
+    assert.match(p.origenDatos, /su contrato/); assert.equal(p.sugerido.inicio, sumarDias((await fila(ct.id)).fin_vigencia.toISOString().slice(0, 10), 1));
+  });
+});
+
+describe('Pago antes que la firma, y descartar', () => {
+  let empresa; let ct;
+  before(async () => {
+    if (!hayColumna) return;
+    ({ rows: [empresa] } = await q(`INSERT INTO empresa (razon_social, organizacion_id) VALUES ('NUEVO QA SPA', $1) RETURNING id`, [org]));
+  });
+  test('Q40 P · contrato nuevo, pagado primero: al firmar sale todo', { skip: sinMigracion() }, async () => {
+    ct = await ce.guardarContrato(org, {
+      empresaId: empresa.id, motivo: 'nuevo', meses: 12, inicio: hoy,
+      datos: { ...BASE, razonSocial: 'NUEVO QA SPA', rutEmpresa: rutPrueba(77990777), actividades: [{ codigo: '620200' }] },
+    }, EQUIPO, { hoy });
+    await ce.enviarContrato(org, ct.id, EQUIPO, DEPS());
+    const s0 = await fila(ct.id);
+    const pago = await flowConfirma(q, s0.pago_flow_id, 'pagado');
+    const r = await sol.enTransaccion(async (c) => sol.marcarPagadoEquipo(c, (await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [ct.id])).rows[0], pago));
+    await sol.efectosDePagoEquipo(r.s, { emitir: async () => {} });
+    assert.equal((await fila(ct.id)).alta_at, null, 'sin firma no hay alta');
+    enviados.length = 0;
+    await adm.subirFirmado(org, ct.id, { pdf: PDF }, EQUIPO);
+    const s = await fila(ct.id);
+    assert.ok(s.alta_at); assert.equal(s.estado, 'entregada'); assert.ok(enviados.some((o) => /está firmado/.test(o.subject)));
+  });
+  test('Q41 C · un pago por otro monto no se marca', { skip: sinMigracion() }, async () => {
+    const otro = await ce.guardarContrato(org, {
+      empresaId: empresa.id, motivo: 'renovacion', meses: 12, inicio: hoy,
+      datos: { ...BASE, razonSocial: 'NUEVO QA SPA', rutEmpresa: rutPrueba(77990777), actividades: [{ codigo: '620200' }] },
+    }, EQUIPO, { hoy });
+    await ce.enviarContrato(org, otro.id, EQUIPO, DEPS());
+    const r = await sol.enTransaccion(async (c) => sol.marcarPagadoEquipo(c, (await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [otro.id])).rows[0], { id: (await fila(otro.id)).pago_flow_id, monto: 1000 }));
+    assert.equal(r.recien, false); assert.equal((await fila(otro.id)).pagado_at, null);
+  });
+  test('Q42 P · un borrador sin enviar se descarta', { skip: sinMigracion() }, async () => {
+    const b = await ce.guardarContrato(org, {
+      empresaId: empresa.id, motivo: 'nuevo', meses: 60, inicio: hoy,
+      datos: { ...BASE, razonSocial: 'NUEVO QA SPA', rutEmpresa: rutPrueba(77990777), actividades: [{ codigo: '620200' }] },
+    }, EQUIPO, { hoy });
+    await ce.descartarContrato(org, b.id);
+    assert.equal(await fila(b.id), undefined);
+  });
+  test('Q43 C · otra organización no ve ni toca el contrato', { skip: sinMigracion() }, async () => {
+    const { rows: [otra] } = await q(`SELECT id FROM organizacion WHERE id <> $1 LIMIT 1`, [org]);
+    await assert.rejects(ce.verContrato(otra.id, ct.id), (e) => e.status === 404);
+    await assert.rejects(ce.enviarContrato(otra.id, ct.id, EQUIPO, DEPS()), (e) => e.status === 404);
+  });
+  test('Q45 P · «Enviar a MiGrup» manda el contrato a MiGrup (no solo el correo)', { skip: sinMigracion() }, async () => {
+    const b = await ce.guardarContrato(org, {
+      empresaId: empresa.id, motivo: 'nuevo', meses: 12, inicio: hoy,
+      datos: { ...BASE, razonSocial: 'NUEVO QA SPA', rutEmpresa: rutPrueba(77990777), actividades: [{ codigo: '620200' }] },
+    }, EQUIPO, { hoy });
+    const aMigrup = [];
+    await ce.enviarContrato(org, b.id, EQUIPO, { ...DEPS(), firmar: async (id) => { aMigrup.push(id); return { ok: true }; } });
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(aMigrup, [b.id]);
+    assert.equal((await fila(b.id)).migrup_estado, 'pendiente', 'queda lista para que el robot la tome');
+  });
+  test('Q44 P · la lista del módulo trae solo los contratos del equipo', { skip: sinMigracion() }, async () => {
+    const l = await ce.listarContratos(org);
+    assert.ok(l.length >= 2); assert.ok(l.every((x) => x.motivo === 'nuevo' || x.motivo === 'renovacion'));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// VENCIMIENTOS (14-11-2026): «si se me vence cualquier plan me debería indicar
+// qué plan tiene y así renovar… seamos muy rigurosos» (Felipe).
+// ---------------------------------------------------------------------------
+describe('Vencimientos: qué plan tiene cada cliente y cuándo vence', () => {
+  const emp = {};
+  const mes = (n) => `(date_trunc('month', '${hoy}'::date) + make_interval(months => ${Number(n)}))::date`;
+  before(async () => {
+    if (!hayColumna) return;
+    const plan = async (nombre) => (await q(`SELECT id FROM plan WHERE nombre = $1 AND organizacion_id = $2`, [nombre, org])).rows[0].id;
+    const anual = await plan('OFICINA VIRTUAL'); const mensual = await plan('OFICINA VIRTUAL MENSUAL');
+    const crear = async (clave, razon, planId, cobroHace) => {
+      const { rows: [e] } = await q(`INSERT INTO empresa (razon_social, organizacion_id, plan_id) VALUES ($1, $2, $3) RETURNING id`, [razon, org, planId]);
+      const { rows: [ep] } = await q(`INSERT INTO empresa_plan (empresa_id, plan_id, principal) VALUES ($1, $2, true) RETURNING id`, [e.id, planId]);
+      if (cobroHace !== null) {
+        await q(`INSERT INTO cobro_mensual (organizacion_id, empresa_id, empresa_plan_id, periodo, monto_esperado, estado, folio)
+                 VALUES ($1, $2, $3, ${mes(-cobroHace)}, 70000, 'PAGADA', $4)`, [org, e.id, ep.id, `QA${clave}`]);
+      }
+      emp[clave] = e.id;
+    };
+    await crear('vencido', 'VENCE QA VENCIDA SPA', anual, 13);
+    await crear('porVencer', 'VENCE QA PRONTO SPA', anual, 11);
+    await crear('vigente', 'VENCE QA VIGENTE SPA', anual, 2);
+    await crear('mensual', 'VENCE QA MENSUAL SPA', mensual, 1);
+    await crear('sinFecha', 'VENCE QA SIN FECHA SPA', anual, null);
+  });
+  const de = async (clave) => (await ce.vencimientos(org, { hoy })).lista.find((x) => x.empresaId === emp[clave]);
+
+  test('Q50 P · facturado hace 13 meses (anual): vencido, con el plan y el precio', { skip: sinMigracion() }, async () => {
+    const x = await de('vencido');
+    assert.equal(x.estado, 'vencido'); assert.ok(x.dias < 0);
+    assert.equal(x.plan, 'OFICINA VIRTUAL'); assert.equal(x.precio, 70000); assert.equal(x.periodicidad, 'anual');
+  });
+  test('Q51 P · la fecha estimada dice de qué factura sale y no se presenta como exacta', { skip: sinMigracion() }, async () => {
+    const x = await de('vencido');
+    assert.equal(x.fuente.tipo, 'factura'); assert.equal(x.fuente.exacta, false); assert.match(x.fuente.texto, /factura N° QAvencido/);
+  });
+  test('Q52 P · facturado hace 11 meses: por vencer (dentro de 60 días)', { skip: sinMigracion() }, async () => {
+    const x = await de('porVencer');
+    assert.equal(x.estado, 'por_vencer'); assert.ok(x.dias >= 0 && x.dias <= 60, `${x.dias} días`);
+  });
+  test('Q53 P · facturado hace 2 meses: vigente', { skip: sinMigracion() }, async () => assert.equal((await de('vigente')).estado, 'vigente'));
+  test('Q54 C · un plan mensual no vence', { skip: sinMigracion() }, async () => {
+    const x = await de('mensual'); assert.equal(x.estado, 'mensual'); assert.equal(x.vence, null);
+  });
+  test('Q55 C · sin contrato ni cobros: «sin fecha», nunca una fecha inventada', { skip: sinMigracion() }, async () => {
+    const x = await de('sinFecha'); assert.equal(x.estado, 'sin_fecha'); assert.equal(x.vence, null); assert.equal(x.fuente.tipo, 'sin_datos');
+  });
+  test('Q56 P · un contrato firmado en el sistema da la fecha EXACTA (la renovación de antes)', { skip: sinMigracion() }, async () => {
+    const { rows: [e] } = await q(`SELECT id FROM empresa WHERE razon_social = 'RENUEVA QA SPA' AND organizacion_id = $1`, [org]);
+    const x = (await ce.vencimientos(org, { hoy })).lista.find((y) => y.empresaId === e.id);
+    assert.equal(x.fuente.tipo, 'contrato'); assert.equal(x.fuente.exacta, true); assert.equal(x.plan, 'OFICINA VIRTUAL ONLINE 3 AÑOS');
+    assert.equal(x.vence, finDeVigencia(hoy, 36));
+  });
+  test('Q57 P · la lista empieza por lo vencido y lo que vence antes', { skip: sinMigracion() }, async () => {
+    const { lista } = await ce.vencimientos(org, { hoy });
+    const orden = { vencido: 0, por_vencer: 1, sin_fecha: 2, vigente: 3, mensual: 4 };
+    for (let i = 1; i < lista.length; i++) assert.ok(orden[lista[i - 1].estado] <= orden[lista[i].estado], `${lista[i - 1].estado} antes de ${lista[i].estado}`);
+  });
+  test('Q58 C · renovar un vencido empieza HOY, no en el pasado (cláusula 7ª)', { skip: sinMigracion() }, async () => {
+    const p = await ce.prepararDesdeEmpresa(org, emp.vencido, { hoy });
+    assert.equal(p.sugerido.inicio, hoy); assert.equal(p.sugerido.motivo, 'renovacion'); assert.equal(p.planActual.plan, 'OFICINA VIRTUAL');
+  });
+  test('Q59 P · renovar uno por vencer empieza el día después de su vencimiento, con el mismo plazo', { skip: sinMigracion() }, async () => {
+    const x = await de('porVencer');
+    const p = await ce.prepararDesdeEmpresa(org, emp.porVencer, { hoy });
+    assert.equal(p.sugerido.inicio, sumarDias(x.vence, 1)); assert.equal(p.sugerido.meses, 12);
+  });
+  test('Q60 P · con una renovación sin terminar, la lista lo dice (no se duplica)', { skip: sinMigracion() }, async () => {
+    const b = await ce.guardarContrato(org, {
+      empresaId: emp.porVencer, motivo: 'renovacion', meses: 12, inicio: hoy,
+      datos: { ...BASE, razonSocial: 'VENCE QA PRONTO SPA', rutEmpresa: rutPrueba(77990666), actividades: [{ codigo: '620200' }] },
+    }, EQUIPO, { hoy });
+    const x = await de('porVencer');
+    assert.equal(x.renovacionEnCurso?.id, b.id);
+  });
+});

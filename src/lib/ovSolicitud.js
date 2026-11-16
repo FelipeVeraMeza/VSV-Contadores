@@ -87,10 +87,21 @@ export function planOv(clave) {
  */
 export function planDeSolicitud(s) {
   if (!s) return PLAN_ANUAL;
-  const porMeses = planOv(s.plan_meses ?? s.planMeses);
-  if (porMeses) return porMeses;
-  const monto = Math.round(Number(s.monto));
-  return PLANES_OV.find((p) => p.total === monto) || PLAN_ANUAL;
+  const base = planOv(s.plan_meses ?? s.planMeses)
+    || PLANES_OV.find((p) => p.total === Math.round(Number(s.monto))) || PLAN_ANUAL;
+  return conPrecioPactado(base, s.precio_neto ?? s.precioNeto);
+}
+
+/**
+ * PRECIO PACTADO (contratos del equipo, 14-11-2026): el mismo plan con otro
+ * valor neto. Lo usan la factura, el cobro del CRM y los correos; el monto de
+ * Flow es `ov_solicitud.monto`, que ya es este total.
+ */
+export function conPrecioPactado(plan, precioNeto) {
+  const neto = Math.round(Number(precioNeto));
+  if (!precioNeto || !(neto > 0) || neto === plan.neto) return plan;
+  const iva = Math.round(neto * 0.19);
+  return { ...plan, neto, iva, total: neto + iva, mensual: Math.round(neto / plan.meses), porAno: Math.round((neto * 12) / plan.meses), pactado: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -362,11 +373,17 @@ export function validarDatos(entrada = {}) {
   const domicilioActual = situacion === 'traslado' ? texto(entrada.domicilioActual, 255) : null;
   if (situacion === 'traslado' && (domicilioActual || '').length < 4) e.domicilioActual = 'Escribe el domicilio actual de la empresa.';
 
+  // CONTRATO NUEVO (16-11-2026): el ANEXO A pide «Actividad principal /
+  // operación»: qué hace y dónde opera de verdad (la oficina virtual no es un
+  // lugar de operación). Obligatorio en la landing y en el editor del equipo.
+  const operacion = texto(entrada.operacion, 600);
+  if (operacion.length < 15) e.operacion = 'Cuéntanos qué hace tu empresa y dónde trabaja realmente (por ejemplo: «Asesorías contables; trabajo desde mi casa en Ñuñoa»).';
+
   const datos = {
     tipoCliente, categoriaSii, razonSocial,
     rutEmpresa: rutEmpresaLimpio, repNombre, repRut: repRutLimpio,
     repDireccion, repComuna: comuna?.comuna || null, repRegion: comuna?.region || null,
-    repCorreo, repTelefono, giro, codigoActividad, actividades, situacion, domicilioActual,
+    repCorreo, repTelefono, giro, codigoActividad, actividades, situacion, domicilioActual, operacion,
   };
   return { ok: Object.keys(e).length === 0, datos, errores: e };
 }

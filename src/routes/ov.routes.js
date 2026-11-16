@@ -33,6 +33,17 @@ router.get('/anexos/:id/pdf', c.anexoPdf);
 router.get('/chats', c.chats);
 router.get('/chats/:id', c.mensajesChat);
 router.get('/embudo', c.embudo);
+// Contratos del equipo: renovaciones y contratos nuevos (14-11-2026).
+router.get('/contratos', c.contratos);
+router.get('/contratos/vencimientos', c.contratosVencimientos);
+router.get('/contratos/empresas', c.contratosEmpresas);
+router.get('/contratos/empresas/:empresaId', c.contratoDesdeEmpresa);
+router.get('/contratos/:id', c.contrato);
+router.post('/contratos', c.guardarContrato);
+router.put('/contratos/:id', c.guardarContrato);
+router.post('/contratos/:id/enviar', c.enviarContrato);
+router.post('/contratos/:id/reenviar', c.reenviarContrato);
+router.delete('/contratos/:id', c.descartarContrato);
 // Modo prueba (23-10-2026): estado y «Borrar datos de prueba» (solo administrador).
 router.get('/prueba', c.prueba);
 router.post('/prueba/borrar', requireAdmin, c.borrarPrueba);

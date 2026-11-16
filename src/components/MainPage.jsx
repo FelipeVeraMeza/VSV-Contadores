@@ -9,7 +9,7 @@ import {
   Wallet, CreditCard, BookCopy, ArrowRightLeft,
   Building2, UserPlus, MessageCircle, Mail, Activity, PieChart, UserCircle,
   Clock, Settings, DollarSign, Book, Umbrella, Receipt, Coins, Stethoscope,
-  CalendarDays, Download, Percent, HeartPulse, ListChecks, FileSpreadsheet,
+  CalendarDays, Download, Percent, HeartPulse, ListChecks, FileSpreadsheet, FileSignature,
   BadgeCheck, Send, PanelLeftClose, PanelLeftOpen, Network, FolderOpen,
   Megaphone, LayoutTemplate, Ticket as TicketIcon, Video, Sparkles, ClipboardCheck
 } from 'lucide-react';
@@ -155,6 +155,9 @@ function MainPage() {
   // como en el servidor (/api/ov).
   const subOficinaVirtual = [
     { id: 'solicitudes', name: 'Solicitudes',  icon: ListChecks },
+    // Contratos y renovaciones que arma el equipo (14-11-2026). Van en su
+    // propia página: no se mezclan con las solicitudes ni el embudo de la web.
+    { id: 'contratos',   name: 'Contratos',    icon: FileSignature },
     { id: 'embudo',      name: 'Embudo',       icon: TrendingUp },
     { id: 'contenido',   name: 'Contenido',    icon: LayoutTemplate },
     { id: 'anexos',      name: 'Anexos',       icon: FileText },

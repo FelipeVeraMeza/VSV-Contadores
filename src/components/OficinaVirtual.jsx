@@ -14,10 +14,12 @@ import EmbudoOv from '@/components/oficinaVirtual/admin/EmbudoOv';
 import ContenidoOv from '@/components/oficinaVirtual/admin/ContenidoOv';
 import AnexosOv from '@/components/oficinaVirtual/admin/AnexosOv';
 import ChatsOv from '@/components/oficinaVirtual/admin/ChatsOv';
+import ContratosOv from '@/components/oficinaVirtual/admin/ContratosOv';
 import { rutaApp } from '@/lib/rutaApp';
 
 const SUBS = {
   solicitudes: { titulo: 'Solicitudes', sub: 'Cada venta online, del pago a la firma', C: SolicitudesOv },
+  contratos: { titulo: 'Contratos', sub: 'Arma o renueva el contrato de un cliente, con la vista del contrato en vivo', C: ContratosOv, sinLanding: true },
   embudo: { titulo: 'Embudo', sub: 'Visitas, pagos y firmas por campaña y por semana', C: EmbudoOv },
   contenido: { titulo: 'Contenido de la landing', sub: 'Textos, preguntas frecuentes y respuestas del chatbot', C: ContenidoOv },
   anexos: { titulo: 'Anexos', sub: 'Los PDF que acompañan el contrato firmado', C: AnexosOv },
@@ -35,7 +37,7 @@ export default function OficinaVirtual() {
           <h1 className="text-lg font-semibold text-slate-900 md:text-xl">Oficina virtual · {info.titulo}</h1>
           <p className="text-[12px] text-slate-500">{info.sub}</p>
         </div>
-        <a href={rutaApp('/oficina-virtual')} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12px] text-slate-500 hover:text-slate-800">Abrir la landing <ExternalLink size={11} /></a>
+        {!info.sinLanding && <a href={rutaApp('/oficina-virtual')} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12px] text-slate-500 hover:text-slate-800">Abrir la landing <ExternalLink size={11} /></a>}
       </div>
       <div className="min-h-0 flex-1"><C /></div>
     </div>

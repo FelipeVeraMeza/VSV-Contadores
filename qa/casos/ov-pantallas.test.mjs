@@ -37,11 +37,11 @@ describe('Dominio y rutas', () => {
 describe('El contrato que se lee en la página es el del PDF', () => {
   const comoServidor = (entrada) => {
     const d = validarDatos(entrada).datos;
-    return { ...d, fechaContrato: '2026-10-20', inicioVigencia: '2026-10-20', finVigencia: finDeVigencia('2026-10-20') };
+    return { ...d, folio: 'OV-2026-0001', fechaContrato: '2026-10-20', inicioVigencia: '2026-10-20', finVigencia: finDeVigencia('2026-10-20') };
   };
   // La pantalla recibe los RUT con puntos (vistaPublica) y los limpia (LecturaContrato.jsx).
   const comoPantalla = (d) => ({ ...d, rutEmpresa: cleanRut(d.rutEmpresa.replace(/(\d)(?=(\d{3})+-)/g, '$1.')), repRut: cleanRut(d.repRut.replace(/(\d)(?=(\d{3})+-)/g, '$1.')) });
-  const EMPRESA = { tipoCliente: 'empresa', razonSocial: 'ALFA SPA', rutEmpresa: '76.123.456-0', repNombre: 'Ana Soto Díaz', repRut: '11.111.111-1', repDireccion: 'Los Aromos 12', repComuna: 'Ñuñoa', repCorreo: 'a@b.cl', repTelefono: '912345678', giro: 'Consultoría', codigoActividad: '620200', situacion: 'nueva' };
+  const EMPRESA = { tipoCliente: 'empresa', razonSocial: 'ALFA SPA', rutEmpresa: '76.123.456-0', repNombre: 'Ana Soto Díaz', repRut: '11.111.111-1', repDireccion: 'Los Aromos 12', repComuna: 'Ñuñoa', repCorreo: 'a@b.cl', repTelefono: '912345678', giro: 'Consultoría', codigoActividad: '620200', situacion: 'nueva', operacion: 'Consultoría; trabajo desde mi casa en Ñuñoa.' };
   const PERSONA = { ...EMPRESA, tipoCliente: 'persona', categoriaSii: 'primera', repNombre: 'Juan Pérez Rojas', repRut: '22.222.222-2' };
   for (const [i, [nombre, entrada]] of [['empresa', EMPRESA], ['persona natural', PERSONA]].entries()) {
     test(`P${10 + i} P · ${nombre}: mismo texto, palabra por palabra`, () => {

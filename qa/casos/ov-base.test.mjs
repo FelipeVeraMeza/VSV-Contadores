@@ -30,12 +30,13 @@ const EMPRESA = {
   tipoCliente: 'empresa', razonSocial: 'COMERCIAL EJEMPLO SPA', rutEmpresa: '76.123.456-0', repNombre: 'Juana Pérez Soto',
   repRut: '11.111.111-1', repDireccion: 'Avenida Los Aromos 1234', repComuna: 'nunoa', repCorreo: 'Juana@Ejemplo.cl',
   repTelefono: '9 1234 5678', giro: 'Consultoría', codigoActividad: '620200', situacion: 'nueva',
+  operacion: 'Consultoría informática; trabajo desde mi casa en Ñuñoa.',
 };
 const PERSONA = { ...EMPRESA, tipoCliente: 'persona', categoriaSii: 'segunda', razonSocial: 'IGNORADA', rutEmpresa: '', repNombre: 'Juan Pérez Rojas', repRut: '22222222-2' };
 const errores = (d) => validarDatos(d).errores;
 const contrato = (d) => {
   const v = validarDatos(d).datos;
-  return armarContrato({ ...v, fechaContrato: '2026-10-20', inicioVigencia: '2026-10-20', finVigencia: finDeVigencia('2026-10-20') });
+  return armarContrato({ ...v, folio: 'OV-2026-0001', fechaContrato: '2026-10-20', inicioVigencia: '2026-10-20', finVigencia: finDeVigencia('2026-10-20') });
 };
 
 describe('Comunas y regiones', () => {
@@ -163,47 +164,59 @@ describe('Origen (UTM), devolución y PDF', () => {
 describe('El contrato', () => {
   const textoEmp = textoDelContrato(contrato(EMPRESA));
   const textoPer = textoDelContrato(contrato(PERSONA));
-  test('B76 C · no queda la cláusula de patente ni su mención en la 5ª', () => {
-    assert.doesNotMatch(textoEmp, /Poder especial para patente/i);
-    assert.doesNotMatch(textoEmp, /cláusula décimo séptima/i);
+  // CONTRATO NUEVO (16-11-2026): «Simple_Pyme_Contrato_Domicilio» y «…_Con_Poder»
+  // de Matías. qa/casos/ov-contratos-equipo y la comparación palabra por palabra
+  // con los PDF están en scratchpad/comparar-plantilla (ver ov-contrato-nuevo).
+  const poder = (d) => { const v = validarDatos(d).datos; return armarContrato({ ...v, conPoder: true, folio: 'OV-2026-0001', fechaContrato: '2026-10-20', inicioVigencia: '2026-10-20', finVigencia: finDeVigencia('2026-10-20') }); };
+  test('B76 C · el de domicilio NO lleva el mandato; el con poder sí, con su título', () => {
+    assert.doesNotMatch(textoEmp, /Mandato especial|PODER ESPECIAL/);
+    const t = textoDelContrato(poder(EMPRESA));
+    assert.match(t, /Y PODER ESPECIAL PARA TRÁMITES MUNICIPALES Y NOTARIALES/);
+    assert.match(t, /DÉCIMO NOVENO\. Mandato especial para gestiones municipales y notariales/);
+    assert.match(t, /VÍCTOR IGNACIO VOLLAIRE SILVA, C\.I\. N° 16\.717\.867-7/);
   });
-  test('B77 P · la 18ª pasó a ser la 17ª', () => assert.match(textoEmp, /DÉCIMO SÉPTIMO\s+Integridad y firma/));
-  test('B78 C · sin DÉCIMO OCTAVO', () => assert.doesNotMatch(textoEmp, /DÉCIMO OCTAVO/));
-  test('B79 C · ningún texto de relleno del modelo', () => {
-    for (const t of ['RAZON SOCIAL', 'RAZÓN SOCIAL EMPRESA', 'RUT RUT', 'xxxxxx', 'XXXX', 'CALLE Y NUMERO', 'don(ña)', 'NOMBRE COMPLETO REPRESENTANTE']) assert.ok(!textoEmp.includes(t), t);
+  test('B77 P · domicilio: la 19ª es la de integridad; con poder pasa a 20ª', () => {
+    assert.match(textoEmp, /DÉCIMO NOVENO\. Integridad, anexos, jurisdicción y firmas/);
+    assert.match(textoDelContrato(poder(EMPRESA)), /VIGÉSIMO\. Integridad, anexos, jurisdicción y firmas/);
   });
-  test('B80 P · cláusula 3ª corregida: $45.000 y $53.550', () => {
-    assert.match(textoEmp, /\$45\.000 \(cuarenta y cinco mil pesos\) más IVA/);
-    assert.match(textoEmp, /el total asciende a \$53\.550/);
-    assert.doesNotMatch(textoEmp, /\$83\.300|setenta mil/);
+  test('B78 C · ningún {{CAMPO}} ni hueco sin llenar', () => {
+    for (const t of [textoEmp, textoPer, textoDelContrato(poder(EMPRESA))]) { assert.doesNotMatch(t, /\{\{|\}\}/); assert.doesNotMatch(t, /\[[a-záéíóú ]+\]/); }
   });
-  test('B81 P · el domicilio de la comparecencia es el del representante', () => assert.match(textoEmp, /domicilio para fines judiciales en Avenida Los Aromos 1234, comuna de Ñuñoa, Región Metropolitana de Santiago/));
-  test('B82 P · fechas en palabras: inicio y último día', () => {
-    assert.match(textoEmp, /Inicio de vigencia: 20 de octubre de 2026/);
-    assert.match(textoEmp, /Último día de vigencia: 19 de octubre de 2027/);
-    assert.match(textoEmp, /En Providencia, a 20 de octubre de 2026/);
+  test('B79 P · quinta: plan, 12 meses, $45.000 + IVA $8.550 = $53.550', () => {
+    assert.match(textoEmp, /el plan OFICINA VIRTUAL ONLINE, de 12 meses, con precio neto de \$45\.000, IVA aplicable de \$8\.550 y precio total de \$53\.550/);
   });
-  test('B83 P · empresa: «representada legalmente por» y «del representante»', () => {
-    assert.match(textoEmp, /representada legalmente por Juana Pérez Soto/);
-    assert.match(textoEmp, /contacto real del representante/);
+  test('B80 P · folio contractual y fecha de firma', () => assert.match(textoEmp, /Folio contractual: OV-2026-0001 \| Fecha de firma: 20 de octubre de 2026/));
+  test('B81 P · el domicilio real de contacto es el del representante', () => assert.match(textoEmp, /con domicilio real de contacto en Avenida Los Aromos 1234, comuna de Ñuñoa, Región Metropolitana de Santiago/));
+  test('B82 P · fechas en palabras: inicio y término', () => {
+    assert.match(textoEmp, /La vigencia comenzará el 20 de octubre de 2026 y finalizará el 19 de octubre de 2027/);
+    assert.match(textoEmp, /En Providencia, Región Metropolitana, a 20 de octubre de 2026, comparecen/);
   });
-  test('B84 P · persona natural: sin «representada», firma solo con su nombre y RUT', () => {
+  test('B83 P · empresa: «representada, si corresponde, por»', () => assert.match(textoEmp, /representada, si corresponde, por Juana Pérez Soto, cédula de identidad N° 11\.111\.111-1/));
+  test('B84 P · persona natural: sin «representada», firma solo con su nombre y su C.I.', () => {
     const c = contrato(PERSONA);
-    assert.doesNotMatch(c.comparecencia[1], /representada/);
-    assert.match(c.comparecencia[1], /^Por la otra, Juan Pérez Rojas, RUT 22\.222\.222-2,/);
-    assert.deepEqual(c.firmas[1], ['Juan Pérez Rojas', 'RUT 22.222.222-2']);
+    assert.doesNotMatch(c.comparecencia[0], /representada, si corresponde/);
+    assert.match(c.comparecencia[0], /y, por la otra, Juan Pérez Rojas, RUT N° 22\.222\.222-2, con domicilio real/);
+    assert.deepEqual(c.firmas[1], ['Juan Pérez Rojas', 'C.I. 22.222.222-2']);
   });
-  test('B85 P · persona natural: la 8ª y la 11ª con su nombre', () => {
+  test('B85 P · persona natural: la 13ª y el mandato con su nombre, sin «representada»', () => {
     assert.match(textoPer, /exclusivamente a Juan Pérez Rojas, RUT 22\.222\.222-2/);
-    assert.match(textoPer, /Juan Pérez Rojas: juana@ejemplo\.cl/);
+    const t = textoDelContrato(poder(PERSONA));
+    assert.match(t, /En este acto, Juan Pérez Rojas, RUT 22\.222\.222-2, confiere mandato especial/);
   });
   test('B86 P · encabezado: la segunda línea es la razón social del cliente', () => assert.deepEqual(contrato(EMPRESA).encabezado, ['VOLLAIRE & OLIVOS SIMPLE PYME LTDA', 'COMERCIAL EJEMPLO SPA']));
-  test('B87 P · la versión de la plantilla tiene fecha', () => assert.equal(VERSION_CONTRATO, 'OV-2026-10-20'));
-  test('B88 P · 17 cláusulas', () => assert.equal(contrato(EMPRESA).clausulas.length, 17));
+  test('B87 P · versiones: domicilio OV-2026-11-16, con poder OV-2026-11-16-P', () => {
+    assert.equal(contrato(EMPRESA).version, 'OV-2026-11-16'); assert.equal(poder(EMPRESA).version, 'OV-2026-11-16-P');
+  });
+  test('B88 P · 19 cláusulas (con poder, 20)', () => { assert.equal(contrato(EMPRESA).clausulas.length, 19); assert.equal(poder(EMPRESA).clausulas.length, 20); });
+  test('B88b P · ANEXO A: la actividad y el lugar real del cliente', () => {
+    const fila = contrato(EMPRESA).anexo.filas.find(([k]) => k === 'Actividad principal / operación');
+    assert.equal(fila[1], 'Consultoría informática; trabajo desde mi casa en Ñuñoa.');
+  });
+  test('B88c C · sin la actividad no se arma', () => assert.throws(() => armarContrato({ ...validarDatos(EMPRESA).datos, operacion: '', folio: 'X', fechaContrato: '2026-10-20', inicioVigencia: '2026-10-20', finVigencia: '2027-10-19' }), /operacion/));
   test('B89 C · faltan datos: no se arma', () => assert.throws(() => armarContrato({ tipoCliente: 'empresa' }), /Faltan datos/));
   test('B90 P · teléfono con el formato del contrato', () => assert.equal(formatearTelefono('+56912345678'), '+56 9 1234 5678'));
 
-  const datosPdf = { ...validarDatos(EMPRESA).datos, fechaContrato: '2026-10-20', inicioVigencia: '2026-10-20', finVigencia: '2027-10-19' };
+  const datosPdf = { ...validarDatos(EMPRESA).datos, folio: 'OV-2026-0001', fechaContrato: '2026-10-20', inicioVigencia: '2026-10-20', finVigencia: '2027-10-19' };
   test('B91 P · el PDF es determinista: mismos datos, mismo sha256', async () => {
     const a = await generarContratoPdf(datosPdf); const b = await generarContratoPdf(datosPdf);
     assert.equal(a.sha256, b.sha256);
@@ -220,7 +233,14 @@ describe('El contrato', () => {
     assert.match(t, /COMERCIAL EJEMPLO SPA/);
     assert.match(t, /19 de octubre de 2027/);
     assert.match(t, /Página 1 de \d/);
-    assert.doesNotMatch(t, /Poder especial para patente/);
+    assert.doesNotMatch(t, /PODER ESPECIAL/);
+    assert.match(t, /ANEXO A\. GIROS DECLARADOS Y DATOS DEL PLAN/);
+    assert.match(t, /Folio contractual: OV-2026-0001/);
+  });
+  test('B93b P · el con poder trae el mandato en el PDF', async () => {
+    const t = (await pdfParse((await generarContratoPdf({ ...datosPdf, conPoder: true })).pdf)).text.replace(/\s+/g, ' ');
+    assert.match(t, /PODER ESPECIAL PARA TRÁMITES MUNICIPALES Y NOTARIALES/);
+    assert.match(t, /Mandato especial para gestiones municipales y notariales/);
   });
   test('B94 P · el PDF pesa menos de 150 KB (el logo va una sola vez)', async () => {
     const { pdf } = await generarContratoPdf(datosPdf);
@@ -261,14 +281,13 @@ describe('Giros de la lista del SII (Matías, 22-10-2026)', () => {
     assert.match(errores({ ...EMPRESA, actividades: muchos }).actividades, /hasta 10/);
   });
   test('G20 C · un código inventado entre varios buenos', () => assert.match(errores({ ...EMPRESA, actividades: ['620200', '123456'] }).actividades, /123456/));
-  test('G21 P · el contrato lista los dos giros y los dos códigos en la 4ª', () => {
+  test('G21 P · el ANEXO A lista los dos giros, cada uno con su código', () => {
     const d = validarDatos({ ...EMPRESA, actividades: ['702000', '620200'] }).datos;
-    const texto = textoDelContrato(armarContrato({ ...d, fechaContrato: '2026-10-20', inicioVigencia: '2026-10-20', finVigencia: '2027-10-19' }));
-    assert.match(texto, /Giro o actividad económica: ACTIVIDADES DE CONSULTORÍA DE GESTIÓN; ACTIVIDADES DE CONSULTORÍA DE INFORMÁTICA/);
-    assert.match(texto, /Código de actividad SII: 702000, 620200/);
+    const texto = textoDelContrato(armarContrato({ ...d, folio: 'OV-2026-0001', fechaContrato: '2026-10-20', inicioVigencia: '2026-10-20', finVigencia: '2027-10-19' }));
+    assert.match(texto, /Giros y códigos SII 702000 · ACTIVIDADES DE CONSULTORÍA DE GESTIÓN; 620200 · ACTIVIDADES DE CONSULTORÍA DE INFORMÁTICA/);
   });
-  test('G22 P · con un solo giro, el contrato queda igual que antes', () => {
+  test('G22 P · con un solo giro, uno solo con su código', () => {
     const texto = textoDelContrato(contrato(EMPRESA));
-    assert.match(texto, /Código de actividad SII: 620200\n/);
+    assert.match(texto, /Giros y códigos SII 620200 · /);
   });
 });

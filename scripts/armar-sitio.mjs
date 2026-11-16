@@ -61,9 +61,12 @@ for (const [patron, nuevo] of reemplazos) {
   }
   ovHtml = ovHtml.replace(patron, nuevo);
 }
-ovHtml = ovHtml.replace('</head>', `\t<meta property="og:url" content="${urlOv}" />\n\t\t<link rel="canonical" href="${urlOv}" />\n\t</head>`);
+// El píxel de Meta va solo en esta copia (src/lib/metaPixel.js explica por qué).
+const { codigoBasePixel, paginaCompra } = await import('../src/lib/metaPixel.js');
+ovHtml = ovHtml.replace('</head>', `\t<meta property="og:url" content="${urlOv}" />\n\t\t<link rel="canonical" href="${urlOv}" />\n\t\t${codigoBasePixel()}\n\t</head>`);
 mkdirSync(path.join(DIST, APP, 'oficina-virtual'), { recursive: true });
 writeFileSync(path.join(DIST, APP, 'oficina-virtual', 'index.html'), ovHtml, 'utf8');
+writeFileSync(path.join(DIST, 'meta-compra.html'), paginaCompra(), 'utf8');
 
 const paginas = readdirSync(SITIO).filter((f) => f.endsWith('.html')).length;
 console.log(`Listo: dist/ con el sitio de marketing (${paginas} páginas), la app en dist/${APP}/ y la vista previa de la oficina virtual.`);

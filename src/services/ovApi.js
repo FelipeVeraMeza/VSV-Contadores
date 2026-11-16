@@ -93,6 +93,16 @@ export const ovAdmin = {
   // Modo prueba (23-10-2026): si está encendido, cuánto dejaron las pruebas y borrarlo.
   prueba: (sid) => priv(sid, '/prueba'),
   borrarPrueba: (sid) => priv(sid, '/prueba/borrar', { method: 'POST', body: { confirmar: true } }),
+  // Contratos del equipo: renovaciones y contratos nuevos (14-11-2026).
+  contratos: (sid) => priv(sid, '/contratos'),
+  vencimientos: (sid) => priv(sid, '/contratos/vencimientos'),
+  buscarEmpresas: (sid, q) => priv(sid, `/contratos/empresas?q=${encodeURIComponent(q || '')}`),
+  prepararContrato: (sid, empresaId) => priv(sid, `/contratos/empresas/${empresaId}`),
+  contrato: (sid, id) => priv(sid, `/contratos/${id}`),
+  guardarContrato: (sid, id, datos) => priv(sid, id ? `/contratos/${id}` : '/contratos', { method: id ? 'PUT' : 'POST', body: datos }),
+  enviarContrato: (sid, id) => priv(sid, `/contratos/${id}/enviar`, { method: 'POST' }),
+  reenviarContrato: (sid, id) => priv(sid, `/contratos/${id}/reenviar`, { method: 'POST' }),
+  descartarContrato: (sid, id) => priv(sid, `/contratos/${id}`, { method: 'DELETE' }),
   embudo: (sid, filtros = {}) => {
     const qs = new URLSearchParams(Object.entries(filtros).filter(([, v]) => v)).toString();
     return priv(sid, `/embudo${qs ? `?${qs}` : ''}`);

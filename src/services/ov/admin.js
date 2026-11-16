@@ -14,11 +14,11 @@ import {
 } from '../../lib/ovSolicitud.js';
 import { partirNombre } from '../../lib/nombrePersona.js';
 import { mezclarContenido, validarValorContenido } from '../../lib/ovContenido.js';
-import { enTransaccion, bloquearPorId, transicionar, actualizar, anotar, datosDe, dia, ErrorOv, tokenDe, esPrueba } from './solicitudes.js';
+import { enTransaccion, bloquearPorId, transicionar, actualizar, anotar, datosDe, dia, ErrorOv, tokenDe, esPrueba, esDelEquipo } from './solicitudes.js';
 import { sha256 } from './contratoPdf.js';
 import * as correos from './correos.js';
 import { avisarEquipo } from './avisos.js';
-import { agregarPlan, reabrirPlanPrincipal } from '../cobrosPorPlan.js';
+import { agregarPlan, reabrirPlanPrincipal, darDeBajaPlan } from '../cobrosPorPlan.js';
 
 // La huella del RUT de una prueba se arma sobre el RUT limpio, para que
 // «76.123.456-7» y «761234567» den la misma (ver darDeAlta).
@@ -38,6 +38,9 @@ export async function listar(organizacionId, { estado = null, desde = null, hast
   if (desde && /^\d{4}-\d{2}-\d{2}$/.test(desde)) { v.push(desde); filtros.push(`s.created_at >= ($${v.length}::date::timestamp AT TIME ZONE 'America/Santiago')`); }
   if (hasta && /^\d{4}-\d{2}-\d{2}$/.test(hasta)) { v.push(hasta); filtros.push(`s.created_at < (($${v.length}::date + 1)::timestamp AT TIME ZONE 'America/Santiago')`); }
   if (!incluirVencidas) filtros.push('s.vencida_at IS NULL');
+  // Los contratos que arma el equipo van en «Oficinas Virtuales», aparte de la
+  // venta de la landing (14-11-2026).
+  filtros.push(`s.origen = 'web'`);
   if (q && String(q).trim()) {
     v.push(`%${String(q).trim().slice(0, 80)}%`);
     filtros.push(`(s.codigo ILIKE $${v.length} OR s.correo ILIKE $${v.length} OR s.razon_social ILIKE $${v.length} OR s.rep_nombre ILIKE $${v.length})`);
@@ -148,6 +151,14 @@ export async function subirFirmado(organizacionId, id, { pdf: archivo }, usuario
       [s.id, Number(v.v), s.contrato_version, dia(s.fecha_contrato), hash, pdf, pdf.length, usuario?.nombre || 'Equipo']);
     await transicionar(c, s, 'firmada', { ...quien(usuario), detalle: `PDF firmado subido (sha256 ${hash.slice(0, 12)}…)`, campos: { migrup_estado: 'firmado', firmado_at: new Date() } });
   });
+  // Contrato del equipo firmado ANTES de pagar (14-11-2026): el alta y el
+  // correo final esperan el pago (cláusula 3ª: firma y pago íntegro). Cuando
+  // llegue, efectosDePagoEquipo los hace solos.
+  const { rows: [hecho] } = await pool.query(`SELECT * FROM ov_solicitud WHERE id = $1`, [id]);
+  if (esDelEquipo(hecho) && !hecho.pagado_at) {
+    await enTransaccion((c) => anotar(c, hecho, 'Firmado. El correo final y el alta en el CRM salen cuando llegue el pago.', quien(usuario)));
+    return hecho;
+  }
   // Con el contrato firmado ya es cliente: queda en el CRM solo, sin esperar
   // al correo final («hay que guardarlo como cliente, se debe crear en
   // automático», Felipe, 21-10-2026). Si algo no calza, se avisa y el botón
@@ -266,21 +277,32 @@ export async function devolucionHecha(organizacionId, id, usuario) {
  *   · Si ya tenía ESTE plan vigente, se usa ese (dar de alta no lo duplica).
  *   · Si tenía OTRA oficina virtual vigente, queda el aviso: se cobrarían las dos.
  */
-async function registrarPlanContratado(c, { emp, plan, planVenta, organizacionId, avisos, notas }) {
+async function registrarPlanContratado(c, { emp, plan, planVenta, organizacionId, avisos, notas, renovacion = false }) {
   if (emp.plan_id && emp.plan_id !== plan.id) await reabrirPlanPrincipal(c, emp.id);
   const { rows: antes } = await c.query(
     `SELECT ep.id, ep.plan_id, p.nombre FROM empresa_plan ep JOIN plan p ON p.id = ep.plan_id
       WHERE ep.empresa_id = $1 AND ep.fecha_termino IS NULL`, [emp.id]);
+  // Precio pactado (contratos del equipo): queda en el plan contratado, que es
+  // lo que lee el Cobro del Mes para la próxima renovación.
+  const pactado = planVenta.pactado ? planVenta.neto : null;
   const ya = antes.find((r) => r.plan_id === plan.id);
-  if (ya) return ya.id;
+  if (ya) {
+    if (pactado) await c.query(`UPDATE empresa_plan SET precio_pactado = $2, updated_at = now() WHERE id = $1`, [ya.id, pactado]);
+    return ya.id;
+  }
   if (!antes.length && emp.precio_mensual !== null && emp.precio_mensual !== undefined) {
     avisos.push(`La empresa tenía un honorario propio de ${pesos(emp.precio_mensual)} sin plan registrado: ahora su único plan es «${planVenta.plan}». Revisa su ficha.`);
   }
-  const r = await agregarPlan(c, { empresaId: emp.id, planId: plan.id, organizacionId });
+  const r = await agregarPlan(c, { empresaId: emp.id, planId: plan.id, precioPactado: pactado, organizacionId });
   if (r.error) throw new ErrorOv(`No se pudo agregar el plan «${planVenta.plan}»: ${r.error}`, 409);
-  const otras = antes.filter((x) => /oficina\s*virtual/i.test(x.nombre)).map((x) => `«${x.nombre}»`);
-  if (otras.length) {
-    avisos.push(`Ya tenía ${otras.join(' y ')} vigente: si esta compra lo reemplaza, dalo de baja en su ficha (si no, se cobrarán los dos).`);
+  const otrasOv = antes.filter((x) => /oficina\s*virtual/i.test(x.nombre));
+  if (otrasOv.length && renovacion) {
+    // RENOVACIÓN (14-11-2026): el contrato nuevo reemplaza al anterior. La
+    // oficina vieja se da de baja para que no se cobren las dos.
+    for (const x of otrasOv) await darDeBajaPlan(c, { empresaPlanId: x.id, organizacionId });
+    notas.push(`renovación: se dio de baja ${otrasOv.map((x) => `«${x.nombre}»`).join(' y ')}`);
+  } else if (otrasOv.length) {
+    avisos.push(`Ya tenía ${otrasOv.map((x) => `«${x.nombre}»`).join(' y ')} vigente: si esta compra lo reemplaza, dalo de baja en su ficha (si no, se cobrarán los dos).`);
   }
   // Que siga con sus otros planes es lo esperado: va al historial, no es un aviso.
   const resto = antes.filter((x) => !/oficina\s*virtual/i.test(x.nombre)).map((x) => `«${x.nombre}»`);
@@ -345,7 +367,7 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
     //     se le debe añadir lo que contrató con la periodicidad determinada»
     //     (Felipe). Se SUMA a lo que ya tenía; no le cambia sus otros planes.
     const notas = [];
-    const empresaPlanId = await registrarPlanContratado(c, { emp, plan, planVenta, organizacionId, avisos, notas });
+    const empresaPlanId = await registrarPlanContratado(c, { emp, plan, planVenta, organizacionId, avisos, notas, renovacion: s.motivo === 'renovacion' });
 
     // 2. La persona del representante (o la persona natural).
     const repHash = huella(d.repRut);
@@ -384,7 +406,7 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
       if (cobroId) await c.query('UPDATE cobro_mensual SET empresa_id = $2 WHERE id = $1 AND empresa_id <> $2', [cobroId, emp.id]);
     }
     if (!cobroId) {
-      const nota = `Oficina virtual online${planVenta.meses === 12 ? '' : ` ${planVenta.plazo}`} · ${s.codigo} · pagada por Flow${s.doc_tipo === 'boleta' ? ' (boleta pendiente)' : s.doc_tipo === 'ninguno' ? ' (sin documento tributario: persona sin inicio de actividades)' : ''}`;
+      const nota = `${s.motivo === 'renovacion' ? 'Renovación oficina virtual' : 'Oficina virtual online'}${planVenta.meses === 12 ? '' : ` ${planVenta.plazo}`} · ${s.codigo} · pagada por Flow${s.doc_tipo === 'boleta' ? ' (boleta pendiente)' : s.doc_tipo === 'ninguno' ? ' (sin documento tributario: persona sin inicio de actividades)' : ''}`;
       // Si el Cobro del Mes ya le había creado un cobro POR_EMITIR de ese mes, se
       // usa ese, pero solo uno suelto o de este mismo plan: el de otro plan (la
       // contabilidad GO del mes, p. ej.) es otro cobro y no se toca.
@@ -538,12 +560,16 @@ export async function embudo(organizacionId, { desde = null, hasta = null } = {}
   let rango = '';
   if (desde && /^\d{4}-\d{2}-\d{2}$/.test(desde)) { v.push(desde); rango += ` AND created_at >= ($${v.length}::date::timestamp AT TIME ZONE 'America/Santiago')`; }
   if (hasta && /^\d{4}-\d{2}-\d{2}$/.test(hasta)) { v.push(hasta); rango += ` AND created_at < (($${v.length}::date + 1)::timestamp AT TIME ZONE 'America/Santiago')`; }
+  // Sin pruebas (16-11-2026): una PRUEBA-… «pagada» en modo prueba salía en el
+  // embudo como un pago real, y las visitas desde localhost como campaña.
+  const desdeLocal = `COALESCE(utm->>'landing_url', '') ~* '^https?://(localhost|127\\.0\\.0\\.1)'`;
   const [{ rows: visitas }, { rows: sols }] = await Promise.all([
     pool.query(`SELECT utm, to_char(date_trunc('week', created_at AT TIME ZONE 'America/Santiago'), 'YYYY-MM-DD') AS semana
-                  FROM ov_visita WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid${rango}`, v),
+                  FROM ov_visita WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND NOT (${desdeLocal})${rango}`, v),
     pool.query(`SELECT utm, estado, pagado_at, aceptado_at, firmado_at, correo_entregado_at,
                        to_char(date_trunc('week', created_at AT TIME ZONE 'America/Santiago'), 'YYYY-MM-DD') AS semana
-                  FROM ov_solicitud WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid${rango}`, v),
+                  FROM ov_solicitud WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND origen = 'web'
+                   AND codigo NOT LIKE 'PRUEBA-%' AND NOT (${desdeLocal})${rango}`, v),
   ]);
   return armarEmbudo(visitas, sols);
 }

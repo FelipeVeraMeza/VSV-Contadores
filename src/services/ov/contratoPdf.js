@@ -42,12 +42,14 @@ export async function generarContratoPdf(datos, { marca = null } = {}) {
   const fecha = new Date(`${datos.fechaContrato}T12:00:00Z`);
   const doc = new PDFDocument({
     size: 'LETTER', margins: MARGEN, bufferPages: true, autoFirstPage: true,
-    info: { Title: c.titulo, Author: 'Simple Pyme', Subject: `Contrato ${c.version}`, Creator: 'Simple Pyme', Producer: 'Simple Pyme', CreationDate: fecha, ModDate: fecha },
+    info: { Title: c.titulo.replace(/\s*\n\s*/g, ' '), Author: 'Simple Pyme', Subject: `Contrato ${c.version}`, Creator: 'Simple Pyme', Producer: 'Simple Pyme', CreationDate: fecha, ModDate: fecha },
   });
   // pdfkit arma el /ID del archivo con los metadatos (que llevan la fecha fija).
   // Se deriva además del contenido: dos contratos distintos del mismo día no
   // comparten identificador, y dos generaciones idénticas dan el mismo archivo.
-  doc._id = createHash('md5').update(JSON.stringify(c)).digest();
+  // Sin `faltan` ni `marcas` (14-11-2026, son para la vista previa del editor):
+  // así el mismo contrato sigue dando el mismo archivo que antes.
+  doc._id = createHash('md5').update(JSON.stringify({ ...c, faltan: undefined, marcas: undefined })).digest();
 
   const partes = [];
   doc.on('data', (b) => partes.push(b));
@@ -60,18 +62,23 @@ export async function generarContratoPdf(datos, { marca = null } = {}) {
     doc.moveDown(despues / 10);
   };
 
+  // CONTRATO NUEVO (16-11-2026): el formato de «Simple_Pyme_Contrato_Domicilio»
+  // y «…_Con_Poder» de Matías: título (dos líneas si lleva poder), las dos
+  // partes, el folio, la comparecencia, las cláusulas «PRIMERO. Título…», y en
+  // la última hoja el ANEXO A (giros y datos del plan) con la suscripción.
   doc.font('Helvetica-Bold').fontSize(13).fillColor(GRIS).text(c.titulo, MARGEN.left, MARGEN.top, { width: ancho, align: 'center' });
   doc.moveDown(0.6);
   for (const linea of c.encabezado) doc.font('Helvetica-Bold').fontSize(10.5).fillColor(GRIS).text(linea, { width: ancho, align: 'center' });
+  if (c.folio) { doc.moveDown(0.3); doc.font('Helvetica').fontSize(9.5).fillColor('#4b5563').text(c.folio, { width: ancho, align: 'center' }); }
   doc.moveDown(0.8);
-  parrafo(c.lugarFecha, { negrita: true });
+  if (c.lugarFecha) parrafo(c.lugarFecha, { negrita: true });
   for (const p of c.comparecencia) parrafo(p);
   doc.moveDown(0.3);
 
   for (const cl of c.clausulas) {
     // Que el título no quede solo al pie de una página.
     if (doc.y > doc.page.height - MARGEN.bottom - 60) doc.addPage();
-    doc.font('Helvetica-Bold').fontSize(10.5).fillColor(VERDE).text(`${cl.numero}  ${cl.titulo}`, MARGEN.left, undefined, { width: ancho });
+    doc.font('Helvetica-Bold').fontSize(10.5).fillColor(VERDE).text(`${cl.numero}. ${cl.titulo}`, MARGEN.left, undefined, { width: ancho });
     doc.moveDown(0.3);
     for (const p of cl.parrafos) {
       if (typeof p === 'string') parrafo(p);
@@ -80,21 +87,55 @@ export async function generarContratoPdf(datos, { marca = null } = {}) {
     doc.moveDown(0.3);
   }
 
-  // Firmas: las dos columnas juntas, nunca partidas entre páginas.
-  // 04-11-2026: el sello de MiGrup mide 53 pt y va sobre la línea. Con moveDown(3)
-  // pisaba 5 pt el último párrafo (medido en qa/casos/ov-firma-posicion). Los
-  // contratos ya aceptados no cambian: se guardan como bytes en ov_documento.
-  if (doc.y > doc.page.height - MARGEN.bottom - (ESPACIO_SOBRE_FIRMAS + 70)) doc.addPage();
+  // ANEXO A en su propia hoja (como el modelo), con la tabla de datos.
+  if (c.anexo) {
+    doc.addPage();
+    doc.font('Helvetica-Bold').fontSize(11.5).fillColor(VERDE).text(c.anexo.titulo, MARGEN.left, MARGEN.top, { width: ancho });
+    doc.moveDown(0.4);
+    doc.font('Helvetica').fontSize(9).fillColor('#4b5563').text(c.anexo.intro, { width: ancho, align: 'justify' });
+    doc.moveDown(0.8);
+    const anchoEtiqueta = 150;
+    for (const [etiqueta, valor] of c.anexo.filas) {
+      const y = doc.y;
+      const hEtiqueta = doc.font('Helvetica-Bold').fontSize(9.5).heightOfString(etiqueta, { width: anchoEtiqueta - 12 });
+      const hValor = doc.font('Helvetica').fontSize(9.5).heightOfString(String(valor), { width: ancho - anchoEtiqueta - 12 });
+      const alto = Math.max(hEtiqueta, hValor) + 10;
+      doc.rect(MARGEN.left, y, ancho, alto).lineWidth(0.5).strokeColor('#d1d5db').stroke();
+      doc.rect(MARGEN.left, y, anchoEtiqueta, alto).fillColor('#f3f4f6').fill();
+      doc.rect(MARGEN.left, y, ancho, alto).lineWidth(0.5).strokeColor('#d1d5db').stroke();
+      doc.font('Helvetica-Bold').fontSize(9.5).fillColor(GRIS).text(etiqueta, MARGEN.left + 6, y + 5, { width: anchoEtiqueta - 12 });
+      doc.font('Helvetica').fontSize(9.5).fillColor(GRIS).text(String(valor), MARGEN.left + anchoEtiqueta + 6, y + 5, { width: ancho - anchoEtiqueta - 12 });
+      doc.y = y + alto;
+    }
+    doc.moveDown(1.2);
+    doc.font('Helvetica-Bold').fontSize(10.5).fillColor(GRIS).text(c.suscripcion || 'SUSCRIPCIÓN DE LAS PARTES', MARGEN.left, undefined, { width: ancho, align: 'center' });
+  }
+
+  // Firmas: las dos columnas juntas, nunca partidas entre páginas. Van en la
+  // ÚLTIMA hoja: el robot de MiGrup busca ahí los nombres para poner los sellos.
+  // 04-11-2026: el sello de MiGrup mide 53 pt y va sobre la línea (85 pt libres).
+  const altoNotas = (c.notas || []).reduce((t, n) => t + doc.font('Helvetica').fontSize(7.5).heightOfString(n, { width: ancho }) + 4, 0);
+  if (doc.y > doc.page.height - MARGEN.bottom - (ESPACIO_SOBRE_FIRMAS + 70 + altoNotas)) doc.addPage();
   doc.y += ESPACIO_SOBRE_FIRMAS;
   const y0 = doc.y;
   const col = (ancho - 40) / 2;
+  let yFin = y0;
   c.firmas.forEach((lineas, i) => {
     const x = MARGEN.left + i * (col + 40);
     doc.moveTo(x, y0).lineTo(x + col, y0).lineWidth(0.7).strokeColor(GRIS).stroke();
     doc.font('Helvetica-Bold').fontSize(9.5).fillColor(GRIS).text(lineas[0], x, y0 + 6, { width: col, align: 'center' });
     doc.font('Helvetica').fontSize(9.5);
     for (const l of lineas.slice(1)) doc.text(l, x, undefined, { width: col, align: 'center' });
+    yFin = Math.max(yFin, doc.y);
   });
+  // Las notas del modelo, en letra chica bajo las firmas.
+  if (c.notas?.length) {
+    doc.y = yFin + 18;
+    for (const n of c.notas) {
+      doc.font('Helvetica').fontSize(7.5).fillColor('#6b7280').text(n, MARGEN.left, undefined, { width: ancho, align: 'left' });
+      doc.moveDown(0.3);
+    }
+  }
 
   // Encabezado y pie de cada página, al final: recién ahora se sabe el total.
   const rango = doc.bufferedPageRange();

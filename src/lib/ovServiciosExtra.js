@@ -51,6 +51,16 @@ export const SERVICIOS_EXTRA = [
       { id: 'ecommerce', nombre: 'E-commerce', precio: 250000, desde: true, detalle: ['Pasarela de pago', 'Hasta 50 productos'] },
     ],
   },
+  // TRAMITACIÓN DE PATENTE (16-11-2026): quien la marca recibe el contrato
+  // «con poder» (mandato para tramitarla en la Municipalidad de Providencia).
+  // Precio del manual de ventas ($60.000 + IVA, gestión); se cotiza aparte.
+  {
+    id: 'patente', nombre: 'Tramitación de patente municipal', icono: 'landmark',
+    descripcion: 'Solicitamos tu patente en la Municipalidad de Providencia. Tu contrato incluye el poder para hacer el trámite.',
+    precio: 60000, desde: false,
+    nota: 'No incluye el pago municipal de la patente ni la resolución sanitaria. La aprobación depende del municipio.',
+    opciones: [],
+  },
   {
     id: 'marca', nombre: 'Registro de marca', icono: 'registered',
     descripcion: 'Registro en INAPI para 1 clase.',

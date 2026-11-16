@@ -149,3 +149,62 @@ export const borrarPrueba = async (req, res) => {
     return res.json({ success: true, borrados: r });
   } catch (e) { return responderError(res, e, 'borrar datos de prueba'); }
 };
+
+// ---------------------------------------------------------------------------
+// CONTRATOS DEL EQUIPO · renovaciones y contratos nuevos (14-11-2026)
+// Ver src/services/ov/contratosEquipo.js.
+// ---------------------------------------------------------------------------
+const ce = () => import('../services/ov/contratosEquipo.js');
+const bitacoraContrato = (req, accionNombre, ct, descripcion) => registrar(req, {
+  modulo: 'oficina_virtual', accion: accionNombre, entidad: 'ov_solicitud', entidadId: ct?.id || req.params.id || null,
+  descripcion: `${ct?.codigo || ''} ${descripcion}`.trim(),
+});
+
+export const contratos = async (req, res) => {
+  try { return res.json({ success: true, contratos: await (await ce()).listarContratos(org(req)) }); }
+  catch (e) { return responderError(res, e, 'listar contratos'); }
+};
+export const contratosEmpresas = async (req, res) => {
+  try { return res.json({ success: true, empresas: await (await ce()).buscarEmpresas(org(req), req.query.q) }); }
+  catch (e) { return responderError(res, e, 'buscar empresas'); }
+};
+export const contratoDesdeEmpresa = async (req, res) => {
+  try { return res.json({ success: true, ...(await (await ce()).prepararDesdeEmpresa(org(req), req.params.empresaId)) }); }
+  catch (e) { return responderError(res, e, 'preparar contrato'); }
+};
+export const contrato = async (req, res) => {
+  try { return res.json({ success: true, contrato: await (await ce()).verContrato(org(req), req.params.id) }); }
+  catch (e) { return responderError(res, e, 'ver contrato'); }
+};
+export const guardarContrato = async (req, res) => {
+  try {
+    const ct = await (await ce()).guardarContrato(org(req), { ...(req.body || {}), id: req.params.id || null }, usuario(req));
+    await bitacoraContrato(req, req.params.id ? 'contrato_editado' : 'contrato_creado', ct, `contrato del equipo guardado (${ct.motivo})`);
+    return res.json({ success: true, contrato: ct });
+  } catch (e) { return responderError(res, e, 'guardar contrato'); }
+};
+export const enviarContrato = async (req, res) => {
+  try {
+    const r = await (await ce()).enviarContrato(org(req), req.params.id, usuario(req));
+    await bitacoraContrato(req, 'contrato_enviado', r.contrato, 'contrato enviado al cliente (pago y firma)');
+    return res.json({ success: true, ...r });
+  } catch (e) { return responderError(res, e, 'enviar contrato'); }
+};
+export const reenviarContrato = async (req, res) => {
+  try {
+    const r = await (await ce()).reenviarContrato(org(req), req.params.id, usuario(req));
+    await bitacoraContrato(req, 'contrato_reenviado', r.contrato, 'contrato reenviado al cliente');
+    return res.json({ success: true, ...r });
+  } catch (e) { return responderError(res, e, 'reenviar contrato'); }
+};
+export const descartarContrato = async (req, res) => {
+  try {
+    const r = await (await ce()).descartarContrato(org(req), req.params.id);
+    await bitacoraContrato(req, 'contrato_descartado', r, 'borrador descartado');
+    return res.json({ success: true, ...r });
+  } catch (e) { return responderError(res, e, 'descartar contrato'); }
+};
+export const contratosVencimientos = async (req, res) => {
+  try { return res.json({ success: true, ...(await (await ce()).vencimientos(org(req))) }); }
+  catch (e) { return responderError(res, e, 'vencimientos'); }
+};

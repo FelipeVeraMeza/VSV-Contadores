@@ -14,13 +14,13 @@ import { BOTON, BOTON_SECUNDARIO, CAMPO } from './OvMarco';
 
 const VACIO = {
   tipoCliente: '', categoriaSii: '', razonSocial: '', rutEmpresa: '', repNombre: '', repRut: '', repDireccion: '',
-  repComuna: '', repCorreo: '', repTelefono: '', actividades: [], situacion: '', domicilioActual: '',
+  repComuna: '', repCorreo: '', repTelefono: '', actividades: [], situacion: '', domicilioActual: '', operacion: '',
 };
 
 // GIROS DE LA LISTA DEL SII (Matías, 22-10-2026): se buscan por palabras o por
 // código, el código va solo y se pueden agregar varios. El primero es el
 // principal. Lo que se guarda es la lista de códigos: la glosa la pone el SII.
-function SelectorGiros({ valor = [], onChange, error }) {
+export function SelectorGiros({ valor = [], onChange, error }) {
   const [q, setQ] = useState('');
   const [abierto, setAbierto] = useState(false);
   const elegidos = valor.map((a) => (typeof a === 'string' ? actividadPorCodigo(a) : actividadPorCodigo(a?.codigo) || a)).filter(Boolean);
@@ -187,6 +187,14 @@ export default function FormularioDatosOv({ inicial, correoPago, onEnviar, onCan
             <legend className="mb-3 text-[16px] font-semibold text-[#2f3a40] sm:col-span-2">La actividad</legend>
             <div className="sm:col-span-2">
               <SelectorGiros valor={d.actividades} onChange={(lista) => setD((x) => ({ ...x, actividades: lista }))} error={errores.actividades} />
+            </div>
+            {/* Contrato nuevo (16-11-2026): el ANEXO A pide qué hace y dónde opera de verdad. */}
+            <div className="sm:col-span-2">
+              <Campo id="ov-operacion" etiqueta="¿A qué se dedica y dónde trabaja realmente?" error={errores.operacion}
+                ayuda="Va en el contrato. La oficina virtual es solo el domicilio: cuéntanos dónde se hace el trabajo de verdad (tu casa, donde el cliente, en línea).">
+                <textarea id="ov-operacion" rows={3} maxLength={600} className={`${CAMPO} resize-y`} value={d.operacion || ''} onChange={set('operacion')}
+                  placeholder="Ej.: Asesorías contables a pymes; trabajo desde mi casa en Ñuñoa y en las oficinas de los clientes." />
+              </Campo>
             </div>
             <div className="space-y-2 sm:col-span-2">
               <p className="text-[14px] font-medium text-[#2f3a40]">¿Es una empresa nueva o un traslado?</p>

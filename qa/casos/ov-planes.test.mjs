@@ -25,7 +25,7 @@ import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import {
   PLANES_OV, PLAN_ANUAL, planOv, planDeSolicitud, finDeVigencia, validarDatos, PRECIO_TOTAL,
 } from '../../src/lib/ovSolicitud.js';
-import { armarContrato, textoDelContrato, VERSION_CONTRATO, versionDelContrato } from '../../src/lib/ovContrato.js';
+import { armarContrato, textoDelContrato, VERSION_CONTRATO_DOMICILIO, versionDelContrato } from '../../src/lib/ovContrato.js';
 import { validarExtras, textoExtras, SERVICIOS_EXTRA } from '../../src/lib/ovServiciosExtra.js';
 import { MONTOS_PERMITIDOS, respuestaSegura, intencionDe, CONTENIDO_POR_DEFECTO } from '../../src/lib/ovContenido.js';
 import { planTocaEnMes, mesesDePeriodicidad, VALORES_PERIODICIDAD } from '../../src/lib/periodicidades.js';
@@ -39,10 +39,11 @@ const EMPRESA = {
   tipoCliente: 'empresa', razonSocial: 'COMERCIAL EJEMPLO SPA', rutEmpresa: '76.123.456-0', repNombre: 'Juana Pérez Soto',
   repRut: '11.111.111-1', repDireccion: 'Avenida Los Aromos 1234', repComuna: 'nunoa', repCorreo: 'juana@ejemplo.cl',
   repTelefono: '9 1234 5678', giro: 'Consultoría', codigoActividad: '620200', situacion: 'nueva',
+  operacion: 'Consultoría informática; trabajo desde mi casa en Ñuñoa.',
 };
 const contrato = (meses) => {
   const v = validarDatos(EMPRESA).datos;
-  return armarContrato({ ...v, meses, fechaContrato: '2026-11-12', inicioVigencia: '2026-11-12', finVigencia: finDeVigencia('2026-11-12', meses ?? 12) });
+  return armarContrato({ ...v, meses, folio: 'OV-2026-0001', fechaContrato: '2026-11-12', inicioVigencia: '2026-11-12', finVigencia: finDeVigencia('2026-11-12', meses ?? 12) });
 };
 
 describe('Los planes y sus precios', () => {
@@ -85,39 +86,35 @@ describe('La vigencia de 36 y 60 meses', () => {
 });
 
 describe('El contrato: cambian solo el plazo y el valor', () => {
-  test('PL20 P · el anual conserva su versión y su texto', () => {
-    assert.equal(contrato(undefined).version, VERSION_CONTRATO);
-    assert.equal(contrato(12).version, VERSION_CONTRATO);
+  // CONTRATO NUEVO (16-11-2026): la quinta y la sexta llevan el plan, los
+  // meses y los montos de cada plazo. Una sola versión para los tres plazos.
+  test('PL20 P · anual: plan, 12 meses, $45.000 / $8.550 / $53.550, versión del contrato nuevo', () => {
+    assert.equal(contrato(12).version, VERSION_CONTRATO_DOMICILIO);
     assert.equal(textoDelContrato(contrato(12)), textoDelContrato(contrato(undefined)));
-    const t = textoDelContrato(contrato(12));
-    assert.match(t, /El precio anual es de \$45\.000 \(cuarenta y cinco mil pesos\) más IVA/);
-    assert.match(t, /duración de doce meses/);
+    assert.match(textoDelContrato(contrato(12)), /el plan OFICINA VIRTUAL ONLINE, de 12 meses, con precio neto de \$45\.000, IVA aplicable de \$8\.550 y precio total de \$53\.550/);
   });
-  test('PL21 P · 3 años: plazo, precio en número y en palabras, versión nueva', () => {
-    const c = contrato(36); const t = textoDelContrato(c);
-    assert.equal(c.version, versionDelContrato(36)); assert.notEqual(c.version, VERSION_CONTRATO);
-    assert.match(t, /El precio del período de 3 años es de \$105\.000 \(ciento cinco mil pesos\) más IVA\. Con una tasa de IVA del 19%, el total asciende a \$124\.950/);
-    assert.match(t, /duración de treinta y seis meses/);
-    assert.match(t, /Último día de vigencia: 11 de noviembre de 2029/);
+  test('PL21 P · 3 años: 36 meses, $105.000 / $19.950 / $124.950 y el término a 36 meses', () => {
+    const t = textoDelContrato(contrato(36));
+    assert.match(t, /el plan OFICINA VIRTUAL ONLINE 3 AÑOS, de 36 meses, con precio neto de \$105\.000, IVA aplicable de \$19\.950 y precio total de \$124\.950/);
+    assert.match(t, /finalizará el 11 de noviembre de 2029, último día del período de 36 meses/);
   });
-  test('PL22 P · 5 años: $120.000 (ciento veinte mil pesos), total $142.800, sesenta meses', () => {
+  test('PL22 P · 5 años: 60 meses, $120.000 / $22.800 / $142.800', () => {
     const t = textoDelContrato(contrato(60));
-    assert.match(t, /\$120\.000 \(ciento veinte mil pesos\) más IVA/);
-    assert.match(t, /total asciende a \$142\.800/);
-    assert.match(t, /duración de sesenta meses/);
+    assert.match(t, /de 60 meses, con precio neto de \$120\.000, IVA aplicable de \$22\.800 y precio total de \$142\.800/);
+    assert.match(t, /Plan y duración OFICINA VIRTUAL ONLINE 5 AÑOS \/ 60 meses/);
   });
-  test('PL23 C · el de 5 años no habla de «precio anual» ni de «un nuevo año»', () => {
-    const t = textoDelContrato(contrato(60));
-    assert.doesNotMatch(t, /precio anual/); assert.doesNotMatch(t, /nuevo año/); assert.doesNotMatch(t, /doce meses/);
+  test('PL23 C · ningún plazo habla de «precio anual» ni de «doce meses»', () => {
+    for (const m of [12, 36, 60]) { const t = textoDelContrato(contrato(m)); assert.doesNotMatch(t, /precio anual/); assert.doesNotMatch(t, /doce meses/); }
   });
-  test('PL24 C · la salida anticipada no devuelve (13ª), también en 5 años', () => {
-    assert.match(textoDelContrato(contrato(60)), /no genera por sí sola devolución proporcional del precio del período/);
+  test('PL24 C · sin devolución por desuso (séptima), en todos los plazos', () => {
+    for (const m of [12, 36, 60]) assert.match(textoDelContrato(contrato(m)), /SÉPTIMO\. Plazo fijo y ausencia de devolución por desuso/);
   });
   test('PL25 C · un plazo desconocido no arma contrato', () => assert.throws(() => contrato(24), /desconocido/));
 });
 
 describe('Servicios extra: se cotizan', () => {
-  test('PL30 P · cuatro servicios, como en la maqueta', () => assert.deepEqual(SERVICIOS_EXTRA.map((s) => s.id), ['creacion', 'contabilidad', 'web', 'marca']));
+  // 16-11-2026: + «Tramitación de patente» (quien la marca recibe el contrato con poder).
+  test('PL30 P · los cuatro de la maqueta y la tramitación de patente', () => assert.deepEqual(SERVICIOS_EXTRA.map((s) => s.id), ['creacion', 'contabilidad', 'web', 'patente', 'marca']));
   test('PL31 P · se limpian: con opción válida, uno por servicio', () => {
     assert.deepEqual(validarExtras([
       { servicio: 'contabilidad', opcion: 'go' }, { servicio: 'contabilidad', opcion: 'executive' },
@@ -244,9 +241,9 @@ describe('Con la base: el plan llega hasta Flow y el contrato', () => {
     const v = await sol.guardarDatos(r5.token, DATOS_EMPRESA);
     const hoy = hoyChile();
     assert.equal(v.contrato.fin, finDeVigencia(hoy, 60));
-    assert.equal(v.borrador.contratoVersion, versionDelContrato(60));
+    assert.equal(v.borrador.contratoVersion, versionDelContrato({}));
     const { rows: [d] } = await q(`SELECT contenido FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'borrador' AND vigente`, [s.id]);
     const texto = (await pdfParse(d.contenido)).text.replace(/\s+/g, ' ');
-    assert.match(texto, /\$120\.000 \(ciento veinte mil pesos\)/); assert.match(texto, /sesenta meses/);
+    assert.match(texto, /precio neto de \$120\.000/); assert.match(texto, /60 meses/);
   });
 });
