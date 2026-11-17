@@ -38,6 +38,7 @@ router.get('/contratos', c.contratos);
 router.get('/contratos/vencimientos', c.contratosVencimientos);
 router.get('/contratos/empresas', c.contratosEmpresas);
 router.get('/contratos/empresas/:empresaId', c.contratoDesdeEmpresa);
+router.post('/contratos/vista.pdf', c.vistaPdfContrato);
 router.get('/contratos/:id', c.contrato);
 router.post('/contratos', c.guardarContrato);
 router.put('/contratos/:id', c.guardarContrato);

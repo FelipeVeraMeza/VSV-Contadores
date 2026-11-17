@@ -99,6 +99,18 @@ export const ovAdmin = {
   buscarEmpresas: (sid, q) => priv(sid, `/contratos/empresas?q=${encodeURIComponent(q || '')}`),
   prepararContrato: (sid, empresaId) => priv(sid, `/contratos/empresas/${empresaId}`),
   contrato: (sid, id) => priv(sid, `/contratos/${id}`),
+  /** La vista previa del editor: el PDF real con lo que hay en pantalla (no guarda nada). */
+  vistaPdf: async (sid, entrada) => {
+    const r = await fetch(`${API_BASE_URL}/ov/contratos/vista.pdf`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-session-id': sid }, body: JSON.stringify(entrada),
+    });
+    if (!r.ok) {
+      let msg = 'No se pudo armar el PDF.';
+      try { msg = (await r.json()).message || msg; } catch { /* no era JSON */ }
+      throw new ErrorApi(msg, r.status);
+    }
+    return r.blob();
+  },
   guardarContrato: (sid, id, datos) => priv(sid, id ? `/contratos/${id}` : '/contratos', { method: id ? 'PUT' : 'POST', body: datos }),
   enviarContrato: (sid, id) => priv(sid, `/contratos/${id}/enviar`, { method: 'POST' }),
   reenviarContrato: (sid, id) => priv(sid, `/contratos/${id}/reenviar`, { method: 'POST' }),

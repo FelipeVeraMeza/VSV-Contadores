@@ -37,8 +37,10 @@ export const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
  * robot de MiGrup para las solicitudes PRUEBA-… («PRUEBA — NO FIRMAR»), así un
  * envío de prueba nunca parece un contrato real. Sin marca, el PDF es el de siempre.
  */
-export async function generarContratoPdf(datos, { marca = null } = {}) {
-  const c = armarContrato(datos);
+export async function generarContratoPdf(datos, { marca = null, tolerante = false } = {}) {
+  // `tolerante` (17-11-2026): solo la vista previa del editor del equipo, que
+  // muestra el PDF real mientras se escribe; lo que falta sale entre corchetes.
+  const c = armarContrato(datos, { tolerante });
   const fecha = new Date(`${datos.fechaContrato}T12:00:00Z`);
   const doc = new PDFDocument({
     size: 'LETTER', margins: MARGEN, bufferPages: true, autoFirstPage: true,

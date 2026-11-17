@@ -310,6 +310,134 @@ async function registrarPlanContratado(c, { emp, plan, planVenta, organizacionId
   return r.id;
 }
 
+// ---------------------------------------------------------------------------
+// LOS DATOS DEL CONTRATO A LA FICHA (17-11-2026). «Debe quedar guardado al
+// 100%» (Felipe): el contrato firmado es el dato más nuevo y lo confirmó el
+// cliente, así que la ficha queda con lo que dice el contrato: razón social,
+// giro, tipo, representante, correo y teléfono. Cada función devuelve lo que
+// cambió («campo: antes → ahora»), que queda en el historial de la solicitud
+// y en empresa_auditoria: la ficha no guarda versiones y así se puede volver.
+// Lo que la ficha tenía y el contrato no trae (otros representantes, otros
+// correos de la persona) no se borra.
+// ---------------------------------------------------------------------------
+const cambio = (etiqueta, antes, ahora) => `${etiqueta}: ${antes ? `«${String(antes).slice(0, 120)}»` : 'vacío'} → «${String(ahora).slice(0, 120)}»`;
+const distinto = (a, b) => String(a ?? '').trim().toLowerCase() !== String(b ?? '').trim().toLowerCase();
+const soloDigitos = (t) => String(t || '').replace(/\D/g, '').slice(-9);
+
+/** La ficha de una empresa que ya estaba en el CRM, con los datos del contrato. */
+async function fichaConElContrato(c, emp, d, { prueba, huella }) {
+  const sets = []; const valores = [emp.id]; const cambios = [];
+  const poner = (columna, valor, etiqueta, antes) => {
+    valores.push(valor); sets.push(`${columna} = $${valores.length}`);
+    if (etiqueta) cambios.push(cambio(etiqueta, antes, valor));
+  };
+  const razon = prueba ? `[PRUEBA] ${d.razonSocial}` : d.razonSocial;
+  if (d.razonSocial && distinto(emp.razon_social, razon)) poner('razon_social', razon, 'razón social', emp.razon_social);
+  const tipo = d.tipoCliente === 'persona' ? 'Persona' : 'Empresa';
+  if (distinto(emp.tipo_cliente, tipo)) poner('tipo_cliente', tipo, 'tipo de cliente', emp.tipo_cliente);
+  if (d.giro && distinto(emp.giro, d.giro)) poner('giro', d.giro, 'giro', emp.giro);
+  if (d.repCorreo && distinto(emp.email_corporativo, d.repCorreo)) poner('email_corporativo', d.repCorreo, 'correo', emp.email_corporativo);
+  if (d.repTelefono && soloDigitos(emp.telefono_corporativo) !== soloDigitos(d.repTelefono)) poner('telefono_corporativo', d.repTelefono, 'teléfono', emp.telefono_corporativo);
+  if (d.repTelefono && !String(emp.whatsapp || '').trim()) poner('whatsapp', d.repTelefono, 'WhatsApp', null);
+  if (d.repNombre && distinto(emp.nombre_rep, d.repNombre)) poner('nombre_rep', d.repNombre, 'representante', emp.nombre_rep);
+  const repHash = huella(d.repRut);
+  if (d.repRut && emp.rut_rep_hash !== repHash) {
+    poner('rut_rep_encrypted', encrypt(d.repRut));
+    poner('rut_rep_hash', repHash);
+    cambios.push(`RUT del representante: ${emp.rut_rep_hash ? 'otro' : 'vacío'} → ${rutParaMostrar(d.repRut)}`);
+  }
+  // Una ficha sin RUT toma el del contrato, si no es de otra empresa (índice único).
+  if (!emp.rut_hash && d.rutEmpresa) {
+    const { rows: [otra] } = await c.query(`SELECT 1 FROM empresa WHERE rut_hash = $1 AND id <> $2 LIMIT 1`, [huella(d.rutEmpresa), emp.id]);
+    if (!otra) {
+      poner('rut_encrypted', encrypt(d.rutEmpresa));
+      poner('rut_hash', huella(d.rutEmpresa));
+      cambios.push(`RUT: vacío → ${rutParaMostrar(d.rutEmpresa)}`);
+    }
+  }
+  if (sets.length) await c.query(`UPDATE empresa SET ${sets.join(', ')}, updated_at = now() WHERE id = $1`, valores);
+  return cambios;
+}
+
+/**
+ * La lista de representantes de la ficha (empresa_representante): quien firmó
+ * el contrato queda con sus datos y como principal. Si era otro el principal,
+ * sigue en la lista, sin borrar.
+ */
+async function representanteDelContrato(c, empresaId, d, huella) {
+  if (!d.repNombre || !d.repRut) return [];
+  const repHash = huella(d.repRut);
+  const { rows } = await c.query(
+    `SELECT id, nombre, rut_hash, email, telefono, principal FROM empresa_representante WHERE empresa_id = $1 ORDER BY principal DESC, orden`, [empresaId]);
+  const cambios = [];
+  const antesPrincipal = rows.find((r) => r.principal);
+  let rep = rows.find((r) => r.rut_hash === repHash)
+    // Uno cargado a mano sin RUT pero con el mismo nombre es la misma persona.
+    || rows.find((r) => !r.rut_hash && !distinto(r.nombre, d.repNombre));
+  if (rep) {
+    const dif = [];
+    if (distinto(rep.nombre, d.repNombre)) dif.push(cambio('nombre', rep.nombre, d.repNombre));
+    if (distinto(rep.email, d.repCorreo)) dif.push(cambio('correo', rep.email, d.repCorreo));
+    if (soloDigitos(rep.telefono) !== soloDigitos(d.repTelefono)) dif.push(cambio('teléfono', rep.telefono, d.repTelefono));
+    if (rep.rut_hash !== repHash) dif.push(`RUT: vacío → ${rutParaMostrar(d.repRut)}`);
+    if (dif.length) {
+      await c.query(
+        `UPDATE empresa_representante SET nombre = $2, rut_encrypted = $3, rut_hash = $4, email = $5, telefono = $6, updated_at = now() WHERE id = $1`,
+        [rep.id, d.repNombre, encrypt(d.repRut), repHash, d.repCorreo || rep.email, d.repTelefono || rep.telefono]);
+      cambios.push(`representante en la lista (${dif.join(', ')})`);
+    }
+  } else {
+    ({ rows: [rep] } = await c.query(
+      `INSERT INTO empresa_representante (empresa_id, nombre, rut_encrypted, rut_hash, email, telefono, principal, orden)
+       VALUES ($1, $2, $3, $4, $5, $6, false, $7) RETURNING id`,
+      [empresaId, d.repNombre, encrypt(d.repRut), repHash, d.repCorreo || null, d.repTelefono || null, rows.length]));
+    cambios.push(`representante agregado a la lista: ${d.repNombre}`);
+  }
+  if (antesPrincipal?.id !== rep.id) {
+    // En dos pasos: uq_representante_principal_por_empresa no es diferible.
+    await c.query(`UPDATE empresa_representante SET principal = false, updated_at = now() WHERE empresa_id = $1 AND principal`, [empresaId]);
+    await c.query(`UPDATE empresa_representante SET principal = true, updated_at = now() WHERE id = $1`, [rep.id]);
+    cambios.push(antesPrincipal ? `representante principal: ${antesPrincipal.nombre} → ${d.repNombre} (${antesPrincipal.nombre} sigue en la lista)` : `representante principal: ${d.repNombre}`);
+  }
+  return cambios;
+}
+
+/** La persona del representante que ya estaba en el CRM: dirección, correo y teléfono del contrato. */
+async function personaConElContrato(c, personaId, d) {
+  const cambios = [];
+  const { rows: [p] } = await c.query(`SELECT direccion, comuna, region FROM persona WHERE id = $1`, [personaId]);
+  if (p && d.repDireccion && (distinto(p.direccion, d.repDireccion) || distinto(p.comuna, d.repComuna))) {
+    await c.query(`UPDATE persona SET direccion = $2, comuna = $3, region = COALESCE($4, region), updated_at = now() WHERE id = $1`,
+      [personaId, d.repDireccion, d.repComuna, d.repRegion || null]);
+    cambios.push(cambio('dirección del representante', [p.direccion, p.comuna].filter(Boolean).join(', '), [d.repDireccion, d.repComuna].filter(Boolean).join(', ')));
+  }
+  // El correo y el teléfono del contrato quedan como los principales; los que
+  // tenía siguen en su lista.
+  if (d.repCorreo) {
+    const { rows: correos } = await c.query(`SELECT id, correo_norm, principal FROM persona_correo WHERE persona_id = $1`, [personaId]);
+    let x = correos.find((r) => r.correo_norm === d.repCorreo.trim().toLowerCase());
+    if (!x) {
+      ({ rows: [x] } = await c.query(
+        `INSERT INTO persona_correo (persona_id, correo, correo_norm, tipo, principal) VALUES ($1, $2::text, lower($2::text), 'personal', false) RETURNING id, principal`,
+        [personaId, d.repCorreo.trim()]));
+      cambios.push(`correo agregado al representante: ${d.repCorreo}`);
+    }
+    if (!x.principal) await c.query(`UPDATE persona_correo SET principal = (id = $2) WHERE persona_id = $1`, [personaId, x.id]);
+  }
+  if (d.repTelefono) {
+    const { rows: tels } = await c.query(`SELECT id, telefono_norm, principal FROM persona_telefono WHERE persona_id = $1`, [personaId]);
+    let x = tels.find((r) => soloDigitos(r.telefono_norm) === soloDigitos(d.repTelefono));
+    if (!x) {
+      ({ rows: [x] } = await c.query(
+        `INSERT INTO persona_telefono (persona_id, telefono, telefono_norm, tipo, principal) VALUES ($1, $2, $3, 'movil', false) RETURNING id, principal`,
+        [personaId, d.repTelefono, soloDigitos(d.repTelefono)]));
+      cambios.push(`teléfono agregado al representante: ${d.repTelefono}`);
+    }
+    if (!x.principal) await c.query(`UPDATE persona_telefono SET principal = (id = $2) WHERE persona_id = $1`, [personaId, x.id]);
+  }
+  return cambios;
+}
+
 export async function darDeAlta(organizacionId, id, usuario, { cliente = null } = {}) {
   exigirUuid(id);
   const trabajo = async (c) => {
@@ -339,25 +467,26 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
     // 1. La empresa: la que ligó la factura, o la del mismo RUT, o una nueva.
     const rutHash = huella(d.rutEmpresa);
     let { rows: [emp] } = await c.query(
-      `SELECT id, plan_id, precio_mensual FROM empresa
+      `SELECT id, plan_id, precio_mensual, razon_social, rut_hash, giro, tipo_cliente, email_corporativo, telefono_corporativo,
+              whatsapp, nombre_rep, rut_rep_hash
+         FROM empresa
         WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND (id = $2::uuid OR rut_hash = $3)
           AND es_prueba = $4
         ORDER BY (id = $2::uuid) DESC LIMIT 1`, [organizacionId, s.empresa_id, rutHash, prueba]);
+    const cambiosFicha = [];
     if (!emp) {
       ({ rows: [emp] } = await c.query(
-        `INSERT INTO empresa (razon_social, rut_encrypted, rut_hash, giro, tipo_cliente, email_corporativo, telefono_corporativo,
+        `INSERT INTO empresa (razon_social, rut_encrypted, rut_hash, giro, tipo_cliente, email_corporativo, telefono_corporativo, whatsapp,
                               nombre_rep, rut_rep_encrypted, rut_rep_hash, organizacion_id, plan_id, activo, en_cartera, es_nuevo, es_prueba)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::uuid, $12::uuid, true, true, true, $13)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, $10, $11::uuid, $12::uuid, true, true, true, $13)
          RETURNING id, plan_id, precio_mensual`,
         [prueba ? `[PRUEBA] ${d.razonSocial}` : d.razonSocial, encrypt(d.rutEmpresa), rutHash, d.giro, d.tipoCliente === 'persona' ? 'Persona' : 'Empresa',
          d.repCorreo, d.repTelefono, d.repNombre, encrypt(d.repRut), huella(d.repRut), organizacionId, plan.id, prueba]));
     } else {
-      await c.query(
-        `UPDATE empresa SET nombre_rep = COALESCE(NULLIF(nombre_rep, ''), $2), rut_rep_encrypted = COALESCE(rut_rep_encrypted, $3),
-                rut_rep_hash = COALESCE(rut_rep_hash, $4), email_corporativo = COALESCE(NULLIF(email_corporativo, ''), $5),
-                giro = CASE WHEN giro IS NULL OR giro = 'Por definir' THEN $6 ELSE giro END
-          WHERE id = $1`, [emp.id, d.repNombre, encrypt(d.repRut), generateHash(d.repRut), d.repCorreo, d.giro]);
+      cambiosFicha.push(...await fichaConElContrato(c, emp, d, { prueba, huella }));
     }
+    // La lista de representantes de la ficha: quien firmó queda como principal.
+    cambiosFicha.push(...await representanteDelContrato(c, emp.id, d, huella));
 
     // 1b. LO QUE CONTRATÓ VA A SUS PLANES (13-11-2026). Desde el 28-10 el Cobro
     //     del Mes cobra lo que está en empresa_plan, no empresa.plan_id. Antes el
@@ -388,6 +517,13 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
       await c.query(`INSERT INTO persona_telefono (persona_id, telefono, telefono_norm, tipo, principal) VALUES ($1, $2, $3, 'movil', true)`, [per.id, d.repTelefono, String(d.repTelefono).replace(/\D/g, '').slice(-9)]);
     } else {
       await c.query(`UPDATE persona SET estado = 'activo' WHERE id = $1 AND estado = 'prospecto'`, [per.id]);
+      cambiosFicha.push(...await personaConElContrato(c, per.id, d));
+    }
+    if (cambiosFicha.length) {
+      notas.push(`ficha actualizada con el contrato: ${cambiosFicha.join('; ')}`);
+      await c.query(
+        `INSERT INTO empresa_auditoria (empresa_id, usuario_id, usuario_nombre, accion, detalle) VALUES ($1, $2, $3, 'datos_contrato_ov', $4)`,
+        [emp.id, usuario?.usuarioId || null, usuario?.nombre || 'Sistema', `Contrato ${s.codigo}: ${cambiosFicha.join('; ')}`.slice(0, 4000)]);
     }
     await c.query(
       `INSERT INTO persona_empresa (persona_id, empresa_id, cargo, principal)
@@ -399,6 +535,7 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
     //    sin folio (boleta pendiente o persona sin inicio de actividades).
     const periodo = `${dia(s.fecha_contrato).slice(0, 7)}-01`;
     let cobroId = null;
+    let cobroPagadoAqui = false;   // el cobro lo deja PAGADO esta alta (sin factura)
     if (s.doc_folio) {
       const { rows: [cb] } = await c.query(
         `SELECT id FROM cobro_mensual WHERE TRIM(folio) = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid LIMIT 1`, [s.doc_folio, organizacionId]);
@@ -420,6 +557,7 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
                   servicio_desde = $4::date, servicio_hasta = $5::date, nota_precio = $6 WHERE id = $1`,
           [porEmitir.id, planVenta.neto, s.pagado_at || new Date(), dia(s.inicio_vigencia), dia(s.fin_vigencia), nota]);
         cobroId = porEmitir.id;
+        cobroPagadoAqui = true;
       } else {
         // En una prueba el cobro lleva el folio simulado («P-NNNN») y la marca.
         const { rows: [nuevo] } = await c.query(
@@ -429,6 +567,7 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
           [organizacionId, emp.id, periodo, planVenta.neto, s.pagado_at || new Date(), dia(s.inicio_vigencia), dia(s.fin_vigencia),
            prueba ? `[PRUEBA] ${nota}` : nota, prueba, prueba ? (s.doc_folio || null) : null, prueba && s.doc_folio ? planVenta.neto : null]);
         cobroId = nuevo.id;
+        cobroPagadoAqui = true;
       }
     }
     // El cobro pagado queda como el de ESTE plan: así el Cobro del Mes sabe que
@@ -438,6 +577,24 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
     }
     if (s.pago_flow_id && cobroId && !prueba) {
       await c.query(`UPDATE pago_flow SET cobro_id = COALESCE(cobro_id, $2), empresa_id = COALESCE(empresa_id, $3) WHERE id = $1`, [s.pago_flow_id, cobroId, emp.id]);
+      // CONCILIACIÓN SOLA SIN FACTURA (17-11-2026). Con factura la hace
+      // pagarConFlow (documentoTributario.js). Sin ella (boleta pendiente,
+      // persona sin inicio de actividades o factura que falló) el cobro nace
+      // PAGADO aquí, y el pago de Flow quedaba colgado en «Pagos por aprobar»
+      // sin poder aprobarse (el cobro «ya no está pendiente»). «Aprobar solo»
+      // (Felipe, 17-11): Flow confirmó el pago y es de esta misma solicitud.
+      // marco_pagada = false: deshacerlo no le quita el PAGADO al cobro.
+      if (cobroPagadoAqui) {
+        const { rowCount } = await c.query(
+          `WITH p AS (
+             UPDATE pago_flow SET revision = 'aprobado', revisado_nombre = $3, revisado_at = now(), nota_revision = $4, updated_at = now()
+              WHERE id = $1::uuid AND estado = 'pagado' AND revision = 'por_revisar'
+              RETURNING id, organizacion_id, monto)
+           INSERT INTO conciliacion_pago (organizacion_id, origen, pago_flow_id, cobro_id, monto, via, confianza, aprobado_nombre, marco_pagada)
+           SELECT p.organizacion_id, 'flow', p.id, $2::uuid, p.monto, 'orden', 'exacta', $3, false FROM p`,
+          [s.pago_flow_id, cobroId, 'Sistema · oficina virtual (pagado por Flow)', `Venta online ${s.codigo}: cobro sin factura pagado con su pago de Flow.`]);
+        if (rowCount) notas.push('pago de Flow conciliado solo');
+      }
     }
 
     s = await actualizar(c, s.id, { empresa_id: emp.id, persona_id: per.id, alta_at: new Date() });

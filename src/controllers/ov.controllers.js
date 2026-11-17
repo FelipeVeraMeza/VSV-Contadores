@@ -176,6 +176,14 @@ export const contrato = async (req, res) => {
   try { return res.json({ success: true, contrato: await (await ce()).verContrato(org(req), req.params.id) }); }
   catch (e) { return responderError(res, e, 'ver contrato'); }
 };
+/** La vista previa del editor: el PDF real con lo que hay en pantalla, sin guardar. */
+export const vistaPdfContrato = async (req, res) => {
+  try {
+    const pdf = await (await ce()).vistaPdf(req.body || {});
+    res.set({ 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store', 'Content-Length': pdf.length });
+    return res.end(pdf);
+  } catch (e) { return responderError(res, e, 'vista previa del contrato'); }
+};
 export const guardarContrato = async (req, res) => {
   try {
     const ct = await (await ce()).guardarContrato(org(req), { ...(req.body || {}), id: req.params.id || null }, usuario(req));

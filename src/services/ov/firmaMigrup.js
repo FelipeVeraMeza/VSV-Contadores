@@ -265,6 +265,18 @@ export async function enviarAFirma(id, deps = {}) {
       return { reintentar: true, motivo };
     }
 
+    // 6a · ¿EXISTE EN MIGRUP? (17-11-2026). El 14-11 MiGrup respondió OK y el
+    // documento nunca apareció en la cuenta. Antes quedaba «en firma» sin id, y
+    // la fase 2 (que busca por id) no lo miraba nunca más: la venta se quedaba
+    // colgada. Ahora, si después de buscarlo no aparece, va a la tarea manual con
+    // el aviso de revisar MiGrup ANTES de reenviarlo (Matías pudo haber firmado),
+    // y con lo que respondió MiGrup para saber qué pasó.
+    if (!resultado?.id) {
+      const motivo = `MiGrup respondió OK pero el documento ${nombreDocumento(tomada.codigo)} no apareció en la cuenta${resultado?.resumen ? ` (respuesta: ${resultado.resumen})` : ''}`;
+      await aTareaManual(id, motivo, { aviso: REVISAR_MIGRUP });
+      return { ok: false, motivo, revisar: true };
+    }
+
     // 6 · Salió. Si mientras tanto la solicitud cambió (devolución, firmado subido
     // a mano), el documento existe igual: se guarda su id y se avisa.
     const final = await enTransaccion(async (c) => {
@@ -276,10 +288,10 @@ export async function enviarAFirma(id, deps = {}) {
         return { y, cambio: x.estado };
       }
       const y = await transicionar(c, x, 'en_firma', {
-        actor: 'Sistema', detalle: 'Contrato enviado a firma en MiGrup (automático)',
+        actor: 'Sistema', detalle: `Contrato enviado a firma en MiGrup (automático) · documento ${resultado.id}`,
         campos: { ...sello, migrup_estado: 'enviado', migrup_enviado_at: new Date() },
       });
-      if (!resultado?.id) await anotar(c, y, 'MiGrup no devolvió el identificador del documento: búscalo allá si hay que anularlo.');
+      if (resultado?.resumen) await anotar(c, y, `Respuesta de MiGrup: ${resultado.resumen}`);
       await tareaEsperandoFirma(c, x);
       return { y };
     });

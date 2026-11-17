@@ -112,6 +112,14 @@ describe('Alta de una empresa facturada', () => {
     const { rows } = await q(`SELECT id FROM cobro_mensual WHERE empresa_id = $1`, [alta.empresaId]);
     assert.equal(rows.length, 1);
   });
+  test('C05b P · la factura nace PAGADA y el pago de Flow queda conciliado solo, una sola vez', async () => {
+    const { rows: [c] } = await q(`SELECT estado FROM cobro_mensual WHERE id = $1`, [alta.cobroId]);
+    assert.equal(c.estado, 'PAGADA');
+    const { rows: [p] } = await q(`SELECT revision FROM pago_flow WHERE id = $1`, [s.pago_flow_id]);
+    assert.equal(p.revision, 'aprobado');
+    const { rows } = await q(`SELECT cobro_id FROM conciliacion_pago WHERE pago_flow_id = $1`, [s.pago_flow_id]);
+    assert.equal(rows.length, 1); assert.equal(rows[0].cobro_id, alta.cobroId);
+  });
   test('C06 P · la persona del representante, con correo, teléfono y su cargo', async () => {
     const { rows: [p] } = await q(`SELECT p.*, pe.cargo FROM persona p JOIN persona_empresa pe ON pe.persona_id = p.id WHERE p.id = $1 AND pe.empresa_id = $2`, [alta.personaId, alta.empresaId]);
     assert.equal(p.rut_hash, hash(RUT_REP)); assert.equal(p.estado, 'activo'); assert.equal(p.origen, 'web'); assert.equal(p.cargo, 'Representante legal');
@@ -148,6 +156,15 @@ describe('Alta sin factura (boleta o sin inicio de actividades)', () => {
   test('C23 P · el pago de Flow queda ligado a ese cobro', async () => {
     const { rows: [p] } = await q(`SELECT cobro_id FROM pago_flow WHERE id = $1`, [s.pago_flow_id]);
     assert.equal(p.cobro_id, alta.cobroId);
+  });
+  test('C23b P · y queda conciliado SOLO: aprobado, fuera de «Pagos por aprobar» (17-11-2026)', async () => {
+    const { rows: [p] } = await q(`SELECT revision, revisado_nombre FROM pago_flow WHERE id = $1`, [s.pago_flow_id]);
+    assert.equal(p.revision, 'aprobado'); assert.match(p.revisado_nombre, /Sistema/);
+    const { rows } = await q(`SELECT cobro_id, via, confianza, marco_pagada, monto FROM conciliacion_pago WHERE pago_flow_id = $1`, [s.pago_flow_id]);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].cobro_id, alta.cobroId); assert.equal(rows[0].via, 'orden'); assert.equal(rows[0].marco_pagada, false);
+    assert.equal(Number(rows[0].monto), 53550);
+    assert.equal(await eventoCon(s.id, 'pago de Flow conciliado solo'), true);
   });
   test('C24 C · tampoco la cobra en los 11 meses siguientes', async () => {
     for (let n = 1; n <= 11; n++) assert.equal(await cobraEnMes(alta.empresaId, n), false, `mes ${n}`);

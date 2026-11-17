@@ -22,7 +22,7 @@ import {
 import * as sol from '../../src/services/ov/solicitudes.js';
 import * as adm from '../../src/services/ov/admin.js';
 import { enviarAFirma, barridoFirmas, barridoFirmados, MAX_INTENTOS, MINUTOS_ENVIANDO } from '../../src/services/ov/firmaMigrup.js';
-import { clienteMigrup, ErrorMigrup, ESTADO_MIGRUP } from '../../src/services/migrup/cliente.js';
+import { clienteMigrup, ErrorMigrup, ESTADO_MIGRUP, resumenRespuesta } from '../../src/services/migrup/cliente.js';
 import { leerUltimaPagina } from '../../src/services/migrup/leerPdf.js';
 import { pasadaOficinaVirtual } from '../../src/utils/barridoOficinaVirtual.js';
 import { envioDePrueba } from '../../src/services/ov/correos.js';
@@ -213,12 +213,33 @@ describe('El envío', () => {
     assert.equal(m.aperturas, 0);
     await q(`UPDATE ov_solicitud SET migrup_estado = 'error' WHERE id = $1`, [s1.id]);
   });
-  test('R07 MiGrup no devuelve id: igual queda enviado, y se anota', async () => {
+  test('R07 MiGrup dice OK pero el documento no aparece (caso 14-11): a revisar, NO «en firma» ni reenvío', async () => {
     const s = await aceptada();
     const m = migrup({ id: null });
-    assert.deepEqual(await enviarAFirma(s.id, robot(m)), { ok: true, id: null });
-    assert.equal((await fila(s.id)).migrup_estado, 'enviado');
-    assert.match(await eventos(s.id), /no devolvió el identificador/);
+    const r = await enviarAFirma(s.id, robot(m));
+    assert.equal(r.ok, false); assert.equal(r.revisar, true);
+    const f = await fila(s.id);
+    assert.equal(f.migrup_estado, 'error'); assert.equal(f.estado, 'aceptada');
+    assert.match(f.migrup_error, /no apareció en la cuenta/);
+    assert.match(await eventos(s.id), /Revisa en MiGrup si alcanzó a salir/);
+    // El barrido no lo vuelve a enviar: solo retoma los «pendiente».
+    const m2 = migrup();
+    await barridoFirmas(robot(m2));
+    assert.equal(m2.envios.filter((e) => e.nombre === `${f.codigo}.pdf`).length, 0);
+  });
+  test('R07b con id: queda «en firma» y la respuesta de MiGrup queda en el historial', async () => {
+    const s = await aceptada();
+    const m = migrup();
+    m.abrirSesion = ((orig) => async () => {
+      const ses = await orig();
+      const enviar = ses.cliente.enviarAFirma;
+      ses.cliente.enviarAFirma = async (x) => ({ ...(await enviar(x)), resumen: 'codigo=200 · pdfFirmadoPorMatias=sí' });
+      return ses;
+    })(m.abrirSesion);
+    const r = await enviarAFirma(s.id, robot(m));
+    assert.equal(r.ok, true);
+    assert.equal((await fila(s.id)).estado, 'en_firma');
+    assert.match(await eventos(s.id), /Respuesta de MiGrup: codigo=200/);
   });
   test('R08 ya marcado a mano en MiGrup: el robot no lo envía de nuevo', async () => {
     const s = await aceptada();
@@ -460,7 +481,8 @@ describe('El cliente de MiGrup, contra respuestas de mentira', () => {
       if (r === undefined) throw new Error(`ruta inesperada: ${ruta}`);
       return typeof r === 'function' ? r(cuerpo) : r;
     };
-    return { llamar, pedidos };
+    // `esperar` sin espera: la búsqueda repetida del id (17-11-2026) no demora las pruebas.
+    return { llamar, pedidos, esperar: async () => {} };
   };
   const LOGIN = { 'Usuarios/UsuariosPorRutyClave': { token: 'tok', userLogged: { usuarioId: 'u1' } } };
 
@@ -513,7 +535,7 @@ describe('El cliente de MiGrup, contra respuestas de mentira', () => {
     const s = servidor({ ...LOGIN, 'ProcesoFirma/ProcesoFirmaDocumentos': { codigo: 200, documentos: [{ doctoId: 555 }] } });
     const c = clienteMigrup(s);
     await c.entrar({ run: '1-9', clave: 'c' });
-    assert.deepEqual(await c.enviarAFirma(ENVIO), { id: '555' });
+    assert.equal((await c.enviarAFirma(ENVIO)).id, '555');
     const b = s.pedidos.at(-1).cuerpo;
     assert.equal(b.usuarioId, 'u1'); assert.equal(b.nroDocumentos, 1); assert.equal(b.texto, 'x');
     const d = b.documentos[0];
@@ -693,7 +715,7 @@ describe('El cliente de MiGrup: id, estado y descarga', () => {
   const LOGIN = { 'Usuarios/UsuariosPorRutyClave': { token: 'tok', userLogged: { usuarioId: 'u1' } } };
   const servidor = (rutas) => {
     const pedidos = [];
-    return {
+    const s = {
       pedidos,
       llamar: async (ruta, cuerpo) => {
         pedidos.push({ ruta, cuerpo });
@@ -701,7 +723,10 @@ describe('El cliente de MiGrup: id, estado y descarga', () => {
         if (r === undefined) throw new Error(`ruta inesperada: ${ruta}`);
         return typeof r === 'function' ? r(cuerpo) : r;
       },
+      esperas: 0,
+      esperar: async () => { s.esperas++; },
     };
+    return s;
   };
   const conectado = async (rutas) => { const s = servidor({ ...LOGIN, ...rutas }); const c = clienteMigrup(s); await c.entrar({ run: '1-9', clave: 'c' }); return { s, c }; };
 
@@ -714,16 +739,44 @@ describe('El cliente de MiGrup: id, estado y descarga', () => {
         { idDocumento: 'otro', nombre: 'OV-2026-0001.pdf.copia', fechaCreacion: '2026-11-06T10:00:00', estadoDocumentoId: 3 },
       ] },
     });
-    assert.deepEqual(await c.enviarAFirma(ENVIO), { id: 'nuevo' });
+    const r = await c.enviarAFirma(ENVIO);
+    assert.equal(r.id, 'nuevo');
+    assert.match(r.resumen, /pdfFirmadoPorMatias=sí/);
     const filtro = s.pedidos.at(-1).cuerpo;
     assert.equal(filtro.nombreDocumento, 'OV-2026-0001.pdf'); assert.equal(filtro.idUsuario, 'u1'); assert.equal(filtro.estadoId, 0);
+    assert.equal(s.pedidos.filter((p) => p.ruta === 'Dashboard/ListadoDocumentosConFiltros').length, 1, 'lo encontró a la primera');
   });
-  test('R81 si la búsqueda del id falla, el envío igual cuenta como hecho (id null, sin lanzar)', async () => {
-    const { c } = await conectado({
+  test('R81 si la búsqueda del id falla, lo intenta 3 veces y devuelve id null, sin lanzar', async () => {
+    const { s, c } = await conectado({
       'ProcesoFirma/ProcesoFirmaDocumentos': { codigo: 200, documentos: [{}] },
       'Dashboard/ListadoDocumentosConFiltros': () => { throw new Error('caída'); },
     });
-    assert.deepEqual(await c.enviarAFirma(ENVIO), { id: null });
+    const r = await c.enviarAFirma(ENVIO);
+    assert.equal(r.id, null);
+    assert.equal(s.pedidos.filter((p) => p.ruta === 'Dashboard/ListadoDocumentosConFiltros').length, 3);
+    assert.equal(s.esperas, 2, 'espera entre búsquedas, no antes de la primera');
+  });
+  test('R81b MiGrup tarda en listarlo: aparece en la 2ª búsqueda', async () => {
+    let vueltas = 0;
+    const { c } = await conectado({
+      'ProcesoFirma/ProcesoFirmaDocumentos': { codigo: 200, documentos: [{ nombre: 'OV-2026-0001.pdf' }] },
+      'Dashboard/ListadoDocumentosConFiltros': () => {
+        vueltas++;
+        return { paginatedList: vueltas < 2 ? [] : [{ idDocumento: 'tarde', nombre: 'OV-2026-0001.pdf', estadoDocumentoId: 3 }] };
+      },
+    });
+    assert.equal((await c.enviarAFirma(ENVIO)).id, 'tarde');
+    assert.equal(vueltas, 2);
+  });
+  test('R81c el resumen de la respuesta trae los mensajes y NUNCA el PDF ni la clave de firma', async () => {
+    const b64 = Buffer.from('%PDF-1.7 contenido firmado secreto').toString('base64');
+    const r = resumenRespuesta({ codigo: 200, mensaje: 'Proceso OK', documentos: [{ nombre: 'OV-2026-0001.pdf', base64: b64, error: 'Certificado vencido' }] });
+    assert.match(r, /codigo=200/); assert.match(r, /mensaje=Proceso OK/); assert.match(r, /doc\.error=Certificado vencido/);
+    assert.match(r, /pdfFirmadoPorMatias=sí/);
+    assert.ok(!r.includes(b64.slice(0, 20)), 'no debe llevar el base64');
+    const sinPdf = resumenRespuesta({ codigo: 200, documentos: [{ nombre: 'x.pdf' }] });
+    assert.match(sinPdf, /pdfFirmadoPorMatias=no/);
+    assert.match(resumenRespuesta(null), /codigo=—/);
   });
   test('R82 firmaPosY va con los 8 pt que resta la página de MiGrup', async () => {
     const { s, c } = await conectado({ 'ProcesoFirma/ProcesoFirmaDocumentos': { codigo: 200, documentos: [{ idDocumento: 1 }] } });

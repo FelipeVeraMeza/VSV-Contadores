@@ -355,3 +355,82 @@ describe('Vencimientos: qué plan tiene cada cliente y cuándo vence', () => {
     assert.equal(x.renovacionEnCurso?.id, b.id);
   });
 });
+
+// ---------------------------------------------------------------------------
+// LOS DATOS DEL CONTRATO QUEDAN EN LA FICHA (17-11-2026). «Debe quedar
+// guardado al 100%» (Felipe), con el caso de LINFEL TRANSPORTES: la ficha
+// tenía otros datos y el contrato trae correo, teléfono y representante nuevos.
+// ---------------------------------------------------------------------------
+describe('El alta deja la ficha con los datos del contrato', () => {
+  const RUT_F = rutPrueba(77990555);
+  const RUT_OTRO_REP = rutPrueba(15990555);
+  const REP = rutPrueba(15990666);
+  let empresa; let persona; let ct;
+  before(async () => {
+    if (!hayColumna) return;
+    const { generateHash, encrypt } = await import('../../src/utils/crypto.js');
+    ({ rows: [empresa] } = await q(
+      `INSERT INTO empresa (razon_social, rut_hash, rut_encrypted, organizacion_id, giro, email_corporativo, telefono_corporativo, nombre_rep, rut_rep_hash)
+       VALUES ('FICHA VIEJA QA LTDA', $1, $2, $3, 'Por definir', 'viejo@ejemplo.invalid', '+56911111111', 'Otro Representante', $4) RETURNING id`,
+      [generateHash(RUT_F), encrypt(RUT_F), org, generateHash(RUT_OTRO_REP)]));
+    await q(`INSERT INTO empresa_representante (empresa_id, nombre, rut_hash, email, principal, orden) VALUES ($1, 'Otro Representante', $2, 'otro@ejemplo.invalid', true, 0)`,
+      [empresa.id, generateHash(RUT_OTRO_REP)]);
+    ({ rows: [persona] } = await q(
+      `INSERT INTO persona (nombre, apellidos, rut_hash, organizacion_id, direccion, comuna, estado, origen) VALUES ('Ana', 'Pérez Soto', $1, $2, 'Calle Antigua 1', 'Santiago', 'activo', 'web') RETURNING id`,
+      [generateHash(REP), org]));
+    await q(`INSERT INTO persona_correo (persona_id, correo, correo_norm, tipo, principal) VALUES ($1, 'ana.vieja@ejemplo.invalid', 'ana.vieja@ejemplo.invalid', 'personal', true)`, [persona.id]);
+  });
+
+  test('Q70 C · un contrato con OTRO RUT que el de la ficha no se guarda', { skip: sinMigracion() }, async () => {
+    await assert.rejects(ce.guardarContrato(org, {
+      empresaId: empresa.id, motivo: 'renovacion', meses: 12, inicio: hoy,
+      datos: { ...BASE, repRut: REP, razonSocial: 'FICHA NUEVA QA SPA', rutEmpresa: rutPrueba(77990556), actividades: [{ codigo: '620200' }] },
+    }, EQUIPO, { hoy }), (e) => e.status === 409 && /no es el de FICHA VIEJA QA LTDA/.test(e.message));
+  });
+  test('Q71 P · firmado y pagado: la empresa queda con razón social, giro, correo, teléfono y representante del contrato', { skip: sinMigracion() }, async () => {
+    ct = await ce.guardarContrato(org, {
+      empresaId: empresa.id, motivo: 'renovacion', meses: 12, inicio: hoy,
+      datos: { ...BASE, repRut: REP, razonSocial: 'FICHA NUEVA QA SPA', rutEmpresa: RUT_F, actividades: [{ codigo: '620200' }] },
+    }, EQUIPO, { hoy });
+    await ce.enviarContrato(org, ct.id, EQUIPO, DEPS());
+    const pago = await flowConfirma(q, (await fila(ct.id)).pago_flow_id, 'pagado');
+    const r = await sol.enTransaccion(async (c) => sol.marcarPagadoEquipo(c, (await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [ct.id])).rows[0], pago));
+    await sol.efectosDePagoEquipo(r.s, { emitir: async () => {} });
+    await adm.subirFirmado(org, ct.id, { pdf: PDF }, EQUIPO);
+    assert.ok((await fila(ct.id)).alta_at, 'no se dio de alta');
+    const { rows: [e] } = await q(`SELECT razon_social, giro, tipo_cliente, email_corporativo, telefono_corporativo, whatsapp, nombre_rep, rut_rep_hash FROM empresa WHERE id = $1`, [empresa.id]);
+    const { generateHash } = await import('../../src/utils/crypto.js');
+    assert.equal(e.razon_social, 'FICHA NUEVA QA SPA'); assert.notEqual(e.giro, 'Por definir'); assert.equal(e.tipo_cliente, 'Empresa');
+    assert.equal(e.email_corporativo, BASE.repCorreo); assert.equal(e.telefono_corporativo, BASE.repTelefono); assert.equal(e.whatsapp, BASE.repTelefono);
+    assert.equal(e.nombre_rep, BASE.repNombre); assert.equal(e.rut_rep_hash, generateHash(REP));
+  });
+  test('Q72 P · quien firmó queda como representante principal; el anterior sigue en la lista', { skip: sinMigracion() }, async () => {
+    const { rows } = await q(`SELECT nombre, email, telefono, principal FROM empresa_representante WHERE empresa_id = $1 ORDER BY principal DESC`, [empresa.id]);
+    assert.equal(rows.length, 2);
+    assert.deepEqual([rows[0].nombre, rows[0].email, rows[0].telefono, rows[0].principal], [BASE.repNombre, BASE.repCorreo, BASE.repTelefono, true]);
+    assert.deepEqual([rows[1].nombre, rows[1].principal], ['Otro Representante', false]);
+  });
+  test('Q73 P · la persona del representante: dirección del contrato y su correo como principal (el viejo queda)', { skip: sinMigracion() }, async () => {
+    const { rows: [p] } = await q(`SELECT direccion, comuna FROM persona WHERE id = $1`, [persona.id]);
+    assert.deepEqual([p.direccion, p.comuna], [BASE.repDireccion, BASE.repComuna]);
+    const { rows: c } = await q(`SELECT correo_norm, principal FROM persona_correo WHERE persona_id = $1 ORDER BY principal DESC`, [persona.id]);
+    assert.deepEqual(c.map((x) => [x.correo_norm, x.principal]), [[BASE.repCorreo, true], ['ana.vieja@ejemplo.invalid', false]]);
+    const { rows: t } = await q(`SELECT telefono, principal FROM persona_telefono WHERE persona_id = $1`, [persona.id]);
+    assert.deepEqual(t.map((x) => [x.telefono, x.principal]), [[BASE.repTelefono, true]]);
+  });
+  test('Q74 P · lo que cambió queda anotado (antes → ahora) en el historial y en la auditoría de la ficha', { skip: sinMigracion() }, async () => {
+    const { rows: ev } = await q(`SELECT detalle FROM ov_evento WHERE solicitud_id = $1 AND detalle LIKE '%ficha actualizada%'`, [ct.id]);
+    assert.equal(ev.length, 1); assert.match(ev[0].detalle, /razón social: «FICHA VIEJA QA LTDA» → «FICHA NUEVA QA SPA»/); assert.match(ev[0].detalle, /correo: «viejo@ejemplo\.invalid»/);
+    const { rows: au } = await q(`SELECT accion FROM empresa_auditoria WHERE empresa_id = $1`, [empresa.id]);
+    assert.deepEqual(au.map((x) => x.accion), ['datos_contrato_ov']);
+  });
+});
+
+describe('La vista previa es el PDF real', () => {
+  test('Q75 P · con datos a medias sale el PDF, y con la marca si es de prueba', { skip: sinMigracion() }, async () => {
+    const limpio = await ce.vistaPdf({ ...BASE, repTelefono: '', meses: 12 }, { hoy });
+    const prueba = await ce.vistaPdf({ ...BASE, folio: 'PRUEBA-2026-0001', meses: 12 }, { hoy });
+    assert.equal(limpio.subarray(0, 5).toString(), '%PDF-'); assert.equal(prueba.subarray(0, 5).toString(), '%PDF-');
+    assert.notEqual(limpio.length, prueba.length);
+  });
+});

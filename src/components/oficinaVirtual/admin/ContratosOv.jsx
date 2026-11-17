@@ -8,9 +8,9 @@
 // información en MiGrup» (Felipe). «No tan wow, pero que se vea bien y
 // ordenado».
 //
-// A la izquierda, el contrato tal como va a salir (la misma plantilla del
-// PDF, src/lib/ovContrato.js), con lo que se completó resaltado en verde y lo
-// que falta en rojo. A la derecha, el formulario en cuatro pasos. Se editan
+// A la izquierda, el contrato tal como va a salir: desde el 17-11-2026 es el
+// PDF real (logo, pie, páginas y marca de agua de prueba), regenerado
+// mientras se escribe; lo que falta va entre corchetes. A la derecha, el formulario en cuatro pasos. Se editan
 // datos, plazo, precio, fechas y «acuerdos especiales»; las cláusulas de
 // Matías no. Enviar = el cliente recibe el contrato y el enlace de pago, y
 // va a firma en MiGrup. Servidor: src/services/ov/contratosEquipo.js.
@@ -24,7 +24,7 @@ import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
 import { ovAdmin, abrirBlob } from '@/services/ovApi';
 import { BTN, inputCls } from '@/components/admin/AdminUI';
-import { armarContrato, textoDelContrato } from '@/lib/ovContrato';
+import { armarContrato } from '@/lib/ovContrato';
 import { PLANES_OV, planOv, finDeVigencia, pesos, conPrecioPactado } from '@/lib/ovSolicitud';
 import { buscarComuna, COMUNAS } from '@/lib/comunasChile';
 import { hoyChile } from '@/lib/hoyChile';
@@ -268,16 +268,17 @@ function EditorContrato({ sid, id, empresaInicial = null, onVolver, onGuardado }
   const precioNum = Math.round(Number(String(precio).replace(/[^\d]/g, ''))) || null;
   const plan = conPrecioPactado(planLista, precioNum);
   const fin = /^\d{4}-\d{2}-\d{2}$/.test(inicio) ? finDeVigencia(inicio, meses) : '';
-  const vista = useMemo(() => {
+  const entradaVista = useMemo(() => {
     const comuna = buscarComuna(datos.repComuna);
-    try {
-      return armarContrato({
-        ...datos, repComuna: comuna?.comuna || datos.repComuna, repRegion: comuna?.region || '',
-        meses, precioNeto: precioNum, acuerdos, conPoder, folio: guardado?.codigo || '',
-        fechaContrato: hoy, inicioVigencia: inicio, finVigencia: fin,
-      }, { tolerante: true });
-    } catch { return null; }
+    return {
+      ...datos, repComuna: comuna?.comuna || datos.repComuna, repRegion: comuna?.region || '',
+      meses, precioNeto: precioNum, acuerdos, conPoder, folio: guardado?.codigo || '',
+      fechaContrato: hoy, inicioVigencia: inicio, finVigencia: fin,
+    };
   }, [datos, meses, precioNum, acuerdos, conPoder, guardado?.codigo, hoy, inicio, fin]);
+  // Lo que falta para enviar sale de la plantilla; lo que se VE es el PDF real.
+  const vista = useMemo(() => { try { return armarContrato(entradaVista, { tolerante: true }); } catch { return null; } }, [entradaVista]);
+  const pdfVista = usePdfVista(sid, empresa ? entradaVista : null);
 
   const cuerpo = () => ({
     empresaId: empresa?.id, motivo, meses, precioNeto: precioNum, inicio, acuerdos, conPoder,
@@ -393,7 +394,7 @@ function EditorContrato({ sid, id, empresaInicial = null, onVolver, onGuardado }
 
       <div className="grid grid-cols-1 gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(360px,0.9fr)]">
         {/* IZQUIERDA · el contrato en vivo */}
-        <VistaContrato vista={vista} faltan={faltan} />
+        <VistaContrato vista={vista} faltan={faltan} pdf={pdfVista} hayEmpresa={Boolean(empresa)} />
 
         {/* DERECHA · el formulario */}
         <div className="min-w-0 space-y-3 pb-6 lg:min-h-0 lg:overflow-auto lg:pr-1">
@@ -619,85 +620,113 @@ function EstadoEnvio({ c }) {
 }
 
 // ---------------------------------------------------------------------------
-// La vista del contrato: una hoja, con lo completado en verde y lo que falta en rojo
+// La vista del contrato: EL PDF REAL (17-11-2026)
 // ---------------------------------------------------------------------------
-const escaparRegex = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-function Resaltado({ texto, marcas }) {
-  const partes = useMemo(() => {
-    const lista = [...new Set(marcas)].filter(Boolean).sort((a, b) => b.length - a.length);
-    if (!lista.length) return [texto];
-    const re = new RegExp(`(\\[[^\\]]+\\]|${lista.map(escaparRegex).join('|')})`, 'g');
-    return String(texto).split(re);
-  }, [texto, marcas]);
-  return partes.map((p, i) => {
-    if (i % 2 === 0) return <React.Fragment key={i}>{p}</React.Fragment>;
-    const falta = /^\[[^\]]+\]$/.test(p);
-    return <mark key={i} className={`rounded px-0.5 ${falta ? 'bg-rose-100 text-rose-700' : 'bg-emerald-50 text-emerald-900'}`}>{p}</mark>;
-  });
+// «En la previsualización no sale la marca de agua… el documento completo al
+// 100%» (Felipe). Antes era una copia en HTML: sin logo, pie, páginas ni la
+// marca «PRUEBA — NO FIRMAR». Ahora el servidor arma el mismo PDF con lo que
+// hay en pantalla (POST /ov/contratos/vista.pdf, no guarda nada) y aquí se
+// pintan sus páginas con pdfjs. Con pdfjs, y no un iframe, al regenerarse no
+// vuelve a la página 1 mientras se escribe. Si pdfjs falla, va el iframe.
+
+/** Pide el PDF de la vista 0,7 s después del último cambio. */
+function usePdfVista(sid, entrada) {
+  const [estado, setEstado] = useState({ blob: null, cargando: false, error: null });
+  const clave = entrada ? JSON.stringify(entrada) : null;
+  useEffect(() => {
+    if (!clave) return undefined;
+    let vivo = true;
+    setEstado((e) => ({ ...e, cargando: true }));
+    const t = setTimeout(async () => {
+      try {
+        const blob = await ovAdmin.vistaPdf(sid, JSON.parse(clave));
+        if (vivo) setEstado({ blob, cargando: false, error: null });
+      } catch (x) { if (vivo) setEstado((e) => ({ ...e, cargando: false, error: x.message || 'No se pudo armar el PDF.' })); }
+    }, 700);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [clave, sid]);
+  return estado;
 }
 
-// El texto fijo de la plantilla (con huecos en vez de datos). Un valor del
-// cliente que también aparece ahí («Providencia» de un cliente de Providencia)
-// no se resalta: se pintaría la dirección de la oficina como si fuera un dato.
-const TEXTO_FIJO = textoDelContrato(armarContrato({ tipoCliente: 'empresa', meses: 12, conPoder: true }, { tolerante: true }));
-const esDelPlan = (x) => /^\$/.test(x) || / pesos$| meses$|^\d{1,2} de /.test(x);
+// pdfjs pesa: se carga solo cuando se abre un contrato, una vez.
+let pdfjsListo = null;
+const cargarPdfjs = () => {
+  pdfjsListo ||= Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')])
+    .then(([pdfjs, worker]) => { pdfjs.GlobalWorkerOptions.workerSrc = worker.default; return pdfjs; })
+    .catch((e) => { pdfjsListo = null; throw e; });
+  return pdfjsListo;
+};
 
-function VistaContrato({ vista, faltan }) {
-  if (!vista) return <div className="rounded-xl border border-[#efe8dd] bg-white"><Vacio>Elige una empresa para ver el contrato.</Vacio></div>;
-  const m = vista.marcas.filter((x) => esDelPlan(x) || !TEXTO_FIJO.includes(x));
+function PaginasPdf({ blob }) {
+  const caja = useRef(null);
+  const [sinPdfjs, setSinPdfjs] = useState(false);
+  const [url, setUrl] = useState(null);
+  useEffect(() => {
+    if (!blob) return undefined;
+    let vivo = true;
+    (async () => {
+      try {
+        const pdfjs = await cargarPdfjs();
+        const doc = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+        const ancho = Math.min(Math.max((caja.current?.clientWidth || 720) - 2, 280), 820);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const hojas = [];
+        for (let i = 1; i <= doc.numPages; i++) {
+          const pag = await doc.getPage(i);
+          const escala = ancho / pag.getViewport({ scale: 1 }).width;
+          const vp = pag.getViewport({ scale: escala * dpr });
+          const cv = document.createElement('canvas');
+          cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
+          cv.style.width = `${ancho}px`; cv.style.height = `${Math.floor(vp.height / dpr)}px`;
+          cv.className = 'mx-auto mb-4 block bg-white shadow-[0_1px_3px_rgba(0,0,0,0.08),0_8px_24px_-12px_rgba(0,0,0,0.15)]';
+          cv.setAttribute('aria-label', `Página ${i} de ${doc.numPages}`);
+          await pag.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+          if (!vivo) { doc.destroy(); return; }
+          hojas.push(cv);
+        }
+        doc.destroy();
+        // Se cambian todas las hojas de una vez: el scroll queda donde estaba.
+        if (vivo && caja.current) caja.current.replaceChildren(...hojas);
+      } catch (e) {
+        console.warn('Vista del contrato con pdfjs:', e?.message);
+        if (vivo) setSinPdfjs(true);
+      }
+    })();
+    return () => { vivo = false; };
+  }, [blob]);
+  useEffect(() => {
+    if (!sinPdfjs || !blob) return undefined;
+    const u = URL.createObjectURL(blob);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [sinPdfjs, blob]);
+  if (sinPdfjs) return url ? <iframe title="Vista del contrato" src={`${url}#view=FitH`} className="h-full min-h-[60vh] w-full border-0 bg-white" /> : null;
+  return <div ref={caja} className="w-full" />;
+}
+
+function VistaContrato({ vista, faltan, pdf, hayEmpresa }) {
+  if (!hayEmpresa) return <div className="rounded-xl border border-[#efe8dd] bg-white"><Vacio>Elige una empresa para ver el contrato.</Vacio></div>;
   return (
     <div className="flex h-[65vh] min-w-0 flex-col rounded-xl border border-[#efe8dd] bg-[#f4f1ec] lg:h-auto lg:min-h-0">
       <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#e9e2d6] px-4 py-2">
-        <p className="text-[12px] font-medium text-slate-600">Vista del contrato · versión {vista.version}</p>
-        <p className="flex items-center gap-3 text-[11.5px] text-slate-500">
-          <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-emerald-100 ring-1 ring-emerald-200" /> completado</span>
-          <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-rose-100 ring-1 ring-rose-200" /> falta</span>
+        <p className="text-[12px] font-medium text-slate-600">Vista del contrato{vista?.version ? ` · versión ${vista.version}` : ''} · el PDF tal como sale</p>
+        <p className="flex items-center gap-1.5 text-[11.5px] text-slate-500">
+          {pdf.cargando ? <><Loader2 size={12} className="animate-spin" /> Actualizando…</> : pdf.blob ? <><CheckCircle2 size={12} className="text-emerald-600" /> Al día</> : null}
         </p>
       </div>
       {faltan.length > 0 && (
         <p className="mx-4 mt-3 flex items-start gap-1.5 rounded-lg bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
-          <AlertTriangle size={13} className="mt-px shrink-0" /> Para enviarlo falta: {[...new Set(faltan.map((k) => VistaEtiqueta[k] || k))].join(', ')}.
+          <AlertTriangle size={13} className="mt-px shrink-0" /> Para enviarlo falta: {[...new Set(faltan.map((k) => VistaEtiqueta[k] || k))].join(', ')}. En el PDF va entre corchetes.
+        </p>
+      )}
+      {pdf.error && (
+        <p className="mx-4 mt-3 flex items-start gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-800">
+          <AlertTriangle size={13} className="mt-px shrink-0" /> No se pudo actualizar la vista ({pdf.error}). {pdf.blob ? 'Se ve la última versión.' : ''}
         </p>
       )}
       <div className="min-h-0 flex-1 overflow-auto p-4">
-        <article className="mx-auto max-w-[720px] break-words rounded-sm bg-white px-5 py-7 sm:py-9 text-[12.5px] leading-relaxed text-[#374151] shadow-[0_1px_3px_rgba(0,0,0,0.08),0_8px_24px_-12px_rgba(0,0,0,0.15)] sm:px-12">
-          <h2 className="whitespace-pre-line text-center text-[14px] font-bold text-[#1f2937]">{vista.titulo}</h2>
-          <p className="mt-1 text-center text-[12px] font-semibold text-slate-600">{vista.encabezado.map((x, i) => <React.Fragment key={i}>{i > 0 && ' · '}<Resaltado texto={x} marcas={m} /></React.Fragment>)}</p>
-          {vista.folio && <p className="mt-0.5 text-center text-[11.5px] text-slate-500"><Resaltado texto={vista.folio} marcas={m} /></p>}
-          {vista.lugarFecha && <p className="mt-5 font-semibold"><Resaltado texto={vista.lugarFecha} marcas={m} /></p>}
-          {vista.comparecencia.map((p, i) => <p key={i} className="mt-2 text-justify"><Resaltado texto={p} marcas={m} /></p>)}
-          {vista.clausulas.map((cl) => (
-            <section key={cl.numero} className={`mt-4 ${cl.especial ? '-mx-3 rounded-md border-l-4 border-amber-400 bg-amber-50/60 px-3 py-2' : ''}`}>
-              <h4 className="text-[12.5px] font-bold text-[#188a3e]">{cl.numero}. {cl.titulo}</h4>
-              {cl.parrafos.map((p, i) => <p key={i} className="mt-1.5 text-justify"><Resaltado texto={typeof p === 'string' ? p : p.texto} marcas={m} /></p>)}
-            </section>
-          ))}
-          {vista.anexo && (
-            <section className="mt-8 border-t border-dashed border-slate-300 pt-5">
-              <h4 className="text-[12.5px] font-bold text-[#188a3e]">{vista.anexo.titulo}</h4>
-              <p className="mt-1 text-[11.5px] text-slate-500">{vista.anexo.intro}</p>
-              <table className="mt-3 w-full border border-slate-200 text-[12px]">
-                <tbody>
-                  {vista.anexo.filas.map(([k, v]) => (
-                    <tr key={k} className="border-t border-slate-200 align-top">
-                      <th className="w-[38%] bg-slate-50 px-2 py-1.5 text-left font-semibold text-slate-600">{k}</th>
-                      <td className="px-2 py-1.5"><Resaltado texto={v} marcas={m} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {vista.suscripcion && <p className="mt-6 text-center text-[12px] font-semibold">{vista.suscripcion}</p>}
-            </section>
-          )}
-          <div className="mt-10 grid grid-cols-2 gap-8">
-            {vista.firmas.map((f, i) => (
-              <div key={i} className="border-t border-slate-400 pt-2 text-center text-[11.5px]">
-                {f.map((l, j) => <p key={j} className={j === 0 ? 'font-semibold' : ''}><Resaltado texto={l} marcas={m} /></p>)}
-              </div>
-            ))}
-          </div>
-          {(vista.notas || []).map((n) => <p key={n} className="mt-4 text-[10.5px] text-slate-400">{n}</p>)}
-        </article>
+        {pdf.blob ? <PaginasPdf blob={pdf.blob} />
+          : <p className="flex items-center justify-center gap-2 py-16 text-[13px] text-slate-400"><Loader2 size={14} className="animate-spin" /> Armando el PDF…</p>}
       </div>
     </div>
   );

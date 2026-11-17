@@ -301,6 +301,39 @@ export function validarContrato(entrada = {}, { hoy = hoyChile() } = {}) {
   return { motivo, plan: conPrecioPactado(plan, precioNeto), meses: plan.meses, precioNeto, inicio, fin, acuerdos, conPoder, datos: v.datos };
 }
 
+/**
+ * La empresa del CRM a la que va el contrato (17-11-2026: «debe quedar guardado
+ * al 100%»). El alta copia los datos del contrato a esa ficha, así que el RUT
+ * tiene que ser el suyo: si no, se escribirían en la empresa equivocada. Si la
+ * ficha no tiene RUT, el del contrato no puede ser de otra empresa del CRM.
+ */
+async function empresaDelContrato(c, organizacionId, empresaId, rutContrato) {
+  const rut = cleanRut(String(rutContrato || ''));
+  const mismoRut = async (excluir) => {
+    const { rows: [otra] } = await c.query(
+      `SELECT id, razon_social FROM empresa
+        WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND rut_hash = $2 AND es_prueba IS NOT TRUE AND id <> $3::uuid
+        LIMIT 1`, [organizacionId, generateHash(rut), excluir]);
+    return otra || null;
+  };
+  const { rows: [emp] } = await c.query(
+    `SELECT id, razon_social, rut_encrypted FROM empresa WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`, [empresaId, organizacionId]);
+  if (!emp) throw new ErrorOv('No existe esa empresa en tu CRM.', 404);
+  const rutFicha = cleanRut(String(decrypt(emp.rut_encrypted) || ''));
+  if (rutFicha && rut && rutFicha !== rut) {
+    throw new ErrorOv(`El RUT del contrato (${rutParaMostrar(rut)}) no es el de ${emp.razon_social} en el CRM (${rutParaMostrar(rutFicha)}). Corrige el RUT o elige la empresa correcta.`, 409,
+      { errores: { rutEmpresa: `En el CRM, ${emp.razon_social} tiene el RUT ${rutParaMostrar(rutFicha)}.` } });
+  }
+  if (!rutFicha && rut) {
+    const otra = await mismoRut(emp.id);
+    if (otra) {
+      throw new ErrorOv(`El RUT ${rutParaMostrar(rut)} es de ${otra.razon_social} en el CRM: elige esa empresa.`, 409,
+        { errores: { rutEmpresa: `Ese RUT es de ${otra.razon_social} en el CRM.` } });
+    }
+  }
+  return emp;
+}
+
 /** Crea o actualiza el borrador de un contrato del equipo y genera su PDF. */
 export async function guardarContrato(organizacionId, entrada = {}, usuario, { hoy = hoyChile() } = {}) {
   if (!organizacionId) throw new ErrorOv('Sin organización.', 400);
@@ -308,9 +341,7 @@ export async function guardarContrato(organizacionId, entrada = {}, usuario, { h
   const x = validarContrato(entrada, { hoy });
   const prueba = modoPrueba();
   const id = await enTransaccion(async (c) => {
-    const { rows: [emp] } = await c.query(
-      `SELECT id FROM empresa WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`, [entrada.empresaId, organizacionId]);
-    if (!emp) throw new ErrorOv('No existe esa empresa en tu CRM.', 404);
+    const emp = await empresaDelContrato(c, organizacionId, entrada.empresaId, x.datos.rutEmpresa);
     const campos = {
       ...(await camposDeDatos(c, x.datos)),
       correo: x.datos.repCorreo, monto: x.plan.total, plan_meses: x.meses, precio_neto: x.precioNeto,
@@ -342,6 +373,35 @@ export async function guardarContrato(organizacionId, entrada = {}, usuario, { h
     return s.id;
   });
   return verContrato(organizacionId, id);
+}
+
+// ---------------------------------------------------------------------------
+// LA VISTA PREVIA ES EL PDF REAL (17-11-2026). «En la previsualización no sale
+// la marca de agua… el documento completo al 100%» (Felipe). La vista HTML era
+// una copia: sin logo, sin pie, sin páginas y sin la marca. Ahora el editor
+// pide este PDF con lo que hay en pantalla (sin guardar nada) y lo muestra.
+// La marca «PRUEBA — NO FIRMAR» va cuando el contrato es de prueba, como el
+// que sube el robot a MiGrup.
+// ---------------------------------------------------------------------------
+const CAMPOS_VISTA = [
+  'tipoCliente', 'categoriaSii', 'razonSocial', 'rutEmpresa', 'repNombre', 'repRut', 'repDireccion', 'repComuna', 'repRegion',
+  'repCorreo', 'repTelefono', 'giro', 'codigoActividad', 'situacion', 'domicilioActual', 'operacion', 'acuerdos', 'folio',
+  'fechaContrato', 'inicioVigencia', 'finVigencia',
+];
+export async function vistaPdf(entrada = {}, { hoy = hoyChile() } = {}) {
+  const d = {};
+  for (const k of CAMPOS_VISTA) if (entrada[k] !== undefined && entrada[k] !== null) d[k] = String(entrada[k]).slice(0, k === 'acuerdos' ? MAX_ACUERDOS : 2000);
+  d.actividades = (Array.isArray(entrada.actividades) ? entrada.actividades : []).slice(0, 10)
+    .map((a) => ({ codigo: String(a?.codigo ?? '').slice(0, 10), glosa: String(a?.glosa ?? '').slice(0, 300) }));
+  d.meses = Number(entrada.meses) || PLAN_ANUAL.meses;
+  d.precioNeto = Number(entrada.precioNeto) > 0 ? Math.round(Number(entrada.precioNeto)) : null;
+  d.conPoder = entrada.conPoder === true;
+  for (const k of ['fechaContrato', 'inicioVigencia', 'finVigencia']) if (!/^\d{4}-\d{2}-\d{2}$/.test(d[k] || '')) delete d[k];
+  d.fechaContrato = d.fechaContrato || hoy;
+  const prueba = d.folio ? d.folio.startsWith('PRUEBA-') : modoPrueba();
+  const { MARCA_PRUEBA } = await import('./firmaMigrup.js');
+  const { pdf } = await generarContratoPdf(d, { tolerante: true, marca: prueba ? MARCA_PRUEBA : null });
+  return pdf;
 }
 
 /** El borrador con las fechas que eligió el equipo (la landing usa siempre «hoy»). */

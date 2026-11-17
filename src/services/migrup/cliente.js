@@ -64,11 +64,39 @@ const separarRun = (run) => {
   return { RutUsuario: cuerpo, DVUsuario: dv };
 };
 
+// 17-11-2026: el 14-11 MiGrup respondió codigo 200 y el documento nunca apareció
+// en la cuenta, y no quedó nada para saber por qué. Desde ahora se guarda un
+// RESUMEN de la respuesta del envío: los campos que trae y sus mensajes, nunca el
+// PDF (base64) ni nada de las claves. Solo se dice si vino el PDF firmado por
+// Matías, que es la señal de que su firma pasó.
+const TEXTOS_RESPUESTA = ['mensaje', 'message', 'msg', 'error', 'errores', 'detalle', 'descripcion', 'estado', 'status'];
+export function resumenRespuesta(r) {
+  const texto = (o) => TEXTOS_RESPUESTA.filter((k) => o?.[k] != null && o[k] !== '')
+    .map((k) => `${k}=${typeof o[k] === 'object' ? JSON.stringify(o[k]) : String(o[k])}`.slice(0, 200));
+  const docs = Array.isArray(r?.documentos) ? r.documentos : [];
+  const d = docs[0] || null;
+  const b64 = String(d?.base64 || '').replace(/^data:application\/pdf;base64,/, '');
+  const conPdf = b64.length >= 8 && Buffer.from(b64.slice(0, 8), 'base64').subarray(0, 5).toString('latin1') === '%PDF-';
+  return [
+    `codigo=${r?.codigo ?? '—'}`,
+    `campos=[${Object.keys(r || {}).join(',')}]`,
+    ...texto(r),
+    `documentos=${docs.length}`,
+    ...(d ? [`doc.campos=[${Object.keys(d).join(',')}]`, `doc.nombre=${d.nombre ?? '—'}`, `pdfFirmadoPorMatias=${conPdf ? 'sí' : 'no'}`, ...texto(d).map((t) => `doc.${t}`)] : []),
+  ].join(' · ').slice(0, 900);
+}
+
+// Tras el envío, MiGrup puede tardar en listar el documento: se busca varias veces.
+export const BUSQUEDAS_DEL_ID = 3;
+export const ESPERA_BUSQUEDA_MS = 4000;
+const dormir = (ms) => new Promise((r) => { setTimeout(r, ms); });
+
 /**
  * Las llamadas a MiGrup.
- * @param llamar  (ruta, cuerpo, token) => respuesta JSON. Inyectable en las pruebas.
+ * @param llamar   (ruta, cuerpo, token) => respuesta JSON. Inyectable en las pruebas.
+ * @param esperar  (ms) => promesa; las pruebas pasan una que no espera.
  */
-export function clienteMigrup({ llamar }) {
+export function clienteMigrup({ llamar, esperar = dormir }) {
   let token = null;
   let usuarioId = null;
   const pedir = (ruta, cuerpo) => llamar(ruta, cuerpo, token);
@@ -139,15 +167,18 @@ export function clienteMigrup({ llamar }) {
       } catch (e) {
         throw new ErrorMigrup(e.message, { antesDeEnviar: false });
       }
-      if (r?.codigo !== 200) throw new ErrorMigrup(`MiGrup respondió ${r?.codigo ?? 'sin código'} al enviar a firma.`, { antesDeEnviar: false });
+      const resumen = resumenRespuesta(r);
+      if (r?.codigo !== 200) throw new ErrorMigrup(`MiGrup respondió ${r?.codigo ?? 'sin código'} al enviar a firma (${resumen}).`, { antesDeEnviar: false });
       const d = Array.isArray(r.documentos) ? r.documentos[0] : null;
       let id = d?.idDocumento ?? d?.doctoId ?? d?.documentoId ?? d?.id ?? null;
-      // La página no recibe el id (ver arriba): se busca por el nombre. Si eso
-      // falla, el documento SALIÓ igual: nunca se lanza desde acá.
-      if (id === null) {
+      // La página no recibe el id (ver arriba): se busca por el nombre, varias
+      // veces. Nunca se lanza desde acá: el documento pudo haber salido. Si no
+      // aparece, quien llama decide (firmaMigrup.js lo manda a revisar).
+      for (let i = 0; id === null && i < BUSQUEDAS_DEL_ID; i++) {
+        if (i > 0) await esperar(ESPERA_BUSQUEDA_MS);
         try { id = (await api.buscarDocumento(nombre))?.id ?? null; } catch { id = null; }
       }
-      return { id: id === null ? null : String(id) };
+      return { id: id === null ? null : String(id), resumen };
     },
 
     /** Todos los documentos de la cuenta, por id. */
