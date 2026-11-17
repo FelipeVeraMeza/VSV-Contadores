@@ -278,7 +278,8 @@ function EditorContrato({ sid, id, empresaInicial = null, onVolver, onGuardado }
   }, [datos, meses, precioNum, acuerdos, conPoder, guardado?.codigo, hoy, inicio, fin]);
   // Lo que falta para enviar sale de la plantilla; lo que se VE es el PDF real.
   const vista = useMemo(() => { try { return armarContrato(entradaVista, { tolerante: true }); } catch { return null; } }, [entradaVista]);
-  const pdfVista = usePdfVista(sid, empresa ? entradaVista : null);
+  // Sin esperar la empresa: la vista se ve apenas se empieza a escribir.
+  const pdfVista = usePdfVista(sid, entradaVista);
 
   const cuerpo = () => ({
     empresaId: empresa?.id, motivo, meses, precioNeto: precioNum, inicio, acuerdos, conPoder,
@@ -394,7 +395,7 @@ function EditorContrato({ sid, id, empresaInicial = null, onVolver, onGuardado }
 
       <div className="grid grid-cols-1 gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(360px,0.9fr)]">
         {/* IZQUIERDA · el contrato en vivo */}
-        <VistaContrato vista={vista} faltan={faltan} pdf={pdfVista} hayEmpresa={Boolean(empresa)} />
+        <VistaContrato vista={vista} faltan={faltan} pdf={pdfVista} />
 
         {/* DERECHA · el formulario */}
         <div className="min-w-0 space-y-3 pb-6 lg:min-h-0 lg:overflow-auto lg:pr-1">
@@ -704,8 +705,7 @@ function PaginasPdf({ blob }) {
   return <div ref={caja} className="w-full" />;
 }
 
-function VistaContrato({ vista, faltan, pdf, hayEmpresa }) {
-  if (!hayEmpresa) return <div className="rounded-xl border border-[#efe8dd] bg-white"><Vacio>Elige una empresa para ver el contrato.</Vacio></div>;
+function VistaContrato({ vista, faltan, pdf }) {
   return (
     <div className="flex h-[65vh] min-w-0 flex-col rounded-xl border border-[#efe8dd] bg-[#f4f1ec] lg:h-auto lg:min-h-0">
       <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#e9e2d6] px-4 py-2">
