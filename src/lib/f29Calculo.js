@@ -120,7 +120,7 @@ export const lineasSii = (d = {}) => [
  * @param d         declaración ya calculada
  * @param anterior  declaración del mes anterior (o null)
  * @param ctx       { docsSinPeriodo, liquidacionesSinAprobar, trabajadores,
- *                    moroso, umbralVariacion, historial3 }
+ *                    moroso, umbralVariacion, historial3, tasaPpmSinDato }
  */
 export const alertasF29 = (d = {}, anterior = null, ctx = {}) => {
     const out = [];
@@ -134,8 +134,19 @@ export const alertasF29 = (d = {}, anterior = null, ctx = {}) => {
         out.push({ codigo: 'remanente', nivel: 'error',
             texto: `El remanente anterior ($${r(d.remanente_anterior).toLocaleString('es-CL')}) no calza con el que dejó el mes pasado ($${r(anterior.remanente_siguiente).toLocaleString('es-CL')}).` });
     }
-    if (n(d.tasa_ppm) === 0 && r(d.base_ppm) > 0) {
-        out.push({ codigo: 'ppm', nivel: 'aviso', texto: 'Hay ingresos pero la tasa de PPM es 0 %.' });
+    // LA TASA DEL PPM (código 115) · 17-11-2026
+    // Al 17-11 ningún cliente tenía la tasa en su ficha: los 223 F29 de
+    // septiembre y octubre calculaban PPM $0. Era un aviso amarillo y pasaba
+    // de largo. Ahora se distinguen dos casos:
+    //   · NO HAY TASA (la ficha está vacía y nadie la ingresó a mano): es un
+    //     error, porque declarar así deja el PPM sin pagar.
+    //   · LA TASA ES 0 A PROPÓSITO (la ficha dice 0 %, p. ej. suspensión por
+    //     pérdida tributaria): queda como aviso, para que se vea.
+    if (ctx.tasaPpmSinDato && r(d.base_ppm) > 0) {
+        out.push({ codigo: 'ppm_falta', nivel: 'error',
+            texto: 'Falta la tasa de PPM (código 115) de este cliente: el PPM quedó en $0. Cárgala en «Ficha del cliente» o escríbela en «Tasa PPM».' });
+    } else if (n(d.tasa_ppm) === 0 && r(d.base_ppm) > 0) {
+        out.push({ codigo: 'ppm', nivel: 'aviso', texto: 'Hay ingresos pero la tasa de PPM es 0 % (así está en la ficha del cliente).' });
     }
     if (r(d.honorarios_brutos) > 0 && n(d.tasa_retencion) === 0) {
         out.push({ codigo: 'retencion', nivel: 'error', texto: 'Hay honorarios recibidos pero la tasa de retención es 0 %.' });

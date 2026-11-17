@@ -24,9 +24,10 @@ import { ESTADO_F29, periodoQueToca, periodoValido, nombrePeriodo, diasHasta } f
 import {
     listarF29Api, generarF29Api, estadoMasivoF29Api, avisarF29Api, progresoAvisosF29Api,
     extraerF29Api, progresoExtraccionF29Api, vistaAvisoF29Api, leerIndicadoresApi, guardarIndicadoresApi, leerOFallar,
-    comenzarF29Api, mesesF29Api, problemasExtraccionF29Api,
+    comenzarF29Api, mesesF29Api, problemasExtraccionF29Api, tasasPpmApi,
 } from '@/services/declaracionesService';
 import { PanelProblemasSii, ModalClaveSii } from './ClavesSii';
+import { ModalTasasPpm } from './TasasPpm';
 import { descargarCsv } from '@/services/rrhhReportes';
 import {
     clp, fechaCorta, claveCamel, Boton, ModalEstado, ModalAviso, BarraProgreso, Modal, Campo, inputCls,
@@ -190,6 +191,14 @@ const IvaMensual = () => {
         catch { setProblemas([]); }
     }, [sid, periodo]);
     useEffect(() => { cargarProblemas(); }, [cargarProblemas]);
+
+    // LA TASA DE PPM (código 115) de cada cliente del mes · 17-11-2026.
+    const [tasasPpm, setTasasPpm] = useState(null);
+    const cargarTasas = useCallback(async () => {
+        if (!sid) return;
+        try { setTasasPpm(await leerOFallar(tasasPpmApi(sid, periodo))); } catch { setTasasPpm(null); }
+    }, [sid, periodo]);
+    useEffect(() => { cargarTasas(); }, [cargarTasas]);
 
     const [indicadores, setIndicadores] = useState(null);
     const cargarIndicadores = useCallback(async () => {
@@ -471,10 +480,18 @@ const IvaMensual = () => {
                     Falta la UTM de {[!indicadores.anterior?.utm && nombrePeriodo(indicadores.anterior.periodo), !indicadores.actual?.utm && nombrePeriodo(periodo)].filter(Boolean).join(' y ')}: sin ella el remanente no se reajusta.
                 </Aviso>
             )}
+            {tasasPpm?.faltan > 0 && (
+                <Aviso icono={AlertTriangle} tono="red"
+                    accion={<Boton onClick={() => setModal({ tipo: 'tasasPpm' })}>Cargar tasas</Boton>}>
+                    <span className="font-medium">{tasasPpm.faltan} cliente{tasasPpm.faltan === 1 ? '' : 's'} sin tasa de PPM (código 115)</span>: su PPM sale en $0.
+                    {' '}Se escriben todas juntas y el F29 se recalcula solo.
+                </Aviso>
+            )}
             {extraccion && (extraccion.activo || extraccion.errores?.length > 0) && (
                 // Los errores van ordenados en la franja de abajo, no como lista roja acá.
                 <BarraProgreso progreso={{ ...extraccion, errores: [] }} texto={extraccion.activo ? 'Extrayendo del SII con las claves de cada cliente…'
-                    : `Extracción terminada: ${extraccion.exitos} listas, ${extraccion.fallidos} con error`} />
+                    : `Extracción terminada: ${extraccion.exitos} listas, ${extraccion.fallidos} con error`
+                        + (extraccion.reutilizadas ? ` · ${extraccion.reutilizadas} sin entrar al SII (ya estaban descargadas)` : '')} />
             )}
             <PanelProblemasSii problemas={problemas} esAdmin={esAdmin}
                 onArreglar={setClaveDe} onAbrir={(p) => setAbierto(p.id)} />
@@ -693,7 +710,7 @@ const IvaMensual = () => {
                 <DetalleF29 key={abierto} id={abierto} equipo={equipo} esAdmin={esAdmin} onIr={(id) => { setPedirComenzar(false); setAbierto(id); }}
                     pedirComenzar={pedirComenzar} problema={problemas.find(p => p.id === abierto) || null}
                     onCerrar={() => { setPedirComenzar(false); setAbierto(null); }}
-                    onCambio={() => { cargar(); cargarProblemas(); if (vista === 'clientes') cargarMatriz(); }} />
+                    onCambio={() => { cargar(); cargarProblemas(); cargarTasas(); if (vista === 'clientes') cargarMatriz(); }} />
             )}
             {modal?.tipo === 'aviso' && (
                 <ModalAviso titulo={modal.aviso === 'disponible' ? 'Avisar «F29 disponible para pago»' : 'Avisar «F29 declarado»'}
@@ -716,6 +733,12 @@ const IvaMensual = () => {
                 const sinDatos = new Set(problemas.filter(p => p.origen === 'ficha').map(p => p.id));
                 const conDatos = aptas.filter(d => !sinDatos.has(d.id));
                 const saltadas = aptas.length - conDatos.length;
+                // Las que ya se bajaron del SII después de cerrar el mes (desde
+                // Contabilidad o desde aquí) no vuelven a entrar al SII (17-11-2026).
+                const [pa, pm] = periodo.split('-').map(Number);
+                const cierre = new Date(pa, pm, 1);
+                const yaBajadas = conDatos.filter(d => d.extraidoAt && new Date(d.extraidoAt) >= cierre).length;
+                const alSii = conDatos.length - yaBajadas;
                 return (
                     <Modal titulo={`Extraer del SII · F29 de ${nombrePeriodo(periodo)}`} subtitulo="Cada cliente con sus propias claves"
                         onCerrar={() => setModal(null)}
@@ -735,8 +758,17 @@ const IvaMensual = () => {
                                 fallarían igual. Están en la franja «no se pueden extraer», con el botón para completarlas.
                             </p>
                         )}
+                        {yaBajadas > 0 && (
+                            <p className="text-[12px] text-sky-900 bg-sky-50 border border-sky-200 rounded-md px-3 py-2">
+                                <strong>{yaBajadas}</strong> ya se descargaron del SII después de cerrar {nombrePeriodo(periodo)}
+                                (desde Contabilidad o desde aquí): no se vuelve a entrar, solo se recalculan con esos documentos.
+                                Para bajar una de nuevo, usa «Extraer del SII» en su detalle.
+                            </p>
+                        )}
                         <p className="text-[12px] text-slate-500">
-                            El robot entra al SII de a un cliente: calcula cerca de un minuto por cliente. Puedes seguir trabajando;
+                            El robot entra al SII de a un cliente: {alSii > 0
+                                ? <>calcula cerca de un minuto por cliente ({alSii} {alSii === 1 ? 'entra' : 'entran'} al SII).</>
+                                : <>esta vez ninguna necesita entrar.</>} Puedes seguir trabajando;
                             al terminar, la franja dice cuáles tuvieron la clave rechazada.
                         </p>
                     </Modal>
@@ -753,6 +785,11 @@ const IvaMensual = () => {
                             if (d) await extraer([d]);
                         }
                     }} />
+            )}
+            {modal?.tipo === 'tasasPpm' && tasasPpm && (
+                <ModalTasasPpm sid={sid} periodo={periodo} clientes={tasasPpm.clientes || []}
+                    onCerrar={() => setModal(null)}
+                    onGuardado={async () => { setModal(null); await Promise.all([cargar(), cargarTasas()]); }} />
             )}
             {modal?.tipo === 'utm' && indicadores && (
                 <ModalUtm indicadores={indicadores} onGuardar={guardarUtm} onCerrar={() => setModal(null)} />

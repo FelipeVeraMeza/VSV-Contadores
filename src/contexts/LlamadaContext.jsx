@@ -38,10 +38,14 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
     PhoneOff, Users, Minimize2, Maximize2, Loader2, CheckCircle2, GripHorizontal, Video, ChevronDown,
+    UserPlus, X, Link2, Check,
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import SalaJitsi from '@/components/reuniones/SalaJitsi';
-import { entrarReunionApi, salirReunionApi, terminarReunionApi } from '@/services/reunionesService';
+import {
+    entrarReunionApi, salirReunionApi, terminarReunionApi, agregarParticipanteApi,
+} from '@/services/reunionesService';
+import { getCatalogosApi } from '@/services/personaService';
 
 const getUser = () => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } };
 const getSessionId = () => getUser().sessionId;
@@ -139,6 +143,116 @@ const NotaFinalModal = ({ reunion, onListo, onSaltar }) => {
 };
 
 // ---------------------------------------------------------------------
+// INVITAR DESDE DENTRO DE LA LLAMADA (17-11-2026)
+// ---------------------------------------------------------------------
+// Lo que pasó: Mati abrió una sala y no encontró cómo sumar a nadie. Estando
+// en la llamada, la pantalla de Reuniones es puro video; invitar existía solo
+// en «gestionar», que se ve recién al achicar la llamada y volver a la lista.
+// Quien está hablando no va a encontrar eso. Por eso el botón va en la barra.
+const InvitarModal = ({ reunion, onCerrar, onAgregado }) => {
+    const [usuarios, setUsuarios] = useState(null);   // null = cargando
+    const [error, setError] = useState('');
+    const [enviando, setEnviando] = useState(null);
+    const [copiado, setCopiado] = useState(false);
+
+    useEffect(() => {
+        let vivo = true;
+        (async () => {
+            try {
+                const r = await getCatalogosApi(getSessionId());
+                const d = await r.json();
+                if (!d.success) throw new Error(d.message || 'No se pudo leer la lista del equipo.');
+                if (vivo) setUsuarios(d.ejecutivos || []);
+            } catch (e) { if (vivo) { setUsuarios([]); setError(e.message); } }
+        })();
+        return () => { vivo = false; };
+    }, []);
+
+    const yaEstan = new Set((reunion.participantes || []).map((p) => p.id));
+    const yo = getUser().id;
+    const libres = (usuarios || []).filter((u) => u.id !== yo && !yaEstan.has(u.id));
+    const equipo = libres.filter((u) => !u.esCliente);
+    const clientes = libres.filter((u) => u.esCliente);
+
+    const invitar = async (u) => {
+        setEnviando(u.id);
+        try {
+            const r = await agregarParticipanteApi(getSessionId(), reunion.id, u.id);
+            const d = await r.json();
+            if (!d.success) throw new Error(d.message);
+            if (d.reunion) onAgregado(d.reunion);
+            toast({ title: `Invitaste a ${u.nombre}`, description: 'Le llegó el aviso por la campana.' });
+        } catch (e) {
+            toast({ variant: 'destructive', title: 'No se pudo invitar', description: e.message });
+        } finally { setEnviando(null); }
+    };
+
+    const copiar = async () => {
+        try { await navigator.clipboard.writeText(reunion.enlace); setCopiado(true); setTimeout(() => setCopiado(false), 2000); }
+        catch { toast({ variant: 'destructive', title: 'No se pudo copiar', description: reunion.enlace }); }
+    };
+
+    const fila = (u) => (
+        <div key={u.id} className="flex items-center gap-2 px-3 py-1.5 border-b border-[#efe8dd] last:border-0">
+            <span className="text-xs text-slate-700 truncate flex-1">{u.nombre}</span>
+            <button onClick={() => invitar(u)} disabled={!!enviando}
+                className="flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 rounded-md px-2 py-1 disabled:opacity-50 shrink-0">
+                {enviando === u.id ? <Loader2 size={12} className="animate-spin" /> : <UserPlus size={12} />} Invitar
+            </button>
+        </div>
+    );
+
+    return (
+        <div className="fixed inset-0 z-[130] bg-black/50 flex items-center justify-center p-4" onClick={onCerrar}>
+            <div className="w-full max-w-sm bg-white rounded-2xl border border-[#efe8dd] shadow-2xl max-h-[80vh] flex flex-col"
+                onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center justify-between px-4 pt-4 pb-2 shrink-0">
+                    <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-slate-900">Invitar a la reunión</h3>
+                        <p className="text-[11px] text-slate-500 truncate">«{reunion.titulo}»</p>
+                    </div>
+                    <button onClick={onCerrar} className="text-slate-400 hover:text-red-500"><X size={16} /></button>
+                </div>
+
+                <div className="px-4 pb-4 overflow-y-auto space-y-3">
+                    {usuarios === null ? (
+                        <p className="flex items-center gap-2 text-[11px] text-slate-400 py-3"><Loader2 size={12} className="animate-spin" /> Cargando el equipo…</p>
+                    ) : error ? (
+                        <p className="text-[11px] text-red-600 py-2">{error}</p>
+                    ) : (
+                        <>
+                            <div>
+                                <p className="text-[11px] font-semibold text-slate-500 mb-1">Equipo</p>
+                                {equipo.length ? (
+                                    <div className="border border-[#efe8dd] rounded-lg overflow-hidden">{equipo.map(fila)}</div>
+                                ) : <p className="text-[11px] text-slate-400">Ya están todos invitados.</p>}
+                            </div>
+                            {clientes.length > 0 && (
+                                <div>
+                                    <p className="text-[11px] font-semibold text-slate-500 mb-1">Cuentas de cliente (entran desde su Inicio)</p>
+                                    <div className="border border-[#efe8dd] rounded-lg overflow-hidden">{clientes.map(fila)}</div>
+                                </div>
+                            )}
+                        </>
+                    )}
+
+                    {reunion.enlace && (
+                        <div>
+                            <p className="text-[11px] font-semibold text-slate-500 mb-1">Alguien de fuera</p>
+                            <button onClick={copiar}
+                                className="w-full flex items-center justify-center gap-1.5 border border-[#efe8dd] hover:bg-slate-50 rounded-lg py-1.5 text-[11px] font-semibold text-slate-700">
+                                {copiado ? <Check size={12} className="text-emerald-600" /> : <Link2 size={12} />}
+                                {copiado ? 'Enlace copiado' : 'Copiar enlace de la sala'}
+                            </button>
+                        </div>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+// ---------------------------------------------------------------------
 export const LlamadaProvider = ({ children }) => {
     const navigate = useNavigate();
 
@@ -146,6 +260,7 @@ export const LlamadaProvider = ({ children }) => {
     const [modo, setModo] = useState('dock');       // 'dock' (quiere ir acoplada) | 'flotante' (con video) | 'mini' (píldora)
     const [hueco, setHueco] = useState(null);       // el div que dejó la pantalla de Reuniones
     const [pedirNota, setPedirNota] = useState(null);
+    const [invitando, setInvitando] = useState(false);
     // Sube al colgar: la lista de reuniones lo mira para volver a leerse sola.
     const [cambios, setCambios] = useState(0);
 
@@ -365,6 +480,15 @@ export const LlamadaProvider = ({ children }) => {
                             </span>
                         )}
 
+                        {/* El cliente no invita: su cuenta no ve al equipo. */}
+                        {!mini && getUser()?.rol !== 'Cliente' && (
+                            <button onClick={() => setInvitando(true)} title="Invitar a alguien a esta reunión"
+                                className={`flex items-center gap-1.5 rounded-lg text-slate-200 hover:text-white hover:bg-slate-700 shrink-0 transition-colors ${
+                                    acoplada ? 'px-2.5 py-1.5 text-[11px] font-semibold' : 'h-7 w-7 justify-center'}`}>
+                                <UserPlus size={13} />{acoplada && 'Invitar'}
+                            </button>
+                        )}
+
                         {acoplada ? (
                             <button onClick={minimizar} title="Achicarla y seguir trabajando"
                                 className="flex items-center justify-center h-7 w-7 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 shrink-0 transition-colors">
@@ -405,6 +529,20 @@ export const LlamadaProvider = ({ children }) => {
                     </div>
                 </div>,
                 document.body,
+            )}
+
+            {/* Solo mientras la llamada sigue: si se cuelga con esto abierto, se va. */}
+            {llamada && invitando && (
+                <InvitarModal
+                    reunion={llamada.reunion}
+                    onCerrar={() => setInvitando(false)}
+                    onAgregado={(reunion) => {
+                        // Se cambia SOLO la reunión: sala, dominio y jwt quedan
+                        // iguales, así que el video no se vuelve a montar.
+                        setLlamada((prev) => (prev ? { ...prev, reunion } : prev));
+                        setCambios((n) => n + 1);
+                    }}
+                />
             )}
 
             {pedirNota && (

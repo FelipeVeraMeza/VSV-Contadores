@@ -15,11 +15,14 @@ export const mesesF29Api = (sid, hasta, meses = 6) => fetchWithAuth(`/iva/meses?
 export const vistaAvisoF29Api = (sid, id, tipo) => fetchWithAuth(`/iva/${id}/aviso?tipo=${tipo}`, sid);
 export const avisarF29Api = (sid, data) => fetchWithAuth('/iva/avisar', sid, { method: 'POST', body: data });
 export const progresoAvisosF29Api = (sid) => fetchWithAuth('/iva/avisar/progreso', sid);
-export const extraerF29Api = (sid, ids) => fetchWithAuth('/iva/extraer', sid, { method: 'POST', body: { ids } });
+// `forzar`: volver a entrar al SII aunque el mes ya esté descargado (17-11-2026).
+export const extraerF29Api = (sid, ids, forzar = false) => fetchWithAuth('/iva/extraer', sid, { method: 'POST', body: { ids, forzar } });
 export const progresoExtraccionF29Api = (sid) => fetchWithAuth('/iva/extraer/progreso', sid);
 export const problemasExtraccionF29Api = (sid, periodo) => fetchWithAuth(`/iva/extraer/problemas?periodo=${periodo}`, sid);
 export const guardarClaveSiiApi = (sid, empresaId, datos) => fetchWithAuth(`/iva/clave-sii/${empresaId}`, sid, { method: 'PUT', body: datos });
-export const leerIndicadoresApi = (sid, periodo) => fetchWithAuth(`/iva/indicadores?periodo=${periodo}`, sid);
+export const tasasPpmApi = (sid, periodo) => fetchWithAuth(`/iva/ppm?periodo=${periodo}`, sid);
+export const guardarTasasPpmApi = (sid, periodo, tasas) => fetchWithAuth('/iva/ppm', sid, { method: 'PUT', body: { periodo, tasas } });
+export const leerIndicadoresApi =(sid, periodo) => fetchWithAuth(`/iva/indicadores?periodo=${periodo}`, sid);
 export const guardarIndicadoresApi = (sid, data) => fetchWithAuth('/iva/indicadores', sid, { method: 'PUT', body: data });
 
 // La ficha tributaria vive en los dos módulos (ver previred.routes.js).

@@ -28,6 +28,10 @@ import {
   generarLineasAsiento, construirGlosa, calcularMontos,
   claveDeDocumento, claveDeComprobante, esNota, esNotaCredito,
 } from '@/lib/documento';
+// La cuenta de gasto de cada compra con su semáforo (17-11-2026).
+import {
+  cuentasAprendidas, proponerCuentaGasto, buscarCuentas, NIVEL_CUENTA, rutLimpio,
+} from '@/lib/cuentaSugerida';
 import { API_BASE_URL } from '../../../config.js';
 const MESES = [
   { value: '01', label: 'ENERO' }, { value: '02', label: 'FEBRERO' },
@@ -139,6 +143,51 @@ const COLOR_MAP = {
 // asientos distintos según desde dónde se contabilice.
 const calcLineasDefault = (doc, tipo) => generarLineasAsiento(doc, tipo);
 
+// Las cuentas de un asiento de compra que NO son el gasto.
+const CUENTAS_NO_GASTO = new Set([CUENTAS.IVA_CREDITO, CUENTAS.PROVEEDORES]);
+
+// ---------------------------------------------------------------------------
+// ELEGIR UNA CUENTA ESCRIBIENDO · 17-11-2026
+// ---------------------------------------------------------------------------
+// «Que me ayude con la cuenta contable, pero más amigable.» Antes era una
+// lista de 197 cuentas por código, y había que saber que internet está en
+// «TELEFONOS TELEX CORREO». Ahora se escribe lo que es —arriendo, luz,
+// internet, bencina— o el código, y se elige con flechas y Enter.
+// La lista va dentro de la celda y no flotando: la tabla del asiento tiene
+// scroll horizontal y una lista flotante quedaba cortada.
+const SelectorCuenta = ({ opciones, actual, onElegir, onCerrar }) => {
+  const [q, setQ] = useState('');
+  const [i, setI] = useState(0);
+  const lista = useMemo(() => buscarCuentas(opciones, q, 8), [opciones, q]);
+  React.useEffect(() => { setI(0); }, [q]);
+  return (
+    <div onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) onCerrar(); }}>
+      <input autoFocus value={q} onChange={(e) => setQ(e.target.value)}
+        placeholder="Escribe: arriendo, luz, internet, bencina o el código"
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') onCerrar();
+          else if (e.key === 'ArrowDown') { e.preventDefault(); setI(x => Math.min(x + 1, lista.length - 1)); }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); setI(x => Math.max(x - 1, 0)); }
+          else if (e.key === 'Enter' && lista[i]) { e.preventDefault(); onElegir(lista[i].codigo); }
+        }}
+        className="w-full bg-white border border-blue-400 rounded-md px-2 py-1 text-[11px] text-slate-900 focus:outline-none" />
+      <ul className="mt-1 border border-slate-200 rounded-md max-h-48 overflow-y-auto bg-white">
+        {lista.map((c, k) => (
+          <li key={c.codigo}>
+            <button type="button" onMouseDown={(e) => { e.preventDefault(); onElegir(c.codigo); }}
+              className={`w-full text-left px-2 py-1 text-[11px] flex gap-2 ${k === i ? 'bg-blue-50' : 'hover:bg-slate-50'}`}>
+              <span className="font-mono text-slate-500 shrink-0">{c.codigo}</span>
+              <span className="text-slate-800 truncate">{c.descripcion}</span>
+              {c.codigo === actual && <span className="ml-auto text-[10px] text-slate-400 shrink-0">actual</span>}
+            </button>
+          </li>
+        ))}
+        {!lista.length && <li className="px-2 py-1.5 text-[11px] text-slate-400">Ninguna cuenta con «{q}».</li>}
+      </ul>
+    </div>
+  );
+};
+
 // ---------------------------------------------------------------------------
 // UN ASIENTO EN LA REVISIÓN PREVIA
 // ---------------------------------------------------------------------------
@@ -203,6 +252,17 @@ const AsientoRevision = React.memo(({ r, plan = [], getNombre, onCambiarCuenta, 
           <span className="text-[10px] text-slate-500 truncate max-w-[15rem]">{quien}</span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          {/* EL SEMÁFORO DE LA CUENTA DE GASTO (17-11-2026): dice si la
+              cuenta propuesta es la de siempre, una sugerida o ninguna. */}
+          {r.propuesta && (() => {
+            const n = NIVEL_CUENTA[editada ? 'manual' : r.propuesta.nivel];
+            return (
+              <span title={editada ? 'Cuenta elegida en esta revisión' : `Propuesta: ${r.propuesta.motivo}`}
+                className={`flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border whitespace-nowrap ${n.tono}`}>
+                <span className={`h-1.5 w-1.5 rounded-full ${n.punto}`} /> {n.t}
+              </span>
+            );
+          })()}
           {editada && (
             <button onClick={() => onDeshacer?.(doc, tipoMov)} title="Volver a la cuenta propuesta"
               className="text-[8px] font-black uppercase tracking-wider text-blue-700 bg-blue-500/10 border border-blue-500/20 px-1.5 py-0.5 rounded hover:bg-blue-500/20">
@@ -234,22 +294,12 @@ const AsientoRevision = React.memo(({ r, plan = [], getNombre, onCambiarCuenta, 
             {lineas.map((l, i) => (
               <tr key={`${l.cuenta}-${i}`} className="border-b border-[#f5f0e8] last:border-0">
                 {editando === i ? (
-                  // Desplegable nativo a propósito: es una lista de 289 cuentas
-                  // y el del sistema de diseño se vuelve pesado repetido. Se
-                  // cierra al elegir o al salir, sin botón de confirmar.
+                  // Buscador por palabras (17-11-2026). Se monta solo para la
+                  // línea abierta y se cierra al elegir, con Esc o al salir.
                   <td className="px-3 py-1.5" colSpan={2}>
-                    <select
-                      autoFocus
-                      value={l.cuenta}
-                      onChange={(e) => { onCambiarCuenta?.(doc, tipoMov, i, e.target.value); setEditando(null); }}
-                      onBlur={() => setEditando(null)}
-                      onKeyDown={(e) => { if (e.key === 'Escape') setEditando(null); }}
-                      className="w-full bg-white border border-blue-400 rounded-md px-2 py-1 text-[11px] font-mono text-slate-900 focus:outline-none"
-                    >
-                      {opcionesDe(l.cuenta).map(c => (
-                        <option key={c.codigo} value={c.codigo}>{c.codigo} — {c.descripcion}</option>
-                      ))}
-                    </select>
+                    <SelectorCuenta opciones={opcionesDe(l.cuenta)} actual={l.cuenta}
+                      onElegir={(codigo) => { onCambiarCuenta?.(doc, tipoMov, i, codigo); setEditando(null); }}
+                      onCerrar={() => setEditando(null)} />
                   </td>
                 ) : (
                   <>
@@ -270,6 +320,16 @@ const AsientoRevision = React.memo(({ r, plan = [], getNombre, onCambiarCuenta, 
           </tbody>
         </table>
       </div>
+
+      {/* Por qué se propuso esa cuenta, cuando no es la de siempre. */}
+      {r.propuesta && !editada && r.propuesta.nivel !== 'aprendida' && (
+        <p className={`px-3 py-1 text-[10px] border-t ${r.propuesta.nivel === 'sin'
+          ? 'text-red-700 bg-red-50/60 border-red-100' : 'text-amber-800 bg-amber-50/60 border-amber-100'}`}>
+          {r.propuesta.nivel === 'sin'
+            ? <>No se sabe a qué va este gasto: pulsa el código de la cuenta de gasto y escribe qué es (arriendo, luz, bencina…). Se aplica a todas las de este proveedor.</>
+            : <>Sugerida {r.propuesta.motivo}. Si no es, pulsa el código y cámbiala.</>}
+        </p>
+      )}
 
       {/* Un asiento descuadrado lo rechaza el servidor. Mejor verlo acá que
           contarlo como «1 con error» al final del lote. */}
@@ -420,6 +480,42 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
     (doc, clase = activeTab) => folioMap[claveDeDocumento(doc, clase)],
     [folioMap, activeTab]
   );
+
+  // ── LA CUENTA DE GASTO DE CADA COMPRA, CON SEMÁFORO · 17-11-2026 ──
+  // Lo aprendido sale de los asientos ya guardados: si un proveedor se
+  // contabilizó antes contra 4201-30, la próxima compra suya se propone ahí
+  // (verde). Sin historia, el nombre del proveedor puede sugerirla (ámbar).
+  // Sin ninguna de las dos, queda en rojo y no entra al lote sin elegirla.
+  const aprendidas = useMemo(() => cuentasAprendidas(dataComp?.comprobantes || []), [dataComp]);
+  const codigosPlan = useMemo(() => {
+    const s = soloImputables(plan);
+    return s.length ? new Set(s.map(c => c.codigo)) : null;
+  }, [plan]);
+  const propuestaDe = useCallback((doc) => proponerCuentaGasto({
+    rut: doc.rut_proveedor, razonSocial: doc.razon_social_proveedor, aprendidas, codigosPlan,
+  }), [aprendidas, codigosPlan]);
+
+  // El asiento propuesto de un documento: el molde de siempre, con la cuenta
+  // de gasto de la propuesta en una compra. Lo usan la fila y la revisión.
+  const lineasPropuestas = useCallback((doc, tipo) => {
+    const lineas = calcLineasDefault(doc, tipo);
+    if (tipo !== 'compras') return lineas;
+    const p = propuestaDe(doc);
+    if (p.nivel === 'sin' || p.codigo === CUENTAS.GASTOS) return lineas;
+    return lineas.map(l => l.cuenta === CUENTAS.GASTOS ? { ...l, cuenta: p.codigo, nombre: getNombre(p.codigo) } : l);
+  }, [propuestaDe, getNombre]);
+
+  // La cuenta de gasto que se ve en la fila: la del asiento guardado o la propuesta.
+  const cuentaDeFila = useCallback((doc, comp) => {
+    if (comp) {
+      const l = (comp.lineas || [])
+        .map(x => ({ codigo: x.cuentaCodigo || x.cuenta_codigo, monto: Math.max(Number(x.debe) || 0, Number(x.haber) || 0) }))
+        .filter(x => x.codigo && !CUENTAS_NO_GASTO.has(x.codigo))
+        .sort((a, b) => b.monto - a.monto)[0];
+      return l ? { codigo: l.codigo, nivel: 'guardada' } : null;
+    }
+    return propuestaDe(doc);
+  }, [propuestaDe]);
 
   const periodo = `${periodoAplicado.anio}-${periodoAplicado.mes}`;
   // Se filtra por el período APLICADO (al presionar "Buscar"), no por el seleccionado en vivo.
@@ -573,7 +669,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
           const comp = comprobanteDe(doc);
           const lineas = comp
             ? comp.lineas.map(l => ({ cuenta: l.cuentaCodigo || l.cuenta_codigo, nombre: l.descripcion || l.cuentaCodigo || l.cuenta_codigo, debe: Number(l.debe)||0, haber: Number(l.haber)||0 }))
-            : calcLineasDefault(doc, activeTab);
+            : lineasPropuestas(doc, activeTab);
           setRowEdits(e => ({ ...e, [rowId]: lineas }));
         }
       }
@@ -965,14 +1061,24 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
     // Cada clase reemplaza SU cuenta de resultado: la de ingreso en una venta,
     // la de gasto en una compra. Antes solo se tocaba la de ventas, así que la
     // compra quedaba clavada en 4201-08 aunque el panel dijera otra cosa.
-    const [porDefecto, elegida] = tipoMov === 'compras'
-      ? [CUENTAS.GASTOS, cuentaGasto]
-      : [CUENTAS.VENTAS, cuentaIngreso];
+    //
+    // En una compra (17-11-2026) manda la propuesta del proveedor —la de
+    // siempre o la sugerida por su nombre—; la cuenta del panel es solo para
+    // las que no tienen ninguna.
+    let porDefecto, elegida;
+    if (tipoMov === 'compras') {
+      const p = propuestaDe(doc);
+      porDefecto = CUENTAS.GASTOS;
+      elegida = p.nivel === 'sin' ? cuentaGasto : p.codigo;
+    } else {
+      porDefecto = CUENTAS.VENTAS;
+      elegida = cuentaIngreso;
+    }
     if (!elegida || elegida === porDefecto) return lineas;
     return lineas.map(l => l.cuenta === porDefecto
       ? { ...l, cuenta: elegida, nombre: getNombre(elegida) }
       : l);
-  }, [cuentaIngreso, cuentaGasto, plan]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cuentaIngreso, cuentaGasto, plan, propuestaDe]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // EL asiento definitivo de un documento: lo corregido a mano si se tocó, y si
   // no la propuesta. Es la única función que debe usarse para contabilizar —
@@ -982,18 +1088,58 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
     return edicionRevision[claveDeDocumento(doc, tipoMov)] || lineasConCuentas(doc, tipoMov);
   }, [edicionRevision, lineasConCuentas]);
 
+  // Las compras del lote, para aplicar una cuenta a todo un proveedor. Va en
+  // una referencia porque `docsDelAlcance` se calcula más abajo.
+  const comprasDelLoteRef = useRef([]);
+  // Las correcciones, leídas por referencia: si `cambiarCuentaRevision`
+  // dependiera de ellas cambiaría en cada clic y se redibujarían todos los
+  // asientos memorizados del lote.
+  const edicionRef = useRef(edicionRevision);
+  edicionRef.current = edicionRevision;
+
   // Cambiar la cuenta de UNA línea de UN asiento, desde la revisión.
+  //
+  // En una compra, si lo que se cambia es la línea del GASTO (17-11-2026), la
+  // misma cuenta se aplica a las demás compras de ese proveedor en el lote que
+  // nadie haya tocado, y todas entran al lote: elegir la cuenta es justamente
+  // lo que faltaba para que una compra en rojo pudiera contabilizarse.
   const cambiarCuentaRevision = useCallback((doc, tipoMov, idx, codigo) => {
     const clave = claveDeDocumento(doc, tipoMov);
+    const editadas = edicionRef.current;
+    const baseDoc = editadas[clave] || lineasConCuentas(doc, tipoMov);
+    const esGasto = tipoMov === 'compras' && baseDoc[idx] && !CUENTAS_NO_GASTO.has(baseDoc[idx].cuenta);
+    const rut = rutLimpio(doc.rut_proveedor);
+    const otros = esGasto && rut
+      ? comprasDelLoteRef.current.filter(d => rutLimpio(d.rut_proveedor) === rut
+          && claveDeDocumento(d, 'compras') !== clave && !editadas[claveDeDocumento(d, 'compras')])
+      : [];
     setEdicionRevision(prev => {
       const base = prev[clave] || lineasConCuentas(doc, tipoMov);
-      return {
+      const out = {
         ...prev,
         [clave]: base.map((l, i) => i === idx
           ? { ...l, cuenta: codigo, nombre: getNombre(codigo) }
           : l),
       };
+      for (const d of otros) {
+        const k = claveDeDocumento(d, 'compras');
+        out[k] = lineasConCuentas(d, 'compras').map(l => CUENTAS_NO_GASTO.has(l.cuenta)
+          ? l : { ...l, cuenta: codigo, nombre: getNombre(codigo) });
+      }
+      return out;
     });
+    if (esGasto) {
+      setExcluidos(prev => {
+        const s = new Set(prev);
+        s.delete(clave);
+        for (const d of otros) s.delete(claveDeDocumento(d, 'compras'));
+        return s;
+      });
+      if (otros.length) {
+        toast({ title: `${getNombre(codigo)} para ${otros.length + 1} compras`,
+          description: `Se aplicó a todas las de ${formatText(doc.razon_social_proveedor) || 'este proveedor'} en este lote.` });
+      }
+    }
   }, [lineasConCuentas]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Devolver un asiento a la propuesta original.
@@ -1059,6 +1205,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
     };
   }, [rangoAlcance, rawVentas, rawCompras, comprobanteDe]);
 
+  comprasDelLoteRef.current = docsDelAlcance.compras;
   const totalAlcance = docsDelAlcance.ventas.length + docsDelAlcance.compras.length;
 
   // Las claves de TODO lo del período, para poder desmarcar de una sola vez.
@@ -1105,12 +1252,43 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
       doc: d, tipoMov,
       lineas: lineasConCuentas(d, tipoMov),
       esNotaDoc: esNota(d.tipo_dte),
+      // El semáforo de la cuenta de gasto, solo en compras (17-11-2026).
+      propuesta: tipoMov === 'compras' ? propuestaDe(d) : null,
     }));
     return {
       ventas: arma(docsDelAlcance.ventas, 'ventas'),
       compras: arma(docsDelAlcance.compras, 'compras'),
     };
-  }, [panelContab, docsDelAlcance, lineasConCuentas]);
+  }, [panelContab, docsDelAlcance, lineasConCuentas, propuestaDe]);
+
+  // Cuántas compras del lote hay de cada color, contando como «a mano» las que
+  // ya se corrigieron en la revisión.
+  const semaforoLote = useMemo(() => {
+    const n = { aprendida: 0, sugerida: 0, sin: 0, manual: 0, rojasFuera: [] };
+    for (const r of revisionBase?.compras || []) {
+      if (edicionRevision[r.clave]) { n.manual++; continue; }
+      n[r.propuesta.nivel]++;
+      if (r.propuesta.nivel === 'sin' && excluidos.has(r.clave)) n.rojasFuera.push(r.clave);
+    }
+    return n;
+  }, [revisionBase, edicionRevision, excluidos]);
+
+  // Las que no tienen cuenta conocida quedan FUERA del lote al entrar a la
+  // revisión: contabilizarlas en «Gastos generales» sin que nadie las mire era
+  // exactamente el problema. Se incluyen al elegirles cuenta, o todas de una
+  // con «Incluirlas igual».
+  const irARevision = () => {
+    const rojas = (revisionBase?.compras || [])
+      .filter(r => r.propuesta?.nivel === 'sin' && !edicionRevision[r.clave])
+      .map(r => r.clave);
+    if (rojas.length) setExcluidos(prev => new Set([...prev, ...rojas]));
+    setPasoPanel('revision');
+  };
+  const incluirRojas = () => setExcluidos(prev => {
+    const s = new Set(prev);
+    for (const k of semaforoLote.rojasFuera) s.delete(k);
+    return s;
+  });
 
   // La propuesta con la corrección de ESE documento, si la tiene. Devuelve el
   // MISMO objeto cuando no hay corrección, para que `AsientoRevision` —que está
@@ -1602,16 +1780,30 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                     <p className="text-xs font-bold text-red-600 mb-2">
                       Compras · {formatNum(revisionBase.compras.length)}
                     </p>
-                    {/* En compras la cuenta de gasto la decide el proveedor y
-                        todas se proponen contra la misma. Se avisa acá, junto a
-                        la lista, que es donde se puede corregir. */}
-                    <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2 mb-2">
-                      <p className="text-[10px] text-amber-800 leading-relaxed">
-                        <b>Ojo con el gasto.</b> Todas se proponen contra{' '}
-                        <span className="font-mono">{CUENTAS.GASTOS}</span> {getNombre(CUENTAS.GASTOS)}, que es el
-                        cajón por omisión. Si alguna va a otra cuenta, <b>pulsa su código acá abajo y cámbialo</b>:
-                        una vez contabilizada hay que descontabilizarla para corregirla.
+                    {/* EL SEMÁFORO DEL LOTE (17-11-2026). Antes decía que todas
+                        iban a Gastos generales; ahora cada compra trae la cuenta
+                        de su proveedor y acá se cuenta cuántas son seguras. */}
+                    <div className="rounded-xl border border-[#efe8dd] bg-white px-3 py-2 mb-2 space-y-1.5">
+                      <p className="text-[11px] text-slate-700 flex flex-wrap gap-x-4 gap-y-1">
+                        {[['aprendida', 'con la cuenta de siempre del proveedor'], ['sugerida', 'sugeridas por el nombre: revísalas'],
+                          ['sin', 'sin cuenta conocida'], ['manual', 'elegidas a mano']]
+                          .filter(([k]) => semaforoLote[k] > 0)
+                          .map(([k, t]) => (
+                            <span key={k} className="flex items-center gap-1.5">
+                              <span className={`h-2 w-2 rounded-full ${NIVEL_CUENTA[k].punto}`} />
+                              <b className="tabular-nums">{formatNum(semaforoLote[k])}</b> {t}
+                            </span>
+                          ))}
                       </p>
+                      {semaforoLote.rojasFuera.length > 0 && (
+                        <p className="text-[11px] text-red-700 leading-relaxed">
+                          Las <b>{formatNum(semaforoLote.rojasFuera.length)}</b> sin cuenta quedan <b>fuera del lote</b> hasta que les elijas una:
+                          pulsa el código de la línea del gasto y escribe qué es. Se aplica a todas las del mismo proveedor y la próxima vez saldrán en verde.{' '}
+                          <button onClick={incluirRojas} className="underline underline-offset-2 font-medium hover:text-red-900">
+                            Incluirlas igual en {getNombre(cuentaGasto)}
+                          </button>
+                        </p>
+                      )}
                     </div>
                     <div className="space-y-2">
                       {revisionBase.compras.map(base => { const r = conEdicion(base); return (
@@ -1781,12 +1973,12 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
               {docsDelAlcance.compras.length > 0 && (
                 <div>
                   <p className="text-sm font-bold text-slate-800 mb-1">
-                    ¿Contra qué cuenta van las compras?
+                    Las compras sin cuenta conocida, ¿contra qué cuenta van?
                   </p>
                   <p className="text-[11px] text-slate-500 mb-2">
                     {formatNum(docsDelAlcance.compras.length)}{' '}
-                    {docsDelAlcance.compras.length === 1 ? 'compra' : 'compras'} en este lote ·
-                    puedes cambiarla
+                    {docsDelAlcance.compras.length === 1 ? 'compra' : 'compras'} en este lote.
+                    Las de proveedores ya contabilizados usan su cuenta de siempre; las demás se revisan en el paso siguiente.
                   </p>
                   <Select value={cuentaGasto} onValueChange={setCuentaGasto}>
                     <SelectTrigger className="w-full bg-white border border-[#efe8dd] rounded-xl h-11 text-xs text-slate-900 hover:border-red-500/50">
@@ -1861,7 +2053,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                     className="text-xs font-bold text-slate-500 bg-slate-50 hover:bg-slate-100 h-10 rounded-xl px-4 whitespace-nowrap shrink-0">
                     Cancelar
                   </Button>
-                  <Button onClick={() => setPasoPanel('revision')} disabled={totalAlcance === 0}
+                  <Button onClick={irARevision} disabled={totalAlcance === 0}
                     className="bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-bold h-10 rounded-xl px-4 whitespace-nowrap shrink-0 flex-1 sm:flex-none">
                     <Eye className="h-4 w-4 mr-2" />
                     {totalAlcance === 0 ? 'Nada pendiente' : `Veamos cómo quedan`}
@@ -1983,7 +2175,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                     // Líneas a mostrar: guardadas o por defecto
                     const lineasMostrar = comp
                       ? comp.lineas.map(l => ({ cuenta: l.cuentaCodigo || l.cuenta_codigo, nombre: l.descripcion || l.cuentaCodigo || l.cuenta_codigo, debe: Number(l.debe)||0, haber: Number(l.haber)||0 }))
-                      : calcLineasDefault(doc, activeTab);
+                      : lineasPropuestas(doc, activeTab);
 
                     return (
                       <React.Fragment key={doc.id || idx}>
@@ -2006,8 +2198,23 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                           </td>
                           <td className="px-5 py-3.5 font-black text-slate-900 italic text-sm">#{doc.folio}</td>
                           <td className="px-5 py-3.5 font-mono text-xs text-slate-500">{rut}</td>
-                          <td className="px-5 py-3.5 max-w-[160px]">
+                          <td className="px-5 py-3.5 max-w-[200px]">
                             <span className="text-xs text-slate-700 font-bold truncate block">{razon || 'SIN RAZÓN SOCIAL'}</span>
+                            {/* LA CUENTA DE GASTO, a la vista (17-11-2026): la del
+                                asiento guardado, o la propuesta con su semáforo. */}
+                            {activeTab === 'compras' && (() => {
+                              const c = cuentaDeFila(doc, comp);
+                              if (!c) return null;
+                              const n = c.nivel === 'guardada' ? null : NIVEL_CUENTA[c.nivel];
+                              return (
+                                <span className="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-500 min-w-0"
+                                  title={c.nivel === 'guardada' ? 'Cuenta del asiento contabilizado' : `${n.t} · ${c.motivo}`}>
+                                  <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${n ? n.punto : 'bg-slate-400'}`} />
+                                  <span className="font-mono shrink-0">{c.codigo}</span>
+                                  <span className="truncate">{getNombre(c.codigo)}</span>
+                                </span>
+                              );
+                            })()}
                           </td>
                           {/* ESTADO */}
                           <td className="px-5 py-3.5 text-center">
@@ -2427,4 +2634,6 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
   );
 };
 
+// Exportados para el banco de pruebas del navegador (qa/casos/fixtures).
+export { SelectorCuenta, AsientoRevision };
 export default MovimientosContables;

@@ -370,7 +370,29 @@ app.post('/api/sincronizar-sii', apiLimiter, requireSession, requireAdmin, async
                         message += ` ATENCIÓN: ${avisos.join(' ')}`;
                     }
 
-                    return res.json({ success: true, message, compras, ventas, omitidos, resumenes, documentosEnResumen, avisos });
+                    // DESCARGAR UNA SOLA VEZ (17-11-2026): lo que se acaba de bajar
+                    // es lo mismo que lee el F29. Se deja su F29 de esos meses al
+                    // día —marcado como extraído y recalculado— para que el IVA no
+                    // tenga que volver a entrar al SII.
+                    let f29 = [];
+                    try {
+                        const periodos = [];
+                        let a = Number(anioDesde), m = Number(mesDesde);
+                        const fin = Number(anioHasta) * 12 + Number(mesHasta);
+                        while (a * 12 + m <= fin && periodos.length < 36) {
+                            periodos.push(`${a}-${String(m).padStart(2, '0')}`);
+                            m++; if (m > 12) { m = 1; a++; }
+                        }
+                        const { refrescarF29TrasDescarga } = await import('./controllers/iva.controllers.js');
+                        f29 = await refrescarF29TrasDescarga(empresaId, periodos, req, { compras, ventas, resumenes });
+                        if (f29.length) {
+                            message += ` IVA: ${f29.length === 1 ? 'el F29' : 'los F29'} de ${f29.map(x => x.periodo).join(', ')} se recalcularon con estos documentos.`;
+                        }
+                    } catch (e) {
+                        console.error('⚠️ No se pudo dejar al día el F29 tras la descarga:', e.message);
+                    }
+
+                    return res.json({ success: true, message, compras, ventas, omitidos, resumenes, documentosEnResumen, avisos, f29 });
                 } else {
                     return res.status(500).json({ success: false, message: "Los datos se extrajeron, pero falló la escritura en BD." });
                 }

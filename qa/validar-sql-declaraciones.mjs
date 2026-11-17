@@ -201,6 +201,42 @@ const CONSULTAS = {
         (SELECT 'siguiente', id, to_char(periodo, 'YYYY-MM'), estado FROM previred_planilla
           WHERE empresa_id = $1 AND periodo > $2::date ORDER BY periodo ASC LIMIT 1)`,
 
+    // ── Tasas de PPM del mes (17-11-2026)
+    f29_tasas_ppm: `SELECT d.id, d.empresa_id, d.estado, d.ventas_netas, d.ventas_exentas, d.tasa_ppm AS tasa_declaracion,
+            d.origen->'tasa_ppm'->>'fuente' AS fuente, e.razon_social,
+            f.tasa_ppm AS tasa_ficha, f.tasa_ppm_origen, f.tasa_ppm_desde
+        FROM f29_declaracion d JOIN empresa e ON e.id = d.empresa_id
+        LEFT JOIN empresa_ficha_tributaria f ON f.empresa_id = d.empresa_id
+        WHERE d.periodo = $1::date AND d.vigente AND d.organizacion_id IS NOT DISTINCT FROM $2::uuid
+          AND d.empresa_id = ANY($3::uuid[]) AND d.estado NOT IN ('declarado', 'no_declarar') ORDER BY e.razon_social`,
+    f29_guardar_tasa_ppm: `INSERT INTO empresa_ficha_tributaria (empresa_id, organizacion_id, tasa_ppm, tasa_ppm_origen, updated_por)
+        VALUES ($1, $2, $3, 'sii', $4)
+        ON CONFLICT (empresa_id) DO UPDATE SET
+            tasa_ppm = EXCLUDED.tasa_ppm,
+            tasa_ppm_origen = COALESCE(empresa_ficha_tributaria.tasa_ppm_origen, 'sii'),
+            tasa_ppm_desde = CASE WHEN empresa_ficha_tributaria.tasa_ppm_desde > $5::date
+                                  THEN NULL ELSE empresa_ficha_tributaria.tasa_ppm_desde END,
+            updated_por = EXCLUDED.updated_por, updated_at = now()`,
+
+    // ── Cuánto del mes está contabilizado (17-11-2026), cliente y firma
+    f29_contabilizado_empresa: `SELECT count(*)::int AS documentos,
+            count(*) FILTER (WHERE EXISTS (SELECT 1 FROM comprobantes c
+                WHERE c.empresa_id = x.empresa_id AND c.clase = $3 AND c.tipo_dte = x.tipo_dte AND c.folio = x.folio
+                  AND regexp_replace(upper(coalesce(c.rut_contraparte, '')), '[^0-9K]', '', 'g')
+                    = regexp_replace(upper(coalesce(x.rut_proveedor, '')), '[^0-9K]', '', 'g')))::int AS contabilizados
+        FROM documentos_recibidos_empresa x
+        WHERE x.empresa_id = $1 AND x.tipo_dte NOT IN (39, 41, 48)
+          AND (x.periodo_tributario = $2::date
+            OR (x.periodo_tributario IS NULL AND date_trunc('month', x.fecha_emision AT TIME ZONE 'America/Santiago')::date = $2::date))`,
+    f29_contabilizado_firma: `SELECT count(*)::int AS documentos,
+            count(*) FILTER (WHERE EXISTS (SELECT 1 FROM comprobantes c
+                WHERE c.empresa_id = x.empresa_id AND c.clase = $3 AND c.tipo_dte = x.tipo_dte AND c.folio = x.folio
+                  AND regexp_replace(upper(coalesce(c.rut_contraparte, '')), '[^0-9K]', '', 'g')
+                    = regexp_replace(upper(coalesce(x.rut_cliente, '')), '[^0-9K]', '', 'g')))::int AS contabilizados
+        FROM documentos_emitidos x
+        WHERE x.empresa_id = $1 AND x.tipo_dte NOT IN (39, 41, 48)
+          AND date_trunc('month', x.fecha_emision AT TIME ZONE 'America/Santiago')::date = $2::date`,
+
     // ── CRM y cargador
     crm_lista_previred: `SELECT (to_jsonb(ec)->>'previred_password_encrypted') AS previred_password_encrypted FROM empresa_credenciales ec LIMIT 1`,
     resumen_con_periodo: `UPDATE documentos_emitidos_empresa SET monto_neto = $1, monto_iva = $2, monto_total = $3, fecha_emision = $4,

@@ -269,6 +269,44 @@ export const generarF29 = async (req, res) => {
 // ---------------------------------------------------------------------------
 // DETALLE
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// CUÁNTO DEL MES ESTÁ CONTABILIZADO · 17-11-2026
+// ---------------------------------------------------------------------------
+// El F29 y la contabilidad leen los mismos documentos. Esto dice, en el
+// detalle del F29, cuántos de los documentos del mes ya tienen su asiento:
+// «Contabilidad: 12 de 40 compras y 30 de 30 ventas». No bloquea nada; es para
+// saber si el mes está cerrado en los dos lados. Las boletas y comprobantes de
+// pago (39, 41, 48) entran como total del mes y no se cuentan acá.
+const contabilidadDelPeriodo = async (empresaId, periodo, esPrincipal) => {
+    const p = fechaPeriodo(periodo);
+    const t = esPrincipal
+        ? { ventas: 'documentos_emitidos', compras: 'documentos_recibidos', conPeriodo: false }
+        : { ventas: 'documentos_emitidos_empresa', compras: 'documentos_recibidos_empresa', conPeriodo: true };
+    const filtro = t.conPeriodo
+        ? `(x.periodo_tributario = $2::date
+            OR (x.periodo_tributario IS NULL AND date_trunc('month', x.fecha_emision AT TIME ZONE 'America/Santiago')::date = $2::date))`
+        : `date_trunc('month', x.fecha_emision AT TIME ZONE 'America/Santiago')::date = $2::date`;
+    const contar = async (tabla, clase, colRut) => {
+        const { rows: [r] } = await pool.query(
+            `SELECT count(*)::int AS documentos,
+                    count(*) FILTER (WHERE EXISTS (
+                        SELECT 1 FROM comprobantes c
+                         WHERE c.empresa_id = x.empresa_id AND c.clase = $3
+                           AND c.tipo_dte = x.tipo_dte AND c.folio = x.folio
+                           AND regexp_replace(upper(coalesce(c.rut_contraparte, '')), '[^0-9K]', '', 'g')
+                             = regexp_replace(upper(coalesce(x.${colRut}, '')), '[^0-9K]', '', 'g')))::int AS contabilizados
+               FROM ${tabla} x
+              WHERE x.empresa_id = $1 AND x.tipo_dte NOT IN (39, 41, 48) AND ${filtro}`,
+            [empresaId, p, clase]);
+        return { documentos: r?.documentos || 0, contabilizados: r?.contabilizados || 0 };
+    };
+    const [ventas, compras] = await Promise.all([
+        contar(t.ventas, 'venta', 'rut_cliente'),
+        contar(t.compras, 'compra', 'rut_proveedor'),
+    ]);
+    return { ventas, compras };
+};
+
 const leerDetalle = async (req, d) => {
     const periodo = periodoDeFila(d);
     const anteriorP = sumarMesesPeriodo(periodo, -1);
@@ -300,9 +338,13 @@ const leerDetalle = async (req, d) => {
                      ORDER BY periodo`, [d.empresa_id, d.id, fechaPeriodo(periodo)]),
     ]);
     const anterior = historial.find(h => periodoDeFila(h) === anteriorP) || null;
+    let contabilidad = null;
+    try { contabilidad = await contabilidadDelPeriodo(d.empresa_id, periodo, emp?.es_principal === true); }
+    catch (e) { console.error(`⚠️ [IVA] No se pudo contar lo contabilizado: ${e.message}`); }
     return {
         ...d,
         periodo,
+        contabilidad,
         vencimiento: iso(d.vencimiento),
         fecha_pago: iso(d.fecha_pago),
         responsable_nombre: resp?.nombre || null,
@@ -455,6 +497,10 @@ export const recalcularDeclaracion = async (d, req = null, { forzar = [] } = {})
     if (ficha?.tasa_ppm != null && (!ficha.tasa_ppm_desde || iso(ficha.tasa_ppm_desde) <= `${periodo}-31`)) {
         poner('tasa_ppm', Number(ficha.tasa_ppm), 'ficha');
     }
+    // Sin tasa en la ficha (o rige desde un mes posterior) y sin tasa escrita a
+    // mano: el PPM sale $0 y es un error, no un aviso (17-11-2026).
+    const tasaPpmSinDato = !['ficha', FUENTE_MANUAL].includes(origen.tasa_ppm?.fuente);
+    if (tasaPpmSinDato) origen.tasa_ppm = { fuente: 'sin_dato', fecha: ahora, usuario: quien };
 
     const calc = calcularF29(entrada);
     const completa = { ...entrada, ...calc };
@@ -464,6 +510,7 @@ export const recalcularDeclaracion = async (d, req = null, { forzar = [] } = {})
         trabajadores: rem.trabajadores,
         moroso: emp?.estado_pago === 'NO PAGADO' || emp?.estado_pago === 'SERVICIO SUSPENDIDO',
         historial3: hist3,
+        tasaPpmSinDato,
     });
     if (!hayDocs && !d.extraido_at) {
         alertas.unshift({ codigo: 'sin_documentos', nivel: 'aviso',
@@ -949,9 +996,76 @@ const extracciones = new Map(); // org → estado
 export const progresoExtraccionF29 = (req, res) =>
     res.json({ success: true, progreso: extracciones.get(req.user?.organizacionId || 'null') || null });
 
+// ---------------------------------------------------------------------------
+// DESCARGAR DEL SII UNA SOLA VEZ · 17-11-2026
+// ---------------------------------------------------------------------------
+// «Que la información se cargue una sola vez en contabilidad, se descargue
+// una sola vez y se haga el IVA listo.» Contabilidad y F29 ya guardaban en las
+// MISMAS tablas (documentos_*_empresa), pero cada uno corría su propio robot:
+// el F29 volvía a entrar al SII aunque Contabilidad hubiera bajado el mes esa
+// misma mañana, y una descarga de Contabilidad no dejaba el F29 listo.
+//
+// Ahora: (1) una descarga de Contabilidad marca el F29 de esos meses como
+// extraído y lo recalcula (pasa a «datos listos»); (2) «Extraer» del F29
+// reutiliza los documentos si el mes ya se descargó DESPUÉS de cerrar, salvo
+// que se pida a propósito volver a descargar (forzar).
+
+/** ¿El mes ya se descargó completo? Sí, si se descargó después de que terminó. */
+export const mesYaDescargado = (d) => {
+    if (!d?.extraido_at) return false;
+    const [a, m] = periodoDeFila(d).split('-').map(Number);
+    const finDeMes = new Date(a, m, 1);           // 1.º del mes siguiente, hora Chile
+    return new Date(d.extraido_at) >= finDeMes;
+};
+
+/**
+ * Después de que Contabilidad bajó documentos del SII de `periodos`
+ * ('AAAA-MM'), deja el F29 de esos meses al día: marca la extracción, lo
+ * recalcula y, si había documentos, lo pasa de pendiente a datos listos.
+ * Solo toca declaraciones que todavía se pueden cambiar. Nunca lanza.
+ * Devuelve [{ periodo, estado }] de las que tocó.
+ */
+export const refrescarF29TrasDescarga = async (empresaId, periodos = [], req = null, detalleCarga = null) => {
+    const tocadas = [];
+    for (const periodo of periodos) {
+        try {
+            const { rows: [d] } = await pool.query(
+                `SELECT * FROM f29_declaracion WHERE empresa_id = $1 AND periodo = $2::date AND vigente`,
+                [empresaId, fechaPeriodo(periodo)]);
+            if (!d || !['pendiente', 'datos_listos'].includes(d.estado)) continue;
+            await pool.query(`UPDATE f29_declaracion SET extraido_at = now() WHERE id = $1`, [d.id]);
+            const { rows: [fresca] } = await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [d.id]);
+            const calc = await recalcularDeclaracion(fresca, req);
+            const hasta = fresca.estado === 'pendiente' && calc.hayDocs ? 'datos_listos' : fresca.estado;
+            const cli = await pool.connect();
+            try {
+                await cli.query('BEGIN');
+                await guardarCalculo(cli, d.id, calc);
+                if (hasta !== fresca.estado) await cli.query(`UPDATE f29_declaracion SET estado = $2 WHERE id = $1`, [d.id, hasta]);
+                await anotarF29(cli, d.id, req, {
+                    tipo: 'extraccion', desde: fresca.estado, hasta,
+                    motivo: 'Descargado desde Contabilidad',
+                    detalle: { origen: 'contabilidad', ...(detalleCarga || {}) },
+                });
+                await cli.query('COMMIT');
+            } catch (e) {
+                await cli.query('ROLLBACK').catch(() => {});
+                throw e;
+            } finally { cli.release(); }
+            if (hasta !== fresca.estado) await reflejarEnEmpresa(empresaId, periodo, hasta, { ...calc.entrada, ...calc.calc });
+            tocadas.push({ periodo, estado: hasta });
+        } catch (e) {
+            console.error(`⚠️ [IVA] No se pudo dejar al día el F29 ${periodo} tras la descarga: ${e.message}`);
+        }
+    }
+    return tocadas;
+};
+
 export const extraerF29 = async (req, res) => {
     try {
         const { ids } = req.body || {};
+        // `forzar`: volver a entrar al SII aunque el mes ya esté descargado.
+        const forzar = req.body?.forzar === true;
         if (!Array.isArray(ids) || !ids.length || ids.length > 150) {
             return res.status(400).json({ success: false, message: 'Elige entre 1 y 150 declaraciones.' });
         }
@@ -972,6 +1086,7 @@ export const extraerF29 = async (req, res) => {
 
         const org = req.user?.organizacionId || 'null';
         const estado = { activo: true, total: decls.length, actual: 0, exitos: 0, fallidos: 0, errores: [], ultimo: null,
+                         reutilizadas: 0,
                          iniciado: new Date().toISOString(), terminado: null, lanzadoPor: req.user?.nombre || null };
         extracciones.set(org, estado);
         comenzarSincronizacion(req.user?.nombre || null);
@@ -990,15 +1105,25 @@ export const extraerF29 = async (req, res) => {
                         const cred = await credencialesSiiDeEmpresa(d.empresa_id, reqCopia.user.organizacionId);
                         nombre = cred.razonSocial;
                         estado.ultimo = nombre;
-                        avanzarSincronizacion('f29', estado.actual, `Extrayendo ${nombre} (${estado.actual} de ${estado.total})`);
-                        const r = await ejecutarRobotSII({
-                            rutRepresentante: cred.rutRepresentante, clave: cred.clave, rutEmpresa: cred.rutEmpresa,
-                            mesDesde: mes, anioDesde: anio, mesHasta: mes, anioHasta: anio,
-                        });
-                        if (!r.success) throw new Error(r.error || 'El robot no pudo completar la extracción.');
-                        const carga = await cargarJSONaBD(d.empresa_id);
-                        if (!carga) throw new Error('Se extrajo del SII pero falló la escritura en la base.');
-                        await pool.query(`UPDATE f29_declaracion SET extraido_at = now() WHERE id = $1`, [d.id]);
+                        // EL MES YA ESTÁ DESCARGADO (17-11-2026): no se vuelve a
+                        // entrar al SII; se recalcula con lo que ya hay.
+                        const reutiliza = !forzar && mesYaDescargado(d);
+                        let r = { success: true, avisos: [] };
+                        let carga = { compras: 0, ventas: 0, resumenes: 0, reutilizado: true, descargadoAt: d.extraido_at };
+                        if (reutiliza) {
+                            estado.reutilizadas++;
+                            avanzarSincronizacion('f29', estado.actual, `${nombre}: ya descargado, sin entrar al SII (${estado.actual} de ${estado.total})`);
+                        } else {
+                            avanzarSincronizacion('f29', estado.actual, `Extrayendo ${nombre} (${estado.actual} de ${estado.total})`);
+                            r = await ejecutarRobotSII({
+                                rutRepresentante: cred.rutRepresentante, clave: cred.clave, rutEmpresa: cred.rutEmpresa,
+                                mesDesde: mes, anioDesde: anio, mesHasta: mes, anioHasta: anio,
+                            });
+                            if (!r.success) throw new Error(r.error || 'El robot no pudo completar la extracción.');
+                            carga = await cargarJSONaBD(d.empresa_id);
+                            if (!carga) throw new Error('Se extrajo del SII pero falló la escritura en la base.');
+                            await pool.query(`UPDATE f29_declaracion SET extraido_at = now() WHERE id = $1`, [d.id]);
+                        }
                         const { rows: [fresca] } = await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [d.id]);
                         const calc = await recalcularDeclaracion(fresca, reqCopia);
                         const cli = await pool.connect();
@@ -1008,7 +1133,8 @@ export const extraerF29 = async (req, res) => {
                             if (fresca.estado === 'pendiente') await cli.query(`UPDATE f29_declaracion SET estado = 'datos_listos' WHERE id = $1`, [d.id]);
                             await anotarF29(cli, d.id, reqCopia, {
                                 tipo: 'extraccion', desde: fresca.estado, hasta: fresca.estado === 'pendiente' ? 'datos_listos' : fresca.estado,
-                                detalle: { compras: carga.compras, ventas: carga.ventas, resumenes: carga.resumenes, avisos: r.avisos || [] },
+                                detalle: { compras: carga.compras, ventas: carga.ventas, resumenes: carga.resumenes, avisos: r.avisos || [],
+                                           ...(carga.reutilizado ? { reutilizado: true, descargado_at: carga.descargadoAt } : {}) },
                             });
                             await cli.query('COMMIT');
                         } catch (e) {
@@ -1026,7 +1152,8 @@ export const extraerF29 = async (req, res) => {
                         await anotarF29(null, d.id, reqCopia, { tipo: 'extraccion', desde: d.estado, hasta: d.estado, motivo: e.message, detalle: { error: true, falla: tipo } });
                     }
                 }
-                terminarSincronizacion(estado.fallidos === 0, `Extracción F29: ${estado.exitos} listas, ${estado.fallidos} con error.`);
+                terminarSincronizacion(estado.fallidos === 0, `Extracción F29: ${estado.exitos} listas, ${estado.fallidos} con error`
+                    + (estado.reutilizadas ? `, ${estado.reutilizadas} sin entrar al SII (ya estaban descargadas).` : '.'));
             } catch (e) {
                 terminarSincronizacion(false, 'La extracción se cortó por un error.', e.message);
             } finally {
@@ -1217,6 +1344,141 @@ export const guardarFicha = async (req, res) => {
     } catch (error) {
         console.error('❌ [IVA] Error guardando la ficha:', error.message);
         return res.status(500).json({ success: false, message: 'No se pudo guardar la ficha.' });
+    }
+};
+
+// ---------------------------------------------------------------------------
+// TASAS DE PPM DEL MES (código 115) · 17-11-2026
+// ---------------------------------------------------------------------------
+// «Que salga la información de la tasa de la renta, el 115 del formulario.»
+// Al 17-11 ninguna ficha tenía la tasa, así que todos los F29 calculaban PPM $0.
+// Cargarla de a una desde la ficha de cada cliente eran 108 viajes; esto deja
+// verlas y escribirlas todas juntas desde la lista del mes.
+
+// Las declaraciones abiertas del mes con la tasa que rige para cada una.
+export const tasasPpmF29 = async (req, res) => {
+    try {
+        const periodo = leerPeriodo(req.query.periodo);
+        if (!periodo) return res.status(400).json({ success: false, message: 'Período inválido (YYYY-MM).' });
+        const s = await alcance(req, 'd', 2);
+        const { rows } = await pool.query(
+            `SELECT d.id, d.empresa_id, d.estado, d.ventas_netas, d.ventas_exentas, d.tasa_ppm AS tasa_declaracion,
+                    d.origen->'tasa_ppm'->>'fuente' AS fuente, e.razon_social,
+                    f.tasa_ppm AS tasa_ficha, f.tasa_ppm_origen, f.tasa_ppm_desde
+               FROM f29_declaracion d
+               JOIN empresa e ON e.id = d.empresa_id
+               LEFT JOIN empresa_ficha_tributaria f ON f.empresa_id = d.empresa_id
+              WHERE d.periodo = $1::date AND d.vigente AND ${s.sql}
+                AND d.estado NOT IN ('declarado', 'no_declarar')
+              ORDER BY e.razon_social`,
+            [fechaPeriodo(periodo), ...s.params]);
+        const fin = `${periodo}-31`;
+        const clientes = rows.map(r => {
+            const rigeFicha = r.tasa_ficha != null && (!r.tasa_ppm_desde || iso(r.tasa_ppm_desde) <= fin);
+            const conocida = rigeFicha || r.fuente === FUENTE_MANUAL;
+            return {
+                id: r.id, empresaId: r.empresa_id, razonSocial: r.razon_social, estado: r.estado,
+                ingresos: Math.round(Number(r.ventas_netas) + Number(r.ventas_exentas)) || 0,
+                tasa: conocida ? Number(rigeFicha && r.fuente !== FUENTE_MANUAL ? r.tasa_ficha : r.tasa_declaracion) : null,
+                fuente: !conocida ? 'sin_dato' : (r.fuente === FUENTE_MANUAL ? 'manual' : 'ficha'),
+                tasaFicha: r.tasa_ficha != null ? Number(r.tasa_ficha) : null,
+                origenFicha: r.tasa_ppm_origen || null,
+                desde: r.tasa_ppm_desde ? iso(r.tasa_ppm_desde).slice(0, 7) : null,
+            };
+        });
+        return res.json({ success: true, clientes, faltan: clientes.filter(c => c.fuente === 'sin_dato').length });
+    } catch (error) {
+        console.error('❌ [IVA] Error leyendo las tasas de PPM:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudieron leer las tasas de PPM.' });
+    }
+};
+
+// Guarda varias tasas en la ficha de cada cliente y recalcula su F29 del mes.
+// Body: { periodo: 'AAAA-MM', tasas: [{ empresaId, tasa }] }.
+// Solo recalcula las que siguen abiertas a cambios (pendiente y datos listos).
+// Una «guardada» ya se copió al SII: se informa para que se corrija allá.
+export const guardarTasasPpmF29 = async (req, res) => {
+    try {
+        const periodo = leerPeriodo(req.body?.periodo);
+        const lista = Array.isArray(req.body?.tasas) ? req.body.tasas : [];
+        if (!periodo) return res.status(400).json({ success: false, message: 'Período inválido (YYYY-MM).' });
+        if (!lista.length || lista.length > 300) {
+            return res.status(400).json({ success: false, message: 'Indica entre 1 y 300 tasas.' });
+        }
+        const limpias = [];
+        for (const t of lista) {
+            const id = String(t?.empresaId || '');
+            if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ success: false, message: 'Empresa inválida.' });
+            if (t?.tasa === '' || t?.tasa === null || t?.tasa === undefined) continue;
+            const tasa = aTasa(t.tasa);
+            if (!(tasa >= 0 && tasa <= 50)) {
+                return res.status(400).json({ success: false, message: `La tasa de PPM debe estar entre 0 y 50 % (llegó «${t.tasa}»).` });
+            }
+            limpias.push({ empresaId: id, tasa });
+        }
+        if (!limpias.length) return res.status(400).json({ success: false, message: 'No llegó ninguna tasa escrita.' });
+
+        const fin = `${periodo}-31`;
+        const r = { guardadas: 0, recalculadas: 0, yaGuardadasEnSii: [], rechazadas: [] };
+        for (const { empresaId, tasa } of limpias) {
+            const emp = await empresaPermitida(req, empresaId);
+            if (!emp) { r.rechazadas.push(empresaId); continue; }
+            const cli = await pool.connect();
+            try {
+                await cli.query('BEGIN');
+                // Si la tasa anterior regía «desde» un mes posterior, se borra el
+                // «desde»: la que se escribe ahora es para este mes en adelante.
+                await cli.query(
+                    `INSERT INTO empresa_ficha_tributaria (empresa_id, organizacion_id, tasa_ppm, tasa_ppm_origen, updated_por)
+                     VALUES ($1, $2, $3, 'sii', $4)
+                     ON CONFLICT (empresa_id) DO UPDATE SET
+                        tasa_ppm = EXCLUDED.tasa_ppm,
+                        tasa_ppm_origen = COALESCE(empresa_ficha_tributaria.tasa_ppm_origen, 'sii'),
+                        tasa_ppm_desde = CASE WHEN empresa_ficha_tributaria.tasa_ppm_desde > $5::date
+                                              THEN NULL ELSE empresa_ficha_tributaria.tasa_ppm_desde END,
+                        updated_por = EXCLUDED.updated_por, updated_at = now()`,
+                    [empresaId, emp.organizacion_id, tasa, req.user?.usuarioId || null, fin]);
+                await cli.query('COMMIT');
+                r.guardadas++;
+            } catch (e) {
+                await cli.query('ROLLBACK').catch(() => {});
+                throw e;
+            } finally { cli.release(); }
+
+            await registrar(req, { modulo: 'iva', accion: 'ficha', entidad: 'empresa', entidadId: empresaId,
+                descripcion: `Tasa de PPM ${String(tasa).replace('.', ',')} % desde el F29 de ${nombrePeriodo(periodo)}` });
+
+            const { rows: [d] } = await pool.query(
+                `SELECT * FROM f29_declaracion WHERE empresa_id = $1 AND periodo = $2::date AND vigente`,
+                [empresaId, fechaPeriodo(periodo)]);
+            if (!d) continue;
+            if (d.estado === 'guardado') {
+                const { rows: [e] } = await pool.query(`SELECT razon_social FROM empresa WHERE id = $1`, [empresaId]);
+                r.yaGuardadasEnSii.push(e?.razon_social || empresaId);
+                continue;
+            }
+            if (!['pendiente', 'datos_listos'].includes(d.estado)) continue;
+            // La tasa nueva pisa también una escrita a mano en ESTE mes: es justo
+            // lo que se acaba de pedir.
+            const calc = await recalcularDeclaracion(d, req, { forzar: ['tasa_ppm'] });
+            const c2 = await pool.connect();
+            try {
+                await c2.query('BEGIN');
+                await guardarCalculo(c2, d.id, calc);
+                await anotarF29(c2, d.id, req, { tipo: 'recalculo', desde: d.estado, hasta: d.estado,
+                    motivo: `Tasa de PPM ${String(tasa).replace('.', ',')} %`,
+                    detalle: { total_pagar: calc.calc.total_pagar, tasa_ppm: tasa } });
+                await c2.query('COMMIT');
+                r.recalculadas++;
+            } catch (e) {
+                await c2.query('ROLLBACK').catch(() => {});
+                throw e;
+            } finally { c2.release(); }
+        }
+        return res.json({ success: true, ...r });
+    } catch (error) {
+        console.error('❌ [IVA] Error guardando las tasas de PPM:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudieron guardar las tasas de PPM.' });
     }
 };
 

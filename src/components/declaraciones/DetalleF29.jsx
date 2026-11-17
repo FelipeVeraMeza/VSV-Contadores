@@ -22,6 +22,7 @@ import {
     FichaTributaria, Campo, inputCls, EtiquetaEstado, NavegacionMeses, Modal, mesLargo,
 } from './comunes';
 import { ModalClaveSii } from './ClavesSii';
+import { TasaPpmEnComenzar } from './TasasPpm';
 
 const FUENTE = {
     sii: { t: 'SII', c: 'text-sky-700 bg-sky-50 border-sky-200' },
@@ -65,7 +66,7 @@ const leerInput = (k, txt) => {
 // Ahora dice el mes, hasta cuándo se declara, si falta cerrar uno anterior y
 // de dónde van a salir las cifras, y deja elegir: extraer del SII y comenzar,
 // o comenzar e ingresarlas a mano.
-const ModalComenzar = ({ d, esAdmin, problema, onComenzar, onIr, onClave, onCerrar }) => {
+const ModalComenzar = ({ sid, d, esAdmin, problema, onComenzar, onIr, onClave, onCerrar, onTasa }) => {
     const [trabajando, setTrabajando] = useState(null); // 'extraer' | 'mano'
     const sinDocs = (d.alertas || []).some(a => a.codigo === 'sin_documentos');
     const faltan = diasHasta(d.vencimiento);
@@ -121,6 +122,8 @@ const ModalComenzar = ({ d, esAdmin, problema, onComenzar, onIr, onClave, onCerr
                 )}
                 <p className="text-slate-500">El impuesto único sale de Remuneraciones y el remanente, del mes anterior.</p>
             </div>
+            {/* La tasa del PPM (17-11-2026): sin ella el PPM sale $0. */}
+            <TasaPpmEnComenzar sid={sid} d={d} onGuardada={onTasa} />
             {problema && (
                 <div className="text-[12px] text-red-800 bg-red-50 border border-red-200 rounded-md px-3 py-2 flex items-start gap-2">
                     <AlertCircle size={14} className="shrink-0 mt-0.5" />
@@ -232,7 +235,9 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
 
     const extraer = async () => {
         try {
-            await leerOFallar(extraerF29Api(sid, [id]));
+            // Desde el detalle es a propósito: se vuelve a entrar al SII aunque
+            // el mes ya esté descargado (17-11-2026).
+            await leerOFallar(extraerF29Api(sid, [id], true));
             toast({ title: `Extrayendo del SII · ${nombrePeriodo(d?.periodo)}`, description: 'Con las claves de este cliente. Verás el avance en la lista; al terminar se recalcula solo.' });
             onCerrar();
             onCambio?.();
@@ -484,6 +489,28 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                     </ul>
                 )}
 
+                {/* LA CONTABILIDAD DEL MES (17-11-2026): el F29 y la contabilidad
+                    leen los mismos documentos; esto dice cuántos ya tienen asiento. */}
+                {d.contabilidad && (d.contabilidad.ventas.documentos + d.contabilidad.compras.documentos) > 0 && (() => {
+                    const { ventas: v, compras: c } = d.contabilidad;
+                    const alDia = v.contabilizados >= v.documentos && c.contabilizados >= c.documentos;
+                    const parte = (x, t) => x.documentos
+                        ? <span className="tabular-nums"><strong className={x.contabilizados >= x.documentos ? 'text-emerald-700' : 'text-slate-900'}>{x.contabilizados}</strong> de {x.documentos} {t}</span>
+                        : null;
+                    return (
+                        <div className={`flex items-center gap-2 text-[12px] rounded-lg px-3 py-1.5 border ${alDia
+                            ? 'text-emerald-800 bg-emerald-50 border-emerald-200' : 'text-slate-600 bg-slate-50 border-slate-200'}`}>
+                            <span className={`h-2 w-2 rounded-full shrink-0 ${alDia ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                            <span className="flex-1">
+                                {alDia ? 'Contabilidad del mes al día: todos los documentos tienen su asiento.' : <>
+                                    Contabilidad del mes: {parte(c, 'compras')}{c.documentos && v.documentos ? ' y ' : ''}{parte(v, 'ventas')} contabilizadas.
+                                    {' '}Se contabilizan en Contabilidad → Movimientos, con la cuenta de cada proveedor.
+                                </>}
+                            </span>
+                        </div>
+                    );
+                })()}
+
                 {/* Pestañas */}
                 <div className="flex gap-1 border-b border-[#efe8dd]">
                     {PESTANAS.map(p => (
@@ -502,7 +529,9 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                             <div className="px-4 py-3 space-y-2">
                                 {[
                                     ['IVA a pagar', calc.iva_pagar, calc.remanente_siguiente > 0 ? `Queda un remanente de ${clp(calc.remanente_siguiente)} para el próximo mes.` : null],
-                                    [`PPM · ${String(entrada.tasa_ppm).replace('.', ',')} % de las ventas`, calc.ppm, null],
+                                    [`PPM · ${String(entrada.tasa_ppm).replace('.', ',')} % de las ventas (cód. 115)`, calc.ppm,
+                                        d.origen?.tasaPpm?.fuente === 'sin_dato' && borrador.tasa_ppm === undefined
+                                            ? 'Falta la tasa de PPM de este cliente: escríbela en «Tasa PPM» o en «Ficha del cliente».' : null],
                                     ['Retención de honorarios', calc.retencion_honorarios, null],
                                     ['Impuesto único de los trabajadores', entrada.impuesto_unico, null],
                                 ].map(([t, v, nota]) => (
@@ -647,8 +676,9 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                     onEnviar={enviarAviso} onCerrar={() => setModal(null)} />
             )}
             {preguntaComenzar && d.estado === 'pendiente' && !claveAbierta && (
-                <ModalComenzar d={d} esAdmin={esAdmin} problema={problema}
+                <ModalComenzar sid={sid} d={d} esAdmin={esAdmin} problema={problema}
                     onComenzar={comenzar} onClave={() => setClaveAbierta(true)}
+                    onTasa={async () => { await cargar(); onCambio?.(); }}
                     onIr={(otro) => { setPreguntaComenzar(false); onIr?.(otro); }}
                     onCerrar={() => setPreguntaComenzar(false)} />
             )}

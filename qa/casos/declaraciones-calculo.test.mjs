@@ -198,3 +198,38 @@ describe('Previred', () => {
         assert.equal(codigoSalud('fonasa'), '07');
     });
 });
+
+// ── LA TASA DEL PPM (código 115) · 17-11-2026 ────────────────────────────
+// Al 17-11 ningún cliente tenía la tasa en la ficha y los 223 F29 de
+// septiembre y octubre calculaban PPM $0 con solo un aviso amarillo.
+describe('Tasa de PPM: falta vs. 0 a propósito', () => {
+    const conIngresos = { ...calcularF29({ ventas_netas: 1_000_000, tasa_ppm: 0 }), tasa_ppm: 0 };
+
+    test('sin tasa en la ficha y con ingresos → error ppm_falta (bloquea guardar sin motivo)', () => {
+        const a = alertasF29(conIngresos, null, { tasaPpmSinDato: true });
+        const ppm = a.filter(x => x.codigo.startsWith('ppm'));
+        assert.equal(ppm.length, 1);
+        assert.equal(ppm[0].codigo, 'ppm_falta');
+        assert.equal(ppm[0].nivel, 'error');
+    });
+
+    test('la ficha dice 0 % a propósito → solo aviso', () => {
+        const a = alertasF29(conIngresos, null, { tasaPpmSinDato: false });
+        const ppm = a.filter(x => x.codigo.startsWith('ppm'));
+        assert.deepEqual(ppm.map(x => [x.codigo, x.nivel]), [['ppm', 'aviso']]);
+    });
+
+    test('sin ingresos no hay alerta de PPM aunque falte la tasa', () => {
+        const a = alertasF29({ ...calcularF29({}), tasa_ppm: 0 }, null, { tasaPpmSinDato: true });
+        assert.equal(a.filter(x => x.codigo.startsWith('ppm')).length, 0);
+    });
+
+    test('con tasa, el PPM y la línea 115 salen bien', () => {
+        const d = { ventas_netas: 1_000_000, tasa_ppm: 0.25 };
+        const c = calcularF29(d);
+        assert.equal(c.ppm, 2_500);
+        const l115 = lineasSii({ ...d, ...c }).find(l => l.codigo === '115');
+        assert.equal(l115.valor, 0.25);
+        assert.equal(alertasF29({ ...d, ...c }, null, { tasaPpmSinDato: false }).filter(x => x.codigo.startsWith('ppm')).length, 0);
+    });
+});
