@@ -88,6 +88,8 @@ class Traza:
     tokens_entrada: int = 0
     tokens_salida: int = 0
     version_prompt: str = VERSION_PROMPT
+    # Modo mixto: el modelo de lenguaje que respondió cuando el motor no supo.
+    respaldo: str | None = None
 
 
 @dataclass
@@ -144,7 +146,9 @@ class Orquestador:
         self.permitidas = permitidas(acciones=self.acciones, aprendizaje=self.aprendizaje)
         # El motor propio no gasta tokens: recortar módulos, notas y filas solo existe
         # por la cuota de un modelo externo, y a él lo dejaba sin datos para responder.
-        self.motor_propio = proveedor == "vsv"
+        # El mixto ES el motor propio, con un modelo de lenguaje detrás cuando no sabe
+        # (models/provider.py · _generar_mixto): misma memoria, permisos y registro.
+        self.motor_propio = proveedor in ("vsv", "mixto")
         self.maximo_pasos = 5 if self.motor_propio else MAXIMO_PASOS
 
     # TODOS LOS MÓDULOS, SIN PAGAR POR TODOS EN CADA PREGUNTA. Hay ~30
@@ -292,6 +296,8 @@ class Orquestador:
             proveedor=self.proveedor,
         )
         traza.ms_modelo += r.ms
+        if r.modelo and r.modelo != self.modelo:
+            traza.respaldo = r.modelo
         traza.tokens_entrada += r.tokens_entrada or 0
         traza.tokens_salida += r.tokens_salida or 0
         return r.texto

@@ -235,3 +235,55 @@ export function decidirPagoManual(texto, saldo) {
   if (monto >= debe - 1) return { tipo: 'total', monto: debe };
   return { tipo: 'abono', monto, falta: debe - monto };
 }
+
+// POSIBLE PAGO DOBLE · 11-11-2026
+// claudioponce.l@gmail.com pagó $11.900 por el botón de la web a las 10:03 y otra
+// vez a las 10:07, por una sola factura de $11.900. Nada lo advertía: el que
+// marcaba pagada elegía uno y el otro quedaba suelto en la bandeja como «sin
+// factura». Dos pagos del MISMO correo, por el MISMO monto y con poco tiempo
+// entre ellos casi siempre son un reintento que sí pasó.
+//
+// `pagos`: [{ id, pagador, monto, at (fecha y hora), orden, ligado }]. Devuelve
+// un Map id → { orden, at, minutos, ligado } con el gemelo más cercano en el
+// tiempo. Sin correo no se juzga: «sin datos» no es la misma persona.
+export const HORAS_PAGO_DOBLE = 48;
+export function pagosGemelos(pagos = [], horas = HORAS_PAGO_DOBLE) {
+  const grupos = new Map();
+  for (const p of pagos) {
+    const correo = String(p?.pagador || '').trim().toLowerCase();
+    const monto = redondo(p?.monto);
+    const t = Date.parse(p?.at);
+    if (!correo || !(monto > 0) || Number.isNaN(t)) continue;
+    const clave = `${correo}|${monto}`;
+    if (!grupos.has(clave)) grupos.set(clave, []);
+    grupos.get(clave).push({ ...p, t });
+  }
+  const tope = horas * 3600e3;
+  const gemelos = new Map();
+  for (const lista of grupos.values()) {
+    if (lista.length < 2) continue;
+    for (const p of lista) {
+      let mejor = null;
+      for (const o of lista) {
+        if (o.id === p.id) continue;
+        const d = Math.abs(o.t - p.t);
+        if (d <= tope && (!mejor || d < mejor.d)) mejor = { d, o };
+      }
+      if (mejor) {
+        gemelos.set(p.id, {
+          orden: mejor.o.orden || null, at: mejor.o.at, minutos: Math.round(mejor.d / 60e3), ligado: !!mejor.o.ligado,
+        });
+      }
+    }
+  }
+  return gemelos;
+}
+
+/** La línea del aviso: «Misma persona y mismo monto 4 min antes (orden 188107599): posible pago doble». */
+export function textoPagoDoble(g) {
+  if (!g) return '';
+  const m = Number(g.minutos) || 0;
+  const cuando = m < 60 ? `${m} min` : m < 48 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} días`;
+  const yaLigado = g.ligado ? ', ese ya está ligado a una factura' : '';
+  return `Otro pago igual de la misma persona con ${cuando} de diferencia${g.orden ? ` (orden ${g.orden})` : ''}${yaLigado}: posible pago doble`;
+}

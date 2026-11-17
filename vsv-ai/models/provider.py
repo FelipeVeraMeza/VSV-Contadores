@@ -57,7 +57,7 @@ def _post_json(url: str, cuerpo: dict, tiempo_limite: int = TIEMPO_LIMITE_S) -> 
 
 def _generar_ollama(*, sistema: str, mensajes: list[dict], modelo: str,
                     temperatura: float = 0.1, max_tokens: int = 512,
-                    host: str | None = None) -> Respuesta:
+                    host: str | None = None, tiempo_limite: int | None = None) -> Respuesta:
     """Se habla con la API HTTP y no con una librería: así el modelo puede correr
     en otra máquina —un servidor con GPU— cambiando solo la URL."""
     inicio = time.monotonic()
@@ -75,8 +75,13 @@ def _generar_ollama(*, sistema: str, mensajes: list[dict], modelo: str,
                 # reproducible.
                 "temperature": temperatura,
                 "num_predict": max_tokens,
+                # Ollama trae por omisión un contexto corto (2.048-4.096 tokens) y
+                # recorta EN SILENCIO lo que sobra: el prompt con el catálogo completo
+                # pesa más que eso y el modelo perdía las reglas del principio.
+                "num_ctx": int(os.environ.get("OLLAMA_CONTEXTO", "8192")),
             },
         },
+        tiempo_limite or TIEMPO_LIMITE_S,
     )
     return Respuesta(
         texto=(datos.get("message") or {}).get("content", ""),
@@ -334,7 +339,8 @@ def _url_local() -> str:
 
 
 def _generar_local(*, sistema: str, mensajes: list[dict], modelo: str,
-                   temperatura: float = 0.1, max_tokens: int = 512) -> Respuesta:
+                   temperatura: float = 0.1, max_tokens: int = 512,
+                   tiempo_limite: int | None = None) -> Respuesta:
     inicio = time.monotonic()
     cabeceras = {"Content-Type": "application/json", "User-Agent": "vsv-ai/0.1"}
     # Algunos servidores (vLLM, LocalAI) se pueden proteger con una clave
@@ -352,7 +358,7 @@ def _generar_local(*, sistema: str, mensajes: list[dict], modelo: str,
         }).encode("utf-8"),
         headers=cabeceras, method="POST",
     )
-    with urllib.request.urlopen(peticion, timeout=TIEMPO_LIMITE_S) as r:
+    with urllib.request.urlopen(peticion, timeout=tiempo_limite or TIEMPO_LIMITE_S) as r:
         datos = json.loads(r.read().decode("utf-8"))
     uso = datos.get("usage") or {}
     return Respuesta(
@@ -421,13 +427,191 @@ def _generar_vsv(*, sistema: str, mensajes: list[dict], modelo: str) -> Respuest
     return Respuesta(texto=texto, ms=int((time.monotonic() - inicio) * 1000), modelo=modelo)
 
 
-PROVEEDORES = {"ollama", "groq", "local", "embebido", "vsv"}
+# ---------------------------------------------------------------------------
+# MIXTO · el motor decide lo que sabe; un modelo de lenguaje, lo que no
+# ---------------------------------------------------------------------------
+# Decisión de Felipe, 07-11-2026: el motor solo quedó en 36 % a ciegas y entrenarlo
+# más no lo hace razonar. Medido ese día: el motor casi nunca dice «no sé»; cuando no
+# entiende, ADIVINA (busca «plorf» como si fuera una empresa, o contesta otra cosa con
+# poca seguridad). Por eso el modelo de lenguaje no espera al «no sé»: entra en cada
+# pregunta nueva en que el motor no está seguro.
+#
+#   pregunta nueva → motor
+#     ├─ regla fija, base que calza, charla, enseñar, acción ──→ queda la del motor
+#     ├─ consulta con seguridad ≥ VSV_AI_MIXTO_SEGURIDAD ───────→ queda la del motor
+#     └─ «no sé», nombre adivinado, seguridad baja o base que apenas calza
+#          → modelo de lenguaje
+#          ├─ pide una consulta de LECTURA → se ejecuta y el MOTOR redacta con los datos
+#          └─ responde en texto → filtro de cifras (security/cifras.py)
+#   «Resultado de …» y demás mensajes internos → siempre el motor
+#
+# Por qué el motor redacta también lo que consultó el modelo: redactar.py solo pone
+# cifras que están en los datos. El modelo aporta lo que el motor no tiene —entender
+# la pregunta—, no las cifras. Y no propone acciones ni aprende: eso sigue siendo del
+# motor, con su tarjeta y sus reglas.
+#
+# Si el modelo de lenguaje falla, no está, no sabe, pide algo que no puede o escribe
+# una cifra que no está en lo que tuvo delante, queda la respuesta del motor.
+#
+# Variables:
+#   VSV_AI_RESPALDO          quién corre el modelo de lenguaje: ollama (por omisión),
+#                            local, embebido o groq. Groq saca datos de VSV: no se usa
+#                            sin decisión expresa (docs/prompts-vsv-ai/00, regla 11).
+#   VSV_AI_MODELO_RESPALDO   el modelo (por omisión qwen2.5:7b)
+#   VSV_AI_MIXTO_SEGURIDAD   bajo esta seguridad del clasificador decide el modelo de
+#                            lenguaje (por omisión 0,6; 0 = solo «no sé» y nombres).
+#   VSV_AI_MIXTO_BASE        bajo esta similitud, una respuesta de la base también
+#                            (por omisión 0,6; la base acepta desde 0,40).
+#   VSV_AI_RESPALDO_TIEMPO   segundos para el modelo de lenguaje (por omisión 40).
+_TOPE_MENSAJE_RESPALDO = 1500   # un resultado completo (hasta 400.000 caracteres) no cabe
+_NO_SABE = re.compile(
+    r"\bno (lo )?s[eé]\b|no entiendo|no te entend|no tengo (esa|ese|la|el) (informaci[oó]n|dato)|"
+    r"no (cuento|dispongo) con|no puedo (responder|ayudar|acceder)|no tengo acceso a (esa|ese|la|el|los|las)",
+    re.IGNORECASE)
+# Lo que el orquestador le escribe al modelo entre pasos: no es una pregunta nueva.
+_INTERNOS = ("Resultado de ", "La consulta ", "No se pudo preparar", "No quedó claro",
+             "No encontré nada aprendido", "Hay varias cosas aprendidas")
+AVISO_SIN_DATOS = ("\n\n(Esto lo respondí con conocimiento general, no con datos de VSV PRO ni con "
+                   "una fuente revisada: confírmalo antes de usarlo.)")
+SEGURIDAD_POR_OMISION = 0.6
+
+
+def base_minima() -> float:
+    """Bajo esta similitud, una respuesta de la base se consulta con el modelo de lenguaje."""
+    try:
+        return float((os.environ.get("VSV_AI_MIXTO_BASE") or "0.6").replace(",", "."))
+    except ValueError:
+        return 0.6
+
+
+def tiempo_respaldo() -> int:
+    """Segundos que se le dan al modelo de lenguaje. Pasado eso responde el motor: una
+    GPU ocupada o caída no puede dejar a la persona esperando (07-11-2026: con la GPU
+    tomada por otro programa, una respuesta tardó más de 5 minutos)."""
+    try:
+        return max(5, int(os.environ.get("VSV_AI_RESPALDO_TIEMPO") or 40))
+    except ValueError:
+        return 40
+
+
+def config_respaldo() -> tuple[str, str, float]:
+    valor = os.environ.get("VSV_AI_MIXTO_SEGURIDAD")
+    try:
+        umbral = SEGURIDAD_POR_OMISION if valor in (None, "") else float(valor.replace(",", "."))
+    except ValueError:
+        umbral = SEGURIDAD_POR_OMISION
+    return (os.environ.get("VSV_AI_RESPALDO") or "ollama",
+            os.environ.get("VSV_AI_MODELO_RESPALDO") or "qwen2.5:7b",
+            umbral)
+
+
+def _para_el_respaldo(mensajes: list[dict]) -> list[dict]:
+    return [{"role": m.get("role", "user"), "content": str(m.get("content", ""))[:_TOPE_MENSAJE_RESPALDO]}
+            for m in mensajes]
+
+
+def motivo_para_el_respaldo(texto_motor: str, traza: dict, umbral: float, mensajes: list[dict]) -> str | None:
+    """Por qué esta respuesta del motor se le pasa al modelo de lenguaje, o None."""
+    from motor.motor import es_sin_respuesta
+    from security import validation
+    from tools.catalogo import ACCIONES_POR_NOMBRE, APRENDIZAJE_POR_NOMBRE
+    ultimo = str((mensajes or [{}])[-1].get("content", ""))
+    if ultimo.startswith(_INTERNOS) or "Dale el resumen del día" in ultimo:
+        return None
+    if es_sin_respuesta(texto_motor):
+        return "no_supo"
+    analisis = validation.analizar(texto_motor)
+    if not analisis.es_invocacion:
+        # Una respuesta de la base que apenas se parece a la pregunta no es «la base con
+        # fuente»: es el motor contestando otra cosa. La base que calza bien sigue mandando.
+        similitud = traza.get("base_similitud")
+        if isinstance(similitud, (int, float)) and similitud < base_minima():
+            return "base_debil"
+        return None             # regla, seguridad, base con fuente, charla, enseñar
+    nombre = analisis.invocacion.herramienta
+    if nombre in ACCIONES_POR_NOMBRE or nombre in APRENDIZAJE_POR_NOMBRE:
+        return None
+    if traza.get("camino") == "nombre":
+        return "nombre"
+    seguridad = traza.get("seguridad")
+    if isinstance(seguridad, (int, float)) and seguridad < umbral:
+        return "dudosa"
+    return None
+
+
+def _generar_mixto(*, sistema: str, mensajes: list[dict], modelo: str, temperatura: float,
+                   max_tokens: int, host: str | None) -> Respuesta:
+    import logging
+    from motor import memoria as memoria_motor
+    from security import validation
+    from security.cifras import sin_respaldo
+    from tools.catalogo import ACCIONES_POR_NOMBRE, APRENDIZAJE_POR_NOMBRE
+    log = logging.getLogger("vsv-ai.mixto")
+
+    traza = memoria_motor.actual().traza
+    for marca in ("seguridad", "camino", "base_similitud"):
+        traza.pop(marca, None)
+    propia = _generar_vsv(sistema=sistema, mensajes=mensajes, modelo=modelo)
+    respaldo, modelo_respaldo, umbral = config_respaldo()
+    if respaldo not in PROVEEDORES - {"vsv", "mixto"}:
+        return propia
+    motivo = motivo_para_el_respaldo(propia.texto, traza, umbral, mensajes)
+    if motivo is None:
+        return propia
+
+    try:
+        otra = generar(modelo=modelo_respaldo, sistema=sistema, mensajes=_para_el_respaldo(mensajes),
+                       proveedor=respaldo, temperatura=temperatura, max_tokens=max_tokens,
+                       host=host if respaldo == "ollama" else None, tiempo_limite=tiempo_respaldo())
+    except Exception as e:
+        log.warning("Respaldo %s falló (%s): %s: %s", modelo_respaldo, motivo, type(e).__name__, str(e)[:200])
+        return propia
+
+    texto = (otra.texto or "").strip()
+    analisis = validation.analizar(texto)
+    total_ms = propia.ms + otra.ms
+
+    def quedar(por: str) -> Respuesta:
+        log.info("Respaldo (%s): queda el motor · %s", motivo, por)
+        propia.ms = total_ms
+        return propia
+
+    def usar(t: str) -> Respuesta:
+        log.info("Respaldo (%s): responde %s con %s", motivo, modelo_respaldo,
+                 analisis.invocacion.herramienta if analisis.es_invocacion else "texto")
+        return Respuesta(texto=t, ms=total_ms, tokens_entrada=otra.tokens_entrada,
+                         tokens_salida=otra.tokens_salida, modelo=otra.modelo or modelo_respaldo)
+
+    if analisis.es_invocacion:
+        nombre = analisis.invocacion.herramienta
+        if nombre in ACCIONES_POR_NOMBRE or nombre in APRENDIZAJE_POR_NOMBRE:
+            return quedar("el modelo pidió escribir")
+        return usar(json.dumps({"herramienta": nombre, "parametros": analisis.invocacion.parametros},
+                               ensure_ascii=False))
+    if not analisis.texto:
+        return quedar("consulta inválida")
+    if _NO_SABE.search(analisis.texto):
+        return quedar("el modelo tampoco sabe")
+    faltan = sin_respaldo(analisis.texto, [sistema] + [str(m.get("content", "")) for m in mensajes])
+    if faltan:
+        log.warning("Respaldo descartado: cifras sin respaldo %s", faltan[:5])
+        return quedar("cifras sin respaldo")
+    aviso = AVISO_SIN_DATOS if (len(analisis.texto) > 160 or re.search(r"\d", analisis.texto)) else ""
+    return usar(analisis.texto + aviso)
+
+
+PROVEEDORES = {"ollama", "groq", "local", "embebido", "vsv", "mixto"}
 PROPIOS = {"ollama", "local", "embebido", "vsv"}   # sin API key de terceros
+
+
+def mixto_es_propio() -> bool:
+    return config_respaldo()[0] in PROPIOS
 
 
 def generar(*, modelo: str, sistema: str, mensajes: list[dict],
             proveedor: str = "ollama", temperatura: float = 0.1,
-            max_tokens: int = 512, host: str | None = None) -> Respuesta:
+            max_tokens: int = 512, host: str | None = None,
+            tiempo_limite: int | None = None) -> Respuesta:
     """Punto único de entrada.
 
     temperatura y max_tokens vienen del protocolo del benchmark: TODOS los
@@ -445,14 +629,18 @@ def generar(*, modelo: str, sistema: str, mensajes: list[dict],
                              temperatura=temperatura, max_tokens=max_tokens)
     if proveedor == "vsv":
         return _generar_vsv(sistema=sistema, mensajes=mensajes, modelo=modelo)
+    if proveedor == "mixto":
+        return _generar_mixto(sistema=sistema, mensajes=mensajes, modelo=modelo,
+                              temperatura=temperatura, max_tokens=max_tokens, host=host)
     if proveedor == "local":
         return _generar_local(sistema=sistema, mensajes=mensajes, modelo=modelo,
-                              temperatura=temperatura, max_tokens=max_tokens)
+                              temperatura=temperatura, max_tokens=max_tokens, tiempo_limite=tiempo_limite)
     if proveedor == "embebido":
         return _generar_embebido(sistema=sistema, mensajes=mensajes, modelo=modelo,
                                  temperatura=temperatura, max_tokens=max_tokens)
     return _generar_ollama(sistema=sistema, mensajes=mensajes, modelo=modelo,
-                           temperatura=temperatura, max_tokens=max_tokens, host=host)
+                           temperatura=temperatura, max_tokens=max_tokens, host=host,
+                           tiempo_limite=tiempo_limite)
 
 
 def modelos_groq() -> list[str]:
@@ -504,7 +692,9 @@ def esta_disponible(host: str | None = None, proveedor: str | None = None) -> bo
     proveedor = proveedor or os.environ.get("VSV_AI_PROVEEDOR", "ollama")
     if proveedor == "groq":
         return bool(os.environ.get("GROQ_API_KEY"))
-    if proveedor == "vsv":
+    if proveedor in ("vsv", "mixto"):
+        # El motor corre dentro de este proceso. En el mixto, que el modelo de lenguaje
+        # no esté solo quita el respaldo: el motor sigue respondiendo (ver /salud).
         return True     # corre dentro de este proceso: si esto responde, él también
     if proveedor == "embebido":
         ruta = os.environ.get("VSV_AI_RUTA_MODELO")

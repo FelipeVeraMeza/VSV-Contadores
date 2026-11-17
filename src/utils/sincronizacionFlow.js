@@ -31,8 +31,17 @@ import { organizacionDelSistema } from './credencialesFacturacion.js';
 import { registrarComo } from './bitacora.js';
 import { hoyChile, sumarDias } from '../lib/hoyChile.js';
 
+// CADA 30 MINUTOS, NO SOLO A LAS 07:00 · 11-11-2026
+// Un cliente pagó con el botón de la web a las 10:03 y a las 10:07; a las 13:50
+// en «Marcar pagada» no aparecía ninguno de los dos («busco y no sale»): la
+// pasada del día había sido a las 07:00 y la siguiente era la del otro día.
+// Ahora, además de la pasada completa de las 07:00 (7 días), hay una rápida
+// cada media hora en horario de oficina con ayer y hoy (2 llamadas a Flow).
 export const DIAS_ATRAS = 7;
-export const HORARIO = '0 7 * * *';             // todos los días a las 07:00
+export const HORARIO = '0 7 * * *';             // todos los días a las 07:00, 7 días
+export const DIAS_RAPIDA = 2;                   // ayer y hoy: lo que alguien puede estar buscando
+export const HORARIO_RAPIDO = '*/30 8-21 * * *'; // cada 30 min de 08:00 a 21:30
+export const CADA = 'cada 30 min de 08:00 a 22:00 (y completo a las 07:00)';
 const ESPERA_ARRANQUE_MS = 60 * 1000;           // que el servidor termine de levantar antes
 
 /** Del día `hoy` hacia atrás: { desde, hasta } con `dias` días en total. */
@@ -40,7 +49,16 @@ export const rangoAutomatico = (hoy, dias = DIAS_ATRAS) => ({ desde: sumarDias(h
 
 // Lo último que pasó, para mostrarlo en la bandeja («hoy 07:00 · 3 nuevos»).
 let estado = { activa: false, ultima: null };
-export const estadoSincronizacionFlow = () => ({ ...estado, horario: '07:00', dias: DIAS_ATRAS });
+export const estadoSincronizacionFlow = () => ({ ...estado, horario: '07:00', cada: CADA, dias: DIAS_ATRAS });
+
+/**
+ * El botón «Traer pagos de Flow» (y el de «Marcar pagada») también cuentan como
+ * la última vez: si no, la bandeja decía «última vez hoy 07:00» con pagos de
+ * las 13:00 ya traídos a mano.
+ */
+export function anotarPasada({ desde, hasta, ...r }, ahora = new Date()) {
+  estado = { ...estado, ultima: { at: ahora.toISOString(), desde, hasta, ...r, error: null } };
+}
 
 let corriendo = false;
 
@@ -56,12 +74,13 @@ export async function pasadaFlow({
   hoy = hoyChile,
   bitacora = (org) => registrarComo({ nombre: 'Sistema (automático)', organizacionId: org }),
   ahora = () => new Date(),
+  dias = DIAS_ATRAS,
 } = {}) {
   if (!configurado()) return { omitida: 'Flow no está configurado' };
   // Dos pasadas a la vez (el arranque y las 07:00 juntas) no ganan nada.
   if (corriendo) return { omitida: 'Ya hay una pasada en curso' };
   corriendo = true;
-  const { desde, hasta } = rangoAutomatico(hoy());
+  const { desde, hasta } = rangoAutomatico(hoy(), dias);
   try {
     const org = await organizacion();
     // Sin saber de quién es la cuenta de Flow, los pagos quedarían sin dueño y
@@ -97,6 +116,7 @@ export async function pasadaFlow({
 }
 
 let tarea = null;
+let tareaRapida = null;
 let arranque = null;
 
 /** Se llama una vez desde el arranque del servidor. */
@@ -107,14 +127,16 @@ export function iniciarSincronizacionFlow() {
     return;
   }
   tarea = cron.schedule(HORARIO, () => { pasadaFlow(); }, { timezone: 'America/Santiago' });
+  tareaRapida = cron.schedule(HORARIO_RAPIDO, () => { pasadaFlow({ dias: DIAS_RAPIDA }); }, { timezone: 'America/Santiago' });
   arranque = setTimeout(() => { pasadaFlow(); }, ESPERA_ARRANQUE_MS);
   arranque.unref?.();
   estado = { ...estado, activa: true };
-  console.log(`💳 Pagos de Flow automáticos: todos los días a las 07:00 (últimos ${DIAS_ATRAS} días).`);
+  console.log(`💳 Pagos de Flow automáticos: ${CADA}.`);
 }
 
 export function detenerSincronizacionFlow() {
   tarea?.stop?.(); tarea = null;
+  tareaRapida?.stop?.(); tareaRapida = null;
   if (arranque) { clearTimeout(arranque); arranque = null; }
   estado = { ...estado, activa: false };
 }

@@ -63,7 +63,7 @@ PROVEEDOR = os.environ.get("VSV_AI_PROVEEDOR", "ollama")
 MODELO = os.environ.get(
     "VSV_AI_MODELO",
     "qwen/qwen3.8-27b" if PROVEEDOR == "groq"
-    else "vsv-motor" if PROVEEDOR == "vsv"
+    else "vsv-motor" if PROVEEDOR in ("vsv", "mixto")
     else os.path.basename(os.environ.get("VSV_AI_RUTA_MODELO", "")) if PROVEEDOR == "embebido"
     else "qwen2.5:7b",
 )
@@ -253,7 +253,8 @@ def salud(verificar_modelo: bool = False):
         "voz_disponible": voz.esta_disponible(),
         "voz_proveedor": voz.proveedor_voz(),
         # ¿Todo corre en casa? Sin API key de terceros ni datos que salgan.
-        "ia_propia": PROVEEDOR in provider.PROPIOS and voz.proveedor_voz() in (None, "local", "embebido"),
+        "ia_propia": (PROVEEDOR in provider.PROPIOS or (PROVEEDOR == "mixto" and provider.mixto_es_propio()))
+                     and voz.proveedor_voz() in (None, "local", "embebido"),
         "acciones": ACCIONES,
         "aprendizaje": APRENDER,
         "clave_interna": bool(CLAVE_INTERNA),
@@ -272,6 +273,14 @@ def salud(verificar_modelo: bool = False):
         if not respuesta["modelo_existe"]:
             log.warning("El modelo %s no está en Ollama. Hay: %s. Correr: ollama pull %s",
                         MODELO, ", ".join(bajados) or "ninguno", MODELO)
+    if PROVEEDOR == "mixto":
+        # El motor responde siempre; esto dice si detrás hay un modelo de lenguaje
+        # para lo que el motor no sabe. Sin él, el asistente funciona como «vsv».
+        quien, cual, umbral = provider.config_respaldo()
+        respuesta["respaldo"] = {
+            "proveedor": quien, "modelo": cual, "segunda_opinion_bajo": umbral or None,
+            "alcanzable": provider.esta_disponible(proveedor=quien) if quien != "groq" else bool(os.environ.get("GROQ_API_KEY")),
+        }
     respuesta["conversaciones_en_memoria"] = len(memoria)
 
     if verificar_modelo and PROVEEDOR == "groq":
@@ -297,7 +306,7 @@ def chat(peticion: PeticionChat, sesion: Sesion = Depends(_sesion)):
         raise HTTPException(503, "El asistente no está disponible en este momento.")
     # El motor propio ya lo pregunta en cada mensaje (motor/memoria.py). Con otro
     # proveedor nadie lo haría, y una sesión de no administrador llegaría al modelo.
-    if PROVEEDOR != "vsv":
+    if PROVEEDOR not in ("vsv", "mixto"):
         _comprobar_administrador(sesion)
 
     orquestador = Orquestador(
@@ -322,7 +331,7 @@ def chat(peticion: PeticionChat, sesion: Sesion = Depends(_sesion)):
         respuesta=resultado.texto,
         herramienta=resultado.traza.herramienta,
         ms=resultado.traza.ms_modelo + resultado.traza.ms_herramienta,
-        modelo=MODELO,
+        modelo=resultado.traza.respaldo or MODELO,
         propuesta=resultado.propuesta.publica() if resultado.propuesta else None,
         aprendizaje=resultado.aprendizaje,
     )

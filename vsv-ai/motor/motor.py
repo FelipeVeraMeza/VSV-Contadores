@@ -501,6 +501,21 @@ def _olvidar(texto: str) -> str:
 NO_ENTENDI = ("No te entendí bien y prefiero no adivinar. Puedes preguntarme por cobranza, tareas, reuniones, "
               "clientes, F29, Previred, bancos o contabilidad. ¿Me lo dices de otra forma?")
 
+# Cómo empieza cada «no sé» del motor. El modo mixto (core/orchestrator.py) los usa para
+# saber cuándo pasarle la pregunta al modelo de lenguaje: si se cambia uno de estos
+# textos, hay que cambiarlo acá. tests/test_mixto.py lo comprueba.
+_NO_SUPO = ("No te entendí bien y prefiero no adivinar", "No lo sé todavía y prefiero no inventarlo",
+            "No tengo eso entre lo que sé")
+_PIDE_ENSENAR = "¿Qué debería responder cuando pregunten"
+
+
+def es_sin_respuesta(texto: str) -> bool:
+    """¿El motor dijo que no sabe? Una negativa por seguridad («no puedo entregar
+    claves»), una aclaración («¿te refieres a…?») o un dato vacío NO cuentan: esas
+    respuestas son correctas y no se le pasan a nadie más."""
+    t = (texto or "").strip()
+    return t.startswith(_NO_SUPO) or _PIDE_ENSENAR in t
+
 
 def _charla(intencion: str, ctx: Contexto) -> str:
     n = f", {ctx.nombre}" if ctx.nombre else ""
@@ -593,6 +608,9 @@ def _responder_pregunta(texto: str, mensajes: list[dict], ctx: Contexto) -> str:
     # ── Un nombre que el modelo no conoce: se busca antes de rendirse ────────
     nombre = _nombre_a_buscar(texto, ctx)
     if nombre and not (de_la_base and conocimiento.responder(texto, ctx.hoy)):
+        # Es una suposición: una palabra rara puede no ser un nombre. El modo mixto lo
+        # sabe por esta marca y le pide al modelo de lenguaje que decida.
+        memoria.anotar(camino="nombre")
         return _json("buscar_empresa", {"q": nombre})
 
     # ── Clasificador ─────────────────────────────────────────────────────────

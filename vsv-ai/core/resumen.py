@@ -92,7 +92,7 @@ def armar_resumen(*, cliente, modelo: str, proveedor: str, memoria: Memoria,
         # pregunta que viene después (capa gratuita de Groq: 8.000 tokens/min).
         # El motor propio lee el JSON y no gasta cuota: cortado a la mitad ya no se puede
         # leer, y el resumen se saltaba las tareas sin decir nada.
-        contenido = (json.dumps(r.datos, ensure_ascii=False, default=str) if proveedor == "vsv"
+        contenido = (json.dumps(r.datos, ensure_ascii=False, default=str) if proveedor in ("vsv", "mixto")
                      else resumir_para_modelo(r.datos)[:1800])
         bloques.append(f"── {etiqueta} ({herramienta}):\n{contenido}")
         secciones.append(herramienta)

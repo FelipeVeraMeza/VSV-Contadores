@@ -171,14 +171,21 @@ class Base:
         """La respuesta con su fuente; una repregunta si hay empate; None si no la tiene."""
         # Dicha tal cual no hay nada que adivinar, y es por donde pasa lo que el equipo
         # corrigió: lo aprendido convierte su frase en la pregunta exacta de la base.
+        from motor import memoria   # acá: memoria importa este módulo
         e = self._por_frase.get(normalizar(texto))
         if e is None:
             resultados = self.buscar(texto)
             if not resultados or resultados[0][1] < SIMILITUD_MINIMA:
                 return None
             e, puntaje = resultados[0]
+            # Cuánto se pareció: entre 0,40 y 0,60 responde cosas que no se preguntaron
+            # (07-11-2026: «cómo le explico que el F29 se declara aunque no venda» → la
+            # rectificatoria, 0,403). El modo mixto lo usa para pedir otra opinión.
+            memoria.anotar(base_similitud=round(puntaje, 4))
             if len(resultados) > 1 and puntaje - resultados[1][1] < MARGEN_DUDA:
                 return f"No quiero responderte lo que no es. ¿Preguntas «{e.pregunta}» o «{resultados[1][0].pregunta}»?"
+        else:
+            memoria.anotar(base_similitud=1.0)
         aviso = ""
         if e.caduca and (hoy or date.today()).isoformat() >= e.caduca:
             aviso = f"Ojo: este dato puede estar desactualizado, lo revisamos por última vez el {e.verificado}. "

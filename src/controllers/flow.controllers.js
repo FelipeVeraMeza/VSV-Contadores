@@ -3,7 +3,7 @@
 import * as pf from '../services/flow/pagosFlow.js'
 import { ErrorFlow } from '../services/flow/flowApi.js'
 import { registrar } from '../utils/bitacora.js'
-import { estadoSincronizacionFlow } from '../utils/sincronizacionFlow.js'
+import { estadoSincronizacionFlow, anotarPasada } from '../utils/sincronizacionFlow.js'
 import { avisarPagoAlCliente } from '../utils/avisoPagoCliente.js'
 import { hoyChile } from '../lib/hoyChile.js'
 
@@ -106,9 +106,14 @@ export const sincronizar = async (req, res) => {
   try {
     const { desde, hasta } = req.body || {}
     const r = await pf.sincronizar({ organizacionId: org(req), desde, hasta })
-    await registrar(req, {
-      modulo: 'cobros', accion: 'flow_sincronizar', descripcion: `Pagos de Flow del ${desde} al ${hasta}: ${r.leidos} leídos, ${r.nuevos} nuevos.`, detalle: r,
-    })
+    anotarPasada({ desde, hasta, ...r })
+    // «Marcar pagada» lo pide solo al abrir con Flow (11-11-2026): esa llamada
+    // deja huella únicamente si trajo algo, para no llenar la bitácora.
+    if (!req.body?.desdeMarcarPagada || r.nuevos || r.pagados) {
+      await registrar(req, {
+        modulo: 'cobros', accion: 'flow_sincronizar', descripcion: `Pagos de Flow del ${desde} al ${hasta}: ${r.leidos} leídos, ${r.nuevos} nuevos.`, detalle: r,
+      })
+    }
     return res.json({ success: true, ...r })
   } catch (e) { return responderError(res, e, 'sincronizar') }
 }

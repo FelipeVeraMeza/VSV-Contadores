@@ -20,7 +20,7 @@ import { generateHash } from '../../utils/crypto.js'
 import { cleanRut } from '../../lib/rut.js'
 import { bancoConRobot } from '../../lib/cartola.js'
 import { proponer, detectarDepositosFlow, EN_BLOQUE, empresasDelCorreo } from '../conciliacion/motor.js'
-import { puntajePago, sugerido, ordenarCandidatos, errorDePagoManual, repartirPago } from '../../lib/pagoDeCobro.js'
+import { puntajePago, sugerido, ordenarCandidatos, errorDePagoManual, repartirPago, pagosGemelos, HORAS_PAGO_DOBLE } from '../../lib/pagoDeCobro.js'
 
 const PUBLIC_API = (process.env.PUBLIC_API_URL || 'https://vsv-contadores-production-b077.up.railway.app/api').replace(/\/+$/, '')
 export const FRONT = (process.env.FRONTEND_URL || FRONTEND_URL).replace(/\/+$/, '')
@@ -456,6 +456,22 @@ const MEDIO_FLOW = 'flow'
 export const DIAS_BANDEJA = 90
 const ES_DIA = /^\d{4}-\d{2}-\d{2}$/
 
+// POSIBLE PAGO DOBLE · 11-11-2026 (ver pagosGemelos en src/lib/pagoDeCobro.js).
+// Se mira contra TODOS los pagos de Flow pagados desde `desde` (aprobados o no):
+// el gemelo de uno suelto puede ser el que ya se ligó a la factura.
+export async function gemelosFlow(organizacionId, desde) {
+  const { rows } = await pool.query(
+    `SELECT id, lower(trim(pagador)) AS pagador, monto, COALESCE(fecha_pago, created_at) AS at,
+            commerce_order AS orden, (revision = 'aprobado') AS ligado
+       FROM pago_flow
+      WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND estado = 'pagado' AND pagador IS NOT NULL
+        -- Uno ya descartado (p. ej. «Pago duplicado») no vuelve a levantar el aviso.
+        AND revision <> 'descartado'
+        AND COALESCE(fecha_pago, created_at) >= $2::date - make_interval(hours => $3::int)`,
+    [organizacionId || null, desde, HORAS_PAGO_DOBLE])
+  return pagosGemelos(rows.map((r) => ({ ...r, at: r.at instanceof Date ? r.at.toISOString() : r.at })))
+}
+
 export async function bandeja(organizacionId, { desde = null } = {}) {
   const [cobros, correos, propia, yaPagadas, nombres, empresas, porAnular] = await Promise.all([
     cobrosPendientes(organizacionId), correosPorEmpresa(organizacionId), empresaPropia(organizacionId),
@@ -471,6 +487,8 @@ export async function bandeja(organizacionId, { desde = null } = {}) {
     `SELECT ${FILA} FROM pago_flow
       WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND estado = 'pagado' AND revision = 'por_revisar'
       ORDER BY fecha_pago DESC NULLS LAST LIMIT 500`, [organizacionId || null])
+  const masAntiguo = pagos.reduce((m, p) => (p.dia_pago && p.dia_pago < m ? p.dia_pago : m), inicio)
+  const gemelos = pagos.length ? await gemelosFlow(organizacionId, masAntiguo) : new Map()
 
   // Abonos de la cartola de la oficina aún sin conciliar.
   let abonos = []
@@ -536,6 +554,7 @@ export async function bandeja(organizacionId, { desde = null } = {}) {
     // factura previa (la suya sale al aceptar el contrato y, cuando sale, el
     // pago queda ligado a ese cobro y deja de ser «venta nueva»).
     ventaNueva: !p.cobro_id && ['whatsapp', 'manual', 'oficina_virtual'].includes(p.origen),
+    posibleDoble: gemelos.get(p.id) || null,
     propuesta: conCandidatas(proponer(
       { monto: p.monto, fecha: p.dia_pago, pagador: p.pagador, cobroOrdenId: p.cobro_id, texto: p.asunto },
       datos)),
@@ -873,6 +892,7 @@ export async function candidatosDeCobro({ organizacionId, cobroId }) {
       WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND estado = 'pagado' AND revision = 'por_revisar'
         AND COALESCE(fecha_pago, created_at) >= $2::date
       ORDER BY fecha_pago DESC NULLS LAST LIMIT 300`, [organizacionId || null, desde])
+  const gemelos = flowRows.length ? await gemelosFlow(organizacionId, desde) : new Map()
   let bancoRows = []
   // HASTA DÓNDE LLEGA LA CARTOLA · 10-11-2026. «Solo muestra los depósitos de
   // mayo» no eran fechas malas: la cartola de la oficina no se cargaba desde el
@@ -930,6 +950,7 @@ export async function candidatosDeCobro({ organizacionId, cobroId }) {
       origen: 'flow', id: p.id, fecha: p.dia_pago, monto: Number(p.monto), pagador: p.pagador,
       pagadorNombre: nombres.get(String(p.pagador || '').trim().toLowerCase()) || null,
       detalle: p.asunto, orden: p.commerce_order, medio: p.medio,
+      posibleDoble: gemelos.get(p.id) || null,
     }, { monto: p.monto, fecha: p.dia_pago, pagador: p.pagador, cobroOrdenId: p.cobro_id, texto: p.asunto })),
     ...bancoRows.map((a) => evaluar({
       origen: 'banco', id: a.id, fecha: a.fecha, monto: a.abono, pagador: null, pagadorNombre: null,

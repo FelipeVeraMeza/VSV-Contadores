@@ -162,6 +162,41 @@ Un modelo nuevo se entrena, se mide y se activa desde **Lo que sé → Modelos**
 desplegar. Los indicadores de Previred se actualizan cada mes en **Lo que sé → Base**
 (filtro «Por caducar»).
 
+### Opción D · Mixto · el motor, y un modelo de lenguaje propio para lo que no sabe
+
+Decisión de Felipe del 07-11-2026: el motor solo quedó en 36 % a ciegas y entrenarlo
+más no lo hace razonar. El mixto deja al motor decidir lo que sabe y le pasa el resto
+a un modelo de lenguaje **que corre en una máquina de VSV** (Opción B). Detalle y
+reglas en `models/provider.py · _generar_mixto`; pruebas en `tests/test_mixto.py`.
+
+```
+VSV_AI_PROVEEDOR       = mixto
+VSV_AI_RESPALDO        = ollama          # quién corre el modelo de lenguaje
+VSV_AI_MODELO_RESPALDO = qwen2.5:7b      # el que gane la medición
+OLLAMA_HOST            = https://gpu.vsv.cl   # el PC de la oficina, por túnel
+```
+
+| Pasa al modelo de lenguaje | Se queda en el motor |
+|---|---|
+| «No sé» del motor | Reglas fijas: claves, inyección, escritura, Renta |
+| Un nombre que el motor adivinó («plorf») | Charla, cálculos, enseñar y olvidar |
+| Una consulta elegida con seguridad bajo 0,6 | Acciones (siempre con tarjeta) |
+| Una respuesta de la base que calza bajo 0,6 | La base que calza bien; todo «Resultado de…» |
+
+- **Las cifras las sigue poniendo el motor.** Si el modelo pide una consulta, se ejecuta
+  con la sesión de la persona y la redacta `redactar.py`. Si responde en texto, toda
+  cifra tiene que estar en lo que tuvo delante (`security/cifras.py`) o se descarta.
+- **El modelo no escribe:** no propone acciones ni aprende.
+- **Si el PC está apagado o lento**, después de `VSV_AI_RESPALDO_TIEMPO` (40 s) responde
+  el motor. El asistente no se cae: vuelve a ser el de la Opción C. `/salud` lo muestra
+  en `respaldo.alcanzable`.
+- **Ollama no tiene clave.** Exponerlo a internet sin control es dejar el modelo para
+  cualquiera: el túnel tiene que tener acceso restringido (Cloudflare Access o
+  Tailscale) para que solo llegue Railway.
+- **Groq como respaldo** (`VSV_AI_RESPALDO=groq`) funciona, pero manda las preguntas y
+  los nombres de clientes afuera. No se usa sin decisión expresa.
+- Para volver atrás: `VSV_AI_PROVEEDOR=vsv`. No toca la base.
+
 ### Opción B · GPU propia · cuando el volumen o la privacidad lo justifiquen
 
 Ollama en una máquina con GPU, expuesta con un túnel (Cloudflare Tunnel o
