@@ -302,3 +302,41 @@ En *Facturación → Emitir DTE → Factura única* hay una casilla para marcar 
 - **Al emitir:** apenas sale el folio, la factura queda PAGADA en el Cobro del Mes y la bitácora registra quién lo dijo.
 - **Antes de emitir:** se validan los datos del pago. Si vienen mal, no se emite.
 - **Pruebas:** `qa/casos/factura-ya-pagada.test.mjs`.
+
+## 8. Agregado del 13 al 16-11-2026 (commits 8450a11 y e604848)
+
+### Contrato nuevo: Domicilio y Con Poder (16-11)
+- Fuente: `Simple_Pyme_Contrato_Domicilio.pdf` y `Simple_Pyme_Contrato_Con_Poder.pdf` de Matías. Reemplazan en **todas partes** (landing y equipo) al contrato de 17 cláusulas. Plantilla: `src/lib/ovContrato.js` (versiones `OV-2026-11-16` y `OV-2026-11-16-P`; `+AE` con acuerdos especiales). Comparada palabra por palabra con los PDF.
+- 18 cláusulas + «Integridad» + **ANEXO A** (giros con código SII, actividad y lugar real, plan, fechas, precios) + suscripción + notas. El de poder suma título, cláusula 19ª «Mandato especial» (Víctor Vollaire y Matías Olivos) e integridad pasa a 20ª.
+- **Con poder** cuando el cliente pide «Tramitación de patente municipal» (servicio extra nuevo, $60.000 + IVA, se cotiza) o el equipo marca la casilla en el editor. Columna `ov_solicitud.con_poder`.
+- Dato nuevo **obligatorio** `operacion` («qué hace y dónde opera de verdad»), en el formulario de la landing y en el editor. Columna `ov_solicitud.operacion`.
+- Persona natural: sin «representada…» (decisión de Matías del 20-10).
+- PDF (`contratoPdf.js`): Anexo A en hoja propia; firmas en la última hoja (el robot de MiGrup las encuentra).
+- Migración `2026-11-16_ov_contrato_nuevo.sql`: **aplicada**.
+
+### Contratos y renovaciones del equipo (Oficina Virtual → Contratos)
+- Servicio `src/services/ov/contratosEquipo.js`, pantalla `admin/ContratosOv.jsx`. Un contrato del equipo es una `ov_solicitud` con `origen='equipo'` y usa el mismo circuito (PDF, MiGrup, firmados, correo final con anexos, alta en el CRM, avisos de renovación).
+- **Por renovar**: cada cliente con plan de oficina virtual, su plan, precio y vencimiento con su fuente (contrato = exacta; factura = estimada por último cobro + meses; mensual no vence; sin datos = sin fecha).
+- **Editor** con el contrato en vivo a la izquierda (completado en verde, faltante en rojo). Se editan datos, plazo, precio pactado, fechas, acuerdos especiales y la casilla de poder.
+- **Enviar a MiGrup**: sube a MiGrup (`enviarAFirma(id, { activo: true })`, aunque `MIGRUP_AUTOMATICO` esté apagado) y manda al cliente el contrato con el enlace de pago de Flow. Pago y firma en cualquier orden; alta en el CRM y correo final solo con los dos.
+- Renovar da de baja la oficina anterior y nunca empieza antes de hoy (sin cobertura retroactiva).
+- Migración `2026-11-14_ov_contratos_equipo.sql` (origen, motivo, precio_neto, acuerdos_especiales, preparado_por): **aplicada**.
+
+### Otros cambios
+- Alta en el CRM: lo vendido entra a `empresa_plan` con su periodicidad (anual/trienal/quinquenal); empresa existente = se le suma el plan. La renovación se cobra al cumplirse el período.
+- Contratar: «Hoy pagas solo la oficina virtual» y aparte «Te lo cotizamos por correo» (los extras no se suman).
+- Chat «¿Dudas?» **sin IA**: responde solo con los textos de la página.
+- Embudo y Solicitudes de la venta web: sin contratos del equipo, sin PRUEBA-… ni visitas desde localhost.
+- Si Flow no crea el enlace, queda anotado en el historial.
+- Anexos del correo final cargados en `ov_anexo`: Recepción final, Primitivo VSV Provi, Primitivo Simple Pyme y VSV, Dominio Vigente Ene 26 (no van a git).
+- Píxel de Meta (`src/lib/metaPixel.js`, otra sesión): solo en la página de la oficina virtual; PageView, InitiateCheckout y Purchase por `/meta-compra.html` (sin mandar el token).
+
+### Pruebas
+ov-base 123, ov-flujo 88, ov-chat 65, ov-firma-robot 63, ov-modulo 50, ov-contratos-equipo 48, ov-crm 40, ov-planes 40, ov-pantallas 30, ov-firma-posicion 20, ov-renovacion 16. Las suites con base abren una transacción que bloquea `ov_solicitud`: correrlas de a una (`--test-force-exit` en las que no usan `describe` asíncrono).
+
+### Pendientes
+- Prueba real de punta a punta por Matías (producción en modo real; nada simulado).
+- Robot de MiGrup: el 14-11 MiGrup respondió OK pero el documento no apareció en el listado; no reenviar.
+- Bot de WhatsApp sigue en $70.000 + IVA (decisión: la campaña va por la landing).
+- Validar razón social escrita como RUT y teléfonos no chilenos.
+- Avisos por campana/tarea de vencimientos de clientes antiguos.
