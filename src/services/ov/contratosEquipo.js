@@ -28,8 +28,9 @@ import {
 import { hoyChile, sumarDias, instanteChile } from '../../lib/hoyChile.js';
 import {
   enTransaccion, actualizar, anotar, transicionar, datosDe, dia, ErrorOv, modoPrueba, nuevoToken, tokenDe,
-  siguienteVersion, camposDeDatos, ADMIN_URL, tieneColumnasContratoNuevo,
+  siguienteVersion, camposDeDatos, ADMIN_URL, tieneColumnasContratoNuevo, marcarPagoManualEquipo, pagoManualDe, efectosDePagoEquipo,
 } from './solicitudes.js';
+import { errorDePagoManual } from '../../lib/pagoDeCobro.js';
 import { generarContratoPdf } from './contratoPdf.js';
 import { crearTarea, avisarEquipo } from './avisos.js';
 import * as correos from './correos.js';
@@ -256,6 +257,7 @@ export async function verContrato(organizacionId, id) {
   const d = datosDe(s);
   const { rows: docs } = await pool.query(
     `SELECT id, tipo, version, created_at FROM ov_documento WHERE solicitud_id = $1 ORDER BY created_at DESC`, [s.id]);
+  const manual = s.pagado_at && !s.pago_flow_id ? await pagoManualDe(pool, s.id) : null;
   return {
     id: s.id, codigo: s.codigo, estado: s.estado, motivo: s.motivo, empresaId: s.empresa_id, editable: EDITABLES.includes(s.estado),
     meses: Number(s.plan_meses) || 12, precioNeto: s.precio_neto, inicio: dia(s.inicio_vigencia), fin: dia(s.fin_vigencia),
@@ -263,6 +265,9 @@ export async function verContrato(organizacionId, id) {
     acuerdos: s.acuerdos_especiales || '', preparadoPor: s.preparado_por,
     datos: d ? { ...d, rutEmpresa: rutParaMostrar(d.rutEmpresa), repRut: rutParaMostrar(d.repRut) } : null,
     pagado: Boolean(s.pagado_at), firmado: Boolean(s.firmado_at), entregado: Boolean(s.correo_entregado_at),
+    // 'flow' | 'transferencia' | 'prueba' (pago omitido) | null (sin pagar)
+    pagoMedio: !s.pagado_at ? null : manual ? 'transferencia' : s.pago_flow_id ? 'flow' : 'prueba',
+    pagoDetalle: manual?.detalle || null, pagadoEl: s.pagado_at ? dia(s.pagado_at) : null,
     migrup: s.migrup_estado, migrupError: s.migrup_error, docFolio: s.doc_folio, monto: Number(s.monto),
     documentos: docs.map((x) => ({ id: x.id, tipo: x.tipo, version: x.version, fecha: x.created_at })),
   };
@@ -438,12 +443,66 @@ export async function descartarContrato(organizacionId, id) {
 }
 
 // ---------------------------------------------------------------------------
+// PAGO POR TRANSFERENCIA (17-11-2026): «se marcaría como pagado o por pagar y
+// hace todo el recorrido» (Felipe). Al enviar se elige «Ya pagó» (sin enlace de
+// Flow) o «Por pagar» (con enlace, como siempre); y un contrato enviado sin
+// pagar se puede marcar pagado después. Solo un administrador: es dejar algo
+// pagado sin que lo confirme ningún banco.
+// ---------------------------------------------------------------------------
+export const DIAS_ATRAS_PAGO = 180;
+const exigirAdmin = (usuario) => {
+  if (usuario?.rol !== 'Administrador') throw new ErrorOv('Solo un administrador puede marcar un contrato como pagado sin Flow.', 403);
+};
+
+/** La fecha y la nota de la transferencia. Sin fecha = hoy. */
+export function validarPagoManual(entrada = {}, { hoy = hoyChile() } = {}) {
+  const fecha = String(entrada?.fecha || hoy).slice(0, 10);
+  const nota = String(entrada?.nota ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const error = errorDePagoManual({ medio: 'transferencia', fecha, nota }, hoy)
+    || (fecha < sumarDias(hoy, -DIAS_ATRAS_PAGO) ? `La fecha de pago es de hace más de ${DIAS_ATRAS_PAGO} días: revísala.` : null);
+  if (error) throw new ErrorOv(error, 400, { errores: { fechaPago: error } });
+  return { fecha, nota };
+}
+
+/**
+ * «Ya pagó» en un contrato enviado y sin pagar: queda pagado por
+ * transferencia y sigue solo (factura; si ya está firmado, alta y correo final).
+ */
+export async function registrarPagoContrato(organizacionId, id, usuario, entrada = {}, deps = {}) {
+  exigirAdmin(usuario);
+  const hoy = deps.hoy || hoyChile();
+  const pago = validarPagoManual(entrada, { hoy });
+  const s = await enTransaccion(async (c) => {
+    const x = await deLaOrganizacion(c, organizacionId, id, { bloquear: true });
+    if (x.pagado_at) throw new ErrorOv('Este contrato ya figura pagado.', 409);
+    if (EDITABLES.includes(x.estado)) throw new ErrorOv('El contrato todavía no se envía: márcalo como «Ya pagó» al enviarlo.', 409);
+    if (!['aceptada', 'en_firma', 'firmada'].includes(x.estado)) throw new ErrorOv('Este contrato ya no admite registrar un pago.', 409);
+    if ((deps.modoPrueba ?? modoPrueba()) && !esPruebaCodigo(x)) throw new ErrorOv('El modo prueba está encendido: no se registran pagos de contratos reales.', 409);
+    // Si Flow ya confirmó el pago (y el barrido no alcanzó a marcarlo), no se
+    // registra otro: sería cobrarle dos veces.
+    if (x.pago_flow_id) {
+      const { rows: [p] } = await c.query(`SELECT estado FROM pago_flow WHERE id = $1`, [x.pago_flow_id]);
+      if (p?.estado === 'pagado') throw new ErrorOv('Flow ya confirmó el pago de este contrato: en unos minutos queda pagado solo.', 409);
+    }
+    return marcarPagoManualEquipo(c, x, pago, usuario);
+  });
+  await efectosDePagoEquipo(s, { emitir: deps.emitir });
+  return { contrato: await verContrato(organizacionId, s.id) };
+}
+
+// ---------------------------------------------------------------------------
 // Enviar: el contrato queda fijo, el cliente recibe el contrato y el enlace de
 // pago, y va a firma en MiGrup.
 // ---------------------------------------------------------------------------
 export async function enviarContrato(organizacionId, id, usuario, deps = {}) {
   const hoy = deps.hoy || hoyChile();
   const prueba = deps.modoPrueba !== undefined ? deps.modoPrueba : modoPrueba();
+  // «Ya pagó» (transferencia): en modo prueba no hace falta, el pago se omite igual.
+  let pagoManual = null;
+  if (deps.pago?.yaPagado && !prueba) {
+    exigirAdmin(usuario);
+    pagoManual = validarPagoManual(deps.pago, { hoy });
+  }
   const r = await enTransaccion(async (c) => {
     let s = await deLaOrganizacion(c, organizacionId, id, { bloquear: true });
     if (s.estado !== 'borrador_generado') throw new ErrorOv(EDITABLES.includes(s.estado) ? 'Guarda el contrato antes de enviarlo.' : 'Este contrato ya se envió.', 409);
@@ -488,13 +547,16 @@ export async function enviarContrato(organizacionId, id, usuario, deps = {}) {
     if (prueba) {
       s = await actualizar(c, s.id, { pagado_at: new Date(), ...(doc === 'factura' ? { doc_estado: 'pendiente' } : {}) });
       await anotar(c, s, 'Modo prueba: pago omitido, no se cobró nada');
+    } else if (pagoManual) {
+      s = await marcarPagoManualEquipo(c, s, pagoManual, usuario);
     }
     return s;
   });
 
   const avisos = [];
   let urlPago = null;
-  if (!prueba) {
+  // Ya pagado (prueba o transferencia): no se le manda a pagar.
+  if (!r.pagado_at) {
     try {
       const enlace = await (deps.crearEnlace || pf.crearEnlace)({
         organizacionId, origen: 'oficina_virtual', empresaId: r.empresa_id,
@@ -527,12 +589,13 @@ export async function enviarContrato(organizacionId, id, usuario, deps = {}) {
   // prueba), además la factura.
   const firmar = deps.firmar || ((sid) => import('./firmaMigrup.js').then((m) => m.enviarAFirma(sid, { activo: true })));
   setImmediate(() => { Promise.resolve(firmar(r.id)).catch((e) => console.error(`❌ [OV] ${r.codigo}: envío a MiGrup:`, e.message)); });
-  if (prueba && r.doc_tipo === 'factura') {
+  if ((prueba || pagoManual) && r.doc_estado === 'pendiente') {
     const emitir = deps.emitir || ((sid) => import('./documentoTributario.js').then((m) => m.emitirDocumento(sid)));
     setImmediate(() => { Promise.resolve(emitir(r.id)).catch((e) => console.error(`❌ [OV] ${r.codigo}: emisión del documento:`, e.message)); });
   }
   await avisarEquipo(organizacionId, {
-    titulo: `Oficina virtual ${r.codigo}: contrato enviado a ${r.razon_social}`, descripcion: `Para pagar ${pesos(r.monto)} y firmar en MiGrup.`, solicitudId: r.id,
+    titulo: `Oficina virtual ${r.codigo}: contrato enviado a ${r.razon_social}`,
+    descripcion: pagoManual ? `Pagado por transferencia (${pesos(r.monto)}): falta la firma en MiGrup.` : `Para pagar ${pesos(r.monto)} y firmar en MiGrup.`, solicitudId: r.id,
   }).catch(() => {});
   return { contrato: await verContrato(organizacionId, r.id), avisos, urlPago };
 }

@@ -14,7 +14,7 @@ import {
 } from '../../lib/ovSolicitud.js';
 import { partirNombre } from '../../lib/nombrePersona.js';
 import { mezclarContenido, validarValorContenido } from '../../lib/ovContenido.js';
-import { enTransaccion, bloquearPorId, transicionar, actualizar, anotar, datosDe, dia, ErrorOv, tokenDe, esPrueba, esDelEquipo } from './solicitudes.js';
+import { enTransaccion, bloquearPorId, transicionar, actualizar, anotar, datosDe, dia, ErrorOv, tokenDe, esPrueba, esDelEquipo, pagoManualDe } from './solicitudes.js';
 import { sha256 } from './contratoPdf.js';
 import * as correos from './correos.js';
 import { avisarEquipo } from './avisos.js';
@@ -536,6 +536,8 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
     const periodo = `${dia(s.fecha_contrato).slice(0, 7)}-01`;
     let cobroId = null;
     let cobroPagadoAqui = false;   // el cobro lo deja PAGADO esta alta (sin factura)
+    // Pagado por transferencia (17-11-2026): el cobro lleva ese medio, no «flow».
+    const medio = esDelEquipo(s) && !s.pago_flow_id && !prueba && (await pagoManualDe(c, s.id)) ? 'transferencia' : 'flow';
     if (s.doc_folio) {
       const { rows: [cb] } = await c.query(
         `SELECT id FROM cobro_mensual WHERE TRIM(folio) = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid LIMIT 1`, [s.doc_folio, organizacionId]);
@@ -543,7 +545,7 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
       if (cobroId) await c.query('UPDATE cobro_mensual SET empresa_id = $2 WHERE id = $1 AND empresa_id <> $2', [cobroId, emp.id]);
     }
     if (!cobroId) {
-      const nota = `${s.motivo === 'renovacion' ? 'Renovación oficina virtual' : 'Oficina virtual online'}${planVenta.meses === 12 ? '' : ` ${planVenta.plazo}`} · ${s.codigo} · pagada por Flow${s.doc_tipo === 'boleta' ? ' (boleta pendiente)' : s.doc_tipo === 'ninguno' ? ' (sin documento tributario: persona sin inicio de actividades)' : ''}`;
+      const nota = `${s.motivo === 'renovacion' ? 'Renovación oficina virtual' : 'Oficina virtual online'}${planVenta.meses === 12 ? '' : ` ${planVenta.plazo}`} · ${s.codigo} · pagada por ${medio === 'flow' ? 'Flow' : 'transferencia'}${s.doc_tipo === 'boleta' ? ' (boleta pendiente)' : s.doc_tipo === 'ninguno' ? ' (sin documento tributario: persona sin inicio de actividades)' : ''}`;
       // Si el Cobro del Mes ya le había creado un cobro POR_EMITIR de ese mes, se
       // usa ese, pero solo uno suelto o de este mismo plan: el de otro plan (la
       // contabilidad GO del mes, p. ej.) es otro cobro y no se toca.
@@ -553,9 +555,9 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
         [emp.id, periodo, empresaPlanId]);
       if (porEmitir) {
         await c.query(
-          `UPDATE cobro_mensual SET estado = 'PAGADA', monto_esperado = $2, fecha_pago = $3, medio_pago = 'flow',
+          `UPDATE cobro_mensual SET estado = 'PAGADA', monto_esperado = $2, fecha_pago = $3, medio_pago = $7,
                   servicio_desde = $4::date, servicio_hasta = $5::date, nota_precio = $6 WHERE id = $1`,
-          [porEmitir.id, planVenta.neto, s.pagado_at || new Date(), dia(s.inicio_vigencia), dia(s.fin_vigencia), nota]);
+          [porEmitir.id, planVenta.neto, s.pagado_at || new Date(), dia(s.inicio_vigencia), dia(s.fin_vigencia), nota, medio]);
         cobroId = porEmitir.id;
         cobroPagadoAqui = true;
       } else {
@@ -563,9 +565,9 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
         const { rows: [nuevo] } = await c.query(
           `INSERT INTO cobro_mensual (organizacion_id, empresa_id, periodo, monto_esperado, estado, fecha_pago, medio_pago,
                                       servicio_desde, servicio_hasta, nota_precio, es_prueba, folio, monto_facturado)
-           VALUES ($1::uuid, $2, $3::date, $4, 'PAGADA', $5, 'flow', $6::date, $7::date, $8, $9, $10, $11) RETURNING id`,
+           VALUES ($1::uuid, $2, $3::date, $4, 'PAGADA', $5, $12, $6::date, $7::date, $8, $9, $10, $11) RETURNING id`,
           [organizacionId, emp.id, periodo, planVenta.neto, s.pagado_at || new Date(), dia(s.inicio_vigencia), dia(s.fin_vigencia),
-           prueba ? `[PRUEBA] ${nota}` : nota, prueba, prueba ? (s.doc_folio || null) : null, prueba && s.doc_folio ? planVenta.neto : null]);
+           prueba ? `[PRUEBA] ${nota}` : nota, prueba, prueba ? (s.doc_folio || null) : null, prueba && s.doc_folio ? planVenta.neto : null, medio]);
         cobroId = nuevo.id;
         cobroPagadoAqui = true;
       }

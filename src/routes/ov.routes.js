@@ -44,6 +44,8 @@ router.post('/contratos', c.guardarContrato);
 router.put('/contratos/:id', c.guardarContrato);
 router.post('/contratos/:id/enviar', c.enviarContrato);
 router.post('/contratos/:id/reenviar', c.reenviarContrato);
+// Pagado por transferencia (17-11-2026): solo administrador (también lo exige el servicio).
+router.post('/contratos/:id/pago', requireAdmin, c.registrarPagoContrato);
 router.delete('/contratos/:id', c.descartarContrato);
 // Modo prueba (23-10-2026): estado y «Borrar datos de prueba» (solo administrador).
 router.get('/prueba', c.prueba);

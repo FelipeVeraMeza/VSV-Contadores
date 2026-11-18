@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import { armarContrato, textoDelContrato, SUFIJO_ACUERDOS } from '../../src/lib/ovContrato.js';
 import { planDeSolicitud, PLANES_OV, finDeVigencia } from '../../src/lib/ovSolicitud.js';
 import { hoyChile, sumarDias } from '../../src/lib/hoyChile.js';
-import { abrirTransaccion, orgVyO, flowDeMentira, flowConfirma, rutPrueba } from '../ovArnes.mjs';
+import { abrirTransaccion, orgVyO, flowDeMentira, flowConfirma, rutPrueba, robotDeMentira, CANDADO_LIBRE, CREDENCIALES } from '../ovArnes.mjs';
 
 const hoy = hoyChile();
 const BASE = {
@@ -432,5 +432,139 @@ describe('La vista previa es el PDF real', () => {
     const prueba = await ce.vistaPdf({ ...BASE, folio: 'PRUEBA-2026-0001', meses: 12 }, { hoy });
     assert.equal(limpio.subarray(0, 5).toString(), '%PDF-'); assert.equal(prueba.subarray(0, 5).toString(), '%PDF-');
     assert.notEqual(limpio.length, prueba.length);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PAGO POR TRANSFERENCIA (17-11-2026): «se marcaría como pagado o por pagar y
+// hace todo el recorrido» (Felipe). El mismo camino que un pago de Flow, sin
+// enlace de Flow, y solo un administrador lo marca.
+// ---------------------------------------------------------------------------
+describe('Pagado por transferencia: el mismo recorrido sin Flow', () => {
+  const ADMIN = { ...EQUIPO, rol: 'Administrador' };
+  const ROBOT = () => ({ robot: robotDeMentira(q).robot, credenciales: CREDENCIALES, puedeUsarCuenta: async () => true, candado: CANDADO_LIBRE });
+  const RUT_T = rutPrueba(77990111);
+  let empresa; let ct; let porPagar; let enlaceViejo;
+  const emitidos = [];
+  const deps = (extra = {}) => ({ ...DEPS(), emitir: async (id) => { emitidos.push(id); }, ...extra });
+  // El primero usa la empresa de arriba; los demás, una empresa y un RUT propios
+  // (la factura de Q81 deja el RUT en otra ficha y el contrato ya no calza).
+  let n = 0;
+  const nuevo = async (meses = 12) => {
+    let emp = empresa; let rut = RUT_T;
+    if (n++ > 0) {
+      ({ rows: [emp] } = await q(`INSERT INTO empresa (razon_social, organizacion_id) VALUES ($1, $2) RETURNING id`, [`TRANSFIERE QA ${n} SPA`, org]));
+      rut = rutPrueba(77990200 + n);
+    }
+    return ce.guardarContrato(org, {
+      empresaId: emp.id, motivo: 'nuevo', meses, inicio: hoy,
+      datos: { ...BASE, razonSocial: `TRANSFIERE QA${n > 1 ? ` ${n}` : ''} SPA`, rutEmpresa: rut, actividades: [{ codigo: '620200' }] },
+    }, EQUIPO, { hoy });
+  };
+  const eventos = async (id, texto) => (await q(`SELECT detalle FROM ov_evento WHERE solicitud_id = $1 AND detalle LIKE $2`, [id, `%${texto}%`])).rows;
+  before(async () => {
+    if (!hayColumna) return;
+    ({ rows: [empresa] } = await q(`INSERT INTO empresa (razon_social, organizacion_id) VALUES ('TRANSFIERE QA SPA', $1) RETURNING id`, [org]));
+  });
+
+  test('Q80 P · «Ya pagó» al enviar: sin enlace de Flow, pagado con su constancia y correo sin botón de pago', { skip: sinMigracion() }, async () => {
+    ct = await nuevo();
+    const antes = flow.llamadas.length;
+    enviados.length = 0; emitidos.length = 0;
+    const ayer = sumarDias(hoy, -1);
+    const r = await ce.enviarContrato(org, ct.id, ADMIN, deps({ pago: { yaPagado: true, fecha: ayer, nota: 'BCI op. 123' } }));
+    const s = await fila(ct.id);
+    assert.equal(s.estado, 'aceptada'); assert.ok(s.pagado_at); assert.equal(s.pago_flow_id, null);
+    assert.equal(sol.dia(s.pagado_at), ayer, 'el pago queda con la fecha de la transferencia');
+    assert.equal(flow.llamadas.length, antes, 'no debía crear un enlace de Flow'); assert.equal(r.urlPago, null);
+    assert.equal(s.doc_estado, 'pendiente');
+    await new Promise((ok) => { setImmediate(ok); });
+    assert.deepEqual(emitidos, [ct.id], 'la factura sale al tiro');
+    const ev = await eventos(ct.id, sol.PAGO_MANUAL);
+    assert.equal(ev.length, 1); assert.match(ev[0].detalle, /QA contratos/); assert.match(ev[0].detalle, /BCI op\. 123/);
+    const correo = enviados.find((o) => /contrato para firmar/.test(o.subject));
+    assert.ok(correo); assert.doesNotMatch(correo.html, /Pagar \$/); assert.match(correo.html, /Ya recibimos tu pago/);
+    assert.equal(r.contrato.pagoMedio, 'transferencia'); assert.equal(r.contrato.pagadoEl, ayer);
+  });
+  test('Q81 P · la factura sale sin pago de Flow y queda PAGADA por transferencia, con su fecha', { skip: sinMigracion() }, async () => {
+    const { emitirDocumento } = await import('../../src/services/ov/documentoTributario.js');
+    const res = await emitirDocumento(ct.id, ROBOT());
+    assert.equal(res.ok, true, res.motivo); assert.equal(res.pagada, true);
+    const s = await fila(ct.id);
+    assert.equal(s.doc_estado, 'emitido');
+    const { rows: [cb] } = await q(`SELECT estado, medio_pago, fecha_pago, pago_nota FROM cobro_mensual WHERE TRIM(folio) = $1`, [s.doc_folio]);
+    assert.equal(cb.estado, 'PAGADA'); assert.equal(cb.medio_pago, 'transferencia');
+    assert.equal(sol.dia(cb.fecha_pago), sumarDias(hoy, -1)); assert.match(cb.pago_nota, /BCI op\. 123/);
+  });
+  test('Q82 P · al firmar: alta en el CRM y correo final, sin esperar a Flow', { skip: sinMigracion() }, async () => {
+    enviados.length = 0;
+    await adm.subirFirmado(org, ct.id, { pdf: PDF }, EQUIPO);
+    const s = await fila(ct.id);
+    assert.equal(s.estado, 'entregada'); assert.ok(s.alta_at);
+    assert.ok(enviados.some((o) => /está firmado/.test(o.subject)), 'no salió el correo final');
+  });
+  test('Q83 C · un «pagado» sin constancia (modo prueba) sigue sin abrir la factura real', { skip: sinMigracion() }, async () => {
+    const b = await nuevo();
+    await ce.enviarContrato(org, b.id, ADMIN, deps({ modoPrueba: true }));
+    const s0 = await fila(b.id);
+    assert.ok(s0.pagado_at); assert.equal(s0.doc_estado, 'pendiente'); assert.equal((await eventos(b.id, sol.PAGO_MANUAL)).length, 0);
+    const { emitirDocumento } = await import('../../src/services/ov/documentoTributario.js');
+    const robot = robotDeMentira(q);
+    const res = await emitirDocumento(b.id, { ...ROBOT(), robot: robot.robot });
+    assert.equal(res.ok, false); assert.equal(robot.llamadas.length, 0, 'el robot del SII no debía abrirse');
+    assert.equal((await fila(b.id)).doc_estado, 'tarea_manual');
+  });
+  test('Q84 C · sin ser administrador no se marca pagado: ni al enviar ni después', { skip: sinMigracion() }, async () => {
+    const b = await nuevo();
+    await assert.rejects(ce.enviarContrato(org, b.id, EQUIPO, deps({ pago: { yaPagado: true, fecha: hoy } })), (e) => e.status === 403);
+    assert.equal((await fila(b.id)).estado, 'borrador_generado', 'no debía quedar enviado');
+    await ce.enviarContrato(org, b.id, EQUIPO, deps());
+    await assert.rejects(ce.registrarPagoContrato(org, b.id, EQUIPO, { fecha: hoy }, deps()), (e) => e.status === 403);
+    await assert.rejects(ce.registrarPagoContrato(org, b.id, { ...EQUIPO, rol: 'Consultor' }, { fecha: hoy }, deps()), (e) => e.status === 403);
+    assert.equal((await fila(b.id)).pagado_at, null);
+  });
+  test('Q85 P · enviado «por pagar», firma y transfiere después: queda pagado, suelta el enlace y se cierra todo', { skip: sinMigracion() }, async () => {
+    porPagar = await nuevo(36);
+    await ce.enviarContrato(org, porPagar.id, EQUIPO, deps());
+    enlaceViejo = (await fila(porPagar.id)).pago_flow_id;
+    assert.ok(enlaceViejo);
+    await adm.subirFirmado(org, porPagar.id, { pdf: PDF }, EQUIPO);
+    assert.equal((await fila(porPagar.id)).alta_at, null, 'sin pago no hay alta');
+    enviados.length = 0;
+    const r = await ce.registrarPagoContrato(org, porPagar.id, ADMIN, { fecha: hoy, nota: 'Santander' }, deps());
+    const s = await fila(porPagar.id);
+    assert.ok(s.pagado_at); assert.equal(s.pago_flow_id, null); assert.equal(r.contrato.pagoMedio, 'transferencia');
+    assert.equal(s.estado, 'entregada'); assert.ok(s.alta_at); assert.ok(enviados.some((o) => /está firmado/.test(o.subject)));
+    assert.equal((await eventos(porPagar.id, 'sigue cobrable')).length, 1, 'falta el aviso de anular el enlace de Flow');
+    // Sin factura todavía (el robot no corrió): el cobro del alta nace PAGADO por transferencia.
+    const { rows: [cb] } = await q(
+      `SELECT estado, medio_pago, nota_precio FROM cobro_mensual WHERE empresa_id = $1 AND nota_precio LIKE $2 ORDER BY created_at DESC LIMIT 1`,
+      [s.empresa_id, `%${s.codigo}%`]);
+    assert.ok(cb, 'no se creó el cobro del alta');
+    assert.equal(cb.estado, 'PAGADA'); assert.equal(cb.medio_pago, 'transferencia'); assert.match(cb.nota_precio, /pagada por transferencia/);
+  });
+  test('Q86 C · si después igual paga por Flow: no se marca otra vez y queda «posible pago doble» una sola vez', { skip: sinMigracion() }, async () => {
+    const pagadoAntes = (await fila(porPagar.id)).pagado_at;
+    const pago = await flowConfirma(q, enlaceViejo, 'pagado');
+    const marcar = () => sol.enTransaccion(async (c) => sol.marcarPagadoEquipo(c, (await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [porPagar.id])).rows[0], pago));
+    const r1 = await marcar(); const r2 = await marcar();
+    assert.equal(r1.recien, false); assert.equal(r1.pagoDoble, true); assert.equal(r2.pagoDoble, undefined);
+    assert.equal((await eventos(porPagar.id, 'Posible pago doble')).length, 1);
+    assert.deepEqual((await fila(porPagar.id)).pagado_at, pagadoAntes);
+  });
+  test('Q87 C · fechas y estados: ni futura, ni de hace más de 180 días, ni dos veces, ni en un borrador', { skip: sinMigracion() }, async () => {
+    assert.throws(() => ce.validarPagoManual({ fecha: sumarDias(hoy, 1) }, { hoy }), /futura/);
+    assert.throws(() => ce.validarPagoManual({ fecha: sumarDias(hoy, -181) }, { hoy }), /180 días/);
+    assert.equal(ce.validarPagoManual({}, { hoy }).fecha, hoy, 'sin fecha = hoy');
+    await assert.rejects(ce.registrarPagoContrato(org, ct.id, ADMIN, { fecha: hoy }, deps()), /ya figura pagado/);
+    const b = await nuevo();
+    await assert.rejects(ce.registrarPagoContrato(org, b.id, ADMIN, { fecha: hoy }, deps()), /todavía no se envía/);
+  });
+  test('Q88 C · si Flow ya confirmó el pago, no se registra una transferencia encima', { skip: sinMigracion() }, async () => {
+    const b = await nuevo();
+    await ce.enviarContrato(org, b.id, EQUIPO, deps());
+    await flowConfirma(q, (await fila(b.id)).pago_flow_id, 'pagado');
+    await assert.rejects(ce.registrarPagoContrato(org, b.id, ADMIN, { fecha: hoy }, deps()), /Flow ya confirmó/);
+    assert.equal((await fila(b.id)).pagado_at, null);
   });
 });

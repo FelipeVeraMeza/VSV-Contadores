@@ -33,7 +33,7 @@ import { claveDeCuenta, cuentaOcupada, tomarCuenta, soltarCuenta } from '../../u
 import { cleanRut } from '../../lib/rut.js';
 import { mesPagoPorDefecto } from '../../lib/vencimiento.js';
 import { planDeSolicitud, fechaCorta, pesos, rutParaMostrar } from '../../lib/ovSolicitud.js';
-import { enTransaccion, actualizar, anotar, datosDe, dia, esPrueba, ErrorOv } from './solicitudes.js';
+import { enTransaccion, actualizar, anotar, datosDe, dia, esPrueba, ErrorOv, esDelEquipo, pagoManualDe } from './solicitudes.js';
 import { crearTarea, avisarEquipo } from './avisos.js';
 
 export const MINUTOS_EMITIENDO = 20;
@@ -143,9 +143,13 @@ export async function emitirDocumento(id, deps = {}) {
     // quedó «pagada» por el modo prueba sin serlo y el robot salió a emitir una
     // factura REAL por datos de prueba; se salvó porque el SII cortó la conexión.
     // La factura de una venta online solo sale contra un pago real.
+    // La única excepción (17-11-2026): un contrato del equipo que un
+    // administrador marcó pagado por transferencia, con su constancia en el
+    // historial (solicitudes.js · PAGO_MANUAL). Un `pagado_at` suelto no basta.
     const { rows: [pagoFlow] } = await pool.query(
       `SELECT estado FROM pago_flow WHERE id = $1::uuid`, [s.pago_flow_id]);
-    if (pagoFlow?.estado !== 'pagado') {
+    const transferencia = pagoFlow?.estado !== 'pagado' && esDelEquipo(s) && s.pagado_at ? await pagoManualDe(pool, s.id) : null;
+    if (pagoFlow?.estado !== 'pagado' && !transferencia) {
       const motivo = 'no hay un pago confirmado en Flow para esta solicitud';
       await enTransaccion(async (c) => {
         const x = await actualizar(c, id, { doc_estado: 'tarea_manual', doc_error: `No se emite: ${motivo}.` });
@@ -214,8 +218,9 @@ export async function emitirDocumento(id, deps = {}) {
       await anotar(c, x, `Factura N° ${folio} emitida${resultado.correoEnviado ? ' y enviada al cliente por el SII' : ''}`);
       x = await ligarFacturaAlCrm(c, x, folio);
     });
-    // El cliente ya pagó por Flow: la factura nace PAGADA (Felipe, 22-10-2026).
-    const pagada = await pagarConFlow(id);
+    // El cliente ya pagó (por Flow o por transferencia): la factura nace PAGADA
+    // (Felipe, 22-10-2026).
+    const pagada = transferencia ? await pagarConTransferencia(id, deps) : await pagarConFlow(id);
     return { ok: true, folio, pagada };
   } catch (e) {
     console.error(`❌ [OV] emitirDocumento(${id}):`, e.message);
@@ -349,6 +354,36 @@ export async function pagarConFlow(id, { aprobar = null } = {}) {
     return true;
   } catch (e) {
     console.warn(`⚠️ [OV] ${id}: la factura no quedó pagada sola:`, e.message);
+    return false;
+  }
+}
+
+/**
+ * La factura de un contrato del equipo pagado por TRANSFERENCIA queda PAGADA,
+ * con ese medio y la fecha que se registró (17-11-2026). Lo mismo que hace
+ * «Marcar pagada» en el Cobro del Mes, sin tocar la bandeja de Flow.
+ * Nunca lanza: si falla, la factura queda pendiente y se marca a mano.
+ */
+export async function pagarConTransferencia(id, deps = {}) {
+  try {
+    const { rows: [s] } = await pool.query(
+      `SELECT s.id, s.codigo, s.estado, s.organizacion_id, s.doc_folio, s.pagado_at, s.razon_social,
+              (SELECT c.id FROM cobro_mensual c WHERE TRIM(c.folio) = TRIM(s.doc_folio)
+                  AND c.organizacion_id IS NOT DISTINCT FROM s.organizacion_id ORDER BY c.created_at DESC LIMIT 1) AS cobro_id
+         FROM ov_solicitud s WHERE s.id = $1::uuid`, [id]);
+    if (!s || !s.doc_folio || !s.cobro_id || !s.pagado_at) return false;
+    const pm = await pagoManualDe(pool, id);
+    if (!pm) return false;
+    const fn = deps.pagarCobro || (await import('../flow/pagosFlow.js')).pagarCobro;
+    await fn({
+      organizacionId: s.organizacion_id, usuario: { id: pm.usuario_id || null, nombre: pm.actor }, cobroId: s.cobro_id,
+      medio: 'transferencia', fecha: dia(s.pagado_at), pagadoPor: s.razon_social,
+      nota: `Oficina virtual ${s.codigo}: ${pm.detalle}`.slice(0, 500),
+    });
+    await enTransaccion((c) => anotar(c, s, `Factura N° ${s.doc_folio} marcada PAGADA por transferencia (registrada por ${pm.actor}).`));
+    return true;
+  } catch (e) {
+    console.warn(`⚠️ [OV] ${id}: la factura no quedó pagada sola (transferencia):`, e.message);
     return false;
   }
 }

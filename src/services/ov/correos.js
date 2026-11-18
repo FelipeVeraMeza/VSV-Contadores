@@ -126,6 +126,8 @@ export function correoAceptado(s, token, pdfAceptado, envio) {
 export function correoContratoEquipo(s, { urlPago = null, pdf = null } = {}, envio) {
   const plan = planDeSolicitud(s);
   const renovacion = s.motivo === 'renovacion';
+  // Pagado de antes (transferencia, 17-11-2026): no se le pide pagar.
+  const pagado = Boolean(s.pagado_at);
   return enviar({
     to: destinatarios(s),
     subject: `${renovacion ? 'Renovación de tu' : 'Tu'} oficina virtual Simple Pyme · contrato para firmar (${s.codigo})`,
@@ -134,14 +136,18 @@ export function correoContratoEquipo(s, { urlPago = null, pdf = null } = {}, env
       <table style="border-collapse:collapse;margin:12px 0;font-size:14px">
         <tr><td style="padding:3px 14px 3px 0;color:#6b7280">Valor</td><td><strong>${esc(pesos(plan.neto))} + IVA</strong> (${esc(pesos(s.monto))} en total)</td></tr>
         <tr><td style="padding:3px 14px 3px 0;color:#6b7280">Contrato</td><td>${esc(s.codigo)}</td></tr>
+        ${pagado ? '<tr><td style="padding:3px 14px 3px 0;color:#6b7280">Pago</td><td><strong>Recibido</strong>, gracias</td></tr>' : ''}
       </table>
+      ${pagado ? `
+      <p><strong>Ya recibimos tu pago. Solo falta firmar:</strong> te llegará un correo de <strong>MiGrup</strong> para firmar el contrato electrónicamente. La firma está incluida.</p>
+      <p>Cuando esté firmado por las dos partes te enviaremos el contrato firmado con sus anexos. Simple Pyme nunca te pedirá claves.</p>` : `
       <p><strong>Para dejarlo listo son dos pasos:</strong></p>
       <ol style="padding-left:18px">
         ${urlPago ? '<li>Pagar con el botón de abajo (tarjeta o transferencia, por Flow).</li>' : ''}
         <li>Firmar: te llegará un correo de <strong>MiGrup</strong> para firmar el contrato electrónicamente. La firma está incluida.</li>
       </ol>
       ${urlPago ? boton(urlPago, `Pagar ${pesos(s.monto)}`) : ''}
-      <p>Cuando esté pagado y firmado por las dos partes te enviaremos el contrato firmado con sus anexos. Simple Pyme nunca te pedirá claves.</p>`),
+      <p>Cuando esté pagado y firmado por las dos partes te enviaremos el contrato firmado con sus anexos. Simple Pyme nunca te pedirá claves.</p>`}`),
   }, pdf ? [{ nombre: `Contrato oficina virtual ${s.codigo}.pdf`, contenido: pdf }] : [], envio, s);
 }
 

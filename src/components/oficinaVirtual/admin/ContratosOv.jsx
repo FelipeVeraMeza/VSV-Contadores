@@ -43,6 +43,8 @@ const DATOS_VACIOS = {
 export default function ContratosOv() {
   const { user } = useAuth();
   const sid = user?.sessionId;
+  // Marcar pagado sin Flow (transferencia) es solo de administrador (17-11-2026).
+  const esAdmin = user?.rol === 'Administrador';
   const [pestana, setPestana] = useState('renovar');
   const [lista, setLista] = useState(null);
   const [venc, setVenc] = useState(null);
@@ -57,7 +59,7 @@ export default function ContratosOv() {
   useEffect(() => { if (!abierto) cargar(); }, [cargar, abierto]);
 
   if (abierto) {
-    return <EditorContrato sid={sid} id={abierto.id || null} empresaInicial={abierto.empresa || null}
+    return <EditorContrato sid={sid} esAdmin={esAdmin} id={abierto.id || null} empresaInicial={abierto.empresa || null}
       onVolver={() => setAbierto(null)} onGuardado={(id) => setAbierto({ id })} />;
   }
 
@@ -201,7 +203,7 @@ function Avance({ pagado, firmado, entregado, borrador }) {
 // ---------------------------------------------------------------------------
 // El editor
 // ---------------------------------------------------------------------------
-function EditorContrato({ sid, id, empresaInicial = null, onVolver, onGuardado }) {
+function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVolver, onGuardado }) {
   const hoy = hoyChile();
   const [cargando, setCargando] = useState(Boolean(id));
   const [guardado, setGuardado] = useState(null);     // lo que devolvió el servidor
@@ -219,6 +221,10 @@ function EditorContrato({ sid, id, empresaInicial = null, onVolver, onGuardado }
   const [ocupado, setOcupado] = useState(null);       // 'guardar' | 'enviar' | 'reenviar' | 'descartar'
   const [cambios, setCambios] = useState(false);
   const [confirmarEnvio, setConfirmarEnvio] = useState(false);
+  // ¿Cómo paga? «por_pagar» = enlace de Flow; «pagado» = ya transfirió (17-11-2026).
+  const [pagoModo, setPagoModo] = useState('por_pagar');
+  const [fechaPago, setFechaPago] = useState(hoy);
+  const [notaPago, setNotaPago] = useState('');
 
   const editable = !guardado || guardado.editable;
 
@@ -309,10 +315,29 @@ function EditorContrato({ sid, id, empresaInicial = null, onVolver, onGuardado }
     if (!c) return;
     setOcupado('enviar');
     try {
-      const r = await ovAdmin.enviarContrato(sid, c.id);
+      const yaPagado = pagoModo === 'pagado';
+      const r = await ovAdmin.enviarContrato(sid, c.id, yaPagado ? { yaPagado: true, fecha: fechaPago, nota: notaPago } : null);
       aplicarGuardado(r.contrato);
-      toast({ title: 'Enviado a MiGrup', description: r.avisos?.length ? r.avisos.join(' ') : `El contrato se está subiendo a MiGrup para firmar y ${c.datos?.repCorreo || 'el cliente'} recibió el contrato con el enlace de pago.` });
+      const quien = c.datos?.repCorreo || 'el cliente';
+      toast({
+        title: yaPagado ? 'Enviado a firma · pagado por transferencia' : 'Enviado a firma',
+        description: r.avisos?.length ? r.avisos.join(' ')
+          : yaPagado ? `Quedó pagado y ${quien} recibió el contrato (sin enlace de pago). La subida a MiGrup se ve en el avance.`
+            : `${quien} recibió el contrato con el enlace de pago. La subida a MiGrup se ve en el avance.`,
+      });
     } catch (e) { toast({ variant: 'destructive', title: 'No se pudo enviar', description: e.message }); }
+    finally { setOcupado(null); }
+  };
+
+  // Enviado sin pagar y el cliente transfirió después.
+  const registrarPago = async ({ fecha, nota }) => {
+    setOcupado('pago');
+    try {
+      const r = await ovAdmin.registrarPagoContrato(sid, guardado.id, { fecha, nota });
+      aplicarGuardado(r.contrato);
+      toast({ title: 'Pago registrado', description: r.contrato.firmado ? 'Ya estaba firmado: sale la factura, el alta en el CRM y el correo final.' : 'Sale la factura. Cuando firme en MiGrup, se cierra solo.' });
+      return true;
+    } catch (e) { toast({ variant: 'destructive', title: 'No se pudo registrar el pago', description: e.message }); return false; }
     finally { setOcupado(null); }
   };
 
@@ -381,14 +406,35 @@ function EditorContrato({ sid, id, empresaInicial = null, onVolver, onGuardado }
       </div>
 
       {confirmarEnvio && (
-        <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] text-emerald-900">
+        <div className="flex flex-shrink-0 flex-col gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] text-emerald-900">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">El pago de {pesos(plan.total)}:</span>
+            {[['por_pagar', 'Por pagar · enlace de Flow'], ['pagado', 'Ya pagó · transferencia']].map(([v, txt]) => (
+              <button key={v} type="button" onClick={() => setPagoModo(v)} disabled={v === 'pagado' && !esAdmin}
+                title={v === 'pagado' && !esAdmin ? 'Solo un administrador puede marcar un contrato como pagado sin Flow' : undefined}
+                className={`rounded-lg border px-3 py-1.5 text-[13px] disabled:cursor-not-allowed disabled:opacity-50 ${pagoModo === v ? 'border-emerald-600 bg-white font-medium text-emerald-800 shadow-sm' : 'border-emerald-200 text-emerald-900 hover:bg-white/60'}`}>{txt}</button>
+            ))}
+          </div>
+          {pagoModo === 'pagado' && (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[160px_1fr]">
+              <Campo etiqueta="Fecha de la transferencia">
+                <input type="date" value={fechaPago} max={hoy} onChange={(e) => setFechaPago(e.target.value)} className={inputCls} />
+              </Campo>
+              <Campo etiqueta="Nota (opcional)" ayuda="Banco, N° de operación o quién la hizo. Queda en el historial y en el cobro.">
+                <input value={notaPago} onChange={(e) => setNotaPago(e.target.value)} maxLength={300} placeholder="Ej.: BCI, operación 123456" className={inputCls} />
+              </Campo>
+            </div>
+          )}
           <p>
-            El contrato se sube a <strong>MiGrup</strong> para firmar (Matías firma con su certificado y a <strong>{datos.repCorreo || 'el cliente'}</strong> le llega el correo de MiGrup),
-            y el cliente recibe además el contrato con el enlace para pagar <strong>{pesos(plan.total)}</strong>. Después de esto ya no se puede editar.
+            El contrato se sube a <strong>MiGrup</strong> para firmar (Matías firma con su certificado y a <strong>{datos.repCorreo || 'el cliente'}</strong> le llega el correo de MiGrup).{' '}
+            {pagoModo === 'pagado'
+              ? <>Queda <strong>pagado por transferencia</strong>: el cliente recibe el contrato <strong>sin enlace de pago</strong> y sale la factura. Al firmar, el alta en el CRM y el correo final salen solos.</>
+              : <>El cliente recibe además el contrato con el enlace para pagar <strong>{pesos(plan.total)}</strong>.</>}
+            {' '}Después de esto ya no se puede editar.
           </p>
-          <div className="flex gap-2">
+          <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setConfirmarEnvio(false)} className={BTN.secundario}>Volver</button>
-            <button type="button" onClick={enviar} className={BTN.guardar}><Send size={13} /> Sí, enviar a MiGrup</button>
+            <button type="button" onClick={enviar} disabled={pagoModo === 'pagado' && !fechaPago} className={BTN.guardar}><Send size={13} /> Sí, enviar a MiGrup</button>
           </div>
         </div>
       )}
@@ -399,7 +445,7 @@ function EditorContrato({ sid, id, empresaInicial = null, onVolver, onGuardado }
 
         {/* DERECHA · el formulario */}
         <div className="min-w-0 space-y-3 pb-6 lg:min-h-0 lg:overflow-auto lg:pr-1">
-          {guardado && !editable && <EstadoEnvio c={guardado} />}
+          {guardado && !editable && <EstadoEnvio c={guardado} esAdmin={esAdmin} ocupado={ocupado === 'pago'} onRegistrarPago={registrarPago} hoy={hoy} />}
 
           <Paso n={1} titulo="Empresa" listo={Boolean(empresa)}>
             {editable && !guardado ? <BuscadorEmpresa sid={sid} elegida={empresa} onElegir={elegirEmpresa} cargando={ocupado === 'empresa'} />
@@ -599,7 +645,15 @@ function BuscadorEmpresa({ sid, elegida, onElegir, cargando }) {
   );
 }
 
-function EstadoEnvio({ c }) {
+function EstadoEnvio({ c, esAdmin = false, ocupado = false, onRegistrarPago, hoy }) {
+  const [abierto, setAbierto] = useState(false);
+  const [fecha, setFecha] = useState(hoy);
+  const [nota, setNota] = useState('');
+  const puedeRegistrar = !c.pagado && esAdmin && ['aceptada', 'en_firma', 'firmada'].includes(c.estado);
+  const detallePago = c.pagado
+    ? [c.pagoMedio === 'transferencia' ? `Por transferencia${c.pagadoEl ? ` el ${fechaCorta(c.pagadoEl)}` : ''}` : c.pagoMedio === 'prueba' ? 'Modo prueba: pago omitido' : 'Por Flow',
+      c.docFolio ? `Factura N° ${c.docFolio}` : 'Factura en proceso'].join(' · ')
+    : 'Esperando el pago en Flow';
   const paso = (ok, titulo, detalle) => (
     <li className="flex items-start gap-2">
       {ok ? <CheckCircle2 size={15} className="mt-px shrink-0 text-emerald-600" /> : <CircleDashed size={15} className="mt-px shrink-0 text-slate-300" />}
@@ -610,12 +664,33 @@ function EstadoEnvio({ c }) {
     <section className="rounded-xl border border-violet-200 bg-violet-50/40 p-3.5">
       <h3 className="mb-2 text-[13.5px] font-semibold text-slate-800">Enviado a MiGrup y al cliente</h3>
       <ul className="space-y-1.5">
-        {paso(true, 'Contrato y enlace de pago enviados al cliente')}
-        {paso(c.pagado, `Pago de ${pesos(c.monto)}`, c.pagado ? (c.docFolio ? `Factura N° ${c.docFolio}` : 'Factura en proceso') : 'Esperando el pago en Flow')}
+        {paso(true, c.pagoMedio === 'transferencia' ? 'Contrato enviado al cliente' : 'Contrato y enlace de pago enviados al cliente')}
+        {paso(c.pagado, `Pago de ${pesos(c.monto)}`, detallePago)}
         {paso(['enviado', 'firmado'].includes(c.migrup), 'En MiGrup para firmar', c.migrupError || (c.migrup === 'pendiente' ? 'Subiendo a MiGrup… (si no avanza, revisa la tarea)' : c.migrup === 'enviando' ? 'Subiendo a MiGrup…' : null))}
         {paso(c.firmado, 'Firmado por las dos partes')}
         {paso(c.entregado, 'Correo final con anexos y alta en el CRM', !c.entregado && c.firmado && !c.pagado ? 'Sale cuando llegue el pago' : null)}
       </ul>
+      {puedeRegistrar && !abierto && (
+        <button type="button" onClick={() => setAbierto(true)} className={`${BTN.secundario} mt-3`}><Check size={13} /> Ya pagó por transferencia</button>
+      )}
+      {puedeRegistrar && abierto && (
+        <div className="mt-3 space-y-2 rounded-lg border border-violet-200 bg-white p-3">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[150px_1fr]">
+            <Campo etiqueta="Fecha de la transferencia"><input type="date" value={fecha} max={hoy} onChange={(e) => setFecha(e.target.value)} className={inputCls} /></Campo>
+            <Campo etiqueta="Nota (opcional)"><input value={nota} onChange={(e) => setNota(e.target.value)} maxLength={300} placeholder="Ej.: BCI, operación 123456" className={inputCls} /></Campo>
+          </div>
+          <p className="text-[12px] text-slate-500">
+            Queda pagado por {pesos(c.monto)} y sigue solo: la factura y, {c.firmado ? 'como ya está firmado, el alta en el CRM y el correo final' : 'cuando firme, el alta en el CRM y el correo final'}.
+            El enlace de Flow que se le mandó sigue cobrable: anúlalo en el panel de Flow para que no pague dos veces.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setAbierto(false)} disabled={ocupado} className={BTN.secundario}>Cancelar</button>
+            <button type="button" disabled={ocupado || !fecha} onClick={async () => { if (await onRegistrarPago({ fecha, nota })) setAbierto(false); }} className={BTN.guardar}>
+              {ocupado ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Registrar el pago
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

@@ -6,7 +6,7 @@ import { ErrorOv } from '../services/ov/solicitudes.js';
 import { registrar } from '../utils/bitacora.js';
 
 const org = (req) => req.user?.organizacionId || null;
-const usuario = (req) => ({ usuarioId: req.user?.usuarioId || null, nombre: req.user?.nombre || null });
+const usuario = (req) => ({ usuarioId: req.user?.usuarioId || null, nombre: req.user?.nombre || null, rol: req.user?.rol || null });
 
 const responderError = (res, e, contexto) => {
   if (e instanceof ErrorOv) return res.status(e.status || 400).json({ success: false, message: e.message, ...e.extra });
@@ -193,10 +193,20 @@ export const guardarContrato = async (req, res) => {
 };
 export const enviarContrato = async (req, res) => {
   try {
-    const r = await (await ce()).enviarContrato(org(req), req.params.id, usuario(req));
-    await bitacoraContrato(req, 'contrato_enviado', r.contrato, 'contrato enviado al cliente (pago y firma)');
+    // «Ya pagó» (17-11-2026): { pago: { yaPagado: true, fecha, nota } }.
+    const pago = req.body?.pago?.yaPagado ? { yaPagado: true, fecha: req.body.pago.fecha || null, nota: req.body.pago.nota || '' } : null;
+    const r = await (await ce()).enviarContrato(org(req), req.params.id, usuario(req), { pago });
+    await bitacoraContrato(req, 'contrato_enviado', r.contrato, pago ? 'contrato enviado al cliente, pagado por transferencia (firma)' : 'contrato enviado al cliente (pago y firma)');
     return res.json({ success: true, ...r });
   } catch (e) { return responderError(res, e, 'enviar contrato'); }
+};
+/** Un contrato enviado y sin pagar: el cliente pagó por transferencia (solo administrador). */
+export const registrarPagoContrato = async (req, res) => {
+  try {
+    const r = await (await ce()).registrarPagoContrato(org(req), req.params.id, usuario(req), { fecha: req.body?.fecha || null, nota: req.body?.nota || '' });
+    await bitacoraContrato(req, 'contrato_pago_manual', r.contrato, 'pago por transferencia registrado');
+    return res.json({ success: true, ...r });
+  } catch (e) { return responderError(res, e, 'registrar pago del contrato'); }
 };
 export const reenviarContrato = async (req, res) => {
   try {

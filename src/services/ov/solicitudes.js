@@ -340,7 +340,61 @@ export async function efectosDePagada(s, token = null) {
 const ESTADOS_PAGO_EQUIPO = ['aceptada', 'en_firma', 'firmada', 'entregada', 'error'];
 export const esDelEquipo = (s) => s?.origen === 'equipo';
 
+// ---------------------------------------------------------------------------
+// PAGO POR TRANSFERENCIA (17-11-2026). «Es el mismo paso pero como si ya
+// hubiera pagado… se marcaría como pagado o por pagar y hace todo el
+// recorrido» (Felipe). Un administrador deja constancia de que el cliente pagó
+// fuera de Flow y el contrato sigue el MISMO camino que un pago de Flow
+// (factura, alta en el CRM, cobro pagado y correo final).
+//
+// La constancia es un evento con el texto PAGO_MANUAL, escrito en la misma
+// transacción que `pagado_at`. Es la única llave para emitir una factura sin
+// un pago confirmado de Flow (documentoTributario.js): un `pagado_at` suelto,
+// como el del modo prueba, sigue sin abrirla (OV-2026-0092, 22-10-2026).
+// ---------------------------------------------------------------------------
+export const PAGO_MANUAL = 'Pago por transferencia registrado';
+
+/** El evento que dice quién registró la transferencia y cuándo, o null. */
+export async function pagoManualDe(c, solicitudId) {
+  const { rows: [e] } = await c.query(
+    `SELECT detalle, actor, usuario_id, created_at FROM ov_evento
+      WHERE solicitud_id = $1 AND detalle LIKE $2 ORDER BY created_at DESC LIMIT 1`, [solicitudId, `${PAGO_MANUAL}%`]);
+  return e || null;
+}
+
+/**
+ * Deja pagado un contrato del equipo por transferencia. La validación (quién,
+ * fecha, estado) la hace quien llama (contratosEquipo.js). El enlace de Flow
+ * que se le hubiera mandado se suelta: si el cliente igual paga por ahí, el
+ * pago llega como «posible pago doble» (marcarPagadoEquipo), no se cobra solo.
+ */
+export async function marcarPagoManualEquipo(c, s, { fecha, nota = '' }, usuario) {
+  const enlaceViejo = s.pago_flow_id || null;
+  const n = await actualizar(c, s.id, {
+    pagado_at: instanteChile(fecha, 12), pago_flow_id: null,
+    ...(s.doc_tipo === 'factura' && !s.doc_estado ? { doc_estado: 'pendiente' } : {}),
+  });
+  const quien = { actor: usuario?.nombre || 'Equipo', usuarioId: usuario?.usuarioId || null };
+  await anotar(c, n, `${PAGO_MANUAL} por ${quien.actor}: ${pesos(s.monto)} el ${fechaCorta(fecha)}${nota ? ` · ${nota}` : ''}`, quien);
+  if (enlaceViejo) {
+    await anotar(c, n, 'El enlace de Flow que se le mandó antes sigue cobrable (Flow no los anula por API): anúlalo en el panel de Flow para que no pague dos veces.');
+  }
+  return n;
+}
+
 export async function marcarPagadoEquipo(c, s, pago) {
+  // Ya pagado por transferencia y ahora llega un pago de Flow: no se marca nada,
+  // pero queda anotado (una vez por orden) para devolver uno de los dos.
+  if (esDelEquipo(s) && s.pagado_at && pago?.id && await pagoManualDe(c, s.id)) {
+    const orden = String(pago.commerce_order || pago.id);
+    const { rows: ya } = await c.query(
+      `SELECT 1 FROM ov_evento WHERE solicitud_id = $1 AND detalle LIKE 'Posible pago doble%' AND strpos(detalle, $2) > 0 LIMIT 1`, [s.id, orden]);
+    if (!ya.length) {
+      await anotar(c, s, `Posible pago doble: Flow confirmó un pago de ${pesos(pago.monto)} (orden ${orden}) y el contrato ya estaba pagado por transferencia. Revísalo en «Pagos por aprobar» y devuelve uno.`);
+      return { s, recien: false, pagoDoble: true };
+    }
+    return { s, recien: false };
+  }
   if (!esDelEquipo(s) || s.pagado_at || !ESTADOS_PAGO_EQUIPO.includes(s.estado)) return { s, recien: false };
   if (Math.round(Number(pago.monto)) !== Math.round(Number(s.monto))) {
     await anotar(c, s, `Flow informó un pago de ${pesos(pago.monto)} y el contrato es por ${pesos(s.monto)}: revisar.`);
@@ -384,6 +438,12 @@ export async function alConfirmarPagoFlow(pago) {
     return esDelEquipo(s) ? { ...(await marcarPagadoEquipo(c, s, pago)), equipo: true } : marcarPagada(c, s, pago);
   });
   if (r?.recien) await (r.equipo ? efectosDePagoEquipo(r.s) : efectosDePagada(r.s));
+  if (r?.pagoDoble) {
+    await avisarEquipo(r.s.organizacion_id, {
+      titulo: `Oficina virtual ${r.s.codigo}: posible pago doble`, prioridad: 'alta', solicitudId: r.s.id,
+      descripcion: `Ya estaba pagado por transferencia y Flow confirmó otro pago de ${pesos(pago.monto)}. Revisa «Pagos por aprobar» y devuelve uno.`,
+    }).catch(() => {});
+  }
   return r?.s || null;
 }
 

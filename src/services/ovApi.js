@@ -112,7 +112,9 @@ export const ovAdmin = {
     return r.blob();
   },
   guardarContrato: (sid, id, datos) => priv(sid, id ? `/contratos/${id}` : '/contratos', { method: id ? 'PUT' : 'POST', body: datos }),
-  enviarContrato: (sid, id) => priv(sid, `/contratos/${id}/enviar`, { method: 'POST' }),
+  // pago = { yaPagado: true, fecha, nota } cuando el cliente ya pagó por transferencia (17-11-2026).
+  enviarContrato: (sid, id, pago = null) => priv(sid, `/contratos/${id}/enviar`, { method: 'POST', body: pago ? { pago } : {} }),
+  registrarPagoContrato: (sid, id, datos) => priv(sid, `/contratos/${id}/pago`, { method: 'POST', body: datos }),
   reenviarContrato: (sid, id) => priv(sid, `/contratos/${id}/reenviar`, { method: 'POST' }),
   descartarContrato: (sid, id) => priv(sid, `/contratos/${id}`, { method: 'DELETE' }),
   embudo: (sid, filtros = {}) => {
