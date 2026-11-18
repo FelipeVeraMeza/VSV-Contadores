@@ -198,7 +198,7 @@ const EnvioCorreos = () => {
     const [perfil, setPerfil] = useState(null);
     const [editandoPerfil, setEditandoPerfil] = useState(false);
     const [perfilBorrador, setPerfilBorrador] = useState({
-        correoRemitente: '', correoRespuesta: '', copiaOculta: false, correoCopia: '',
+        nombreRemitente: '', correoRemitente: '', correoRespuesta: '', copiaOculta: false, correoCopia: '',
         firmaTexto: '', firmaImagen: null,
     });
     const [guardandoPerfil, setGuardandoPerfil] = useState(false);
@@ -508,6 +508,7 @@ const EnvioCorreos = () => {
                     setFirma(dperfil.firmaTexto || '');
                     setFirmaImagen(dperfil.firmaImagen || null);
                     setPerfilBorrador({
+                        nombreRemitente: dperfil.nombreRemitente || '',
                         correoRemitente: dperfil.correoRemitente || '',
                         correoRespuesta: dperfil.correoRespuesta || '',
                         copiaOculta: !!dperfil.copiaOculta,
@@ -1346,6 +1347,17 @@ const EnvioCorreos = () => {
                             <p className="text-[10px] text-slate-500 leading-relaxed">
                                 Es tuyo, no del equipo. Se usa en todos tus envíos y la firma se carga sola al redactar.
                             </p>
+                            <label className="block">
+                                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Nombre que ven los clientes</span>
+                                <input value={perfilBorrador.nombreRemitente}
+                                    onChange={(e) => setPerfilBorrador(p => ({ ...p, nombreRemitente: e.target.value }))}
+                                    placeholder={perfil?.nombre || 'Nombre Apellido'}
+                                    maxLength={80}
+                                    className={`${inp} mt-1`} />
+                                <span className="text-[9px] text-slate-400 block mt-0.5">
+                                    Por ejemplo «Víctor Vollaire». Vacío: se usa el nombre de tu cuenta.
+                                </span>
+                            </label>
                             <label className="block">
                                 <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Mi correo de salida</span>
                                 <input value={perfilBorrador.correoRemitente}

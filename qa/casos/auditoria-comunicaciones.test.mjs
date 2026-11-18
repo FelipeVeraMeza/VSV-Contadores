@@ -39,6 +39,12 @@ describe('Correo · armado', () => {
     assert.equal(r, '"Olivos, Matías" <m@vsvconsultores.com>');
   });
 
+  test('el remitente usa el nombre que puso la persona, no el de la cuenta (18-11)', () => {
+    const base = { nombre: 'VICTOR IGNACIO VOLLAIRE SILVA', correo_remitente: 'victor.vollaire@vsvconsultores.com' };
+    assert.equal(armarRemitente({ ...base, nombre_remitente: 'Víctor Vollaire' }), '"Víctor Vollaire" <victor.vollaire@vsvconsultores.com>');
+    assert.equal(armarRemitente({ ...base, nombre_remitente: null }), '"VICTOR IGNACIO VOLLAIRE SILVA" <victor.vollaire@vsvconsultores.com>', 'sin nombre propio, el de la cuenta');
+  });
+
   test('el enlace de baja sirve para todas las direcciones del correo', () => {
     const t = tokenBaja(['a@x.cl', 'B@x.cl'], 'org-1');
     const d = leerTokenBaja(t);

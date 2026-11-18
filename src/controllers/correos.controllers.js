@@ -466,7 +466,7 @@ const remitenteValido = (c) =>
 export const perfilDe = async (usuarioId) => {
     if (!usuarioId) return null;
     const { rows } = await pool.query(
-        `SELECT nombre, correo_remitente, correo_respuesta, copia_oculta, correo_copia,
+        `SELECT nombre, nombre_remitente, correo_remitente, correo_respuesta, copia_oculta, correo_copia,
                 firma_texto, firma_imagen
            FROM usuario WHERE id = $1`,
         [usuarioId]);
@@ -481,7 +481,9 @@ export const armarRemitente = (perfil) => {
         // ENTRE COMILLAS · 02-10-2026. Sin ellas, un nombre con coma («Olivos,
         // Matías») se lee como DOS remitentes y el proveedor rechaza el correo;
         // y un salto de línea en el nombre abriría una cabecera nueva.
-        const nombre = String(perfil.nombre || '').replace(/[\r\n]+/g, ' ').replace(/["\\]/g, '').trim();
+        // El nombre del remitente, si lo puso (18-11-2026): el de la cuenta es el
+        // legal y en mayúsculas («VICTOR IGNACIO VOLLAIRE SILVA»).
+        const nombre = String(perfil.nombre_remitente || perfil.nombre || '').replace(/[\r\n]+/g, ' ').replace(/["\\]/g, '').trim();
         return nombre ? `"${nombre}" <${perfil.correo_remitente.trim()}>` : perfil.correo_remitente.trim();
     }
     return process.env.RESEND_FROM || `Matías Olivos <matias.olivos@${DOMINIO}>`;
@@ -496,6 +498,7 @@ export const miPerfilCorreo = async (req, res) => {
         return res.json({
             success: true,
             nombre: p?.nombre || null,
+            nombreRemitente: p?.nombre_remitente || null,
             correoRemitente: p?.correo_remitente || null,
             // A dónde le contesta el cliente. Sin esto la respuesta se pierde:
             // va a la casilla del dominio, que vive en el hosting y nadie lee.
@@ -519,8 +522,19 @@ export const miPerfilCorreo = async (req, res) => {
 
 export const guardarPerfilCorreo = async (req, res) => {
     try {
-        const { correoRemitente, correoRespuesta, copiaOculta, correoCopia,
+        const { nombreRemitente, correoRemitente, correoRespuesta, copiaOculta, correoCopia,
                 firmaTexto, firmaImagen } = req.body || {};
+
+        // Sin el campo (una pantalla vieja en caché) se conserva el que había;
+        // vacío lo borra y vuelve al nombre de la cuenta.
+        if (nombreRemitente !== undefined && nombreRemitente !== null && typeof nombreRemitente !== 'string') {
+            return res.status(400).json({ success: false, message: 'El nombre del remitente tiene que ser texto.' });
+        }
+        const nombreLimpio = typeof nombreRemitente === 'string'
+            ? nombreRemitente.replace(/[\r\n]+/g, ' ').replace(/["\\<>]/g, '').trim() : null;
+        if (nombreLimpio && nombreLimpio.length > 80) {
+            return res.status(400).json({ success: false, message: 'El nombre del remitente es demasiado largo (máximo 80 caracteres).' });
+        }
 
         const correo = String(correoRemitente || '').trim();
         if (correo && !remitenteValido(correo)) {
@@ -569,10 +583,12 @@ export const guardarPerfilCorreo = async (req, res) => {
         await pool.query(
             `UPDATE usuario
                 SET correo_remitente = $2, correo_respuesta = $3, copia_oculta = $4,
-                    correo_copia = $5, firma_texto = $6, firma_imagen = $7
+                    correo_copia = $5, firma_texto = $6, firma_imagen = $7,
+                    nombre_remitente = CASE WHEN $8::boolean THEN $9::varchar ELSE nombre_remitente END
               WHERE id = $1`,
             [req.user?.usuarioId, correo || null, respuesta || null, !!copiaOculta,
-             copia || null, firmaTexto?.trim() || null, firmaImagen || null]);
+             copia || null, firmaTexto?.trim() || null, firmaImagen || null,
+             typeof nombreRemitente === 'string', nombreLimpio || null]);
 
         const p = await perfilDe(req.user?.usuarioId);
         await registrar(req, {
