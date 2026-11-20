@@ -15,11 +15,12 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Mail, Loader2, CheckCircle2, AlertCircle, RefreshCw, Send,
-  Search, X, Upload, FileSpreadsheet, AlertTriangle,
+  Search, X, Upload, FileSpreadsheet, AlertTriangle, SlidersHorizontal,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toast } from '@/components/ui/use-toast';
+import { ToastAction } from '@/components/ui/toast';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import * as apiDTE from '@/services/apiDTE.js';
 import { conciliarCobranzaApi } from '@/services/cobrosService';
@@ -162,13 +163,21 @@ const CorreoMasivo = () => {
     for (let i = 0; i < 12; i++) {
       const d = new Date(Date.UTC(hoy.getFullYear(), hoy.getMonth() - i, 1));
       const valor = d.toISOString().slice(0, 7);
+      const mes = d.toLocaleDateString('es-CL', { month: 'long', timeZone: 'UTC' });
       out.push({
         valor,
         label: d.toLocaleDateString('es-CL', { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+        // Con mayúscula: en el desplegable va solo, bajo el año.
+        mes: mes.charAt(0).toUpperCase() + mes.slice(1),
       });
     }
     return out;
   }, []);
+
+  // CUÁL es «el mes en cobro». Sin periodo, el servidor elige el último mes
+  // con cobros pendientes, pero no dice cuál: se deduce del mes de servicio
+  // que más se repite en lo que devolvió. Así el desplegable lo nombra.
+  const [mesEnCobro, setMesEnCobro] = useState(null);
   const [reenviandoFolio, setReenviandoFolio] = useState(null);
   const [manualFolio, setManualFolio] = useState('');
   const [selectedFolios, setSelectedFolios] = useState(leerSeleccionGuardada);
@@ -181,6 +190,11 @@ const CorreoMasivo = () => {
   const archivoRef = useRef(null);
 
   const [isEnviandoRecordatorios, setIsEnviandoRecordatorios] = useState(false);
+  // Envío con selección: sin pregunta, con 5 s para deshacer. La ref guarda la
+  // función que cancela; el estado, los segundos que muestra el botón.
+  const esperaRecordatorio = useRef(null);
+  const preparandoRecordatorio = useRef(false);
+  const [cuentaRecordatorio, setCuentaRecordatorio] = useState(null);
   const [progresoRecordatorio, setProgresoRecordatorio] = useState(null);
 
   const timers = useRef([]);
@@ -207,7 +221,15 @@ const CorreoMasivo = () => {
         return toast({ variant: 'destructive', title: 'Sesión expirada', description: 'Vuelve a iniciar sesión para ver el registro.' });
       }
       const data = await res.json();
-      if (data?.correos) setCorreosLog(data.correos);
+      if (data?.correos) {
+        setCorreosLog(data.correos);
+        if (!per) {
+          const veces = {};
+          for (const c of data.correos) if (c.periodoCobro) veces[c.periodoCobro] = (veces[c.periodoCobro] || 0) + 1;
+          const moda = Object.entries(veces).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+          setMesEnCobro(moda ? String(moda).slice(0, 7) : null);
+        }
+      }
     } catch (e) {
       toast({ variant: 'destructive', title: 'No se pudo cargar el registro', description: e.message });
     } finally {
@@ -529,18 +551,26 @@ const CorreoMasivo = () => {
   // plazo» va a esas —un aviso antes del vencimiento, que a veces se quiere—,
   // y el botón lo dice con todas sus letras.
   const destinoRecordatorio = (() => {
+    // `titulo` y `boton` son para la caja de acciones: la caja ya dice QUÉ
+    // correo es, el botón solo dice A QUIÉNES.
     if (selectedFolios.length) {
-      return { folios: selectedFolios, texto: `Recordar pago a ${selectedFolios.length} seleccionada(s)` };
+      return { folios: selectedFolios, titulo: 'Recordar pago', boton: `A ${selectedFolios.length} seleccionada(s)` };
     }
     if (filtroPago === 'por_cobrar') {
       const f = correosLog.filter(c => pagoDe(c).tipo === 'por_cobrar').map(c => String(c.folio));
-      return { folios: f, texto: `Avisar pago a ${f.length} en plazo` };
+      return { folios: f, titulo: 'Avisar pago (en plazo)', boton: `A ${f.length} en plazo` };
     }
     const f = correosLog.filter(c => pagoDe(c).tipo === 'vencida').map(c => String(c.folio));
-    return { folios: f, texto: f.length ? `Recordar pago a ${f.length} vencida(s)` : 'Nada vencido' };
+    return { folios: f, titulo: 'Recordar pago', boton: f.length ? `A ${f.length} vencida(s)` : 'Nada vencido' };
   })();
 
   const enviarRecordatoriosPago = async () => {
+    // Durante la cuenta atrás el mismo botón DESHACE.
+    if (esperaRecordatorio.current) return esperaRecordatorio.current();
+    // Dos clics seguidos mientras se calcula la lista armarían dos cuentas
+    // atrás y saldrían dos tandas.
+    if (preparandoRecordatorio.current) return;
+    preparandoRecordatorio.current = true;
     try {
       // Si hay filas marcadas, el recordatorio va SOLO a esas. Antes este botón
       // ignoraba la selección y mandaba a los 93 siempre: quedaba pegado al lado
@@ -556,7 +586,31 @@ const CorreoMasivo = () => {
         return toast({ variant: 'destructive', title: 'No se pudo calcular', description: prevData.error || 'Error al obtener destinatarios.' });
       }
       if (!prevData.total) {
-        return toast({ title: 'Sin destinatarios', description: 'No hay cobros pendientes con correo en el periodo.' });
+        // 20-11-2026: con 1723 (pagada) y 1722 (sin correo) marcadas decía
+        // «No hay cobros pendientes con correo en el periodo», que parecía un
+        // error. Ahora dice cuáles quedaron fuera y por qué. Las marcadas que
+        // ni siquiera están pendientes se nombran desde la pantalla, porque un
+        // servidor sin el arreglo del 20-11 no las devuelve como excluidas.
+        const fuera = [...(prevData.excluidos || []).map(e => `${e.razonSocial} (${e.folio}): ${e.motivo}`)];
+        const yaListados = new Set((prevData.excluidos || []).map(e => String(e.folio)));
+        for (const c of correosLog) {
+          const f = String(c.folio);
+          if (!folios.includes(f) || yaListados.has(f)) continue;
+          const tipo = pagoDe(c).tipo;
+          if (tipo === 'por_cobrar' || tipo === 'vencida') continue;
+          fuera.push(`${c.razonSocial} (${f}): ${tipo === 'pagada' ? 'ya está pagada'
+            : tipo === 'anulada' ? 'está anulada'
+            : !c.estadoPago ? 'no tiene cobro asociado'
+            : 'no está pendiente de pago'}`);
+        }
+        return toast({
+          title: 'Nadie a quien recordarle',
+          description: fuera.length
+            ? `Ninguna de las marcadas puede recibir el recordatorio:\n${fuera.map(x => `· ${x}`).join('\n')}`
+            : 'No hay cobros pendientes con correo en lo marcado.',
+          duration: 12000,
+          className: 'whitespace-pre-line',
+        });
       }
 
       const detalleExcluidos = (prevData.excluidos || [])
@@ -570,20 +624,62 @@ const CorreoMasivo = () => {
         ? '\n' + prevData.destinatarios.map(d => `  · ${d.razonSocial} (${d.correo})`).join('\n') + '\n'
         : '';
 
-      const ok = window.confirm(
-        `Se enviará el RECORDATORIO DE PAGO a ${prevData.total} cliente(s)`
-          + (selectedFolios.length ? ' (los seleccionados)'
-             : filtroPago === 'por_cobrar' ? ' que TODAVÍA ESTÁN EN PLAZO'
-             : ' con la factura VENCIDA')
-          + `:\n${aQuienes}` +
-        `\nDeuda cubierta: $${deuda}\n` +
-        `Los que ya pagaron NO reciben nada.\n\n` +
-        (prevData.totalExcluidos
-          ? `Quedan fuera ${prevData.totalExcluidos}:\n${detalleExcluidos}\n\n`
-          : '') +
-        `Este correo SÍ se manda de verdad a los clientes. ¿Continuar?`
-      );
-      if (!ok) return;
+      // SIN PREGUNTA CUANDO HAY SELECCIÓN · 20-11-2026
+      // Con filas marcadas a mano, el clic YA es la decisión: uno eligió a
+      // quiénes. En vez del cuadro de «¿Continuar?» sale un aviso con 5
+      // segundos para deshacer (en el aviso o en el mismo botón).
+      // Sin selección el botón va a TODAS las vencidas del mes —pueden ser
+      // decenas—, y ahí se sigue preguntando: ese fue el error de los 93.
+      if (selectedFolios.length) {
+        const SEGUNDOS = 5;
+        const nombres = prevData.destinatarios.slice(0, 3).map(d => d.razonSocial).join(', ')
+          + (prevData.total > 3 ? ` y ${prevData.total - 3} más` : '');
+        const sale = await new Promise((resolve) => {
+          let quedan = SEGUNDOS;
+          setCuentaRecordatorio(quedan);
+          const terminar = (enviar) => {
+            clearInterval(intervalo);
+            esperaRecordatorio.current = null;
+            setCuentaRecordatorio(null);
+            resolve(enviar);
+          };
+          const intervalo = setInterval(() => {
+            quedan -= 1;
+            if (quedan <= 0) terminar(true);
+            else setCuentaRecordatorio(quedan);
+          }, 1000);
+          esperaRecordatorio.current = () => terminar(false);
+          toast({
+            title: `Recordatorio de pago a ${prevData.total} cliente(s) · $${deuda}`,
+            description: `${nombres}.`
+              + (prevData.totalExcluidos ? `\nQuedan fuera:\n${detalleExcluidos}` : '')
+              + `\nSale en ${SEGUNDOS} segundos.`,
+            duration: (SEGUNDOS + 1) * 1000,
+            className: 'whitespace-pre-line',
+            action: (
+              <ToastAction altText="Deshacer el envío" onClick={() => esperaRecordatorio.current?.()}>
+                Deshacer
+              </ToastAction>
+            ),
+          });
+        });
+        if (!sale) {
+          return toast({ title: 'Recordatorio cancelado', description: 'No se envió nada.' });
+        }
+      } else {
+        const ok = window.confirm(
+          `Se enviará el RECORDATORIO DE PAGO a ${prevData.total} cliente(s)`
+            + (filtroPago === 'por_cobrar' ? ' que TODAVÍA ESTÁN EN PLAZO' : ' con la factura VENCIDA')
+            + `:\n${aQuienes}` +
+          `\nDeuda cubierta: $${deuda}\n` +
+          `Los que ya pagaron NO reciben nada.\n\n` +
+          (prevData.totalExcluidos
+            ? `Quedan fuera ${prevData.totalExcluidos}:\n${detalleExcluidos}\n\n`
+            : '') +
+          `Este correo SÍ se manda de verdad a los clientes. ¿Continuar?`
+        );
+        if (!ok) return;
+      }
 
       setIsEnviandoRecordatorios(true);
       const res = await apiDTE.enviarRecordatorios(folios);
@@ -597,6 +693,8 @@ const CorreoMasivo = () => {
     } catch (e) {
       setIsEnviandoRecordatorios(false);
       toast({ variant: 'destructive', title: 'Error de conexión', description: e.message });
+    } finally {
+      preparandoRecordatorio.current = false;
     }
   };
 
@@ -699,100 +797,165 @@ const CorreoMasivo = () => {
     setSelectedFolios([]);
   }, [filtroPago]);
 
+  // ── REDISEÑO 20-11-2026 ─────────────────────────────────────────────────
+  // «Está muy desordenado»: siete bloques del mismo peso, todo en mayúsculas
+  // de 10 px, y nada decía por dónde empezar. El orden ahora es el de la tarea:
+  //   ① entender (resumen + aviso)  ② filtrar (pestañas + filtros)
+  //   ③ actuar (acciones masivas)   ④ la tabla.
+  // Tres separaciones que NO se tocan, y que el diseño hace visibles:
+  //   · envío ≠ pago (columnas y tarjetas distintas)
+  //   · recordar pago ≠ reenviar factura (cajas distintas, cada una dice qué manda)
+  //   · fuera del ciclo ≠ vencido (aviso ámbar aparte; el vencido va junto a las pestañas)
+  const TONO = {
+    emerald: { num: 'text-emerald-700', punto: 'bg-emerald-500', on: 'border-emerald-500 ring-2 ring-emerald-500/15' },
+    red:     { num: 'text-red-600',     punto: 'bg-red-500',     on: 'border-red-500 ring-2 ring-red-500/15' },
+    slate:   { num: 'text-slate-600',   punto: 'bg-slate-400',   on: 'border-slate-500 ring-2 ring-slate-500/15' },
+    amber:   { num: 'text-amber-700',   punto: 'bg-amber-500',   on: 'border-amber-500 ring-2 ring-amber-500/15' },
+  };
+  const tarjetasEnvio = [
+    { id: 'enviado', label: 'Enviados', tono: 'emerald' },
+    { id: 'fallido', label: 'Fallidos', tono: 'red' },
+    { id: 'omitido', label: 'Omitidos', tono: 'slate' },
+    // Facturas emitidas a las que nunca se les mandó el correo: no son un
+    // fallo, pero si no se cuentan pasan inadvertidas.
+    ...(cuenta('pendiente') > 0 ? [{ id: 'pendiente', label: 'Sin enviar', tono: 'amber' }] : []),
+  ];
+  // En un notebook (≈ 650 px útiles) las 5 franjas de arriba se comían la
+  // mitad de la pantalla y la tabla mostraba 4 filas. Los filtros finos van
+  // plegados detrás de un botón «Filtros (n)» y se abren solos si hay alguno
+  // puesto, para que un filtro activo nunca quede escondido.
+  const [verFiltros, setVerFiltros] = useState(false);
+  const nFiltrosFinos = [filtroEnvio, filtroMedio, filtroPlan, filtroResp, filtroCorreo].filter(Boolean).length;
+  const filtrosAbiertos = verFiltros || nFiltrosFinos > 0;
+  const nSel = selectedFolios.length;
+  const ocupado = isEnviandoRecordatorios || isReenviandoMasivo || reenviandoFolio !== null;
+  const SELECT = 'h-8 px-2.5 bg-white border border-[#efe8dd] rounded-lg text-[12px] text-slate-700 focus:outline-none focus:border-slate-400 cursor-pointer';
+
   return (
-    <div className="h-full flex flex-col animate-in fade-in duration-300">
-      {/* Contadores + acciones por folio */}
-      <div className="flex items-center justify-between mb-3 flex-shrink-0 gap-4 flex-wrap">
-        <div className="flex gap-6 text-[10px] font-bold uppercase tracking-widest">
-          <span className="text-slate-500">Mostrando: <span className="text-slate-700">{filas.length}</span> de {correosLog.length}</span>
-          {/* Clicables (23-10-2026): filtran por el estado del ENVÍO. */}
-          {[
-            { id: 'enviado', label: 'Enviados', color: 'text-emerald-600', punto: 'bg-emerald-500' },
-            { id: 'fallido', label: 'Fallidos', color: 'text-red-500', punto: 'bg-red-500' },
-            { id: 'omitido', label: 'Omitidos', color: 'text-slate-400', punto: 'bg-gray-500' },
-          ].map((x) => (
-            <button key={x.id} type="button" onClick={() => setFiltro('envio', filtroEnvio === x.id ? '' : x.id)}
-              title={filtroEnvio === x.id ? 'Quitar este filtro' : `Ver solo los ${x.label.toLowerCase()}`}
-              className={`${x.color} flex items-center gap-1 uppercase ${filtroEnvio === x.id ? 'underline underline-offset-4' : 'hover:underline underline-offset-4'}`}>
-              <span className={`w-1.5 h-1.5 rounded-full ${x.punto}`} />{x.label}: {cuenta(x.id)}
-            </button>
-          ))}
-          {/* Facturas emitidas sin correo: si no se cuentan, pasan inadvertidas
-              —no son un fallo, simplemente nunca se intentó enviarlas—. */}
-          {cuenta('pendiente') > 0 && (
-            <button type="button" onClick={() => setFiltro('envio', filtroEnvio === 'pendiente' ? '' : 'pendiente')}
-              className={`text-amber-600 flex items-center gap-1 font-semibold uppercase ${filtroEnvio === 'pendiente' ? 'underline underline-offset-4' : 'hover:underline underline-offset-4'}`}>
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />Sin enviar: {cuenta('pendiente')}
-            </button>
-          )}
+    <div className="h-full flex flex-col gap-2 animate-in fade-in duration-300">
+
+      {/* ═══ ① RESUMEN + CONTROL DE ENVÍO ═══════════════════════════════════
+          Una sola franja de 36 px: número grande y etiqueta al lado, no debajo. */}
+      <div className="flex items-center justify-between gap-2 flex-wrap flex-shrink-0">
+        {/* Las tarjetas de envío son clicables: filtran la tabla por ese estado. */}
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="h-9 rounded-lg border border-[#efe8dd] bg-white px-3 flex items-center gap-1.5">
+            <span className="text-[17px] font-bold text-slate-800 tabular-nums">{filas.length}</span>
+            <span className="text-[11.5px] text-slate-500">mostrando <span className="text-slate-400">de {correosLog.length}</span></span>
+          </div>
+          {tarjetasEnvio.map((x) => {
+            const n = cuenta(x.id);
+            const t = TONO[x.tono];
+            const activo = filtroEnvio === x.id;
+            return (
+              <button key={x.id} type="button" onClick={() => setFiltro('envio', activo ? '' : x.id)}
+                title={activo ? 'Quitar este filtro' : `Ver solo los ${x.label.toLowerCase()}`}
+                className={`h-9 rounded-lg border bg-white px-3 flex items-center gap-1.5 transition-all hover:border-slate-300 ${activo ? t.on : 'border-[#efe8dd]'}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${t.punto}`} />
+                <span className={`text-[17px] font-bold tabular-nums ${n > 0 ? t.num : 'text-slate-300'}`}>{n}</span>
+                <span className="text-[11.5px] text-slate-500">{x.label.toLowerCase()}</span>
+              </button>
+            );
+          })}
         </div>
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 bg-slate-50 border border-[#efe8dd] rounded-lg pl-3 pr-1 h-9">
-            <span className="text-[9px] text-slate-400 font-black uppercase tracking-widest">Folio N°</span>
+
+        {/* Control de envío: un folio suelto, el mes de servicio y refrescar. */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1 bg-white border border-[#efe8dd] rounded-lg pl-3 pr-1 h-9">
+            <span className="text-[11px] text-slate-500 whitespace-nowrap">Folio N.º</span>
             <Input
               value={manualFolio}
               onChange={(e) => setManualFolio(e.target.value.replace(/[^0-9]/g, ''))}
               placeholder="1145"
-              className="h-7 w-24 bg-transparent border-0 text-xs font-mono font-bold text-blue-700 focus:ring-0 shadow-none"
+              className="h-7 w-20 bg-transparent border-0 text-xs font-mono font-semibold text-slate-800 focus:ring-0 shadow-none"
             />
             <Button
               onClick={() => reenviarCorreo(manualFolio, null)}
               disabled={!manualFolio || reenviandoFolio !== null}
-              className="h-7 px-3 bg-emerald-600/20 hover:bg-emerald-600/40 border border-emerald-500/30 text-emerald-700 text-[10px] font-black uppercase tracking-widest rounded-md"
+              title="Envía el correo de la factura de ese folio"
+              className="h-7 px-3 bg-[#199b4d] hover:bg-[#158a43] text-white text-[11px] font-semibold rounded-md"
             >
               {reenviandoFolio === manualFolio ? <Loader2 size={13} className="animate-spin" /> : 'Enviar'}
             </Button>
           </div>
-          {/* Mes que se está mirando. Es un desplegable y no un `<input
-              type="month">` porque, vacío, el input pinta su máscara
-              («---------- de ----») y parece un campo roto. Acá el valor por
-              omisión se puede nombrar: "Mes en cobro". */}
-          {/* Es el MES DEL SERVICIO, no el del envío: las facturas de
-              septiembre que se emiten en octubre salen en «septiembre». */}
-          <select
-            value={periodo} onChange={(e) => setPeriodo(e.target.value)}
-            title="Mes del servicio facturado (no la fecha de emisión ni de envío)."
-            className="h-9 px-3 bg-white border border-[#efe8dd] rounded-lg text-xs text-slate-700 focus:outline-none focus:border-slate-400 cursor-pointer"
-          >
-            <option value="">Servicio · mes en cobro</option>
-            {mesesDisponibles.map(m => (
-              <option key={m.valor} value={m.valor}>Servicio de {m.label}</option>
-            ))}
-          </select>
+          {/* Es el MES DEL SERVICIO, no el del envío: las facturas de septiembre
+              que se emiten en octubre salen en «septiembre». Desplegable y no
+              <input type="month">: vacío, el input pinta una máscara que parece
+              un campo roto. */}
+          {/* 20-11-2026: decía «Servicio · mes en cobro» sin decir CUÁL, y ese
+              mes volvía a salir más abajo («Servicio de noviembre»), con
+              «Servicio de» repetido 13 veces. Ahora «Servicio» es la etiqueta
+              de la caja, los meses van agrupados por año y el que se está
+              cobrando lleva la marca «· en cobro». */}
+          <label className="flex items-center gap-1 bg-white border border-[#efe8dd] rounded-lg pl-3 pr-1 h-9 focus-within:border-slate-400"
+            title="Mes del servicio facturado (no la fecha de emisión ni de envío).">
+            <span className="text-[11px] text-slate-500">Servicio</span>
+            <select
+              value={periodo || mesEnCobro || ''}
+              onChange={(e) => setPeriodo(e.target.value)}
+              className="h-7 pl-1 pr-1 bg-transparent text-[12px] font-semibold text-slate-800 focus:outline-none cursor-pointer"
+            >
+              {/* Solo mientras no se sabe cuál es el mes en cobro (cargando o sin datos). */}
+              {!periodo && !mesEnCobro && <option value="">Mes en cobro</option>}
+              {/* Map y no objeto: un objeto ordena solas las llaves que
+                  parecen número («2025» antes que «2026») y el año viejo
+                  quedaba arriba. El Map respeta el orden: más nuevo primero. */}
+              {[...mesesDisponibles.reduce((acc, m) => {
+                const anio = m.valor.slice(0, 4);
+                if (!acc.has(anio)) acc.set(anio, []);
+                acc.get(anio).push(m);
+                return acc;
+              }, new Map())].map(([anio, meses]) => (
+                <optgroup key={anio} label={anio}>
+                  {meses.map(m => (
+                    <option key={m.valor} value={m.valor}>
+                      {m.mes}{m.valor === mesEnCobro ? ' · en cobro' : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
           <Button
             onClick={() => cargarCorreosLog(periodo)}
             disabled={isLoadingCorreos}
-            className="h-9 px-4 bg-blue-600/20 hover:bg-blue-600/40 border border-blue-500/30 text-blue-700 text-[10px] font-black uppercase tracking-widest rounded-lg inline-flex items-center gap-2"
+            title="Volver a leer el registro de correos"
+            className="h-9 px-3 bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-600 text-[12px] font-medium rounded-lg inline-flex items-center gap-1.5"
           >
             {isLoadingCorreos ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Refrescar
           </Button>
         </div>
       </div>
 
-      {/* ═══ AVISO · facturas sin cobro ═══════════════════════════════════
-          Va ARRIBA y en rojo, no como una pestaña más: es plata facturada que
-          nadie está persiguiendo, y el resto de la pantalla no la muestra
-          porque filtra por mes. Aparece solo cuando hay algo que avisar. */}
-      {/* FACTURAS FUERA DEL CICLO · 30-09-2026
-          Era una franja roja con un total y ninguna lista: alarmaba sin decir
-          qué hacer. Revisadas una por una, casi todas son una SEGUNDA factura
-          al mismo cliente en el mismo mes (servicio extra o duplicado). No es
-          un problema del envío de este mes: es una revisión contable pendiente.
-          Queda en ámbar y plegada, con el detalle a mano. */}
+      {/* ═══ AVISO · facturas fuera del ciclo de cobro ══════════════════════
+          No es «vencido»: es plata facturada SIN cobro que la siga (casi
+          siempre una segunda factura al mismo cliente en el mismo mes). Es una
+          revisión contable pendiente, por eso va en ámbar y plegada, con el
+          detalle a mano. Aparece solo cuando hay algo que avisar. */}
       {sinCobroGlobal?.total > 0 && (
-        <details className="mb-2 flex-shrink-0 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2">
-          <summary className="cursor-pointer text-[11px] text-amber-800 flex items-center gap-2">
+        <details className="group flex-shrink-0 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-1.5">
+          {/* Una línea. La explicación, que es para quien no conoce el aviso,
+              va dentro del desplegable y en el tooltip. */}
+          <summary className="cursor-pointer list-none flex items-center gap-2 min-w-0"
+            title="Emitidas en los últimos 6 meses sin cobro que las siga. Revisar si se cobran aparte o se anulan con nota de crédito.">
             <AlertTriangle size={14} className="text-amber-600 flex-shrink-0" />
-            <span className="font-bold">
-              {sinCobroGlobal.total} factura{sinCobroGlobal.total === 1 ? '' : 's'} fuera del ciclo de cobro · {clp(sinCobroGlobal.monto)}
-            </span>
-            <span className="text-amber-700/80">
-              — emitidas en los últimos 6 meses sin cobro que las siga. Revisar: se cobran aparte o se anulan con nota de crédito.
+            <p className="text-[12px] text-amber-900 truncate min-w-0">
+              <span className="font-bold">{sinCobroGlobal.total} factura{sinCobroGlobal.total === 1 ? '' : 's'} fuera del ciclo de cobro</span>
+              <span className="mx-1.5 text-amber-300">·</span>
+              <span className="font-bold tabular-nums">{clp(sinCobroGlobal.monto)}</span>
+              <span className="hidden 2xl:inline text-amber-800/70"> — sin cobro que las siga; se cobran aparte o se anulan con nota de crédito</span>
+            </p>
+            <span className="ml-auto text-[11px] font-semibold text-amber-700 whitespace-nowrap">
+              <span className="group-open:hidden">Ver detalle ▾</span>
+              <span className="hidden group-open:inline">Ocultar ▴</span>
             </span>
           </summary>
-          <div className="mt-2 max-h-48 overflow-y-auto custom-scrollbar">
-            <table className="w-full text-[10px] text-slate-600">
-              <thead className="text-slate-400 uppercase tracking-widest text-[9px]">
+          <p className="text-[11px] text-amber-800/80 mt-1.5">
+            Emitidas en los últimos 6 meses sin cobro que las siga. Revisar si se cobran aparte o se anulan con nota de crédito.
+          </p>
+          <div className="mt-1.5 max-h-40 overflow-y-auto custom-scrollbar">
+            <table className="w-full text-[11px] text-slate-600">
+              <thead className="text-slate-400 uppercase tracking-wider text-[9.5px]">
                 <tr><th className="text-left py-1">Folio</th><th className="text-left">Emitida</th><th className="text-left">Empresa</th>
                     <th className="text-right">Total c/IVA</th><th className="text-left pl-3">Qué es</th></tr>
               </thead>
@@ -812,114 +975,132 @@ const CorreoMasivo = () => {
         </details>
       )}
 
-      {/* Filtro por estado de pago: para ver a quién le corresponde el cobro
-          ANTES de mandar nada. */}
-      <div className="flex items-center justify-between mb-2 flex-shrink-0 gap-3 flex-wrap bg-white border border-[#efe8dd] rounded-xl px-4 py-2">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {FILTROS.map(f => (
+      {/* ═══ ② CLASIFICACIÓN + FILTROS ══════════════════════════════════════
+          Pestañas por estado del PAGO arriba; búsqueda y filtros finos abajo,
+          en la misma tarjeta, porque las dos cosas acotan la misma tabla. */}
+      <div className="flex-shrink-0 rounded-xl border border-[#efe8dd] bg-white">
+        {/* overflow-y-hidden: con solo overflow-x-auto el -mb-px del
+            subrayado sacaba una barra de desplazamiento vertical fantasma. */}
+        <div className="flex items-center gap-0.5 overflow-x-auto overflow-y-hidden border-b border-[#efe8dd] px-1.5">
+          {FILTROS.map(f => {
+            const on = filtroPago === f.id;
+            const n = cuentaFiltro(f.id);
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFiltroPago(f.id)}
+                className={`px-2.5 py-2 -mb-px border-b-2 text-[12px] whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
+                  on ? 'border-[#199b4d] text-slate-900 font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {f.label}
+                <span className={`px-1.5 min-w-[20px] text-center rounded-full text-[10px] tabular-nums ${
+                  on ? 'bg-[#199b4d] text-white' : n ? 'bg-slate-100 text-slate-600' : 'bg-slate-50 text-slate-300'
+                }`}>{n}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="px-3 py-2 flex flex-col gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Lo que falta cobrar de lo que se ve, con IVA, en plazo / vencido. */}
+            {(totales.enPlazo > 0 || totales.vencido > 0) && (
+              <div className="flex items-center gap-3 text-[12px] text-slate-500 mr-1" title="Lo que falta cobrar de las filas que se ven, con IVA">
+                {totales.vencido > 0 && <span>Vencido <b className="text-red-600 tabular-nums">{clp(totales.vencido)}</b></span>}
+                {totales.enPlazo > 0 && <span>Por cobrar <b className="text-sky-700 tabular-nums">{clp(totales.enPlazo)}</b></span>}
+                <span className="text-[10.5px] text-slate-400">c/IVA</span>
+              </div>
+            )}
+            {/* BUSCADOR: nombre, RUT, folio y correo a la vez. */}
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+              <input
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+                placeholder="Buscar por empresa, RUT, folio o correo…"
+                className="w-full h-8 bg-slate-50 border border-[#efe8dd] rounded-lg pl-8 pr-7 text-[12px] text-slate-900 outline-none focus:border-[#199b4d] focus:bg-white placeholder:text-slate-400"
+              />
+              {busqueda && (
+                <button onClick={() => setBusqueda('')} title="Limpiar"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500">
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+            {/* FILTROS FINOS, plegados. El número dice cuántos hay puestos. */}
             <button
-              key={f.id}
-              onClick={() => setFiltroPago(f.id)}
-              className={`px-3 h-7 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all border ${
-                filtroPago === f.id
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                  : 'bg-slate-50 text-slate-500 border-[#efe8dd] hover:text-slate-700 hover:bg-slate-100'
+              type="button"
+              onClick={() => setVerFiltros(v => !v)}
+              title={nFiltrosFinos > 0 ? 'Hay filtros puestos: «Limpiar filtros» para cerrarlos' : 'Filtrar por envío, medio de pago, plan, responsable o correo'}
+              className={`h-8 px-3 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors ${
+                filtrosAbiertos ? 'bg-slate-100 border-slate-300 text-slate-800' : 'bg-white border-[#efe8dd] text-slate-600 hover:bg-slate-50'
               }`}
             >
-              {f.label} <span className="opacity-70">({cuentaFiltro(f.id)})</span>
+              <SlidersHorizontal size={13} /> Filtros
+              {nFiltrosFinos > 0 && <span className="px-1.5 rounded-full bg-[#199b4d] text-white text-[10px] tabular-nums">{nFiltrosFinos}</span>}
             </button>
-          ))}
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          {(totales.enPlazo > 0 || totales.vencido > 0) && (
-            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500"
-                  title="Lo que falta cobrar de las filas que se ven, con IVA">
-              {totales.enPlazo > 0 && <>Por cobrar <span className="text-sky-700">{clp(totales.enPlazo)}</span></>}
-              {totales.enPlazo > 0 && totales.vencido > 0 && ' · '}
-              {totales.vencido > 0 && <>Vencido <span className="text-red-600">{clp(totales.vencido)}</span></>}
-              <span className="normal-case font-normal text-slate-400"> c/IVA</span>
-            </span>
-          )}
-          {/* BUSCADOR. Con 169 filas, encontrar una empresa era desplazarse y
-              leer. Busca en nombre, RUT, folio y correo a la vez. */}
-          <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={13} />
-            <input
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              placeholder="Buscar empresa, RUT, folio o correo…"
-              className="w-56 lg:w-64 h-7 bg-slate-50 border border-[#efe8dd] rounded-lg pl-8 pr-7 text-[11px] text-slate-900 outline-none focus:border-blue-500 placeholder:text-slate-400"
-            />
-            {busqueda && (
-              <button onClick={() => setBusqueda('')} title="Limpiar"
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500">
-                <X size={12} />
+            {hayFiltrosExtra && (
+              <button type="button" onClick={limpiarFiltros}
+                className="text-[12px] text-slate-500 hover:text-slate-900 inline-flex items-center gap-1">
+                <X size={12} /> Limpiar
               </button>
             )}
+            {/* CARGAR LA PLANILLA DEL MES */}
+            <input ref={archivoRef} type="file" accept=".xlsx,.xls,.csv" className="hidden"
+              onChange={(e) => cargarPlanillaCobranza(e.target.files?.[0])} />
+            <Button
+              onClick={() => archivoRef.current?.click()}
+              disabled={conciliando}
+              title="Cargar la planilla de cobranza del mes: los que vienen en ella deben, el resto ya pagó"
+              className="ml-auto h-8 px-3 bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-600 text-[12px] font-medium rounded-lg inline-flex items-center gap-1.5"
+            >
+              {conciliando ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />} Cargar planilla
+            </Button>
           </div>
-          {/* CARGAR LA PLANILLA DEL MES */}
-          <input ref={archivoRef} type="file" accept=".xlsx,.xls,.csv" className="hidden"
-            onChange={(e) => cargarPlanillaCobranza(e.target.files?.[0])} />
-          <Button
-            onClick={() => archivoRef.current?.click()}
-            disabled={conciliando}
-            title="Cargar la planilla de cobranza del mes: los que vienen en ella deben, el resto ya pagó"
-            className="h-7 px-3 bg-slate-100 hover:bg-slate-200 border border-[#efe8dd] text-slate-600 text-[10px] font-black uppercase tracking-widest rounded-lg inline-flex items-center gap-1.5"
-          >
-            {conciliando ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />} Cargar planilla
-          </Button>
-        </div>
-      </div>
 
-      {/* FILTROS DEL PANEL · 23-10-2026: envío, medio de pago, plan,
-          responsable y correo. Las opciones salen de lo que hay en el mes. */}
-      <div className="flex items-center gap-2 mb-2 flex-shrink-0 flex-wrap text-[11px]">
-        <select value={filtroEnvio} onChange={(e) => setFiltro('envio', e.target.value)}
-          className="h-7 px-2 bg-white border border-[#efe8dd] rounded-md text-slate-700 focus:outline-none focus:border-slate-400">
-          <option value="">Envío: todos</option>
-          <option value="enviado">Enviados</option>
-          <option value="fallido">Fallidos</option>
-          <option value="omitido">Omitidos</option>
-          <option value="pendiente">Sin enviar</option>
-        </select>
-        <select value={filtroMedio} onChange={(e) => setFiltro('medio', e.target.value)}
-          className="h-7 px-2 bg-white border border-[#efe8dd] rounded-md text-slate-700 focus:outline-none focus:border-slate-400">
-          <option value="">Medio de pago: todos</option>
-          {mediosVistos.map((m) => <option key={m} value={m}>{NOMBRE_MEDIO[m] || m}</option>)}
-          <option value="sin">Pagadas sin medio registrado</option>
-        </select>
-        <select value={filtroPlan} onChange={(e) => setFiltro('plan', e.target.value)}
-          className="h-7 px-2 bg-white border border-[#efe8dd] rounded-md text-slate-700 focus:outline-none focus:border-slate-400 max-w-[200px]">
-          <option value="">Plan: todos</option>
-          {planesVistos.map((p) => <option key={p} value={p}>{p}</option>)}
-        </select>
-        <select value={filtroResp} onChange={(e) => setFiltro('resp', e.target.value)}
-          className="h-7 px-2 bg-white border border-[#efe8dd] rounded-md text-slate-700 focus:outline-none focus:border-slate-400 max-w-[200px]">
-          <option value="">Responsable: todos</option>
-          {responsablesVistos.map((r) => <option key={r} value={r}>{r}</option>)}
-        </select>
-        <select value={filtroCorreo} onChange={(e) => setFiltro('correo', e.target.value)}
-          className="h-7 px-2 bg-white border border-[#efe8dd] rounded-md text-slate-700 focus:outline-none focus:border-slate-400">
-          <option value="">Correo: todos</option>
-          <option value="con">Con correo válido</option>
-          <option value="sin">Sin correo válido</option>
-        </select>
-        {hayFiltrosExtra && (
-          <button type="button" onClick={limpiarFiltros} className="text-slate-500 hover:text-slate-900 underline underline-offset-2">
-            Limpiar filtros
-          </button>
-        )}
+          {/* FILTROS FINOS: las opciones salen de lo que hay en el mes. */}
+          {filtrosAbiertos && <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[11px] text-slate-400 mr-0.5">Filtrar por</span>
+            <select value={filtroEnvio} onChange={(e) => setFiltro('envio', e.target.value)} className={SELECT}>
+              <option value="">Envío: todos</option>
+              <option value="enviado">Enviados</option>
+              <option value="fallido">Fallidos</option>
+              <option value="omitido">Omitidos</option>
+              <option value="pendiente">Sin enviar</option>
+            </select>
+            <select value={filtroMedio} onChange={(e) => setFiltro('medio', e.target.value)} className={SELECT}>
+              <option value="">Medio de pago: todos</option>
+              {mediosVistos.map((m) => <option key={m} value={m}>{NOMBRE_MEDIO[m] || m}</option>)}
+              <option value="sin">Pagadas sin medio registrado</option>
+            </select>
+            <select value={filtroPlan} onChange={(e) => setFiltro('plan', e.target.value)} className={`${SELECT} max-w-[200px]`}>
+              <option value="">Plan: todos</option>
+              {planesVistos.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+            <select value={filtroResp} onChange={(e) => setFiltro('resp', e.target.value)} className={`${SELECT} max-w-[200px]`}>
+              <option value="">Responsable: todos</option>
+              {responsablesVistos.map((r) => <option key={r} value={r}>{r}</option>)}
+            </select>
+            <select value={filtroCorreo} onChange={(e) => setFiltro('correo', e.target.value)} className={SELECT}>
+              <option value="">Correo: todos</option>
+              <option value="con">Con correo válido</option>
+              <option value="sin">Sin correo válido</option>
+            </select>
+          </div>}
+        </div>
       </div>
 
       {/* Resultado de cruzar la planilla. No cambia nada por sí solo. */}
       {conciliacion && (
-        <div className="mb-2 flex-shrink-0 bg-white border border-blue-500/30 rounded-xl px-4 py-3">
+        <div className="flex-shrink-0 bg-white border border-blue-500/30 rounded-xl px-4 py-2.5">
           <div className="flex items-start justify-between gap-3 flex-wrap">
             <div className="min-w-0">
-              <p className="text-[10px] font-black uppercase tracking-widest text-blue-700 flex items-center gap-1.5">
-                <FileSpreadsheet size={12} /> {conciliacion.archivo}
+              <p className="text-[11px] font-bold text-blue-700 flex items-center gap-1.5">
+                <FileSpreadsheet size={13} /> {conciliacion.archivo}
               </p>
-              <p className="text-[11px] text-slate-600 mt-1">
+              <p className="text-[12px] text-slate-600 mt-1">
                 <b>{conciliacion.deben.length}</b> de la planilla quedaron seleccionados y siguen debiendo.
                 {conciliacion.aMarcarPagado.length > 0 && <>
                   {' '}Los otros <b className="text-emerald-700">{conciliacion.aMarcarPagado.length}</b> pendientes
@@ -928,10 +1109,10 @@ const CorreoMasivo = () => {
               </p>
               {conciliacion.sinCobro.length > 0 && (
                 <details className="mt-1.5">
-                  <summary className="text-[10px] font-bold text-amber-700 cursor-pointer">
+                  <summary className="text-[11px] font-bold text-amber-700 cursor-pointer">
                     {conciliacion.sinCobro.length} de la planilla NO tienen cobro este mes — revísalos
                   </summary>
-                  <ul className="mt-1 text-[10px] text-slate-500 space-y-0.5 max-h-28 overflow-y-auto">
+                  <ul className="mt-1 text-[11px] text-slate-500 space-y-0.5 max-h-28 overflow-y-auto">
                     {conciliacion.sinCobro.map(x => (
                       <li key={x.rut}>· {x.rut} {x.nombre && `— ${x.nombre}`}</li>
                     ))}
@@ -944,7 +1125,7 @@ const CorreoMasivo = () => {
                 <Button
                   onClick={conciliarMes}
                   disabled={conciliando}
-                  className="h-8 px-4 bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black uppercase tracking-widest rounded-lg inline-flex items-center gap-1.5"
+                  className="h-8 px-4 bg-emerald-600 hover:bg-emerald-500 text-white text-[12px] font-semibold rounded-lg inline-flex items-center gap-1.5"
                 >
                   {conciliando ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle2 size={12} />}
                   Marcar {conciliacion.aMarcarPagado.length} como pagados
@@ -956,150 +1137,196 @@ const CorreoMasivo = () => {
         </div>
       )}
 
-      {/* Acciones masivas */}
-      <div className="flex items-center justify-between mb-2 flex-shrink-0 gap-3 flex-wrap bg-white border border-[#efe8dd] rounded-xl px-4 py-2">
-        <div className="flex items-center gap-3 text-[10px] font-bold uppercase tracking-widest">
-          <span className="text-slate-500">Seleccionados: <span className="text-blue-600">{selectedFolios.length}</span></span>
-          <button onClick={seleccionarPendientes} className="text-orange-600 hover:text-orange-700 underline-offset-2 hover:underline">Seleccionar los que faltan</button>
-          {selectedFolios.length > 0 && <button onClick={limpiarSeleccion} className="text-slate-400 hover:text-slate-600">Limpiar</button>}
-          {/* Qué manda cada botón, a la vista: son dos correos distintos y el
-              tooltip solo aparece si uno sospecha que hay algo que leer. */}
-          <span className="text-slate-400 hidden lg:inline">
-            · <span className="text-amber-700">Recordar pago</span> = aviso de pago (sin factura)
-            · <span className="text-emerald-700">Reenviar</span> = la factura con su PDF
+      {/* ═══ ③ ACCIONES MASIVAS ═════════════════════════════════════════════
+          LOS DOS BOTONES MANDAN CORREOS DISTINTOS. Cada uno vive en su caja y
+          la caja dice QUÉ manda; el botón dice A QUIÉNES. Con selección, la
+          franja se tiñe para que se note que hay algo listo para mandar. */}
+      <div className={`flex-shrink-0 rounded-xl border px-3 py-1.5 flex items-center gap-2 flex-wrap transition-colors ${
+        nSel ? 'bg-emerald-50/60 border-emerald-200' : 'bg-white border-[#efe8dd]'
+      }`}>
+        {/* Una línea: cuántas hay marcadas y los dos atajos de selección. */}
+        <p className="text-[12.5px] flex items-center gap-2 flex-wrap">
+          <span className="font-semibold text-slate-800">
+            {nSel
+              ? <><span className="text-[#199b4d] tabular-nums">{nSel}</span> seleccionada{nSel === 1 ? '' : 's'}</>
+              : 'Ninguna seleccionada'}
           </span>
-        </div>
-        {/* LOS DOS BOTONES MANDAN CORREOS DISTINTOS y estaban nombrados casi
-            igual («Recordatorio a seleccionados» / «Enviar seleccionados»), así
-            que no se sabía cuál hacía qué. Ahora cada uno dice QUÉ manda:
-              · Cobrar   → recordatorio de pago, al que debe (no lleva factura)
-              · Reenviar → la MISMA factura otra vez, con su PDF adjunto */}
-        <div className="flex items-center gap-2">
-          <Button
-            onClick={enviarRecordatoriosPago}
-            disabled={isEnviandoRecordatorios || isReenviandoMasivo || reenviandoFolio !== null || destinoRecordatorio.folios.length === 0}
-            title={selectedFolios.length
-              ? `Manda un correo de COBRO ("recuerda pagar") a los ${selectedFolios.length} seleccionado(s). No adjunta la factura.`
-              : filtroPago === 'por_cobrar'
-                ? 'Aviso de pago a las facturas que TODAVÍA ESTÁN EN PLAZO. No adjunta la factura.'
-                : 'Recordatorio de pago a las facturas VENCIDAS de este mes de servicio. No adjunta la factura.'}
-            className="h-9 px-5 bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-lg shadow-amber-600/20 inline-flex items-center gap-2"
-          >
-            {isEnviandoRecordatorios
-              ? <><Loader2 size={14} className="animate-spin" />{progresoRecordatorio?.total ? ` ${progresoRecordatorio.actual}/${progresoRecordatorio.total}` : ' Enviando…'}</>
-              : <><Mail size={14} /> {destinoRecordatorio.texto}</>}
-          </Button>
-          <Button
-            onClick={reenviarSeleccionados}
-            disabled={selectedFolios.length === 0 || isReenviandoMasivo || reenviandoFolio !== null}
-            title="Vuelve a mandar la MISMA factura (con su PDF adjunto) a los seleccionados. Útil si el correo falló o el cliente dice que no le llegó."
-            className="h-9 px-5 bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-lg shadow-emerald-600/20 inline-flex items-center gap-2"
-          >
-            {isReenviandoMasivo ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-            Reenviar factura ({selectedFolios.length})
-          </Button>
+          <span className="text-slate-300">·</span>
+          <button onClick={seleccionarPendientes} className="text-orange-600 hover:underline underline-offset-2">Seleccionar las que faltan</button>
+          {nSel > 0 && <>
+            <span className="text-slate-300">·</span>
+            <button onClick={limpiarSeleccion} className="text-slate-500 hover:text-slate-800 hover:underline underline-offset-2">Limpiar</button>
+          </>}
+        </p>
+
+        <div className="ml-auto flex items-center gap-2 flex-wrap">
+          {/* RECORDAR PAGO: aviso de cobro, sin factura. Sin selección va a las
+              vencidas del mes (o a las en plazo si esa es la pestaña abierta).
+              Título y explicación en una línea; la explicación cae en
+              pantallas angostas y queda en el tooltip del botón. */}
+          <div className="flex items-center gap-2.5 rounded-lg border border-amber-200 bg-white pl-3 pr-1 py-1">
+            <p className="text-[12px] leading-tight whitespace-nowrap">
+              <span className="font-semibold text-amber-800 inline-flex items-center gap-1.5"><Mail size={13} /> {destinoRecordatorio.titulo}</span>
+              <span className="hidden xl:inline text-slate-500"> · aviso sin factura</span>
+            </p>
+            <Button
+              onClick={enviarRecordatoriosPago}
+              disabled={cuentaRecordatorio === null && (ocupado || destinoRecordatorio.folios.length === 0)}
+              title={cuentaRecordatorio !== null ? 'Cancelar el envío: todavía no sale nada' : nSel
+                ? `Manda un correo de COBRO ("recuerda pagar") a los ${nSel} seleccionado(s). No adjunta la factura.`
+                : filtroPago === 'por_cobrar'
+                  ? 'Aviso de pago a las facturas que TODAVÍA ESTÁN EN PLAZO. No adjunta la factura.'
+                  : 'Recordatorio de pago a las facturas VENCIDAS de este mes de servicio. No adjunta la factura.'}
+              className="h-7 px-3 bg-amber-500 hover:bg-amber-600 text-white text-[12px] font-semibold rounded-md inline-flex items-center gap-1.5"
+            >
+              {cuentaRecordatorio !== null
+                ? <><X size={13} /> Deshacer ({cuentaRecordatorio})</>
+                : isEnviandoRecordatorios
+                ? <><Loader2 size={13} className="animate-spin" />{progresoRecordatorio?.total ? ` ${progresoRecordatorio.actual}/${progresoRecordatorio.total}` : ' Enviando…'}</>
+                : destinoRecordatorio.boton}
+            </Button>
+          </div>
+
+          {/* REENVIAR FACTURA: la MISMA factura otra vez, con su PDF. Solo a
+              lo seleccionado. */}
+          <div className="flex items-center gap-2.5 rounded-lg border border-emerald-200 bg-white pl-3 pr-1 py-1">
+            <p className="text-[12px] leading-tight whitespace-nowrap">
+              <span className="font-semibold text-emerald-800 inline-flex items-center gap-1.5"><Send size={13} /> Reenviar factura</span>
+              <span className="hidden xl:inline text-slate-500"> · con su PDF</span>
+            </p>
+            <Button
+              onClick={reenviarSeleccionados}
+              disabled={nSel === 0 || isReenviandoMasivo || reenviandoFolio !== null}
+              title="Vuelve a mandar la MISMA factura (con su PDF adjunto) a los seleccionados. Útil si el correo falló o el cliente dice que no le llegó."
+              className="h-7 px-3 bg-[#199b4d] hover:bg-[#158a43] text-white text-[12px] font-semibold rounded-md inline-flex items-center gap-1.5"
+            >
+              {isReenviandoMasivo ? <Loader2 size={13} className="animate-spin" /> : null}
+              {nSel ? `A ${nSel} seleccionada(s)` : 'Selecciona facturas'}
+            </Button>
+          </div>
         </div>
       </div>
 
-      {/* Tabla */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar rounded-xl border border-[#efe8dd] bg-white">
+      {/* ═══ ④ TABLA ════════════════════════════════════════════════════════ */}
+      <div className="flex-1 min-h-[200px] overflow-auto custom-scrollbar rounded-xl border border-[#efe8dd] bg-white">
         {isLoadingCorreos && correosLog.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-slate-400 gap-2 py-16">
             <Loader2 size={28} className="animate-spin opacity-60" />
-            <p className="text-xs font-bold uppercase tracking-widest">Cargando registro…</p>
+            <p className="text-[12px]">Cargando registro…</p>
           </div>
         ) : filas.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-slate-400 gap-2 py-16">
             <Mail size={32} className="opacity-40" />
-            <p className="text-xs font-bold uppercase tracking-widest">
-              {correosLog.length === 0 ? 'Aún no hay correos registrados' : 'Ningún correo con ese filtro'}
+            <p className="text-[12px]">
+              {correosLog.length === 0 ? 'Aún no hay correos registrados' : 'Ninguna factura con ese filtro'}
             </p>
+            {hayFiltrosExtra && correosLog.length > 0 && (
+              <button type="button" onClick={limpiarFiltros} className="text-[12px] text-[#199b4d] hover:underline">Limpiar filtros</button>
+            )}
           </div>
         ) : (
           <table className="w-full text-left whitespace-nowrap border-collapse">
-            <thead className="bg-slate-50 sticky top-0 z-10 border-b border-[#efe8dd]">
-              <tr className="text-slate-400 font-black uppercase tracking-widest text-[9px]">
-                <th className="px-3 py-2.5 w-8 text-center">
+            <thead className="bg-[#faf7f2] sticky top-0 z-10">
+              <tr className="text-slate-500 font-semibold uppercase tracking-wider text-[10px] border-b border-[#efe8dd]">
+                <th className="pl-4 pr-2 py-2.5 w-8">
                   <input
                     type="checkbox"
-                    className="accent-emerald-500 cursor-pointer"
-                    checked={filas.length > 0 && selectedFolios.length === filas.length}
+                    className="accent-[#199b4d] cursor-pointer align-middle"
+                    checked={filas.length > 0 && nSel === filas.length}
                     onChange={(e) => setSelectedFolios(e.target.checked ? filas.map(c => String(c.folio)) : [])}
                     title="Seleccionar todos los visibles"
                   />
                 </th>
-                <th className="px-4 py-2.5" title="Cuándo se mandó (o se intentó mandar) el correo, hora de Chile">Enviado</th>
+                <th className="px-3 py-2.5" title="Cuándo se mandó (o se intentó mandar) el correo, hora de Chile">Enviado</th>
                 <th className="px-3 py-2.5">Folio</th>
                 <th className="px-3 py-2.5" title="Mes del servicio que cobra la factura">Servicio</th>
-                <th className="px-3 py-2.5 min-w-[160px]">Razón Social</th>
-                <th className="px-3 py-2.5 min-w-[160px]">Correo</th>
+                <th className="px-3 py-2.5 min-w-[160px]">Razón social</th>
+                <th className="px-3 py-2.5 min-w-[150px]">Correo</th>
                 <th className="px-3 py-2.5 text-center">Envío</th>
-                <th className="px-3 py-2.5 text-center" title="Con IVA: lo que transfiere el cliente">Pago <span className="normal-case font-normal">c/IVA</span></th>
-                <th className="px-3 py-2.5 min-w-[200px]">Detalle</th>
-                <th className="px-3 py-2.5 text-center">Acción</th>
+                <th className="px-3 py-2.5 text-center" title="Con IVA: lo que transfiere el cliente">Pago <span className="normal-case font-normal text-slate-400">c/IVA</span></th>
+                <th className="px-3 py-2.5 min-w-[150px]">Detalle</th>
+                <th className="px-3 py-2.5 pr-4 text-right sticky right-0 z-20 bg-[#faf7f2] shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.12)]">Acción</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#f3ede4]">
-              {filas.map((c, i) => (
-                <tr key={`${c.folio}-${i}`} className={`hover:bg-slate-50 transition-colors ${selectedFolios.includes(String(c.folio)) ? 'bg-emerald-500/5' : ''}`}>
-                  <td className="px-3 py-2 text-center">
-                    <input
-                      type="checkbox"
-                      className="accent-emerald-500 cursor-pointer"
-                      checked={selectedFolios.includes(String(c.folio))}
-                      onChange={() => toggleFolio(c.folio)}
-                    />
-                  </td>
-                  <td className="px-4 py-2 text-[10px] text-slate-500 font-mono">{c.fecha ? new Date(c.fecha).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'}</td>
-                  <td className="px-3 py-2 text-[10px] font-mono font-bold text-blue-600">{c.folio || '—'}</td>
-                  <td className="px-3 py-2 text-[10px] text-slate-600">{mesServicio(c.periodoCobro) || <span className="text-slate-300">—</span>}</td>
-                  <td className="px-3 py-2 text-[10px] font-bold text-slate-700 uppercase truncate max-w-[200px]">{c.razonSocial || '—'}</td>
-                  <td className="px-3 py-2 text-[10px] text-slate-600 truncate max-w-[200px]">{c.correo || '—'}</td>
-                  <td className="px-3 py-2 text-center">
-                    {c.estado === 'enviado' && <span className="px-2 py-1 rounded-full bg-emerald-500/10 text-emerald-600 font-black text-[8px] uppercase border border-emerald-500/20 inline-flex items-center gap-1"><CheckCircle2 size={9} /> Enviado</span>}
-                    {c.estado === 'fallido' && <span className="px-2 py-1 rounded-full bg-red-500/10 text-red-500 font-black text-[8px] uppercase border border-red-500/20 inline-flex items-center gap-1"><AlertCircle size={9} /> Fallido</span>}
-                    {c.estado === 'omitido' && <span className="px-2 py-1 rounded-full bg-gray-500/10 text-slate-500 font-black text-[8px] uppercase border border-gray-500/20">Omitido</span>}
-                    {/* Factura emitida a la que nunca se le mandó el correo: no
-                        es un envío fallido —no hubo intento— pero el cliente
-                        igual se quedó sin su factura. */}
-                    {c.estado === 'pendiente' && <span className="px-2 py-1 rounded-full bg-amber-500/10 text-amber-600 font-black text-[8px] uppercase border border-amber-500/20 inline-flex items-center gap-1"><AlertCircle size={9} /> Sin enviar</span>}
-                    {!['enviado', 'fallido', 'omitido', 'pendiente'].includes(c.estado) && <span className="text-slate-400 text-[9px]">{c.estado}</span>}
-                  </td>
-                  <td className="px-3 py-2 text-center">
-                    {c.estadoPago ? (() => {
-                      const p = pagoDe(c);
-                      const est = ESTILO_PAGO[p.tipo] || ESTILO_PAGO.por_cobrar;
-                      // En plazo o vencida se dice cuánto FALTA; pagada o
-                      // anulada, el total de la factura.
-                      const monto = (p.tipo === 'por_cobrar' || p.tipo === 'vencida') ? p.falta : p.bruto;
-                      return (
-                        <span className={`px-2 py-1 rounded-full font-black text-[8px] uppercase border inline-block ${est.c}`}
-                              title={c.fechaVencimiento ? `Vence el ${new Date(`${c.fechaVencimiento}T12:00:00`).toLocaleDateString('es-CL')}` : undefined}>
-                          {est.label}{monto > 0 && p.tipo !== 'anulada' ? ` · ${clp(monto)}` : ''}
-                        </span>
-                      );
-                    })() : (
-                      <span className="text-slate-300 text-[9px] font-bold uppercase">sin cobro</span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 text-[9px] text-slate-400 whitespace-normal max-w-[260px]">{c.motivo || (c.estado === 'enviado' ? '✓ Entregado al cliente' : '—')}</td>
-                  <td className="px-3 py-2 text-center">
-                    <Button
-                      onClick={() => reenviarCorreo(c.folio, {
-                        ...(c.datos || {}),
-                        razonSocial: c.razonSocial || c.datos?.razonSocial,
-                        rut: c.rut || c.datos?.rut,
-                        correo: c.correo || c.datos?.correo,
-                      })}
-                      disabled={!c.folio || reenviandoFolio !== null}
-                      title="Reenviar este correo"
-                      className="h-7 px-3 bg-blue-600/20 hover:bg-blue-600/40 border border-blue-500/30 text-blue-700 text-[9px] font-black uppercase tracking-widest rounded-md inline-flex items-center gap-1"
-                    >
-                      {reenviandoFolio === String(c.folio) ? <Loader2 size={12} className="animate-spin" /> : <><Mail size={11} /> {c.estado === 'enviado' ? 'Reenviar' : 'Enviar'}</>}
-                    </Button>
-                  </td>
-                </tr>
-              ))}
+              {filas.map((c, i) => {
+                const marcada = selectedFolios.includes(String(c.folio));
+                const f = c.fecha ? new Date(c.fecha) : null;
+                return (
+                  <tr key={`${c.folio}-${i}`} className={`text-[12px] transition-colors ${marcada ? 'bg-emerald-50/70 hover:bg-emerald-50' : 'hover:bg-slate-50/80'}`}>
+                    <td className="pl-4 pr-2 py-2">
+                      <input
+                        type="checkbox"
+                        className="accent-[#199b4d] cursor-pointer align-middle"
+                        checked={marcada}
+                        onChange={() => toggleFolio(c.folio)}
+                      />
+                    </td>
+                    <td className="px-3 py-2 tabular-nums">
+                      {f ? <>
+                        <span className="text-slate-700">{f.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric' })}</span>
+                        <span className="text-slate-400 ml-1.5 text-[11px]">{f.toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit' })}</span>
+                      </> : <span className="text-slate-300">—</span>}
+                    </td>
+                    <td className="px-3 py-2 font-mono font-semibold text-blue-700">{c.folio || '—'}</td>
+                    <td className="px-3 py-2 text-slate-600">{mesServicio(c.periodoCobro) || <span className="text-slate-300">—</span>}</td>
+                    <td className="px-3 py-2 font-semibold text-slate-800 truncate max-w-[210px]" title={c.razonSocial || ''}>{c.razonSocial || '—'}</td>
+                    {/* En minúsculas: los correos vienen en mayúsculas de la
+                        ficha y así se leen mejor (el buzón no distingue). */}
+                    <td className="px-3 py-2 text-slate-600 lowercase truncate max-w-[190px]" title={c.correo || ''}>{c.correo || '—'}</td>
+                    <td className="px-3 py-2 text-center">
+                      {c.estado === 'enviado' && <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 font-semibold text-[10.5px] border border-emerald-500/20 inline-flex items-center gap-1"><CheckCircle2 size={11} /> Enviado</span>}
+                      {c.estado === 'fallido' && <span className="px-2 py-0.5 rounded-full bg-red-500/10 text-red-600 font-semibold text-[10.5px] border border-red-500/20 inline-flex items-center gap-1"><AlertCircle size={11} /> Fallido</span>}
+                      {c.estado === 'omitido' && <span className="px-2 py-0.5 rounded-full bg-slate-500/10 text-slate-500 font-semibold text-[10.5px] border border-slate-400/20">Omitido</span>}
+                      {/* Factura emitida a la que nunca se le mandó el correo: no
+                          es un envío fallido —no hubo intento— pero el cliente
+                          igual se quedó sin su factura. */}
+                      {c.estado === 'pendiente' && <span className="px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 font-semibold text-[10.5px] border border-amber-500/20 inline-flex items-center gap-1"><AlertCircle size={11} /> Sin enviar</span>}
+                      {!['enviado', 'fallido', 'omitido', 'pendiente'].includes(c.estado) && <span className="text-slate-400 text-[11px]">{c.estado}</span>}
+                    </td>
+                    <td className="px-3 py-2 text-center">
+                      {c.estadoPago ? (() => {
+                        const p = pagoDe(c);
+                        const est = ESTILO_PAGO[p.tipo] || ESTILO_PAGO.por_cobrar;
+                        // En plazo o vencida se dice cuánto FALTA; pagada o
+                        // anulada, el total de la factura.
+                        const monto = (p.tipo === 'por_cobrar' || p.tipo === 'vencida') ? p.falta : p.bruto;
+                        return (
+                          <span className={`px-2 py-0.5 rounded-full font-semibold text-[10.5px] border inline-flex items-center gap-1 ${est.c}`}
+                                title={c.fechaVencimiento ? `Vence el ${new Date(`${c.fechaVencimiento}T12:00:00`).toLocaleDateString('es-CL')}` : undefined}>
+                            {est.label}
+                            {monto > 0 && p.tipo !== 'anulada' && <span className="tabular-nums font-bold">{clp(monto)}</span>}
+                          </span>
+                        );
+                      })() : (
+                        <span className="text-slate-400 text-[11px]">Sin cobro</span>
+                      )}
+                    </td>
+                    {/* Dos líneas como máximo: un error largo estiraba la fila
+                        al triple. El texto completo queda en el tooltip. */}
+                    <td className="px-3 py-2 text-[11.5px] text-slate-500 whitespace-normal max-w-[240px]" title={c.motivo || ''}>
+                      {c.motivo
+                        ? <span className="line-clamp-2">{c.motivo}</span>
+                        : (c.estado === 'enviado' ? <span className="text-emerald-700/80">✓ Entregado al cliente</span> : '—')}
+                    </td>
+                    <td className={`px-3 py-2 pr-4 text-right sticky right-0 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.12)] ${marcada ? "bg-[#effaf3]" : "bg-white"}`}>
+                      <Button
+                        onClick={() => reenviarCorreo(c.folio, {
+                          ...(c.datos || {}),
+                          razonSocial: c.razonSocial || c.datos?.razonSocial,
+                          rut: c.rut || c.datos?.rut,
+                          correo: c.correo || c.datos?.correo,
+                        })}
+                        disabled={!c.folio || reenviandoFolio !== null}
+                        title="Reenviar la factura de esta fila, con su PDF"
+                        className="h-7 px-2.5 bg-white hover:bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-semibold rounded-md inline-flex items-center gap-1"
+                      >
+                        {reenviandoFolio === String(c.folio) ? <Loader2 size={12} className="animate-spin" /> : <><Mail size={12} /> {c.estado === 'enviado' ? 'Reenviar' : 'Enviar'}</>}
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
