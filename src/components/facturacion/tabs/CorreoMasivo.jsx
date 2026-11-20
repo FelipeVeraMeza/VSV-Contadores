@@ -579,7 +579,7 @@ const CorreoMasivo = () => {
         `\nDeuda cubierta: $${deuda}\n` +
         `Los que ya pagaron NO reciben nada.\n\n` +
         (prevData.totalExcluidos
-          ? `Quedan fuera ${prevData.totalExcluidos} que deben pero no tienen correo:\n${detalleExcluidos}\n\n`
+          ? `Quedan fuera ${prevData.totalExcluidos}:\n${detalleExcluidos}\n\n`
           : '') +
         `Este correo SÍ se manda de verdad a los clientes. ¿Continuar?`
       );

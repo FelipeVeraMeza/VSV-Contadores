@@ -117,10 +117,6 @@ function resetEstado(total) {
 // al separar a Victor en su propia organización.
 // =====================================================================
 export async function obtenerDestinatariosRecordatorio({ periodo = null, soloActivos = true, folios = null, organizacionId = null } = {}) {
-    const filtroCartera = soloActivos
-        ? `AND e.es_principal = false AND e.en_cartera IS NOT FALSE AND e.activo IS NOT FALSE`
-        : '';
-
     // `folios`: si viene, se manda SOLO a esos (lo que el usuario marcó en la
     // pantalla). Si no viene, a todos los pendientes del periodo.
     const lista = Array.isArray(folios)
@@ -132,6 +128,16 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
     // se dejaran fijos, Postgres rechazaría la consulta por un parámetro
     // declarado y nunca usado.
     const conFolios = Boolean(lista?.length);
+
+    // Con folios marcados NO se filtra por cartera. El 20-11-2026 se marcaron
+    // dos facturas vencidas de agosto y la confirmación dijo «1 cliente»:
+    // GERARDO LAGOS PUBLICIDAD está de baja (activo = false) pero sigue debiendo
+    // agosto y septiembre, y este filtro lo sacaba sin decir nada. Irse de la
+    // cartera no borra la deuda: si alguien lo marcó, es a él a quien se cobra.
+    // La empresa principal (la firma) nunca se cobra a sí misma.
+    const filtroCartera = !soloActivos ? ''
+        : conFolios ? 'AND e.es_principal = false'
+        : 'AND e.es_principal = false AND e.en_cartera IS NOT FALSE AND e.activo IS NOT FALSE';
     const valores = conFolios ? [organizacionId, lista] : [periodo, organizacionId];
     const pOrg = conFolios ? '$1' : '$2';
     const filtroFolios = conFolios ? 'AND TRIM(c.folio) = ANY($2::text[])' : '';
@@ -210,7 +216,8 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
     const destinatarios = [];
     const excluidos = [];
 
-    for (const d of rows) {
+    for (const fila of rows) {
+        const d = { ...fila, montoBruto: brutoDe(fila) };
         const correo = normalizarCorreos(d.correo);
         if (d.pagadoPorFlow) {
             excluidos.push({ ...d, motivo: 'ya pagó por Flow; falta aprobarlo en «Pagos por aprobar»' });
@@ -221,8 +228,43 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
         }
     }
 
+    // Un folio marcado que la consulta no devolvió NO puede desaparecer en
+    // silencio: la pantalla diría «a 1» con 2 marcados y nadie sabría por qué.
+    // Se busca qué pasa con él y se informa entre los que quedan fuera.
+    if (conFolios) {
+        const devueltos = new Set(rows.map(r => String(r.folio).trim()));
+        const faltan = lista.filter(f => !devueltos.has(f));
+        if (faltan.length) {
+            const { rows: otros } = await pool.query(
+                `SELECT TRIM(c.folio) AS folio, c.estado, e.razon_social AS "razonSocial", e.es_principal
+                   FROM cobro_mensual c JOIN empresa e ON e.id = c.empresa_id
+                  WHERE TRIM(c.folio) = ANY($1::text[])
+                    AND c.organizacion_id IS NOT DISTINCT FROM $2::uuid`,
+                [faltan, organizacionId]
+            );
+            const porFolio = new Map(otros.map(o => [o.folio, o]));
+            for (const f of faltan) {
+                const o = porFolio.get(f);
+                excluidos.push({
+                    folio: f,
+                    razonSocial: o?.razonSocial || `Folio ${f}`,
+                    motivo: !o ? 'no tiene cobro asociado'
+                        : o.es_principal ? 'es la empresa principal'
+                        : `su cobro está ${String(o.estado).replace(/_/g, ' ').toLowerCase()}, no pendiente de pago`,
+                });
+            }
+        }
+    }
+
     return { destinatarios, excluidos };
 }
+
+// Lo que el cliente tiene que transferir: el total del documento emitido y, si
+// no está, el neto con IVA. `monto_facturado` es NETO; sumarlo para la «deuda
+// cubierta» mostraba $30.000 donde la fila (y el correo) dicen $35.700.
+export const brutoDe = (d) => Number(d.montoBruto) > 0
+    ? Number(d.montoBruto)
+    : Math.round((Number(d.monto) || 0) * 1.19);
 
 // =====================================================================
 // ✉️ CONTENIDO DEL CORREO RECORDATORIO
@@ -315,7 +357,7 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
     // siendo el 5 de agosto.
     const tope = fechaLimite || fechaLimitePorDefecto(destinatarios[0]?.periodo || periodo);
 
-    const deuda = destinatarios.reduce((a, d) => a + Number(d.monto || 0), 0);
+    const deuda = destinatarios.reduce((a, d) => a + d.montoBruto, 0);
 
     // Espejo en la base: si el servidor se reinicia a media corrida, la pantalla
     // puede seguir mostrando dónde quedó en vez de verse quieta.
@@ -352,9 +394,7 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
         // el correo diría $60.500 donde la factura dice $71.995 y el cliente
         // transferiría de menos. Se usa el total del documento emitido y, si no
         // está, se calcula el IVA.
-        const brutoAvisar = Number(dest.montoBruto) > 0
-            ? Number(dest.montoBruto)
-            : Math.round((Number(dest.monto) || 0) * 1.19);
+        const brutoAvisar = dest.montoBruto;
 
         const { asunto, html } = construirCorreoRecordatorio(dest.razonSocial, {
             fechaLimite: tope,

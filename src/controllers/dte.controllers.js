@@ -773,7 +773,8 @@ export const previewRecordatoriosController = async (req, res) => {
             total: destinatarios.length,
             destinatarios,
             periodo: destinatarios[0]?.periodo || null,
-            deuda: destinatarios.reduce((a, d) => a + Number(d.monto || 0), 0),
+            // Bruto, como dice la fila y como le llega al cliente en el correo.
+            deuda: destinatarios.reduce((a, d) => a + d.montoBruto, 0),
             // Para que la confirmación diga a quiénes se está dejando fuera y por qué.
             totalExcluidos: excluidos.length,
             excluidos,
