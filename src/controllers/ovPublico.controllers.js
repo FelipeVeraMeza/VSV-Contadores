@@ -39,8 +39,18 @@ export const contenido = async (_req, res) => {
 };
 
 export const visita = async (req, res) => {
-  try { await sol.registrarVisita({ sesion: req.body?.sesion, utm: req.body?.utm }); return res.json({ success: true }); }
-  catch (e) { return responderError(res, e, 'visita'); }
+  try {
+    await sol.registrarVisita({ sesion: req.body?.sesion, utm: req.body?.utm, equipo: req.body?.equipo === true });
+    return res.json({ success: true });
+  } catch (e) { return responderError(res, e, 'visita'); }
+};
+
+/** La visita llegó al paso «Contratar» (embudo, 20-11-2026). */
+export const visitaContratar = async (req, res) => {
+  try {
+    await sol.registrarVisita({ sesion: req.body?.sesion, utm: req.body?.utm, equipo: req.body?.equipo === true, paso: 'contratar' });
+    return res.json({ success: true });
+  } catch (e) { return responderError(res, e, 'visita'); }
 };
 
 export const crear = async (req, res) => {
@@ -50,6 +60,7 @@ export const crear = async (req, res) => {
       correo: req.body?.correo, utm: req.body?.utm, tokenPrevio: req.body?.tokenPrevio || null, otra: req.body?.otra === true,
       plan: typeof req.body?.plan === 'string' ? req.body.plan : null,
       extras: Array.isArray(req.body?.extras) ? req.body.extras : [],
+      equipo: req.body?.equipo === true,
     });
     return res.status(201).json({ success: true, ...r });
   } catch (e) { return responderError(res, e, 'crear'); }

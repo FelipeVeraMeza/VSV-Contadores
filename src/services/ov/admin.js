@@ -10,7 +10,7 @@
 import { pool } from '../../database/db.js';
 import { decrypt, encrypt, generateHash } from '../../utils/crypto.js';
 import {
-  ETIQUETA_ESTADO, ESTADOS, planDeSolicitud, MAX_PDF_BYTES, esPdf, rutParaMostrar, canalDeUtm, pesos, fechaCorta,
+  ETIQUETA_ESTADO, ESTADOS, planDeSolicitud, MAX_PDF_BYTES, esPdf, rutParaMostrar, canalDeUtm, ubicacionMeta, pesos, fechaCorta,
 } from '../../lib/ovSolicitud.js';
 import { partirNombre } from '../../lib/nombrePersona.js';
 import { mezclarContenido, validarValorContenido } from '../../lib/ovContenido.js';
@@ -712,8 +712,16 @@ export async function mensajesDeChat(organizacionId, id) {
 }
 
 // ---------------------------------------------------------------------------
-// Embudo (RF-14): visitas → iniciadas → pagadas → aceptadas → firmadas → entregadas
+// Embudo (RF-14): visitas → clic en contratar → iniciadas → pagadas →
+// aceptadas → firmadas → entregadas.
+// 20-11-2026, con la campaña de Meta en vivo: el paso «Contratar» (entre la
+// visita y la solicitud no se veía nada), la ubicación del anuncio en Meta, las
+// últimas visitas y solicitudes, y SIN el tráfico del equipo (`interna`).
+// Las columnas nuevas se leen con to_jsonb: sin la migración, todo cuenta.
 // ---------------------------------------------------------------------------
+const FILTRO_LOCAL = `COALESCE(utm->>'landing_url', '') ~* '^https?://(localhost|127\\.0\\.0\\.1)'`;
+const INTERNA = (t) => `COALESCE((to_jsonb(${t})->>'interna')::boolean, false)`;
+
 export async function embudo(organizacionId, { desde = null, hasta = null } = {}) {
   const v = [organizacionId];
   let rango = '';
@@ -721,44 +729,86 @@ export async function embudo(organizacionId, { desde = null, hasta = null } = {}
   if (hasta && /^\d{4}-\d{2}-\d{2}$/.test(hasta)) { v.push(hasta); rango += ` AND created_at < (($${v.length}::date + 1)::timestamp AT TIME ZONE 'America/Santiago')`; }
   // Sin pruebas (16-11-2026): una PRUEBA-… «pagada» en modo prueba salía en el
   // embudo como un pago real, y las visitas desde localhost como campaña.
-  const desdeLocal = `COALESCE(utm->>'landing_url', '') ~* '^https?://(localhost|127\\.0\\.0\\.1)'`;
+  const semana = `to_char(date_trunc('week', created_at AT TIME ZONE 'America/Santiago'), 'YYYY-MM-DD') AS semana`;
   const [{ rows: visitas }, { rows: sols }] = await Promise.all([
-    pool.query(`SELECT utm, to_char(date_trunc('week', created_at AT TIME ZONE 'America/Santiago'), 'YYYY-MM-DD') AS semana
-                  FROM ov_visita WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND NOT (${desdeLocal})${rango}`, v),
-    pool.query(`SELECT utm, estado, pagado_at, aceptado_at, firmado_at, correo_entregado_at,
-                       to_char(date_trunc('week', created_at AT TIME ZONE 'America/Santiago'), 'YYYY-MM-DD') AS semana
+    pool.query(`SELECT utm, ${semana}, created_at, ${INTERNA('ov_visita')} AS interna,
+                       (to_jsonb(ov_visita)->>'contratar_at')::timestamptz AS contratar_at
+                  FROM ov_visita WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND NOT (${FILTRO_LOCAL})${rango}
+                 ORDER BY created_at DESC`, v),
+    pool.query(`SELECT id, codigo, correo, utm, estado, pagado_at, aceptado_at, firmado_at, correo_entregado_at, created_at, ${semana},
+                       ${INTERNA('ov_solicitud')} AS interna
                   FROM ov_solicitud WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND origen = 'web'
-                   AND codigo NOT LIKE 'PRUEBA-%' AND NOT (${desdeLocal})${rango}`, v),
+                   AND codigo NOT LIKE 'PRUEBA-%' AND NOT (${FILTRO_LOCAL})${rango}
+                 ORDER BY created_at DESC`, v),
   ]);
-  return armarEmbudo(visitas, sols);
+  const visitasCliente = visitas.filter((x) => !x.interna);
+  return {
+    ...armarEmbudo(visitasCliente, sols.filter((s) => !s.interna)),
+    excluidas: { visitas: visitas.length - visitasCliente.length, solicitudes: sols.filter((s) => s.interna).length },
+    ultimasVisitas: visitasCliente.slice(0, 40).map((x) => {
+      const canal = canalDeUtm(x.utm || {});
+      return { hora: x.created_at, canal, ubicacion: canal === 'Meta' ? ubicacionMeta(x.utm || {}) : null, contratar: Boolean(x.contratar_at) };
+    }),
+    solicitudes: sols.slice(0, 30).map((s) => ({
+      id: s.id, codigo: s.codigo, correo: s.correo, hora: s.created_at, estado: s.estado,
+      etiqueta_estado: ETIQUETA_ESTADO[s.estado] || s.estado, canal: canalDeUtm(s.utm || {}), interna: s.interna,
+    })),
+  };
 }
 
-export const ETAPAS_EMBUDO = ['visitas', 'iniciadas', 'pagadas', 'aceptadas', 'firmadas', 'entregadas'];
+export const ETAPAS_EMBUDO = ['visitas', 'contratar', 'iniciadas', 'pagadas', 'aceptadas', 'firmadas', 'entregadas'];
 
-/** Puro: lo prueba qa/casos/ov-base.test.mjs. */
+/** Puro: lo prueba qa/casos/ov-modulo.test.mjs. */
 export function armarEmbudo(visitas = [], solicitudes = []) {
   const vacio = () => Object.fromEntries(ETAPAS_EMBUDO.map((e) => [e, 0]));
-  const total = vacio(); const porCanal = {}; const porSemana = {};
-  const sumar = (canal, semana, etapa) => {
+  const total = vacio(); const porCanal = {}; const porSemana = {}; const porUbicacion = {};
+  const sumar = (canal, semana, etapa, ubicacion) => {
     total[etapa]++;
     (porCanal[canal] ||= vacio())[etapa]++;
     (porSemana[semana] ||= vacio())[etapa]++;
+    if (ubicacion) (porUbicacion[ubicacion] ||= vacio())[etapa]++;
   };
-  for (const x of visitas) sumar(canalDeUtm(x.utm || {}), x.semana, 'visitas');
+  const origen = (utm = {}) => {
+    const canal = canalDeUtm(utm);
+    return [canal, canal === 'Meta' ? ubicacionMeta(utm) : null];
+  };
+  for (const x of visitas) {
+    const [canal, ubic] = origen(x.utm || {});
+    sumar(canal, x.semana, 'visitas', ubic);
+    if (x.contratar_at) sumar(canal, x.semana, 'contratar', ubic);
+  }
   for (const s of solicitudes) {
-    const canal = canalDeUtm(s.utm || {});
-    sumar(canal, s.semana, 'iniciadas');
-    if (s.pagado_at) sumar(canal, s.semana, 'pagadas');
-    if (s.aceptado_at) sumar(canal, s.semana, 'aceptadas');
-    if (s.firmado_at) sumar(canal, s.semana, 'firmadas');
-    if (s.estado === 'entregada' || s.correo_entregado_at) sumar(canal, s.semana, 'entregadas');
+    const [canal, ubic] = origen(s.utm || {});
+    sumar(canal, s.semana, 'iniciadas', ubic);
+    if (s.pagado_at) sumar(canal, s.semana, 'pagadas', ubic);
+    if (s.aceptado_at) sumar(canal, s.semana, 'aceptadas', ubic);
+    if (s.firmado_at) sumar(canal, s.semana, 'firmadas', ubic);
+    if (s.estado === 'entregada' || s.correo_entregado_at) sumar(canal, s.semana, 'entregadas', ubic);
   }
   const conversion = (o) => (o.visitas ? Math.round((o.pagadas / o.visitas) * 1000) / 10 : null);
+  const lista = (obj, clave) => Object.entries(obj).map(([k, o]) => ({ [clave]: k, ...o, conversion: conversion(o) }))
+    .sort((a, b) => b.iniciadas - a.iniciadas || b.visitas - a.visitas);
   return {
     total: { ...total, conversion: conversion(total) },
-    porCanal: Object.entries(porCanal).map(([canal, o]) => ({ canal, ...o, conversion: conversion(o) })).sort((a, b) => b.iniciadas - a.iniciadas || b.visitas - a.visitas),
+    porCanal: lista(porCanal, 'canal'),
+    porUbicacion: lista(porUbicacion, 'ubicacion'),
     porSemana: Object.entries(porSemana).map(([semana, o]) => ({ semana, ...o })).sort((a, b) => b.semana.localeCompare(a.semana)),
   };
+}
+
+/** «No contar» / «Contar»: una solicitud de prueba del equipo sale del embudo (20-11-2026). */
+export async function marcarInterna(organizacionId, id, interna, usuario = {}) {
+  exigirUuid(id);
+  const { rows: [col] } = await pool.query(
+    `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ov_solicitud' AND column_name = 'interna'`);
+  if (!col) throw new ErrorOv('Falta aplicar la migración 2026-11-20_ov_embudo_detalle.sql.', 503);
+  const { rows: [s] } = await pool.query(
+    `UPDATE ov_solicitud SET interna = $3 WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid AND origen = 'web' RETURNING *`,
+    [id, organizacionId, interna === true]);
+  if (!s) throw new ErrorOv('No existe esa solicitud.', 404);
+  await anotar(pool, s, interna === true ? 'Marcada como prueba del equipo: no cuenta en el embudo' : 'Vuelve a contar en el embudo',
+    { actor: usuario.nombre || 'Equipo', usuarioId: usuario.usuarioId || null });
+  return s;
 }
 
 /** Reenviar al cliente el enlace de su solicitud (por si perdió el correo). */

@@ -42,6 +42,9 @@ const accion = (nombre, fn, texto) => async (req, res) => {
   } catch (e) { return responderError(res, e, nombre); }
 };
 
+// Embudo: «No contar» una prueba del equipo / «Contar» de nuevo (20-11-2026).
+export const marcarInterna = accion('embudo_interna', (req) => adm.marcarInterna(org(req), req.params.id, req.body?.interna === true, usuario(req)),
+  (s) => (s?.interna ? 'marcada como prueba del equipo (no cuenta en el embudo)' : 'vuelve a contar en el embudo'));
 export const migrupEnviado = accion('migrup_enviado', (req) => adm.migrupEnviado(org(req), req.params.id, usuario(req)), () => 'enviado a firma en MiGrup');
 export const firmado = accion('subir_firmado', (req) => adm.subirFirmado(org(req), req.params.id, { pdf: req.body }, usuario(req)), (s) => `PDF firmado subido; correo final: ${s?.correo_resultado || '—'}`);
 export const reenviarCorreo = accion('reenviar_correo', (req) => adm.enviarCorreoFinal(org(req), req.params.id, usuario(req)), (s) => `correo final reenviado: ${s?.correo_resultado || '—'}`);

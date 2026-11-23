@@ -27,7 +27,7 @@ import { hoyChile, sumarDias, instanteChile } from '../../lib/hoyChile.js';
 import {
   ETIQUETA_ESTADO, PLAN_ANUAL, planOv, planDeSolicitud, ESTADOS_EDITABLES, puedeTransicionar, puedePedirDevolucion, pasoDelCliente,
   validarCorreo, validarDatos, validarDevolucion, limpiarUtm, documentoTributario, finDeVigencia, fechaCorta, pesos,
-  rutParaMostrar,
+  rutParaMostrar, esVisitaInterna,
 } from '../../lib/ovSolicitud.js';
 import { generarContratoPdf } from './contratoPdf.js';
 import { validarExtras, textoExtras } from '../../lib/ovServiciosExtra.js';
@@ -485,7 +485,7 @@ export const rutaSolicitud = (token) => `/oficina-virtual/solicitud/${encodeURIC
  * compra (cualquiera que escriba ese correo entraría a los datos de otro): se le
  * manda el enlace a ese correo.
  */
-export async function crearSolicitud({ correo, utm, tokenPrevio = null, otra = false, plan: planPedido = null, extras = [] } = {}, deps = {}) {
+export async function crearSolicitud({ correo, utm, tokenPrevio = null, otra = false, plan: planPedido = null, extras = [], equipo = false } = {}, deps = {}) {
   const email = validarCorreo(correo);
   if (!email) throw new ErrorOv('Escribe un correo válido: Flow te manda ahí el comprobante.');
   // El plan lo elige el cliente; el MONTO sale de acá, nunca del navegador.
@@ -528,14 +528,19 @@ export async function crearSolicitud({ correo, utm, tokenPrevio = null, otra = f
     const t = nuevoToken();
     if (!t.enc) throw new ErrorOv('El servidor no tiene configurado el cifrado (ENCRYPTION_KEY).', 503);
     const conPlan = await (deps.tieneColumnaPlanMeses || tieneColumnaPlanMeses)();
+    const origen = limpiarUtm(utm);
+    // Del equipo (sesión en Octopus, prueba del píxel…): no cuenta en el embudo.
+    const conInterna = esVisitaInterna(origen, equipo === true) && await tieneColumnasEmbudo();
     sol = await enTransaccion(async (c) => {
+      const extra = [...(conPlan ? ['plan_meses'] : []), ...(conInterna ? ['interna'] : [])];
+      const valores = [...(conPlan ? [plan.meses] : []), ...(conInterna ? [true] : [])];
       const { rows: [s] } = await c.query(
-        `INSERT INTO ov_solicitud (organizacion_id, numero, codigo, token_hash, token_enc, correo, monto, utm${conPlan ? ', plan_meses' : ''})
+        `INSERT INTO ov_solicitud (organizacion_id, numero, codigo, token_hash, token_enc, correo, monto, utm${extra.map((k) => `, ${k}`).join('')})
          SELECT $1::uuid, n.v, $7::text || to_char(now() AT TIME ZONE 'America/Santiago', 'YYYY') || '-' || lpad(n.v::text, 4, '0'),
-                $2, $3, $4, $5, $6::jsonb${conPlan ? ', $8' : ''}
+                $2, $3, $4, $5, $6::jsonb${valores.map((_, i) => `, $${8 + i}`).join('')}
            FROM (SELECT nextval('ov_solicitud_numero_seq') AS v) n
          RETURNING *`,
-        [org, t.hash, t.enc, email, plan.total, JSON.stringify(limpiarUtm(utm)), prueba ? 'PRUEBA-' : 'OV-', ...(conPlan ? [plan.meses] : [])]);
+        [org, t.hash, t.enc, email, plan.total, JSON.stringify(origen), prueba ? 'PRUEBA-' : 'OV-', ...valores]);
       await c.query(
         `INSERT INTO ov_evento (solicitud_id, de, a, detalle, actor, created_at) VALUES ($1, NULL, 'iniciada', $2, 'Cliente', clock_timestamp())`,
         [s.id, `${otra ? 'Solicitud nueva (el correo ya tenía otra)' : 'Solicitud creada desde la landing'} · plan ${plan.nombre.toLowerCase()}`]);
@@ -923,13 +928,48 @@ export async function solicitarDevolucion(token, entrada, { hoy = hoyChile(), fe
 // Visitas a la landing (embudo, RF-14). Una por sesión del navegador.
 // ---------------------------------------------------------------------------
 const SESION_VALIDA = /^[A-Za-z0-9_-]{16,64}$/;
-export async function registrarVisita({ sesion, utm } = {}) {
+
+// `contratar_at` e `interna` llegan con la migración 2026-11-20_ov_embudo_detalle.
+// Sin ellas se registra la visita como antes (sin el paso ni la marca).
+let hayColumnasEmbudo = false;
+export async function tieneColumnasEmbudo(c = pool) {
+  if (hayColumnasEmbudo) return true;
+  const { rows: [r] } = await c.query(
+    `SELECT count(*)::int AS n FROM information_schema.columns
+      WHERE table_schema = 'public' AND ((table_name = 'ov_visita' AND column_name IN ('contratar_at', 'interna'))
+         OR (table_name = 'ov_solicitud' AND column_name = 'interna'))`);
+  hayColumnasEmbudo = r.n === 3;
+  return hayColumnasEmbudo;
+}
+
+/**
+ * Una visita por sesión del navegador. Con `paso: 'contratar'` además anota
+ * que llegó al paso «Contratar» (la primera vez); si entró directo ahí, la
+ * visita se crea en ese momento. `equipo`: el navegador tiene sesión en Octopus.
+ */
+export async function registrarVisita({ sesion, utm, equipo = false, paso = null } = {}) {
   if (!SESION_VALIDA.test(String(sesion || ''))) throw new ErrorOv('Sesión inválida.');
+  if (paso !== null && paso !== 'contratar') throw new ErrorOv('Paso desconocido.');
   const org = await orgOv();
   if (!org) return { ok: false };
+  const limpio = limpiarUtm(utm);
+  if (!(await tieneColumnasEmbudo())) {
+    await pool.query(
+      `INSERT INTO ov_visita (organizacion_id, sesion, utm) VALUES ($1::uuid, $2, $3::jsonb) ON CONFLICT (sesion) DO NOTHING`,
+      [org, sesion, JSON.stringify(limpio)]);
+    return { ok: true };
+  }
+  const interna = esVisitaInterna(limpio, equipo === true);
+  const contratar = paso === 'contratar';
+  // La marca de equipo solo se suma (nunca se borra): quien inicia sesión en
+  // Octopus a mitad de camino deja de contar desde ahí.
   await pool.query(
-    `INSERT INTO ov_visita (organizacion_id, sesion, utm) VALUES ($1::uuid, $2, $3::jsonb) ON CONFLICT (sesion) DO NOTHING`,
-    [org, sesion, JSON.stringify(limpiarUtm(utm))]);
+    `INSERT INTO ov_visita (organizacion_id, sesion, utm, interna, contratar_at)
+     VALUES ($1::uuid, $2, $3::jsonb, $4, CASE WHEN $5 THEN clock_timestamp() END)
+     ON CONFLICT (sesion) DO UPDATE SET
+       interna = ov_visita.interna OR EXCLUDED.interna,
+       contratar_at = COALESCE(ov_visita.contratar_at, EXCLUDED.contratar_at)`,
+    [org, sesion, JSON.stringify(limpio), interna, contratar]);
   return { ok: true };
 }
 

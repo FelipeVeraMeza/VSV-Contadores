@@ -13,6 +13,7 @@ const pdf = express.raw({ type: 'application/pdf', limit: '10mb' });
 const router = Router();
 router.get('/solicitudes', c.listar);
 router.get('/solicitudes/:id', c.detalle);
+router.post('/solicitudes/:id/interna', c.marcarInterna);
 router.post('/solicitudes/:id/migrup-enviado', c.migrupEnviado);
 router.post('/solicitudes/:id/firmado', pdf, c.firmado);
 router.post('/solicitudes/:id/reenviar-correo', c.reenviarCorreo);

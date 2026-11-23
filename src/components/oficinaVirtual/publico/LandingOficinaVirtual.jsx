@@ -13,7 +13,7 @@ import { Link } from 'react-router-dom';
 import { MapPin, Building2, Mail, FileCheck2, XCircle, ChevronDown, CreditCard, FileText, PenLine, CheckCircle2, ShieldCheck, CalendarDays, ArrowRight, ExternalLink, Check } from 'lucide-react';
 import OvMarco, { useContenidoOv, pesos, BOTON } from './OvMarco';
 import { ovPublico } from '@/services/ovApi';
-import { capturarOrigen, sesionVisita, visitaRegistrada, marcarVisita } from './sesionOv';
+import { capturarOrigen, sesionVisita, visitaRegistrada, marcarVisita, esEquipo } from './sesionOv';
 
 const ICONOS = [Building2, Mail, FileCheck2];
 const COMO = [
@@ -70,7 +70,7 @@ export default function LandingOficinaVirtual() {
 
   useEffect(() => {
     const utm = capturarOrigen();
-    if (!visitaRegistrada()) ovPublico.visita(sesionVisita(), utm).then(marcarVisita).catch(() => {});
+    if (!visitaRegistrada()) ovPublico.visita(sesionVisita(), utm, esEquipo()).then(marcarVisita).catch(() => {});
   }, []);
 
   const direccion = `${c.direccion}, ${c.comuna}`;

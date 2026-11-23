@@ -59,6 +59,22 @@ export const sesionVisita = () => idDeSesion('ov_visita');
 export const sesionChat = () => idDeSesion('ov_chat');
 export const visitaRegistrada = () => leer('sessionStorage', 'ov_visita_ok') === '1';
 export const marcarVisita = () => escribir('sessionStorage', 'ov_visita_ok', '1');
+export const pasoContratarRegistrado = () => leer('sessionStorage', 'ov_contratar_ok') === '1';
+export const marcarPasoContratar = () => escribir('sessionStorage', 'ov_contratar_ok', '1');
+
+/**
+ * ¿Es un navegador del equipo? La landing vive en el mismo dominio que Octopus
+ * (simple-pyme.cl/octopus), así que ve su sesión. Una vez visto, el navegador
+ * queda marcado aunque después se cierre la sesión: así las pruebas del equipo
+ * no inflan el embudo de la campaña (20-11-2026).
+ */
+export function esEquipo() {
+  if (leer('localStorage', 'ov_equipo') === '1') return true;
+  try {
+    if (JSON.parse(leer('localStorage', 'user') || 'null')?.sessionId) { escribir('localStorage', 'ov_equipo', '1'); return true; }
+  } catch { /* sin sesión legible */ }
+  return false;
+}
 
 export const tokenGuardado = () => leer('localStorage', 'ov_token');
 export const correoGuardado = () => leer('localStorage', 'ov_correo');

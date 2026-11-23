@@ -425,13 +425,43 @@ export function limpiarUtm(utm) {
   }
   return salida;
 }
-/** Para agrupar el embudo: «google / cpc», «meta», «directo». */
+// Meta pone en utm_source la ubicación donde se vio el anuncio ({{site_source_name}}):
+// fb, ig, an (Audience Network: apps y juegos de terceros), msg (Messenger), th (Threads).
+// 20-11-2026: «an» salía como una campaña aparte, y la búsqueda por pedazos
+// («fb»/«ig» en cualquier parte) mandaba a Meta fuentes como «digital».
+const UBICACIONES_META = { fb: 'Facebook', facebook: 'Facebook', ig: 'Instagram', instagram: 'Instagram', an: 'Audience Network', audience_network: 'Audience Network', msg: 'Messenger', messenger: 'Messenger', th: 'Threads', threads: 'Threads' };
+const fuenteDe = (utm) => String(utm?.utm_source || '').trim().toLowerCase();
+const esFuenteMeta = (f) => Boolean(UBICACIONES_META[f]) || f === 'meta' || /facebook|instagram/.test(f);
+
+/** Para agrupar el embudo: «Google», «Meta», «Directo» o la fuente tal cual. */
 export function canalDeUtm(utm = {}) {
-  const fuente = String(utm.utm_source || '').toLowerCase();
+  const fuente = fuenteDe(utm);
   if (utm.gclid || utm.gad_source || /google/.test(fuente)) return 'Google';
-  if (utm.fbclid || /(facebook|instagram|meta|fb|ig)/.test(fuente)) return 'Meta';
+  if (utm.fbclid || esFuenteMeta(fuente)) return 'Meta';
   if (fuente) return fuente.slice(0, 40);
   return 'Directo';
+}
+
+/** Dónde vio el anuncio quien llegó por Meta: Facebook, Instagram, Audience Network… */
+export function ubicacionMeta(utm = {}) {
+  const f = fuenteDe(utm);
+  if (UBICACIONES_META[f]) return UBICACIONES_META[f];
+  const ref = String(utm.referrer || '').toLowerCase();
+  if (/instagram\./.test(ref) || /instagram/.test(f)) return 'Instagram';
+  if (/facebook\.|fb\.com/.test(ref) || /facebook/.test(f)) return 'Facebook';
+  return 'Sin dato';
+}
+
+/**
+ * Tráfico del equipo, que no cuenta en el embudo: un navegador con sesión en
+ * Octopus (`equipo`), las pruebas del píxel desde el Administrador de eventos
+ * de Meta, y las entradas desde el computador o por la dirección de Vercel
+ * (ningún anuncio apunta ahí).
+ */
+export function esVisitaInterna(utm = {}, equipo = false) {
+  if (equipo === true) return true;
+  if (/^https?:\/\/([^/]*\.)?eventsmanager\.facebook\.com/i.test(String(utm.referrer || ''))) return true;
+  return /^https?:\/\/(localhost|127\.0\.0\.1|[^/?#]*\.vercel\.app)([:/?#]|$)/i.test(String(utm.landing_url || ''));
 }
 
 // ---------------------------------------------------------------------------

@@ -21,6 +21,7 @@ router.use(general);
 
 router.get('/contenido', c.contenido);
 router.post('/visitas', escribir, c.visita);
+router.post('/visitas/contratar', escribir, c.visitaContratar);
 router.post('/solicitudes', crear, c.crear);
 router.get('/solicitudes/:token', c.ver);
 router.post('/solicitudes/:token/verificar-pago', escribir, c.verificarPago);

@@ -18,7 +18,10 @@ import { ovPublico } from '@/services/ovApi';
 import { validarCorreo } from '@/lib/ovSolicitud';
 import { SERVICIOS_EXTRA, precioExtra } from '@/lib/ovServiciosExtra';
 import { eventoMeta, pixelActivo } from '@/lib/metaPixel';
-import { capturarOrigen, origenGuardado, tokenGuardado, correoGuardado, guardarSolicitud } from './sesionOv';
+import {
+  capturarOrigen, origenGuardado, tokenGuardado, correoGuardado, guardarSolicitud, sesionVisita, esEquipo,
+  pasoContratarRegistrado, marcarPasoContratar,
+} from './sesionOv';
 
 const INCLUYE = [
   'Dirección tributaria válida ante el SII',
@@ -109,7 +112,12 @@ export default function ContratarOficinaVirtual() {
   const [yaExiste, setYaExiste] = useState(false);
   const [enviando, setEnviando] = useState(false);
 
-  useEffect(() => { if (!origenGuardado()) capturarOrigen(); }, []);
+  // Embudo (20-11-2026): esta visita llegó al paso «Contratar». Una vez por
+  // sesión del navegador; si entró directo acá, la visita se crea ahora.
+  useEffect(() => {
+    const utm = origenGuardado() || capturarOrigen();
+    if (!pasoContratarRegistrado()) ovPublico.visitaContratar(sesionVisita(), utm, esEquipo()).then(marcarPasoContratar).catch(() => {});
+  }, []);
 
   const elegirPlan = (id) => {
     const p = new URLSearchParams(params); p.set('plan', id);
@@ -133,6 +141,7 @@ export default function ContratarOficinaVirtual() {
     try {
       const r = await ovPublico.crear({
         correo: email, plan: plan.id, extras, utm: origenGuardado() || {}, tokenPrevio: correoGuardado() === email ? previo : null, otra,
+        equipo: esEquipo(),
       });
       guardarSolicitud(r.token, email);
       // Meta: empezó a pagar. Un respiro para que el evento salga antes de irse a Flow.

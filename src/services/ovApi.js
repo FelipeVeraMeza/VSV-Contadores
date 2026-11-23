@@ -27,7 +27,9 @@ const t = (token) => encodeURIComponent(token);
 
 export const ovPublico = {
   contenido: () => json('GET', '/contenido'),
-  visita: (sesion, utm) => json('POST', '/visitas', { sesion, utm }),
+  visita: (sesion, utm, equipo = false) => json('POST', '/visitas', { sesion, utm, equipo }),
+  /** La visita llegó al paso «Contratar» (embudo). */
+  visitaContratar: (sesion, utm, equipo = false) => json('POST', '/visitas/contratar', { sesion, utm, equipo }),
   crear: (datos) => json('POST', '/solicitudes', datos),
   ver: (token) => json('GET', `/solicitudes/${t(token)}`),
   verificarPago: (token) => json('POST', `/solicitudes/${t(token)}/verificar-pago`),
@@ -117,6 +119,8 @@ export const ovAdmin = {
   registrarPagoContrato: (sid, id, datos) => priv(sid, `/contratos/${id}/pago`, { method: 'POST', body: datos }),
   reenviarContrato: (sid, id) => priv(sid, `/contratos/${id}/reenviar`, { method: 'POST' }),
   descartarContrato: (sid, id) => priv(sid, `/contratos/${id}`, { method: 'DELETE' }),
+  /** Una prueba del equipo deja de contar en el embudo (o vuelve a contar). */
+  marcarInterna: (sid, id, interna) => priv(sid, `/solicitudes/${id}/interna`, { method: 'POST', body: { interna } }),
   embudo: (sid, filtros = {}) => {
     const qs = new URLSearchParams(Object.entries(filtros).filter(([, v]) => v)).toString();
     return priv(sid, `/embudo${qs ? `?${qs}` : ''}`);
