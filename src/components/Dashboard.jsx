@@ -2,7 +2,7 @@ import { motion } from 'framer-motion';
 import {
   TrendingUp, TrendingDown, FileText, Wallet,
   BarChart3, PieChart as PieChartIcon, Calendar, Shield, Loader2,
-  ArrowUpRight, ArrowDownRight, Receipt, HandCoins, Building2,
+  ArrowUpRight, ArrowDownRight, Receipt, Banknote, Building2,
   ClipboardCheck, Users, ShoppingCart, Clock, AlertTriangle,
 } from 'lucide-react';
 import {
@@ -55,7 +55,7 @@ const DEMO_GASTOS = [
 
 const DEMO_ACTIVIDAD = [
   { icono: Receipt, color: 'bg-emerald-50 text-[#199b4d]', titulo: 'Factura N° 1842 emitida', detalle: 'Comercial Los Andes SpA · $1.250.000', hace: 'Hace 12 min' },
-  { icono: HandCoins, color: 'bg-blue-50 text-[#2a78d6]', titulo: 'Pago recibido', detalle: 'Transportes del Sur Ltda. · $890.000', hace: 'Hace 1 h' },
+  { icono: Banknote, color: 'bg-blue-50 text-[#2a78d6]', titulo: 'Pago recibido', detalle: 'Transportes del Sur Ltda. · $890.000', hace: 'Hace 1 h' },
   { icono: ClipboardCheck, color: 'bg-amber-50 text-[#7a5c00]', titulo: 'F29 de octubre declarado', detalle: 'Inversiones Altamira SpA', hace: 'Hace 3 h' },
   { icono: Building2, color: 'bg-violet-50 text-violet-600', titulo: 'Nueva empresa en cartera', detalle: 'Panadería La Espiga EIRL', hace: 'Ayer' },
   { icono: Users, color: 'bg-emerald-50 text-[#199b4d]', titulo: 'Liquidaciones de octubre', detalle: '14 trabajadores · 3 empresas', hace: 'Ayer' },
