@@ -115,9 +115,10 @@ const FichaCobranza = ({ empresaId, sessionId, onCerrar, onCambio }) => {
     setEnviando(true);
     try {
       await enviarRecordatorioFolios(abiertas.map((c) => c.folio));
-      await anotar({ tipo: 'correo', texto: `Recordatorio de pago por correo · facturas ${abiertas.map((c) => c.folio).join(', ')}` });
-      toast({ title: 'Recordatorio enviado', description: 'El avance se ve en Correo Masivo.' });
-      traer(); onCambio?.();
+      // El servidor anota cada correo en el seguimiento cuando SALE
+      // (23-11-2026). Anotarlo acá lo daba por enviado antes de mandarlo.
+      toast({ title: 'Enviando el recordatorio', description: 'Queda en el seguimiento cuando sale. El avance se ve en Correo Masivo.' });
+      setTimeout(() => { traer(); onCambio?.(); }, abiertas.length * 1700 + 4000);
     } catch (e) { toast({ variant: 'destructive', title: 'No se envió', description: e.message }); }
     setEnviando(false);
   };

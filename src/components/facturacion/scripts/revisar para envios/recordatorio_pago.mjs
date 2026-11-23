@@ -21,6 +21,7 @@ import { enlaceParaCorreo } from '../../../../services/flow/pagosFlow.js';
 import { abrirRegistroTanda, anotarEnvio, cerrarRegistroTanda } from '../../../../utils/registroEnvio.js';
 import { registrar } from '../../../../utils/bitacora.js';
 import { abrirProceso, latir, cerrarProceso } from '../../../../utils/procesoEnCurso.js';
+import { hoyChile } from '../../../../lib/hoyChile.js';
 
 const delay = (ms) => new Promise(res => setTimeout(res, ms));
 
@@ -40,6 +41,50 @@ export const fechaLimitePorDefecto = (periodo = null) => {
     const base = periodo ? new Date(`${String(periodo).slice(0, 7)}-01T00:00:00`) : new Date();
     const siguiente = new Date(base.getFullYear(), base.getMonth() + 1, 1);
     return `5 de ${MESES[siguiente.getMonth()]}`;
+};
+
+// LA FECHA LÍMITE DE CADA FACTURA · 23-11-2026
+//
+// Antes se calculaba UNA fecha para toda la tanda, con el periodo del primer
+// destinatario (orden alfabético). Con vencidas de varios meses salía una fecha
+// ya pasada para todos: el 18-11 y el 20-11 salieron 59 recordatorios que
+// pedían pagar «a más tardar el 5 de octubre», incluso a facturas de octubre
+// emitidas el 28-10.
+//
+// La regla (decidida el 23-11-2026):
+//   · factura que aún no vence → su fecha de vencimiento real;
+//   · factura ya vencida       → se dice cuándo venció y se da un plazo nuevo
+//                                de DIAS_PLAZO_VENCIDA días desde hoy.
+// Si quien envía fija `fechaLimite` a mano, manda esa.
+export const DIAS_PLAZO_VENCIDA = 5;
+
+const ES_DIA = /^\d{4}-\d{2}-\d{2}$/;
+const sumarDias = (dia, n) => {
+    const [a, m, d] = dia.split('-').map(Number);
+    return new Date(Date.UTC(a, m - 1, d + n)).toISOString().slice(0, 10);
+};
+// «28 de noviembre»; con el año solo si no es el de hoy («5 de enero de 2027»).
+const diaEnPalabras = (dia, hoy) => {
+    const [a, m, d] = dia.split('-').map(Number);
+    return `${d} de ${MESES[m - 1]}${String(a) !== hoy.slice(0, 4) ? ` de ${a}` : ''}`;
+};
+
+/**
+ * @param {{vence?: string|null, periodo?: string|null}} dest  vence = 'AAAA-MM-DD'
+ * @param {string} hoy  'AAAA-MM-DD' en Chile
+ * @returns {{texto: string, vencidaEl: string|null}}
+ */
+export const fechaLimiteDe = (dest, hoy, { forzada = null } = {}) => {
+    if (forzada) return { texto: forzada, vencidaEl: null };
+    let vence = ES_DIA.test(String(dest?.vence || '')) ? dest.vence : null;
+    if (!vence && /^\d{4}-\d{2}/.test(String(dest?.periodo || ''))) {
+        // Sin vencimiento registrado: el 5 del mes siguiente al periodo.
+        const [a, m] = dest.periodo.split('-').map(Number);
+        vence = new Date(Date.UTC(a, m, 5)).toISOString().slice(0, 10);
+    }
+    if (!vence) return { texto: diaEnPalabras(sumarDias(hoy, DIAS_PLAZO_VENCIDA), hoy), vencidaEl: null };
+    if (vence >= hoy) return { texto: diaEnPalabras(vence, hoy), vencidaEl: null };
+    return { texto: diaEnPalabras(sumarDias(hoy, DIAS_PLAZO_VENCIDA), hoy), vencidaEl: diaEnPalabras(vence, hoy) };
 };
 
 // Firma que ya usa el facturador (misma imagen, misma ruta relativa al cwd del server).
@@ -164,6 +209,11 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
     const { rows } = await pool.query(
         `SELECT e.razon_social       AS "razonSocial",
                 c.id                 AS "cobroId",
+                -- Faltaba (23-11-2026): sin esto los 248 recordatorios del 02 al
+                -- 20-11 quedaron en Enviados sin empresa y no salían en su ficha.
+                c.empresa_id         AS "empresaId",
+                -- El vencimiento real de ESTA factura: de él sale su fecha límite.
+                to_char(c.fecha_vencimiento, 'YYYY-MM-DD') AS "vence",
                 c.folio,
                 -- Pagó por Flow y falta el visto bueno (31-10-2026): para el
                 -- cliente ya está pagada; no se le recuerda.
@@ -278,6 +328,9 @@ export const brutoDe = (d) => Number(d.montoBruto) > 0
 export function construirCorreoRecordatorio(razonSocial, {
     fechaLimite = fechaLimitePorDefecto(), folio = null, monto = null, periodo = null,
     enlacePago = null,
+    // Cuándo venció, si ya venció (23-11-2026): el correo lo dice en vez de
+    // pedir pagar «a más tardar» en una fecha que ya pasó.
+    vencidaEl = null,
 } = {}) {
     const nombre = razonSocial || 'Estimado cliente';
     const fmt = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
@@ -309,7 +362,7 @@ export function construirCorreoRecordatorio(razonSocial, {
 
 Junto con saludar, le recordamos que se encuentra pendiente el pago de la factura correspondiente al servicio de contabilidad mensual contratado por la empresa.
 ${detalle ? `\n${detalle}\n` : ''}
-Le solicitamos regularizar el pago a más tardar el ${fechaLimite}. Si ya realizó el pago, por favor ignore este mensaje y le agradecemos enviarnos el comprobante por este medio.
+${vencidaEl ? `Esta factura venció el ${vencidaEl}. ` : ''}Le solicitamos regularizar el pago a más tardar el ${fechaLimite}. Si ya realizó el pago, por favor ignore este mensaje y le agradecemos enviarnos el comprobante por este medio.
 
 Medios de pago:
 
@@ -341,6 +394,22 @@ Simple Pyme`;
     return { asunto, texto, html };
 }
 
+// La línea del seguimiento de cobranza (cobro_gestion) por cada correo que de
+// verdad salió. Nunca corta el envío: si falla, el correo ya se mandó.
+async function anotarGestionEnviada(dest, usuario) {
+    if (!dest?.empresaId) return;
+    try {
+        await pool.query(
+            `INSERT INTO cobro_gestion (organizacion_id, empresa_id, cobro_id, tipo, texto, usuario_id, usuario_nombre)
+             VALUES ($1, $2, $3, 'correo', $4, $5, $6)`,
+            [usuario?.organizacionId || null, dest.empresaId, dest.cobroId || null,
+             `Recordatorio de pago por correo · factura ${dest.folio}`,
+             usuario?.usuarioId || null, usuario?.nombre || null]);
+    } catch (e) {
+        console.log(`   ⚠️ No se anotó el seguimiento de ${dest.razonSocial}: ${e.message}`);
+    }
+}
+
 // =====================================================================
 // 🚀 ENVÍO MASIVO DE RECORDATORIOS
 // Corre en segundo plano. Actualiza estadoRecordatorio en cada paso.
@@ -352,10 +421,11 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
     });
     resetEstado(destinatarios.length);
 
-    // El tope se calcula sobre el periodo que se está cobrando, no sobre el día
-    // de hoy: si el cobro de julio se manda en agosto, el vencimiento sigue
-    // siendo el 5 de agosto.
-    const tope = fechaLimite || fechaLimitePorDefecto(destinatarios[0]?.periodo || periodo);
+    // La fecha límite va POR FACTURA (fechaLimiteDe, 23-11-2026). Antes era una
+    // sola para toda la tanda, sacada del primer destinatario, y con vencidas
+    // salía una fecha ya pasada. Esto queda solo para el registro de la tanda.
+    const hoy = hoyChile();
+    const tope = fechaLimite || 'según cada factura';
 
     const deuda = destinatarios.reduce((a, d) => a + d.montoBruto, 0);
 
@@ -395,14 +465,32 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
         // transferiría de menos. Se usa el total del documento emitido y, si no
         // está, se calcula el IVA.
         const brutoAvisar = dest.montoBruto;
+        const limite = fechaLimiteDe(dest, hoy, { forzada: fechaLimite });
+
+        // El cobro de Flow de ESTA factura por su saldo (31-10-2026). Si hay uno
+        // abierto y Flow confirma que sigue cobrable, es el mismo enlace; si
+        // murió, se crea otro (23-11-2026). Sin Flow, el botón genérico.
+        const flowDeEsta = await enlaceParaCorreo({ cobroId: dest.cobroId, correos: dest.correo });
+
+        // Flow acaba de decir que ESTA factura ya se pagó con su enlace: no se
+        // le recuerda una deuda que ya saldó (falta solo el visto bueno).
+        if (flowDeEsta?.yaPagado) {
+            estadoRecordatorio.fallidos++;
+            console.log(`   ⏭️  ${dest.razonSocial} (folio ${dest.folio}) ya pagó por Flow: no se le envía.`);
+            latir(procesoId, { actual: i + 1, exitos: estadoRecordatorio.enviados, fallidos: estadoRecordatorio.fallidos, ultimo: dest.correo });
+            await anotarEnvio(tandaId, {
+                organizacionId: usuario?.organizacionId || null, empresaId: dest.empresaId || null,
+                razonSocial: dest.razonSocial, destinatario: dest.correo,
+                asunto: `Recordatorio de pago – Factura N°${dest.folio}`,
+                estado: 'fallido', motivo: 'ya pagó por Flow; falta aprobarlo en «Pagos por aprobar»',
+            });
+            continue;
+        }
 
         const { asunto, html } = construirCorreoRecordatorio(dest.razonSocial, {
-            fechaLimite: tope,
+            fechaLimite: limite.texto, vencidaEl: limite.vencidaEl,
             folio: dest.folio, monto: brutoAvisar, periodo: dest.periodo,
-            // El cobro de Flow de ESTA factura por su saldo (31-10-2026). Si ya
-            // se creó para el correo de la factura y el saldo no cambió, es el
-            // mismo enlace. Sin Flow, el botón genérico.
-            enlacePago: (await enlaceParaCorreo({ cobroId: dest.cobroId, correos: dest.correo }))?.enlace || null,
+            enlacePago: flowDeEsta?.enlace || null,
         });
         const mailOptions = {
             from: `"Matias Olivos" <matias.olivos@vsvconsultores.com>`,
@@ -416,7 +504,9 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
 
         try {
             console.log(`📧 [${i + 1}/${destinatarios.length}] Recordatorio → ${dest.razonSocial} (${dest.correo})`);
-            await enviarConReintentos(mailOptions);
+            // `false` = no había dirección válida y NO salió nada. Antes se
+            // contaba igual como enviado.
+            if (await enviarConReintentos(mailOptions) === false) throw new Error('sin dirección de correo válida');
             estadoRecordatorio.enviados++;
             // Se confirma explícitamente cada envío: `enviarConReintentos` NO
             // imprime nada cuando sale por SMTP 587 a la primera (el caso
@@ -431,8 +521,13 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
                 modulo: 'correos', accion: 'recordatorio_pago',
                 entidad: 'cobro', entidadId: dest.folio,
                 descripcion: `Recordatorio de pago a ${dest.razonSocial} (${dest.correo})`,
-                detalle: { folio: dest.folio, correo: dest.correo, monto: dest.monto, periodo: dest.periodo, fechaLimite: tope },
+                detalle: { folio: dest.folio, correo: dest.correo, monto: dest.monto, periodo: dest.periodo,
+                           fechaLimite: limite.texto, vencidaEl: limite.vencidaEl },
             });
+            // EL SEGUIMIENTO SE ANOTA AQUÍ, CUANDO SALIÓ (23-11-2026). Antes lo
+            // anotaba la pantalla apenas el servidor respondía «iniciado», antes
+            // de enviar nada: un correo que fallaba quedaba como «contactado».
+            await anotarGestionEnviada(dest, usuario);
             await anotarEnvio(tandaId, {
                 organizacionId: usuario?.organizacionId || null,
                 empresaId: dest.empresaId || null,

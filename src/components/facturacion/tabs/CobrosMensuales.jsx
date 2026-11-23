@@ -1244,14 +1244,35 @@ const CobrosMensuales = () => {
   const recordatorioCorreo = async (lista) => {
     const conFolio = lista.filter(c => c.estado === 'PENDIENTE_PAGO' && c.folio);
     if (!conFolio.length) return toast({ title: 'Nada que recordar', description: 'Solo se recuerdan facturas emitidas y pendientes de pago.' });
-    if (!window.confirm(conFolio.length === 1
+    // LO QUE HAY QUE SABER ANTES DE APRETAR ACEPTAR · 23-11-2026
+    // Las facturas de octubre recibieron 5 recordatorios en noviembre, entre
+    // ellas las «¿ya pagó?». La confirmación ahora lo dice.
+    const empresas = new Set(conFolio.map(c => c.empresaId)).size;
+    const dudosas = conFolio.filter(c => c.vencido && esMoraSospechosa(c));
+    const hace7 = Date.now() - 7 * 86400000;
+    const recientes = new Set(conFolio.filter(c => {
+      const u = gestion[c.empresaId]?.ultimo;
+      return u?.tipo === 'correo' && new Date(u.fecha).getTime() >= hace7;
+    }).map(c => c.empresaId)).size;
+    const avisos = [
+      dudosas.length ? `· ${dudosas.length} ${dudosas.length === 1 ? 'tiene' : 'tienen'} «¿ya pagó?»: quizá ya pagaron y falta registrarlo.` : '',
+      recientes ? `· A ${recientes} ${recientes === 1 ? 'cliente se le' : 'clientes se les'} escribió en los últimos 7 días.` : '',
+    ].filter(Boolean).join('\n');
+    if (!window.confirm((conFolio.length === 1
       ? `Mandar el recordatorio de pago a ${conFolio[0].razonSocial} por la factura ${conFolio[0].folio}?`
-      : `Mandar el recordatorio de pago por correo a ${conFolio.length} facturas (${new Set(conFolio.map(c => c.empresaId)).size} clientes)?`)) return;
+      : `Mandar el recordatorio de pago por correo a ${conFolio.length} facturas (${empresas} clientes)?`)
+      + (avisos ? `\n\nOjo:\n${avisos}` : ''))) return;
     setTrabajandoMasivo(true);
     try {
       await enviarRecordatorioFolios(conFolio.map(c => c.folio));
-      await Promise.all(conFolio.map(c => anotarGestion(c, 'correo', `Recordatorio de pago por correo · factura ${c.folio}`)));
-      toast({ title: `Recordatorio enviado a ${conFolio.length} factura(s)`, description: 'El avance se ve en Correo Masivo.' });
+      // El servidor solo dijo «iniciado»: el envío corre después, uno cada
+      // ~1,5 s. El seguimiento lo anota el servidor por cada correo que SALE
+      // (23-11-2026); antes se anotaba acá, antes de enviar nada.
+      toast({ title: `Enviando ${conFolio.length} recordatorio(s)`, description: 'Cada correo queda en el seguimiento cuando sale. El avance se ve en Correo Masivo.' });
+      setTimeout(() => {
+        getResumenGestionApi(user.sessionId).then(r => r.json())
+          .then(d => { if (d?.success) setGestion(d.porEmpresa || {}); }).catch(() => {});
+      }, conFolio.length * 1700 + 4000);
     } catch (e) {
       toast({ variant: 'destructive', title: 'No se envió el recordatorio', description: e.message });
     }
@@ -1475,14 +1496,16 @@ const CobrosMensuales = () => {
       {filtro === 'VENCIDOS' && (() => {
         const sosp = (cobros || []).filter(c => c.estado === 'PENDIENTE_PAGO' && c.vencido && esMoraSospechosa(c));
         if (sosp.length === 0) return null;
-        const monto = sosp.reduce((s, c) => s + Number(c.montoFacturado || c.montoEsperado || 0), 0);
+        // Con IVA y descontando abonos, como el resto de Vencidas (23-11-2026):
+        // sumaba el neto y decía $900.504 al lado de cifras con IVA.
+        const monto = sosp.reduce((s, c) => s + (Number(c.falta) || 0), 0);
         return (
           <div className="flex items-start gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex-shrink-0">
             <AlertTriangle size={14} className="shrink-0 mt-0.5" />
             <span>
               <span className="font-semibold">
                 {sosp.length} de {cobros.length} {sosp.length === 1 ? 'desentona' : 'desentonan'} con su historial
-                {monto > 0 && <> · {clp(monto)}</>}
+                {monto > 0 && <> · {clp(monto)} con IVA</>}
               </span>
               {' '}— {sosp.length === 1 ? 'pagó' : 'pagaron'} medio año o más sin fallar y este es su primer impago.
               {' '}Empieza por {sosp.length === 1 ? 'ese' : 'esos'}: van marcados <span className="font-medium">¿ya pagó?</span> en la lista.

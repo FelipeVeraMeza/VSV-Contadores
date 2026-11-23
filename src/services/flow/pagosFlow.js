@@ -304,12 +304,33 @@ export async function revisarEnlacesPorAnular(organizacionId, { estado = flow.es
 }
 
 // ---------------------------------------------------------------------------
+// ¿Se puede reutilizar el enlace abierto? · 23-11-2026
+// ---------------------------------------------------------------------------
+// Un enlace que nuestra base tiene como «pendiente» puede estar muerto en Flow.
+// Se suponía que un cobro creado sin `timeout` quedaba vigente para siempre: no
+// es así. El 23-11 se consultó a Flow y 71 de 76 enlaces «pendientes» estaban
+// ANULADOS, incluidos los 23 sin vencimiento creados el 02-11. Los recordatorios
+// los seguían mandando, y GYF COSMETIC abrió el suyo (factura 1709) y Flow le
+// dijo «ya no está disponible para pago».
+//
+// Por eso, antes de reutilizar, se le pregunta a Flow:
+//   pendiente → se reutiliza;
+//   pagado    → NO se crea otro: la factura ya se pagó con ese enlace;
+//   anulado / rechazado → se anota y se crea uno nuevo.
+export const decidirReuso = (estadoEnFlow) =>
+  estadoEnFlow === 'pendiente' ? 'reusar' : estadoEnFlow === 'pagado' ? 'ya_pagado' : 'reemplazar'
+
+export class YaPagadoPorFlow extends ErrorPago {
+  constructor() { super('Esa factura ya se pagó con su enlace de Flow: falta aprobarla en «Pagos por aprobar».', 409); this.yaPagado = true }
+}
+
+// ---------------------------------------------------------------------------
 // Crear el enlace personalizado
 // ---------------------------------------------------------------------------
 export async function crearEnlace({
   organizacionId, origen, cobroId = null, empresaId = null, personaId = null, conversacionId = null,
   asunto, monto, email, detalle = null, creadoPor = null, sinVencimiento = false,
-}) {
+}, { estado = flow.estadoPorOrden } = {}) {
   if (!flow.flowConfigurado()) throw new ErrorPago('Flow no está configurado en este servidor (faltan FLOW_API_KEY y FLOW_SECRET_KEY).', 503)
   const total = Math.round(Number(monto) || 0)
   if (total <= 0) throw new ErrorPago('El monto tiene que ser mayor que cero.')
@@ -318,26 +339,42 @@ export async function crearEnlace({
   if (!CORREO_VALIDO.test(correo)) throw new ErrorPago('Hace falta un correo válido del cliente: Flow le manda ahí el comprobante.')
   const clave = cobroId ? `cobro:${cobroId}` : `conv:${conversacionId || personaId || correo}`
 
-  return enTransaccion(async (c) => {
+  const r = await enTransaccion(async (c) => {
     // Un solo enlace vigente por factura (o por venta del chat) y monto: el
     // segundo pedido reutiliza el primero (casos A07, A46, B08, C32).
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [clave])
-    const { rows: [vigente] } = await c.query(
-      `SELECT ${FILA} FROM pago_flow
-        WHERE estado = 'pendiente' AND url IS NOT NULL
-          AND (vence_at IS NULL OR vence_at > now() + interval '1 hour')
-          -- El del correo no vence: no se le pega uno de 15 días (31-10-2026).
-          AND ($6::boolean IS NOT TRUE OR vence_at IS NULL)
-          AND round(monto) = $1
-          AND ( ($2::uuid IS NOT NULL AND cobro_id = $2::uuid)
-             OR ($2::uuid IS NULL AND origen = $3 AND conversacion_id IS NOT DISTINCT FROM $4::uuid
-                 AND COALESCE(detalle, '{}'::jsonb) = COALESCE($5::jsonb, '{}'::jsonb)) )
-        ORDER BY created_at DESC LIMIT 1`,
-      [total, cobroId, origen, conversacionId, detalle ? JSON.stringify(detalle) : null, sinVencimiento])
-    if (vigente) return { pago: vigente, enlace: vigente.url, reutilizado: true }
+    // Puede haber varios abiertos de la misma factura (la 1495 tenía tres): se
+    // revisan del más nuevo al más viejo hasta dar con uno vivo. Si Flow no
+    // responde, se lanza: quien llama pone el botón genérico, que siempre
+    // sirve, en vez de mandar un enlace sin saber si está muerto.
+    for (let intento = 0; intento < 5; intento++) {
+      const { rows: [vigente] } = await c.query(
+        `SELECT ${FILA} FROM pago_flow
+          WHERE estado = 'pendiente' AND url IS NOT NULL
+            AND (vence_at IS NULL OR vence_at > now() + interval '1 hour')
+            -- El del correo no vence: no se le pega uno de 15 días (31-10-2026).
+            AND ($6::boolean IS NOT TRUE OR vence_at IS NULL)
+            AND round(monto) = $1
+            AND ( ($2::uuid IS NOT NULL AND cobro_id = $2::uuid)
+               OR ($2::uuid IS NULL AND origen = $3 AND conversacion_id IS NOT DISTINCT FROM $4::uuid
+                   AND COALESCE(detalle, '{}'::jsonb) = COALESCE($5::jsonb, '{}'::jsonb)) )
+          ORDER BY created_at DESC LIMIT 1`,
+        [total, cobroId, origen, conversacionId, detalle ? JSON.stringify(detalle) : null, sinVencimiento])
+      if (!vigente) break
+      const f = await estado(vigente.commerce_order)
+      const decision = decidirReuso(f.estado)
+      if (decision === 'reusar') return { pago: vigente, enlace: vigente.url, reutilizado: true }
+      // Se anota lo que dijo Flow (anulado, rechazado o pagado), así la base
+      // deja de ofrecerlo y el pago, si lo hubo, aparece en «Pagos por aprobar».
+      await registrarDesdeFlow({ ...f, commerceOrder: vigente.commerce_order, monto: f.monto ?? total }, { organizacionId }, c)
+      // Se sale SIN lanzar, para que la transacción guarde el pago recién
+      // conocido; el aviso se lanza afuera, ya confirmado.
+      if (decision === 'ya_pagado') return { yaPagado: true }
+    }
 
     const orden = nuevaOrden()
-    // Sin `timeout` Flow deja la orden vigente para siempre.
+    // Sin `timeout` se suponía vigente para siempre; Flow igual los anula
+    // (ver decidirReuso). Por eso se revisa antes de reutilizar.
     const vigencia = sinVencimiento ? null : (VIGENCIA_SEG[origen] || VIGENCIA_SEG.manual)
     const creado = await flow.crearPago({
       commerceOrder: orden, asunto, monto: total, email: correo,
@@ -355,6 +392,8 @@ export async function crearEnlace({
        correo, vigencia === null ? null : String(vigencia), creadoPor])
     return { pago: fila, enlace: creado.enlace, reutilizado: false }
   })
+  if (r?.yaPagado) throw new YaPagadoPorFlow()
+  return r
 }
 
 /** El enlace de una factura pendiente, por su saldo (casos A01, A08–A10, A32, A33). */
@@ -412,11 +451,11 @@ async function correoDeContacto(empresaId) {
 // ligado a la factura (pago_flow.cobro_id) y en «Pagos por aprobar» sale
 // «exacta»: se aprueba en bloque.
 //
-// SIN VENCIMIENTO: Flow deja la orden vigente para siempre si no se manda
-// `timeout` (documentación de payment/create). El correo de la factura vive
-// meses en la bandeja del cliente; un enlace de 15 días le habría llegado
-// vencido al que paga tarde. El recordatorio reutiliza el mismo cobro mientras
-// el saldo no cambie (un solo enlace por factura y monto).
+// SIN VENCIMIENTO: se crea sin `timeout`, porque la documentación de
+// payment/create dice que así la orden no vence. EN LA PRÁCTICA FLOW LOS ANULA
+// IGUAL (23-11-2026: los 23 del 02-11 ya estaban anulados), así que el
+// recordatorio solo reutiliza el cobro si Flow confirma que sigue cobrable
+// (decidirReuso, en crearEnlace); si murió, crea otro.
 //
 // Nunca lanza: si Flow está caído, no hay correo o la factura no está
 // pendiente, devuelve null y el correo sale con el botón genérico (D11).
@@ -435,6 +474,8 @@ export async function enlaceParaCorreo({ cobroId, correos = null }) {
     const r = await enlaceDeCobro({ organizacionId: c.organizacion_id, cobroId, email, sinVencimiento: true })
     return { enlace: r.enlace, monto: Math.round(Number(r.pago.monto) || 0), reutilizado: r.reutilizado }
   } catch (e) {
+    // Flow acaba de decir que la pagó (23-11-2026): el recordatorio no se manda.
+    if (e?.yaPagado) return { enlace: null, yaPagado: true }
     console.warn(`⚠️ [FLOW] Sin enlace de Flow para el correo (cobro ${cobroId}): ${e.message}`)
     return null
   }

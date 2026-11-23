@@ -59,13 +59,11 @@ export async function pasadaRecordatorios({ hoy = hoyChile() } = {}) {
       if (!vencidas.length) {
         texto = 'Sin facturas vencidas: no se envió nada.';
       } else {
-        await enviarRecordatoriosPago({ folios: vencidas.map((v) => v.folio), usuario });
-        texto = `${vencidas.length} recordatorio(s) de facturas vencidas.`;
-        await pool.query(
-          `INSERT INTO cobro_gestion (organizacion_id, empresa_id, cobro_id, tipo, texto, usuario_nombre)
-           SELECT $1, x.empresa_id, x.id, 'correo', 'Recordatorio de pago automático (factura vencida)', 'Recordatorio programado'
-             FROM jsonb_to_recordset($2::jsonb) AS x(empresa_id uuid, id uuid)`,
-          [c.organizacion_id, JSON.stringify(vencidas.map((v) => ({ empresa_id: v.empresa_id, id: v.id })))]);
+        // El seguimiento (cobro_gestion) lo anota enviarRecordatoriosPago por
+        // cada correo que SALIÓ (23-11-2026); anotarlo acá lo duplicaba y
+        // contaba también los que fallaron.
+        const r = await enviarRecordatoriosPago({ folios: vencidas.map((v) => v.folio), usuario });
+        texto = `${r?.enviados ?? 0} de ${vencidas.length} recordatorio(s) de facturas vencidas enviados.`;
       }
       await pool.query(
         `UPDATE cobranza_config SET ultimo_envio = $2::date, ultimo_resultado = $3 WHERE organizacion_id = $1`,
