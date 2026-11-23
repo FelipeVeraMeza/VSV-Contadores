@@ -286,8 +286,13 @@ const CorreoMasivo = () => {
         if (!res.ok) return;
         const data = await res.json();
         if (cancelado) return;
-        setProgresoRecordatorio(data);
-        if (data.activo) setIsEnviandoRecordatorios(true);
+        // Solo si está corriendo. Guardar una tanda TERMINADA (la del 18-11,
+        // 29/29) hacía que el próximo envío mostrara «29/29» en el botón
+        // hasta el primer sondeo, 3 s después (20-11-2026).
+        if (data.activo) {
+          setProgresoRecordatorio(data);
+          setIsEnviandoRecordatorios(true);
+        }
       } catch { /* si no responde, se muestra la pantalla normal */ }
     })();
     return () => { cancelado = true; };
@@ -681,6 +686,9 @@ const CorreoMasivo = () => {
         if (!ok) return;
       }
 
+      // El contador parte de cero con el total de ESTA tanda, no con lo que
+      // haya quedado de la anterior.
+      setProgresoRecordatorio({ activo: true, total: prevData.total, actual: 0, enviados: 0, fallidos: 0 });
       setIsEnviandoRecordatorios(true);
       const res = await apiDTE.enviarRecordatorios(folios);
       const data = await res.json();
