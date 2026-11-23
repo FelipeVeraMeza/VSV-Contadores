@@ -557,7 +557,10 @@ describe('Módulo interno y accesos (RF-13, RF-17)', () => {
     assert.ok(Object.values(r.conteos).reduce((a, b) => a + b, 0) === r.solicitudes.length);
   });
   test('F63 P · el detalle trae eventos, documentos y pagos, sin el token', async () => {
-    const { rows: [s] } = await q(`SELECT id FROM ov_solicitud WHERE estado = 'entregada' LIMIT 1`);
+    // La que entregó esta suite, no una real: desde el 20-11-2026 hay una
+    // entregada en producción (OV-2026-1639, contrato del equipo pagado por
+    // transferencia, sin pago de Flow) y el LIMIT 1 sin orden a veces la elegía.
+    const { rows: [s] } = await q(`SELECT id FROM ov_solicitud WHERE estado = 'entregada' AND correo LIKE '%@ejemplo.invalid' ORDER BY created_at DESC LIMIT 1`);
     const d = await adm.detalle(org, s.id);
     assert.ok(d.eventos.length >= 6); assert.ok(d.documentos.length >= 3); assert.ok(d.pagos.length >= 1);
     assert.equal(d.solicitud.token_hash, undefined); assert.equal(d.solicitud.token_enc, undefined);
