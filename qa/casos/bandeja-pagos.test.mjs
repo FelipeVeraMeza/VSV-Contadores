@@ -140,6 +140,18 @@ describe('K · avisosDe con los textos REALES del motor', () => {
         const t = textos(motor({ monto: 83300, fecha: '2026-01-01' }).motivo);
         assert.ok(t.includes('Pagó antes de la factura'), t.join(' | '));
     });
+    // 27-11-2026 (tarea «REVISAR CONCILIACIÓN FLOW»): franyerson aparecía en
+    // «Sugeridos» para MAESTRANZA solo por el monto y pagando antes de la factura.
+    test('K49e P · solo el monto y anterior a la factura → «elegir», no «Sugeridos»', () => {
+        const prop = motor({ monto: 83300, fecha: '2026-01-01' });
+        assert.equal(grupoDe({ propuesta: prop }), 'elegir');
+        assert.ok(textos(prop.motivo).includes('Pagó antes de la factura'));
+    });
+    test('K49f P · solo el monto y posterior a la factura → sigue en «Sugeridos» con «revisar»', () => {
+        const prop = motor({ monto: 83300, fecha: '2026-12-01' });
+        assert.equal(grupoDe({ propuesta: prop }), 'aprobar');
+        assert.equal(accionDe({ propuesta: prop }), 'revisar');
+    });
     test('K49d P · posible pago doble: etiqueta en ámbar y va a «elegir», no a vincular', () => {
         const prop = proponer({ monto: 35700, cobroOrdenId: 'yp', fecha: '2026-11-12' }, {
             cobros: [], correos: new Map(),

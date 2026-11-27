@@ -285,7 +285,17 @@ export function proponer(pago = {}, { cobros = [], correos = new Map(), yaPagada
   const delMonto = pendientes.filter((c) => igual(c.saldo, monto)).sort(masAntigua)
   if (delMonto.length === 1) {
     const c = delMonto[0]
-    return res(tope(posterior(c) ? 'media' : 'baja'),
+    // 27-11-2026 (tarea «REVISAR CONCILIACIÓN FLOW», Matías): un pago de alguien
+    // desconocido, ANTERIOR a la única factura que calza por monto, no es una
+    // sugerencia: es coincidencia. franyerson pagó $238.000 el 21-10 desde el
+    // botón de la web y aparecía en «Sugeridos» para la 1672 de MAESTRANZA CVM,
+    // emitida el 28-10. Se ofrece para elegir, sin aplicarla.
+    if (!posterior(c)) {
+      return res('baja',
+        `${avisoOrden}No se sabe quién pagó; la única factura pendiente con ese saldo es de ${c.empresa}: ${etiqueta(c)}, pero el pago es anterior a la factura. Elige solo si sabes que es de esa empresa.`,
+        [], { candidatas: delMonto })
+    }
+    return res(tope('media'),
       `${avisoOrden}No se sabe quién pagó, pero la única factura pendiente con ese saldo es de ${c.empresa}: ${etiqueta(c)}${ojoFecha([c])}.`,
       aplicarTodo([c]), { candidatas: delMonto })
   }

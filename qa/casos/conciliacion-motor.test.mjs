@@ -329,6 +329,22 @@ describe('D · un pago anterior a la factura, en todas las ramas', () => {
             { cobros: [pend('p1', 'A', '2001', 35700)], correos: correosAntes });
         assert.equal(r.confianza, 'baja');
         yaAvisa(r);
+        // 27-11-2026: ya no se aplica sola; queda como candidata para elegir.
+        assert.deepEqual(r.aplicaciones, []);
+        assert.deepEqual(r.candidatas, ['p1']);
+    });
+    test('D60b caso real 27-11: botón de la web, $238.000 el 21-10 vs MAESTRANZA 1672 emitida el 28-10', () => {
+        const r = proponer({ monto: 238000, pagador: 'franyersonoviedo@gmail.com', fecha: '2026-10-21', texto: '1 unidad de SERVICIOS SIMPLE PYME' },
+            { cobros: [pend('m1672', 'M', '1672', 238000, '2026-10-28')], correos: correosAntes });
+        assert.deepEqual(r.aplicaciones, [], 'no debe proponerse como «encontrada»');
+        assert.deepEqual(r.candidatas, ['m1672']);
+        yaAvisa(r);
+    });
+    test('D60c solo el monto y el pago es POSTERIOR a la factura: se sigue sugiriendo (media)', () => {
+        const r = proponer({ monto: 35700, pagador: 'nadie@x.cl', fecha: '2026-11-01' },
+            { cobros: [pend('p1', 'A', '2001', 35700)], correos: correosAntes });
+        assert.equal(r.confianza, 'media');
+        assert.deepEqual(ids(r), ['p1']);
     });
     test('D61 la glosa menciona el folio de una factura que aún no existía: avisa y baja', () => {
         const r = proponer({ monto: 35700, fecha: '2026-09-01', texto: 'pago factura 2001' },
