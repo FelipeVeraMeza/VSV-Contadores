@@ -9,6 +9,7 @@ import pdf from 'pdf-parse/lib/pdf-parse.js';
 import { pool } from '../../../../database/db.js';
 import { cerrarSesionSii } from '../../../../utils/siiSesion.js';
 import { enlaceParaCorreo } from '../../../../services/flow/pagosFlow.js';
+import { rutDelReceptor, empresaDelReceptor } from '../../../../lib/receptorDeFactura.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -847,7 +848,9 @@ export async function enviarCorreoFacturaEnSesion(page, folio, datos = {}) {
         const datosExtraidos = await extraerDatosDelPDF(rutaTemporal);
 
         if (datos.razonSocial) docInfo.razonSocial = datos.razonSocial;
-        docInfo.rut = datos.rut || docInfo.rut || '';
+        // El RUT puede venir armado (`rut`) o en dos partes, como lo guarda el
+        // Facturador (`rutReceptor` + `dvReceptor`). Ver lib/receptorDeFactura.js.
+        docInfo.rut = rutDelReceptor(datos) || docInfo.rut || '';
         // El concepto que se facturó, tal como se escribió (23-10-2026). Leído
         // del PDF del SII llega cortado en líneas y sin formato.
         docInfo.planContable = datos.planContable
@@ -887,16 +890,24 @@ export async function enviarCorreoFacturaEnSesion(page, folio, datos = {}) {
         // del CRM, el reenvío seguía leyendo el mismo PDF viejo y volvía a fallar
         // contra la misma casilla mala. Le pasó a la 1476 el 01-09-2026.
         //
-        // Se busca por el RUT del receptor, que es el dato que sí viaja siempre.
+        // Se busca por la empresa facturada (`empresa_id`) y, si no viene, por el
+        // RUT del receptor. Antes solo se miraba `datos.rut`, que el Facturador
+        // deja vacío (guarda rutReceptor + dvReceptor): la 1717 y la 1722 decían
+        // «no tiene correo cargado» con la ficha llena (30-11-2026).
         if (esMarcador(datosExtraidos.correo)) {
-            const rutBusca = (datos.rut || datosExtraidos.rutReceptor || '').trim();
-            if (rutBusca) {
+            const rutBusca = rutDelReceptor(datos);
+            const empresaId = empresaDelReceptor(datos);
+            if (rutBusca || empresaId) {
                 try {
                     const { rows } = await pool.query(
                         `SELECT email_corporativo FROM empresa
-                          WHERE rut_hash = encode(sha256(TRIM($1)::bytea), 'hex')
-                            AND coalesce(trim(email_corporativo),'') <> '' LIMIT 1`,
-                        [rutBusca]);
+                          WHERE (id = $2::uuid
+                                 OR ($1 <> '' AND rut_hash = encode(sha256($1::bytea), 'hex')))
+                            AND ($3::uuid IS NULL OR organizacion_id = $3::uuid)
+                            AND coalesce(trim(email_corporativo),'') <> ''
+                          ORDER BY (id = $2::uuid) DESC NULLS LAST
+                          LIMIT 1`,
+                        [rutBusca, empresaId, empresaDelReceptor({ empresa_id: datos.organizacion_id })]);
                     if (rows[0]?.email_corporativo) {
                         datosExtraidos.correo = rows[0].email_corporativo.trim();
                         console.log(`   📨 Correo tomado de la ficha del cliente: ${datosExtraidos.correo}`);
@@ -938,7 +949,7 @@ export async function enviarCorreoFacturaEnSesion(page, folio, datos = {}) {
         // aprende— y SOLO si la ficha está vacía: un correo puesto a mano por
         // alguien del equipo no se pisa nunca con el que venía en un PDF.
         if (enviado) {
-            const rutFicha = (docInfo.rut || datos.rut || datosExtraidos.rutReceptor || '').trim();
+            const rutFicha = (docInfo.rut || rutDelReceptor(datos) || '').trim();
             const correoOk = (datosExtraidos.correo || '').trim();
             if (rutFicha && correoOk && !esMarcador(correoOk)) {
                 try {
