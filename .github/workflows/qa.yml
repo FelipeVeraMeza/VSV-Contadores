@@ -19,6 +19,12 @@ jobs:
   verificar:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # `secrets` NO se puede leer en el `if:` de un paso: GitHub da el workflow
+    # por inválido y no corre nada («No jobs were run»). Así estuvo del 10-09
+    # al 01-12-2026 sin que nadie lo viera. Se lee una vez acá, a nivel del job
+    # (donde sí se permite), y los pasos preguntan por `env.TIENE_BASE`.
+    env:
+      TIENE_BASE: ${{ secrets.DBS_HOST != '' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -66,7 +72,7 @@ jobs:
       # Las suites necesitan base de datos. Sin secretos configurados se saltan
       # en vez de fallar: un fork o un PR externo no tiene acceso a Supabase.
       - name: Suite de QA
-        if: ${{ secrets.DBS_HOST != '' }}
+        if: env.TIENE_BASE == 'true'
         env:
           DBS_HOST: ${{ secrets.DBS_HOST }}
           DBS_PORT: ${{ secrets.DBS_PORT }}
@@ -85,7 +91,7 @@ jobs:
           node qa/correr.mjs --rapido
 
       - name: Aviso si no hay base configurada
-        if: ${{ secrets.DBS_HOST == '' }}
+        if: env.TIENE_BASE != 'true'
         # Las comillas simples de fuera son de YAML, no del shell: sin ellas,
         # los dos puntos de «datos:» hacen que YAML lea la línea como un mapa
         # y el archivo entero deja de parsear («mapping values are not allowed

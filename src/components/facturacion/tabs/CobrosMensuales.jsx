@@ -659,8 +659,19 @@ const CobrosMensuales = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.sessionId]);
 
+  // LA RESPUESTA VIEJA NO PISA A LA NUEVA · 01-12-2026
+  // Al pasar de mes con las flechas (dic → nov → oct → sep) salen varias
+  // peticiones seguidas, y no vuelven en orden. Si la de octubre llegaba
+  // después que la de septiembre, la pantalla decía «Servicio septiembre» y
+  // mostraba la lista de octubre: la oficina vio la 1695 (octubre) bajo
+  // septiembre y concluyó que la 1480 había desaparecido. Solo se pinta la
+  // respuesta de la ÚLTIMA petición.
+  const ultimaCarga = useRef(0);
+
   const cargar = useCallback(async () => {
     if (!user?.sessionId) return;
+    const estaCarga = ++ultimaCarga.current;
+    const vigente = () => estaCarga === ultimaCarga.current;
     setLoading(true);
     try {
       // Con el filtro "Vencidos" se pide la mora completa, sin acotar al mes.
@@ -670,6 +681,7 @@ const CobrosMensuales = () => {
       ]);
       const dc = await rc.json();
       const dr = await rr.json();
+      if (!vigente()) return;
       if (dc?.success) setCobros(dc.cobros || []);
       if (dr?.success) setResumen(dr);
       // El seguimiento y los pagos que calzan van aparte y sin bloquear: si
@@ -679,9 +691,9 @@ const CobrosMensuales = () => {
       getSugerenciasPagoApi(user.sessionId).then(r => r.json())
         .then(d => { if (d?.success) setSugerencias(d.porCobro || {}); }).catch(() => {});
     } catch {
-      toast({ variant: 'destructive', title: 'Error', description: 'No se pudieron cargar los cobros.' });
+      if (vigente()) toast({ variant: 'destructive', title: 'Error', description: 'No se pudieron cargar los cobros.' });
     } finally {
-      setLoading(false);
+      if (vigente()) setLoading(false);
     }
   }, [user?.sessionId, periodo, filtro]);
 
