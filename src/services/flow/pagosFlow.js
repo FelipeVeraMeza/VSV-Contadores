@@ -19,6 +19,7 @@ import { saldoDeCobro, montosDeCobro } from '../../lib/montosCobro.js'
 import { generateHash } from '../../utils/crypto.js'
 import { cleanRut } from '../../lib/rut.js'
 import { bancoConRobot } from '../../lib/cartola.js'
+import { usaClaveDelEnv } from '../../utils/credencialesBanco.js'
 import { proponer, detectarDepositosFlow, EN_BLOQUE, empresasDelCorreo } from '../conciliacion/motor.js'
 import { puntajePago, sugerido, ordenarCandidatos, errorDePagoManual, repartirPago, pagosGemelos, HORAS_PAGO_DOBLE } from '../../lib/pagoDeCobro.js'
 
@@ -950,14 +951,15 @@ export async function candidatosDeCobro({ organizacionId, cobroId }) {
       `SELECT to_char(max(fecha), 'YYYY-MM-DD') AS hasta FROM movimientos_bancarios WHERE empresa_id = $1`, [propia.id])
     cartolaHasta = u?.hasta || null
     const { rows: cuentas } = await pool.query(
-      `SELECT id, banco, (usuario_encrypted IS NOT NULL AND clave_encrypted IS NOT NULL) AS con_clave,
+      `SELECT id, banco, organizacion_id, empresa_id, (usuario_encrypted IS NOT NULL AND clave_encrypted IS NOT NULL) AS con_clave,
               ultima_sincronizacion, ultimo_resultado
          FROM cuenta_bancaria WHERE empresa_id = $1 AND activo
         ORDER BY (usuario_encrypted IS NULL), created_at`, [propia.id])
     const c = cuentas.find((x) => bancoConRobot(x.banco))
     if (c) {
       cuentaBanco = {
-        id: c.id, banco: c.banco, conClave: c.con_clave,
+        // La cuenta de la oficina entra con la clave del .env (30-11-2026).
+        id: c.id, banco: c.banco, conClave: c.con_clave || await usaClaveDelEnv(c),
         ultimaSincronizacion: c.ultima_sincronizacion, ultimoResultado: c.ultimo_resultado,
       }
     }

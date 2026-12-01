@@ -120,13 +120,16 @@ describe('Factura EXTRA · el caso que motivó todo', () => {
     await enTransaccion(async (c) => {
       const e = await unaEmpresa(c);
       const periodo = '2026-11-01';
+      // Solo cuentan los folios de esta prueba: la empresa elegida puede tener
+      // cobros reales del mismo mes (el 01-12-2026 la primera ya tenía uno).
+      const delPlan = folioNuevo();
 
       // El cobro del plan, como lo crea el ciclo mensual.
       await c.query(
         `INSERT INTO cobro_mensual (organizacion_id, empresa_id, periodo, monto_esperado,
                                     folio, estado, fecha_vencimiento)
          VALUES ($1, $2, $3, 70000, $4, 'PENDIENTE_PAGO', '2026-12-05')`,
-        [e.organizacion_id, e.id, periodo, folioNuevo()]);
+        [e.organizacion_id, e.id, periodo, delPlan]);
 
       // Ahora un trabajo extra del mismo mes: PARTY CARS tuvo tres así.
       const extra = folioNuevo();
@@ -139,7 +142,7 @@ describe('Factura EXTRA · el caso que motivó todo', () => {
 
       const { rows } = await c.query(
         `SELECT COUNT(*)::int AS n, SUM(monto_esperado)::bigint AS total
-           FROM cobro_mensual WHERE empresa_id = $1 AND periodo = $2`, [e.id, periodo]);
+           FROM cobro_mensual WHERE empresa_id = $1 AND periodo = $2 AND folio = ANY($3)`, [e.id, periodo, [delPlan, extra]]);
       assert.equal(rows[0].n, 2, 'no quedaron los dos cobros del mes');
       assert.equal(Number(rows[0].total), 248500, 'el total del mes no suma plan + extra');
     });
@@ -148,16 +151,18 @@ describe('Factura EXTRA · el caso que motivó todo', () => {
   test('tres facturas del mismo mes conviven', async () => {
     await enTransaccion(async (c) => {
       const e = await unaEmpresa(c);
+      const folios = [];
       for (const monto of [70000, 178500, 59500]) {
+        const folio = folioNuevo(); folios.push(folio);
         const r = await asegurarCobroDeFactura(c, {
-          empresaId: e.id, folio: folioNuevo(), montoTotal: monto,
+          empresaId: e.id, folio, montoTotal: monto,
           fechaEmision: '2026-12-10', organizacionId: e.organizacion_id,
         });
         assert.equal(r.creado, true, `no se creó el cobro de $${monto}: ${r.motivo}`);
       }
       const { rows } = await c.query(
         `SELECT COUNT(*)::int AS n FROM cobro_mensual
-          WHERE empresa_id = $1 AND periodo = '2026-12-01'`, [e.id]);
+          WHERE empresa_id = $1 AND periodo = '2026-12-01' AND folio = ANY($2)`, [e.id, folios]);
       assert.equal(rows[0].n, 3, `quedaron ${rows[0].n} de 3 cobros`);
     });
   });

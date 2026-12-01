@@ -112,7 +112,7 @@ export const AuthProvider = ({ children }) => {
             return { success: false, message: data.message };
         } catch (error) {
             setLoading(false);
-            return { success: false, message: "Búnker inaccesible." };
+            return { success: false, message: "No pudimos conectar con el servidor." };
         }
     }, [navigate]);
 

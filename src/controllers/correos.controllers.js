@@ -218,6 +218,9 @@ const MES = (d = new Date()) =>
     d.toLocaleDateString('es-CL', { month: 'long', year: 'numeric' });
 
 const dia = (v) => v ? new Date(v).toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+// Los textos de relleno que deja el alta de la ficha no son un dato real.
+const RELLENO = /^(sin dirección|sin direccion|sin especificar|sin dato|sin registro|-|—)$/i;
+const sinRelleno = (v) => { const s = String(v ?? '').trim(); return RELLENO.test(s) ? '' : s; };
 
 // IVA chileno. Se calcula acá y no se escribe a mano en la plantilla: el total
 // de la cobranza tiene que salir de la misma cuenta siempre, y un «$59.500»
@@ -244,6 +247,12 @@ export const CAMPOS = [
     { marca: 'giro',         etiqueta: 'Giro',                ejemplo: 'TRANSPORTE DE CARGA',          valor: (e) => e.giro || '' },
     { marca: 'correo',       etiqueta: 'Correo de la empresa',ejemplo: 'contacto@empresa.cl',          valor: (e) => e.email_corporativo || '' },
     { marca: 'mes',          etiqueta: 'Mes en curso',        ejemplo: MES(),                          valor: () => MES() },
+    // 30-11-2026 · tarea «COM · Plantillas: valor por defecto y más marcas».
+    // Los textos de relleno de la ficha («Sin dirección», «Sin especificar»)
+    // cuentan como vacíos: así entra el valor por defecto de la plantilla.
+    { marca: 'direccion',    etiqueta: 'Dirección',           ejemplo: 'Av. Providencia 1234',         valor: (e) => sinRelleno(e.direccion) },
+    { marca: 'comuna',       etiqueta: 'Comuna',              ejemplo: 'Providencia',                  valor: (e) => sinRelleno(e.comuna) },
+    { marca: 'telefono',     etiqueta: 'Teléfono',            ejemplo: '+56 9 1234 5678',              valor: (e) => sinRelleno(e.telefono) },
 
     // ----------------------------------------------------------------------
     // LA FACTURA IMPAGA  ·  para los correos de cobranza
@@ -294,12 +303,18 @@ export const camposDisponibles = (_req, res) =>
 // cada valor se escapa al insertarse. Sin esto, un cliente llamado
 // «GÓMEZ & CÍA <SPA>» rompe el correo, y uno con nombre malicioso hace algo
 // peor. El asunto no lo necesita: nunca es HTML.
-const combinar = (texto, empresa, comoHtml = false) => {
+//
+// VALOR POR DEFECTO · 30-11-2026. `{{giro|sin giro}}`: si el dato está vacío
+// sale el texto después de la barra. Antes una marca vacía quedaba en blanco
+// («su plan  tiene un valor de…»). El texto por defecto también se escapa.
+export const RE_MARCA = /\{\{\s*([a-z_]+)\s*(?:\|([^{}]*))?\}\}/gi;
+export const combinar = (texto, empresa, comoHtml = false) => {
     if (!texto) return '';
-    return String(texto).replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (completo, marca) => {
+    return String(texto).replace(RE_MARCA, (completo, marca, porDefecto) => {
         const campo = CAMPOS.find(c => c.marca === marca.toLowerCase());
         if (!campo) return completo;
-        const valor = campo.valor(empresa);
+        let valor = campo.valor(empresa);
+        if (!String(valor ?? '').trim() && porDefecto !== undefined) valor = porDefecto.trim();
         return comoHtml ? escaparValor(valor) : valor;
     });
 };
@@ -310,9 +325,11 @@ const marcasUsadas = (...textos) => {
     const validas = new Set(CAMPOS.map(c => c.marca));
     const usadas = new Set();
     for (const t of textos) {
-        for (const m of String(t || '').matchAll(/\{\{\s*([a-z_]+)\s*\}\}/gi)) {
+        for (const m of String(t || '').matchAll(RE_MARCA)) {
             const marca = m[1].toLowerCase();
-            if (validas.has(marca)) usadas.add(marca);
+            // Con valor por defecto ({{giro|sin giro}}) un dato vacío no es un
+            // problema: ya se decidió qué decir. No se avisa (30-11-2026).
+            if (validas.has(marca) && m[2] === undefined) usadas.add(marca);
         }
     }
     return [...usadas];
@@ -339,7 +356,7 @@ export const marcasDesconocidas = (...textos) => {
     const validas = new Set(CAMPOS.map(c => c.marca));
     const malas = new Set();
     for (const t of textos) {
-        for (const m of String(t || '').matchAll(/\{\{\s*([a-z_]+)\s*\}\}/gi)) {
+        for (const m of String(t || '').matchAll(RE_MARCA)) {
             if (!validas.has(m[1].toLowerCase())) malas.add(m[1]);
         }
     }
@@ -431,11 +448,15 @@ export const desdePlanilla = (filas, columnaCorreo = null) => {
 // `combinar`, pero contra el diccionario de la fila en vez de contra la empresa.
 // El `comoHtml` va por lo mismo que en `combinar`, y acá pesa más: los valores
 // salen de un Excel que llenó una persona, no de la base.
+// Acepta el valor por defecto igual que `combinar`: {{comuna|sin comuna}}.
+const RE_MARCA_FILA = /\{\{\s*([a-z0-9_]+)\s*(?:\|([^{}]*))?\}\}/gi;
 const combinarFila = (texto, datos, comoHtml = false) => String(texto || '')
-    .replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (completo, marca) => {
+    .replace(RE_MARCA_FILA, (completo, marca, porDefecto) => {
         const k = marca.toLowerCase();
         if (!Object.hasOwn(datos, k)) return completo;
-        return comoHtml ? escaparValor(datos[k]) : datos[k];
+        let valor = datos[k];
+        if (!String(valor ?? '').trim() && porDefecto !== undefined) valor = porDefecto.trim();
+        return comoHtml ? escaparValor(valor) : valor;
     });
 
 // El cuerpo entra sin revisar —viene de una petición— y sale limpio. Se hace
@@ -623,7 +644,14 @@ const empresasDe = async (ids, organizacionId) => {
                 imp.fecha_vencimiento AS vence_impago,
                 imp.id AS cobro_impago, imp.monto_esperado AS esperado_impago,
                 imp.monto_anulado AS anulado_impago, imp.tipo_dte AS tipo_dte_impago,
-                imp.abonado AS abonado_impago
+                imp.abonado AS abonado_impago,
+                -- Dirección, comuna y teléfono (30-11-2026): la casa matriz, o
+                -- la primera sucursal; el teléfono de la empresa o su WhatsApp.
+                (SELECT s.direccion FROM sucursal s WHERE s.empresa_id = e.id
+                  ORDER BY s.es_casa_matriz DESC NULLS LAST LIMIT 1) AS direccion,
+                (SELECT s.comuna FROM sucursal s WHERE s.empresa_id = e.id
+                  ORDER BY s.es_casa_matriz DESC NULLS LAST LIMIT 1) AS comuna,
+                COALESCE(NULLIF(TRIM(e.telefono_corporativo), ''), NULLIF(TRIM(e.whatsapp), '')) AS telefono
            FROM empresa e
            LEFT JOIN plan p ON p.id = e.plan_id
            -- LA FACTURA IMPAGA MÁS ANTIGUA, si la hay.
@@ -889,7 +917,7 @@ export const previewCampana = async (req, res) => {
 
             const marcasValidas = new Set(brutos.flatMap(d => Object.keys(d.datos)));
             const malas = [...new Set(
-                [asunto, cuerpo].flatMap(t => [...String(t).matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi)].map(m => m[1].toLowerCase()))
+                [asunto, cuerpo].flatMap(t => [...String(t).matchAll(RE_MARCA_FILA)].map(m => m[1].toLowerCase()))
             )].filter(m => !marcasValidas.has(m));
 
             const destinatarios = [];

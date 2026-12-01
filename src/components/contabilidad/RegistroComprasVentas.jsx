@@ -104,7 +104,7 @@ const RegistroComprasVentas = ({ empresaId: propEmpresaId, onGuardarSuperficial 
       
     } catch (error) {
       console.error("Error al cargar RCV:", error);
-      toast({ variant: "destructive", title: "ERROR DE CONEXION", description: "FALLA AL SINCRONIZAR CON EL BUNKER." });
+      toast({ variant: "destructive", title: "Error de conexión", description: "No pudimos traer los documentos. Revisa tu conexión e inténtalo de nuevo." });
     } finally {
       setIsLoadingDB(false);
     }
@@ -296,7 +296,7 @@ const RegistroComprasVentas = ({ empresaId: propEmpresaId, onGuardarSuperficial 
         {isLoadingDB ? (
           <div className="p-16 flex flex-col justify-center items-center">
             <Loader2 className="h-10 w-10 text-blue-500 animate-spin mb-4" />
-            <span className="text-blue-600 font-black text-xs uppercase tracking-widest animate-pulse">CONSULTANDO BUNKER...</span>
+            <span className="text-blue-600 font-black text-xs uppercase tracking-widest animate-pulse">Cargando documentos...</span>
           </div>
         ) : documentosActivos.length === 0 ? (
           <div className="p-16 text-center flex flex-col items-center justify-center">

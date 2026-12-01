@@ -25,6 +25,9 @@ import { tareaEnOrg, tareaCompleta, PRIORIDADES, referenciasAjenas, referenciaAj
 import { hoyChile, instanteChile, sumarDias, instanteDesdeTexto } from '../lib/hoyChile.js';
 import { ES_UUID } from '../middleware/uuid.middleware.js';
 
+// El título con que la IA de WhatsApp guarda su ficha (services/whatsapp/whatsappRepo.js).
+const TITULO_FICHA_WA = '📋 Ficha de WhatsApp (asistente virtual)';
+
 const mapPlantilla = (p) => ({
     id: p.id,
     nombre: p.nombre,
@@ -388,6 +391,22 @@ export const usarPlantilla = async (req, res) => {
         // de 18, quedaba creada una tarea con 6 pasos, la persona veía el error,
         // volvía a apretar y terminaba con dos. Ahora va en una transacción, y
         // las subtareas salen de UN solo INSERT en vez de uno por paso.
+        // LA FICHA DE WHATSAPP ALIMENTA LA TAREA · 01-12-2026
+        // Tarea «VENTA · Proceso de creación de empresas»: lo que la IA ya
+        // recogió por WhatsApp (actividad, socios, capital, domicilio…) va a la
+        // descripción de la madre. Así quien hace la escritura no vuelve a
+        // preguntar lo que el cliente ya contó.
+        let descripcionMadre = p.detalle || null;
+        if (persFinal) {
+            const { rows: [ficha] } = await pool.query(
+                `SELECT texto FROM nota WHERE persona_id = $1 AND es_ia AND texto LIKE $2
+                  ORDER BY created_at DESC LIMIT 1`, [persFinal, `${TITULO_FICHA_WA}%`]);
+            if (ficha?.texto) {
+                const lo = `LO QUE YA SE SABE (ficha de WhatsApp)\n${ficha.texto.replace(TITULO_FICHA_WA, '').trim()}`;
+                descripcionMadre = descripcionMadre ? `${descripcionMadre}\n\n${lo}` : lo;
+            }
+        }
+
         const tx = await pool.connect();
         let tareaId;
         try {
@@ -410,7 +429,7 @@ export const usarPlantilla = async (req, res) => {
             //
             // Las plantillas anteriores al arreglo tienen `titulo` en NULL y caen
             // acá: conviene abrirlas y darles un título propio.
-            [org, ((typeof titulo === 'string' && titulo.trim()) || p.titulo || p.nombre).slice(0, 200), p.detalle,
+            [org, ((typeof titulo === 'string' && titulo.trim()) || p.titulo || p.nombre).slice(0, 200), descripcionMadre,
              PRIORIDADES.includes(prioridad) ? prioridad : (p.prioridad || 'media'),
              respFinal, vence, req.user?.usuarioId || null, proyFinal, visFinal,
              persFinal, empFinal]

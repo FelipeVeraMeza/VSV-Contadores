@@ -752,6 +752,25 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
             });
             correoEnviado = true;
             console.log(`✅ Factura ${folio} enviada a ${datos.contactoReceptor || 'el cliente'}`);
+
+            // EL CORREO QUE FUNCIONÓ QUEDA EN LA FICHA · 01-12-2026
+            // El envío masivo ya lo hacía (15-09); este robot no. Los clientes
+            // nuevos creados al facturar (Oviedo, Tecnocielo, Smarter, Bedomax,
+            // Moisés Pérez) recibían su factura y la ficha seguía sin correo, así
+            // que la cobranza no los alcanzaba. Solo si la ficha está vacía: un
+            // correo puesto a mano no se pisa.
+            const correoOk = String(correoCliente || '').trim();
+            if (/^[0-9a-f-]{36}$/i.test(String(empresaIdFinal || '')) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correoOk)) {
+                try {
+                    const { rowCount } = await client.query(
+                        `UPDATE empresa SET email_corporativo = $2, updated_at = NOW()
+                          WHERE id = $1 AND coalesce(trim(email_corporativo), '') = ''`,
+                        [empresaIdFinal, correoOk]);
+                    if (rowCount) console.log(`   💾 Correo guardado en la ficha del cliente: ${correoOk}`);
+                } catch (e) {
+                    console.log(`   ⚠️ No se pudo guardar el correo en la ficha: ${e.message}`);
+                }
+            }
         } catch (errCorreo) {
             console.log(`⚠️ La factura ${folio} SE EMITIÓ, pero el correo falló: ${errCorreo.message}`);
             console.log(`   Se puede reenviar desde Correo Masivo con el folio ${folio}.`);

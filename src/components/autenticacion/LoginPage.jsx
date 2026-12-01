@@ -32,6 +32,9 @@ const LoginPage = ({ onLogin }) => {
   const sesionExpiro = params.get('expired') === 'true';
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  // Bloq Mayús activado: la causa más común de «mi clave no funciona» (01-12-2026).
+  const [mayusculas, setMayusculas] = useState(false);
+  const revisarMayusculas = (e) => setMayusculas(!!e.getModifierState?.('CapsLock'));
 
   const handleChange = (e) => {
     const { id, value } = e.target;
@@ -40,7 +43,11 @@ const LoginPage = ({ onLogin }) => {
     // (y la arroba/letras del correo, para la cuenta master, que es la única
     // que entra con email). Los puntos y el guion se descartan solos.
     if (id === 'identificador') {
-      const esCorreo = value.includes('@');
+      // 01-12-2026: antes solo se reconocía el correo cuando ya tenía la «@»,
+      // así que «felipe…» se borraba letra por letra y la cuenta master no podía
+      // escribir su correo (solo pegarlo). Cualquier letra que no sea la K del
+      // dígito, o un «@», «.» o «_» entre letras, ya dice que es un correo.
+      const esCorreo = /[@_]|[a-jl-zA-JL-Z]/.test(value);
       const limpio = esCorreo ? value.trim() : value.replace(/[^0-9kK]/g, '');
       setFormData({ ...formData, identificador: limpio });
       return;
@@ -68,14 +75,16 @@ const LoginPage = ({ onLogin }) => {
 
       if (!result.success) {
         toast({
-          title: "Fallo de Acceso",
-          description: result.message || "Credenciales inválidas.",
+          title: "No pudimos dejarte entrar",
+          description: result.message === 'Credenciales inválidas'
+            ? `El RUT o la contraseña no coinciden.${mayusculas ? ' Ojo: tienes activadas las mayúsculas.' : ''} Si no la recuerdas, usa «¿Olvidaste tu clave?».`
+            : (result.message || 'El RUT o la contraseña no coinciden.'),
           variant: "destructive",
         });
       } else {
         toast({
-          title: "Acceso Concedido",
-          description: "Bienvenido a Octopus.",
+          title: "Listo",
+          description: "Te damos la bienvenida.",
           className: "bg-emerald-500 border-none text-white",
         });
         // VOLVER A DONDE IBA · 06-10-2026
@@ -92,8 +101,8 @@ const LoginPage = ({ onLogin }) => {
       }
     } catch (err) {
       toast({
-        title: "Error de Enlace",
-        description: "No se pudo establecer conexión con el servidor.",
+        title: "Sin conexión",
+        description: "No pudimos conectar con el servidor. Revisa tu internet e inténtalo de nuevo.",
         variant: "destructive",
       });
     } finally {
@@ -181,17 +190,26 @@ const LoginPage = ({ onLogin }) => {
                       autoComplete="current-password"
                       value={formData.clave}
                       onChange={handleChange}
+                      onKeyUp={revisarMayusculas}
+                      onKeyDown={revisarMayusculas}
+                      onBlur={() => setMayusculas(false)}
                       className="pl-12 pr-12 !bg-white !border-[#e5ddd0] !text-slate-900 placeholder:!text-slate-400 focus:!border-[#199b4d] focus:!ring-2 focus:!ring-[#199b4d]/20 transition-all h-12 rounded-xl"
                       required
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
+                      aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
                       className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 transition-colors"
                     >
                       {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                     </button>
                   </div>
+                  {mayusculas && (
+                    <p className="text-[11px] font-medium text-amber-700 ml-1" role="status" data-testid="aviso-mayusculas">
+                      Tienes activadas las mayúsculas (Bloq Mayús).
+                    </p>
+                  )}
                 </div>
 
                 <motion.div whileTap={{ scale: 0.98 }} className="pt-4">

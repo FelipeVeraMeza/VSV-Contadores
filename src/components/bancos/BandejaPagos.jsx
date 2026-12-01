@@ -28,7 +28,7 @@ import {
 import { hoyChile, sumarDias } from '@/lib/hoyChile';
 import {
   grupoDe, avisosDelPago, resumenSinFactura, nombrePropio, accionDe, pistaDe, conceptoDe, facturasDe,
-  debeDe, cuadre, mesesDe, textoAutomatico, alternarFactura,
+  debeDe, cuadre, mesesDe, textoAutomatico, alternarFactura, pagadorDeGlosa,
 } from '@/lib/bandejaPagos';
 
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
@@ -58,11 +58,11 @@ const TONO_AVISO = {
 };
 
 // Las mismas columnas en el encabezado y en las filas: si no, no se alinean.
-const COLUMNAS = 'lg:grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,1.25fr)_6rem_8.5rem]';
+// 30-11-2026: cinco columnas (fecha · quién pagó · factura · monto · acción). «Qué decía el pago» pasó al detalle.
+const COLUMNAS = 'lg:grid-cols-[4rem_minmax(0,1fr)_minmax(0,1.2fr)_6.5rem_7.5rem]';
 const COLUMNAS_FACTURA = 'sm:grid-cols-[1rem_minmax(0,1fr)_4.5rem_5.5rem_4.5rem_4.5rem_5.5rem_5.5rem]';
 
 const LS_VISTA = 'bancos.bandeja.vista';
-const LS_AVISO = 'bancos.bandeja.avisoCerrado';
 const leerLS = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
 const guardarLS = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
 
@@ -358,7 +358,46 @@ function Detalle({ it, grupo, ocupado, elegidas, onElegir, onAprobar, onLigar, o
   );
 }
 
-// ── Una fila: quién pagó → qué decía → a qué factura va → cuánto ──────────
+// ── Quién pagó, en una línea legible ───────────────────────────────────────
+// 30-11-2026 · Felipe: «está muy desordenado, no se entiende». En las
+// transferencias el mismo texto salía tres veces («Transferencia» · «TRANSFER DE
+// X» · «TRANSFER DE X · doc.»). Ahora: el NOMBRE sacado de la glosa del banco
+// (la cartola oficial lo trae desde el 30-11) y debajo cómo pagó.
+const quienPago = (it) => {
+  if (it.origen === 'banco') {
+    const g = pagadorDeGlosa(it.detalle);
+    return {
+      nombre: g.nombre || g.generico || 'Transferencia',
+      sub: g.rut ? `RUT ${g.rut}` : 'transferencia a la cuenta',
+      desconocido: !g.nombre,
+    };
+  }
+  const nombre = it.pagadorNombre ? nombrePropio(it.pagadorNombre) : null;
+  return {
+    nombre: nombre || it.pagador || 'Sin correo',
+    sub: nombre ? it.pagador : '',
+    fueraCrm: !it.empresasPagador?.length && !nombre,
+  };
+};
+
+// La etiqueta de origen (30-11-2026): «Flow · Webpay» en morado o «Banco ·
+// BCI» en azul. Antes era un icono de 11 px y no se distinguía de dónde venía.
+function OrigenPago({ it }) {
+  const esFlow = it.origen === 'flow';
+  return esFlow ? (
+    <span className="shrink-0 inline-flex items-center gap-1 rounded px-1.5 py-px text-[10px] font-semibold bg-violet-100 text-violet-700"
+      title={`Pago con Flow${it.medio ? ` (${it.medio})` : ''}: tarjeta, Webpay, Khipu o Mach. Flow lo deposita después en el banco, junto con otros.`}>
+      <CreditCard size={10} /> Flow{it.medio ? ` · ${medioCorto(it)}` : ''}
+    </span>
+  ) : (
+    <span className="shrink-0 inline-flex items-center gap-1 rounded px-1.5 py-px text-[10px] font-semibold bg-blue-100 text-blue-700"
+      title="Transferencia directa a la cuenta BCI de la oficina (sale de la cartola).">
+      <Landmark size={10} /> Banco · BCI
+    </span>
+  );
+}
+
+// ── Una fila: fecha · quién pagó · a qué factura va · cuánto · acción ──────
 function Fila({ it, grupo, abierto, onAbrir, ocupado, ...acciones }) {
   const p = it.propuesta;
   const esFlow = it.origen === 'flow';
@@ -368,7 +407,7 @@ function Fila({ it, grupo, abierto, onAbrir, ocupado, ...acciones }) {
   const propuestas = facturas.filter((f) => f.propuesta);
   const avisos = avisosDelPago(it).filter((a) => a.tono === 'amber');
   const sinFactura = resumenSinFactura(p.motivo);
-  const nombre = it.pagadorNombre ? nombrePropio(it.pagadorNombre) : null;
+  const quien = quienPago(it);
   const ocupadoAqui = ocupado === `ap-${it.id}` || ocupado === `li-${it.id}`;
   const debePropuesta = propuestas.reduce((s, f) => s + debeDe(f), 0);
   const empresasCand = [...new Set(facturas.map((f) => f.empresa))];
@@ -384,57 +423,50 @@ function Fila({ it, grupo, abierto, onAbrir, ocupado, ...acciones }) {
   const principal = {
     aprobar: <button disabled={!!ocupado} onClick={aprobarDirecto} className={BTN.primario}>{ocupadoAqui ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} {it.ventaNueva && !p.aplicaciones.length ? 'Verificar' : 'Aprobar'}</button>,
     revisar: <button disabled={!!ocupado} onClick={abrir} className={BTN.revisar}>Revisar</button>,
-    elegir: <button disabled={!!ocupado} onClick={abrir} className={BTN.secundario}>Elegir factura</button>,
+    elegir: <button disabled={!!ocupado} onClick={abrir} className={BTN.secundario}>Elegir</button>,
     buscar: <button disabled={!!ocupado} onClick={(e) => { e.stopPropagation(); acciones.onBuscar(); }} className={BTN.secundario}><Search size={13} /> Buscar</button>,
     vincular: <button disabled={!!ocupado} onClick={vincularDirecto} className={BTN.vincular}>{ocupadoAqui ? <Loader2 size={13} className="animate-spin" /> : <Link2 size={13} />} Vincular</button>,
   }[accion];
 
+  // Elegir con muchas candidatas = solo calzó el monto: se dice así, sin listar
+  // ocho empresas que no tienen nada que ver.
+  const soloMonto = grupo === 'elegir' && facturas.length > 3;
+
   return (
-    <div className={`border-b border-slate-100 last:border-0 ${abierto ? 'bg-white' : ''}`}>
+    <div className={`border-b border-slate-100 last:border-0 ${abierto ? 'bg-slate-50/60' : ''}`}>
       <div role="button" tabIndex={0} onClick={onAbrir} onKeyDown={(e) => { if (e.key === 'Enter') onAbrir(); }}
-        className={`grid grid-cols-[minmax(0,1fr)_auto] ${COLUMNAS} items-start gap-x-4 gap-y-1.5 px-4 py-2.5 cursor-pointer hover:bg-slate-50/70`}>
-        {/* Fecha y medio */}
-        <div className="hidden lg:block text-xs">
-          <p className="tabular-nums text-slate-700">{diaCorto(it.fecha)}</p>
-          <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-400" title={medioDe(it)}>
-            {esFlow ? <CreditCard size={11} className="shrink-0 text-violet-500" /> : <Landmark size={11} className="shrink-0 text-blue-500" />}
-            <span className="truncate">{medioCorto(it)}</span>
-          </p>
-        </div>
+        className={`grid grid-cols-[minmax(0,1fr)_auto] ${COLUMNAS} items-center gap-x-4 gap-y-1 px-4 py-2.5 cursor-pointer hover:bg-slate-50`}>
+        {/* Fecha */}
+        <div className="hidden lg:block text-xs tabular-nums text-slate-500">{diaCorto(it.fecha)}</div>
 
         {/* Quién pagó */}
         <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-[13px] text-slate-900">
+          <p className="flex items-center gap-1.5 text-[13px] font-medium text-slate-900">
             <ChevronRight size={13} className={`shrink-0 text-slate-300 transition-transform ${abierto ? 'rotate-90' : ''}`} />
-            <span className="truncate" title={nombre || it.pagador || it.detalle}>{nombre || it.pagador || (esFlow ? 'Sin correo' : 'Transferencia')}</span>
+            <span className={`truncate ${quien.desconocido ? 'text-slate-500 font-normal' : ''}`} title={it.detalle || it.pagador}>{quien.nombre}</span>
           </p>
-          <p className="ml-[19px] truncate text-[11px] text-slate-500" title={it.pagador || it.detalle}>
-            {nombre ? it.pagador : esFlow ? (it.empresasPagador?.length ? '' : 'No está en el CRM') : it.detalle || 'El banco no dice quién'}
+          <p className="ml-[19px] mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500 min-w-0">
+            {/* DE DÓNDE VIENE, a la vista (30-11-2026): morado = Flow, azul = banco. */}
+            <OrigenPago it={it} />
+            <span className="truncate">{quien.sub}</span>
+            {quien.fueraCrm && <span className="shrink-0 rounded bg-slate-100 px-1 text-[10px] text-slate-500">no está en el CRM</span>}
           </p>
-          <p className="ml-[19px] lg:hidden text-[11px] text-slate-400">{diaCorto(it.fecha)} · {medioDe(it)}</p>
+          {esFlow && concepto.folio && <p className="ml-[19px] text-[11px] text-emerald-700">{concepto.titulo}</p>}
+          <p className="ml-[19px] lg:hidden text-[11px] text-slate-400">{diaCorto(it.fecha)}</p>
         </div>
 
         {/* Monto (en celular va arriba a la derecha) */}
-        <div className="lg:hidden text-right">
+        <div className="lg:hidden text-right self-start">
           <p className="text-sm font-semibold tabular-nums text-slate-900">{clp(it.monto)}</p>
         </div>
 
-        {/* Qué decía el pago */}
-        <div className="col-span-2 lg:col-span-1 min-w-0 ml-[19px] lg:ml-0">
-          <p className="flex items-center gap-1 truncate text-xs text-slate-700">
-            {it.ventaNueva && <MessageCircle size={11} className="shrink-0 text-violet-500" />}
-            <span className="truncate">{concepto.titulo}</span>
-          </p>
-          {concepto.detalle && <p className="truncate text-[11px] text-slate-400" title={concepto.detalle}>{concepto.detalle}</p>}
-        </div>
-
-        {/* A qué se aplica */}
+        {/* A qué factura va */}
         <div className="col-span-2 lg:col-span-1 min-w-0 ml-[19px] lg:ml-0">
           {(grupo === 'aprobar' || grupo === 'ligar') && propuestas.length > 0 && (
             <>
-              <p className="truncate text-xs text-slate-900" title={propuestas[0].empresa}>{propuestas[0].empresa}</p>
+              <p className="truncate text-xs font-medium text-slate-800" title={propuestas[0].empresa}>{propuestas[0].empresa}</p>
               <p className="text-[11px] text-slate-500 tabular-nums">
-                {propuestas.length === 1 ? `Factura N° ${propuestas[0].folio || 's/f'}` : `Facturas ${propuestas.map((f) => f.folio || 's/f').join(', ')}`}
+                {propuestas.length === 1 ? `Factura ${propuestas[0].folio || 's/f'}` : `Facturas ${propuestas.map((f) => f.folio || 's/f').join(', ')}`}
                 {' · servicio '}{[...new Set(propuestas.map((f) => mesCorto(f.periodo)))].join(', ')}
                 {grupo === 'ligar'
                   ? (propuestas[0].fechaPago ? ` · pagada ${diaCorto(propuestas[0].fechaPago)}` : ' · ya pagada')
@@ -443,18 +475,22 @@ function Fila({ it, grupo, abierto, onAbrir, ocupado, ...acciones }) {
             </>
           )}
           {grupo === 'aprobar' && !propuestas.length && it.ventaNueva && <p className="text-xs text-violet-700">Venta nueva: aún sin factura</p>}
-          {grupo === 'elegir' && (
+          {grupo === 'elegir' && !soloMonto && (
             <>
-              <p className="text-xs text-slate-900">{facturas.length} facturas posibles</p>
-              <p className="truncate text-[11px] text-slate-500" title={empresasCand.join(' · ')}>
-                {empresasCand.length === 1 ? empresasCand[0] : `${empresasCand.length} empresas · ${empresasCand.slice(0, 2).join(' · ')}${empresasCand.length > 2 ? '…' : ''}`}
-              </p>
+              <p className="truncate text-xs text-slate-800" title={empresasCand.join(' · ')}>{empresasCand.join(' · ')}</p>
+              <p className="text-[11px] text-slate-500">{facturas.length === 1 ? '1 factura posible' : `${facturas.length} facturas posibles`}</p>
+            </>
+          )}
+          {soloMonto && (
+            <>
+              <p className="text-xs text-slate-500">Solo coincide el monto</p>
+              <p className="truncate text-[11px] text-slate-400" title={empresasCand.join(' · ')}>{facturas.length} facturas de {empresasCand.length} empresas por {clp(it.monto)}</p>
             </>
           )}
           {grupo === 'sinFactura' && (
             <>
-              <p className="truncate text-xs text-slate-900" title={sinFactura.titulo}>{sinFactura.titulo}</p>
-              <p className="truncate text-[11px] text-slate-500" title={sinFactura.detalle}>{sinFactura.detalle}</p>
+              <p className="truncate text-xs text-slate-700" title={sinFactura.titulo}>{sinFactura.titulo}</p>
+              <p className="truncate text-[11px] text-slate-400" title={sinFactura.detalle}>{sinFactura.detalle}</p>
             </>
           )}
           {avisos.length > 0 && (
@@ -473,7 +509,7 @@ function Fila({ it, grupo, abierto, onAbrir, ocupado, ...acciones }) {
         </div>
 
         {/* Acción */}
-        <div className="col-span-2 lg:col-span-1 flex items-start justify-end gap-1">
+        <div className="col-span-2 lg:col-span-1 flex items-center justify-end gap-1">
           {principal}
         </div>
       </div>
@@ -483,13 +519,25 @@ function Fila({ it, grupo, abierto, onAbrir, ocupado, ...acciones }) {
 }
 
 // ── La bandeja ──────────────────────────────────────────────────────────────
+// 30-11-2026 · ORDEN DE LA PÁGINA (como jefe de proyecto: una tarea a la vez)
+//   1. Arriba, el total y las cuatro listas como PESTAÑAS, en el orden en que
+//      se trabajan: Sugeridos → Elegir factura → Sin coincidencia → Ya pagados.
+//      Antes «Todos» apilaba las cuatro (134 filas seguidas) y no se sabía por
+//      dónde empezar. Buscar sí mira en todas.
+//   2. Una línea de «Orden de la cuenta» con lo que no es aprobar pagos
+//      (cartola, depósitos de Flow, enlaces por anular, abonos antiguos): cada
+//      uno se abre al tocarlo, en vez de ocupar media página abajo.
+//   3. La lista de la pestaña, con cinco columnas: fecha · quién pagó · a qué
+//      factura va · monto · acción. Lo demás está en el detalle de cada pago.
+const ORDEN_GRUPOS = GRUPOS.map((g) => g.id);
+
 export default function BandejaPagos() {
   const { user } = useAuth();
   const sid = user?.sessionId;
   const [datos, setDatos] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
-  const [vista, setVistaEstado] = useState(() => leerLS(LS_VISTA, 'todos'));
+  const [vista, setVistaEstado] = useState(() => leerLS(LS_VISTA, ''));
   const [q, setQ] = useState('');
   const [medio, setMedio] = useState('');
   const [mes, setMes] = useState('');
@@ -499,12 +547,10 @@ export default function BandejaPagos() {
   const [descartando, setDescartando] = useState(null);
   const [abierto, setAbierto] = useState(null);         // id del pago con el detalle abierto
   const [elegidas, setElegidas] = useState({});        // id del pago → ids de las facturas elegidas
-  const [verLigar, setVerLigar] = useState(false);     // «Ya pagados a mano» va plegado en «Todos»
   const [ultimos, setUltimos] = useState([]);          // aprobados en esta sesión, para deshacer
-  const [avisoCerrado, setAvisoCerrado] = useState(() => leerLS(LS_AVISO, ''));
+  const [panel, setPanel] = useState(null);            // 'depositos' | 'enlaces' | null
 
-  // La vista elegida queda: al volver a la pestaña se abre donde se dejó.
-  const setVista = (v) => { setVistaEstado(v); guardarLS(LS_VISTA, v); };
+  const setVista = (v) => { setVistaEstado(v); guardarLS(LS_VISTA, v); setAbierto(null); };
 
   const cargar = useCallback(async () => {
     if (!sid) return;
@@ -534,9 +580,9 @@ export default function BandejaPagos() {
     const t = q.trim().toLowerCase().replace(/[$.]/g, '');
     const desde = desdeDias ? sumarDias(hoyChile(), -Number(desdeDias)) : '';
     const coincide = (it) => (!t || [
-      it.pagador, it.pagadorNombre, it.detalle, String(Math.round(it.monto)), ...(it.empresasPagador || []),
-      ...facturasDe(it).map((f) => `${f.empresa} ${f.folio}`),
-    ].join(' ').toLowerCase().includes(t))
+      it.pagador, it.pagadorNombre, it.detalle, pagadorDeGlosa(it.detalle).nombre, String(Math.round(it.monto)),
+      ...(it.empresasPagador || []), ...facturasDe(it).map((f) => `${f.empresa} ${f.folio}`),
+    ].join(' ').toLowerCase().replace(/\./g, '').includes(t))
       && (!medio || it.origen === medio)
       && (!mes || mesesDe(it).includes(mes))
       && (!desde || String(it.fecha) >= desde);
@@ -547,19 +593,24 @@ export default function BandejaPagos() {
     return g;
   }, [items, q, medio, mes, desdeDias]);
   const totalDe = (lista) => lista.reduce((s, it) => s + Number(it.monto || 0), 0);
-  const conteo = Object.fromEntries(GRUPOS.map((x) => [x.id, items.filter((it) => grupoDe(it) === x.id)]));
-  const filtrando = Boolean(q || medio || mes || desdeDias);
+  // El origen (Flow / Banco) filtra DENTRO de la pestaña y sus números lo
+  // siguen; no es una búsqueda que muestre las cuatro listas (30-11-2026).
+  const conteo = Object.fromEntries(GRUPOS.map((x) => [x.id, items.filter((it) => grupoDe(it) === x.id && (!medio || it.origen === medio))]));
+  const filtrando = Boolean(q || mes || desdeDias);
+
+  // La pestaña: la guardada si sigue existiendo; si no, la primera con pagos.
+  const vistaActiva = ORDEN_GRUPOS.includes(vista) ? vista : (ORDEN_GRUPOS.find((id) => conteo[id]?.length) || 'aprobar');
 
   const r = datos?.resumen || {};
   const automatico = textoAutomatico(datos?.automatico, hoyChile());
   const diasCartola = r.ultimaCartola ? Math.round((new Date(`${hoyChile()}T12:00:00`) - new Date(`${r.ultimaCartola}T12:00:00`)) / 864e5) : null;
-  // El aviso se cierra hasta que cambie la cartola o aparezcan abonos viejos nuevos.
-  const claveAviso = `${r.ultimaCartola || 'sin'}|${r.abonosAnteriores || 0}`;
-  const hayAviso = (diasCartola === null || diasCartola > 7 || r.abonosAnteriores > 0) && avisoCerrado !== claveAviso;
+  // El banco cierra dos cartolas al mes (≈20 y fin de mes) y el robot las baja
+  // los días 1 y 21: hasta ~16 días de atraso es lo normal, no una alerta.
+  const cartolaAtrasada = diasCartola === null || diasCartola > 16;
 
   const aprobar = (it, aplicaciones, via) => accion(`ap-${it.id}`, async () => {
     const res = await leer(await aprobarPagoApi(sid, { origen: it.origen, id: it.id, aplicaciones, via, confianza: it.propuesta.confianza }));
-    setUltimos((u) => [{ origen: it.origen, id: it.id, texto: `${clp(it.monto)} · ${it.pagadorNombre ? nombrePropio(it.pagadorNombre) : it.pagador || it.detalle}` }, ...u].slice(0, 10));
+    setUltimos((u) => [{ origen: it.origen, id: it.id, texto: `${clp(it.monto)} · ${quienPago(it).nombre}` }, ...u].slice(0, 10));
     setAbierto(null);
     return res;
   }, (res) => (res.ventaNueva ? 'Pago verificado (venta nueva)' : `Aplicado a ${res.aplicado.map((a) => `factura ${a.folio}`).join(', ')}${res.sobra ? ` · sobran ${clp(res.sobra)}` : ''}`));
@@ -567,13 +618,10 @@ export default function BandejaPagos() {
   const ligar = (it, cobroId) => accion(`li-${it.id}`, async () => { const x = await leer(await ligarYaPagadaApi(sid, { origen: it.origen, id: it.id, cobroId })); setAbierto(null); return x; },
     (res) => `Vinculado a la factura ${res.folio}`);
 
-  // Al abrir un pago queda elegida la factura propuesta (o ninguna, si hay que elegir).
   const abrir = (it) => {
     setAbierto((a) => (a === it.id ? null : it.id));
     setElegidas((e) => (e[it.id] ? e : { ...e, [it.id]: it.propuesta.aplicaciones.map((a) => a.cobroId) }));
   };
-  // Tocar una factura la quita o, si al pago le queda plata, la suma (04-11-2026:
-  // antes dejaba sola esa y no había cómo volver a las tres de KEOA GROUP).
   const elegir = (it, cobroId) => setElegidas((e) => ({
     ...e, [it.id]: alternarFactura(e[it.id] || [], cobroId, facturasDe(it), it.monto),
   }));
@@ -587,23 +635,40 @@ export default function BandejaPagos() {
     );
   }
 
-  const tarjetas = [
-    { id: 'todos', titulo: 'Todos los pendientes', n: items.length, monto: totalDe(items) },
-    ...GRUPOS.map((g) => ({ id: g.id, titulo: g.titulo, n: conteo[g.id].length, monto: totalDe(conteo[g.id]), punto: g.punto })),
-  ];
-  const gruposVisibles = GRUPOS.filter((g) => (vista === 'todos' || vista === g.id) && porGrupo[g.id].length > 0);
+  // Con búsqueda o filtros se muestran todas las listas; sin ellos, solo la pestaña.
+  const gruposVisibles = GRUPOS.filter((g) => (filtrando || g.id === vistaActiva) && porGrupo[g.id].length > 0);
   const nVisibles = gruposVisibles.reduce((s, g) => s + porGrupo[g.id].length, 0);
+  const nDepositos = datos?.depositos?.length || 0;
+  const nEnlaces = datos?.enlacesPorAnular?.length || 0;
+  const alternarPanel = (p) => setPanel((x) => (x === p ? null : p));
+
+  const Chip = ({ tono = 'slate', activo, onClick, children, title }) => {
+    const tonos = {
+      slate: 'bg-white text-slate-600 ring-[#efe8dd] hover:ring-slate-300',
+      amber: 'bg-amber-50 text-amber-800 ring-amber-200 hover:ring-amber-300',
+      emerald: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
+    };
+    const Tag = onClick ? 'button' : 'span';
+    return (
+      <Tag onClick={onClick} title={title}
+        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] ring-1 ring-inset ${tonos[tono]} ${activo ? 'ring-slate-500' : ''}`}>
+        {children}
+      </Tag>
+    );
+  };
 
   return (
     <div className="flex flex-col gap-3">
-      {/* Resumen: cada tarjeta es también el filtro de su grupo */}
-      <div className="rounded-xl border border-[#efe8dd] bg-white p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* 1 · Total y pestañas */}
+      <div className="rounded-xl border border-[#efe8dd] bg-white">
+        <div className="flex flex-wrap items-start justify-between gap-2 px-4 pt-3">
           <div className="min-w-0">
-            <p className="text-xs text-slate-500">
-              <span className="font-medium text-slate-900">{items.length} pagos por {clp(r.totalPorAprobar)}</span> esperan visto bueno. Ninguna factura queda pagada sin él.
+            <p className="text-sm text-slate-900">
+              <span className="font-semibold tabular-nums">{items.length} pagos</span>
+              <span className="text-slate-500"> por </span>
+              <span className="font-semibold tabular-nums">{clp(r.totalPorAprobar)}</span>
+              <span className="text-slate-500"> esperan tu visto bueno</span>
             </p>
-            {/* Flow se trae solo cada día (19-10-2026); el botón queda para traerlo ya. */}
             <p className={`mt-0.5 flex items-center gap-1 text-[11px] ${automatico.tono === 'amber' ? 'text-amber-700' : 'text-slate-400'}`}>
               <RefreshCw size={10} className="shrink-0" /> {automatico.texto}
             </p>
@@ -613,47 +678,85 @@ export default function BandejaPagos() {
             {ocupado === 'sync' ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Traer pagos de Flow
           </button>
         </div>
-        <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-          {tarjetas.map((t) => {
-            const activa = vista === t.id;
+
+        <nav className="mt-3 flex gap-1 overflow-x-auto border-b border-[#efe8dd] px-3" aria-label="Listas de pagos">
+          {GRUPOS.map((g, i) => {
+            const activa = !filtrando && vistaActiva === g.id;
+            const n = conteo[g.id].length;
             return (
-              <button key={t.id} onClick={() => setVista(t.id)}
-                className={`text-left rounded-lg px-3 py-2 ring-1 transition-colors ${activa ? 'bg-slate-900 ring-slate-900 text-white' : 'bg-white ring-[#efe8dd] hover:ring-slate-300 text-slate-700'} ${t.id === 'ligar' && !activa ? 'opacity-80' : ''}`}>
-                <span className="flex items-center gap-1.5 text-[11px]">
-                  {t.punto && <span className={`h-1.5 w-1.5 rounded-full ${t.punto}`} />}
-                  <span className="truncate">{t.titulo}</span>
+              <button key={g.id} onClick={() => { setVista(g.id); setQ(''); setMes(''); setDesdeDias(''); }}
+                className={`relative shrink-0 px-3 pb-2.5 pt-1 text-left transition-colors ${activa ? 'text-slate-900' : 'text-slate-500 hover:text-slate-800'}`}>
+                <span className="flex items-center gap-1.5 text-xs font-medium">
+                  <span className="text-[10px] text-slate-400 tabular-nums">{i + 1}</span>
+                  <span className={`h-1.5 w-1.5 rounded-full ${g.punto}`} />
+                  {g.titulo}
+                  <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${activa ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}`}>{n}</span>
                 </span>
-                <span className="mt-0.5 flex items-baseline justify-between gap-2">
-                  <span className="text-lg font-semibold tabular-nums leading-tight">{t.n}</span>
-                  <span className={`text-[11px] tabular-nums ${activa ? 'text-slate-300' : 'text-slate-400'}`}>{clp(t.monto)}</span>
-                </span>
+                <span className="block pl-[22px] text-[10px] tabular-nums text-slate-400">{clp(totalDe(conteo[g.id]))}</span>
+                {activa && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-slate-900" />}
               </button>
             );
           })}
-        </div>
-      </div>
+        </nav>
 
-      {/* Aviso de la cartola, en una línea y descartable */}
-      {hayAviso && (
-        <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
-          <AlertTriangle size={14} className="mt-px shrink-0" />
-          <p className="flex-1">
-            {diasCartola === null
-              ? <>No hay cartola de {r.empresaPropia || 'la oficina'}: las transferencias directas no aparecen. </>
-              : diasCartola > 7 && <>Cartola desactualizada: la última es del <b>{dia(r.ultimaCartola)}</b>, las transferencias posteriores no aparecen. Súbela en «Cuentas y movimientos». </>}
-            {r.abonosAnteriores > 0 && (
-              <>
-                {r.abonosAnteriores} abonos anteriores al {dia(r.desde)} siguen sin revisar.{' '}
-                <button disabled={!!ocupado} className="underline font-medium hover:text-amber-950"
-                  onClick={() => { if (window.confirm(`Se archivan ${r.abonosAnteriores} abonos anteriores al ${dia(r.desde)} como históricos. No cambia ninguna factura. ¿Seguir?`)) accion('arc', async () => leer(await archivarAnterioresApi(sid, r.desde)), (x) => `${x.archivados} abonos archivados`); }}>
-                  Archivarlos como históricos
-                </button>
-              </>
-            )}
-          </p>
-          <button onClick={() => { setAvisoCerrado(claveAviso); guardarLS(LS_AVISO, claveAviso); }} className="text-amber-700 hover:text-amber-950" aria-label="Cerrar aviso"><X size={14} /></button>
+        {/* 2 · Orden de la cuenta: lo que no es aprobar pagos */}
+        <div className="flex flex-wrap items-center gap-1.5 px-4 py-2.5">
+          <span className="mr-1 text-[11px] text-slate-400">Orden de la cuenta:</span>
+          <Chip tono={cartolaAtrasada ? 'amber' : 'emerald'}
+            title="El robot descarga la cartola del BCI los días 1 y 21. Para traerla ya: «Cuentas y movimientos» → Actualizar.">
+            <Landmark size={11} />
+            {diasCartola === null ? 'Sin cartola de la oficina' : `Cartola al ${dia(r.ultimaCartola)}`}
+            {!cartolaAtrasada && <span className="text-emerald-600">· al día</span>}
+          </Chip>
+          {nDepositos > 0 && (
+            <Chip activo={panel === 'depositos'} onClick={() => alternarPanel('depositos')}>
+              <HelpCircle size={11} /> {nDepositos} depósitos de Flow por explicar <ChevronDown size={11} className={panel === 'depositos' ? 'rotate-180' : ''} />
+            </Chip>
+          )}
+          {nEnlaces > 0 && (
+            <Chip tono="amber" activo={panel === 'enlaces'} onClick={() => alternarPanel('enlaces')}>
+              <AlertTriangle size={11} /> {nEnlaces} enlaces de Flow por anular <ChevronDown size={11} className={panel === 'enlaces' ? 'rotate-180' : ''} />
+            </Chip>
+          )}
+          {r.abonosAnteriores > 0 && (
+            <Chip onClick={() => { if (window.confirm(`Se archivan ${r.abonosAnteriores} abonos anteriores al ${dia(r.desde)} como históricos. No cambia ninguna factura. ¿Seguir?`)) accion('arc', async () => leer(await archivarAnterioresApi(sid, r.desde)), (x) => `${x.archivados} abonos archivados`); }}
+              title="Abonos de la cartola anteriores a la ventana de conciliación. Archivarlos no cambia ninguna factura.">
+              <Inbox size={11} /> {r.abonosAnteriores} abonos antiguos · archivar
+            </Chip>
+          )}
         </div>
-      )}
+
+        {panel === 'depositos' && nDepositos > 0 && (
+          <div className="border-t border-[#efe8dd] bg-slate-50/50">
+            <p className="px-4 pt-2 text-[11px] text-slate-500">Flow junta varios pagos en un solo depósito al banco: no son pagos nuevos, solo hay que marcarlos como explicados.</p>
+            {datos.depositos.map((d) => (
+              <div key={d.id} className="flex flex-wrap items-center gap-3 px-4 py-2 text-xs border-b border-slate-100 last:border-0">
+                <span className="tabular-nums text-slate-500 w-16">{diaCorto(d.fecha)}</span>
+                <span className="font-semibold tabular-nums text-slate-900 w-20">{clp(d.monto)}</span>
+                <span className="flex-1 text-slate-600">{d.pagoIds.length} pago(s) de Flow depositados el {dia(d.fechaDeposito)}</span>
+                <button disabled={!!ocupado} onClick={() => accion(`dep-${d.id}`, async () => leer(await marcarDepositoFlowApi(sid, d.id, d.pagoIds)), () => 'Depósito explicado')}
+                  className={BTN.secundario}>Marcar explicado</button>
+              </div>
+            ))}
+          </div>
+        )}
+        {/* Flow no anula órdenes por API: este enlace aún se puede pagar (04-11-2026) */}
+        {panel === 'enlaces' && nEnlaces > 0 && (
+          <div className="border-t border-amber-200 bg-amber-50/40">
+            <p className="px-4 pt-2 text-[11px] text-amber-900">
+              Sus facturas ya no se cobran, pero el cliente todavía puede pagar el enlace y pagaría dos veces. En Flow: «Tus ventas» → «Pendientes» → abre el cobro → «Anular». Después «Traer pagos de Flow» los saca de aquí.
+            </p>
+            {datos.enlacesPorAnular.map((e) => (
+              <div key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2 text-xs border-b border-amber-100 last:border-0">
+                <span className="tabular-nums font-medium text-slate-900">Orden {e.ordenFlow || e.orden}</span>
+                <span className="font-semibold tabular-nums text-slate-900">{clp(e.monto)}</span>
+                <span className="flex-1 min-w-0 truncate text-slate-600">Factura {e.folio} · {e.empresa}</span>
+                <span className={e.vence ? 'text-slate-500' : 'font-medium text-rose-700'}>{e.vence ? `Vence el ${dia(e.vence)}` : 'No vence'}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Deshacer lo último */}
       {ultimos.length > 0 && (
@@ -669,20 +772,33 @@ export default function BandejaPagos() {
         </div>
       )}
 
-      {/* Búsqueda y filtros, en una sola barra */}
+      {/* Búsqueda y filtros (buscan en las cuatro listas) */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        {/* DE DÓNDE VIENE EL PAGO (30-11-2026): Flow o banco, con cuántos hay. */}
+        <div className="inline-flex shrink-0 rounded-md border border-[#efe8dd] bg-white p-0.5" role="group" aria-label="Origen del pago">
+          {[
+            { id: '', texto: 'Todo', n: items.length, activo: 'bg-slate-900 text-white' },
+            { id: 'flow', texto: 'Flow', n: items.filter((x) => x.origen === 'flow').length, icono: CreditCard, activo: 'bg-violet-600 text-white' },
+            { id: 'banco', texto: 'Banco', n: items.filter((x) => x.origen === 'banco').length, icono: Landmark, activo: 'bg-blue-600 text-white' },
+          ].map((o) => {
+            const Icono = o.icono;
+            const on = medio === o.id;
+            return (
+              <button key={o.id || 'todo'} onClick={() => setMedio(o.id)}
+                className={`inline-flex items-center gap-1.5 h-7 px-3 rounded text-xs font-medium transition-colors ${on ? o.activo : 'text-slate-600 hover:bg-slate-50'}`}>
+                {Icono && <Icono size={12} />} {o.texto}
+                <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${on ? 'bg-white/25' : 'bg-slate-100 text-slate-500'}`}>{o.n}</span>
+              </button>
+            );
+          })}
+        </div>
         <div className="relative flex-1 min-w-0">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar persona, correo, empresa, folio o monto"
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar en todas las listas: persona, RUT, correo, empresa, folio o monto"
             className="w-full h-8 pl-9 pr-8 text-xs rounded-md border border-[#efe8dd] bg-white outline-none focus:border-slate-400" />
           {q && <button onClick={() => setQ('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700" aria-label="Limpiar"><X size={14} /></button>}
         </div>
-        <div className="grid grid-cols-[1fr_1.5fr_1fr] gap-2 sm:flex">
-          <select value={medio} onChange={(e) => setMedio(e.target.value)} className={select} aria-label="Medio de pago">
-            <option value="">Medio</option>
-            <option value="flow">Flow</option>
-            <option value="banco">Transferencia</option>
-          </select>
+        <div className="grid grid-cols-2 gap-2 sm:flex">
           <select value={mes} onChange={(e) => setMes(e.target.value)} className={select} aria-label="Mes de servicio de la factura">
             <option value="">Mes de servicio</option>
             {meses.map((m) => <option key={m} value={m}>Servicio {mesCorto(m)}</option>)}
@@ -698,23 +814,25 @@ export default function BandejaPagos() {
         )}
       </div>
 
-      {/* Los grupos */}
+      {/* 3 · La lista */}
       {nVisibles === 0 && (
         <div className="rounded-xl border border-[#efe8dd] bg-white py-12 text-center">
           <Inbox size={22} className="mx-auto text-slate-300" />
-          <p className="mt-2 text-sm text-slate-600">{filtrando ? 'Ningún pago coincide con los filtros.' : 'No hay pagos en esta vista.'}</p>
+          <p className="mt-2 text-sm text-slate-600">{filtrando ? 'Ningún pago coincide con la búsqueda.' : 'Esta lista está vacía. ¡Bien!'}</p>
         </div>
       )}
       {gruposVisibles.map((g) => {
         const lista = porGrupo[g.id];
-        const plegado = g.id === 'ligar' && vista === 'todos' && !verLigar && !filtrando;
         return (
           <section key={g.id} className="rounded-xl border border-[#efe8dd] bg-white">
-            <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-t-xl border-b border-[#efe8dd] px-4 py-2">
+            <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-t-xl border-b border-[#efe8dd] px-4 py-2.5">
               <span className={`h-2 w-2 rounded-full ${g.punto}`} />
-              <span className="text-[13px] font-semibold text-slate-900">{g.titulo}</span>
-              <span className="text-xs text-slate-500 tabular-nums">{lista.length} · {clp(totalDe(lista))}</span>
-              <span className="hidden md:inline text-xs text-slate-400 truncate">{g.ayuda}</span>
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-slate-900">
+                  {g.titulo} <span className="font-normal text-slate-500 tabular-nums">· {lista.length} · {clp(totalDe(lista))}</span>
+                </p>
+                <p className="text-[11px] text-slate-500">{g.ayuda}</p>
+              </div>
               <span className="flex-1" />
               {g.id === 'aprobar' && r.enBloque > 0 && (
                 <button disabled={!!ocupado}
@@ -724,29 +842,19 @@ export default function BandejaPagos() {
                 </button>
               )}
               {g.id === 'ligar' && (
-                <>
-                  <button disabled={!!ocupado || !r.registrados}
-                    onClick={() => accion('reg', async () => leer(await aprobarEnBloqueApi(sid, 'registrados')), (x) => `${x.aprobados} pago(s) vinculados a facturas ya pagadas${x.saltados.length ? ` · ${x.saltados.length} saltados` : ''}`)}
-                    className={BTN.vincular}>
-                    {ocupado === 'reg' ? <Loader2 size={13} className="animate-spin" /> : <Link2 size={13} />} Vincular los {r.registrados || 0}
-                  </button>
-                  {vista === 'todos' && !filtrando && (
-                    <button onClick={() => setVerLigar((v) => !v)} className={BTN.fantasma}>
-                      {plegado ? 'Ver' : 'Ocultar'} <ChevronDown size={13} className={plegado ? '' : 'rotate-180'} />
-                    </button>
-                  )}
-                </>
+                <button disabled={!!ocupado || !r.registrados}
+                  onClick={() => accion('reg', async () => leer(await aprobarEnBloqueApi(sid, 'registrados')), (x) => `${x.aprobados} pago(s) vinculados a facturas ya pagadas${x.saltados.length ? ` · ${x.saltados.length} saltados` : ''}`)}
+                  className={BTN.vincular}>
+                  {ocupado === 'reg' ? <Loader2 size={13} className="animate-spin" /> : <Link2 size={13} />} Vincular los {r.registrados || 0}
+                </button>
               )}
             </header>
-            <p className="md:hidden px-4 pt-2 text-[11px] text-slate-400">{g.ayuda}</p>
-            {!plegado && (
-              <div className={`hidden lg:grid ${COLUMNAS} gap-x-4 px-4 pt-2 pb-1 text-[11px] text-slate-400 border-b border-slate-100`}>
-                <span>Fecha</span><span className="pl-[19px]">Quién pagó</span><span>Qué decía el pago</span>
-                <span>{g.id === 'elegir' ? 'Facturas posibles' : g.id === 'sinFactura' ? 'A quién se atribuye' : 'Se aplica a'}</span>
-                <span className="text-right">Monto</span><span />
-              </div>
-            )}
-            {!plegado && lista.map((it) => (
+            <div className={`hidden lg:grid ${COLUMNAS} gap-x-4 px-4 pt-2 pb-1 text-[11px] text-slate-400 border-b border-slate-100`}>
+              <span>Fecha</span><span className="pl-[19px]">Quién pagó</span>
+              <span>{g.id === 'elegir' ? 'Facturas posibles' : g.id === 'sinFactura' ? 'Por qué no calza' : 'Factura'}</span>
+              <span className="text-right">Monto</span><span />
+            </div>
+            {lista.map((it) => (
               <Fila key={`${it.origen}-${it.id}`} it={it} grupo={g.id} ocupado={ocupado}
                 abierto={abierto === it.id}
                 onAbrir={() => abrir(it)}
@@ -757,56 +865,9 @@ export default function BandejaPagos() {
                 onBuscar={() => setEligiendo(it)}
                 onDescartar={() => setDescartando(it)} />
             ))}
-            {plegado && (
-              <button onClick={() => setVerLigar(true)} className="w-full px-4 py-2.5 text-left text-xs text-slate-500 hover:bg-slate-50 rounded-b-xl">
-                {lista.length} pagos de facturas que ya se marcaron pagadas a mano. Ver la lista
-              </button>
-            )}
           </section>
         );
       })}
-
-      {/* Depósitos de Flow en la cartola */}
-      {datos?.depositos?.length > 0 && (
-        <section className="rounded-xl border border-[#efe8dd] bg-white">
-          <header className="flex flex-wrap items-center gap-2 border-b border-[#efe8dd] px-4 py-2">
-            <HelpCircle size={13} className="text-slate-400" />
-            <span className="text-[13px] font-semibold text-slate-900">Depósitos de Flow en el banco</span>
-            <span className="text-xs text-slate-500">Flow junta varios pagos en un solo depósito: no son pagos nuevos.</span>
-          </header>
-          {datos.depositos.map((d) => (
-            <div key={d.id} className="flex flex-wrap items-center gap-3 px-4 py-2 text-xs border-b border-slate-100 last:border-0">
-              <span className="tabular-nums text-slate-500 w-16">{diaCorto(d.fecha)}</span>
-              <span className="font-semibold tabular-nums text-slate-900">{clp(d.monto)}</span>
-              <span className="flex-1 text-slate-600">= {d.pagoIds.length} pago(s) de Flow depositados el {dia(d.fechaDeposito)}</span>
-              <button disabled={!!ocupado} onClick={() => accion(`dep-${d.id}`, async () => leer(await marcarDepositoFlowApi(sid, d.id, d.pagoIds)), () => 'Depósito explicado')}
-                className={BTN.secundario}>Marcar explicado</button>
-            </div>
-          ))}
-        </section>
-      )}
-
-      {/* Flow no anula órdenes por API: este enlace aún se puede pagar (04-11-2026) */}
-      {datos?.enlacesPorAnular?.length > 0 && (
-        <section className="rounded-xl border border-amber-200 bg-white">
-          <header className="border-b border-amber-200 bg-amber-50/70 rounded-t-xl px-4 py-2">
-            <p className="flex items-center gap-2 text-[13px] font-semibold text-amber-900">
-              <AlertTriangle size={13} className="shrink-0" /> {datos.enlacesPorAnular.length} enlaces de pago por anular en Flow
-            </p>
-            <p className="mt-0.5 text-xs text-amber-900">
-              Sus facturas ya no se cobran, pero el cliente todavía puede pagarlos y pagaría dos veces. En Flow: «Tus ventas», «Pendientes», abre el cobro y presiona «Anular». Después, «Traer pagos de Flow» los saca de esta lista.
-            </p>
-          </header>
-          {datos.enlacesPorAnular.map((e) => (
-            <div key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2 text-xs border-b border-slate-100 last:border-0">
-              <span className="tabular-nums font-medium text-slate-900">Orden Flow {e.ordenFlow || e.orden}</span>
-              <span className="font-semibold tabular-nums text-slate-900">{clp(e.monto)}</span>
-              <span className="flex-1 min-w-0 truncate text-slate-600">Factura {e.folio} · {e.empresa}</span>
-              <span className={e.vence ? 'text-slate-500' : 'font-medium text-rose-700'}>{e.vence ? `Vence el ${dia(e.vence)}` : 'No vence'}</span>
-            </div>
-          ))}
-        </section>
-      )}
 
       {eligiendo && (
         <ElegirFactura item={eligiendo} pendientes={datos?.pendientes || []} onCerrar={() => setEligiendo(null)}

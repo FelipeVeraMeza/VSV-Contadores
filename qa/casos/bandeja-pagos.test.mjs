@@ -166,7 +166,8 @@ describe('K · avisosDe con los textos REALES del motor', () => {
 describe('K · la pantalla', () => {
     test('K49e · la bandeja muestra los enlaces por anular y dice cómo hacerlo en Flow', () => {
         const src = readFileSync(new URL('../../src/components/bancos/BandejaPagos.jsx', import.meta.url), 'utf8');
-        assert.match(src, /datos\?\.enlacesPorAnular\?\.length > 0/);
+        // 30-11-2026: ahora es un chip de «Orden de la cuenta» que abre la lista.
+        assert.match(src, /datos\?\.enlacesPorAnular\?\.length/);
         assert.match(src, /Tus ventas/);
         assert.match(src, /Anular/);
     });
@@ -368,8 +369,10 @@ describe('L · facturasDe, debeDe, cuadre y mesesDe', () => {
 describe('L · la pantalla y el servidor', () => {
     const pantalla = readFileSync(new URL('../../src/components/bancos/BandejaPagos.jsx', import.meta.url), 'utf8');
     const servidor = readFileSync(new URL('../../src/services/flow/pagosFlow.js', import.meta.url), 'utf8');
-    test('L47 P · cada fila muestra quién pagó, qué decía, a qué se aplica y el mes de servicio', () => {
-        for (const t of ['Quién pagó', 'Qué decía el pago', 'Se aplica a', 'servicio ']) assert.ok(pantalla.includes(t), t);
+    // 30-11-2026: «Qué decía el pago» pasó al detalle (en las transferencias repetía
+    // la glosa tres veces); la fila muestra quién pagó, la factura y el mes de servicio.
+    test('L47 P · cada fila muestra quién pagó, a qué factura va y el mes de servicio', () => {
+        for (const t of ['Quién pagó', 'Factura', 'servicio ', 'pagadorDeGlosa']) assert.ok(pantalla.includes(t), t);
     });
     test('L48 P · el detalle explica el pago, quién es y por qué esa factura, con su vencimiento', () => {
         for (const t of ['1 · El pago', '2 · Quién pagó', '3 · Por qué esta factura', 'Vence', 'Emitida', 'Servicio']) assert.ok(pantalla.includes(t), t);

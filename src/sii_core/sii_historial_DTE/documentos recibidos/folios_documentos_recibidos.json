@@ -916,5 +916,107 @@
         "montoIva": 53483
       }
     }
+  },
+  {
+    "rutEmisor": "76644017-7",
+    "razonSocial": "FLOW PAGOS CHILE SPA",
+    "documento": "Factura Electronica",
+    "folio": "22683",
+    "fecha": "2026-11-30",
+    "montoTotal": 9343,
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "receptorRut": "78.306.207-0",
+        "receptorNombre": "VOLLAIRE Y OLIVOS SIMPLE PYME",
+        "montoNeto": 7851,
+        "montoIva": 1492
+      }
+    }
+  },
+  {
+    "rutEmisor": "78371876-6",
+    "razonSocial": "IMPORTADORA Y EXPORTADORA NUVELLA SPA",
+    "documento": "Factura Electronica",
+    "folio": "960",
+    "fecha": "2026-11-29",
+    "montoTotal": 61910,
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "receptorRut": "78.306.207-0",
+        "receptorNombre": "VOLLAIRE Y OLIVOS SIMPLE PYME",
+        "montoNeto": 52025,
+        "montoIva": 9885
+      }
+    }
+  },
+  {
+    "rutEmisor": "97006000-6",
+    "razonSocial": "BANCO DE CREDITO E INVERSIONES",
+    "documento": "Factura Electronica",
+    "folio": "31162917",
+    "fecha": "2026-11-09",
+    "montoTotal": 6140,
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "receptorRut": "78.306.207-0",
+        "receptorNombre": "VOLLAIRE Y OLIVOS SIMPLE PYME",
+        "montoNeto": 5160,
+        "montoIva": 980
+      }
+    }
+  },
+  {
+    "rutEmisor": "76644017-7",
+    "razonSocial": "FLOW PAGOS CHILE SPA",
+    "documento": "Factura Electronica",
+    "folio": "19510",
+    "fecha": "2026-10-31",
+    "montoTotal": 1079,
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "receptorRut": "78.306.207-0",
+        "receptorNombre": "VOLLAIRE Y OLIVOS SIMPLE PYME",
+        "montoNeto": 907,
+        "montoIva": 172
+      }
+    }
+  },
+  {
+    "rutEmisor": "76830014-3",
+    "razonSocial": "FLOW S A",
+    "documento": "Factura Electronica",
+    "folio": "554805",
+    "fecha": "2026-10-31",
+    "montoTotal": 56379,
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "receptorRut": "78.306.207-0",
+        "receptorNombre": "VOLLAIRE Y OLIVOS SIMPLE PYME",
+        "montoNeto": 47377,
+        "montoIva": 9002
+      }
+    }
+  },
+  {
+    "rutEmisor": "97006000-6",
+    "razonSocial": "BANCO DE CREDITO E INVERSIONES",
+    "documento": "Factura Electronica",
+    "folio": "30975877",
+    "fecha": "2026-10-08",
+    "montoTotal": 6115,
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "receptorRut": "78.306.207-0",
+        "receptorNombre": "VOLLAIRE Y OLIVOS SIMPLE PYME",
+        "montoNeto": 5139,
+        "montoIva": 976
+      }
+    }
   }
 ]

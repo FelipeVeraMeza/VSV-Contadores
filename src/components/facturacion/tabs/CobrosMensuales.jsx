@@ -520,7 +520,7 @@ const Kpi = ({ label, value, sub, acento = 'text-slate-900', onClick, activo, ti
 };
 
 const CobrosMensuales = () => {
-  const { user } = useAuth();
+  const { user, selectedCompany: empresaElegida } = useAuth();
   // El mes puede venir en la dirección (?periodo=2026-01), desde el Resumen:
   // «quedó por emitir en enero → revisar». Nunca un mes futuro.
   const [periodo, setPeriodo] = useState(() => {
@@ -1388,6 +1388,26 @@ const CobrosMensuales = () => {
   const emitiblesVisibles = listaVisible.filter(it => esEmitible(it) && !yaFacturadoEsteMes(it));
   const todasVisiblesMarcadas = emitiblesVisibles.length > 0 && emitiblesVisibles.every(it => seleccion.has(it._key));
 
+  // CON UNA EMPRESA CLIENTE ELEGIDA, SUS COBROS · 30-11-2026
+  // Tarea «COBRANZA · Al entrar como empresa cliente, ver SUS cobros»: con AMIL
+  // SPA elegida arriba la pantalla mostraba los 103 cobros de la oficina. El Cobro
+  // del Mes es la cobranza de la oficina a sus clientes; una empresa cliente no
+  // tiene cobranza propia en Octopus, así que se dice eso en vez de mostrar la
+  // cartera ajena (MR PASTA, que no cobra a nadie, ve «sin información»).
+  if (empresaElegida && empresaElegida.esPrincipal !== true) {
+    return (
+      <div className="flex flex-1 items-center justify-center p-8" data-testid="cobros-sin-informacion">
+        <div className="max-w-md rounded-xl border border-[#efe8dd] bg-white p-6 text-center">
+          <p className="text-sm font-semibold text-slate-900">Sin información de cobranza para {empresaElegida.razonSocial || empresaElegida.razon_social || 'esta empresa'}</p>
+          <p className="mt-2 text-xs text-slate-500">
+            El Cobro del Mes es la cobranza de la oficina a sus clientes. Esta empresa no tiene cobros propios registrados en Octopus.
+            Para ver la cobranza de la oficina, elige la empresa principal arriba (o «Todas las empresas»).
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     // Ocupa el alto del panel: la tabla se estira hasta el pie y hace scroll ella
     // misma cuando hay más filas de las que caben. Dejarla con alto natural sacaba
@@ -1607,6 +1627,15 @@ const CobrosMensuales = () => {
             Mes actual
           </button>
         )}
+        {/* LAS TRES FECHAS, EN UNA LÍNEA · 30-11-2026. Tarea «FACTURADOR · Que se
+            entienda qué mes se está cobrando»: la pantalla mostraba el mes del
+            servicio, el de emisión y el vencimiento sin decir cómo se relacionan.
+            Regla del ciclo: el servicio de un mes se factura a fin de ese mes (o a
+            inicios del siguiente) y vence el 5 del mes siguiente. */}
+        <span className="text-[11px] text-slate-500 whitespace-nowrap flex-shrink-0"
+              title="El servicio de un mes se factura a fin de ese mes (o a inicios del siguiente) y vence el día 5 del mes siguiente.">
+          Se emite a fin de mes · vence el 5 de {new Date(`${mesRelativo(periodo, 1)}-02`).toLocaleDateString('es-CL', { month: 'long' })}
+        </span>
         <div className="flex flex-wrap gap-0.5 bg-slate-100/70 p-0.5 rounded-lg w-fit">
           {FILTROS.map(f => (
             <button key={f.id} onClick={() => setFiltro(f.id)}

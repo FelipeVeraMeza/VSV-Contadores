@@ -481,7 +481,7 @@ const DocumentosDTE = () => {
                 <FileText size={20} />
             </div>
             <div>
-                <h2 className="text-slate-900 font-black uppercase tracking-tighter text-lg">Bóveda de Documentos</h2>
+                <h2 className="text-slate-900 font-black uppercase tracking-tighter text-lg">Documentos tributarios</h2>
                 <p className="text-[10px] text-emerald-600 font-bold uppercase tracking-widest">
                     {isModoGlobalActivo ? '🌐 TODAS LAS EMPRESAS' : formatDisplay(selectedCompany?.razon_social || selectedCompany?.razonSocial)}
                 </p>
@@ -740,7 +740,7 @@ const DocumentosDTE = () => {
                     <td colSpan={6} className="py-24 text-center">
                       <Loader2 className={`h-10 w-10 animate-spin mx-auto mb-4 ${tipoVista === 'VENTAS' ? 'text-blue-500' : 'text-emerald-500'}`} />
                       <p className={`text-[10px] font-black uppercase tracking-widest animate-pulse italic ${tipoVista === 'VENTAS' ? 'text-blue-600' : 'text-emerald-600'}`}>
-                        Cargando bóveda {isModoGlobalActivo ? 'global' : 'local'}...
+                        Cargando documentos {isModoGlobalActivo ? 'de todas las empresas' : 'de la empresa'}...
                       </p>
                     </td>
                   </motion.tr>
@@ -848,7 +848,7 @@ const DocumentosDTE = () => {
                     <td colSpan={6} className="py-24 text-center">
                       <FileWarning size={56} className="text-slate-600 mx-auto mb-4" />
                       <p className="text-slate-900 font-black uppercase tracking-tighter italic text-xl">
-                        Bóveda Vacía
+                        No hay documentos
                       </p>
                       <p className="text-xs text-slate-400 max-w-[300px] mx-auto uppercase tracking-widest mt-2 leading-relaxed">
                         {searchTerm

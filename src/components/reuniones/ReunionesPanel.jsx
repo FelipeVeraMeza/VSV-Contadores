@@ -310,7 +310,9 @@ const ReunionesPanel = () => {
     useEffect(() => {
         (async () => {
             try { const r = await getCatalogosApi(getSessionId()); const d = await r.json();
-                  if (d.success) setUsuarios(d.ejecutivos || []); } catch { /* */ }
+                  // Reuniones SÍ invita clientes: el catálogo los manda aparte
+                  // desde el 30-11-2026 (los ejecutivos ya no los traen).
+                  if (d.success) setUsuarios([...(d.ejecutivos || []), ...(d.cuentasCliente || [])]); } catch { /* */ }
         })();
     }, []);
 

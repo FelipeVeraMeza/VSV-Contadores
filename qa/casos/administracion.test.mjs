@@ -61,7 +61,10 @@ describe('N · último acceso y empresas en la tabla', () => {
 describe('N · formulario de usuario', () => {
     test('N13 P · usuario válido editado sin clave', () => assert.deepEqual(validarUsuario(usuarioOk, false), {}));
     test('N14 C · nuevo sin clave', () => assert.ok(validarUsuario(usuarioOk, true).clave));
-    test('N15 P · nuevo con clave de 8', () => assert.deepEqual(validarUsuario({ ...usuarioOk, clave: '12345678' }, true), {}));
+    // 01-12-2026: la regla única de src/lib/politicaClave.js. «12345678» ya no pasa.
+    test('N15 P · nuevo con una clave de letras y números', () => assert.deepEqual(validarUsuario({ ...usuarioOk, clave: 'Hoja9Verde' }, true), {}));
+    test('N15b C · nuevo con 12345678 (clave conocida, sin letras)', () => assert.ok(validarUsuario({ ...usuarioOk, clave: '12345678' }, true).clave));
+    test('N15c P · nuevo por invitación no lleva clave', () => assert.deepEqual(validarUsuario({ ...usuarioOk, invitar: true }, true), {}));
     test('N16 C · clave nueva corta al editar', () => assert.ok(validarUsuario({ ...usuarioOk, clave: '123' }, false).clave));
     test('N17 C · RUT con dígito verificador malo', () => assert.ok(validarUsuario({ ...usuarioOk, rut: '11.030.124-4' }, false).rut));
     test('N18 C · correo sin dominio', () => assert.ok(validarUsuario({ ...usuarioOk, email: 'juan@' }, false).email));

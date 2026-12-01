@@ -20,6 +20,7 @@ import {
 import { toast } from '@/components/ui/use-toast';
 import EditorRico from '@/components/comunicaciones/EditorRico';
 import { aHtmlEditor } from '@/components/comunicaciones/CuerpoCorreo';
+import { olvidarPlantillas } from '@/components/crm/PlantillaRapida';
 import {
     listarPlantillasCorreoApi, guardarPlantillaCorreoApi,
     eliminarPlantillaCorreoApi, camposCorreoApi,
@@ -41,7 +42,8 @@ const VACIA = {
 // se armó, y acá no hay ninguno cargado. Se toleran las que ya estaban; una
 // marca nueva mal escrita sigue saltando, que es para lo que sirve el aviso.
 const marcasDe = (texto) =>
-    [...String(texto || '').matchAll(/\{\{\s*([\w.]+)\s*\}\}/g)].map(m => m[1]);
+    // Con o sin valor por defecto: {{giro}} o {{giro|sin giro}} (30-11-2026).
+    [...String(texto || '').matchAll(/\{\{\s*([\w.]+)\s*(?:\|[^{}]*)?\}\}/g)].map(m => m[1]);
 
 const PlantillasCorreo = () => {
     const [plantillas, setPlantillas] = useState([]);
@@ -169,24 +171,31 @@ const PlantillasCorreo = () => {
             return;
         }
         setGuardando(true);
+        // Lo que se manda a guardar, congelado. 30-11-2026 (auditoría 03-10):
+        // antes, al terminar, `setBorrador(guardada)` reponía ESTA foto y pisaba
+        // lo que la persona siguió escribiendo mientras se guardaba.
+        const enviado = { ...borrador };
         try {
             const r = await guardarPlantillaCorreoApi(getSessionId(), {
-                nombre: borrador.nombre,
-                descripcion: borrador.descripcion,
-                asunto: borrador.asunto,
-                cuerpo: borrador.cuerpo,
-                firma: borrador.firma,
-                firmaImagen: borrador.firmaImagen,
-                compartida: borrador.compartida,
+                nombre: enviado.nombre,
+                descripcion: enviado.descripcion,
+                asunto: enviado.asunto,
+                cuerpo: enviado.cuerpo,
+                firma: enviado.firma,
+                firmaImagen: enviado.firmaImagen,
+                compartida: enviado.compartida,
                 marcasExtra: original ? marcasDe(`${original.asunto} ${original.cuerpo}`) : [],
-            }, borrador.id);
+            }, enviado.id);
             const d = await r.json();
             if (!d.success) throw new Error(d.message);
-            toast({ title: borrador.id ? 'Plantilla actualizada' : 'Plantilla creada', description: `«${borrador.nombre.trim()}»` });
+            toast({ title: enviado.id ? 'Plantilla actualizada' : 'Plantilla creada', description: `«${enviado.nombre.trim()}»` });
+            olvidarPlantillas();        // la viñeta del CRM la ve al tiro (30-11-2026)
             await cargar();
-            const guardada = { ...borrador, id: d.plantillaId || borrador.id };
-            setBorrador(guardada);
-            setOriginal(guardada);
+            const id = d.plantillaId || enviado.id;
+            // Al borrador solo se le pone el id: lo escrito durante el guardado
+            // se conserva y queda como «cambio sin guardar» frente al original.
+            setBorrador(b => ({ ...b, id }));
+            setOriginal({ ...enviado, id });
         } catch (e) {
             toast({ variant: 'destructive', title: 'No se pudo guardar', description: e.message });
         } finally { setGuardando(false); }
@@ -201,6 +210,7 @@ const PlantillasCorreo = () => {
             const d = await r.json();
             if (!d.success) throw new Error(d.message);
             toast({ title: 'Plantilla eliminada' });
+            olvidarPlantillas();
             if (borrador.id === p.id) { setBorrador(VACIA); setOriginal(null); }
             await cargar();
         } catch (err) {
@@ -377,7 +387,8 @@ const PlantillasCorreo = () => {
                     )}
                     {!borrador.id && borrador.nombre.trim() && (
                         <span className="px-3 text-[9px] text-slate-400 self-center inline-flex items-center gap-1">
-                            <Check size={11} className="text-emerald-500" /> Se guarda como tuya
+                            {/* Decía «como tuya» aunque estuviera marcada compartida (auditoría 03-10). */}
+                            <Check size={11} className="text-emerald-500" /> {borrador.compartida ? 'Se guarda compartida con el equipo' : 'Se guarda como tuya'}
                         </span>
                     )}
                 </div>

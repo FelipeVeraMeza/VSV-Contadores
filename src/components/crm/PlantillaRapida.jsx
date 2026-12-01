@@ -33,15 +33,23 @@ const getUser = () => { try { return JSON.parse(localStorage.getItem('user') || 
 
 // Las plantillas se piden UNA vez para toda la pantalla, no una por fila: son
 // las mismas para todos y una lista de 130 prospectos dispararía 130 consultas.
-let cachePlantillas = null;
-const traerPlantillas = async () => {
-    if (cachePlantillas) return cachePlantillas;
-    const r = await listarPlantillasCorreoApi(getUser().sessionId);
+//
+// LA CACHÉ ES DE LA SESIÓN · 30-11-2026 (revisión pendiente de la auditoría
+// 03-10). Era una sola para todo el navegador y nunca se limpiaba: si alguien
+// cerraba sesión y entraba otra persona (u otra organización) en el mismo
+// navegador, veía las plantillas de la anterior; y una plantilla editada en
+// Comunicaciones seguía vieja acá hasta recargar. Ahora se guarda junto a la
+// sesión que la pidió, y Plantillas de correo la limpia al guardar o borrar.
+let cachePlantillas = null;     // { sesion, lista }
+export const traerPlantillas = async (sesion = getUser().sessionId, api = listarPlantillasCorreoApi) => {
+    if (cachePlantillas && cachePlantillas.sesion === sesion) return cachePlantillas.lista;
+    const r = await api(sesion);
     const d = await r.json();
-    cachePlantillas = (d.plantillas || d.data || []).filter((p) => p && (p.cuerpo || p.asunto));
-    return cachePlantillas;
+    const lista = (d.plantillas || d.data || []).filter((p) => p && (p.cuerpo || p.asunto));
+    cachePlantillas = { sesion, lista };
+    return lista;
 };
-/** Para cuando alguien edite las plantillas y quiera verlas sin recargar. */
+/** Se llama al guardar o borrar una plantilla, para verla sin recargar. */
 export const olvidarPlantillas = () => { cachePlantillas = null; };
 
 // El cuerpo viene en HTML. Se pasa a texto conservando los saltos de línea: un
@@ -81,10 +89,13 @@ const valoresDe = (p) => {
 
 const rellenar = (texto, p) => {
     const v = valoresDe(p);
-    return String(texto || '').replace(/\{\{\s*([\w.]+)\s*\}\}/g, (crudo, marca) => {
+    // {{marca|texto}}: si falta el dato sale el texto por defecto (30-11-2026).
+    return String(texto || '').replace(/\{\{\s*([\w.]+)\s*(?:\|([^{}]*))?\}\}/g, (crudo, marca, porDefecto) => {
         const valor = v[String(marca).toLowerCase()];
-        // Sin valor se devuelve la marca intacta: que se vea que falta.
-        return valor ? valor : crudo;
+        if (valor) return valor;
+        if (porDefecto !== undefined) return porDefecto.trim();
+        // Sin valor ni texto por defecto se devuelve la marca intacta: que se vea que falta.
+        return crudo;
     });
 };
 

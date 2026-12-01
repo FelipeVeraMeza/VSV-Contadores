@@ -8,7 +8,7 @@ import {
     editarMovimiento,
     detalleDocumentoController,
 } from "../controllers/dteConsulta.controllers.js";
-import { requireSession } from "../middleware/auth.js";
+import { requireSession, requireModulo } from "../middleware/auth.js";
 // A quién se le manda una factura por WhatsApp (FACTURADOR, 18-09-2026).
 import { destinosWhatsapp } from "../controllers/whatsappFactura.controllers.js";
 
@@ -23,10 +23,13 @@ dteConsultaRoutes.get('/documento/:id', requireSession, detalleDocumentoControll
 // Los números de un cliente, normalizados, para elegir a cuál mandarle la factura.
 // No envía nada: abre el chat y la persona adjunta el PDF (decisión de Mati, P5).
 dteConsultaRoutes.get('/whatsapp-destinos', requireSession, destinosWhatsapp);
-dteConsultaRoutes.post('/movimiento', requireSession, crearMovimientoManual);
-dteConsultaRoutes.put('/movimiento/:id', requireSession, editarMovimiento);
-dteConsultaRoutes.delete('/movimiento/:id', requireSession, eliminarMovimiento);
+// Escribir asientos es contabilidad (S5, 01-12-2026): leer el historial lo usa
+// también Facturación, pero crear, editar o borrar movimientos exige el módulo.
+const soloContabilidad = requireModulo('contabilidad');
+dteConsultaRoutes.post('/movimiento', requireSession, soloContabilidad, crearMovimientoManual);
+dteConsultaRoutes.put('/movimiento/:id', requireSession, soloContabilidad, editarMovimiento);
+dteConsultaRoutes.delete('/movimiento/:id', requireSession, soloContabilidad, eliminarMovimiento);
 // Deshace la contabilización sin borrar el documento (vuelve a "Pendiente").
-dteConsultaRoutes.delete('/movimiento/:id/asiento', requireSession, descontabilizarMovimiento);
+dteConsultaRoutes.delete('/movimiento/:id/asiento', requireSession, soloContabilidad, descontabilizarMovimiento);
 
 export default dteConsultaRoutes;

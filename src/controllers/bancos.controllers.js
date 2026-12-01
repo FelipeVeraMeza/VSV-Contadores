@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url';
 import { validateRut } from '../lib/rut.js';
 import { esFechaValida } from '../lib/hoyChile.js';
 import { encrypt, decrypt } from '../utils/crypto.js';
+import { credencialesBancoDelEnv, usaClaveDelEnv } from '../utils/credencialesBanco.js';
 import {
     separarNuevos, bancoConRobot, nombreBanco, numeroCuentaValido, enmascararUsuario, TIPOS_CUENTA, BANCOS,
 } from '../lib/cartola.js';
@@ -154,8 +155,14 @@ const cuentaParaMostrar = (c) => ({
     alias: c.alias,
     moneda: c.moneda,
     tiene_robot: bancoConRobot(c.banco),
-    conexion_guardada: Boolean(c.usuario_encrypted && c.clave_encrypted),
-    usuario_mascara: c.usuario_encrypted ? enmascararUsuario(decrypt(c.usuario_encrypted)) : null,
+    // La de la oficina entra con la clave del .env (30-11-2026): para la
+    // pantalla es una conexión guardada más, marcada como «del sistema».
+    conexion_guardada: Boolean(c.usuario_encrypted && c.clave_encrypted) || c.clave_env === true,
+    conexion_sistema: c.clave_env === true,
+    usuario_mascara: c.usuario_encrypted ? enmascararUsuario(decrypt(c.usuario_encrypted))
+        : c.clave_env === true ? enmascararUsuario(credencialesBancoDelEnv()?.usuario || '') : null,
+    // Se descarga sola el día 1 de cada mes (utils/sincronizacionBanco.js).
+    automatica: bancoConRobot(c.banco) && (Boolean(c.usuario_encrypted && c.clave_encrypted) || c.clave_env === true),
     credenciales_at: c.credenciales_at,
     ultima_sincronizacion: c.ultima_sincronizacion,
     ultimo_resultado: c.ultimo_resultado,
@@ -166,7 +173,7 @@ const cuentaParaMostrar = (c) => ({
 });
 
 const CONSULTA_CUENTAS = `
-    SELECT c.*, e.razon_social,
+    SELECT c.*, e.razon_social, e.es_principal,
            (SELECT count(*)::int FROM movimientos_bancarios m WHERE m.cuenta_id = c.id) AS movimientos,
            (SELECT to_char(min(m.fecha), 'YYYY-MM-DD') FROM movimientos_bancarios m WHERE m.cuenta_id = c.id) AS desde,
            (SELECT to_char(max(m.fecha), 'YYYY-MM-DD') FROM movimientos_bancarios m WHERE m.cuenta_id = c.id) AS hasta,
@@ -195,6 +202,7 @@ export const listarCuentas = async (req, res) => {
         }
         if (!ids.length) return res.status(200).json({ cuentas: [], bancos: BANCOS, tipos: TIPOS_CUENTA });
         const { rows } = await pool.query(CONSULTA_CUENTAS, [ids]);
+        for (const c of rows) c.clave_env = await usaClaveDelEnv(c);
         res.status(200).json({ cuentas: rows.map(cuentaParaMostrar), bancos: BANCOS, tipos: TIPOS_CUENTA });
     } catch (error) {
         console.error('Error al listar cuentas bancarias:', error);
@@ -378,7 +386,7 @@ export const mesesQueFaltan = (ultimaFecha, hoy = new Date()) => {
 
 // Corre el robot con estas credenciales y devuelve las filas listas para
 // guardar en la cuenta.
-const ejecutarRobotBci = async (cuenta, { usuario, clave }) => {
+const ejecutarRobotBci = async (cuenta, { usuario, clave }, { meses = null, modo = null, desde = null } = {}) => {
     await fs.unlink(RUTA_JSON_ROBOT).catch(() => {});
     const rutLimpio = usuario.replace(/[^0-9kK]/gi, '');
     const env = {
@@ -386,10 +394,18 @@ const ejecutarRobotBci = async (cuenta, { usuario, clave }) => {
         BANCO_RUT: rutLimpio.slice(0, -1),
         BANCO_DV: rutLimpio.slice(-1),
         BANCO_PASS: clave,
-        BANCO_MESES: String(mesesQueFaltan(cuenta.hasta)),
+        // El número de la cuenta: con él el robot va directo a la cartola.
+        BANCO_CUENTA_NUM: String(cuenta.numero_cuenta || '').replace(/[^0-9]/g, ''),
+        BANCO_MESES: String(meses ?? mesesQueFaltan(cuenta.hasta)),
+        // 'historica': folio por folio desde `desde` (o la última cartola cargada).
+        BANCO_MODO: modo || '',
+        BANCO_DESDE: desde || cuenta.hasta || '',
     };
     console.log(`🤖 [BANCOS] Robot BCI para la cuenta ${cuenta.id}`);
-    const { stdout, stderr } = await execPromise(`node "${RUTA_ROBOT}"`, { env, maxBuffer: 1024 * 1024 * 10, timeout: 5 * 60 * 1000 });
+    // 2 minutos para entrar más 1 por mes pedido: los 5 fijos de antes no
+    // alcanzaban para traer un año entero (30-11-2026).
+    const minutos = 2 + Number(env.BANCO_MESES) + Math.ceil((Number(env.BANCO_VER_SEGUNDOS) || 0) / 60);
+    const { stdout, stderr } = await execPromise(`node "${RUTA_ROBOT}"`, { env, maxBuffer: 1024 * 1024 * 10, timeout: minutos * 60 * 1000 });
     console.log(stdout);
     if (stderr && !stderr.includes('Debugger attached')) console.warn('⚠️ [BANCOS] Avisos del robot:', stderr);
 
@@ -427,7 +443,7 @@ const ejecutarRobotBci = async (cuenta, { usuario, clave }) => {
 };
 
 // Guarda filas de cartola en la cuenta, sin repetir las que ya estaban.
-const guardarEnCuenta = async (cuenta, filas) => {
+export const guardarEnCuenta = async (cuenta, filas) => {
     const existentes = await movimientosExistentes(cuenta.id);
     const candidatos = filas.map((m) => ({
         ...m,
@@ -445,31 +461,78 @@ const anotarResultado = (cuentaId, texto) => pool.query(
     'UPDATE cuenta_bancaria SET ultima_sincronizacion = now(), ultimo_resultado = $2, updated_at = now() WHERE id = $1',
     [cuentaId, String(texto).slice(0, 300)]).catch(() => {});
 
-// Sincroniza la cuenta con el robot. Usa la conexión guardada o las
-// credenciales que vengan (y las guarda si se pide).
+class ErrorOcupado extends Error {}
+
+// LA SINCRONIZACIÓN SIN PETICIÓN · 30-11-2026
+// El núcleo de lo que hace el botón, para que lo usen también la descarga
+// automática del día 1 (utils/sincronizacionBanco.js) y el script de consola
+// (scripts/sincronizar_banco.mjs). Lanza ErrorOcupado si ya hay un robot
+// corriendo y ErrorRobot si el banco falla; el resultado queda anotado en la
+// cuenta en ambos casos.
+//   `meses`: cuántos meses pedir (por defecto, desde la última cartola cargada).
+export const sincronizarCuentaConRobot = async (cuenta, credenciales, { meses = null, origen = 'Robot', modo = null, desde = null } = {}) => {
+    if (robotBancoOcupado) throw new ErrorOcupado('Ya hay una sincronización bancaria en curso. Espera a que termine.');
+    robotBancoOcupado = true;
+    try {
+        // La última fecha cargada en la cuenta, para saber cuántos meses pedir.
+        const { rows: [u] } = await pool.query(
+            "SELECT to_char(max(fecha), 'YYYY-MM-DD') AS hasta FROM movimientos_bancarios WHERE cuenta_id = $1", [cuenta.id]);
+        cuenta = { ...cuenta, hasta: u?.hasta || null };
+        const { filas, fechasMalas } = await ejecutarRobotBci(cuenta, credenciales, { meses, modo, desde });
+        if (!filas.length) {
+            await anotarResultado(cuenta.id, `${origen}: el banco no mostró movimientos nuevos.`);
+            return { nuevos: 0, duplicados: 0, fechasMalas: 0, leidos: 0, message: 'Sincronización terminada: el banco no mostró movimientos.' };
+        }
+        const { nuevos, duplicados } = await guardarEnCuenta(cuenta, filas);
+        const fechas = filas.map((f) => f.fecha).sort();
+        const dma = (f) => f.split('-').reverse().join('-');
+        const texto = `${origen}: ${nuevos} nuevo(s), ${duplicados} ya estaban (${dma(fechas[0])} al ${dma(fechas.at(-1))}).`
+            + (fechasMalas ? ` ${fechasMalas} con fecha ilegible.` : '');
+        await anotarResultado(cuenta.id, texto);
+        return {
+            nuevos, duplicados, fechasMalas, leidos: filas.length, desde: fechas[0], hasta: fechas.at(-1),
+            message: `Sincronización exitosa. Se guardaron ${nuevos} nuevos y se ignoraron ${duplicados} repetidos.`
+                + (fechasMalas ? ` ${fechasMalas} fila(s) con fecha ilegible no se guardaron.` : ''),
+        };
+    } catch (error) {
+        const mensaje = error instanceof ErrorRobot ? error.message : 'Falló la ejecución del robot del banco.';
+        console.error('❌ [BANCOS] Sincronización:', error);
+        await anotarResultado(cuenta.id, `Error: ${mensaje}`);
+        throw error instanceof ErrorRobot ? error : new ErrorRobot(mensaje);
+    } finally {
+        await fs.unlink(RUTA_JSON_ROBOT).catch(() => {});
+        robotBancoOcupado = false;
+    }
+};
+
+// Las credenciales con las que entra la cuenta sin que nadie las escriba: la
+// conexión guardada o, para la cuenta de la oficina, las del .env. null si no hay.
+export const credencialesDeCuenta = async (cuenta) => {
+    if (cuenta.usuario_encrypted && cuenta.clave_encrypted) {
+        const usuario = decrypt(cuenta.usuario_encrypted);
+        const clave = decrypt(cuenta.clave_encrypted);
+        if (usuario && clave) return { usuario, clave };
+    }
+    if (await usaClaveDelEnv(cuenta)) return credencialesBancoDelEnv();
+    return null;
+};
+
+// Sincroniza la cuenta con el robot. Usa la conexión guardada (o la del .env,
+// si es la cuenta de la oficina) o las credenciales que vengan (y las guarda
+// si se pide).
 const sincronizarCuenta = async (req, res, cuenta) => {
-    // La última fecha cargada en la cuenta, para saber cuántos meses pedir.
-    const { rows: [u] } = await pool.query(
-        "SELECT to_char(max(fecha), 'YYYY-MM-DD') AS hasta FROM movimientos_bancarios WHERE cuenta_id = $1", [cuenta.id]);
-    cuenta = { ...cuenta, hasta: u?.hasta || null };
     if (!bancoConRobot(cuenta.banco)) {
         return res.status(400).json({ message: `${nombreBanco(cuenta.banco)} no tiene sincronización automática: sube su cartola en Excel.` });
     }
     const cred = credencialesDe(req.body);
     if (cred.error) return res.status(400).json({ message: cred.error });
-    let credenciales = cred.credenciales;
-    if (!credenciales && cuenta.usuario_encrypted && cuenta.clave_encrypted) {
-        const usuario = decrypt(cuenta.usuario_encrypted);
-        const clave = decrypt(cuenta.clave_encrypted);
-        if (usuario && clave) credenciales = { usuario, clave };
-    }
+    const credenciales = cred.credenciales || await credencialesDeCuenta(cuenta);
     if (!credenciales) {
         return res.status(400).json({ codigo: 'SIN_CREDENCIALES', message: 'Esta cuenta no tiene la conexión guardada: ingresa el RUT y la clave.' });
     }
     if (robotBancoOcupado) {
         return res.status(409).json({ message: 'Ya hay una sincronización bancaria en curso. Espera a que termine.' });
     }
-    robotBancoOcupado = true;
     try {
         // Guardar ANTES de correr: si el robot falla por el banco, la conexión
         // ya queda y no hay que volver a escribirla.
@@ -479,30 +542,14 @@ const sincronizarCuenta = async (req, res, cuenta) => {
                 `UPDATE cuenta_bancaria SET usuario_encrypted = $2, clave_encrypted = $3, credenciales_at = now(), updated_at = now()
                   WHERE id = $1`, [cuenta.id, cif.u, cif.c]);
         }
-        const { filas, fechasMalas } = await ejecutarRobotBci(cuenta, credenciales);
-        if (!filas.length) {
-            await anotarResultado(cuenta.id, 'Robot: el banco no mostró movimientos nuevos.');
-            return res.status(200).json({ nuevos: 0, duplicados: 0, message: 'Sincronización terminada: el banco no mostró movimientos.' });
-        }
-        const { nuevos, duplicados } = await guardarEnCuenta(cuenta, filas);
-        const texto = `Robot: ${nuevos} nuevo(s), ${duplicados} ya estaban.` + (fechasMalas ? ` ${fechasMalas} con fecha ilegible.` : '');
-        await anotarResultado(cuenta.id, texto);
-        res.status(200).json({
-            nuevos, duplicados,
-            message: `Sincronización exitosa. Se guardaron ${nuevos} nuevos y se ignoraron ${duplicados} repetidos.`
-                + (fechasMalas ? ` ${fechasMalas} fila(s) con fecha ilegible no se guardaron.` : ''),
-        });
+        const r = await sincronizarCuentaConRobot(cuenta, credenciales);
+        res.status(200).json({ nuevos: r.nuevos, duplicados: r.duplicados, message: r.message });
     } catch (error) {
         if (error.message === 'SIN_LLAVE') return res.status(500).json({ message: 'El servidor no tiene la llave de cifrado (ENCRYPTION_KEY).' });
-        const mensaje = error instanceof ErrorRobot ? error.message : 'Falló la ejecución del robot del banco.';
-        console.error('❌ [BANCOS] Sincronización:', error);
-        await anotarResultado(cuenta.id, `Error: ${mensaje}`);
+        if (error instanceof ErrorOcupado) return res.status(409).json({ message: error.message });
         // Sin `detalle`: el mensaje de exec trae la salida del robot, que puede
-        // incluir datos de la sesión bancaria. Queda en el registro de arriba.
-        res.status(error instanceof ErrorRobot ? 502 : 500).json({ message: mensaje });
-    } finally {
-        await fs.unlink(RUTA_JSON_ROBOT).catch(() => {});
-        robotBancoOcupado = false;
+        // incluir datos de la sesión bancaria. Queda en el registro.
+        res.status(502).json({ message: error.message });
     }
 };
 

@@ -5,9 +5,13 @@ const userBase = z.object({
   nombre: z.string().min(3, "Nombre muy corto").trim(),
   rut: rutSchema,
   email: emailSchema,
-  clave: z.string().min(8, "Mínimo 8 caracteres").max(128).optional().or(z.literal('')),
+  // La regla (largo, letras y números, ni RUT ni claves conocidas) la aplica el
+  // controlador con src/lib/politicaClave.js y devuelve el motivo exacto.
+  clave: z.string().max(128).optional().or(z.literal('')),
   rol: z.enum(['Administrador', 'Consultor', 'Cliente']),
   activo: z.boolean().optional(),
+  // 01-12-2026: crear sin clave y mandarle un correo para que elija la suya.
+  invitar: z.boolean().optional(),
   assignedCompanies: z.array(z.string().uuid("ID de compañía no válido")).optional(),
   // 19-10-2026: se editan desde Administración (antes solo por consola). Sin
   // declararlos acá, zod los quitaba del cuerpo y nunca llegaban al controlador.
@@ -44,7 +48,11 @@ export const createUserSchema = z.object({ body: userBase });
 
 export const updateUserSchema = z.object({
   body: userBase.partial().extend({
-    clave: z.string().min(8).optional().or(z.literal(''))
+    // La regla de la clave la aplica el controlador (src/lib/politicaClave.js):
+    // si se validara aquí, una clave corta llegaría como un 400 sin explicación.
+    clave: z.string().max(128).optional().or(z.literal('')),
+    // Mi perfil: la clave actual, para cambiar la clave, el correo o el RUT.
+    claveActual: z.string().max(128).optional(),
   })
 });
 

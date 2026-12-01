@@ -15,7 +15,7 @@
 // plan del cliente o las cifras del mes pudieron cambiar desde entonces,
 // y reconstruirlo hoy daría un correo que nadie recibió.
 // =====================================================================
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
     X, Send, Loader2, Search, CheckCircle2, AlertTriangle, Clock,
     Mail, User, ChevronRight, Inbox, Ban,
@@ -78,23 +78,34 @@ export const HistorialCorreos = ({ onClose = null }) => {
     // igual: mientras se prepara una campaña, TODO lo enviado son pruebas.
     const [conPruebas, setConPruebas] = useState(false);
 
+    // SOLO VALE LA ÚLTIMA PETICIÓN · 30-11-2026 (revisión pendiente de la
+    // auditoría 03-10). Pinchar una campaña y enseguida otra: la respuesta lenta
+    // de la primera llegaba después y mostraba SUS destinatarios bajo la segunda.
+    // Igual al marcar y desmarcar «Ver también las pruebas» rápido.
+    const pedidoLista = useRef(0);
+    const pedidoDetalle = useRef(0);
+
     useEffect(() => {
+        const yo = ++pedidoLista.current;
         setCargando(true);
         (async () => {
             try {
                 const r = await historialCampanasApi(getSessionId(), conPruebas);
                 const d = await r.json();
+                if (yo !== pedidoLista.current) return;
                 if (!d.success) throw new Error(d.message);
                 setCampanas(d.campanas || []);
                 // Se abre la última sola: es la que uno viene a mirar.
                 setElegida(d.campanas?.[0] || null);
             } catch (e) {
+                if (yo !== pedidoLista.current) return;
                 toast({ variant: 'destructive', title: 'No se pudo cargar', description: e.message });
-            } finally { setCargando(false); }
+            } finally { if (yo === pedidoLista.current) setCargando(false); }
         })();
     }, [conPruebas]);
 
     const verDetalle = useCallback(async (c) => {
+        const yo = ++pedidoDetalle.current;
         setCargandoDetalle(true);
         setEnvios([]);
         setAbierto(null);
@@ -103,11 +114,13 @@ export const HistorialCorreos = ({ onClose = null }) => {
         try {
             const r = await detalleCampanaApi(getSessionId(), c.id);
             const d = await r.json();
+            if (yo !== pedidoDetalle.current) return;          // ya se eligió otra
             if (!d.success) throw new Error(d.message);
             setEnvios(d.envios || []);
         } catch (e) {
+            if (yo !== pedidoDetalle.current) return;
             toast({ variant: 'destructive', title: 'No se pudo cargar el detalle', description: e.message });
-        } finally { setCargandoDetalle(false); }
+        } finally { if (yo === pedidoDetalle.current) setCargandoDetalle(false); }
     }, []);
 
     useEffect(() => { if (elegida) verDetalle(elegida); }, [elegida, verDetalle]);

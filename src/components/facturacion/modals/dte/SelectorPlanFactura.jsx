@@ -33,8 +33,17 @@ export default function SelectorPlanFactura({
       <label className="block text-[11px] font-medium text-slate-600">
         Plan / concepto
         {vigentes.length > 0 && <span className="font-normal text-slate-400"> · tiene {actualTexto}</span>}
-        {esNueva && <span className="font-normal text-slate-400"> · empresa nueva: el plan que elijas queda en su ficha</span>}
+        {esNueva && <span className="font-normal text-slate-400"> · cliente nuevo: el plan que elijas queda en su ficha</span>}
       </label>
+      {/* 01-12-2026 (FACTURADOR · Crear clientes desde la facturación): decir qué
+          pasa con un cliente nuevo según se elija o no un plan. */}
+      {esNueva && (
+        <p className="text-[11px] leading-snug text-slate-500" data-testid="aviso-cliente-nuevo">
+          {planId
+            ? 'Al emitir se crea el cliente con este plan y el precio de la factura, y entra solo al Cobro del Mes.'
+            : 'Sin plan, el cliente se crea igual pero no entra al cobro mensual: es una factura puntual.'}
+        </p>
+      )}
       <select value={planId || ''} onChange={(e) => onPlan(e.target.value || null)}
         className="w-full h-10 bg-white border border-slate-300 rounded-md px-2.5 text-[13px] text-slate-900 outline-none focus:border-slate-500">
         <option value="">Elige un plan…</option>

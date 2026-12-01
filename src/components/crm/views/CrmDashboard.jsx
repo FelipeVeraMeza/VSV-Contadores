@@ -222,7 +222,6 @@ const CrmDashboard = ({ onCrear }) => {
     const navigate = useNavigate();
     const user = getUser();
     const esAdmin = user?.rol === 'Administrador';
-    const nombre = (user?.nombre || '').split(' ')[0] || '';
     // Mayúscula solo al inicio: con `capitalize` salía «Miércoles, 30 De Septiembre».
     const hoy = (t => t.charAt(0).toUpperCase() + t.slice(1))(
         new Date().toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' }));
@@ -230,7 +229,9 @@ const CrmDashboard = ({ onCrear }) => {
     const [metricas, setMetricas] = useState(null);
     const [tareas, setTareas] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [scope, setScope] = useState('mias');
+    // 30-11-2026 · tarea «DECIDIR · Panel comercial»: un administrador mira el
+    // negocio completo, así que arranca en «Todo el equipo»; el resto, en lo suyo.
+    const [scope, setScope] = useState(esAdmin ? 'equipo' : 'mias');
     const [periodo, setPeriodo] = useState('mes');
     const [rango, setRango] = useState({ desde: '', hasta: '' });
     const [nueva, setNueva] = useState(null); // {tipo} o null
@@ -476,7 +477,15 @@ const CrmDashboard = ({ onCrear }) => {
             <div className="flex items-end justify-between flex-wrap gap-3">
                 <div>
                     <h2 className="text-[15px] font-semibold text-slate-900 tracking-[-0.01em]">Panel comercial</h2>
-                    <p className="text-[11.5px] text-slate-500 mt-1">{hoy}{nombre ? ` · ${nombre}` : ''}</p>
+                    {/* ENCABEZADO CON EL DATO QUE SE MIRA PRIMERO · 30-11-2026. Decía
+                        «fecha · usuario», que no aporta. Ahora: el mes y cuánto se
+                        lleva cobrado contra la meta (o lo cobrado, si no hay meta). */}
+                    <p className="text-[11.5px] text-slate-500 mt-1" data-testid="encabezado-panel">
+                        {hoy}
+                        {metricas && (m.metaMensual > 0
+                            ? <> · cobrado <b className="text-slate-800 tabular-nums">{fmt(m.ventasMes)}</b> de la meta {fmt(m.metaMensual)} <b className={m.avance >= 100 ? 'text-emerald-700' : 'text-slate-800'}>({m.avance}%)</b></>
+                            : <> · cobrado este mes <b className="text-slate-800 tabular-nums">{fmt(m.ventasMes)}</b></>)}
+                    </p>
                 </div>
                 <div className="flex items-center gap-3 flex-wrap">
                     {/* Filtro de período (RF-018) */}
@@ -488,8 +497,11 @@ const CrmDashboard = ({ onCrear }) => {
                     </div>
                     {esAdmin && (
                         <div className="flex rounded-lg border border-[#efe8dd] overflow-hidden text-[12px] bg-white">
-                            <button onClick={() => setScope('mias')} className={`px-3 py-1.5 transition-colors ${scope === 'mias' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>Mías</button>
-                            <button onClick={() => setScope('equipo')} className={`px-3 py-1.5 transition-colors ${scope === 'equipo' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>Equipo</button>
+                            {/* «Mías / Equipo» no decía de qué (30-11-2026). */}
+                            <button onClick={() => setScope('equipo')} title="Clientes, tareas y cobranza de toda la oficina"
+                                className={`px-3 py-1.5 transition-colors ${scope === 'equipo' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>Todo el equipo</button>
+                            <button onClick={() => setScope('mias')} title="Solo los clientes y tareas que tienes a cargo"
+                                className={`px-3 py-1.5 transition-colors ${scope === 'mias' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>Mis cuentas</button>
                         </div>
                     )}
                     {/* Herramientas: un solo bloque, sin marco por botón. */}

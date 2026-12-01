@@ -16243,5 +16243,4489 @@
         "montoIva": 5700
       }
     }
+  },
+  {
+    "rutReceptor": "78228538-6",
+    "razonSocial": "CARVAJAL Y ANACONA KINESIOLOGIA LIMITADA",
+    "documento": "Nota de Credito Electronica",
+    "folio": "143",
+    "fecha": "2026-11-30",
+    "montoTotal": 107100,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78228538-6",
+        "receptorNombre": "CARVAJAL Y ANACONA KINESIOLOGIA LIMITADA",
+        "montoNeto": 90000,
+        "montoIva": 17100
+      }
+    }
+  },
+  {
+    "rutReceptor": "78228538-6",
+    "razonSocial": "CARVAJAL Y ANACONA KINESIOLOGIA LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1828",
+    "fecha": "2026-11-30",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78228538-6",
+        "receptorNombre": "CARVAJAL Y ANACONA KINESIOLOGIA LIMITADA",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "78248387-0",
+    "razonSocial": "AYV INVERSIONES SPA",
+    "documento": "Nota de Credito Electronica",
+    "folio": "142",
+    "fecha": "2026-11-30",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78248387-0",
+        "receptorNombre": "AYV INVERSIONES SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78418049-2",
+    "razonSocial": "VIMAGU TRUCKS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1827",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78418049-2",
+        "receptorNombre": "VIMAGU TRUCKS SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78165722-0",
+    "razonSocial": "SVETLANA HIGIENE Y LIMPIEZA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1826",
+    "fecha": "2026-11-28",
+    "montoTotal": 72000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78165722-0",
+        "receptorNombre": "SVETLANA HIGIENE Y LIMPIEZA SPA",
+        "montoNeto": 60504,
+        "montoIva": 11496
+      }
+    }
+  },
+  {
+    "rutReceptor": "78511019-6",
+    "razonSocial": "RYG SPA",
+    "documento": "Factura Electronica",
+    "folio": "1825",
+    "fecha": "2026-11-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78511019-6",
+        "receptorNombre": "RYG SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "77965332-3",
+    "razonSocial": "PULITREK SPA",
+    "documento": "Factura Electronica",
+    "folio": "1824",
+    "fecha": "2026-11-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77965332-3",
+        "receptorNombre": "PULITREK SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "77862673-K",
+    "razonSocial": "P & R - FIJACIÓN-SUJECIÓN SPA",
+    "documento": "Factura Electronica",
+    "folio": "1823",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77862673-K",
+        "receptorNombre": "P & R - FIJACIÓN-SUJECIÓN SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "76587522-6",
+    "razonSocial": "MODOESPACIAL SPA",
+    "documento": "Factura Electronica",
+    "folio": "1822",
+    "fecha": "2026-11-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "76587522-6",
+        "receptorNombre": "MODOESPACIAL SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "77837991-0",
+    "razonSocial": "MAESTRANZA CVM SPA",
+    "documento": "Factura Electronica",
+    "folio": "1821",
+    "fecha": "2026-11-28",
+    "montoTotal": 119000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77837991-0",
+        "receptorNombre": "MAESTRANZA CVM SPA",
+        "montoNeto": 100000,
+        "montoIva": 19000
+      }
+    }
+  },
+  {
+    "rutReceptor": "78020281-5",
+    "razonSocial": "JLT MAQUINARIA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1820",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78020281-5",
+        "receptorNombre": "JLT MAQUINARIA SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77336372-2",
+    "razonSocial": "INVERSIONES MUNDO CANINO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1819",
+    "fecha": "2026-11-28",
+    "montoTotal": 107100,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77336372-2",
+        "receptorNombre": "INVERSIONES MUNDO CANINO SPA",
+        "montoNeto": 90000,
+        "montoIva": 17100
+      }
+    }
+  },
+  {
+    "rutReceptor": "78123097-9",
+    "razonSocial": "GATICA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1818",
+    "fecha": "2026-11-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78123097-9",
+        "receptorNombre": "GATICA SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "76832793-9",
+    "razonSocial": "ESTUDIO CREATIVO ALTAVOZ LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1817",
+    "fecha": "2026-11-28",
+    "montoTotal": 178500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "76832793-9",
+        "receptorNombre": "ESTUDIO CREATIVO ALTAVOZ LIMITADA",
+        "montoNeto": 150000,
+        "montoIva": 28500
+      }
+    }
+  },
+  {
+    "rutReceptor": "77852939-4",
+    "razonSocial": "COMERCIALIZADORA ROVIRA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1816",
+    "fecha": "2026-11-28",
+    "montoTotal": 321300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77852939-4",
+        "receptorNombre": "COMERCIALIZADORA ROVIRA SPA",
+        "montoNeto": 270000,
+        "montoIva": 51300
+      }
+    }
+  },
+  {
+    "rutReceptor": "77886719-2",
+    "razonSocial": "CIVIL PRO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1815",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77886719-2",
+        "receptorNombre": "CIVIL PRO SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77787781-K",
+    "razonSocial": "CAREGIVER SPA",
+    "documento": "Factura Electronica",
+    "folio": "1814",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77787781-K",
+        "receptorNombre": "CAREGIVER SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78071957-5",
+    "razonSocial": "VISIÓN ARTE CONSTRUCTORA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1813",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78071957-5",
+        "receptorNombre": "VISIÓN ARTE CONSTRUCTORA SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78550575-1",
+    "razonSocial": "VESA INTREGAL SPA",
+    "documento": "Factura Electronica",
+    "folio": "1812",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78550575-1",
+        "receptorNombre": "VESA INTREGAL SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78203384-0",
+    "razonSocial": "TRANSPORTES Y SERVICIOS YERSIN CARRASQUEL SPA",
+    "documento": "Factura Electronica",
+    "folio": "1811",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78203384-0",
+        "receptorNombre": "TRANSPORTES Y SERVICIOS YERSIN CARRASQUEL SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77951107-3",
+    "razonSocial": "TRANSPORTES MJM SPA",
+    "documento": "Factura Electronica",
+    "folio": "1810",
+    "fecha": "2026-11-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77951107-3",
+        "receptorNombre": "TRANSPORTES MJM SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "77994026-8",
+    "razonSocial": "TELEX SPA",
+    "documento": "Factura Electronica",
+    "folio": "1809",
+    "fecha": "2026-11-28",
+    "montoTotal": 119000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77994026-8",
+        "receptorNombre": "TELEX SPA",
+        "montoNeto": 100000,
+        "montoIva": 19000
+      }
+    }
+  },
+  {
+    "rutReceptor": "78451559-1",
+    "razonSocial": "SOCIEDAD DE MINERALES MADSAL SPA",
+    "documento": "Factura Electronica",
+    "folio": "1808",
+    "fecha": "2026-11-28",
+    "montoTotal": 47600,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78451559-1",
+        "receptorNombre": "SOCIEDAD DE MINERALES MADSAL SPA",
+        "montoNeto": 40000,
+        "montoIva": 7600
+      }
+    }
+  },
+  {
+    "rutReceptor": "78422728-6",
+    "razonSocial": "SOCIEDAD DE INVERSIONES PONCE Y AÑAZCO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1807",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78422728-6",
+        "receptorNombre": "SOCIEDAD DE INVERSIONES PONCE Y AÑAZCO SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78426802-0",
+    "razonSocial": "SOCIEDAD DE INVERSIONES AÑAZCO Y PONCE SPA",
+    "documento": "Factura Electronica",
+    "folio": "1806",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78426802-0",
+        "receptorNombre": "SOCIEDAD DE INVERSIONES AÑAZCO Y PONCE SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78134009-K",
+    "razonSocial": "SERVICIOS PROFESIONALES DE ASESORÍA COMERCIAL ISIDORA TORRES E.I.R.L.",
+    "documento": "Factura Electronica",
+    "folio": "1805",
+    "fecha": "2026-11-28",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78134009-K",
+        "receptorNombre": "SERVICIOS PROFESIONALES DE ASESORÍA COMERCIAL ISIDORA TORRES E.I.R.L.",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "77901312-K",
+    "razonSocial": "SERVICIOS DE SALUD REICHEL LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1804",
+    "fecha": "2026-11-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77901312-K",
+        "receptorNombre": "SERVICIOS DE SALUD REICHEL LIMITADA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78198808-1",
+    "razonSocial": "SARAOS SYSTEMS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1803",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78198808-1",
+        "receptorNombre": "SARAOS SYSTEMS SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "76916588-6",
+    "razonSocial": "SANHUEZA MANZO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1802",
+    "fecha": "2026-11-28",
+    "montoTotal": 47600,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "76916588-6",
+        "receptorNombre": "SANHUEZA MANZO SPA",
+        "montoNeto": 40000,
+        "montoIva": 7600
+      }
+    }
+  },
+  {
+    "rutReceptor": "77847561-8",
+    "razonSocial": "SALUD & RENDIMIENTO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1801",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77847561-8",
+        "receptorNombre": "SALUD & RENDIMIENTO SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78000714-1",
+    "razonSocial": "ROCKPERO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1800",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78000714-1",
+        "receptorNombre": "ROCKPERO SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78209313-4",
+    "razonSocial": "R&R COMIDA RÁPIDA ROGER PAREDES E.I.R.L.",
+    "documento": "Factura Electronica",
+    "folio": "1799",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78209313-4",
+        "receptorNombre": "R&R COMIDA RÁPIDA ROGER PAREDES E.I.R.L.",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78384658-6",
+    "razonSocial": "PIPAZ SERVICE SPA",
+    "documento": "Factura Electronica",
+    "folio": "1798",
+    "fecha": "2026-11-28",
+    "montoTotal": 47600,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78384658-6",
+        "receptorNombre": "PIPAZ SERVICE SPA",
+        "montoNeto": 40000,
+        "montoIva": 7600
+      }
+    }
+  },
+  {
+    "rutReceptor": "78394454-5",
+    "razonSocial": "PARTY CARS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1797",
+    "fecha": "2026-11-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78394454-5",
+        "receptorNombre": "PARTY CARS SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78064752-3",
+    "razonSocial": "P Y P INGENIEROS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1796",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78064752-3",
+        "receptorNombre": "P Y P INGENIEROS SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78142901-5",
+    "razonSocial": "NUTRICIÓN ÁLVARO FARFÁN DIAZ SPA",
+    "documento": "Factura Electronica",
+    "folio": "1795",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78142901-5",
+        "receptorNombre": "NUTRICIÓN ÁLVARO FARFÁN DIAZ SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77839119-8",
+    "razonSocial": "NEW MEDIA PRODUCTION SPA",
+    "documento": "Factura Electronica",
+    "folio": "1794",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77839119-8",
+        "receptorNombre": "NEW MEDIA PRODUCTION SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78064268-8",
+    "razonSocial": "NATY RUZ COSMETICS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1793",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78064268-8",
+        "receptorNombre": "NATY RUZ COSMETICS SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77944164-4",
+    "razonSocial": "MR. PASTA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1792",
+    "fecha": "2026-11-28",
+    "montoTotal": 345100,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77944164-4",
+        "receptorNombre": "MR. PASTA SPA",
+        "montoNeto": 290000,
+        "montoIva": 55100
+      }
+    }
+  },
+  {
+    "rutReceptor": "78262268-4",
+    "razonSocial": "MIARTE SPA",
+    "documento": "Factura Electronica",
+    "folio": "1791",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78262268-4",
+        "receptorNombre": "MIARTE SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78431458-8",
+    "razonSocial": "METALURGICA CASTINOX SPA",
+    "documento": "Factura Electronica",
+    "folio": "1790",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78431458-8",
+        "receptorNombre": "METALURGICA CASTINOX SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77871935-5",
+    "razonSocial": "MCB CONSULTORES SPA",
+    "documento": "Factura Electronica",
+    "folio": "1789",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77871935-5",
+        "receptorNombre": "MCB CONSULTORES SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78419568-6",
+    "razonSocial": "MAJU MINING SAFETY SPA",
+    "documento": "Factura Electronica",
+    "folio": "1788",
+    "fecha": "2026-11-28",
+    "montoTotal": 71995,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78419568-6",
+        "receptorNombre": "MAJU MINING SAFETY SPA",
+        "montoNeto": 60500,
+        "montoIva": 11495
+      }
+    }
+  },
+  {
+    "rutReceptor": "78271922-K",
+    "razonSocial": "M.A.V.A CONSTRUCCIONES SPA",
+    "documento": "Factura Electronica",
+    "folio": "1787",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78271922-K",
+        "receptorNombre": "M.A.V.A CONSTRUCCIONES SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78093448-4",
+    "razonSocial": "LORETO VARGAS MINIMARKET E.I.R.L.",
+    "documento": "Factura Electronica",
+    "folio": "1786",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78093448-4",
+        "receptorNombre": "LORETO VARGAS MINIMARKET E.I.R.L.",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78119754-8",
+    "razonSocial": "KEOA GROUP SPA",
+    "documento": "Factura Electronica",
+    "folio": "1785",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78119754-8",
+        "receptorNombre": "KEOA GROUP SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "77937906-K",
+    "razonSocial": "KALA MARÍA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1784",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77937906-K",
+        "receptorNombre": "KALA MARÍA SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78155728-5",
+    "razonSocial": "JOSÉ MARTINEZ CONSTRUCCIONES E.I.R.L.",
+    "documento": "Factura Electronica",
+    "folio": "1783",
+    "fecha": "2026-11-28",
+    "montoTotal": 71995,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78155728-5",
+        "receptorNombre": "JOSÉ MARTINEZ CONSTRUCCIONES E.I.R.L.",
+        "montoNeto": 60500,
+        "montoIva": 11495
+      }
+    }
+  },
+  {
+    "rutReceptor": "78056692-2",
+    "razonSocial": "JL MONTERO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1782",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78056692-2",
+        "receptorNombre": "JL MONTERO SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "77280077-0",
+    "razonSocial": "INVERSIONES Y REPRESENTACIONES HM SPA",
+    "documento": "Factura Electronica",
+    "folio": "1781",
+    "fecha": "2026-11-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77280077-0",
+        "receptorNombre": "INVERSIONES Y REPRESENTACIONES HM SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "77955178-4",
+    "razonSocial": "INVERSIONES AYE SPA",
+    "documento": "Factura Electronica",
+    "folio": "1780",
+    "fecha": "2026-11-28",
+    "montoTotal": 71995,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77955178-4",
+        "receptorNombre": "INVERSIONES AYE SPA",
+        "montoNeto": 60500,
+        "montoIva": 11495
+      }
+    }
+  },
+  {
+    "rutReceptor": "77769521-5",
+    "razonSocial": "INTER PACKING FRUITS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1779",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77769521-5",
+        "receptorNombre": "INTER PACKING FRUITS SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78434722-2",
+    "razonSocial": "INGENIERÍA CODIGOCERO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1778",
+    "fecha": "2026-11-28",
+    "montoTotal": 71995,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78434722-2",
+        "receptorNombre": "INGENIERÍA CODIGOCERO SPA",
+        "montoNeto": 60500,
+        "montoIva": 11495
+      }
+    }
+  },
+  {
+    "rutReceptor": "78305639-9",
+    "razonSocial": "ILUMINA VENTANAS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1777",
+    "fecha": "2026-11-28",
+    "montoTotal": 72000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78305639-9",
+        "receptorNombre": "ILUMINA VENTANAS SPA",
+        "montoNeto": 60504,
+        "montoIva": 11496
+      }
+    }
+  },
+  {
+    "rutReceptor": "19087425-7",
+    "razonSocial": "IGNACIO MARCELO TORRES MENDEZ",
+    "documento": "Factura Electronica",
+    "folio": "1776",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "19087425-7",
+        "receptorNombre": "IGNACIO MARCELO TORRES MENDEZ",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78074297-6",
+    "razonSocial": "HR INSIGHT CONSULTING SPA",
+    "documento": "Factura Electronica",
+    "folio": "1775",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78074297-6",
+        "receptorNombre": "HR INSIGHT CONSULTING SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "77139803-0",
+    "razonSocial": "HI-GREEN-TECH SPA",
+    "documento": "Factura Electronica",
+    "folio": "1774",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77139803-0",
+        "receptorNombre": "HI-GREEN-TECH SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "77992106-9",
+    "razonSocial": "H&S EQUIPOS Y HERRAMIENTAS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1773",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77992106-9",
+        "receptorNombre": "H&S EQUIPOS Y HERRAMIENTAS SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78227917-3",
+    "razonSocial": "GYF COSMETIC SPA",
+    "documento": "Factura Electronica",
+    "folio": "1772",
+    "fecha": "2026-11-28",
+    "montoTotal": 95200,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78227917-3",
+        "receptorNombre": "GYF COSMETIC SPA",
+        "montoNeto": 80000,
+        "montoIva": 15200
+      }
+    }
+  },
+  {
+    "rutReceptor": "77961583-9",
+    "razonSocial": "GUARDERIA PRE-AFTER SCHOOL BURBUJITAS LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1771",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77961583-9",
+        "receptorNombre": "GUARDERIA PRE-AFTER SCHOOL BURBUJITAS LIMITADA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78076436-8",
+    "razonSocial": "GRUPO CONSTRUCTOR G&D SPA",
+    "documento": "Factura Electronica",
+    "folio": "1770",
+    "fecha": "2026-11-28",
+    "montoTotal": 446250,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78076436-8",
+        "receptorNombre": "GRUPO CONSTRUCTOR G&D SPA",
+        "montoNeto": 375000,
+        "montoIva": 71250
+      }
+    }
+  },
+  {
+    "rutReceptor": "78217204-2",
+    "razonSocial": "GOMEZ & UNDURRAGA ACCESORIOS LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1769",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78217204-2",
+        "receptorNombre": "GOMEZ & UNDURRAGA ACCESORIOS LIMITADA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78527782-1",
+    "razonSocial": "GLOBALINK ENVIOS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1768",
+    "fecha": "2026-11-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78527782-1",
+        "receptorNombre": "GLOBALINK ENVIOS SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78044219-0",
+    "razonSocial": "GAC INGENIERIA ELECTRICA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1767",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78044219-0",
+        "receptorNombre": "GAC INGENIERIA ELECTRICA SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "65191713-1",
+    "razonSocial": "FUNDACION GATO DÖLZ",
+    "documento": "Factura Electronica",
+    "folio": "1766",
+    "fecha": "2026-11-28",
+    "montoTotal": 30000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "65191713-1",
+        "receptorNombre": "FUNDACION GATO DÖLZ",
+        "montoNeto": 25210,
+        "montoIva": 4790
+      }
+    }
+  },
+  {
+    "rutReceptor": "13737254-1",
+    "razonSocial": "FRANCIS PAOLA ANDRADE MONGE",
+    "documento": "Factura Electronica",
+    "folio": "1765",
+    "fecha": "2026-11-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "13737254-1",
+        "receptorNombre": "FRANCIS PAOLA ANDRADE MONGE",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78370168-5",
+    "razonSocial": "FIAMMA COGNITIVA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1764",
+    "fecha": "2026-11-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78370168-5",
+        "receptorNombre": "FIAMMA COGNITIVA SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "77891881-1",
+    "razonSocial": "FERNANDO FERRUZOLA CONSTRUCCIONES SPA",
+    "documento": "Factura Electronica",
+    "folio": "1763",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77891881-1",
+        "receptorNombre": "FERNANDO FERRUZOLA CONSTRUCCIONES SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78446463-6",
+    "razonSocial": "FERLU TALLER CREATIVO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1762",
+    "fecha": "2026-11-28",
+    "montoTotal": 71995,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78446463-6",
+        "receptorNombre": "FERLU TALLER CREATIVO SPA",
+        "montoNeto": 60500,
+        "montoIva": 11495
+      }
+    }
+  },
+  {
+    "rutReceptor": "78221287-7",
+    "razonSocial": "FAY INVERSIONES INMOBILIARIAS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1761",
+    "fecha": "2026-11-28",
+    "montoTotal": 101150,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78221287-7",
+        "receptorNombre": "FAY INVERSIONES INMOBILIARIAS SPA",
+        "montoNeto": 85000,
+        "montoIva": 16150
+      }
+    }
+  },
+  {
+    "rutReceptor": "78116703-7",
+    "razonSocial": "FÁBRICA DE EMPANADAS LA PERLA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1760",
+    "fecha": "2026-11-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78116703-7",
+        "receptorNombre": "FÁBRICA DE EMPANADAS LA PERLA SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78097527-K",
+    "razonSocial": "EVANO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1759",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78097527-K",
+        "receptorNombre": "EVANO SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "77877135-7",
+    "razonSocial": "ESMEC SPA",
+    "documento": "Factura Electronica",
+    "folio": "1758",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77877135-7",
+        "receptorNombre": "ESMEC SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78109295-9",
+    "razonSocial": "ENTRE PLANCHAS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1757",
+    "fecha": "2026-11-28",
+    "montoTotal": 72000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78109295-9",
+        "receptorNombre": "ENTRE PLANCHAS SPA",
+        "montoNeto": 60504,
+        "montoIva": 11496
+      }
+    }
+  },
+  {
+    "rutReceptor": "77849617-8",
+    "razonSocial": "EMPRESA S&J SPA",
+    "documento": "Factura Electronica",
+    "folio": "1756",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77849617-8",
+        "receptorNombre": "EMPRESA S&J SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77835246-K",
+    "razonSocial": "ELECTROPROYECT LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1755",
+    "fecha": "2026-11-28",
+    "montoTotal": 119000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77835246-K",
+        "receptorNombre": "ELECTROPROYECT LIMITADA",
+        "montoNeto": 100000,
+        "montoIva": 19000
+      }
+    }
+  },
+  {
+    "rutReceptor": "77756574-5",
+    "razonSocial": "ECYCLING SPA",
+    "documento": "Factura Electronica",
+    "folio": "1754",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77756574-5",
+        "receptorNombre": "ECYCLING SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77756586-9",
+    "razonSocial": "DISEÑO E IMPRESIÓN SKINPACK SPA",
+    "documento": "Factura Electronica",
+    "folio": "1753",
+    "fecha": "2026-11-28",
+    "montoTotal": 47600,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77756586-9",
+        "receptorNombre": "DISEÑO E IMPRESIÓN SKINPACK SPA",
+        "montoNeto": 40000,
+        "montoIva": 7600
+      }
+    }
+  },
+  {
+    "rutReceptor": "78329844-9",
+    "razonSocial": "CREATIVE SPA",
+    "documento": "Factura Electronica",
+    "folio": "1752",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78329844-9",
+        "receptorNombre": "CREATIVE SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78398566-7",
+    "razonSocial": "CONSTRUYE B&F SPA",
+    "documento": "Factura Electronica",
+    "folio": "1751",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78398566-7",
+        "receptorNombre": "CONSTRUYE B&F SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78485164-8",
+    "razonSocial": "CONSTRUCTORA AJV SPA",
+    "documento": "Factura Electronica",
+    "folio": "1750",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78485164-8",
+        "receptorNombre": "CONSTRUCTORA AJV SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77904639-7",
+    "razonSocial": "CONSTRUCCIONES Y REMODELACIONES S.V. SPA",
+    "documento": "Factura Electronica",
+    "folio": "1749",
+    "fecha": "2026-11-28",
+    "montoTotal": 47600,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77904639-7",
+        "receptorNombre": "CONSTRUCCIONES Y REMODELACIONES S.V. SPA",
+        "montoNeto": 40000,
+        "montoIva": 7600
+      }
+    }
+  },
+  {
+    "rutReceptor": "77854265-K",
+    "razonSocial": "COMPAÑÍA DE SOLUCIONES SERVICIOS Y ARQUITECTURA TECNOLÓGICA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1748",
+    "fecha": "2026-11-28",
+    "montoTotal": 95200,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77854265-K",
+        "receptorNombre": "COMPAÑÍA DE SOLUCIONES SERVICIOS Y ARQUITECTURA TECNOLÓGICA SPA",
+        "montoNeto": 80000,
+        "montoIva": 15200
+      }
+    }
+  },
+  {
+    "rutReceptor": "77149046-8",
+    "razonSocial": "COMERCIALIZADORA TORRES ASEO KEEN LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1747",
+    "fecha": "2026-11-28",
+    "montoTotal": 50000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77149046-8",
+        "receptorNombre": "COMERCIALIZADORA TORRES ASEO KEEN LIMITADA",
+        "montoNeto": 42017,
+        "montoIva": 7983
+      }
+    }
+  },
+  {
+    "rutReceptor": "78209664-8",
+    "razonSocial": "COMERCIALIZADORA HUMERES URIBE LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1746",
+    "fecha": "2026-11-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78209664-8",
+        "receptorNombre": "COMERCIALIZADORA HUMERES URIBE LIMITADA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78285107-1",
+    "razonSocial": "COMERCIALIZADORA AM MARQUEZ SPA",
+    "documento": "Factura Electronica",
+    "folio": "1745",
+    "fecha": "2026-11-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78285107-1",
+        "receptorNombre": "COMERCIALIZADORA AM MARQUEZ SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "77758342-5",
+    "razonSocial": "COMERCIALIZADORA A&R LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1744",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77758342-5",
+        "receptorNombre": "COMERCIALIZADORA A&R LIMITADA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77852913-0",
+    "razonSocial": "COMERCIAL OFTATO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1743",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77852913-0",
+        "receptorNombre": "COMERCIAL OFTATO SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78418797-7",
+    "razonSocial": "COMERCIAL C&H SPA",
+    "documento": "Factura Electronica",
+    "folio": "1742",
+    "fecha": "2026-11-28",
+    "montoTotal": 71995,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78418797-7",
+        "receptorNombre": "COMERCIAL C&H SPA",
+        "montoNeto": 60500,
+        "montoIva": 11495
+      }
+    }
+  },
+  {
+    "rutReceptor": "77938492-6",
+    "razonSocial": "CLIMATIZACION Y MONTAJES VIDELA & TORO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1741",
+    "fecha": "2026-11-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77938492-6",
+        "receptorNombre": "CLIMATIZACION Y MONTAJES VIDELA & TORO SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77555685-4",
+    "razonSocial": "CENTRO INSPIRO LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1740",
+    "fecha": "2026-11-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77555685-4",
+        "receptorNombre": "CENTRO INSPIRO LIMITADA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78339342-5",
+    "razonSocial": "CASA RITUAL SPA",
+    "documento": "Factura Electronica",
+    "folio": "1739",
+    "fecha": "2026-11-27",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78339342-5",
+        "receptorNombre": "CASA RITUAL SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78228538-6",
+    "razonSocial": "CARVAJAL Y ANACONA KINESIOLOGIA LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1738",
+    "fecha": "2026-11-27",
+    "montoTotal": 107100,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78228538-6",
+        "receptorNombre": "CARVAJAL Y ANACONA KINESIOLOGIA LIMITADA",
+        "montoNeto": 90000,
+        "montoIva": 17100
+      }
+    }
+  },
+  {
+    "rutReceptor": "78248387-0",
+    "razonSocial": "AYV INVERSIONES SPA",
+    "documento": "Factura Electronica",
+    "folio": "1737",
+    "fecha": "2026-11-27",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78248387-0",
+        "receptorNombre": "AYV INVERSIONES SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78208012-1",
+    "razonSocial": "AWKA CONSTRUCCIONES SPA",
+    "documento": "Factura Electronica",
+    "folio": "1736",
+    "fecha": "2026-11-27",
+    "montoTotal": 119000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78208012-1",
+        "receptorNombre": "AWKA CONSTRUCCIONES SPA",
+        "montoNeto": 100000,
+        "montoIva": 19000
+      }
+    }
+  },
+  {
+    "rutReceptor": "65198387-8",
+    "razonSocial": "ASOCIACIÓN SEMBRANDO UN SUEÑO",
+    "documento": "Factura Electronica",
+    "folio": "1735",
+    "fecha": "2026-11-27",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "65198387-8",
+        "receptorNombre": "ASOCIACIÓN SEMBRANDO UN SUEÑO",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78016722-K",
+    "razonSocial": "APRENDIZAJE ACTIVO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1734",
+    "fecha": "2026-11-27",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78016722-K",
+        "receptorNombre": "APRENDIZAJE ACTIVO SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78473616-4",
+    "razonSocial": "ANGHELLS CHACIN FOTOGRAFIA E.I.R.L.",
+    "documento": "Factura Electronica",
+    "folio": "1733",
+    "fecha": "2026-11-27",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78473616-4",
+        "receptorNombre": "ANGHELLS CHACIN FOTOGRAFIA E.I.R.L.",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "77941998-3",
+    "razonSocial": "ANDRES IVAN LEIVA LURASCHI, TATUAJES E.I.R.L.",
+    "documento": "Factura Electronica",
+    "folio": "1732",
+    "fecha": "2026-11-27",
+    "montoTotal": 47600,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77941998-3",
+        "receptorNombre": "ANDRES IVAN LEIVA LURASCHI, TATUAJES E.I.R.L.",
+        "montoNeto": 40000,
+        "montoIva": 7600
+      }
+    }
+  },
+  {
+    "rutReceptor": "78137171-8",
+    "razonSocial": "AMIL SPA",
+    "documento": "Factura Electronica",
+    "folio": "1731",
+    "fecha": "2026-11-27",
+    "montoTotal": 47600,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78137171-8",
+        "receptorNombre": "AMIL SPA",
+        "montoNeto": 40000,
+        "montoIva": 7600
+      }
+    }
+  },
+  {
+    "rutReceptor": "77087108-5",
+    "razonSocial": "AGUSTO LE GLACE SPA",
+    "documento": "Factura Electronica",
+    "folio": "1730",
+    "fecha": "2026-11-27",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77087108-5",
+        "receptorNombre": "AGUSTO LE GLACE SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77984639-3",
+    "razonSocial": "A&L SOLUCIONES Y SERVICIOS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1729",
+    "fecha": "2026-11-27",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77984639-3",
+        "receptorNombre": "A&L SOLUCIONES Y SERVICIOS SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78434722-2",
+    "razonSocial": "INGENIERÍA CODIGOCERO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1728",
+    "fecha": "2026-11-26",
+    "montoTotal": 178500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78434722-2",
+        "receptorNombre": "INGENIERÍA CODIGOCERO SPA",
+        "montoNeto": 150000,
+        "montoIva": 28500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78084526-0",
+    "razonSocial": "OCARANZA SERVICIOS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1727",
+    "fecha": "2026-11-26",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78084526-0",
+        "receptorNombre": "OCARANZA SERVICIOS SPA",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "78037921-9",
+    "razonSocial": "SOULISS SPA",
+    "documento": "Nota de Credito Electronica",
+    "folio": "141",
+    "fecha": "2026-11-25",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78037921-9",
+        "receptorNombre": "SOULISS SPA",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "78084526-0",
+    "razonSocial": "OCARANZA SERVICIOS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1726",
+    "fecha": "2026-11-25",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78084526-0",
+        "receptorNombre": "OCARANZA SERVICIOS SPA",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "78037921-9",
+    "razonSocial": "SOULISS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1725",
+    "fecha": "2026-11-24",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78037921-9",
+        "receptorNombre": "SOULISS SPA",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "78037921-9",
+    "razonSocial": "SOULISS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1724",
+    "fecha": "2026-11-24",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78037921-9",
+        "receptorNombre": "SOULISS SPA",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "77903157-8",
+    "razonSocial": "PROVISUAL 3.0 SPA",
+    "documento": "Factura Electronica",
+    "folio": "1723",
+    "fecha": "2026-11-18",
+    "montoTotal": 178500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77903157-8",
+        "receptorNombre": "PROVISUAL 3.0 SPA",
+        "montoNeto": 150000,
+        "montoIva": 28500
+      }
+    }
+  },
+  {
+    "rutReceptor": "77464081-9",
+    "razonSocial": "BOSQUE Y TIERRA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1722",
+    "fecha": "2026-11-12",
+    "montoTotal": 325265,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77464081-9",
+        "receptorNombre": "BOSQUE Y TIERRA SPA",
+        "montoNeto": 273332,
+        "montoIva": 51933
+      }
+    }
+  },
+  {
+    "rutReceptor": "76837993-9",
+    "razonSocial": "ASESORIA FINANCIERA E INMOBILIARIA SUHOUSE SPA",
+    "documento": "Factura Electronica",
+    "folio": "1721",
+    "fecha": "2026-11-12",
+    "montoTotal": 267750,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "76837993-9",
+        "receptorNombre": "ASESORIA FINANCIERA E INMOBILIARIA SUHOUSE SPA",
+        "montoNeto": 225000,
+        "montoIva": 42750
+      }
+    }
+  },
+  {
+    "rutReceptor": "77995661-K",
+    "razonSocial": "MAURICIO SILVA ALIMENTOS E.I.R.L.",
+    "documento": "Factura Electronica",
+    "folio": "1720",
+    "fecha": "2026-11-12",
+    "montoTotal": 107100,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77995661-K",
+        "receptorNombre": "MAURICIO SILVA ALIMENTOS E.I.R.L.",
+        "montoNeto": 90000,
+        "montoIva": 17100
+      }
+    }
+  },
+  {
+    "rutReceptor": "77984639-3",
+    "razonSocial": "A&L SOLUCIONES Y SERVICIOS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1719",
+    "fecha": "2026-11-05",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77984639-3",
+        "receptorNombre": "A&L SOLUCIONES Y SERVICIOS SPA",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "78011665-K",
+    "razonSocial": "SERVICIOS OVIEDO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1718",
+    "fecha": "2026-11-03",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78011665-K",
+        "receptorNombre": "SERVICIOS OVIEDO SPA",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "78292389-7",
+    "razonSocial": "CONSTRUCCIONES SÁNCHEZ Y LEPIN SPA",
+    "documento": "Factura Electronica",
+    "folio": "1717",
+    "fecha": "2026-11-03",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78292389-7",
+        "receptorNombre": "CONSTRUCCIONES SÁNCHEZ Y LEPIN SPA",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "77924936-0",
+    "razonSocial": "GRUPO TECNOCIELO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1716",
+    "fecha": "2026-10-30",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77924936-0",
+        "receptorNombre": "GRUPO TECNOCIELO SPA",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "78134009-K",
+    "razonSocial": "SERVICIOS PROFESIONALES DE ASESORÍA COMERCIAL ISIDORA TORRES E.I.R.L.",
+    "documento": "Factura Electronica",
+    "folio": "1715",
+    "fecha": "2026-10-29",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78134009-K",
+        "receptorNombre": "SERVICIOS PROFESIONALES DE ASESORÍA COMERCIAL ISIDORA TORRES E.I.R.L.",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78134009-K",
+    "razonSocial": "SERVICIOS PROFESIONALES DE ASESORÍA COMERCIAL ISIDORA TORRES E.I.R.L.",
+    "documento": "Nota de Credito Electronica",
+    "folio": "140",
+    "fecha": "2026-10-29",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78134009-K",
+        "receptorNombre": "SERVICIOS PROFESIONALES DE ASESORÍA COMERCIAL ISIDORA TORRES E.I.R.L.",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78226429-K",
+    "razonSocial": "GERARDO LAGOS PUBLICIDAD E.I.R.L.",
+    "documento": "Nota de Credito Electronica",
+    "folio": "139",
+    "fecha": "2026-10-29",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78226429-K",
+        "receptorNombre": "GERARDO LAGOS PUBLICIDAD E.I.R.L.",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78511019-6",
+    "razonSocial": "RYG SPA",
+    "documento": "Factura Electronica",
+    "folio": "1714",
+    "fecha": "2026-10-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78511019-6",
+        "receptorNombre": "RYG SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "76587522-6",
+    "razonSocial": "MODOESPACIAL SPA",
+    "documento": "Factura Electronica",
+    "folio": "1713",
+    "fecha": "2026-10-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "76587522-6",
+        "receptorNombre": "MODOESPACIAL SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78419568-6",
+    "razonSocial": "MAJU MINING SAFETY SPA",
+    "documento": "Factura Electronica",
+    "folio": "1712",
+    "fecha": "2026-10-28",
+    "montoTotal": 71995,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78419568-6",
+        "receptorNombre": "MAJU MINING SAFETY SPA",
+        "montoNeto": 60500,
+        "montoIva": 11495
+      }
+    }
+  },
+  {
+    "rutReceptor": "78093448-4",
+    "razonSocial": "LORETO VARGAS MINIMARKET E.I.R.L.",
+    "documento": "Factura Electronica",
+    "folio": "1711",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78093448-4",
+        "receptorNombre": "LORETO VARGAS MINIMARKET E.I.R.L.",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78119754-8",
+    "razonSocial": "KEOA GROUP SPA",
+    "documento": "Factura Electronica",
+    "folio": "1710",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78119754-8",
+        "receptorNombre": "KEOA GROUP SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78227917-3",
+    "razonSocial": "GYF COSMETIC SPA",
+    "documento": "Factura Electronica",
+    "folio": "1709",
+    "fecha": "2026-10-28",
+    "montoTotal": 130900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78227917-3",
+        "receptorNombre": "GYF COSMETIC SPA",
+        "montoNeto": 110000,
+        "montoIva": 20900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78226429-K",
+    "razonSocial": "GERARDO LAGOS PUBLICIDAD E.I.R.L.",
+    "documento": "Factura Electronica",
+    "folio": "1708",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78226429-K",
+        "receptorNombre": "GERARDO LAGOS PUBLICIDAD E.I.R.L.",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77756586-9",
+    "razonSocial": "DISEÑO E IMPRESIÓN SKINPACK SPA",
+    "documento": "Factura Electronica",
+    "folio": "1707",
+    "fecha": "2026-10-28",
+    "montoTotal": 47600,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77756586-9",
+        "receptorNombre": "DISEÑO E IMPRESIÓN SKINPACK SPA",
+        "montoNeto": 40000,
+        "montoIva": 7600
+      }
+    }
+  },
+  {
+    "rutReceptor": "77149046-8",
+    "razonSocial": "COMERCIALIZADORA TORRES ASEO KEEN LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1706",
+    "fecha": "2026-10-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77149046-8",
+        "receptorNombre": "COMERCIALIZADORA TORRES ASEO KEEN LIMITADA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "77852939-4",
+    "razonSocial": "COMERCIALIZADORA ROVIRA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1705",
+    "fecha": "2026-10-28",
+    "montoTotal": 440300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77852939-4",
+        "receptorNombre": "COMERCIALIZADORA ROVIRA SPA",
+        "montoNeto": 370000,
+        "montoIva": 70300
+      }
+    }
+  },
+  {
+    "rutReceptor": "76837993-9",
+    "razonSocial": "ASESORIA FINANCIERA E INMOBILIARIA SUHOUSE SPA",
+    "documento": "Factura Electronica",
+    "folio": "1704",
+    "fecha": "2026-10-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "76837993-9",
+        "receptorNombre": "ASESORIA FINANCIERA E INMOBILIARIA SUHOUSE SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78016722-K",
+    "razonSocial": "APRENDIZAJE ACTIVO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1703",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78016722-K",
+        "receptorNombre": "APRENDIZAJE ACTIVO SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78071957-5",
+    "razonSocial": "VISIÓN ARTE CONSTRUCTORA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1702",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78071957-5",
+        "receptorNombre": "VISIÓN ARTE CONSTRUCTORA SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78418049-2",
+    "razonSocial": "VIMAGU TRUCKS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1701",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78418049-2",
+        "receptorNombre": "VIMAGU TRUCKS SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78203384-0",
+    "razonSocial": "TRANSPORTES Y SERVICIOS YERSIN CARRASQUEL SPA",
+    "documento": "Factura Electronica",
+    "folio": "1700",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78203384-0",
+        "receptorNombre": "TRANSPORTES Y SERVICIOS YERSIN CARRASQUEL SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77951107-3",
+    "razonSocial": "TRANSPORTES MJM SPA",
+    "documento": "Factura Electronica",
+    "folio": "1699",
+    "fecha": "2026-10-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77951107-3",
+        "receptorNombre": "TRANSPORTES MJM SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "77994026-8",
+    "razonSocial": "TELEX SPA",
+    "documento": "Factura Electronica",
+    "folio": "1698",
+    "fecha": "2026-10-28",
+    "montoTotal": 119000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77994026-8",
+        "receptorNombre": "TELEX SPA",
+        "montoNeto": 100000,
+        "montoIva": 19000
+      }
+    }
+  },
+  {
+    "rutReceptor": "78165722-0",
+    "razonSocial": "SVETLANA HIGIENE Y LIMPIEZA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1697",
+    "fecha": "2026-10-28",
+    "montoTotal": 72000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78165722-0",
+        "receptorNombre": "SVETLANA HIGIENE Y LIMPIEZA SPA",
+        "montoNeto": 60504,
+        "montoIva": 11496
+      }
+    }
+  },
+  {
+    "rutReceptor": "78109295-9",
+    "razonSocial": "ENTRE PLANCHAS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1696",
+    "fecha": "2026-10-28",
+    "montoTotal": 72000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78109295-9",
+        "receptorNombre": "ENTRE PLANCHAS SPA",
+        "montoNeto": 60504,
+        "montoIva": 11496
+      }
+    }
+  },
+  {
+    "rutReceptor": "78451559-1",
+    "razonSocial": "SOCIEDAD DE MINERALES MADSAL SPA",
+    "documento": "Factura Electronica",
+    "folio": "1695",
+    "fecha": "2026-10-28",
+    "montoTotal": 47600,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78451559-1",
+        "receptorNombre": "SOCIEDAD DE MINERALES MADSAL SPA",
+        "montoNeto": 40000,
+        "montoIva": 7600
+      }
+    }
+  },
+  {
+    "rutReceptor": "78422728-6",
+    "razonSocial": "SOCIEDAD DE INVERSIONES PONCE Y AÑAZCO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1694",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78422728-6",
+        "receptorNombre": "SOCIEDAD DE INVERSIONES PONCE Y AÑAZCO SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78426802-0",
+    "razonSocial": "SOCIEDAD DE INVERSIONES AÑAZCO Y PONCE SPA",
+    "documento": "Factura Electronica",
+    "folio": "1693",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78426802-0",
+        "receptorNombre": "SOCIEDAD DE INVERSIONES AÑAZCO Y PONCE SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78184026-2",
+    "razonSocial": "SERVICIOS Y MAQUINARIAS INDUSTRIALES SPA",
+    "documento": "Factura Electronica",
+    "folio": "1692",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78184026-2",
+        "receptorNombre": "SERVICIOS Y MAQUINARIAS INDUSTRIALES SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78134009-K",
+    "razonSocial": "SERVICIOS PROFESIONALES DE ASESORÍA COMERCIAL ISIDORA TORRES E.I.R.L.",
+    "documento": "Factura Electronica",
+    "folio": "1691",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78134009-K",
+        "receptorNombre": "SERVICIOS PROFESIONALES DE ASESORÍA COMERCIAL ISIDORA TORRES E.I.R.L.",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77901312-K",
+    "razonSocial": "SERVICIOS DE SALUD REICHEL LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1690",
+    "fecha": "2026-10-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77901312-K",
+        "receptorNombre": "SERVICIOS DE SALUD REICHEL LIMITADA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78198808-1",
+    "razonSocial": "SARAOS SYSTEMS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1689",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78198808-1",
+        "receptorNombre": "SARAOS SYSTEMS SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "76916588-6",
+    "razonSocial": "SANHUEZA MANZO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1688",
+    "fecha": "2026-10-28",
+    "montoTotal": 47600,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "76916588-6",
+        "receptorNombre": "SANHUEZA MANZO SPA",
+        "montoNeto": 40000,
+        "montoIva": 7600
+      }
+    }
+  },
+  {
+    "rutReceptor": "77847561-8",
+    "razonSocial": "SALUD & RENDIMIENTO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1687",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77847561-8",
+        "receptorNombre": "SALUD & RENDIMIENTO SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78000714-1",
+    "razonSocial": "ROCKPERO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1686",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78000714-1",
+        "receptorNombre": "ROCKPERO SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78209313-4",
+    "razonSocial": "R&R COMIDA RÁPIDA ROGER PAREDES E.I.R.L.",
+    "documento": "Factura Electronica",
+    "folio": "1685",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78209313-4",
+        "receptorNombre": "R&R COMIDA RÁPIDA ROGER PAREDES E.I.R.L.",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77965332-3",
+    "razonSocial": "PULITREK SPA",
+    "documento": "Factura Electronica",
+    "folio": "1684",
+    "fecha": "2026-10-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77965332-3",
+        "receptorNombre": "PULITREK SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78384658-6",
+    "razonSocial": "PIPAZ SERVICE SPA",
+    "documento": "Factura Electronica",
+    "folio": "1683",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78384658-6",
+        "receptorNombre": "PIPAZ SERVICE SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78394454-5",
+    "razonSocial": "PARTY CARS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1682",
+    "fecha": "2026-10-28",
+    "montoTotal": 119000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78394454-5",
+        "receptorNombre": "PARTY CARS SPA",
+        "montoNeto": 100000,
+        "montoIva": 19000
+      }
+    }
+  },
+  {
+    "rutReceptor": "78064752-3",
+    "razonSocial": "P Y P INGENIEROS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1681",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78064752-3",
+        "receptorNombre": "P Y P INGENIEROS SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "77862673-K",
+    "razonSocial": "P & R - FIJACIÓN-SUJECIÓN SPA",
+    "documento": "Factura Electronica",
+    "folio": "1680",
+    "fecha": "2026-10-28",
+    "montoTotal": 47600,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77862673-K",
+        "receptorNombre": "P & R - FIJACIÓN-SUJECIÓN SPA",
+        "montoNeto": 40000,
+        "montoIva": 7600
+      }
+    }
+  },
+  {
+    "rutReceptor": "78142901-5",
+    "razonSocial": "NUTRICIÓN ÁLVARO FARFÁN DIAZ SPA",
+    "documento": "Factura Electronica",
+    "folio": "1679",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78142901-5",
+        "receptorNombre": "NUTRICIÓN ÁLVARO FARFÁN DIAZ SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77839119-8",
+    "razonSocial": "NEW MEDIA PRODUCTION SPA",
+    "documento": "Factura Electronica",
+    "folio": "1678",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77839119-8",
+        "receptorNombre": "NEW MEDIA PRODUCTION SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78064268-8",
+    "razonSocial": "NATY RUZ COSMETICS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1677",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78064268-8",
+        "receptorNombre": "NATY RUZ COSMETICS SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77944164-4",
+    "razonSocial": "MR. PASTA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1676",
+    "fecha": "2026-10-28",
+    "montoTotal": 345100,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77944164-4",
+        "receptorNombre": "MR. PASTA SPA",
+        "montoNeto": 290000,
+        "montoIva": 55100
+      }
+    }
+  },
+  {
+    "rutReceptor": "78262268-4",
+    "razonSocial": "MIARTE SPA",
+    "documento": "Factura Electronica",
+    "folio": "1675",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78262268-4",
+        "receptorNombre": "MIARTE SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78431458-8",
+    "razonSocial": "METALURGICA CASTINOX SPA",
+    "documento": "Factura Electronica",
+    "folio": "1674",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78431458-8",
+        "receptorNombre": "METALURGICA CASTINOX SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77871935-5",
+    "razonSocial": "MCB CONSULTORES SPA",
+    "documento": "Factura Electronica",
+    "folio": "1673",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77871935-5",
+        "receptorNombre": "MCB CONSULTORES SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "77837991-0",
+    "razonSocial": "MAESTRANZA CVM SPA",
+    "documento": "Factura Electronica",
+    "folio": "1672",
+    "fecha": "2026-10-28",
+    "montoTotal": 238000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77837991-0",
+        "receptorNombre": "MAESTRANZA CVM SPA",
+        "montoNeto": 200000,
+        "montoIva": 38000
+      }
+    }
+  },
+  {
+    "rutReceptor": "78271922-K",
+    "razonSocial": "M.A.V.A CONSTRUCCIONES SPA",
+    "documento": "Factura Electronica",
+    "folio": "1671",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78271922-K",
+        "receptorNombre": "M.A.V.A CONSTRUCCIONES SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "77937906-K",
+    "razonSocial": "KALA MARÍA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1670",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77937906-K",
+        "receptorNombre": "KALA MARÍA SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78155728-5",
+    "razonSocial": "JOSÉ MARTINEZ CONSTRUCCIONES E.I.R.L.",
+    "documento": "Factura Electronica",
+    "folio": "1669",
+    "fecha": "2026-10-28",
+    "montoTotal": 71995,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78155728-5",
+        "receptorNombre": "JOSÉ MARTINEZ CONSTRUCCIONES E.I.R.L.",
+        "montoNeto": 60500,
+        "montoIva": 11495
+      }
+    }
+  },
+  {
+    "rutReceptor": "78020281-5",
+    "razonSocial": "JLT MAQUINARIA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1668",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78020281-5",
+        "receptorNombre": "JLT MAQUINARIA SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78056692-2",
+    "razonSocial": "JL MONTERO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1667",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78056692-2",
+        "receptorNombre": "JL MONTERO SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "77280077-0",
+    "razonSocial": "INVERSIONES Y REPRESENTACIONES HM SPA",
+    "documento": "Factura Electronica",
+    "folio": "1666",
+    "fecha": "2026-10-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77280077-0",
+        "receptorNombre": "INVERSIONES Y REPRESENTACIONES HM SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "77336372-2",
+    "razonSocial": "INVERSIONES MUNDO CANINO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1665",
+    "fecha": "2026-10-28",
+    "montoTotal": 107100,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77336372-2",
+        "receptorNombre": "INVERSIONES MUNDO CANINO SPA",
+        "montoNeto": 90000,
+        "montoIva": 17100
+      }
+    }
+  },
+  {
+    "rutReceptor": "77955178-4",
+    "razonSocial": "INVERSIONES AYE SPA",
+    "documento": "Factura Electronica",
+    "folio": "1664",
+    "fecha": "2026-10-28",
+    "montoTotal": 71995,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77955178-4",
+        "receptorNombre": "INVERSIONES AYE SPA",
+        "montoNeto": 60500,
+        "montoIva": 11495
+      }
+    }
+  },
+  {
+    "rutReceptor": "77769521-5",
+    "razonSocial": "INTER PACKING FRUITS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1663",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77769521-5",
+        "receptorNombre": "INTER PACKING FRUITS SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78434722-2",
+    "razonSocial": "INGENIERÍA CODIGOCERO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1662",
+    "fecha": "2026-10-28",
+    "montoTotal": 71995,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78434722-2",
+        "receptorNombre": "INGENIERÍA CODIGOCERO SPA",
+        "montoNeto": 60500,
+        "montoIva": 11495
+      }
+    }
+  },
+  {
+    "rutReceptor": "78305639-9",
+    "razonSocial": "ILUMINA VENTANAS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1661",
+    "fecha": "2026-10-28",
+    "montoTotal": 72000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78305639-9",
+        "receptorNombre": "ILUMINA VENTANAS SPA",
+        "montoNeto": 60504,
+        "montoIva": 11496
+      }
+    }
+  },
+  {
+    "rutReceptor": "19087425-7",
+    "razonSocial": "IGNACIO MARCELO TORRES MENDEZ",
+    "documento": "Factura Electronica",
+    "folio": "1660",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "19087425-7",
+        "receptorNombre": "IGNACIO MARCELO TORRES MENDEZ",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78074297-6",
+    "razonSocial": "HR INSIGHT CONSULTING SPA",
+    "documento": "Factura Electronica",
+    "folio": "1659",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78074297-6",
+        "receptorNombre": "HR INSIGHT CONSULTING SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "77139803-0",
+    "razonSocial": "HI-GREEN-TECH SPA",
+    "documento": "Factura Electronica",
+    "folio": "1658",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77139803-0",
+        "receptorNombre": "HI-GREEN-TECH SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "77992106-9",
+    "razonSocial": "H&S EQUIPOS Y HERRAMIENTAS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1657",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77992106-9",
+        "receptorNombre": "H&S EQUIPOS Y HERRAMIENTAS SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "77961583-9",
+    "razonSocial": "GUARDERIA PRE-AFTER SCHOOL BURBUJITAS LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1656",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77961583-9",
+        "receptorNombre": "GUARDERIA PRE-AFTER SCHOOL BURBUJITAS LIMITADA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78076436-8",
+    "razonSocial": "GRUPO CONSTRUCTOR G&D SPA",
+    "documento": "Factura Electronica",
+    "folio": "1655",
+    "fecha": "2026-10-28",
+    "montoTotal": 565250,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78076436-8",
+        "receptorNombre": "GRUPO CONSTRUCTOR G&D SPA",
+        "montoNeto": 475000,
+        "montoIva": 90250
+      }
+    }
+  },
+  {
+    "rutReceptor": "78217204-2",
+    "razonSocial": "GOMEZ & UNDURRAGA ACCESORIOS LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1654",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78217204-2",
+        "receptorNombre": "GOMEZ & UNDURRAGA ACCESORIOS LIMITADA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78123097-9",
+    "razonSocial": "GATICA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1653",
+    "fecha": "2026-10-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78123097-9",
+        "receptorNombre": "GATICA SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78044219-0",
+    "razonSocial": "GAC INGENIERIA ELECTRICA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1652",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78044219-0",
+        "receptorNombre": "GAC INGENIERIA ELECTRICA SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "65191713-1",
+    "razonSocial": "FUNDACION GATO DÖLZ",
+    "documento": "Factura Electronica",
+    "folio": "1651",
+    "fecha": "2026-10-28",
+    "montoTotal": 30000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "65191713-1",
+        "receptorNombre": "FUNDACION GATO DÖLZ",
+        "montoNeto": 25210,
+        "montoIva": 4790
+      }
+    }
+  },
+  {
+    "rutReceptor": "13737254-1",
+    "razonSocial": "FRANCIS PAOLA ANDRADE MONGE",
+    "documento": "Factura Electronica",
+    "folio": "1650",
+    "fecha": "2026-10-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "13737254-1",
+        "receptorNombre": "FRANCIS PAOLA ANDRADE MONGE",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78370168-5",
+    "razonSocial": "FIAMMA COGNITIVA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1649",
+    "fecha": "2026-10-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78370168-5",
+        "receptorNombre": "FIAMMA COGNITIVA SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "77891881-1",
+    "razonSocial": "FERNANDO FERRUZOLA CONSTRUCCIONES SPA",
+    "documento": "Factura Electronica",
+    "folio": "1648",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77891881-1",
+        "receptorNombre": "FERNANDO FERRUZOLA CONSTRUCCIONES SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78446463-6",
+    "razonSocial": "FERLU TALLER CREATIVO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1647",
+    "fecha": "2026-10-28",
+    "montoTotal": 71995,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78446463-6",
+        "receptorNombre": "FERLU TALLER CREATIVO SPA",
+        "montoNeto": 60500,
+        "montoIva": 11495
+      }
+    }
+  },
+  {
+    "rutReceptor": "78221287-7",
+    "razonSocial": "FAY INVERSIONES INMOBILIARIAS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1646",
+    "fecha": "2026-10-28",
+    "montoTotal": 142800,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78221287-7",
+        "receptorNombre": "FAY INVERSIONES INMOBILIARIAS SPA",
+        "montoNeto": 120000,
+        "montoIva": 22800
+      }
+    }
+  },
+  {
+    "rutReceptor": "78116703-7",
+    "razonSocial": "FÁBRICA DE EMPANADAS LA PERLA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1645",
+    "fecha": "2026-10-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78116703-7",
+        "receptorNombre": "FÁBRICA DE EMPANADAS LA PERLA SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78097527-K",
+    "razonSocial": "EVANO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1644",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78097527-K",
+        "receptorNombre": "EVANO SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "76832793-9",
+    "razonSocial": "ESTUDIO CREATIVO ALTAVOZ LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1643",
+    "fecha": "2026-10-28",
+    "montoTotal": 178500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "76832793-9",
+        "receptorNombre": "ESTUDIO CREATIVO ALTAVOZ LIMITADA",
+        "montoNeto": 150000,
+        "montoIva": 28500
+      }
+    }
+  },
+  {
+    "rutReceptor": "77877135-7",
+    "razonSocial": "ESMEC SPA",
+    "documento": "Factura Electronica",
+    "folio": "1642",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77877135-7",
+        "receptorNombre": "ESMEC SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77849617-8",
+    "razonSocial": "EMPRESA S&J SPA",
+    "documento": "Factura Electronica",
+    "folio": "1641",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77849617-8",
+        "receptorNombre": "EMPRESA S&J SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77835246-K",
+    "razonSocial": "ELECTROPROYECT LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1640",
+    "fecha": "2026-10-28",
+    "montoTotal": 119000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77835246-K",
+        "receptorNombre": "ELECTROPROYECT LIMITADA",
+        "montoNeto": 100000,
+        "montoIva": 19000
+      }
+    }
+  },
+  {
+    "rutReceptor": "77756574-5",
+    "razonSocial": "ECYCLING SPA",
+    "documento": "Factura Electronica",
+    "folio": "1639",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77756574-5",
+        "receptorNombre": "ECYCLING SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78398566-7",
+    "razonSocial": "CONSTRUYE B&F SPA",
+    "documento": "Factura Electronica",
+    "folio": "1638",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78398566-7",
+        "receptorNombre": "CONSTRUYE B&F SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78485164-8",
+    "razonSocial": "CONSTRUCTORA AJV SPA",
+    "documento": "Factura Electronica",
+    "folio": "1637",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78485164-8",
+        "receptorNombre": "CONSTRUCTORA AJV SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77904639-7",
+    "razonSocial": "CONSTRUCCIONES Y REMODELACIONES S.V. SPA",
+    "documento": "Factura Electronica",
+    "folio": "1636",
+    "fecha": "2026-10-28",
+    "montoTotal": 47600,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77904639-7",
+        "receptorNombre": "CONSTRUCCIONES Y REMODELACIONES S.V. SPA",
+        "montoNeto": 40000,
+        "montoIva": 7600
+      }
+    }
+  },
+  {
+    "rutReceptor": "77854265-K",
+    "razonSocial": "COMPAÑÍA DE SOLUCIONES SERVICIOS Y ARQUITECTURA TECNOLÓGICA SPA",
+    "documento": "Factura Electronica",
+    "folio": "1635",
+    "fecha": "2026-10-28",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77854265-K",
+        "receptorNombre": "COMPAÑÍA DE SOLUCIONES SERVICIOS Y ARQUITECTURA TECNOLÓGICA SPA",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "78209664-8",
+    "razonSocial": "COMERCIALIZADORA HUMERES URIBE LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1634",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78209664-8",
+        "receptorNombre": "COMERCIALIZADORA HUMERES URIBE LIMITADA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78285107-1",
+    "razonSocial": "COMERCIALIZADORA AM MARQUEZ SPA",
+    "documento": "Factura Electronica",
+    "folio": "1633",
+    "fecha": "2026-10-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78285107-1",
+        "receptorNombre": "COMERCIALIZADORA AM MARQUEZ SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "77758342-5",
+    "razonSocial": "COMERCIALIZADORA A&R LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1632",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77758342-5",
+        "receptorNombre": "COMERCIALIZADORA A&R LIMITADA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78418797-7",
+    "razonSocial": "COMERCIAL C&H SPA",
+    "documento": "Factura Electronica",
+    "folio": "1631",
+    "fecha": "2026-10-28",
+    "montoTotal": 71995,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78418797-7",
+        "receptorNombre": "COMERCIAL C&H SPA",
+        "montoNeto": 60500,
+        "montoIva": 11495
+      }
+    }
+  },
+  {
+    "rutReceptor": "77938492-6",
+    "razonSocial": "CLIMATIZACION Y MONTAJES VIDELA & TORO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1630",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77938492-6",
+        "receptorNombre": "CLIMATIZACION Y MONTAJES VIDELA & TORO SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77886719-2",
+    "razonSocial": "CIVIL PRO SPA",
+    "documento": "Factura Electronica",
+    "folio": "1629",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77886719-2",
+        "receptorNombre": "CIVIL PRO SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78339342-5",
+    "razonSocial": "CASA RITUAL SPA",
+    "documento": "Factura Electronica",
+    "folio": "1628",
+    "fecha": "2026-10-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78339342-5",
+        "receptorNombre": "CASA RITUAL SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78228538-6",
+    "razonSocial": "CARVAJAL Y ANACONA KINESIOLOGIA LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1627",
+    "fecha": "2026-10-28",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78228538-6",
+        "receptorNombre": "CARVAJAL Y ANACONA KINESIOLOGIA LIMITADA",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "77787781-K",
+    "razonSocial": "CAREGIVER SPA",
+    "documento": "Factura Electronica",
+    "folio": "1626",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77787781-K",
+        "receptorNombre": "CAREGIVER SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78248387-0",
+    "razonSocial": "AYV INVERSIONES SPA",
+    "documento": "Factura Electronica",
+    "folio": "1625",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78248387-0",
+        "receptorNombre": "AYV INVERSIONES SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78208012-1",
+    "razonSocial": "AWKA CONSTRUCCIONES SPA",
+    "documento": "Factura Electronica",
+    "folio": "1624",
+    "fecha": "2026-10-28",
+    "montoTotal": 119000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78208012-1",
+        "receptorNombre": "AWKA CONSTRUCCIONES SPA",
+        "montoNeto": 100000,
+        "montoIva": 19000
+      }
+    }
+  },
+  {
+    "rutReceptor": "65198387-8",
+    "razonSocial": "ASOCIACIÓN SEMBRANDO UN SUEÑO",
+    "documento": "Factura Electronica",
+    "folio": "1623",
+    "fecha": "2026-10-28",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "65198387-8",
+        "receptorNombre": "ASOCIACIÓN SEMBRANDO UN SUEÑO",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "78473616-4",
+    "razonSocial": "ANGHELLS CHACIN FOTOGRAFIA E.I.R.L.",
+    "documento": "Factura Electronica",
+    "folio": "1622",
+    "fecha": "2026-10-28",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78473616-4",
+        "receptorNombre": "ANGHELLS CHACIN FOTOGRAFIA E.I.R.L.",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "77941998-3",
+    "razonSocial": "ANDRES IVAN LEIVA LURASCHI, TATUAJES E.I.R.L.",
+    "documento": "Factura Electronica",
+    "folio": "1621",
+    "fecha": "2026-10-28",
+    "montoTotal": 47600,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77941998-3",
+        "receptorNombre": "ANDRES IVAN LEIVA LURASCHI, TATUAJES E.I.R.L.",
+        "montoNeto": 40000,
+        "montoIva": 7600
+      }
+    }
+  },
+  {
+    "rutReceptor": "78137171-8",
+    "razonSocial": "AMIL SPA",
+    "documento": "Factura Electronica",
+    "folio": "1620",
+    "fecha": "2026-10-28",
+    "montoTotal": 47600,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78137171-8",
+        "receptorNombre": "AMIL SPA",
+        "montoNeto": 40000,
+        "montoIva": 7600
+      }
+    }
+  },
+  {
+    "rutReceptor": "77087108-5",
+    "razonSocial": "AGUSTO LE GLACE SPA",
+    "documento": "Factura Electronica",
+    "folio": "1619",
+    "fecha": "2026-10-28",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77087108-5",
+        "receptorNombre": "AGUSTO LE GLACE SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "77984639-3",
+    "razonSocial": "A&L SOLUCIONES Y SERVICIOS SPA",
+    "documento": "Factura Electronica",
+    "folio": "1618",
+    "fecha": "2026-10-28",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77984639-3",
+        "receptorNombre": "A&L SOLUCIONES Y SERVICIOS SPA",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "77758342-5",
+    "razonSocial": "COMERCIALIZADORA A&R LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1617",
+    "fecha": "2026-10-27",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77758342-5",
+        "receptorNombre": "COMERCIALIZADORA A&R LIMITADA",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "78272354-5",
+    "razonSocial": "VIVI POWER SPA",
+    "documento": "Factura Electronica",
+    "folio": "1616",
+    "fecha": "2026-10-27",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78272354-5",
+        "receptorNombre": "VIVI POWER SPA",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "77597208-4",
+    "razonSocial": "OV SPORTS LIMITADA",
+    "documento": "Nota de Credito Electronica",
+    "folio": "138",
+    "fecha": "2026-10-22",
+    "montoTotal": 53550,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77597208-4",
+        "receptorNombre": "OV SPORTS LIMITADA",
+        "montoNeto": 45000,
+        "montoIva": 8550
+      }
+    }
+  },
+  {
+    "rutReceptor": "77597208-4",
+    "razonSocial": "OV SPORTS LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1615",
+    "fecha": "2026-10-22",
+    "montoTotal": 53550,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77597208-4",
+        "receptorNombre": "OV SPORTS LIMITADA",
+        "montoNeto": 45000,
+        "montoIva": 8550
+      }
+    }
+  },
+  {
+    "rutReceptor": "77949365-2",
+    "razonSocial": "TRANSPORTE MOISES PEREZ E.I.R.L.",
+    "documento": "Factura Electronica",
+    "folio": "1614",
+    "fecha": "2026-10-22",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77949365-2",
+        "receptorNombre": "TRANSPORTE MOISES PEREZ E.I.R.L.",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "78233417-4",
+    "razonSocial": "SMARTER SPA",
+    "documento": "Factura Electronica",
+    "folio": "1613",
+    "fecha": "2026-10-22",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78233417-4",
+        "receptorNombre": "SMARTER SPA",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "77955178-4",
+    "razonSocial": "INVERSIONES AYE SPA",
+    "documento": "Factura Electronica",
+    "folio": "1612",
+    "fecha": "2026-10-21",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77955178-4",
+        "receptorNombre": "INVERSIONES AYE SPA",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "78274127-6",
+    "razonSocial": "BEDOMAX SPA",
+    "documento": "Factura Electronica",
+    "folio": "1611",
+    "fecha": "2026-10-21",
+    "montoTotal": 83300,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78274127-6",
+        "receptorNombre": "BEDOMAX SPA",
+        "montoNeto": 70000,
+        "montoIva": 13300
+      }
+    }
+  },
+  {
+    "rutReceptor": "77782757-K",
+    "razonSocial": "EXOVET LABORATORIO LIMITADA",
+    "documento": "Factura Electronica",
+    "folio": "1610",
+    "fecha": "2026-10-13",
+    "montoTotal": 119000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "77782757-K",
+        "receptorNombre": "EXOVET LABORATORIO LIMITADA",
+        "montoNeto": 100000,
+        "montoIva": 19000
+      }
+    }
+  },
+  {
+    "rutReceptor": "78137171-8",
+    "razonSocial": "AMIL SPA",
+    "documento": "Factura Electronica",
+    "folio": "1608",
+    "fecha": "2026-10-08",
+    "montoTotal": 77350,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78137171-8",
+        "receptorNombre": "AMIL SPA",
+        "montoNeto": 65000,
+        "montoIva": 12350
+      }
+    }
+  },
+  {
+    "rutReceptor": "78511019-6",
+    "razonSocial": "RYG SPA",
+    "documento": "Factura Electronica",
+    "folio": "1607",
+    "fecha": "2026-10-06",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78511019-6",
+        "receptorNombre": "RYG SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78116881-5",
+    "razonSocial": "NOVA TECH SPA",
+    "documento": "Factura Electronica",
+    "folio": "1606",
+    "fecha": "2026-10-06",
+    "montoTotal": 178500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78116881-5",
+        "receptorNombre": "NOVA TECH SPA",
+        "montoNeto": 150000,
+        "montoIva": 28500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78137171-8",
+    "razonSocial": "AMIL SPA",
+    "documento": "Nota de Credito Electronica",
+    "folio": "137",
+    "fecha": "2026-10-06",
+    "montoTotal": 178500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78137171-8",
+        "receptorNombre": "AMIL SPA",
+        "montoNeto": 150000,
+        "montoIva": 28500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78178315-3",
+    "razonSocial": "SERVICIOS M.R.A. SPA",
+    "documento": "Nota de Credito Electronica",
+    "folio": "136",
+    "fecha": "2026-10-06",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78178315-3",
+        "receptorNombre": "SERVICIOS M.R.A. SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78178315-3",
+    "razonSocial": "SERVICIOS M.R.A. SPA",
+    "documento": "Nota de Credito Electronica",
+    "folio": "135",
+    "fecha": "2026-10-06",
+    "montoTotal": 119000,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78178315-3",
+        "receptorNombre": "SERVICIOS M.R.A. SPA",
+        "montoNeto": 100000,
+        "montoIva": 19000
+      }
+    }
+  },
+  {
+    "rutReceptor": "78137171-8",
+    "razonSocial": "AMIL SPA",
+    "documento": "Factura Electronica",
+    "folio": "1605",
+    "fecha": "2026-10-06",
+    "montoTotal": 178500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78137171-8",
+        "receptorNombre": "AMIL SPA",
+        "montoNeto": 150000,
+        "montoIva": 28500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78481935-3",
+    "razonSocial": "SUSANA CHAMORRO MARTINEZ TRANSPORTES E.I.R.L.",
+    "documento": "Nota de Credito Electronica",
+    "folio": "134",
+    "fecha": "2026-10-05",
+    "montoTotal": 11900,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78481935-3",
+        "receptorNombre": "SUSANA CHAMORRO MARTINEZ TRANSPORTES E.I.R.L.",
+        "montoNeto": 10000,
+        "montoIva": 1900
+      }
+    }
+  },
+  {
+    "rutReceptor": "78137171-8",
+    "razonSocial": "AMIL SPA",
+    "documento": "Factura Electronica",
+    "folio": "1604",
+    "fecha": "2026-10-01",
+    "montoTotal": 59500,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78137171-8",
+        "receptorNombre": "AMIL SPA",
+        "montoNeto": 50000,
+        "montoIva": 9500
+      }
+    }
+  },
+  {
+    "rutReceptor": "78137171-8",
+    "razonSocial": "AMIL SPA",
+    "documento": "Nota de Credito Electronica",
+    "folio": "133",
+    "fecha": "2026-10-01",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78137171-8",
+        "receptorNombre": "AMIL SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
+  },
+  {
+    "rutReceptor": "78137171-8",
+    "razonSocial": "AMIL SPA",
+    "documento": "Factura Electronica",
+    "folio": "1603",
+    "fecha": "2026-10-01",
+    "montoTotal": 35700,
+    "estado": "Documento Emitido",
+    "procesado": true,
+    "detalleCompleto": {
+      "cabecera": {
+        "emisorRut": "78.306.207-0",
+        "receptorRut": "78137171-8",
+        "receptorNombre": "AMIL SPA",
+        "montoNeto": 30000,
+        "montoIva": 5700
+      }
+    }
   }
 ]

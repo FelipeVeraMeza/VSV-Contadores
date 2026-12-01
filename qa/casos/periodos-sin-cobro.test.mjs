@@ -62,7 +62,15 @@ describe('La regla de vencimiento', () => {
             const real = new Date(`${r.vence}T00:00:00Z`);
             // Se admite un día de diferencia: hay 2 cobros con vencimiento el 6.
             const cerca = (f) => Math.abs(real - f) <= 36 * 3600 * 1000;
+            // «Mes de pago» elegido al facturar (src/lib/vencimiento.js): el
+            // selector parte en el MISMO mes del servicio (cobro adelantado), y
+            // la regla del 06-10 deja que la factura nazca vencida si alguien lo
+            // decide. Así quedaron 9 cobros de octubre que vencen el 05-10
+            // (todos pagados; revisado el 01-12-2026).
+            const [pa, pm] = r.periodo.split('-').map(Number);
+            const dia5MismoMes = new Date(Date.UTC(pa, pm - 1, 5));
             return !cerca(dia5Siguiente(r.periodo))
+                && !cerca(dia5MismoMes)
                 && !(r.emitido && cerca(dia5Siguiente(r.emitido)));
         });
         assert.deepEqual(raros, [],

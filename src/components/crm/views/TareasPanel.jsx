@@ -28,6 +28,19 @@ import VinculosTarea from '@/components/tareas/VinculosTarea';
 const getUser = () => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } };
 const getSessionId = () => getUser().sessionId;
 
+// Completar una madre con subtareas abiertas: el servidor responde 409 con la
+// cuenta (T3, 01-12-2026). Se pregunta una vez y, si se confirma, se cierran
+// todas junto con ella. Si no, se devuelve el 409 y la pantalla vuelve atrás.
+const cambiarEstadoTarea = async (id, estado) => {
+    const r = await actualizarTareaApi(getSessionId(), id, { estado });
+    if (r.status !== 409) return r;
+    const d = await r.clone().json().catch(() => ({}));
+    if (!d.hijasAbiertas) return r;
+    const plural = d.hijasAbiertas === 1 ? 'la subtarea abierta' : `las ${d.hijasAbiertas} subtareas abiertas`;
+    if (!window.confirm(`${d.message}\n\n¿Cerrar ${plural} y completar esta tarea?`)) return r;
+    return actualizarTareaApi(getSessionId(), id, { estado, cerrarHijas: true });
+};
+
 // Los valores tienen que calzar con los del backend (crm.controllers.js) y con
 // las restricciones CHECK de la base. Si acá aparece uno que la base no acepta,
 // el guardado revienta; si falta uno que la base sí acepta, la fila se dibuja
@@ -830,7 +843,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
         const anterior = data.estado || 'pendiente';
         setData(p => ({ ...p, estado }));
         try {
-            await conExito(actualizarTareaApi(getSessionId(), tareaId, { estado }));
+            await conExito(cambiarEstadoTarea(tareaId, estado));
             if (estado === 'completada' && anterior !== 'completada') {
                 avisarFinalizada(data.titulo, () => cambiarEstado(anterior));
             }
@@ -842,7 +855,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
             }
             onChanged();
         }
-        catch { toast({ variant: 'destructive', title: 'Error' }); cargar(); }
+        catch (e) { toast({ variant: 'destructive', title: 'No se pudo cambiar el estado', description: e.message }); cargar(); }
     };
     // Mismo cuidado que en los comentarios: se vacía primero y se bloquea
     // mientras viaja, o dos Enter seguidos crean dos subtareas iguales.
@@ -2054,7 +2067,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
         const anterior = t.estado || 'pendiente';
         setTareas(prev => prev.map(x => x.id === t.id ? { ...x, estado } : x));
         try {
-            const r = await actualizarTareaApi(getSessionId(), t.id, { estado });
+            const r = await cambiarEstadoTarea(t.id, estado);
             const d = await r.json(); if (!d.success) throw new Error(d.message);
             // Soltar en «Finalizadas» es el único movimiento que saca la tarea de
             // circulación, así que es el único que ofrece volver atrás.

@@ -1,83 +1,87 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
-// ❌ Ya no necesitamos dotenv aquí, porque el Orquestador le inyectará
-// las variables BANCO_RUT, BANCO_DV y BANCO_PASS directamente en la memoria.
-import { iniciarNavegador, loginBCI, extraerMovimientosBCI, cerrarSesionBCI } from './bci_scraper.mjs';
+// Las credenciales (BANCO_RUT, BANCO_DV, BANCO_PASS) las inyecta el orquestador
+// (bancos.controllers.js → ejecutarRobotBci) en la memoria del proceso.
+import { iniciarNavegador, loginBCI, extraerPeriodoAnteriorBCI, extraerHistoricaBCI, cerrarSesionBCI } from './bci_scraper.mjs';
 
-// Obtenemos la ruta actual del script
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const RUTA_JSON = path.join(__dirname, 'cartolas_bci.json');
+const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// BCIEXPRESS · 30-11-2026
+// El portal cambió y «Movimientos Históricos» ya no existe. Ahora se lee la
+// «Cartola Período Anterior»: la última cartola cerrada, con el nombre de quien
+// transfiere en cada abono. El JSON sale con la misma forma de siempre
+// ({ periodo: [movimientos] }) para que el orquestador no cambie.
+//
+// BANCO_VER_SEGUNDOS=N (modo en vivo): recorre la cartola en pantalla y deja el
+// navegador abierto N segundos antes de cerrar sesión.
 async function main() {
-    // 1️⃣ Leemos las credenciales que el Orquestador de Node.js inyectó temporalmente
-    const rut = process.env.BANCO_RUT; 
-    const dv = process.env.BANCO_DV;   
-    const rutCompleto = `${rut}${dv}`; 
-    const clave = process.env.BANCO_PASS; 
-
-    // Verificamos por seguridad
+    const rut = process.env.BANCO_RUT;
+    const dv = process.env.BANCO_DV;
+    const clave = process.env.BANCO_PASS;
+    const verSegundos = Number(process.env.BANCO_VER_SEGUNDOS) || 0;
     if (!rut || !clave) {
-        console.error("❌ ERROR: Faltan credenciales (BANCO_RUT o BANCO_PASS).");
-        process.exit(1); 
+        console.error('❌ ERROR: Faltan credenciales (BANCO_RUT o BANCO_PASS).');
+        process.exit(1);
     }
 
     let browser;
-    let page; 
-
+    let page;
     try {
-        console.log(`\n=======================================================`);
-        console.log(`🏦 INICIANDO EXTRACCIÓN DE CARTOLAS BCI`);
-        console.log(`=======================================================`);
-
+        console.log('\n=======================================================');
+        console.log('🏦 INICIANDO EXTRACCIÓN DE CARTOLA BCI (BCIExpress)');
+        console.log('=======================================================');
         browser = await iniciarNavegador();
-        page = await browser.newPage(); 
-        
-        // 2️⃣ Enviamos las credenciales dinámicas al robot
-        await loginBCI(page, rutCompleto, clave);
+        page = await browser.newPage();
+        await loginBCI(page, `${rut}${dv}`, clave);
 
-        // 3️⃣ Obtenemos el objeto organizado mes por mes
-        // BANCO_MESES: los meses que faltan desde la última cartola (lo calcula
-        // el orquestador; 1 si no viene).
-        const datosExtraidos = await extraerMovimientosBCI(page, Number(process.env.BANCO_MESES) || 1);
-        
-        let totalMovimientos = 0;
-        for (const mes in datosExtraidos) {
-            totalMovimientos += datosExtraidos[mes].length;
+        // BANCO_MODO=historica (30-11-2026): folio por folio desde la Cartola
+        // Histórica, todos los cerrados después de BANCO_DESDE ('AAAA-MM-DD'),
+        // año por año hasta el actual. Cada consulta cuesta 0,025 UF.
+        if (process.env.BANCO_MODO === 'historica') {
+            const cuenta = String(process.env.BANCO_CUENTA_NUM || '').replace(/[^0-9]/g, '');
+            if (!cuenta) throw new Error('Falta el número de cuenta (BANCO_CUENTA_NUM) para la Cartola Histórica.');
+            const desde = process.env.BANCO_DESDE || null;
+            await pausa(6000);                                   // que el banco cargue la empresa
+            page = (await browser.pages()).filter((p) => !p.isClosed()).at(-1) || page;
+            const anioActual = new Date().getFullYear();
+            const anioInicial = desde ? Number(desde.slice(0, 4)) : anioActual;
+            const datos = {};
+            let total = 0;
+            for (let anio = anioInicial; anio <= anioActual; anio++) {
+                const folios = await extraerHistoricaBCI(page, { cuenta, anio, desde, verSegundos });
+                for (const f of folios) {
+                    if (!f.movimientos.length) continue;
+                    datos[`Folio ${f.folio} · ${f.periodo || f.fecha}`] = f.movimientos;
+                    total += f.movimientos.length;
+                }
+            }
+            await fs.writeFile(RUTA_JSON, JSON.stringify(datos, null, 4), 'utf-8');
+            console.log(`\n📊 EXTRACCIÓN FINALIZADA: ${total} movimientos en ${Object.keys(datos).length} cartola(s).`);
+            return;
         }
-        
-        console.log("\n=======================================================");
-        console.log(`📊 EXTRACCIÓN FINALIZADA: ${totalMovimientos} movimientos obtenidos en total.`);
-        console.log("=======================================================");
 
-        if (totalMovimientos > 0) {
-            // 4️⃣ Guardamos el JSON en la misma carpeta para que el Orquestador lo lea
-            const rutaArchivo = path.join(__dirname, 'cartolas_bci.json');
-            await fs.writeFile(rutaArchivo, JSON.stringify(datosExtraidos, null, 4), 'utf-8');
-            
-            console.log(`\n💾 ¡ÉXITO! Archivo guardado correctamente para el Orquestador.`);
-        } else {
-            console.log("\n[!] No se guardó ningún archivo porque no se detectaron movimientos.");
-            // Creamos un archivo vacío para que el orquestador no falle al intentar leer
-            const rutaArchivo = path.join(__dirname, 'cartolas_bci.json');
-            await fs.writeFile(rutaArchivo, JSON.stringify({}), 'utf-8');
+        const { periodo, movimientos } = await extraerPeriodoAnteriorBCI(page, { verSegundos, cuenta: process.env.BANCO_CUENTA_NUM });
+        const datos = movimientos.length ? { [periodo || 'Período anterior']: movimientos } : {};
+        await fs.writeFile(RUTA_JSON, JSON.stringify(datos, null, 4), 'utf-8');
+        console.log(`\n📊 EXTRACCIÓN FINALIZADA: ${movimientos.length} movimientos (${periodo || 'sin período'}).`);
+
+        if (verSegundos > 0) {
+            console.log(`[👀] El navegador queda abierto ${verSegundos} s más para revisarlo.`);
+            await pausa(verSegundos * 1000);
         }
-        
     } catch (error) {
-        console.error("\n❌ ERROR CRÍTICO EN EL PROCESO:", error.message);
-        // Si hay error creamos JSON vacío para que el orquestador sepa que falló
-        const rutaArchivo = path.join(__dirname, 'cartolas_bci.json');
-        await fs.writeFile(rutaArchivo, JSON.stringify({ error: error.message }), 'utf-8');
+        console.error('\n❌ ERROR CRÍTICO EN EL PROCESO:', error.message);
+        await fs.writeFile(RUTA_JSON, JSON.stringify({ error: error.message }), 'utf-8');
     } finally {
-        if (page && !page.isClosed()) {
-            await cerrarSesionBCI(page);
-        }
+        if (page && !page.isClosed()) await cerrarSesionBCI(page);
         if (browser) {
-            console.log("🛑 Apagando el motor del navegador...");
+            console.log('🛑 Apagando el motor del navegador...');
             await browser.close();
         }
     }
 }
 
-// Ejecutamos la función
 main();

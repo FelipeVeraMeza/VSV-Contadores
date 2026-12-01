@@ -45,6 +45,8 @@ const ICONO = {
     tarea_comentada: '💬',
     agregado_a_proyecto: '📁',
     tarea_vence: '⏰',
+    tarea_en_revision: '👀',
+    tarea_completada: '✅',
 };
 
 const CampanaNotificaciones = () => {

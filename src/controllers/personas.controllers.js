@@ -3,6 +3,7 @@ import { encrypt, decrypt, generateHash } from '../utils/crypto.js';
 import { cleanRut } from '../lib/rut.js';
 import { ES_UUID } from '../middleware/uuid.middleware.js';
 import { instanteDesdeTexto, esFechaValida } from '../lib/hoyChile.js';
+import { estadoParaEtapa, etapaParaEstado } from '../lib/estadoPersona.js';
 // FECHAS Y DUEÑO DE UN PROSPECTO · 02-10-2026
 // Una fecha imposible (nacimiento, próximo contacto) llegaba a Postgres con la
 // transacción abierta y respondía 500. Y el ejecutivo se aceptaba de cualquier
@@ -61,9 +62,9 @@ const esAdmin = (req) => req.user?.rol === 'Administrador';
 // Verifica que la ficha pertenezca al usuario antes de leerla o tocarla.
 // Devuelve la persona, o null si no existe o no es suya (mismo trato: 404,
 // para no delatar la existencia de fichas ajenas).
-const cargarPersonaPermitida = async (req, personaId, ejecutor = pool) => {
+export const cargarPersonaPermitida = async (req, personaId, ejecutor = pool) => {
     const { rows } = await ejecutor.query(
-        `SELECT id, estado, organizacion_id, creado_por, ejecutivo_id FROM persona WHERE id = $1`,
+        `SELECT id, estado, estado_comercial, organizacion_id, creado_por, ejecutivo_id FROM persona WHERE id = $1`,
         [personaId]
     );
     const p = rows[0];
@@ -645,7 +646,8 @@ export const actualizarPersona = async (req, res) => {
             || await revisarFechasYEjecutivo(req, { fechaNacimiento, proximoContacto, ejecutivoId });
         if (largo) return res.status(400).json({ success: false, message: largo });
 
-        if (!await cargarPersonaPermitida(req, id)) return res.status(404).json(NO_ENCONTRADO);
+        const personaAntes = await cargarPersonaPermitida(req, id);
+        if (!personaAntes) return res.status(404).json(NO_ENCONTRADO);
 
         if (rut?.trim() && !validarRutDV(rut)) {
             return res.status(400).json({ success: false, message: 'El RUT no es válido (dígito verificador).' });
@@ -707,11 +709,25 @@ export const actualizarPersona = async (req, res) => {
         if (estadoComercial !== undefined) poner('estado_comercial', texto(estadoComercial));
         if (accionSiguiente !== undefined) poner('accion_siguiente', texto(accionSiguiente));
 
+        // ETAPA Y ESTADO DE ACUERDO (30-11-2026, src/lib/estadoPersona.js): una
+        // etapa «Ganado» o «Perdido» arrastra el estado, y queda en el historial.
+        // Antes podía quedar «perdido» con etapa «Ganado» (los Tiznado).
+        const estadoSincronizado = estadoComercial !== undefined
+            ? estadoParaEtapa(estadoComercial, personaAntes.estado) : null;
+        if (estadoSincronizado) poner('estado', estadoSincronizado);
+
         if (sets.length > 0) {
             vals.push(id);
             await client.query(
                 `UPDATE persona SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${vals.length}`,
                 vals);
+        }
+        if (estadoSincronizado) {
+            await client.query(
+                `INSERT INTO persona_estado_historial (persona_id, estado_anterior, estado_nuevo, motivo, usuario_id, usuario_nombre)
+                 VALUES ($1,$2,$3,$4,$5,$6)`,
+                [id, personaAntes.estado, estadoSincronizado, `Etapa comercial «${String(estadoComercial).trim()}»`,
+                 req.user?.usuarioId || null, req.user?.nombre || null]);
         }
 
         // Reemplazar teléfonos / correos si vienen.
@@ -888,11 +904,18 @@ export const cambiarEstadoPersona = async (req, res) => {
             return res.json({ success: true, estado, yaEstaba: true });
         }
 
-        await client.query(`UPDATE persona SET estado = $1, updated_at = NOW() WHERE id = $2`, [estado, id]);
+        // Marcar «perdido» a alguien con etapa «Ganado» lleva la etapa a «Perdido»
+        // (30-11-2026, src/lib/estadoPersona.js). Antes quedaban contradichos.
+        const etapaSincronizada = etapaParaEstado(estado, permitida.estado_comercial);
+        await client.query(
+            `UPDATE persona SET estado = $1, ${etapaSincronizada ? 'estado_comercial = $3, ' : ''}updated_at = NOW() WHERE id = $2`,
+            etapaSincronizada ? [estado, id, etapaSincronizada] : [estado, id]);
         await client.query(
             `INSERT INTO persona_estado_historial (persona_id, estado_anterior, estado_nuevo, motivo, usuario_id, usuario_nombre)
              VALUES ($1,$2,$3,$4,$5,$6)`,
-            [id, anterior, estado, motivo?.trim() || 'Cambio manual', req.user?.usuarioId || null, req.user?.nombre || null]
+            [id, anterior, estado,
+             (motivo?.trim() || 'Cambio manual') + (etapaSincronizada ? ` · Etapa comercial «${etapaSincronizada}» por coherencia` : ''),
+             req.user?.usuarioId || null, req.user?.nombre || null]
         );
         await client.query('COMMIT');
         return res.json({ success: true, estado });
@@ -943,10 +966,15 @@ export const catalogosCRM = async (req, res) => {
         return res.json({
             success: true,
             etiquetas: etiq.rows,
-            // `esCliente` (10-11-2026): Reuniones muestra las cuentas de cliente
-            // aparte. OJO: esta lista incluye clientes; para ASIGNAR un ejecutivo
-            // hay que filtrarlos (hallazgo anotado como tarea aparte).
-            ejecutivos: ejec.rows.map(u => ({ id: u.id, nombre: u.nombre, esCliente: u.es_cliente === true })),
+            // LOS CLIENTES NO SON EJECUTIVOS · 30-11-2026. La lista traía también
+            // las cuentas de cliente, y 9 pantallas la usan para ASIGNAR ejecutivo
+            // o responsable: un cliente asignado vería prospectos y tareas ajenas.
+            // Ahora van aparte, en `cuentasCliente`, que solo usa Reuniones para
+            // invitarlos (qa/casos/ejecutivos-sin-clientes.test.mjs).
+            ejecutivos: ejec.rows.filter(u => u.es_cliente !== true)
+                .map(u => ({ id: u.id, nombre: u.nombre, esCliente: false })),
+            cuentasCliente: ejec.rows.filter(u => u.es_cliente === true)
+                .map(u => ({ id: u.id, nombre: u.nombre, esCliente: true })),
             servicios: serv.rows.map(s => ({ id: s.id, nombre: s.nombre, categoria: s.categoria })),
             estadosComerciales,
             accionesSugeridas: ['Llamar', 'Enviar WhatsApp', 'Enviar correo', 'Agendar reunión', 'Hacer seguimiento'],

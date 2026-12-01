@@ -5,23 +5,11 @@ import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/use-toast';
 import { Eye, EyeOff, Save, ShieldCheck, User, Mail, Fingerprint, Lock, KeyRound, BadgeCheck, Building2 } from 'lucide-react';
 import CredencialesSII from '@/components/facturacion/tabs/CredencialesSII';
+import MedidorClave from '@/components/autenticacion/MedidorClave';
+import { problemasDeClave } from '@/lib/politicaClave';
 
-// Fuerza de la contraseña nueva (0-4 → barra + etiqueta)
-const getStrength = (pw) => {
-  if (!pw) return { pct: 0, label: '', bar: '', text: '' };
-  let score = 0;
-  if (pw.length >= 8) score++;
-  if (/[A-Z]/.test(pw)) score++;
-  if (/[0-9]/.test(pw)) score++;
-  if (/[^A-Za-z0-9]/.test(pw)) score++;
-  const map = [
-    { pct: 25, label: 'Débil',  bar: 'bg-red-500',     text: 'text-red-500' },
-    { pct: 50, label: 'Media',  bar: 'bg-amber-500',   text: 'text-amber-600' },
-    { pct: 75, label: 'Buena',  bar: 'bg-blue-500',    text: 'text-blue-600' },
-    { pct: 100, label: 'Fuerte', bar: 'bg-emerald-500', text: 'text-emerald-600' },
-  ];
-  return map[Math.max(0, score - 1)];
-};
+// 01-12-2026: el medidor y la regla son los mismos del servidor
+// (src/lib/politicaClave.js + MedidorClave).
 
 // Campo de texto reutilizable con icono. `fijo`: se muestra pero no se edita
 // (el correo y el RUT de un cliente los cambia Simple Pyme, y el servidor
@@ -93,8 +81,9 @@ const ProfileEditor = () => {
           return;
         }
 
-        if (formData.claveNueva.length < 8) {
-          toast({ title: '⚠️ Error', description: 'La nueva contraseña debe tener mínimo 8 caracteres', duration: 3000 });
+        const problemas = problemasDeClave(formData.claveNueva, { rut: formData.rut, nombre: formData.nombre, email: formData.email });
+        if (problemas.length) {
+          toast({ title: 'La clave nueva no sirve todavía', description: problemas.join(' '), duration: 5000 });
           setLoading(false);
           return;
         }
@@ -106,13 +95,26 @@ const ProfileEditor = () => {
         }
       }
 
+      // Cambiar el correo o el RUT también pide la clave actual (01-12-2026):
+      // con ellos se recupera la cuenta.
+      const soloRut = (v) => String(v || '').replace(/[^0-9kK]/g, '').toUpperCase();
+      const cambiaIdentidad = emailToSend !== String(user?.email || '').trim().toLowerCase()
+        || soloRut(formData.rut) !== soloRut(user?.rut);
+      if (cambiaIdentidad && !formData.claveActual) {
+        toast({ title: 'Falta tu clave actual', description: 'Para cambiar tu correo o tu RUT escribe tu clave actual.', duration: 4000 });
+        setLoading(false);
+        return;
+      }
+
       // Datos a enviar
       const dataToSend = {
         id: user?.id,
         nombre: formData.nombre.trim(),
         email: emailToSend,
         rut: formData.rut.trim(),
-        clave: formData.claveNueva || undefined
+        clave: formData.claveNueva || undefined,
+        // El servidor la verifica (antes solo la miraba esta pantalla).
+        claveActual: formData.claveActual || undefined
       };
 
       if (!dataToSend.id) {
@@ -160,7 +162,6 @@ const ProfileEditor = () => {
   };
 
   const iniciales = (formData.nombre || 'U').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || 'U';
-  const strength = getStrength(formData.claveNueva);
 
   return (
     <motion.div
@@ -227,7 +228,7 @@ const ProfileEditor = () => {
               <span className="p-1.5 bg-purple-500/15 rounded-lg"><Lock className="h-4 w-4 text-purple-600" /></span>
               Cambiar Contraseña
             </h2>
-            <p className="text-[11px] text-slate-400 mt-2 font-medium">Deja estos campos vacíos si no deseas cambiarla.</p>
+            <p className="text-[11px] text-slate-400 mt-2 font-medium">Déjalos vacíos si no la cambias. La clave actual también se pide para cambiar tu correo o tu RUT.</p>
           </div>
 
           <div className="space-y-4">
@@ -252,7 +253,7 @@ const ProfileEditor = () => {
 
             {/* Nueva Contraseña */}
             <div>
-              <label className="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1.5">Nueva Contraseña (mín. 8)</label>
+              <label className="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1.5">Nueva contraseña</label>
               <div className="relative">
                 <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                 <input
@@ -267,15 +268,7 @@ const ProfileEditor = () => {
                   {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
-              {/* Medidor de fuerza */}
-              {formData.claveNueva && (
-                <div className="flex items-center gap-2 mt-2">
-                  <div className="h-1.5 flex-1 bg-slate-100 rounded-full overflow-hidden">
-                    <div className={`h-full rounded-full transition-all duration-300 ${strength.bar}`} style={{ width: `${strength.pct}%` }} />
-                  </div>
-                  <span className={`text-[9px] font-black uppercase tracking-widest ${strength.text}`}>{strength.label}</span>
-                </div>
-              )}
+              <MedidorClave clave={formData.claveNueva} datos={{ rut: formData.rut, nombre: formData.nombre, email: formData.email }} />
             </div>
 
             {/* Confirmar */}

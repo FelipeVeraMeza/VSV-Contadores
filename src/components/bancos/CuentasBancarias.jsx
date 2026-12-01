@@ -92,7 +92,10 @@ const CuentasBancarias = ({
                     <div className="mt-1.5 text-[11px] truncate">
                         {c.tieneRobot ? (
                             c.conexionGuardada
-                                ? <span className="text-emerald-700 inline-flex items-center gap-1"><ShieldCheck size={12} /> Conexión guardada · {c.usuarioMascara}</span>
+                                ? <span className="text-emerald-700 inline-flex items-center gap-1"
+                                    title={c.automatica ? 'Se descarga sola los días 1 y 21 de cada mes a las 07:00 (las dos cartolas que cierra el banco). «Actualizar» trae ahora la última cerrada.' : undefined}>
+                                    <ShieldCheck size={12} /> {c.conexionSistema ? 'Clave del sistema' : 'Conexión guardada'} · {c.usuarioMascara}{c.automatica ? ' · auto 1 y 21' : ''}
+                                  </span>
                                 : <span className="text-slate-500">Sin conexión guardada</span>
                         ) : (
                             <span className="text-slate-500 inline-flex items-center gap-1"><FileSpreadsheet size={12} /> Se actualiza con el Excel del banco</span>

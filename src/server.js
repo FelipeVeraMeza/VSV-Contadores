@@ -79,6 +79,8 @@ import { iniciarCierreAutomatico } from './utils/cierreReuniones.js';
 import { iniciarSincronizacionCobros } from './utils/sincronizacionCobros.js';
 import { iniciarResumenDeAvisos } from './utils/resumenDeAvisos.js';
 import { iniciarSincronizacionFlow } from './utils/sincronizacionFlow.js';
+import { iniciarSincronizacionBanco } from './utils/sincronizacionBanco.js';
+import { iniciarAvisoLoteMensual } from './utils/avisoLoteMensual.js';
 import {
     estadoSincronizacion, comenzarSincronizacion,
     avanzarSincronizacion, terminarSincronizacion,
@@ -565,6 +567,13 @@ if (!SOLO_API) {
     // 38 de los 40 de la bandeja (19-10-2026) venian del boton de la web, que no
     // avisa. Ahora se traen solos cada dia a las 07:00. No aprueba nada.
     iniciarSincronizacionFlow();
+    // La cartola BCI de la oficina llegaba al 29-05-2026: nadie corría el robot.
+    // Ahora se descarga sola el día 1 de cada mes (30-11-2026). Solo en
+    // producción salvo BANCO_AUTO=1; ver utils/sincronizacionBanco.js.
+    iniciarSincronizacionBanco();
+    // El lote del mes no se emite solo (se revisa la planilla antes): el día 28
+    // se avisa a los administradores que toca emitir (30-11-2026).
+    iniciarAvisoLoteMensual();
     // El F29 y Previred del mes se generaban a mano y los vencimientos se
     // revisaban de memoria. Ahora cada mañana se genera el mes que toca, se
     // marcan los vencidos y se avisa lo que vence en dos días. Se apaga con

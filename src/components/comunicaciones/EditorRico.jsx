@@ -58,7 +58,10 @@ const EditorRico = forwardRef(({ value, onChange, placeholder = '', minAlto = 26
     // Lo último que emitimos. Sirve para no volver a escribir el HTML dentro
     // del div mientras la persona escribe: hacerlo le mandaría el cursor al
     // principio en cada tecla.
-    const ultimoHtml = useRef(value || '');
+    // Parte en null (30-11-2026, auditoría 03-10): partía con `value`, así que
+    // si el editor se montaba CON texto el efecto creía que ya estaba escrito y
+    // el div quedaba vacío. Con null, el primer efecto siempre lo escribe.
+    const ultimoHtml = useRef(null);
     const rango = useRef(null);
     const [paleta, setPaleta] = useState(false);
     const [vacio, setVacio] = useState(!value);

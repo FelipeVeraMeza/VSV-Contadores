@@ -10,7 +10,7 @@
 // ============================================================================
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { pedir, pool, cerrar, alTerminar } from '../arnes.mjs';
+import { pedir, pool, cerrar, alTerminar, sesionDe } from '../arnes.mjs';
 
 after(cerrar);
 
@@ -135,8 +135,12 @@ describe('Tareas · lo que el equipo tiene encima', () => {
     const r = await pedir('/crm/metricas?scope=equipo');
     if (r.estado !== 200) return;
     const { rows: [b] } = await pool.query(
+      // 30-11-2026: medía «hoy» en UTC (CURRENT_DATE). Después de las 21:00 de
+      // Chile eso ya es mañana y la prueba fallaba según la hora a la que se
+      // corría (dijo 0 vs 5 a las 21:30). El panel mide en hora de Chile.
       `SELECT COUNT(*)::int AS n FROM tarea
-        WHERE vence_at::date = CURRENT_DATE AND estado::text <> 'completada'
+        WHERE (vence_at AT TIME ZONE 'America/Santiago')::date = (now() AT TIME ZONE 'America/Santiago')::date
+          AND estado::text <> 'completada'
           AND archivada_at IS NULL`);
     assert.equal(r.datos.metricas.vencenHoy, b.n,
       `«vencen hoy» dice ${r.datos.metricas.vencenHoy} y son ${b.n}`);
@@ -166,13 +170,25 @@ describe('Recaudación · la cifra que mira el dueño', () => {
   test('se mide por fecha de pago, no por período del cobro', async () => {
     // Esta distinción hizo que el panel mostrara 7,5 veces menos de lo real
     // hasta el 01-09-2026 (crm-modulo.md §11.1).
+    //
+    // 30-11-2026: la prueba medía distinto que el panel y fallaba por $70.000.
+    //   · Sumaba solo monto_facturado; el panel usa COALESCE(facturado, esperado),
+    //     y un cobro PAGADO sin factura (LINFEL, $70.000, 18-11) es plata que
+    //     entró a caja: el panel tiene razón en contarlo.
+    //   · Usaba CURRENT_DATE (UTC): después de las 21:00 de Chile ya es el mes
+    //     siguiente. El panel mide en hora de Chile.
+    //   · No filtraba por organización; el panel sí.
+    // Ahora mide igual que el panel, con la organización de la sesión de prueba.
     const r = await pedir('/crm/metricas');
     if (r.estado !== 200) return;
     const { rows: [b] } = await pool.query(
-      `SELECT COALESCE(SUM(monto_facturado), 0)::bigint AS total
-         FROM cobro_mensual
-        WHERE estado = 'PAGADA'
-          AND date_trunc('month', fecha_pago) = date_trunc('month', CURRENT_DATE)`);
+      `SELECT COALESCE(SUM(COALESCE(cm.monto_facturado, cm.monto_esperado)), 0)::bigint AS total
+         FROM cobro_mensual cm
+        WHERE cm.estado = 'PAGADA'
+          AND cm.organizacion_id IS NOT DISTINCT FROM $1::uuid
+          AND date_trunc('month', cm.fecha_pago AT TIME ZONE 'America/Santiago')
+            = date_trunc('month', (now() AT TIME ZONE 'America/Santiago')::date)`,
+      [(await sesionDe()).organizacion_id]);
     assert.equal(Number(r.datos.metricas.ventasMes), Number(b.total),
       `el panel dice ${r.datos.metricas.ventasMes} y por fecha de pago son ${b.total}`);
   });

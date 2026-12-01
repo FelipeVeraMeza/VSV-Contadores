@@ -62,9 +62,13 @@ describe('Los registros existentes sirven para auditar', () => {
     // cambiar_vencimiento: folio 1607 al 05-10, pedido de Felipe el 06-10-2026
     // (regla del mes de pago). Ningún endpoint usa esa acción.
     const MANTENIMIENTOS = new Set(['instrucciones_oficina', 'factura_a_su_mes',
-      'aplicar_planilla', 'reparar_cobros_factura_manual', 'cambiar_vencimiento']);
+      'aplicar_planilla', 'reparar_cobros_factura_manual', 'cambiar_vencimiento',
+      'cargar_planilla_noviembre']);
+    // Lo que corre solo (la sincronización de Flow por horario) no tiene usuario:
+    // vale si lo dice en la descripción. Revisado el 01-12-2026.
+    const esAutomatico = (r) => String(r.descripcion || '').startsWith('Autom');   // «Automático · …»
     for (const r of rows) {
-      if (!r.usuario_id && MANTENIMIENTOS.has(r.accion)) continue;
+      if (!r.usuario_id && (MANTENIMIENTOS.has(r.accion) || esAutomatico(r))) continue;
       assert.ok(r.usuario_id, `un registro de "${r.accion}" no dice quién lo hizo`);
       assert.ok(r.created_at, `un registro de "${r.accion}" no dice cuándo`);
       assert.ok(r.descripcion, `un registro de "${r.accion}" no describe nada`);

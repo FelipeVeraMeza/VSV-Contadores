@@ -13,13 +13,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { Eye, EyeOff, Search } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
-import { saveUserApi, deleteUserApi } from '@/services/userService.js';
+import { saveUserApi, deleteUserApi, enviarEnlaceClaveApi } from '@/services/userService.js';
+import MedidorClave from '@/components/autenticacion/MedidorClave';
 import { cleanRut, formatRut } from '@/lib/rut';
 import { MODULOS, ROLES, modulosCompletos, validarUsuario } from '@/lib/administracion';
 import { PanelLateral, Seccion, Campo, Interruptor, ConfirmarEliminar, BTN, inputCls } from '@/components/admin/AdminUI';
 
 const vacioForm = () => ({
-  nombre: '', rut: '', email: '', clave: '', rol: 'Consultor', activo: true,
+  nombre: '', rut: '', email: '', clave: '', invitar: true, rol: 'Consultor', activo: true,
   veSoloEmpresasAsignadas: false, modulos: modulosCompletos(null), assignedCompanies: [],
 });
 
@@ -82,13 +83,28 @@ export default function UserFormModal({ isOpen, onClose, onSaved, user, companie
         rol: f.rol, activo: f.activo, veSoloEmpresasAsignadas: f.veSoloEmpresasAsignadas,
         modulos: f.modulos, assignedCompanies: f.assignedCompanies,
         ...(f.clave ? { clave: f.clave } : {}),
+        ...(esNuevo && f.invitar ? { invitar: true } : {}),
         ...(user?.id ? { id: user.id } : {}),
       };
-      await leer(await saveUserApi(cuerpo, sesion?.sessionId, false));
-      toast({ title: esNuevo ? 'Usuario creado' : 'Cambios guardados', description: f.nombre.trim() });
+      const r = await leer(await saveUserApi(cuerpo, sesion?.sessionId, false));
+      const aviso = !esNuevo ? f.nombre.trim()
+        : r?.invitacion === 'enviado' ? `Le mandamos a ${cuerpo.email} el enlace para elegir su clave.`
+        : r?.invitacion ? 'Se creó, pero el correo no salió. Ábrelo y usa «Enviar enlace para elegir clave».'
+        : f.nombre.trim();
+      toast({ title: esNuevo ? 'Usuario creado' : 'Cambios guardados', description: aviso, variant: r?.invitacion && r.invitacion !== 'enviado' ? 'destructive' : undefined });
       onSaved();
     } catch (err) {
       toast({ variant: 'destructive', title: 'No se pudo guardar', description: err.message });
+    } finally { setGuardando(false); }
+  };
+
+  const mandarEnlace = async () => {
+    setGuardando(true);
+    try {
+      const r = await leer(await enviarEnlaceClaveApi(user.id, sesion?.sessionId));
+      toast({ title: 'Enlace enviado', description: r.message });
+    } catch (err) {
+      toast({ variant: 'destructive', title: 'No se pudo enviar', description: err.message });
     } finally { setGuardando(false); }
   };
 
@@ -106,7 +122,7 @@ export default function UserFormModal({ isOpen, onClose, onSaved, user, companie
   return (
     <PanelLateral abierto={isOpen} onCerrar={onClose}
       titulo={esNuevo ? 'Nuevo usuario' : f.nombre || 'Usuario'}
-      subtitulo={esNuevo ? 'Podrá entrar con su RUT y la clave que pongas acá.' : `${user?.rol}${esYo ? ' · tu cuenta' : ''}`}
+      subtitulo={esNuevo ? 'Entrará con su RUT sin dígito verificador.' : `${user?.rol}${esYo ? ' · tu cuenta' : ''}`}
       pie={(
         <>
           {!esNuevo && !esYo && (
@@ -133,15 +149,39 @@ export default function UserFormModal({ isOpen, onClose, onSaved, user, companie
           <Campo etiqueta="Correo" obligatorio error={errores.email}>
             <input type="email" value={f.email} onChange={(e) => poner('email', e.target.value.slice(0, 255))} className={inputCls} placeholder="nombre@empresa.cl" />
           </Campo>
-          <Campo etiqueta={esNuevo ? 'Clave' : 'Clave nueva'} obligatorio={esNuevo} error={errores.clave}
-            ayuda={esNuevo ? 'Mínimo 8 caracteres.' : 'Déjala vacía para no cambiarla. Si la cambias, se cierran sus sesiones abiertas.'} className="sm:col-span-2">
-            <span className="relative block">
-              <input type={verClave ? 'text' : 'password'} autoComplete="new-password" value={f.clave} onChange={(e) => poner('clave', e.target.value.slice(0, 128))} className={`${inputCls} pr-8`} placeholder={esNuevo ? '' : 'Sin cambios'} />
-              <button type="button" onClick={() => setVerClave((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700" aria-label={verClave ? 'Ocultar clave' : 'Mostrar clave'}>
-                {verClave ? <EyeOff size={14} /> : <Eye size={14} />}
+          {esNuevo && (
+            <div className="grid gap-1.5 sm:col-span-2" role="radiogroup" aria-label="Cómo recibe su clave" data-testid="modo-clave">
+              {[
+                { id: true, t: 'Mandarle un correo para que elija su clave', a: 'Recomendado. Le llega un enlace a su correo, válido por 72 horas. Nadie más conoce la clave.' },
+                { id: false, t: 'Ponerle una clave ahora', a: 'Tendrás que dársela tú. Pídele que la cambie en Mi perfil.' },
+              ].map((o) => (
+                <label key={String(o.id)} className={`flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 ${f.invitar === o.id ? 'border-emerald-500 bg-emerald-50/50' : 'border-[#efe8dd] hover:bg-slate-50'}`}>
+                  <input type="radio" name="modo-clave" checked={f.invitar === o.id} onChange={() => setF((p) => ({ ...p, invitar: o.id, clave: '' }))} className="mt-0.5 accent-emerald-600" />
+                  <span><span className="block text-[13px] text-slate-800">{o.t}</span><span className="block text-[11px] text-slate-500">{o.a}</span></span>
+                </label>
+              ))}
+            </div>
+          )}
+          {(!esNuevo || !f.invitar) && (
+            <Campo etiqueta={esNuevo ? 'Clave' : 'Clave nueva'} obligatorio={esNuevo} error={errores.clave}
+              ayuda={esNuevo ? 'Mínimo 8 caracteres, con letras y números. Ni su RUT ni claves conocidas.' : 'Déjala vacía para no cambiarla. Si la cambias, se cierran sus sesiones abiertas.'} className="sm:col-span-2">
+              <span className="relative block">
+                <input type={verClave ? 'text' : 'password'} autoComplete="new-password" value={f.clave} onChange={(e) => poner('clave', e.target.value.slice(0, 128))} className={`${inputCls} pr-8`} placeholder={esNuevo ? '' : 'Sin cambios'} />
+                <button type="button" onClick={() => setVerClave((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700" aria-label={verClave ? 'Ocultar clave' : 'Mostrar clave'}>
+                  {verClave ? <EyeOff size={14} /> : <Eye size={14} />}
+                </button>
+              </span>
+              <MedidorClave clave={f.clave} datos={{ rut: f.rut, nombre: f.nombre, email: f.email }} />
+            </Campo>
+          )}
+          {!esNuevo && (
+            <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+              <button type="button" disabled={guardando} onClick={mandarEnlace} className={BTN.secundario} data-testid="enviar-enlace-clave">
+                Enviar enlace para elegir clave
               </button>
-            </span>
-          </Campo>
+              <span className="text-[11px] text-slate-500">Le llega a {user?.email || 'su correo'}; la clave actual sigue hasta que use el enlace.</span>
+            </div>
+          )}
         </div>
       </Seccion>
 

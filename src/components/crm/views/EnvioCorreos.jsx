@@ -35,6 +35,7 @@ import { getCrmDataApi } from '@/services/crmService';
 // Vencidas / por vencer / sin fecha. Vive aparte para poder probarlo: acá dentro
 // no se podía, y el 15-09 salieron tres cobros a clientes que estaban en plazo.
 import { clasificarImpagas } from '@/lib/impagas';
+import { separarCorreos } from '@/lib/correosEscritos';
 import {
     camposCorreoApi, previewCampanaApi, enviarCampanaApi, progresoCampanaApi,
     listarPlantillasCorreoApi, guardarPlantillaCorreoApi, eliminarPlantillaCorreoApi,
@@ -252,6 +253,43 @@ const EnvioCorreos = () => {
         libroRef.current = null;
         setLibro(null); setHoja(''); setFilas([]); setColumnas([]);
         setColCorreo(''); setFilasSel([]); setPrevia(null);
+    };
+
+    // El cuerpo desde un archivo .html (30-11-2026). Se toma solo lo de <body> si
+    // viene una página completa. Tope 500 KB: un correo más pesado lo cortan los
+    // clientes de correo. La limpieza de seguridad la hace el servidor al recibir.
+    const subirHtml = async (file, input) => {
+        if (!file) return;
+        if (input) input.value = '';
+        if (file.size > 500 * 1024) {
+            toast({ variant: 'destructive', title: 'HTML muy pesado', description: 'El archivo pasa de 500 KB: los clientes de correo lo cortan.' });
+            return;
+        }
+        const texto = await file.text();
+        const cuerpoHtml = (texto.match(/<body[^>]*>([\s\S]*)<\/body>/i)?.[1] ?? texto).trim();
+        if (String(cuerpo || '').replace(/<[^>]*>/g, '').trim()
+            && !window.confirm('El archivo va a reemplazar el texto que ya escribiste. ¿Seguir?')) return;
+        setCuerpo(cuerpoHtml);
+        setPrevia(null);
+        toast({ title: 'HTML cargado', description: `«${file.name}». Revisa la vista previa antes de enviar.` });
+    };
+
+    // Correos escritos a mano → una «planilla» de una columna (30-11-2026).
+    const [correosEscritos, setCorreosEscritos] = useState('');
+    const usarCorreosEscritos = () => {
+        const { validos, invalidos } = separarCorreos(correosEscritos);
+        if (!validos.length) {
+            toast({ variant: 'destructive', title: 'Ningún correo válido', description: invalidos.length ? `Revisa: ${invalidos.slice(0, 3).join(', ')}` : 'Escribe al menos un correo.' });
+            return;
+        }
+        const datos = validos.map(correo => ({ correo }));
+        libroRef.current = null;
+        setLibro({ nombre: `Correos escritos (${validos.length})`, hojas: [] });
+        setHoja(''); setFilas(datos); setColumnas(['correo']); setColCorreo('correo');
+        setFilasSel(datos.map((_, i) => i)); setPrevia(null);
+        if (invalidos.length) {
+            toast({ title: `${invalidos.length} no parecen correos y se dejaron fuera`, description: invalidos.slice(0, 5).join(', ') });
+        }
     };
 
     // Cambiar la columna de correo rehace la selección: con otra columna, otras
@@ -1103,6 +1141,24 @@ const EnvioCorreos = () => {
                                 No hay que configurar nada.
                             </p>
                         </label>
+
+                        {/* A CUALQUIER PERSONA, SIN EXCEL · 30-11-2026. Tarea «Poder
+                            enviar mail a cualquier persona, no solo a contactos». Los
+                            correos escritos se vuelven una planilla de una columna
+                            («correo»): pasan por el mismo camino —validación, cuota
+                            del día, registro en Enviados, bajas y vista previa—. */}
+                        <div className="mt-3 rounded-2xl border border-[#efe8dd] p-3">
+                            <p className="text-xs font-bold text-slate-700">O escribe los correos</p>
+                            <p className="text-[10px] text-slate-400 mt-0.5">Uno por línea o separados por coma.</p>
+                            <textarea value={correosEscritos} onChange={(e) => setCorreosEscritos(e.target.value)}
+                                rows={4} placeholder={'persona@empresa.cl\notra@correo.com'}
+                                className={`${inp} mt-2 font-mono text-[11px]`} data-testid="correos-escritos" />
+                            <button type="button" onClick={usarCorreosEscritos}
+                                disabled={!correosEscritos.trim()}
+                                className="mt-2 w-full rounded-lg bg-emerald-600 py-1.5 text-[10px] font-black uppercase tracking-wide text-white hover:bg-emerald-500 disabled:opacity-40">
+                                Usar estos correos
+                            </button>
+                        </div>
                     </div>
                 ) : (
                   <>
@@ -1477,7 +1533,20 @@ const EnvioCorreos = () => {
                     </div>
 
                     <div onFocus={() => { ultimoCampo.current = 'cuerpo'; }}>
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Texto del correo</span>
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Texto del correo</span>
+                            {/* SUBIR HTML · 30-11-2026. Tarea «Poder subir HTML para
+                                enviar por mail». El archivo reemplaza el texto; el
+                                servidor lo limpia (sanitizarHtmlCorreo: fuera scripts,
+                                eventos y estilos peligrosos) antes de guardar y mandar,
+                                igual que lo escrito en el editor. */}
+                            <label className="text-[9px] font-black uppercase tracking-widest text-emerald-700 hover:text-emerald-900 cursor-pointer inline-flex items-center gap-1"
+                                title="Cargar el cuerpo desde un archivo .html (reemplaza el texto actual)">
+                                <input type="file" accept=".html,.htm,text/html" className="hidden" data-testid="subir-html"
+                                    onChange={(e) => subirHtml(e.target.files?.[0], e.target)} />
+                                <Upload size={11} /> Subir HTML
+                            </label>
+                        </div>
                         <div className="mt-1">
                             <EditorRico
                                 ref={refEditor}

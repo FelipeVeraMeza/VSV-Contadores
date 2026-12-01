@@ -30,12 +30,33 @@ export async function loginBCI(page, rutCompleto, clave) {
 
     console.log('[-] Esperando modal de login...');
     await page.waitForSelector('#rut_aux', { visible: true, timeout: 15000 });
-    await pausa(500);
+    await pausa(1000);
 
+    // EL RUT SE PERDÍA · 30-11-2026: escrito muy rápido, el campo (que se
+    // formatea solo) quedaba vacío y «INGRESAR» seguía apagado. Ahora se hace
+    // clic, se escribe a velocidad media y se comprueba que quedó; si no, se
+    // vuelve a intentar. Igual con la clave.
+    const escribir = async (selector, texto, esperado) => {
+        for (let intento = 1; intento <= 3; intento++) {
+            await page.click(selector, { clickCount: 3 }).catch(() => {});
+            await page.keyboard.press('Backspace').catch(() => {});
+            await page.type(selector, texto, { delay: 30 });
+            await pausa(300);
+            const valor = await page.$eval(selector, (e) => e.value || '').catch(() => '');
+            if (esperado(valor)) return true;
+            console.log(`[!] El campo ${selector} no quedó bien (intento ${intento}), reintentando...`);
+        }
+        return false;
+    };
+    const soloRut = (v) => String(v).replace(/[^0-9kK]/g, '').toUpperCase();
     console.log('[+] Ingresando credenciales...');
-    await page.type('#rut_aux', rutCompleto, { delay: 50 });
-    await page.type('#clave_aux', clave, { delay: 50 });
-    
+    if (!await escribir('#rut_aux', rutCompleto, (v) => soloRut(v) === soloRut(rutCompleto))) {
+        throw new Error('No se pudo escribir el RUT en el formulario del banco.');
+    }
+    if (!await escribir('#clave_aux', clave, (v) => v.length === clave.length)) {
+        throw new Error('No se pudo escribir la clave en el formulario del banco.');
+    }
+
     console.log('[+] Haciendo clic en INGRESAR...');
     await page.focus('#clave_aux');
     await page.keyboard.press('Enter');
@@ -260,4 +281,228 @@ export async function cerrarSesionBCI(page) {
             await pausa(3000);
         }
     } catch (e) {}
+}
+// =============================================================================
+// BCIEXPRESS · 30-11-2026
+// BCI cambió el portal: ya no existe «Movimientos Históricos» (el robot de arriba
+// terminaba con 0 meses y sin error). La cartola con el NOMBRE de quien
+// transfiere («TRANSFER DE JOSE MARTINEZ», «ABONO TERCEROS 15620041-7 …») está
+// en «Cartola Período Anterior»; «Movimientos por Fecha» solo dice «Abono
+// Cuenta Bci» y no sirve para conciliar.
+// =============================================================================
+const limpiarCelda = (s) => String(s ?? '')
+    .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ').trim();
+const monto = (s) => parseInt(String(s || '').replace(/\D/g, ''), 10) || 0;
+
+/**
+ * Lee el HTML de una cartola de cuenta corriente de BCIExpress (Período
+ * Anterior o Histórica). Devuelve { periodo, movimientos: [{ fecha 'DD-MM-AAAA',
+ * oficina, movimiento, documento, cargo, abono, saldo }] }.
+ * Las celdas vacías de la tabla se saltan; cargo y abono se distinguen por la
+ * columna en que cae el monto (la tabla trae columnas de relleno).
+ */
+export function leerCartolaBciExpress(html) {
+    const filas = [...String(html).matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)]
+        .map((m) => [...m[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((c) => limpiarCelda(c[1])));
+    const encabezado = filas.find((r) => r.includes('DESCRIPCION') && r.some((c) => /SALDO/.test(c)));
+    const periodo = (filas.find((r) => r.includes('PERIODO')) || []).find((c) => /\d{2}-\d{2}-\d{4} al/.test(c)) || null;
+    const movimientos = [];
+    for (const r of filas) {
+        if (!/^\d{2}\/\d{2}\/\d{4}$/.test(r[0]) || r.length < 7) continue;
+        // [fecha, sucursal, descripción, documento, '', cargo, '', abono, '', saldo]
+        // Con encabezado de 7 columnas: cargo, abono y saldo son las 3 últimas
+        // posiciones con contenido o no, en el orden de la tabla.
+        const resto = r.slice(4);
+        const saldo = monto(resto.at(-1));
+        // El monto que no es el saldo: si cae antes de la mitad es cargo.
+        const medio = resto.slice(0, -1);
+        const idx = medio.findIndex((c) => /\d/.test(c));
+        const valor = idx >= 0 ? monto(medio[idx]) : 0;
+        const esCargo = idx >= 0 && idx < medio.length / 2;
+        movimientos.push({
+            fecha: r[0].replace(/\//g, '-'),
+            oficina: r[1],
+            movimiento: r[2],
+            documento: r[3] || '0',
+            cargo: esCargo ? valor : 0,
+            abono: esCargo ? 0 : valor,
+            saldo,
+        });
+    }
+    return { periodo, encabezado: Boolean(encabezado), movimientos };
+}
+
+/** El número de la cuenta corriente (el banco lo llama `objeto`). */
+export async function numeroCuentaBciExpress(page) {
+    await page.goto('https://bel.bci.cl/belwls/obtieneCtasCtes?MENU=MENU_ITEMS_CUENTAS_CORRIENTES_0&TICU=CCT', { waitUntil: 'networkidle2', timeout: 45000 });
+    await pausa(2500);
+    for (const f of page.frames()) {
+        const n = await f.evaluate(() => document.homeForm?.objeto?.value || document.querySelector('input[name=cta]')?.value || '').catch(() => '');
+        if (/^\d{6,}$/.test(String(n).trim())) return String(n).trim();
+    }
+    throw new Error('No se encontró el número de la cuenta corriente en BCIExpress.');
+}
+
+/**
+ * Abre «Cartola Período Anterior» (la última cartola cerrada, con el nombre de
+ * quien transfiere) y la lee. `verSegundos` > 0: recorre la tabla despacio en
+ * pantalla, para mirarla en vivo.
+ */
+export async function extraerPeriodoAnteriorBCI(page, { verSegundos = 0, cuenta: cuentaConocida = null } = {}) {
+    page.on('dialog', async (d) => { console.log(`[!] Alerta del banco: "${d.message()}"`); await d.accept(); });
+    // Con el número conocido se va DIRECTO al link, sin pasar por la lista de
+    // cuentas (pasar por ahí cambia lo que muestra después). Solo se busca si falta.
+    let cuenta = String(cuentaConocida || '').replace(/[^0-9]/g, '');
+    if (!cuenta) {
+        console.log('[-] Buscando el número de cuenta...');
+        cuenta = await numeroCuentaBciExpress(page);
+    }
+    // EL MISMO CAMINO DE LA PRUEBA QUE FUNCIONÓ (30-11-2026): esperar a que el
+    // banco termine de cargar la empresa tras el ingreso, pasar por «Movimientos
+    // por Fecha» y recién ahí ir a la cartola. Yendo directo apenas se entraba,
+    // la cartola salía sin tabla (0 movimientos).
+    console.log('[-] Esperando que el banco cargue la empresa...');
+    await pausa(6000);
+    // Tras el ingreso el banco a veces reemplaza la pestaña: se sigue con la
+    // que esté viva, y se espera la pantalla de inicio (vistaSelectorConvenio).
+    const viva = async () => {
+        const ok = await page.evaluate(() => true).catch(() => false);
+        if (ok) return page;
+        const abiertas = (await page.browser().pages()).filter((p) => !p.isClosed());
+        return abiertas.at(-1) || page;
+    };
+    for (let i = 0; i < 10; i++) {
+        page = await viva();
+        if (/vistaSelectorConvenio|panoramaglobal|bciexpress/i.test(page.url())) break;
+        await pausa(2000);
+    }
+    console.log(`[-] Pantalla tras el ingreso: ${page.url().split('?')[0]}`);
+    if (process.env.BANCO_CAPTURA_DIR) {
+        await page.screenshot({ path: `${process.env.BANCO_CAPTURA_DIR}/bci_tras_ingreso_${Date.now()}.png` }).catch(() => {});
+    }
+    console.log(`[+] Cuenta corriente ${cuenta}. Pasando por «Movimientos por Fecha»...`);
+    await page.goto(`https://bel.bci.cl/cuentaswls/nuevasCartolasStruts/ConsultaCartolaPorFechaAction.do?MENU=MENU_ITEMS_CUENTAS_CORRIENTES_8&accion=cartolaXFechaIndex&objeto=${cuenta}&paso=1&codProducto=Prod21&codServicio=x03ope&glosaLog=Consulta_Cartola_por_Fecha`,
+        { waitUntil: 'networkidle2', timeout: 45000 }).catch((e) => console.log(`[!] Movimientos por Fecha: ${e.message}`));
+    await pausa(4000);
+    console.log('[+] Abriendo «Cartola Período Anterior»...');
+    await page.goto(`https://bel.bci.cl/belwls/consultaCartolaPerAnterior?MENU=MENU_ITEMS_CUENTAS_CORRIENTES_4&objeto=${cuenta}&codProducto=Prod21&codServicio=X73OPE&glosaLog=consultar_cartola_periodo_anterior`,
+        { waitUntil: 'networkidle2', timeout: 45000 });
+    // El marco de la cartola llega después de la página y a veces se recarga:
+    // se busca de nuevo en cada vuelta hasta que la tabla aparezca (máx. 40 s).
+    // Se lee el marco QUE TIENE LA TABLA. Antes se elegía por la dirección
+    // (/perant/), que también calza con la página contenedora
+    // «consultaCartolaPerAnterior» (496 bytes, sin tabla): 0 movimientos aunque
+    // la cartola estaba en pantalla.
+    let marcoTabla = null;
+    const marcoCartola = () => (marcoTabla && !marcoTabla.detached ? marcoTabla : null)
+        || page.frames().find((f) => f.name() === 'content') || page.mainFrame();
+    let leido = { periodo: null, movimientos: [] };
+    for (let i = 0; i < 20 && !leido.movimientos.length; i++) {
+        await pausa(2000);
+        for (const f of page.frames()) {
+            const html = await f.content().catch(() => '');
+            if (!/DESCRIPCION/.test(html)) continue;
+            const r = leerCartolaBciExpress(html);
+            if (r.movimientos.length) { leido = r; marcoTabla = f; break; }
+        }
+    }
+    console.log(`[+] Cartola ${leido.periodo || '(sin período)'}: ${leido.movimientos.length} movimientos.`);
+    // Sin tabla: guardar lo que mostró el banco para saber qué pidió.
+    if (!leido.movimientos.length && process.env.BANCO_CAPTURA_DIR) {
+        const base = `${process.env.BANCO_CAPTURA_DIR}/bci_sin_tabla_${Date.now()}`;
+        await page.screenshot({ path: `${base}.png`, fullPage: true }).catch(() => {});
+        const fs = await import('fs/promises');
+        await fs.writeFile(`${base}.html`, await marcoCartola().content().catch(() => '')).catch(() => {});
+        console.log(`[!] Sin tabla: captura en ${base}.png`);
+    }
+    if (verSegundos > 0) {
+        console.log(`[👀] Modo en vivo: recorriendo la cartola ${verSegundos} s...`);
+        const pasos = Math.max(1, Math.floor(verSegundos / 2));
+        for (let i = 0; i <= pasos; i++) {
+            await marcoCartola().evaluate((p) => {
+                const alto = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
+                window.scrollTo({ top: (alto * p), behavior: 'smooth' });
+            }, i / pasos).catch(() => {});
+            await pausa(2000);
+        }
+    }
+    return { cuenta, ...leido };
+}
+
+// =============================================================================
+// CARTOLA HISTÓRICA, FOLIO POR FOLIO · 30-11-2026
+// BCI cierra dos cartolas al mes (≈ día 20 y fin de mes); cada una es un folio.
+// «Período Anterior» solo muestra la última: para los meses de atrás hay que
+// abrir la Histórica, elegir el año, marcar el folio y consultar, de a uno.
+// OJO: el banco avisa «0,025 UF por consulta» en esta pantalla.
+// =============================================================================
+const URL_HISTORICA = (cuenta) => `https://bel.bci.cl/cuentaswls/FoliosCartolaHistorica?MENU=MENU_ITEMS_CUENTAS_CORRIENTES_5&objeto=${cuenta}&codProducto=Prod21&codServicio=x05ope&glosaLog=Cartola_Historica_CCT&tipcar=CCT`;
+
+const marcoCon = async (page, selector, intentos = 15) => {
+    for (let i = 0; i < intentos; i++) {
+        for (const f of page.frames()) {
+            if (await f.$(selector).catch(() => null)) return f;
+        }
+        await pausa(1500);
+    }
+    return null;
+};
+
+/** Abre la Histórica del año y devuelve la lista de folios [{ folio, fecha 'DD/MM/AAAA' }]. */
+export async function listarFoliosBCI(page, cuenta, anio) {
+    await page.goto(URL_HISTORICA(cuenta), { waitUntil: 'networkidle2', timeout: 45000 });
+    const form = await marcoCon(page, 'select[name=fini_anno]');
+    if (!form) throw new Error('No apareció la Cartola Histórica.');
+    await form.evaluate((a) => { document.querySelector('select[name=fini_anno]').value = String(a); doCargar(); }, anio);
+    await pausa(3000);
+    const lista = await marcoCon(page, 'input[name=his]');
+    if (!lista) return { marco: null, folios: [] };
+    const folios = await lista.$$eval('input[name=his]', (els) => els.map((e) => {
+        const m = (e.getAttribute('onclick') || '').match(/"(\d+)"\s*,\s*"(\d{2}\/\d{2}\/\d{4})"|&quot;(\d+)&quot;,&quot;(\d{2}\/\d{2}\/\d{4})/);
+        const fecha = m ? (m[2] || m[4]) : '';
+        return { folio: e.value, fecha };
+    }));
+    return { marco: lista, folios };
+}
+
+/**
+ * Trae los folios del año cuya fecha de cierre es POSTERIOR a `desde`
+ * ('AAAA-MM-DD'), del más antiguo al más nuevo. Devuelve
+ * [{ folio, fecha, periodo, movimientos }].
+ */
+export async function extraerHistoricaBCI(page, { cuenta, anio, desde = null, verSegundos = 0, soloFolios = null } = {}) {
+    page.on('dialog', async (d) => { console.log(`[!] Alerta del banco: "${d.message()}"`); await d.accept(); });
+    const aIso = (f) => f.split('/').reverse().join('-');
+    const { folios } = await listarFoliosBCI(page, cuenta, anio);
+    const pendientes = folios.filter((f) => (soloFolios ? soloFolios.includes(f.folio) : (!desde || aIso(f.fecha) > desde)));
+    console.log(`[+] ${folios.length} folios en ${anio}; se traen ${pendientes.length}: ${pendientes.map((f) => `${f.folio} (${f.fecha})`).join(', ') || 'ninguno'}`);
+    const salida = [];
+    for (const f of pendientes) {
+        console.log(`\n--- 📄 Folio ${f.folio} (cierre ${f.fecha}) ---`);
+        const { marco } = await listarFoliosBCI(page, cuenta, anio);   // volver a la lista cada vez
+        if (!marco) throw new Error('Se perdió la lista de folios.');
+        await marco.evaluate((folio) => {
+            const r = [...document.querySelectorAll('input[name=his]')].find((e) => e.value === folio);
+            r.checked = true; r.click();
+            doAceptar();
+        }, f.folio);
+        let leido = { periodo: null, movimientos: [] };
+        for (let i = 0; i < 20 && !leido.movimientos.length; i++) {
+            await pausa(2000);
+            for (const fr of page.frames()) {
+                const html = await fr.content().catch(() => '');
+                if (/DESCRIPCION/.test(html) && /SALDO/.test(html)) { leido = leerCartolaBciExpress(html); if (leido.movimientos.length) break; }
+            }
+        }
+        console.log(`[+] Folio ${f.folio}: período ${leido.periodo || '?'} · ${leido.movimientos.length} movimientos.`);
+        if (verSegundos > 0) {
+            for (const fr of page.frames()) {
+                await fr.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' })).catch(() => {});
+            }
+            await pausa(Math.min(verSegundos, 10) * 1000);
+        }
+        salida.push({ ...f, ...leido });
+    }
+    return salida;
 }

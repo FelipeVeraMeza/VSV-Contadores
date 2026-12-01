@@ -10,6 +10,8 @@ import {
     listarAccionesApi, crearAccionApi, completarAccionApi, eliminarAccionApi, crearServicioApi
 } from '@/services/personaService';
 import { crearReunionApi } from '@/services/reunionesService';
+import CotizacionesPersona from '@/components/crm/modals/CotizacionesPersona';
+import ProcesoCreacionEmpresa from '@/components/crm/modals/ProcesoCreacionEmpresa';
 import SelectorServicios from '@/components/crm/ui/SelectorServicios';
 
 const getSessionId = () => {
@@ -713,6 +715,14 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                             así que al mes siguiente —cuando uno viene a buscar «qué
                             le dijimos a este cliente»— había que acordarse de que
                             hubo una y de la fecha. Acá es donde se busca. */}
+                        {/* COTIZACIONES · 01-12-2026 (VENTA · Cotizaciones). Al enviar una,
+                            la etapa avanza a «Propuesta enviada» y queda una nota: se recarga la ficha. */}
+                        <CotizacionesPersona personaId={personaId} sessionId={getSessionId()} onCambio={cargar} />
+                        {/* 01-12-2026: usar una plantilla de tareas (p. ej. «Formaliza tu pyme», 18 pasos)
+                            ya ligada a esta ficha. Lo creado sale en «Tickets». */}
+                        <ProcesoCreacionEmpresa personaId={personaId} sessionId={getSessionId()} onCreado={cargar}
+                            />
+
                         {/* LOS TICKETS DE ESTE PROSPECTO · CRM-003.
                             El caso Miguel: contrató creación de empresa, existe
                             un ticket con su nombre, y las dos cosas vivían

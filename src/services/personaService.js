@@ -108,3 +108,14 @@ export const previsualizarImportacionApi = (sessionId, filas, mapa) =>
 // ejecutivo de la sesión, no de lo que mande la pantalla.
 export const importarProspectosApi = (sessionId, filas, mapa, opciones = {}) =>
   fetchWithAuth('/personas/importar', sessionId, { method: 'POST', body: { filas, mapa, ...opciones } });
+
+// Cotizaciones del prospecto (01-12-2026, VENTA · Cotizaciones).
+export const listarCotizacionesApi = (sessionId, personaId) =>
+  fetchWithAuth(`/personas/${personaId}/cotizaciones`, sessionId);
+export const crearCotizacionApi = (sessionId, personaId, datos) =>
+  fetchWithAuth(`/personas/${personaId}/cotizaciones`, sessionId, { method: 'POST', body: datos });
+export const enviarCotizacionApi = (sessionId, personaId, cotizacionId, { canal, para } = {}) =>
+  fetchWithAuth(`/personas/${personaId}/cotizaciones/${cotizacionId}/enviar`, sessionId, { method: 'POST', body: { canal, para } });
+export const estadoCotizacionApi = (sessionId, personaId, cotizacionId, estado) =>
+  fetchWithAuth(`/personas/${personaId}/cotizaciones/${cotizacionId}/estado`, sessionId, { method: 'PUT', body: { estado } });
+

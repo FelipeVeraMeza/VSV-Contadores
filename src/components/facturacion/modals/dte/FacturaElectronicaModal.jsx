@@ -485,11 +485,11 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
     const rutParaAgregar = formatRutSimple(searchTerm);
     if (!rutParaAgregar.includes('-')) return toast({ variant: "destructive", title: "RUT Incompleto", description: "Ingresa el RUT con guion." });
     
-    setEmpresaEncontrada({ id: 'EXTERNO', razon_social: 'CLIENTE EXTERNO (NUEVO)', rut: rutParaAgregar });
+    setEmpresaEncontrada({ id: 'EXTERNO', razon_social: 'CLIENTE NUEVO (se crea al emitir)', rut: rutParaAgregar });
     setPlanId(null); setPlanAccion(null);
     setItem(prev => ({ ...prev, rutFacturar: rutParaAgregar, contactoReceptor: "" }));
     setShowSuggestions(false);
-    toast({ title: "Modo Externo", description: "Puedes ingresar un correo (opcional) o emitir directamente." });
+    toast({ title: "Cliente nuevo", description: "Al emitir se crea en el CRM con la razón social del SII. Elige su plan para que entre solo al Cobro del Mes." });
   };
 
   const handleCsvUpload = async (e) => {
@@ -1033,7 +1033,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                   <div className="space-y-6 pb-4">
                     <div className="bg-white border border-[#efe8dd] rounded-2xl p-6 shadow-inner relative">
                       <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
-                        <Search size={14} /> {selectedCompany ? 'Cliente Seleccionado' : 'Buscador de Clientes Búnker'}
+                        <Search size={14} /> {selectedCompany ? 'Cliente seleccionado' : 'Buscar cliente'}
                       </h4>
 
                       {!selectedCompany && (
@@ -1063,7 +1063,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                               ))}
                               {searchTerm.length >= 3 && (
                                 <button type="button" onMouseDown={handleForzarEmpresa} className="w-full p-4 bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-500 text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 border-t border-[#efe8dd] transition-all">
-                                  <UserPlus size={16} /> Registrar Empresa Externa
+                                  <UserPlus size={16} /> Cliente nuevo: facturar a este RUT
                                 </button>
                               )}
                             </div>

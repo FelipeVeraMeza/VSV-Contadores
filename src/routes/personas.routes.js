@@ -7,6 +7,7 @@ import {
 } from '../controllers/personas.controllers.js';
 import { previsualizarImportacion, importarProspectos } from '../controllers/importarProspectos.controllers.js';
 import { requireSession } from '../middleware/auth.js';
+import { listarCotizaciones, crearCotizacion, enviarCotizacion, cambiarEstadoCotizacion } from '../controllers/cotizaciones.controllers.js';
 import { uuidValido } from '../middleware/uuid.middleware.js';
 import { validarUuidParams } from '../middleware/uuid.middleware.js';
 
@@ -44,5 +45,10 @@ router.post('/:id/empresas', requireSession, uuidValido('id'), asociarEmpresa);
 router.post('/:id/empresas/nueva', requireSession, uuidValido('id'), crearEmpresaParaPersona);
 router.delete('/:id/empresas/:empresaId', requireSession, uuidValido('id', 'empresaId'), desasociarEmpresa);
 router.post('/:id/fusionar', requireSession, uuidValido('id'), fusionarPersona);
+// Cotizaciones del prospecto (01-12-2026, VENTA · Cotizaciones).
+router.get('/:id/cotizaciones', requireSession, uuidValido('id'), listarCotizaciones);
+router.post('/:id/cotizaciones', requireSession, uuidValido('id'), crearCotizacion);
+router.post('/:id/cotizaciones/:cid/enviar', requireSession, uuidValido('id', 'cid'), enviarCotizacion);
+router.put('/:id/cotizaciones/:cid/estado', requireSession, uuidValido('id', 'cid'), cambiarEstadoCotizacion);
 
 export default router;

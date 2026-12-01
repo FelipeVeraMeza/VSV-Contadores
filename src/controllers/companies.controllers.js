@@ -641,7 +641,7 @@ const deleteCompanyEnTx = async (tx, req, res) => {
         });
         res.json({ 
             success: true, 
-            message: "La empresa ha sido purgada exitosamente." 
+            message: "La empresa se eliminó." 
         });
 
     } catch (err) {

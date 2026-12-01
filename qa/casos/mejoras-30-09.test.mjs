@@ -92,7 +92,10 @@ describe('Historial: día correcto', () => {
 describe('Cobro del Mes: pie', () => {
   test('cuenta igual que la tarjeta (sin los de $0)', async () => {
     const ui = await leer('components/facturacion/tabs/CobrosMensuales.jsx');
-    assert.match(ui, /\{cobros\.length - enCero\} cobros\{enCero > 0 \? ` · \$\{enCero\} en \$0` : ''\}/);
+    // Redacción del 23-11-2026: «X de N cobros · K en $0 (no se facturan)». Los
+    // de $0 siguen apartados y dichos, que es lo que cuida esta prueba.
+    assert.match(ui, /const enCero = cobros\.filter\(noSeFactura\)\.length;/);
+    assert.match(ui, /\{enCero > 0 \? ` · \$\{enCero\} en \$0 \(no se facturan\)` : ''\}/);
   });
 
   test('avisa el cupo de correos antes de emitir un lote grande', async () => {

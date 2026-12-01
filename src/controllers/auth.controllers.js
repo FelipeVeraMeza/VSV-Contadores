@@ -5,6 +5,13 @@ import { generateHash, decrypt } from "../utils/crypto.js";
 import { rutDesdeCuerpo } from "../lib/rut.js";
 import { enviarCorreo } from "../utils/mailer.js";
 import { FRONTEND_URL } from "../../config.js";
+import { problemasDeClave } from "../lib/politicaClave.js";
+
+/** RUT, nombre y correo de una fila de `usuario`, para que no se usen como clave. */
+export const datosDeCuenta = (fila = {}) => {
+    const leer = (v) => { try { return v ? String(decrypt(v) || '') : ''; } catch { return ''; } };
+    return { rut: leer(fila.rut_encrypted), email: leer(fila.email_encrypted), nombre: fila.nombre || '' };
+};
 
 const CAMPOS_USUARIO =
     'SELECT id, nombre, rut_encrypted, email_encrypted, rol, clave, activo, organizacion_id FROM usuario';
@@ -146,7 +153,7 @@ export const loginUser = async (req, res) => {
 
     } catch (err) {
         console.error('❌ Error Crítico en Autenticación:', err.message);
-        res.status(500).json({ message: 'Error interno en la cámara de seguridad del búnker.' });
+        res.status(500).json({ message: 'No pudimos validar tu entrada. Inténtalo de nuevo en un momento.' });
     }
 };
 // CERRAR SESIÓN · 30-09-2026
@@ -195,35 +202,64 @@ const correoRestablecer = (nombre, enlace) => `
   <p style="font-size:13px;color:#52514e">Si no fuiste tú, ignora este correo: tu clave actual sigue igual.</p>
 </div>`;
 
-const procesarSolicitud = async (identificador) => {
-    const user = await buscarUsuario(identificador);
-    if (!user || !user.activo) return;
+// INVITACIÓN: ELIGE TU CLAVE · 01-12-2026
+// Al crear un usuario, el administrador tenía que inventarle una clave y
+// dictársela (por WhatsApp, por teléfono): quedaba escrita en algún chat y casi
+// nadie la cambiaba. Ahora puede mandarle este correo y la persona elige la suya.
+// Mismo mecanismo que «¿Olvidaste tu clave?», con más plazo: el correo puede
+// llegar un viernes en la tarde.
+const HORAS_INVITACION = 72;
+const correoBienvenida = (nombre, enlace) => `
+<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;color:#1a1c1e">
+  <h2 style="color:#199b4d;margin:0 0 12px">Te damos la bienvenida a Simple Pyme</h2>
+  <p>Hola ${String(nombre || '').split(' ')[0] || ''},</p>
+  <p>Te creamos una cuenta. Para entrar, elige tu clave con el botón de abajo. Después entras con tu <b>RUT sin dígito verificador</b> y esa clave.</p>
+  <p style="margin:24px 0">
+    <a href="${enlace}" style="background:#199b4d;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold">Elegir mi clave</a>
+  </p>
+  <p style="font-size:13px;color:#52514e">El enlace sirve una sola vez y vence en ${HORAS_INVITACION} horas. Si vence, usa «¿Olvidaste tu clave?» en la página de entrada.</p>
+</div>`;
 
+/**
+ * Crea un enlace de un solo uso para elegir clave y lo manda al correo REGISTRADO
+ * de la cuenta (nunca a uno que venga en la petición).
+ * @returns {Promise<'enviado'|'sin_correo'|'reciente'>}
+ */
+export async function enviarEnlaceDeClave(user, { bienvenida = false } = {}) {
     const correo = user.email_encrypted ? String(decrypt(user.email_encrypted) || '').trim() : '';
     if (!correo.includes('@')) {
-        console.warn(`⚠️ Restablecer clave: ${user.nombre} no tiene correo registrado. No se envió nada.`);
-        return;
+        console.warn(`⚠️ Enlace de clave: ${user.nombre} no tiene correo registrado. No se envió nada.`);
+        return 'sin_correo';
     }
 
     // Un enlace por cuenta cada 2 minutos: apretar «enviar» varias veces no
     // le llena la bandeja a nadie.
     const { rows: reciente } = await pool.query(
         `SELECT 1 FROM restablecer_clave WHERE usuario_id = $1 AND created_at > NOW() - interval '2 minutes'`, [user.id]);
-    if (reciente.length) return;
+    if (reciente.length) return 'reciente';
 
     const token = crypto.randomBytes(32).toString('base64url');
+    const minutos = bienvenida ? HORAS_INVITACION * 60 : MINUTOS_ENLACE;
     await pool.query(`UPDATE restablecer_clave SET usado_at = NOW() WHERE usuario_id = $1 AND usado_at IS NULL`, [user.id]);
     await pool.query(
         `INSERT INTO restablecer_clave (usuario_id, token_hash, expires_at)
-         VALUES ($1, $2, NOW() + make_interval(mins => $3))`, [user.id, hashToken(token), MINUTOS_ENLACE]);
+         VALUES ($1, $2, NOW() + make_interval(mins => $3))`, [user.id, hashToken(token), minutos]);
 
     const base = (process.env.FRONTEND_URL || FRONTEND_URL).replace(/\/+$/, '');
+    const enlace = `${base}/restablecer-clave?token=${token}${bienvenida ? '&bienvenida=1' : ''}`;
     await enviarCorreo({
         to: correo,
-        subject: 'Restablece tu clave · Simple Pyme',
-        html: correoRestablecer(user.nombre, `${base}/restablecer-clave?token=${token}`),
+        subject: bienvenida ? 'Tu cuenta en Simple Pyme: elige tu clave' : 'Restablece tu clave · Simple Pyme',
+        html: bienvenida ? correoBienvenida(user.nombre, enlace) : correoRestablecer(user.nombre, enlace),
     });
-    console.log(`📧 Enlace para restablecer la clave enviado a la cuenta de ${user.nombre}.`);
+    console.log(`📧 Enlace para ${bienvenida ? 'elegir' : 'restablecer'} la clave enviado a la cuenta de ${user.nombre}.`);
+    return 'enviado';
+}
+
+const procesarSolicitud = async (identificador) => {
+    const user = await buscarUsuario(identificador);
+    if (!user || !user.activo) return;
+    await enviarEnlaceDeClave(user);
 };
 
 // POST /api/auth/olvide-clave  { identificador }
@@ -240,8 +276,11 @@ export const solicitarRestablecerClave = (req, res) => {
 export const restablecerClave = async (req, res) => {
     const token = String(req.body?.token ?? '');
     const clave = typeof req.body?.clave === 'string' ? req.body.clave : '';
-    if (clave.length < 8 || clave.length > 128) {
-        return res.status(400).json({ success: false, message: 'La clave nueva debe tener entre 8 y 128 caracteres.' });
+    // Primero la forma (sin saber de quién es); el RUT y el nombre se miran
+    // abajo, cuando el enlace ya demostró de qué cuenta se trata.
+    const problemas = problemasDeClave(clave);
+    if (problemas.length) {
+        return res.status(400).json({ success: false, message: problemas.join(' '), problemas });
     }
     if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) {
         return res.status(400).json({ success: false, message: 'El enlace no es válido o ya venció. Pide uno nuevo.' });
@@ -251,7 +290,7 @@ export const restablecerClave = async (req, res) => {
     try {
         await tx.query('BEGIN');
         const { rows } = await tx.query(
-            `SELECT r.id, r.usuario_id
+            `SELECT r.id, r.usuario_id, u.nombre, u.rut_encrypted, u.email_encrypted
                FROM restablecer_clave r JOIN usuario u ON u.id = r.usuario_id
               WHERE r.token_hash = $1 AND r.usado_at IS NULL AND r.expires_at > NOW() AND u.activo = true
               FOR UPDATE OF r`, [hashToken(token)]);
@@ -260,6 +299,12 @@ export const restablecerClave = async (req, res) => {
             return res.status(400).json({ success: false, message: 'El enlace no es válido o ya venció. Pide uno nuevo.' });
         }
         const { id, usuario_id } = rows[0];
+        const propios = problemasDeClave(clave, datosDeCuenta(rows[0]));
+        if (propios.length) {
+            // El enlace NO se gasta: la persona corrige la clave y vuelve a intentar.
+            await tx.query('ROLLBACK');
+            return res.status(400).json({ success: false, message: propios.join(' '), problemas: propios });
+        }
         await tx.query('UPDATE usuario SET clave = $1 WHERE id = $2', [await bcrypt.hash(clave, 10), usuario_id]);
         await tx.query('UPDATE restablecer_clave SET usado_at = NOW() WHERE id = $1', [id]);
         await tx.query('DELETE FROM sessions WHERE usuario_id = $1', [usuario_id]);

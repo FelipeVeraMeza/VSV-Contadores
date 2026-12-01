@@ -3,6 +3,9 @@ import bcrypt from "bcrypt";
 import { generateHash, encrypt, decrypt } from "../utils/crypto.js";
 import { cleanRut } from "../lib/rut.js";
 import { registrar } from '../utils/bitacora.js';
+import crypto from "crypto";
+import { problemasDeClave } from "../lib/politicaClave.js";
+import { enviarEnlaceDeClave } from "./auth.controllers.js";
 
 // ============================================================================
 // PERMISOS POR MÓDULO DESDE ADMINISTRACIÓN · 19-10-2026
@@ -122,7 +125,7 @@ export const getUsers = async (req, res) => {
 
     } catch (err) {
         console.error("❌ Error Crítico en getUsers:", err.message);
-        res.status(500).json({ message: "Error interno al extraer perfiles del búnker." });
+        res.status(500).json({ message: "No se pudo cargar la lista de usuarios." });
     }
 };
 
@@ -220,12 +223,22 @@ const empresasAjenas = async (ejecutor, req, ids) => {
 };
 
 const createUserEnTx = async (tx, req, res) => {
-    const { nombre, rut, clave, email, rol, assignedCompanies, activo, veSoloEmpresasAsignadas, modulos } = req.body;
+    const { nombre, rut, clave, email, rol, assignedCompanies, activo, veSoloEmpresasAsignadas, modulos, invitar } = req.body;
 
+    // DOS FORMAS DE DARLE CLAVE · 01-12-2026
+    //   · invitar: se le manda un correo para que elija la suya (recomendado).
+    //     Mientras no la elija, la cuenta tiene una clave aleatoria que nadie sabe.
+    //   · clave: el administrador la pone, y tiene que pasar la regla única
+    //     (src/lib/politicaClave.js), no solo «8 caracteres».
     // El esquema deja la clave opcional (lo comparte con la edición): sin clave
-    // bcrypt lanzaba y era 500, y con '' se creaba una cuenta de clave vacía.
-    if (typeof clave !== 'string' || clave.trim().length < 8) {
-        return res.status(400).json({ success: false, message: 'La clave debe tener al menos 8 caracteres.' });
+    // ni invitación bcrypt lanzaba y era 500, y con '' se creaba una cuenta de
+    // clave vacía.
+    const porInvitacion = invitar === true && !(typeof clave === 'string' && clave);
+    if (!porInvitacion) {
+        const problemas = problemasDeClave(clave, { rut, nombre, email });
+        if (problemas.length) {
+            return res.status(400).json({ success: false, message: `Clave: ${problemas.join(' ')}`, problemas });
+        }
     }
     if ((await empresasAjenas(tx, req, assignedCompanies)).length) {
         return res.status(400).json({ success: false, message: 'Hay empresas asignadas que no son de tu organización.' });
@@ -238,7 +251,7 @@ const createUserEnTx = async (tx, req, res) => {
         const emailLimpio = email.toLowerCase().trim();
 
         const saltRounds = 10;
-        const hashedPassword = await bcrypt.hash(clave, saltRounds);
+        const hashedPassword = await bcrypt.hash(porInvitacion ? crypto.randomBytes(32).toString('base64url') : clave, saltRounds);
 
         const rutEncrypted = encrypt(rutLimpio);
         const rutHash = generateHash(rutLimpio);
@@ -289,17 +302,27 @@ const createUserEnTx = async (tx, req, res) => {
 
         await tx.query('COMMIT');
 
+        // La invitación sale DESPUÉS de guardar: si el correo falla, la cuenta
+        // existe igual y se puede reenviar desde su ficha.
+        let invitacion = null;
+        if (porInvitacion) {
+            invitacion = await enviarEnlaceDeClave(
+                { id: newUser.id, nombre: newUser.nombre, email_encrypted: emailEncrypted }, { bienvenida: true })
+                .catch((e) => { console.error('❌ Invitación de usuario:', e.message); return 'error'; });
+        }
+
         await registrar(req, {
             modulo: 'usuarios', accion: 'crear',
             entidad: 'usuario', entidadId: newUser.id,
-            descripcion: `Usuario creado: ${newUser.nombre} (${rol})`,
-            detalle: { rol, empresasAsignadas: assignedCompanies?.length || 0 },
+            descripcion: `Usuario creado: ${newUser.nombre} (${rol})${porInvitacion ? ' · con invitación por correo' : ''}`,
+            detalle: { rol, empresasAsignadas: assignedCompanies?.length || 0, invitacion },
         });
 
         res.status(201).json({
             ...newUser,
             rut: rutLimpio,
-            email: emailLimpio
+            email: emailLimpio,
+            invitacion,
         });
 
     } catch (error) {
@@ -309,13 +332,13 @@ const createUserEnTx = async (tx, req, res) => {
         if (error.code === '23505') {
             return res.status(409).json({ 
                 success: false,
-                message: "Conflicto de Identidad: El RUT o Email ya se encuentran registrados en el sistema." 
+                message: "Ya existe un usuario con ese RUT o ese correo." 
             });
         }
 
         res.status(500).json({ 
             success: false,
-            message: "Fallo de integridad al procesar el registro en el búnker." 
+            message: "No se pudo crear el usuario. Inténtalo de nuevo."
         });
     }
 };
@@ -332,7 +355,9 @@ const createUserEnTx = async (tx, req, res) => {
 export const registerPublicUser = (req, res) => {
     // Tampoco elige sus módulos ni qué empresas ve (19-10-2026: el esquema ahora
     // los acepta porque Administración los edita).
-    req.body = { ...req.body, rol: 'Cliente', activo: true, assignedCompanies: [], veSoloEmpresasAsignadas: true, modulos: undefined };
+    // Ni invitación (01-12-2026): sería una forma de mandar correos de Simple Pyme
+    // a cualquier casilla sin sesión.
+    req.body = { ...req.body, rol: 'Cliente', activo: true, assignedCompanies: [], veSoloEmpresasAsignadas: true, modulos: undefined, invitar: false };
     return createUser(req, res);
 };
 
@@ -424,8 +449,18 @@ const updateUserEnTx = async (tx, req, res) => {
         if (viene('rol')) poner('rol', rol);
         if (viene('activo')) poner('activo', activo === true);
         if (viene('veSoloEmpresasAsignadas')) poner('ve_solo_empresas_asignadas', veSoloEmpresasAsignadas === true);
-        const cambiaClave = typeof clave === 'string' && clave.trim().length >= 8;
-        if (cambiaClave) poner('clave', await bcrypt.hash(clave, 10));
+        // Una clave que no pasa la regla se RECHAZA con el motivo (01-12-2026).
+        // Antes una de menos de 8 caracteres se ignoraba en silencio: el
+        // administrador veía «Cambios guardados» y la clave seguía siendo la vieja.
+        const cambiaClave = typeof clave === 'string' && clave !== '';
+        if (cambiaClave) {
+            const problemas = problemasDeClave(clave, { rut, nombre, email });
+            if (problemas.length) {
+                await tx.query('ROLLBACK');
+                return res.status(400).json({ success: false, message: `Clave: ${problemas.join(' ')}`, problemas });
+            }
+            poner('clave', await bcrypt.hash(clave, 10));
+        }
 
         if (sets.length) {
             params.push(id);
@@ -457,7 +492,7 @@ const updateUserEnTx = async (tx, req, res) => {
 
         res.json({ 
             success: true,
-            message: "Expediente de usuario actualizado y re-cifrado correctamente." 
+            message: "Cambios guardados." 
         });
 
     } catch (error) {
@@ -468,7 +503,7 @@ const updateUserEnTx = async (tx, req, res) => {
             return res.status(409).json({ message: "Conflicto: El RUT o Email ya pertenecen a otro usuario." });
         }
 
-        res.status(500).json({ error: "Error interno al actualizar los registros del búnker." });
+        res.status(500).json({ success: false, message: "No se pudieron guardar los cambios del usuario. Inténtalo de nuevo." });
     }
 };
 
@@ -505,11 +540,42 @@ const updateOwnProfileEnTx = async (tx, req, res) => {
 
         await tx.query('BEGIN');
 
-        const checkUser = await tx.query('SELECT id, email_hash, rut_hash FROM usuario WHERE id = $1', [id]);
+        const checkUser = await tx.query('SELECT id, email_hash, rut_hash, clave FROM usuario WHERE id = $1', [id]);
 
         if (checkUser.rows.length === 0) {
             await tx.query('ROLLBACK');
             return res.status(404).json({ success: false, message: "Usuario no encontrado." });
+        }
+
+        // LO QUE DA LA CUENTA PIDE LA CLAVE ACTUAL · 01-12-2026
+        // Con la sesión abierta (un equipo prestado, un navegador olvidado) se
+        // podía cambiar la clave sin saber la anterior —la pantalla la pedía, pero
+        // el servidor nunca la miraba— o cambiar el correo y después pedir
+        // «¿Olvidaste tu clave?» a la casilla nueva. Las dos cosas entregan la
+        // cuenta, así que ahora exigen la clave actual, verificada aquí.
+        {
+            const actual = checkUser.rows[0];
+            const cambiaClave = typeof clave === 'string' && clave !== '';
+            const cambiaCorreo = !!email && generateHash(String(email).toLowerCase().trim()) !== actual.email_hash;
+            const cambiaRut = !!(rut && String(rut).trim()) && generateHash(cleanRut(rut)) !== actual.rut_hash;
+            if (cambiaClave || cambiaCorreo || cambiaRut) {
+                const claveActual = typeof req.body?.claveActual === 'string' ? req.body.claveActual : '';
+                const correcta = !!claveActual && !!actual.clave && await bcrypt.compare(claveActual, actual.clave).catch(() => false);
+                if (!correcta) {
+                    await tx.query('ROLLBACK');
+                    return res.status(403).json({
+                        success: false,
+                        message: claveActual ? 'La clave actual no es correcta.' : 'Para cambiar tu clave, tu correo o tu RUT escribe tu clave actual.',
+                    });
+                }
+            }
+            if (cambiaClave) {
+                const problemas = problemasDeClave(clave, { rut, nombre, email });
+                if (problemas.length) {
+                    await tx.query('ROLLBACK');
+                    return res.status(400).json({ success: false, message: `Clave nueva: ${problemas.join(' ')}`, problemas });
+                }
+            }
         }
 
         // EL CLIENTE NO CAMBIA SU CORREO NI SU RUT (28-10-2026). El enlace de
@@ -558,7 +624,7 @@ const updateOwnProfileEnTx = async (tx, req, res) => {
 
         // Contraseña es opcional
         let paramIndex = params.length + 1;
-        if (clave && clave.trim().length >= 8) {
+        if (typeof clave === 'string' && clave !== '') {
             const saltRounds = 10;
             const hashedPassword = await bcrypt.hash(clave, saltRounds);
             query += `, clave = $${paramIndex}`;
@@ -573,7 +639,7 @@ const updateOwnProfileEnTx = async (tx, req, res) => {
         await tx.query(query, params);
         // Con clave nueva se cierran las OTRAS sesiones (otro equipo, un
         // navegador olvidado); la actual sigue (03-10-2026).
-        if (clave && clave.trim().length >= 8) {
+        if (typeof clave === 'string' && clave !== '') {
             await tx.query('DELETE FROM sessions WHERE usuario_id = $1 AND session_id <> $2', [id, sessionUser.sessionId || '']);
         }
         await tx.query('COMMIT');
@@ -658,7 +724,7 @@ const deleteUserEnTx = async (tx, req, res) => {
 
         return res.status(200).json({ 
             success: true, 
-            message: `El perfil de ${userToDelete.nombre} ha sido purgado del búnker.` 
+            message: `Se eliminó la cuenta de ${userToDelete.nombre}.` 
         });
 
     } catch (error) {
@@ -669,5 +735,32 @@ const deleteUserEnTx = async (tx, req, res) => {
             success: false, 
             message: "Fallo de integridad al intentar eliminar el registro." 
         });
+    }
+};
+
+// ENVIAR ENLACE PARA ELEGIR CLAVE · 01-12-2026
+// POST /api/users/:id/enlace-clave  { bienvenida?: boolean }
+// Reemplaza el «te pongo una clave y te la dicto»: el usuario recibe en SU
+// correo registrado un enlace de un solo uso. Solo administradores, y solo para
+// cuentas de su organización. No cambia la clave actual hasta que el enlace se usa.
+export const enviarEnlaceClaveUsuario = async (req, res) => {
+    try {
+        const { rows: [u] } = await pool.query(
+            `SELECT id, nombre, email_encrypted, activo FROM usuario
+              WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
+            [req.params.id, req.user?.organizacionId || null]);
+        if (!u) return res.status(404).json({ success: false, message: 'Usuario no encontrado.' });
+        if (!u.activo) return res.status(400).json({ success: false, message: 'La cuenta está desactivada: actívala antes de mandarle el enlace.' });
+        const r = await enviarEnlaceDeClave(u, { bienvenida: req.body?.bienvenida === true });
+        if (r === 'sin_correo') return res.status(400).json({ success: false, message: 'La cuenta no tiene correo registrado. Ponle uno y vuelve a intentar.' });
+        if (r === 'reciente') return res.status(429).json({ success: false, message: 'Ya se le mandó un enlace hace menos de 2 minutos.' });
+        await registrar(req, {
+            modulo: 'usuarios', accion: 'enviar_enlace_clave', entidad: 'usuario', entidadId: u.id,
+            descripcion: `Enlace para elegir clave enviado a ${u.nombre}`,
+        });
+        return res.json({ success: true, message: `Le enviamos el enlace a ${u.nombre}. Vence en ${req.body?.bienvenida === true ? '72 horas' : '30 minutos'}.` });
+    } catch (e) {
+        console.error('❌ Enlace de clave:', e.message);
+        return res.status(500).json({ success: false, message: 'No se pudo enviar el enlace.' });
     }
 };

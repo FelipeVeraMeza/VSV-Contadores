@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getUsers, updateUser, deleteUser, createUser, updateOwnProfile } from '../controllers/users.controllers.js';
+import { getUsers, updateUser, deleteUser, createUser, updateOwnProfile, enviarEnlaceClaveUsuario } from '../controllers/users.controllers.js';
 import { requireSession, requireAdmin } from "../middleware/auth.js";
 import { validateSchema } from "../middleware/validator.middleware.js";
 import { createUserSchema, updateUserSchema, deleteUserSchema } from "../schemas/user.schema.js";
@@ -19,5 +19,7 @@ router.get('/', getUsers);
 router.post('/', validateSchema(createUserSchema), createUser);
 router.put('/:id', validateSchema(updateUserSchema), updateUser);
 router.delete('/:id', validateSchema(deleteUserSchema), deleteUser);
+// Enlace para que el usuario elija su clave (01-12-2026).
+router.post('/:id/enlace-clave', enviarEnlaceClaveUsuario);
 
 export default router;

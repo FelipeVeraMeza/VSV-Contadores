@@ -847,7 +847,7 @@ export const getBalancePdf = async (req, res) => {
         );
 
         // Datos de la empresa para el encabezado
-        let empresa = { nombre: 'BÓVEDA GLOBAL — VSV CONTADORES', rut: '', direccion: '', representante: '', representanteRut: '' };
+        let empresa = { nombre: 'TODAS LAS EMPRESAS — VSV CONTADORES', rut: '', direccion: '', representante: '', representanteRut: '' };
         if (empId) {
             const { rows: [e] } = await pool.query(
                 `SELECT e.razon_social, e.rut_encrypted, e.nombre_rep, e.rut_rep_encrypted,

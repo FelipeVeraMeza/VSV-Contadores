@@ -28,3 +28,6 @@ export const saveUserApi = (userData, sessionId, esPerfilPropio = false) => {
 
 export const deleteUserApi = (userId, sessionId) =>
     fetchWithAuth(`/users/${userId}`, sessionId, { method: 'DELETE' });
+// Manda al correo registrado del usuario un enlace para elegir su clave (01-12-2026).
+export const enviarEnlaceClaveApi = (userId, sessionId, { bienvenida = false } = {}) =>
+    fetchWithAuth(`/users/${userId}/enlace-clave`, sessionId, { method: 'POST', body: { bienvenida } });

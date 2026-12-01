@@ -15,7 +15,10 @@ import { construirCorreoRecordatorio } from '../../src/components/facturacion/sc
 
 const ID = '3f2a9c1e-7b4d-4e8a-9c0f-1a2b3c4d5e6f';
 const FLOW = 'https://www.flow.cl/app/web/pay.php?token=TOKENDEPRUEBA123';
-const FACTURA = { folio: '1650', razonSocial: 'EMPRESA DE PRUEBA SPA', rut: '76123456-7', neto: 50000, bruto: 59500, planContable: 'Contabilidad Go' };
+// Folio que NO existe en la base (30-11-2026): con '1650' —una factura real
+// desde el 22-10— cobroDelCorreo encontraba el cobro real por folio y P01
+// fallaba, aunque la prueba dice «sin red ni base».
+const FACTURA = { folio: '9999650', razonSocial: 'EMPRESA DE PRUEBA SPA', rut: '76123456-7', neto: 50000, bruto: 59500, planContable: 'Contabilidad Go' };
 const fuente = (r) => readFile(new URL(`../../${r}`, import.meta.url), 'utf8');
 
 describe('El correo de la factura', () => {

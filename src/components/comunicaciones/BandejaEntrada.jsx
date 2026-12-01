@@ -81,11 +81,23 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
     // quedaba en pantalla un correo que ya no pertenece a la carpeta que se ve.
     useEffect(() => { setPestana('todos'); setAbierto(null); }, [carpeta]);
 
+    // CONTADOR DE PEDIDOS · 30-11-2026 (auditoría 03-10). Sin esto, una respuesta
+    // lenta de otra carpeta o de otra búsqueda llegaba después y pisaba la lista
+    // («Ver más» pegaba páginas de otro filtro). Solo vale la última petición.
+    const pedidoLista = useRef(0);
+    const pedidoAbrir = useRef(0);
+    // Avisar el contador hacia afuera (badge de la carpeta) cada vez que cambia.
+    const ajustarSinLeer = useCallback((delta) => {
+        setSinLeer(n => { const v = Math.max(0, n + delta); onSinLeer?.(v); return v; });
+    }, [onSinLeer]);
+
     const cargar = useCallback(async (p = 0) => {
+        const yo = ++pedidoLista.current;
         setCargando(true);
         try {
             const r = await bandejaApi(getSessionId(), { q: busqueda, filtro, pagina: p });
             const d = await r.json();
+            if (yo !== pedidoLista.current) return;          // llegó tarde: se descarta
             if (!d.success) throw new Error(d.message);
             setCorreos(prev => p === 0 ? (d.correos || []) : [...prev, ...(d.correos || [])]);
             setHayMas(!!d.hayMas);
@@ -94,8 +106,9 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
             setConfigurada(d.configurada !== false);
             setPagina(p);
         } catch (e) {
+            if (yo !== pedidoLista.current) return;
             toast({ variant: 'destructive', title: 'No se pudo cargar la bandeja', description: e.message });
-        } finally { setCargando(false); }
+        } finally { if (yo === pedidoLista.current) setCargando(false); }
     }, [busqueda, filtro, onSinLeer]);
 
     // Al escribir en el buscador no se pide en cada tecla: se espera a que la
@@ -140,21 +153,33 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
     };
 
     const abrir = async (c) => {
+        const yo = ++pedidoAbrir.current;
         setCargandoUno(true);
         setAbierto({ id: c.id });         // pinta el panel de inmediato
         try {
             const r = await correoRecibidoApi(getSessionId(), c.id);
             const d = await r.json();
+            if (yo !== pedidoAbrir.current) return;          // ya se abrió otro
             if (!d.success) throw new Error(d.message);
             setAbierto(d.correo);
-            // Se refleja al tiro en la lista para que el contador no mienta.
+            // Se refleja al tiro en la lista para que el contador no mienta, y se
+            // avisa a la carpeta (antes el badge quedaba viejo al abrir).
             setCorreos(p => p.map(x => x.id === c.id ? { ...x, visto: true } : x));
-            if (!c.visto) setSinLeer(n => Math.max(0, n - 1));
+            if (!c.visto) ajustarSinLeer(-1);
         } catch (e) {
+            if (yo !== pedidoAbrir.current) return;
             setAbierto(null);
             toast({ variant: 'destructive', title: 'No se pudo abrir', description: e.message });
-        } finally { setCargandoUno(false); }
+        } finally { if (yo === pedidoAbrir.current) setCargandoUno(false); }
     };
+
+    // ¿El cambio saca al correo de la carpeta que se está viendo? (30-11-2026)
+    // Desarchivar en «Archivados» o quitar el destacado en «Destacados» dejaba la
+    // fila ahí, como si no hubiera pasado nada.
+    const saleDeLaCarpeta = (cambios) =>
+        cambios.archivado === true
+        || (carpeta === 'archivados' && cambios.archivado === false)
+        || (carpeta === 'destacados' && cambios.destacado === false);
 
     const marcar = async (c, cambios) => {
         setCorreos(p => p.map(x => x.id === c.id ? { ...x, ...cambios } : x));
@@ -163,7 +188,11 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
             const r = await marcarRecibidoApi(getSessionId(), c.id, cambios);
             const d = await r.json();
             if (!d.success) throw new Error(d.message);
-            if (cambios.archivado) setCorreos(p => p.filter(x => x.id !== c.id));
+            if (saleDeLaCarpeta(cambios)) setCorreos(p => p.filter(x => x.id !== c.id));
+            // El contador de no leídos sigue a la marca (antes no se movía).
+            if (cambios.visto === false && c.visto) ajustarSinLeer(+1);
+            else if (cambios.visto === true && !c.visto) ajustarSinLeer(-1);
+            else if (cambios.archivado === true && !c.visto) ajustarSinLeer(-1);
         } catch (e) {
             toast({ variant: 'destructive', title: 'No se pudo actualizar', description: e.message });
             cargar(0);
@@ -330,7 +359,9 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
                             {/* Ir a la ficha del cliente. Es el atajo que justifica leer
                                 el correo acá adentro y no en el webmail. */}
                             {abierto.empresaId && (
-                                <button onClick={() => navigate(`/CRM?sub=list`)}
+                                // Abre ESA ficha (30-11-2026): el CRM lee ?empresa=ID
+                                // desde el 19-10; antes iba a la lista genérica.
+                                <button onClick={() => navigate(`/CRM?sub=list&empresa=${encodeURIComponent(abierto.empresaId)}`)}
                                     title={`Ver la ficha de ${abierto.razonSocial}`}
                                     className="h-7 px-2 flex items-center gap-1 rounded-lg text-emerald-700 hover:bg-emerald-500/10 text-[9px] font-black uppercase tracking-widest">
                                     <Building2 size={13} /> Ficha

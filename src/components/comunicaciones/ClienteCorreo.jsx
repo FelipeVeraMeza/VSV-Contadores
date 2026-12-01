@@ -58,6 +58,9 @@ const ClienteCorreo = () => {
     // contenido no se hablan.
     const [carpeta, setCarpeta] = useState('enviados');
     const [redactando, setRedactando] = useState(false);
+    // Se monta la primera vez que se pulsa «Redactar» y ya no se desmonta.
+    const [redactorAbierto, setRedactorAbierto] = useState(false);
+    useEffect(() => { if (redactando) setRedactorAbierto(true); }, [redactando]);
     const [sinLeer, setSinLeer] = useState(0);
     const [cuota, setCuota] = useState(null);
 
@@ -160,9 +163,17 @@ const ClienteCorreo = () => {
                 </div>
 
                 <div className="flex-1 min-h-0">
-                    {redactando ? (
-                        <EnvioCorreos />
-                    ) : activa.id === 'enviados' ? (
+                    {/* EL BORRADOR NO SE PIERDE · 30-11-2026 (auditoría 03-10).
+                        Pulsar una carpeta mientras se redactaba DESMONTABA el
+                        redactor y el correo a medio escribir se perdía. Ahora,
+                        una vez abierto, queda montado y solo se oculta: al volver
+                        a «Redactar» está como se dejó. */}
+                    {redactorAbierto && (
+                        <div className={redactando ? 'h-full' : 'hidden'} data-testid="redactor-montado">
+                            <EnvioCorreos />
+                        </div>
+                    )}
+                    {redactando ? null : activa.id === 'enviados' ? (
                         <Enviados />
                     ) : (
                         <BandejaEntrada

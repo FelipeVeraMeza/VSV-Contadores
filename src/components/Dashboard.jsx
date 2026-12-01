@@ -1,16 +1,14 @@
 import { motion } from 'framer-motion';
 import {
   TrendingUp, TrendingDown, FileText, Wallet,
-  BarChart3, PieChart as PieChartIcon, Calendar, Shield, Loader2,
+  Shield, Loader2,
   ArrowUpRight, ArrowDownRight, Receipt, Banknote, Building2,
   ClipboardCheck, Users, ShoppingCart, Clock, AlertTriangle,
 } from 'lucide-react';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
-  PieChart, Pie, Cell,
 } from 'recharts';
 import { Button } from '@/components/ui/button';
-import { toast } from '@/components/ui/use-toast';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { useQuery } from '@tanstack/react-query';
 import { getDashboardApi } from '@/services/dashboardService';
@@ -18,59 +16,22 @@ import { useNavigate } from 'react-router-dom';
 import ResumenCliente from '@/components/dashboard/ResumenCliente';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// DATOS DE EJEMPLO (23-11-2026). El panel todavía no tiene de dónde sacar la
-// serie mensual, la distribución de gastos ni la actividad; mientras tanto se
-// muestran estos valores, marcados en pantalla con la etiqueta «Ejemplo».
+// SOLO DATOS DE VERDAD · 30-11-2026
+// El 23-11 se agregaron aquí datos de EJEMPLO (serie, gastos, actividad,
+// vencimientos y cobranza inventados, con deudores ficticios) y hasta las cuatro
+// cifras de arriba caían a números inventados si el mes venía en cero. Tarea
+// «DECIDIR · Qué sobra y qué falta en el dashboard»: sobra todo número
+// inventado; cada sección lee del servidor (dashboard.controllers.js) o no se
+// muestra. Un cero real es mejor que un número que no existe.
 // ─────────────────────────────────────────────────────────────────────────────
 const COLOR_INGRESOS = '#199b4d';
 const COLOR_GASTOS = '#2a78d6';
 
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-
-const DEMO_SERIE = (() => {
-  const ingresos = [9.8, 8.4, 8.9, 10.2, 11.5, 10.9, 11.8, 12.4, 11.9, 12.8, 13.6, 14.2];
-  const gastos = [6.1, 5.9, 6.0, 6.4, 6.8, 6.6, 7.1, 7.0, 7.3, 7.6, 7.9, 8.1];
-  const dte = [96, 84, 88, 101, 109, 104, 112, 118, 111, 121, 117, 128];
-  const hoy = new Date();
-  return ingresos.map((ing, i) => {
-    const f = new Date(hoy.getFullYear(), hoy.getMonth() - 11 + i, 1);
-    return {
-      mes: `${MESES[f.getMonth()]}${f.getMonth() === 0 ? ` ${String(f.getFullYear()).slice(2)}` : ''}`,
-      ingresos: Math.round(ing * 1_000_000),
-      gastos: Math.round(gastos[i] * 1_000_000),
-      resultado: Math.round((ing - gastos[i]) * 1_000_000),
-      dte: dte[i],
-    };
-  });
-})();
-
-const DEMO_GASTOS = [
-  { nombre: 'Remuneraciones', monto: 4_200_000, color: '#199b4d' },
-  { nombre: 'Arriendo', monto: 1_350_000, color: '#2a78d6' },
-  { nombre: 'Software y licencias', monto: 860_000, color: '#7a5c00' },
-  { nombre: 'Honorarios', monto: 740_000, color: '#8b5cf6' },
-  { nombre: 'Otros', monto: 530_000, color: '#e0793a' },
-  { nombre: 'Servicios básicos', monto: 420_000, color: '#94a3b8' },
-];
-
-const DEMO_ACTIVIDAD = [
-  { icono: Receipt, color: 'bg-emerald-50 text-[#199b4d]', titulo: 'Factura N° 1842 emitida', detalle: 'Comercial Los Andes SpA · $1.250.000', hace: 'Hace 12 min' },
-  { icono: Banknote, color: 'bg-blue-50 text-[#2a78d6]', titulo: 'Pago recibido', detalle: 'Transportes del Sur Ltda. · $890.000', hace: 'Hace 1 h' },
-  { icono: ClipboardCheck, color: 'bg-amber-50 text-[#7a5c00]', titulo: 'F29 de octubre declarado', detalle: 'Inversiones Altamira SpA', hace: 'Hace 3 h' },
-  { icono: Building2, color: 'bg-violet-50 text-violet-600', titulo: 'Nueva empresa en cartera', detalle: 'Panadería La Espiga EIRL', hace: 'Ayer' },
-  { icono: Users, color: 'bg-emerald-50 text-[#199b4d]', titulo: 'Liquidaciones de octubre', detalle: '14 trabajadores · 3 empresas', hace: 'Ayer' },
-  { icono: ShoppingCart, color: 'bg-slate-100 text-slate-600', titulo: 'Compra registrada', detalle: 'Arriendo oficina noviembre · $1.350.000', hace: 'Hace 2 días' },
-];
-
-const DEMO_COBRANZA = {
-  porCobrar: 5_420_000,
-  vencido: 1_210_000,
-  clientesConDeuda: 7,
-  deudores: [
-    { nombre: 'Constructora Pehuén Ltda.', monto: 540_000, dias: 38 },
-    { nombre: 'Café Mirador SpA', monto: 380_000, dias: 21 },
-    { nombre: 'Ferretería El Roble', monto: 290_000, dias: 12 },
-  ],
+/** '2026-01' → 'Ene 26'; el resto, solo el mes. */
+const etiquetaMes = (k) => {
+  const [a, m] = String(k).split('-').map(Number);
+  return `${MESES[m - 1]}${m === 1 ? ` ${String(a).slice(2)}` : ''}`;
 };
 
 // Próxima fecha (desde hoy) en que cae el día `dia` del mes; `null` = fin de mes.
@@ -86,12 +47,27 @@ const proximaFecha = (dia) => {
   return hoy;
 };
 
-const DEMO_VENCIMIENTOS = [
-  { titulo: 'Cierre de remuneraciones', detalle: 'Liquidaciones del mes · 6 empresas', fecha: proximaFecha(null) },
-  { titulo: 'Facturación del cobro mensual', detalle: '82 clientes activos', fecha: proximaFecha(1) },
-  { titulo: 'Cotizaciones Previred', detalle: '9 empresas con trabajadores', fecha: proximaFecha(13) },
-  { titulo: 'Declaración F29', detalle: '35 empresas pendientes', fecha: proximaFecha(20) },
-].sort((a, b) => a.fecha - b.fecha);
+// Cuánto hace, en palabras («Hace 12 min», «Ayer», «Hace 3 días»).
+const haceCuanto = (fecha) => {
+  const min = Math.round((Date.now() - new Date(fecha).getTime()) / 60000);
+  if (min < 1) return 'Recién';
+  if (min < 60) return `Hace ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `Hace ${h} h`;
+  const d = Math.round(h / 24);
+  return d === 1 ? 'Ayer' : `Hace ${d} días`;
+};
+
+// Ícono y color de una línea de la bitácora según su módulo.
+const ICONO_MODULO = {
+  cobros: { icono: Banknote, color: 'bg-blue-50 text-[#2a78d6]' },
+  facturacion: { icono: Receipt, color: 'bg-emerald-50 text-[#199b4d]' },
+  contabilidad: { icono: ClipboardCheck, color: 'bg-amber-50 text-[#7a5c00]' },
+  crm: { icono: Building2, color: 'bg-violet-50 text-violet-600' },
+  rrhh: { icono: Users, color: 'bg-emerald-50 text-[#199b4d]' },
+  compras: { icono: ShoppingCart, color: 'bg-slate-100 text-slate-600' },
+};
+const iconoDe = (modulo) => ICONO_MODULO[String(modulo || '').toLowerCase()] || { icono: FileText, color: 'bg-slate-100 text-slate-600' };
 
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -110,12 +86,6 @@ const compacto = (n) => {
 
 const variacion = (actual, anterior) => (anterior ? ((actual - anterior) / Math.abs(anterior)) * 100 : null);
 
-const TagEjemplo = () => (
-  <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700">
-    Ejemplo
-  </span>
-);
-
 const Tarjeta = ({ children, className = '', delay = 0 }) => (
   <motion.div
     initial={{ opacity: 0, y: 16 }}
@@ -127,17 +97,18 @@ const Tarjeta = ({ children, className = '', delay = 0 }) => (
   </motion.div>
 );
 
-const Encabezado = ({ titulo, subtitulo, ejemplo, accion }) => (
+const Encabezado = ({ titulo, subtitulo, accion }) => (
   <div className="flex items-start justify-between gap-3 mb-5">
     <div className="min-w-0">
-      <div className="flex items-center gap-2">
-        <h3 className="text-lg font-semibold text-[#1a1c1e]">{titulo}</h3>
-        {ejemplo && <TagEjemplo />}
-      </div>
+      <h3 className="text-lg font-semibold text-[#1a1c1e]">{titulo}</h3>
       {subtitulo && <p className="text-slate-500 text-sm mt-0.5">{subtitulo}</p>}
     </div>
     {accion}
   </div>
+);
+
+const Vacio = ({ children }) => (
+  <p className="rounded-xl bg-[#f8f5ef] px-4 py-6 text-center text-sm text-slate-500">{children}</p>
 );
 
 const Delta = ({ valor, invertido = false }) => {
@@ -197,28 +168,20 @@ const DashboardEquipo = () => {
         logout();
         throw new Error('Sesión expirada');
       }
-      if (!res.ok) throw new Error('Error al obtener métricas del búnker');
+      if (!res.ok) throw new Error('No se pudieron leer las cifras del panel');
       return res.json();
     },
     enabled: !!selectedCompany?.id && selectedCompany.id.length > 20,
     staleTime: 1000 * 60 * 5,
   });
 
-  const showNotImplementedToast = () => {
-    toast({
-      title: '🚧 Funcionalidad en desarrollo',
-      description: '¡Esta característica no está implementada aún!',
-      duration: 4000,
-    });
-  };
-
   if (!selectedCompany?.id && !isAdmin) {
     return (
       <div className="flex flex-col items-center justify-center h-[70vh] text-center text-slate-900 bg-white rounded-2xl border border-[#efe8dd] shadow-sm p-8">
         <Loader2 className="h-12 w-12 text-[#199b4d] animate-spin mb-6" />
-        <h1 className="text-2xl font-black uppercase italic tracking-tighter mb-4">Sincronizando con el Búnker</h1>
-        <p className="text-sm text-slate-500 max-w-sm uppercase tracking-widest font-bold">
-          Estableciendo contexto de entidad. Si no avanza, selecciona una empresa en el menú superior.
+        <h1 className="text-2xl font-bold mb-3">Cargando tu empresa</h1>
+        <p className="text-sm text-slate-500 max-w-sm">
+          Si no avanza, elige una empresa en el menú de arriba.
         </p>
       </div>
     );
@@ -228,63 +191,67 @@ const DashboardEquipo = () => {
     return (
       <div className="flex flex-col items-center justify-center h-[70vh] text-slate-900">
         <Loader2 className="h-12 w-12 text-[#199b4d] animate-spin mb-4" />
-        <p className="text-slate-500 animate-pulse">Sincronizando con el búnker...</p>
+        <p className="text-slate-500 animate-pulse">Cargando las cifras del mes…</p>
       </div>
     );
   }
 
-  // Si la API trae cifras reales del mes se usan; si no, las de ejemplo.
-  const real = {
-    ingresos: Number(dashboardData?.ingresosMes) || 0,
-    gastos: Number(dashboardData?.gastosMes) || 0,
-    dte: Number(dashboardData?.dteEmitidos) || 0,
-  };
-  const hayReales = real.ingresos > 0 || real.gastos > 0 || real.dte > 0;
+  // Todo lo que se muestra viene del servidor. Si algo no llegó, se dice; no se
+  // rellena con números de ejemplo.
+  const serie = (dashboardData?.serie || []).map((m) => ({ ...m, etiqueta: etiquetaMes(m.mes) }));
+  const anterior = serie.length >= 2 ? serie[serie.length - 2] : null;
 
-  const actual = DEMO_SERIE[DEMO_SERIE.length - 1];
-  const anterior = DEMO_SERIE[DEMO_SERIE.length - 2];
-
-  const ingresos = hayReales ? real.ingresos : actual.ingresos;
-  const gastos = hayReales ? real.gastos : actual.gastos;
+  const ingresos = Number(dashboardData?.ingresosMes) || 0;
+  const gastos = Number(dashboardData?.gastosMes) || 0;
   const resultado = ingresos - gastos;
-  const margen = ingresos ? (resultado / ingresos) * 100 : 0;
-  const dte = hayReales ? real.dte : actual.dte;
+  const margen = ingresos ? (resultado / ingresos) * 100 : null;
+  const dte = Number(dashboardData?.dteEmitidos) || 0;
+
+  const proveedores = dashboardData?.proveedores || [];
+  const actividad = dashboardData?.actividad || [];
+  const cobranza = dashboardData?.cobranza || null;
+  const vencimientos = dashboardData?.vencimientos || null;
+  const oficinas = dashboardData?.oficinas || null;
 
   const razonSocial = selectedCompany?.razonSocial || (isAdmin ? 'Todas las empresas (vista global)' : 'Sin razón social');
   const nombreMesActual = new Date().toLocaleString('es-CL', { month: 'long', year: 'numeric' });
   const hora = new Date().getHours();
   const saludo = hora < 12 ? 'Buenos días' : hora < 20 ? 'Buenas tardes' : 'Buenas noches';
 
+  const hayHistoria = serie.some((m) => m.ingresos || m.gastos);
   const stats = [
     {
       title: 'Ingresos del mes', value: clp(ingresos), icon: TrendingUp, color: 'from-green-500 to-emerald-600',
-      delta: hayReales ? null : variacion(actual.ingresos, anterior.ingresos), spark: 'ingresos', sparkColor: COLOR_INGRESOS,
+      delta: anterior ? variacion(ingresos, anterior.ingresos) : null, spark: 'ingresos', sparkColor: COLOR_INGRESOS,
     },
     {
       title: 'Gastos del mes', value: clp(gastos), icon: TrendingDown, color: 'from-blue-500 to-cyan-600',
-      delta: hayReales ? null : variacion(actual.gastos, anterior.gastos), invertido: true, spark: 'gastos', sparkColor: COLOR_GASTOS,
+      delta: anterior ? variacion(gastos, anterior.gastos) : null, invertido: true, spark: 'gastos', sparkColor: COLOR_GASTOS,
     },
     {
       title: 'Resultado del mes', value: clp(resultado), icon: Wallet, color: 'from-amber-500 to-orange-500',
-      sub: `Margen ${margen.toLocaleString('es-CL', { maximumFractionDigits: 1 })}%`,
-      delta: hayReales ? null : variacion(actual.resultado, anterior.resultado), spark: 'resultado', sparkColor: '#7a5c00',
+      sub: margen == null ? 'Sin ventas este mes' : `Margen ${margen.toLocaleString('es-CL', { maximumFractionDigits: 1 })}%`,
+      delta: anterior ? variacion(resultado, anterior.resultado) : null, spark: 'resultado', sparkColor: '#7a5c00',
     },
     {
       title: 'DTE emitidos', value: dte.toLocaleString('es-CL'), icon: FileText, color: 'from-purple-500 to-violet-600',
-      delta: hayReales ? null : variacion(actual.dte, anterior.dte), spark: 'dte', sparkColor: '#8b5cf6',
+      sub: 'Facturas, boletas y notas del mes',
     },
   ];
 
-  const totalGastos = DEMO_GASTOS.reduce((s, g) => s + g.monto, 0);
-  const ingresosAnio = DEMO_SERIE.reduce((s, m) => s + m.ingresos, 0);
-  const gastosAnio = DEMO_SERIE.reduce((s, m) => s + m.gastos, 0);
-  const pctVencido = (DEMO_COBRANZA.vencido / DEMO_COBRANZA.porCobrar) * 100;
+  const ingresos12 = serie.reduce((s, m) => s + m.ingresos, 0);
+  const gastos12 = serie.reduce((s, m) => s + m.gastos, 0);
+  const totalProveedores = proveedores.reduce((s, p) => s + p.monto, 0);
+  const pctVencido = cobranza?.porCobrar ? (cobranza.vencido / cobranza.porCobrar) * 100 : 0;
 
   const hoy = new Date();
   hoy.setHours(0, 0, 0, 0);
+  const proximos = (vencimientos || [])
+    .map((v) => ({ ...v, fecha: proximaFecha(v.dia) }))
+    .sort((a, b) => a.fecha - b.fecha);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" data-testid="dashboard-equipo">
       {/* Encabezado */}
       <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
         <div>
@@ -295,25 +262,16 @@ const DashboardEquipo = () => {
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
+        {isAdmin && (
           <Button
-            onClick={showNotImplementedToast}
-            className="bg-[#199b4d] hover:bg-[#147a3d] text-white h-11 px-4 w-full sm:w-auto flex items-center justify-center text-sm font-bold transition-all shadow-sm"
+            variant="outline"
+            onClick={() => navigate('/admin')}
+            className="border border-[#e5ddd0] bg-white text-slate-700 hover:bg-slate-100 h-11 px-4 w-full sm:w-auto flex items-center justify-center text-sm font-bold transition-all"
           >
-            <Calendar className="h-4 w-4 mr-2 shrink-0" />
-            <span className="whitespace-nowrap">Generar reporte</span>
+            <Shield className="h-4 w-4 mr-2 shrink-0" />
+            <span className="whitespace-nowrap">Administración</span>
           </Button>
-          {isAdmin && (
-            <Button
-              variant="outline"
-              onClick={() => navigate('/admin')}
-              className="border border-[#e5ddd0] bg-white text-slate-700 hover:bg-slate-100 h-11 px-4 w-full sm:w-auto flex items-center justify-center text-sm font-bold transition-all"
-            >
-              <Shield className="h-4 w-4 mr-2 shrink-0" />
-              <span className="whitespace-nowrap">Administración</span>
-            </Button>
-          )}
-        </div>
+        )}
       </div>
 
       {/* KPIs */}
@@ -322,11 +280,8 @@ const DashboardEquipo = () => {
           const Icon = stat.icon;
           return (
             <Tarjeta key={stat.title} delay={index * 0.07} className="!p-5 hover:shadow-md transition-shadow">
-              <div className="flex items-start justify-between">
-                <div className={`w-10 h-10 bg-gradient-to-r ${stat.color} rounded-xl flex items-center justify-center shadow-sm`}>
-                  <Icon className="h-5 w-5 text-white" />
-                </div>
-                {hayReales ? null : <TagEjemplo />}
+              <div className={`w-10 h-10 bg-gradient-to-r ${stat.color} rounded-xl flex items-center justify-center shadow-sm`}>
+                <Icon className="h-5 w-5 text-white" />
               </div>
               <p className="text-slate-500 text-sm mt-4">{stat.title}</p>
               <div className="flex items-end justify-between gap-2 mt-1">
@@ -334,223 +289,234 @@ const DashboardEquipo = () => {
                   <h3 className="text-2xl font-bold text-[#1a1c1e] truncate">{stat.value}</h3>
                   <div className="flex items-center gap-2 mt-1.5 min-h-[22px]">
                     <Delta valor={stat.delta} invertido={stat.invertido} />
-                    {stat.delta != null && <span className="text-xs text-slate-400">vs mes anterior</span>}
-                    {stat.delta == null && stat.sub && <span className="text-xs text-slate-500">{stat.sub}</span>}
+                    {stat.delta != null && isFinite(stat.delta) && <span className="text-xs text-slate-400">vs mes anterior</span>}
                   </div>
-                  {stat.delta != null && stat.sub && <p className="text-xs text-slate-500 mt-1">{stat.sub}</p>}
+                  {stat.sub && <p className="text-xs text-slate-500 mt-1">{stat.sub}</p>}
                 </div>
-                {!hayReales && <Sparkline data={DEMO_SERIE} dataKey={stat.spark} color={stat.sparkColor} id={`spark-${stat.spark}`} />}
+                {stat.spark && hayHistoria && <Sparkline data={serie} dataKey={stat.spark} color={stat.sparkColor} id={`spark-${stat.spark}`} />}
               </div>
             </Tarjeta>
           );
         })}
       </div>
 
-      {/* Flujo + distribución */}
+      {/* Oficinas virtuales: la misma cuenta que «Contratos → Por renovar» */}
+      {oficinas && oficinas.total > 0 && (
+        <Tarjeta delay={0.12} className="!p-5">
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between" data-testid="dashboard-oficinas">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-violet-600">
+                <Building2 className="h-5 w-5" />
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-[#1a1c1e]">Oficinas virtuales</p>
+                <p className="text-xs text-slate-500">{oficinas.total} cliente{oficinas.total === 1 ? '' : 's'} con el plan · aviso {oficinas.diasAviso} días antes</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:flex md:gap-3">
+              {[
+                { t: 'Vigentes', n: oficinas.vigentes, c: 'text-[#199b4d] bg-emerald-50' },
+                { t: 'Por vencer', n: oficinas.porVencer, c: 'text-amber-700 bg-amber-50' },
+                { t: 'Vencidas', n: oficinas.vencidas, c: 'text-red-600 bg-red-50' },
+                { t: 'Sin fecha', n: oficinas.sinFecha, c: 'text-slate-600 bg-slate-100' },
+              ].map((x) => (
+                <div key={x.t} className={`rounded-xl px-4 py-2 text-center ${x.c}`}>
+                  <p className="text-xl font-bold leading-tight">{x.n}</p>
+                  <p className="text-[11px] font-medium">{x.t}</p>
+                </div>
+              ))}
+              <Button variant="ghost" size="sm" onClick={() => navigate('/oficina-virtual-admin?sub=contratos')} className="col-span-2 text-slate-600 hover:bg-slate-100 sm:col-span-4 md:col-span-1 md:self-center">
+                Ver por renovar
+              </Button>
+            </div>
+          </div>
+        </Tarjeta>
+      )}
+
+      {/* Flujo + proveedores */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <Tarjeta className="xl:col-span-2" delay={0.15}>
-          <Encabezado
-            titulo="Ingresos vs gastos"
-            subtitulo="Últimos 12 meses"
-            ejemplo
-            accion={
-              <Button variant="ghost" size="sm" onClick={showNotImplementedToast} className="text-slate-600 hover:bg-slate-100 shrink-0">
-                <BarChart3 className="h-4 w-4 mr-2" />
-                Ver detalle
-              </Button>
-            }
-          />
+          <Encabezado titulo="Ingresos vs gastos" subtitulo="Últimos 12 meses, montos netos" />
 
           <div className="grid grid-cols-3 gap-3 mb-5">
             <div className="rounded-xl bg-[#f8f5ef] px-4 py-3">
               <p className="text-xs text-slate-500">Ingresos 12 meses</p>
-              <p className="text-lg font-bold text-[#1a1c1e]">{compacto(ingresosAnio)}</p>
+              <p className="text-lg font-bold text-[#1a1c1e]">{compacto(ingresos12)}</p>
             </div>
             <div className="rounded-xl bg-[#f8f5ef] px-4 py-3">
               <p className="text-xs text-slate-500">Gastos 12 meses</p>
-              <p className="text-lg font-bold text-[#1a1c1e]">{compacto(gastosAnio)}</p>
+              <p className="text-lg font-bold text-[#1a1c1e]">{compacto(gastos12)}</p>
             </div>
             <div className="rounded-xl bg-[#f8f5ef] px-4 py-3">
               <p className="text-xs text-slate-500">Resultado</p>
-              <p className="text-lg font-bold text-[#199b4d]">{compacto(ingresosAnio - gastosAnio)}</p>
+              <p className={`text-lg font-bold ${ingresos12 - gastos12 >= 0 ? 'text-[#199b4d]' : 'text-red-600'}`}>{compacto(ingresos12 - gastos12)}</p>
             </div>
           </div>
 
-          <div className="flex gap-4 text-xs text-slate-600 mb-2">
-            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: COLOR_INGRESOS }} />Ingresos</span>
-            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: COLOR_GASTOS }} />Gastos</span>
-          </div>
-          <div className="h-64" role="img" aria-label="Ingresos y gastos de los últimos 12 meses (datos de ejemplo)">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={DEMO_SERIE} margin={{ top: 6, right: 6, left: 0, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="relleno-ingresos" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={COLOR_INGRESOS} stopOpacity={0.22} />
-                    <stop offset="100%" stopColor={COLOR_INGRESOS} stopOpacity={0} />
-                  </linearGradient>
-                  <linearGradient id="relleno-gastos" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={COLOR_GASTOS} stopOpacity={0.14} />
-                    <stop offset="100%" stopColor={COLOR_GASTOS} stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid vertical={false} stroke="#efe8dd" />
-                <XAxis dataKey="mes" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                <YAxis tickFormatter={compacto} tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} width={52} />
-                <Tooltip content={<DetalleFlujo />} cursor={{ stroke: '#94a3b8', strokeDasharray: '3 3' }} />
-                <Area type="monotone" dataKey="ingresos" stroke={COLOR_INGRESOS} strokeWidth={2.25} fill="url(#relleno-ingresos)" />
-                <Area type="monotone" dataKey="gastos" stroke={COLOR_GASTOS} strokeWidth={2} fill="url(#relleno-gastos)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+          {hayHistoria ? (
+            <>
+              <div className="flex gap-4 text-xs text-slate-600 mb-2">
+                <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: COLOR_INGRESOS }} />Ingresos</span>
+                <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: COLOR_GASTOS }} />Gastos</span>
+              </div>
+              <div className="h-64" role="img" aria-label="Ingresos y gastos de los últimos 12 meses">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={serie} margin={{ top: 6, right: 6, left: 0, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="relleno-ingresos" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor={COLOR_INGRESOS} stopOpacity={0.22} />
+                        <stop offset="100%" stopColor={COLOR_INGRESOS} stopOpacity={0} />
+                      </linearGradient>
+                      <linearGradient id="relleno-gastos" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor={COLOR_GASTOS} stopOpacity={0.14} />
+                        <stop offset="100%" stopColor={COLOR_GASTOS} stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid vertical={false} stroke="#efe8dd" />
+                    <XAxis dataKey="etiqueta" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                    <YAxis tickFormatter={compacto} tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} width={52} />
+                    <Tooltip content={<DetalleFlujo />} cursor={{ stroke: '#94a3b8', strokeDasharray: '3 3' }} />
+                    <Area type="monotone" dataKey="ingresos" stroke={COLOR_INGRESOS} strokeWidth={2.25} fill="url(#relleno-ingresos)" />
+                    <Area type="monotone" dataKey="gastos" stroke={COLOR_GASTOS} strokeWidth={2} fill="url(#relleno-gastos)" />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </>
+          ) : (
+            <Vacio>Todavía no hay ventas ni compras registradas en los últimos 12 meses.</Vacio>
+          )}
         </Tarjeta>
 
         <Tarjeta delay={0.2}>
-          <Encabezado
-            titulo="Distribución de gastos"
-            subtitulo="Mes en curso"
-            ejemplo
-            accion={
-              <Button variant="ghost" size="sm" onClick={showNotImplementedToast} className="text-slate-600 hover:bg-slate-100 shrink-0">
-                <PieChartIcon className="h-4 w-4" />
-              </Button>
-            }
-          />
-          <div className="relative h-44" role="img" aria-label="Distribución de gastos del mes (datos de ejemplo)">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={DEMO_GASTOS} dataKey="monto" nameKey="nombre" innerRadius="62%" outerRadius="92%" paddingAngle={2} stroke="none">
-                  {DEMO_GASTOS.map((g) => <Cell key={g.nombre} fill={g.color} />)}
-                </Pie>
-                <Tooltip formatter={(v, n) => [clp(v), n]} contentStyle={{ borderRadius: 12, border: '1px solid #efe8dd', fontSize: 12 }} />
-              </PieChart>
-            </ResponsiveContainer>
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-xs text-slate-500">Total</span>
-              <span className="text-lg font-bold text-[#1a1c1e]">{compacto(totalGastos)}</span>
-            </div>
-          </div>
-          <ul className="mt-4 space-y-2.5">
-            {DEMO_GASTOS.map((g) => {
-              const pct = (g.monto / totalGastos) * 100;
-              return (
-                <li key={g.nombre} className="text-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-2 text-slate-700 min-w-0">
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: g.color }} />
-                      <span className="truncate">{g.nombre}</span>
-                    </span>
-                    <span className="text-slate-500 tabular-nums shrink-0">
-                      {compacto(g.monto)} · {pct.toLocaleString('es-CL', { maximumFractionDigits: 0 })}%
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <Encabezado titulo="Principales proveedores" subtitulo="Compras del mes, montos netos" />
+          {proveedores.length ? (
+            <ul className="space-y-3" data-testid="dashboard-proveedores">
+              {proveedores.map((p) => {
+                const pct = totalProveedores ? (p.monto / totalProveedores) * 100 : 0;
+                return (
+                  <li key={p.nombre} className="text-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-slate-700">{p.nombre}</span>
+                      <span className="text-slate-500 tabular-nums shrink-0">{compacto(p.monto)}</span>
+                    </div>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#f4eee3]">
+                      <div className="h-full rounded-full" style={{ width: `${pct}%`, background: COLOR_GASTOS }} />
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-400">{p.documentos} documento{p.documentos === 1 ? '' : 's'}</p>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <Vacio>Sin compras registradas este mes.</Vacio>
+          )}
         </Tarjeta>
       </div>
 
       {/* Actividad, vencimientos y cobranza */}
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
         <Tarjeta delay={0.25}>
-          <Encabezado
-            titulo="Actividad reciente"
-            ejemplo
-            accion={
-              <Button variant="ghost" size="sm" onClick={showNotImplementedToast} className="text-slate-600 hover:bg-slate-100 shrink-0">
-                Ver todo
-              </Button>
-            }
-          />
-          <ul className="space-y-1">
-            {DEMO_ACTIVIDAD.map((a, i) => {
-              const Icono = a.icono;
-              return (
-                <li key={i} className="flex items-start gap-3 rounded-xl p-2.5 -mx-2.5 hover:bg-[#f8f5ef] transition-colors">
-                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${a.color}`}>
-                    <Icono className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-slate-900">{a.titulo}</p>
-                    <p className="text-xs text-slate-500 truncate">{a.detalle}</p>
-                  </div>
-                  <span className="text-xs text-slate-400 shrink-0 whitespace-nowrap">{a.hace}</span>
-                </li>
-              );
-            })}
-          </ul>
+          <Encabezado titulo="Actividad reciente" subtitulo="Lo último que quedó en la bitácora" />
+          {actividad.length ? (
+            <ul className="space-y-1" data-testid="dashboard-actividad">
+              {actividad.map((a, i) => {
+                const { icono: Icono, color } = iconoDe(a.modulo);
+                return (
+                  <li key={i} className="flex items-start gap-3 rounded-xl p-2.5 -mx-2.5 hover:bg-[#f8f5ef] transition-colors">
+                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${color}`}>
+                      <Icono className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm text-slate-900 line-clamp-2">{a.descripcion || a.accion}</p>
+                      <p className="text-xs text-slate-500 truncate">{a.usuario_nombre || 'Automático'}</p>
+                    </div>
+                    <span className="text-xs text-slate-400 shrink-0 whitespace-nowrap">{haceCuanto(a.created_at)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <Vacio>Sin movimientos registrados todavía.</Vacio>
+          )}
         </Tarjeta>
 
-        <Tarjeta delay={0.3}>
-          <Encabezado titulo="Próximos vencimientos" subtitulo="Obligaciones de la cartera" ejemplo />
-          <ul className="space-y-3">
-            {DEMO_VENCIMIENTOS.map((v) => {
-              const dias = Math.round((v.fecha - hoy) / 86_400_000);
-              const urgente = dias <= 3;
-              const pronto = dias <= 10;
-              return (
-                <li key={v.titulo} className="flex items-center gap-3 rounded-xl border border-[#f0eadf] p-3">
-                  <div className={`flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-lg ${urgente ? 'bg-red-50 text-red-600' : pronto ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-[#199b4d]'}`}>
-                    <span className="text-lg font-bold leading-none">{v.fecha.getDate()}</span>
-                    <span className="text-[10px] font-semibold uppercase">{MESES[v.fecha.getMonth()]}</span>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-slate-900">{v.titulo}</p>
-                    <p className="text-xs text-slate-500 truncate">{v.detalle}</p>
-                  </div>
-                  <span className={`flex items-center gap-1 text-xs font-medium shrink-0 ${urgente ? 'text-red-600' : 'text-slate-500'}`}>
-                    <Clock className="h-3.5 w-3.5" />
-                    {dias === 0 ? 'Hoy' : dias === 1 ? 'Mañana' : `${dias} días`}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </Tarjeta>
+        {vencimientos && (
+          <Tarjeta delay={0.3}>
+            <Encabezado titulo="Próximos vencimientos" subtitulo="Fechas fijas de la oficina" />
+            <ul className="space-y-3" data-testid="dashboard-vencimientos">
+              {proximos.map((v) => {
+                const dias = Math.round((v.fecha - hoy) / 86_400_000);
+                const urgente = dias <= 3;
+                const pronto = dias <= 10;
+                return (
+                  <li key={v.clave} className="flex items-center gap-3 rounded-xl border border-[#f0eadf] p-3">
+                    <div className={`flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-lg ${urgente ? 'bg-red-50 text-red-600' : pronto ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-[#199b4d]'}`}>
+                      <span className="text-lg font-bold leading-none">{v.fecha.getDate()}</span>
+                      <span className="text-[10px] font-semibold uppercase">{MESES[v.fecha.getMonth()]}</span>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-slate-900">{v.titulo}</p>
+                      <p className="text-xs text-slate-500 truncate">{v.detalle}</p>
+                    </div>
+                    <span className={`flex items-center gap-1 text-xs font-medium shrink-0 ${urgente ? 'text-red-600' : 'text-slate-500'}`}>
+                      <Clock className="h-3.5 w-3.5" />
+                      {dias === 0 ? 'Hoy' : dias === 1 ? 'Mañana' : `${dias} días`}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </Tarjeta>
+        )}
 
-        <Tarjeta delay={0.35} className="lg:col-span-2 xl:col-span-1">
-          <Encabezado
-            titulo="Cobranza"
-            subtitulo={`${DEMO_COBRANZA.clientesConDeuda} clientes con saldo pendiente`}
-            ejemplo
-            accion={
-              <Button variant="ghost" size="sm" onClick={() => navigate('/facturacion')} className="text-slate-600 hover:bg-slate-100 shrink-0">
-                Gestionar
-              </Button>
-            }
-          />
-          <div className="flex items-end justify-between gap-3">
-            <div>
-              <p className="text-xs text-slate-500">Por cobrar</p>
-              <p className="text-2xl font-bold text-[#1a1c1e]">{clp(DEMO_COBRANZA.porCobrar)}</p>
+        {cobranza && (
+          <Tarjeta delay={0.35} className="lg:col-span-2 xl:col-span-1">
+            <Encabezado
+              titulo="Cobranza"
+              subtitulo={`${cobranza.clientesConDeuda} cliente${cobranza.clientesConDeuda === 1 ? '' : 's'} con saldo pendiente`}
+              accion={
+                <Button variant="ghost" size="sm" onClick={() => navigate('/facturacion')} className="text-slate-600 hover:bg-slate-100 shrink-0">
+                  Gestionar
+                </Button>
+              }
+            />
+            <div className="flex items-end justify-between gap-3" data-testid="dashboard-cobranza">
+              <div>
+                <p className="text-xs text-slate-500">Por cobrar (con IVA)</p>
+                <p className="text-2xl font-bold text-[#1a1c1e]">{clp(cobranza.porCobrar)}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-xs text-slate-500">Vencido</p>
+                <p className="text-base font-semibold text-red-600">{clp(cobranza.vencido)}</p>
+              </div>
             </div>
-            <div className="text-right">
-              <p className="text-xs text-slate-500">Vencido</p>
-              <p className="text-base font-semibold text-red-600">{clp(DEMO_COBRANZA.vencido)}</p>
+            <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-emerald-100">
+              <div className="h-full rounded-full bg-red-400" style={{ width: `${pctVencido}%` }} />
             </div>
-          </div>
-          <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-emerald-100">
-            <div className="h-full rounded-full bg-red-400" style={{ width: `${pctVencido}%` }} />
-          </div>
-          <p className="mt-1.5 text-xs text-slate-500">
-            {pctVencido.toLocaleString('es-CL', { maximumFractionDigits: 0 })}% del saldo está vencido
-          </p>
+            <p className="mt-1.5 text-xs text-slate-500">
+              {pctVencido.toLocaleString('es-CL', { maximumFractionDigits: 0 })}% del saldo está vencido
+            </p>
 
-          <p className="mt-5 mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Mayores atrasos</p>
-          <ul className="space-y-2">
-            {DEMO_COBRANZA.deudores.map((d) => (
-              <li key={d.nombre} className="flex items-center justify-between gap-3 text-sm">
-                <span className="flex items-center gap-2 min-w-0">
-                  {d.dias > 30 && <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-500" />}
-                  <span className="truncate text-slate-700">{d.nombre}</span>
-                </span>
-                <span className="shrink-0 tabular-nums text-slate-500">
-                  {compacto(d.monto)} · <span className={d.dias > 30 ? 'text-red-600 font-medium' : ''}>{d.dias} d</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Tarjeta>
+            {cobranza.deudores.length > 0 && (
+              <>
+                <p className="mt-5 mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Mayores atrasos</p>
+                <ul className="space-y-2">
+                  {cobranza.deudores.map((d) => (
+                    <li key={d.nombre} className="flex items-center justify-between gap-3 text-sm">
+                      <span className="flex items-center gap-2 min-w-0">
+                        {d.dias > 30 && <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-500" />}
+                        <span className="truncate text-slate-700">{d.nombre}</span>
+                      </span>
+                      <span className="shrink-0 tabular-nums text-slate-500">
+                        {compacto(d.monto)} · <span className={d.dias > 30 ? 'text-red-600 font-medium' : ''}>{d.dias} d</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </Tarjeta>
+        )}
       </div>
     </div>
   );

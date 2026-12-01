@@ -3843,5 +3843,333 @@
       "rut": "76837993-9",
       "correo": "gponce@suhouse.cl"
     }
+  },
+  {
+    "fecha": "2026-11-30T22:23:52.422Z",
+    "folio": "1722",
+    "rut": "",
+    "razonSocial": "BOSQUE Y TIERRA SPA",
+    "correo": "LuisCarvajal@bosqueytierra.cl",
+    "estado": "omitido",
+    "motivo": "El folio no apareció en el portal de emitidos al momento de enviar.",
+    "datos": {
+      "planId": null,
+      "cobroId": "12e3aa33-b9aa-4b9e-a4b8-bbbdbcf0f5a5",
+      "mesPago": "2026-12",
+      "tipoDte": 33,
+      "producto": {
+        "nombre": "REGULARIZACIÓN",
+        "precio": "273332",
+        "unidad": "1",
+        "cantidad": "1",
+        "descripcion": "CUOTA 3 DE 3"
+      },
+      "dvReceptor": "9",
+      "empresa_id": "b293fc85-7fd3-4b35-b028-3b8b2da3e315",
+      "pagoPrevio": null,
+      "planAccion": "libre",
+      "razonSocial": "BOSQUE Y TIERRA SPA",
+      "rutReceptor": "77464081",
+      "ciudadEmisor": "Santiago",
+      "ciudadReceptor": "Santiago",
+      "telefonoEmisor": "56978278733",
+      "organizacion_id": "e5815fad-7ecb-4903-a28c-0c2188583e24",
+      "periodoServicio": "2026-11",
+      "contactoReceptor": null,
+      "correo": "LuisCarvajal@bosqueytierra.cl"
+    }
+  },
+  {
+    "fecha": "2026-11-30T22:24:10.499Z",
+    "folio": "1717",
+    "rut": "",
+    "razonSocial": "CONSTRUCCIONES SÁNCHEZ Y LEPIN SPA",
+    "correo": "CLASAN_ROCA@HOTMAIL.COM",
+    "estado": "omitido",
+    "motivo": "El folio no apareció en el portal de emitidos al momento de enviar.",
+    "datos": {
+      "planId": "cbeee6e2-150b-4d40-b7a7-5483fc05fe27",
+      "cobroId": "603f5a5d-3c7a-4ebf-91b8-9a5cd00c56d8",
+      "mesPago": "2026-11",
+      "tipoDte": 33,
+      "producto": {
+        "nombre": "OFICINA VIRTUAL",
+        "precio": "70000",
+        "unidad": "1",
+        "cantidad": "1",
+        "descripcion": "1 ANO DE OFICINA VIRTUAL - PAGADO "
+      },
+      "dvReceptor": "7",
+      "empresa_id": "862b1dac-477f-436d-a531-ca68ea2096d8",
+      "pagoPrevio": {
+        "fecha": "2026-11-03",
+        "medio": "transferencia"
+      },
+      "planAccion": "asignar",
+      "razonSocial": "CONSTRUCCIONES SÁNCHEZ Y LEPIN SPA",
+      "rutReceptor": "78292389",
+      "ciudadEmisor": "Santiago",
+      "ciudadReceptor": "Santiago",
+      "telefonoEmisor": "56978278733",
+      "organizacion_id": "e5815fad-7ecb-4903-a28c-0c2188583e24",
+      "periodoServicio": "2026-11",
+      "contactoReceptor": null,
+      "correo": "CLASAN_ROCA@HOTMAIL.COM"
+    }
+  },
+  {
+    "fecha": "2026-11-30T22:24:24.420Z",
+    "folio": "1717",
+    "rut": "",
+    "razonSocial": "CONSTRUCCIONES SÁNCHEZ Y LEPIN SPA",
+    "correo": "CLASAN_ROCA@HOTMAIL.COM",
+    "estado": "omitido",
+    "motivo": "El folio no apareció en el portal de emitidos al momento de enviar.",
+    "datos": {
+      "planId": "cbeee6e2-150b-4d40-b7a7-5483fc05fe27",
+      "cobroId": "603f5a5d-3c7a-4ebf-91b8-9a5cd00c56d8",
+      "mesPago": "2026-11",
+      "tipoDte": 33,
+      "producto": {
+        "nombre": "OFICINA VIRTUAL",
+        "precio": "70000",
+        "unidad": "1",
+        "cantidad": "1",
+        "descripcion": "1 ANO DE OFICINA VIRTUAL - PAGADO "
+      },
+      "dvReceptor": "7",
+      "empresa_id": "862b1dac-477f-436d-a531-ca68ea2096d8",
+      "pagoPrevio": {
+        "fecha": "2026-11-03",
+        "medio": "transferencia"
+      },
+      "planAccion": "asignar",
+      "razonSocial": "CONSTRUCCIONES SÁNCHEZ Y LEPIN SPA",
+      "rutReceptor": "78292389",
+      "ciudadEmisor": "Santiago",
+      "ciudadReceptor": "Santiago",
+      "telefonoEmisor": "56978278733",
+      "organizacion_id": "e5815fad-7ecb-4903-a28c-0c2188583e24",
+      "periodoServicio": "2026-11",
+      "contactoReceptor": null,
+      "correo": "CLASAN_ROCA@HOTMAIL.COM"
+    }
+  },
+  {
+    "fecha": "2026-11-30T22:25:41.381Z",
+    "folio": "1717",
+    "rut": "78292389-7",
+    "razonSocial": "CONSTRUCCIONES SÁNCHEZ Y LEPIN SPA",
+    "correo": "CLASAN_ROCA@HOTMAIL.COM",
+    "estado": "enviado",
+    "motivo": "",
+    "datos": {
+      "correo": "CLASAN_ROCA@HOTMAIL.COM",
+      "planId": "cbeee6e2-150b-4d40-b7a7-5483fc05fe27",
+      "cobroId": "603f5a5d-3c7a-4ebf-91b8-9a5cd00c56d8",
+      "mesPago": "2026-11",
+      "tipoDte": 33,
+      "producto": {
+        "nombre": "OFICINA VIRTUAL",
+        "precio": "70000",
+        "unidad": "1",
+        "cantidad": "1",
+        "descripcion": "1 ANO DE OFICINA VIRTUAL - PAGADO "
+      },
+      "dvReceptor": "7",
+      "empresa_id": "862b1dac-477f-436d-a531-ca68ea2096d8",
+      "pagoPrevio": {
+        "fecha": "2026-11-03",
+        "medio": "transferencia"
+      },
+      "planAccion": "asignar",
+      "razonSocial": "CONSTRUCCIONES SÁNCHEZ Y LEPIN SPA",
+      "rutReceptor": "78292389",
+      "ciudadEmisor": "Santiago",
+      "ciudadReceptor": "Santiago",
+      "telefonoEmisor": "56978278733",
+      "organizacion_id": "e5815fad-7ecb-4903-a28c-0c2188583e24",
+      "periodoServicio": "2026-11",
+      "contactoReceptor": null
+    }
+  },
+  {
+    "fecha": "2026-11-30T22:26:35.263Z",
+    "folio": "1722",
+    "rut": "77464081-9",
+    "razonSocial": "BOSQUE Y TIERRA SPA",
+    "correo": "LuisCarvajal@bosqueytierra.cl",
+    "estado": "enviado",
+    "motivo": "",
+    "datos": {
+      "correo": "LuisCarvajal@bosqueytierra.cl",
+      "planId": null,
+      "cobroId": "12e3aa33-b9aa-4b9e-a4b8-bbbdbcf0f5a5",
+      "mesPago": "2026-12",
+      "tipoDte": 33,
+      "producto": {
+        "nombre": "REGULARIZACIÓN",
+        "precio": "273332",
+        "unidad": "1",
+        "cantidad": "1",
+        "descripcion": "CUOTA 3 DE 3"
+      },
+      "dvReceptor": "9",
+      "empresa_id": "b293fc85-7fd3-4b35-b028-3b8b2da3e315",
+      "pagoPrevio": null,
+      "planAccion": "libre",
+      "razonSocial": "BOSQUE Y TIERRA SPA",
+      "rutReceptor": "77464081",
+      "ciudadEmisor": "Santiago",
+      "ciudadReceptor": "Santiago",
+      "telefonoEmisor": "56978278733",
+      "organizacion_id": "e5815fad-7ecb-4903-a28c-0c2188583e24",
+      "periodoServicio": "2026-11",
+      "contactoReceptor": null
+    }
+  },
+  {
+    "fecha": "2026-11-30T22:54:07.394Z",
+    "folio": "1481",
+    "rut": "78451559-1",
+    "razonSocial": "SOCIEDAD DE MINERALES MADSAL SPA",
+    "correo": "JUANMADSEN2021@GMAIL.COM",
+    "estado": "enviado",
+    "motivo": "",
+    "datos": {
+      "producto": {
+        "nombre": "CONTABILIDAD Go",
+        "precio": "30000",
+        "unidad": "1",
+        "cantidad": "1",
+        "descripcion": "CONTABILIDAD AGOSTO - TRAMO 1"
+      },
+      "dvReceptor": "1",
+      "empresa_id": "4160f423-2648-4dd1-ab66-612d17f0c010",
+      "razonSocial": "SOCIEDAD DE MINERALES MADSAL SPA",
+      "rutReceptor": "78451559",
+      "ciudadEmisor": "Santiago",
+      "ciudadReceptor": "Santiago",
+      "telefonoEmisor": "56978278733",
+      "organizacion_id": "e5815fad-7ecb-4903-a28c-0c2188583e24",
+      "contactoReceptor": null,
+      "correo": "JUANMADSEN2021@GMAIL.COM"
+    }
+  },
+  {
+    "fecha": "2026-11-30T22:54:10.297Z",
+    "folio": "1475",
+    "rut": "78431458-8",
+    "razonSocial": "METALURGICA CASTINOX SPA",
+    "correo": "danielandradegonzalez@hotmail.com",
+    "estado": "enviado",
+    "motivo": "",
+    "datos": {
+      "razonSocial": "METALURGICA CASTINOX SPA",
+      "rut": "78431458-8",
+      "correo": "danielandradegonzalez@hotmail.com"
+    }
+  },
+  {
+    "fecha": "2026-11-30T22:54:13.168Z",
+    "folio": "1374",
+    "rut": "78208012-1",
+    "razonSocial": "AWKA CONSTRUCCIONES SPA",
+    "correo": "mantenimientojj@gmail.com",
+    "estado": "enviado",
+    "motivo": "",
+    "datos": {
+      "razonSocial": "AWKA CONSTRUCCIONES SPA",
+      "rut": "78208012-1",
+      "correo": "mantenimientojj@gmail.com"
+    }
+  },
+  {
+    "fecha": "2026-11-30T22:54:15.982Z",
+    "folio": "1370",
+    "rut": "77975503-7",
+    "razonSocial": "WENDI ARTEAGA SERVICIOS E.I.R.L.",
+    "correo": "ARTEAGAOLIVARWENDI@GMAIL.COM",
+    "estado": "enviado",
+    "motivo": "",
+    "datos": {
+      "producto": {
+        "nombre": "OFICINA VIRTUAL",
+        "precio": "70000",
+        "unidad": "1",
+        "cantidad": "1",
+        "descripcion": "ANUALIDAD OFICINA VIRTUAL"
+      },
+      "dvReceptor": "7",
+      "empresa_id": "EXTERNO",
+      "razonSocial": "WENDI ARTEAGA SERVICIOS E.I.R.L.",
+      "rutReceptor": "77975503",
+      "ciudadEmisor": "Santiago",
+      "ciudadReceptor": "Santiago",
+      "telefonoEmisor": "56978278733",
+      "organizacion_id": "e5815fad-7ecb-4903-a28c-0c2188583e24",
+      "contactoReceptor": "ARTEAGAOLIVARWENDI@GMAIL.COM",
+      "rut": "77975503-7",
+      "correo": "ARTEAGAOLIVARWENDI@GMAIL.COM"
+    }
+  },
+  {
+    "fecha": "2026-11-30T22:54:18.734Z",
+    "folio": "1368",
+    "rut": "77464081-9",
+    "razonSocial": "BOSQUE Y TIERRA SPA",
+    "correo": "LuisCarvajal@bosqueytierra.cl",
+    "estado": "enviado",
+    "motivo": "",
+    "datos": {
+      "razonSocial": "BOSQUE Y TIERRA SPA",
+      "rut": "77464081-9",
+      "correo": "LuisCarvajal@bosqueytierra.cl"
+    }
+  },
+  {
+    "fecha": "2026-11-30T22:54:40.768Z",
+    "folio": "1366",
+    "rut": "78394454-5",
+    "razonSocial": "PARTY CARS SPA",
+    "correo": "Partycarschicureo@gmail.com",
+    "estado": "omitido",
+    "motivo": "No cargó la tabla de documentos emitidos en el SII.",
+    "datos": {
+      "razonSocial": "PARTY CARS SPA",
+      "rut": "78394454-5",
+      "correo": "Partycarschicureo@gmail.com"
+    }
+  },
+  {
+    "fecha": "2026-11-30T22:54:44.358Z",
+    "folio": "1365",
+    "rut": "78339342-5",
+    "razonSocial": "CASA RITUAL SPA",
+    "correo": "Partycarschicureo@gmail.com",
+    "estado": "enviado",
+    "motivo": "",
+    "datos": {
+      "razonSocial": "CASA RITUAL SPA",
+      "rut": "78339342-5",
+      "correo": "Partycarschicureo@gmail.com"
+    }
+  },
+  {
+    "fecha": "2026-11-30T22:55:22.376Z",
+    "folio": "1366",
+    "rut": "78394454-5",
+    "razonSocial": "PARTY CARS SPA",
+    "correo": "Partycarschicureo@gmail.com",
+    "estado": "enviado",
+    "motivo": "",
+    "datos": {
+      "razonSocial": "PARTY CARS SPA",
+      "rut": "78394454-5",
+      "correo": "Partycarschicureo@gmail.com",
+      "empresa_id": "c8948ad8-5c16-423b-af44-f0ff04519691",
+      "organizacion_id": "e5815fad-7ecb-4903-a28c-0c2188583e24",
+      "tipoDte": 33
+    }
   }
 ]

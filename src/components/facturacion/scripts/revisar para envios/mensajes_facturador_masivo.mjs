@@ -784,6 +784,22 @@ export async function enviarCorreoFacturaEnSesion(page, folio, datos = {}) {
             await page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
         }
 
+        // 2b. EL LISTADO FILTRADO POR FOLIO Y TIPO · 30-11-2026.
+        // Antes se leía solo la primera página del portal, que trae los últimos
+        // documentos. Con la serie en la 1828, la 1717 y la 1722 (inicios de
+        // noviembre) quedaron páginas atrás y el reenvío las daba por «no
+        // aparecidas»: Omitido, sin mandar nada. Es el mismo arreglo que ya tenía
+        // descargarDocumentoSii.mjs (folio 119 de junio, 08-2026). El tipo importa:
+        // cada tipo de documento lleva su propia serie de folios.
+        const tipoBuscado = Number(datos.tipoDte || datos.tipo_documento) || 33;
+        await page.goto(
+            'https://www1.sii.cl/cgi-bin/Portal001/mipeAdminDocsEmi.cgi'
+            + `?RUT_RECP=&FOLIO=${encodeURIComponent(folioStr)}&RZN_SOC=`
+            + `&FEC_DESDE=&FEC_HASTA=&TPO_DOC=${encodeURIComponent(tipoBuscado)}`
+            + '&ESTADO=&ORDEN=&NUM_PAG=1',
+            { waitUntil: 'domcontentloaded', timeout: 30000 }
+        ).catch((e) => console.log(`   ⚠️ [CORREO EN SESIÓN] No se pudo abrir el listado filtrado: ${e.message}`));
+
         // 3. Esperar la tabla y ubicar la fila del folio
         console.log(`   📂 [CORREO EN SESIÓN] Portal abierto. Cargando la tabla de documentos...`);
         try {
@@ -859,6 +875,22 @@ export async function enviarCorreoFacturaEnSesion(page, folio, datos = {}) {
         // Una factura que ya se pagó (venta online por Flow, o «el cliente ya
         // pagó» en el Facturador) no se cobra en el correo.
         docInfo.pagada = datos.pagada === true || !!datos.pagoPrevio;
+        // EL COBRO DICE SI ESTÁ PAGADA · 30-11-2026. Al reenviar la 1481, 1475
+        // y 1374 (ya PAGADAS) el correo salió «disponible para pago» con
+        // vencimiento y botón de pago: la marca solo venía en `datos` cuando el
+        // Facturador la ponía al emitir, y un reenvío no la trae. Ahora se mira
+        // el cobro de la factura: si está PAGADA, el correo lo dice.
+        if (!docInfo.pagada) {
+            try {
+                const cobroId = await cobroDelCorreo(folioStr, datos);
+                if (cobroId) {
+                    const { rows: [cb] } = await pool.query('SELECT estado FROM cobro_mensual WHERE id = $1', [cobroId]);
+                    if (cb?.estado === 'PAGADA') docInfo.pagada = true;
+                }
+            } catch (e) {
+                console.log(`   ⚠️ No se pudo revisar si el folio ${folioStr} está pagado: ${e.message}`);
+            }
+        }
         docInfo.neto = datos.neto || '';
         docInfo.bruto = datos.bruto || '';
         docInfo.compras = datos.compras || '';
@@ -948,17 +980,28 @@ export async function enviarCorreoFacturaEnSesion(page, folio, datos = {}) {
         // Se guarda SOLO si el envío salió bien —una dirección que rebota no se
         // aprende— y SOLO si la ficha está vacía: un correo puesto a mano por
         // alguien del equipo no se pisa nunca con el que venía en un PDF.
+        //
+        // 01-12-2026: la ficha se busca igual que al leerla (arriba): por la
+        // empresa facturada y, si no viene, por el RUT del receptor. Solo con el
+        // RUT, seis clientes activos (PROVISUAL, TECNOCIELO, OVIEDO, SMARTER,
+        // BEDOMAX, MOISES PEREZ) recibieron su factura y la ficha siguió vacía.
         if (enviado) {
             const rutFicha = (docInfo.rut || rutDelReceptor(datos) || '').trim();
+            const empresaFicha = empresaDelReceptor(datos);
             const correoOk = (datosExtraidos.correo || '').trim();
-            if (rutFicha && correoOk && !esMarcador(correoOk)) {
+            if ((rutFicha || empresaFicha) && correoOk && !esMarcador(correoOk)) {
                 try {
                     const { rowCount } = await pool.query(
                         `UPDATE empresa
                             SET email_corporativo = $2, updated_at = NOW()
-                          WHERE rut_hash = encode(sha256(TRIM($1)::bytea), 'hex')
+                          WHERE id = (SELECT id FROM empresa
+                                       WHERE (id = $3::uuid
+                                              OR ($1 <> '' AND rut_hash = encode(sha256(TRIM($1)::bytea), 'hex')))
+                                         AND ($4::uuid IS NULL OR organizacion_id = $4::uuid)
+                                       ORDER BY (id = $3::uuid) DESC NULLS LAST
+                                       LIMIT 1)
                             AND coalesce(trim(email_corporativo), '') = ''`,
-                        [rutFicha, correoOk]);
+                        [rutFicha, correoOk, empresaFicha, empresaDelReceptor({ empresa_id: datos.organizacion_id })]);
                     if (rowCount > 0) {
                         console.log(`   💾 Correo guardado en la ficha del cliente: ${correoOk}`);
                     }

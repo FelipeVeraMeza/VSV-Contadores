@@ -11,7 +11,7 @@
 //   · el registro de las facturas enviadas, con reenvío individual o en lote
 //   · el recordatorio de pago, que va a los que tienen el cobro PENDIENTE
 // =====================================================================
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { Fragment, useState, useEffect, useRef, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Mail, Loader2, CheckCircle2, AlertCircle, RefreshCw, Send,
@@ -76,14 +76,18 @@ const mesServicio = (p) => p
 // Primero lo que pide acción: el correo que no llegó. Después la cobranza,
 // separando lo que está en plazo de lo vencido. «Anuladas» existe porque, sin
 // ella, una factura dada de baja con nota de crédito no caía en ningún filtro.
+// ORDEN DE LAS PESTAÑAS · 30-11-2026. Felipe: «primero las que faltan, después
+// las pagadas, después todas y todos los demás filtros». «Por pagar» = todo lo
+// impago del mes (en plazo + vencidas), que es lo que se mira primero.
 const FILTROS = [
+  { id: 'deben',      label: 'Por pagar' },
+  { id: 'pagaron',    label: 'Pagadas' },
   { id: 'todos',      label: 'Todas' },
   { id: 'correo',     label: 'Correo con problema' },
   { id: 'por_cobrar', label: 'Por cobrar · en plazo' },
   // Del MES DE SERVICIO elegido arriba: las vencidas de meses anteriores se ven
   // eligiendo ese mes (o en el CRM / Cobro del Mes, que suman todos los meses).
   { id: 'vencidas',   label: 'Vencidas de este mes' },
-  { id: 'pagaron',    label: 'Pagadas' },
   { id: 'anuladas',   label: 'Anuladas' },
   { id: 'sin_cobro',  label: 'Sin cobro asociado' },
 ];
@@ -114,7 +118,8 @@ const CorreoMasivo = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   // Se abre en «Todas»: esta es la pantalla de ENVÍO de las facturas del mes.
   // Un enlace viejo con ?pago=deben sigue funcionando (ver coincideFiltro).
-  const filtroPago = searchParams.get('pago') || 'todos';
+  // 30-11-2026: se abre en «Por pagar», la primera pestaña.
+  const filtroPago = searchParams.get('pago') || 'deben';
   const setFiltroPago = (id) => {
     const params = new URLSearchParams(searchParams);
     params.set('pago', id);
@@ -136,7 +141,7 @@ const CorreoMasivo = () => {
   const limpiarFiltros = () => {
     const params = new URLSearchParams(searchParams);
     ['envio', 'medio', 'plan', 'resp', 'correo'].forEach((k) => params.delete(k));
-    params.set('pago', 'todos');
+    params.set('pago', 'deben');
     setSearchParams(params, { replace: true });
     setBusqueda('');
   };
@@ -559,7 +564,17 @@ const CorreoMasivo = () => {
     // `titulo` y `boton` son para la caja de acciones: la caja ya dice QUÉ
     // correo es, el botón solo dice A QUIÉNES.
     if (selectedFolios.length) {
-      return { folios: selectedFolios, titulo: 'Recordar pago', boton: `A ${selectedFolios.length} seleccionada(s)` };
+      // 30-11-2026: el botón decía «A 4 seleccionada(s)» en naranjo aunque
+      // ninguna de las 4 pudiera recibirlo (sin cobro asociado). Ahora cuenta
+      // solo las que tienen cobro impago; con cero se apaga y dice por qué.
+      const sel = new Set(selectedFolios);
+      const aptas = correosLog.filter(c => sel.has(String(c.folio)) && ['por_cobrar', 'vencida'].includes(pagoDe(c).tipo)).length;
+      const sinCobro = correosLog.filter(c => sel.has(String(c.folio)) && !c.estadoPago).length;
+      return {
+        folios: selectedFolios, aptas, sinCobro, titulo: 'Recordar pago',
+        boton: aptas === 0 ? (sinCobro ? 'Sin cobro: usa Reenviar' : 'Ninguna impaga')
+          : aptas === selectedFolios.length ? `A ${aptas} seleccionada(s)` : `A ${aptas} de ${selectedFolios.length}`,
+      };
     }
     if (filtroPago === 'por_cobrar') {
       const f = correosLog.filter(c => pagoDe(c).tipo === 'por_cobrar').map(c => String(c.folio));
@@ -596,23 +611,33 @@ const CorreoMasivo = () => {
         // error. Ahora dice cuáles quedaron fuera y por qué. Las marcadas que
         // ni siquiera están pendientes se nombran desde la pantalla, porque un
         // servidor sin el arreglo del 20-11 no las devuelve como excluidas.
-        const fuera = [...(prevData.excluidos || []).map(e => `${e.razonSocial} (${e.folio}): ${e.motivo}`)];
+        // El servidor, sin cobro, no sabe la razón social y mandaba «Folio 1370»:
+        // salía «Folio 1370 (1370)». Se toma de la lista (30-11-2026).
+        const nombreDe = (folio, nombre) => {
+          const n = String(nombre || '');
+          if (n && !/^Folio\s/i.test(n)) return n;
+          return correosLog.find(c => String(c.folio) === String(folio))?.razonSocial || `Folio ${folio}`;
+        };
+        const fuera = [...(prevData.excluidos || []).map(e => `${nombreDe(e.folio, e.razonSocial)} (folio ${e.folio}): ${e.motivo}`)];
         const yaListados = new Set((prevData.excluidos || []).map(e => String(e.folio)));
         for (const c of correosLog) {
           const f = String(c.folio);
           if (!folios.includes(f) || yaListados.has(f)) continue;
           const tipo = pagoDe(c).tipo;
           if (tipo === 'por_cobrar' || tipo === 'vencida') continue;
-          fuera.push(`${c.razonSocial} (${f}): ${tipo === 'pagada' ? 'ya está pagada'
+          fuera.push(`${c.razonSocial} (folio ${f}): ${tipo === 'pagada' ? 'ya está pagada'
             : tipo === 'anulada' ? 'está anulada'
             : !c.estadoPago ? 'no tiene cobro asociado'
             : 'no está pendiente de pago'}`);
         }
+        const haySinCobro = fuera.some(x => /no tiene cobro asociado/.test(x));
         return toast({
           title: 'Nadie a quien recordarle',
-          description: fuera.length
+          description: (fuera.length
             ? `Ninguna de las marcadas puede recibir el recordatorio:\n${fuera.map(x => `· ${x}`).join('\n')}`
-            : 'No hay cobros pendientes con correo en lo marcado.',
+            : 'No hay cobros pendientes con correo en lo marcado.')
+            // Qué hacer en vez de esto (30-11-2026).
+            + (haySinCobro ? '\n\nEl recordatorio es para los cobros del mes. A una factura sin cobro se le manda la factura con su PDF: usa «Reenviar factura».' : ''),
           duration: 12000,
           className: 'whitespace-pre-line',
         });
@@ -766,17 +791,47 @@ const CorreoMasivo = () => {
       ? !String(c.correo || '').split(/[;,\s]+/).some((x) => CORREO_OK.test(x))
       : String(c.correo || '').split(/[;,\s]+/).some((x) => CORREO_OK.test(x))));
 
+  // PRIMERO LO QUE FALTA · 30-11-2026. Felipe: «deberían aparecer las que
+  // faltan, después las pagadas y todo lo demás». La lista iba solo por fecha y
+  // las dos fallidas quedaban al fondo, debajo de 110 enviadas. Ahora se agrupa
+  // por lo que pide cada fila, en el orden de la tarea; dentro de cada grupo, lo
+  // más nuevo arriba.
+  const GRUPO_FILA = [
+    { id: 'correo',    titulo: 'Correo por enviar o con problema' },
+    { id: 'vencida',   titulo: 'Vencidas' },
+    { id: 'cobrar',    titulo: 'Por cobrar · en plazo' },
+    { id: 'sin_cobro', titulo: 'Sin cobro asociado' },
+    { id: 'pagada',    titulo: 'Pagadas' },
+    { id: 'anulada',   titulo: 'Anuladas' },
+  ];
+  const grupoFila = (c) => {
+    if (['fallido', 'omitido', 'pendiente'].includes(c.estado)) return 'correo';
+    const t = pagoDe(c).tipo;
+    if (t === 'vencida') return 'vencida';
+    if (t === 'pagada') return 'pagada';
+    if (t === 'anulada') return 'anulada';
+    if (!t) return 'sin_cobro';
+    return 'cobrar';                                  // por_cobrar, recibo, por_emitir
+  };
+  const ordenGrupo = Object.fromEntries(GRUPO_FILA.map((g, i) => [g.id, i]));
+
   const filas = useMemo(
-    () => correosLog.filter(c => coincideFiltro(c, filtroPago) && coincideBusqueda(c, busqueda) && coincideExtra(c)),
+    () => correosLog
+      .filter(c => coincideFiltro(c, filtroPago) && coincideBusqueda(c, busqueda) && coincideExtra(c))
+      .map((c) => ({ c, g: grupoFila(c) }))
+      .sort((a, b) => (ordenGrupo[a.g] - ordenGrupo[b.g]) || (new Date(b.c.fecha || 0) - new Date(a.c.fecha || 0)))
+      .map(({ c, g }) => ({ ...c, _grupo: g })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [correosLog, filtroPago, busqueda, filtroEnvio, filtroMedio, filtroPlan, filtroResp, filtroCorreo]
   );
+  const tituloGrupo = Object.fromEntries(GRUPO_FILA.map((g) => [g.id, g.titulo]));
+  const cuentaGrupo = useMemo(() => filas.reduce((m, c) => ({ ...m, [c._grupo]: (m[c._grupo] || 0) + 1 }), {}), [filas]);
   // Las opciones salen de lo que hay en el mes: un filtro sin resultados no se ofrece.
   const opcionesDe = (fn) => [...new Set(correosLog.map(fn))].sort((a, b) => String(a).localeCompare(String(b), 'es'));
   const planesVistos = useMemo(() => opcionesDe((c) => c.plan || 'Sin plan'), [correosLog]);
   const responsablesVistos = useMemo(() => opcionesDe((c) => c.responsable || 'Sin responsable'), [correosLog]);
   const mediosVistos = useMemo(() => opcionesDe((c) => c.medioPago).filter(Boolean), [correosLog]);
-  const hayFiltrosExtra = !!(filtroEnvio || filtroMedio || filtroPlan || filtroResp || filtroCorreo || busqueda || filtroPago !== 'todos');
+  const hayFiltrosExtra = !!(filtroEnvio || filtroMedio || filtroPlan || filtroResp || filtroCorreo || busqueda || filtroPago !== 'deben');
 
   const cuentaFiltro = (id) => correosLog.filter(c => coincideFiltro(c, id)).length;
 
@@ -1179,9 +1234,13 @@ const CorreoMasivo = () => {
             </p>
             <Button
               onClick={enviarRecordatoriosPago}
-              disabled={cuentaRecordatorio === null && (ocupado || destinoRecordatorio.folios.length === 0)}
+              disabled={cuentaRecordatorio === null && (ocupado || destinoRecordatorio.folios.length === 0 || destinoRecordatorio.aptas === 0)}
               title={cuentaRecordatorio !== null ? 'Cancelar el envío: todavía no sale nada' : nSel
-                ? `Manda un correo de COBRO ("recuerda pagar") a los ${nSel} seleccionado(s). No adjunta la factura.`
+                ? (destinoRecordatorio.aptas === 0
+                  ? (destinoRecordatorio.sinCobro
+                    ? 'Las marcadas no tienen cobro del mes, así que no hay recordatorio. Para mandarles la factura con su PDF usa «Reenviar factura».'
+                    : 'Ninguna de las marcadas está impaga.')
+                  : `Manda un correo de COBRO ("recuerda pagar") a ${destinoRecordatorio.aptas} de las ${nSel} seleccionada(s) (las impagas con cobro). No adjunta la factura.`)
                 : filtroPago === 'por_cobrar'
                   ? 'Aviso de pago a las facturas que TODAVÍA ESTÁN EN PLAZO. No adjunta la factura.'
                   : 'Recordatorio de pago a las facturas VENCIDAS de este mes de servicio. No adjunta la factura.'}
@@ -1260,8 +1319,18 @@ const CorreoMasivo = () => {
               {filas.map((c, i) => {
                 const marcada = selectedFolios.includes(String(c.folio));
                 const f = c.fecha ? new Date(c.fecha) : null;
+                // Separador al empezar cada grupo (30-11-2026).
+                const nuevoGrupo = i === 0 || filas[i - 1]._grupo !== c._grupo;
                 return (
-                  <tr key={`${c.folio}-${i}`} className={`text-[12px] transition-colors ${marcada ? 'bg-emerald-50/70 hover:bg-emerald-50' : 'hover:bg-slate-50/80'}`}>
+                  <Fragment key={`${c.folio}-${i}`}>
+                  {nuevoGrupo && (
+                    <tr className="bg-[#faf7f2]">
+                      <td colSpan={10} className="px-4 py-1.5 text-[11px] font-semibold text-slate-600">
+                        {tituloGrupo[c._grupo]} <span className="font-normal text-slate-400 tabular-nums">· {cuentaGrupo[c._grupo] || 0}</span>
+                      </td>
+                    </tr>
+                  )}
+                  <tr className={`text-[12px] transition-colors ${marcada ? 'bg-emerald-50/70 hover:bg-emerald-50' : 'hover:bg-slate-50/80'}`}>
                     <td className="pl-4 pr-2 py-2">
                       <input
                         type="checkbox"
@@ -1306,7 +1375,13 @@ const CorreoMasivo = () => {
                             {monto > 0 && p.tipo !== 'anulada' && <span className="tabular-nums font-bold">{clp(monto)}</span>}
                           </span>
                         );
-                      })() : (
+                      })() : Number(c.montoFactura) > 0 ? (
+                        // Sin cobro: el total de la FACTURA, sacado del documento emitido (30-11-2026).
+                        <span className="px-2 py-0.5 rounded-full font-semibold text-[10.5px] border inline-flex items-center gap-1 text-slate-600 bg-slate-500/5 border-slate-300"
+                              title="Esta factura no tiene cobro del mes: nadie la persigue. Monto total de la factura (con IVA), según el documento emitido.">
+                          Sin cobro <span className="tabular-nums font-bold">{clp(c.montoFactura)}</span>
+                        </span>
+                      ) : (
                         <span className="text-slate-400 text-[11px]">Sin cobro</span>
                       )}
                     </td>
@@ -1333,6 +1408,7 @@ const CorreoMasivo = () => {
                       </Button>
                     </td>
                   </tr>
+                  </Fragment>
                 );
               })}
             </tbody>

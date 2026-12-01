@@ -581,11 +581,25 @@ export const getCorreosLogController = async (req, res) => {
                     -- Para los filtros del panel (23-10-2026).
                     cm.medio_pago                   AS "medioPago",
                     cm.plan                         AS "plan",
-                    cm.responsable                  AS "responsable"
+                    cm.responsable                  AS "responsable",
+                    -- El correo que tiene HOY la ficha de la empresa facturada
+                    -- (30-11-2026): un fallo por «no tiene correo cargado» se
+                    -- muestra resuelto apenas alguien lo carga en el CRM.
+                    (SELECT NULLIF(TRIM(e.email_corporativo), '') FROM empresa e
+                      WHERE e.organizacion_id IS NOT DISTINCT FROM $1::uuid
+                        AND e.id = CASE WHEN cf.datos->>'empresa_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                        THEN (cf.datos->>'empresa_id')::uuid ELSE cm.empresa_id END
+                      LIMIT 1)                      AS "correoFicha",
+                    -- El monto de la FACTURA, del documento emitido (30-11-2026):
+                    -- las «sin cobro» no tenían ningún monto en pantalla.
+                    (SELECT d.monto_total::float8 FROM documentos_emitidos d JOIN empresa ed ON ed.id = d.empresa_id
+                      WHERE d.folio::text = TRIM(cf.folio) AND d.tipo_dte IN (33, 34)
+                        AND ed.organizacion_id IS NOT DISTINCT FROM $1::uuid
+                      ORDER BY d.fecha_emision DESC LIMIT 1) AS "montoFactura"
                FROM correos_facturas cf
                LEFT JOIN LATERAL (
                     SELECT c.estado, c.monto_facturado, c.periodo, c.fecha_vencimiento, c.tipo_dte,
-                           c.monto_esperado, c.monto_anulado, c.medio_pago,
+                           c.monto_esperado, c.monto_anulado, c.medio_pago, c.empresa_id,
                            COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = c.id), 0) AS pagado,
                            (SELECT COALESCE((SELECT string_agg(pl2.nombre, ' + ' ORDER BY ep.principal DESC, pl2.nombre)
                                                FROM empresa_plan ep JOIN plan pl2 ON pl2.id = ep.plan_id
@@ -619,8 +633,16 @@ export const getCorreosLogController = async (req, res) => {
                             AND c2.organizacion_id IS NOT DISTINCT FROM $1::uuid)
                     )
                     -- Un correo sin cobro asociado no tiene periodo propio: se
-                    -- ubica por su fecha de envío para que no desaparezca.
-                    OR (cm.periodo IS NULL AND date_trunc('month', cf.fecha)::date = COALESCE(
+                    -- ubica por el MES EN QUE SE EMITIÓ LA FACTURA (30-11-2026).
+                    -- Antes iba por la fecha del envío, y reenviar el 30-11 las
+                    -- facturas de agosto las hacía saltar a noviembre. Sin
+                    -- documento emitido, por la fecha del envío como antes.
+                    OR (cm.periodo IS NULL AND date_trunc('month', COALESCE(
+                            (SELECT d.fecha_emision FROM documentos_emitidos d JOIN empresa ed ON ed.id = d.empresa_id
+                              WHERE d.folio::text = TRIM(cf.folio) AND d.tipo_dte IN (33, 34)
+                                AND ed.organizacion_id IS NOT DISTINCT FROM $1::uuid
+                              ORDER BY d.fecha_emision DESC LIMIT 1),
+                            cf.fecha))::date = COALESCE(
                         $2::date,
                         (SELECT MAX(c2.periodo) FROM cobro_mensual c2
                           WHERE c2.estado = 'PENDIENTE_PAGO'
@@ -649,6 +671,7 @@ export const getCorreosLogController = async (req, res) => {
                     'pendiente'             AS estado,
                     'La factura se emitió pero nunca se envió el correo' AS motivo,
                     NULL::jsonb             AS datos,
+                    de.monto_total::float8  AS "montoFactura",
                     de.fecha_emision        AS fecha,
                     cm.estado               AS "estadoPago",
                     cm.monto_facturado      AS "montoCobro",
@@ -687,11 +710,35 @@ export const getCorreosLogController = async (req, res) => {
                 AND NOT EXISTS (
                     SELECT 1 FROM correos_facturas cf2 WHERE TRIM(cf2.folio) = de.folio::text
                        AND cf2.organizacion_id IS NOT DISTINCT FROM $1::uuid)
+                -- ANULADA CON NOTA DE CRÉDITO · 30-11-2026: la 1487 y la 1488
+                -- (Servicios M.R.A., de baja) salían como «se emitió pero nunca se
+                -- envió el correo», con las NC 136 y 135 que las anulan desde el
+                -- 06-10. Una factura anulada no se manda.
+                AND NOT EXISTS (
+                    SELECT 1 FROM documentos_emitidos nc
+                     WHERE nc.tipo_dte = 61
+                       AND nc.empresa_id = de.empresa_id
+                       AND TRIM(nc.folio_ref::text) = de.folio::text
+                       AND (nc.tipo_dte_ref IS NULL OR nc.tipo_dte_ref = de.tipo_dte)
+                       AND (nc.cod_ref = 1 OR nc.monto_total >= de.monto_total))
               ORDER BY de.fecha_emision DESC
               LIMIT 200`,
             [req.user?.organizacionId || null, req.query.periodo || null]
         );
 
+        // FALLÓ POR «SIN CORREO» Y LA FICHA YA LO TIENE (30-11-2026).
+        // Felipe: «debería aparecer automáticamente ahí la información». La
+        // fila del intento viejo se quedaba en «no tiene correo cargado» aunque
+        // alguien ya hubiera cargado el correo en el CRM. Ahora se muestra el
+        // correo de la ficha y se dice que solo falta reenviarla.
+        for (const r of rows) {
+            const sinCorreoAntes = r.estado === 'fallido' && /no tiene correo cargado|falta_correo|No_encontrado/i.test(String(r.motivo || ''));
+            if (sinCorreoAntes && r.correoFicha && !String(r.correo || '').includes('@')) {
+                r.correo = r.correoFicha;
+                r.correoDesdeFicha = true;
+                r.motivo = `Ya tiene correo en su ficha (${r.correoFicha}). Falta reenviarla.`;
+            }
+        }
         const correos = [...rows, ...sinCorreo]
             .sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
         res.json({ ok: true, correos });

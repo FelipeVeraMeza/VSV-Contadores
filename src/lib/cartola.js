@@ -154,12 +154,43 @@ export const resumenPorMes = (movs = []) => {
     const claves = [...meses.keys()].sort();
     const salida = [];
     let cierre = null;
+    let anterior = null;
     for (const k of claves) {
         const r = resumenDelPeriodo(meses.get(k), { saldoAnterior: cierre });
-        salida.push({ mes: k, ...r });
+        // HUECO DE MESES · 30-11-2026: la cartola de la oficina iba de mayo a
+        // noviembre sin junio-octubre, y noviembre decía «1 corte · falta un
+        // movimiento de $234.034». No falta UN movimiento: faltan cinco meses.
+        // Si entre el mes anterior con cartola y este hay meses vacíos, el corte
+        // de la apertura se marca como hueco y se dice qué meses faltan.
+        const faltan = anterior ? mesesEntre(anterior, k) : [];
+        if (faltan.length && r.cortes[0] && r.cortes[0].id === ordenarCartola(meses.get(k))[0]?.id) {
+            r.cortes[0] = { ...r.cortes[0], hueco: true, faltan };
+        }
+        const internos = r.cortes.filter((c) => !c.hueco);
+        salida.push({
+            mes: k, ...r, faltan,
+            // El mes cuadra por dentro (inicial + abonos − cargos = final, sin
+            // cortes entre sus filas) aunque falten los meses de antes.
+            cuadraMes: igual(r.diferencia, 0) && internos.length === 0,
+        });
         cierre = r.saldoFinal;
+        anterior = k;
     }
     return salida.reverse();
+};
+
+// Los meses AAAA-MM estrictamente entre `desde` y `hasta` ('2026-05', '2026-11' → jun a oct).
+export const mesesEntre = (desde, hasta) => {
+    const out = [];
+    let [a, m] = desde.split('-').map(Number);
+    for (;;) {
+        m += 1;
+        if (m > 12) { m = 1; a += 1; }
+        const k = `${a}-${String(m).padStart(2, '0')}`;
+        if (k >= hasta) break;
+        out.push(k);
+    }
+    return out;
 };
 
 // -----------------------------------------------------------------------------

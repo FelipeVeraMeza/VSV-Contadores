@@ -2,10 +2,16 @@ import "dotenv/config";
 import { createClient } from "@supabase/supabase-js";
 import fs from "node:fs";
 
-const supabase = createClient(
-  "https://bcfckukvgojnfmmwoqpf.supabase.co",
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJjZmNrdWt2Z29qbmZtbXdvcXBmIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc2NzY0MDYwMywiZXhwIjoyMDgzMjE2NjAzfQ.7LDDXBHX553xbzvnLgyojXmAU6wtEA64Agh1el90IvI"
-);
+// 01-12-2026: aquí había una clave service_role escrita a mano, publicada en el
+// repositorio desde febrero. Ahora se lee del .env y el script se niega a correr
+// sin ella. La clave vieja hay que darla por quemada (rotarla en Supabase).
+const URL_SUPABASE = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+const CLAVE_SUPABASE = process.env.SUPABASE_SECRET_KEY;
+if (!URL_SUPABASE || !CLAVE_SUPABASE) {
+  console.error('Falta SUPABASE_URL / SUPABASE_SECRET_KEY en el .env');
+  process.exit(1);
+}
+const supabase = createClient(URL_SUPABASE, CLAVE_SUPABASE);
 
 async function fetchAllRows(tableName, pageSize = 1000) {
   let all = [];

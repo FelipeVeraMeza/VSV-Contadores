@@ -65,6 +65,7 @@ const escapar = (s) => String(s || '').replace(/[&<>"']/g,
 const QUE_PASO = {
     tarea_asignada:      'te la asignaron',
     tarea_comentada:     'comentaron',
+    tarea_en_revision:   'quedó para revisar',
     tarea_completada:    'se completó',
     tarea_actualizada:   'cambió',
     agregado_a_proyecto: 'te agregaron al proyecto',

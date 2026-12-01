@@ -3,6 +3,7 @@
 // formato tabla + panel lateral; lo que decide qué mostrar y qué se puede
 // guardar vive acá para probarlo sin navegador (qa/casos/administracion.test.mjs).
 import { cleanRut, validateRut } from './rut.js';
+import { problemasDeClave } from './politicaClave.js';
 import { sumarDias } from './hoyChile.js';
 
 export const MODULOS = [
@@ -75,8 +76,13 @@ export const validarUsuario = (f, esNuevo) => {
   if (!validateRut(f?.rut || '')) e.rut = 'RUT no válido.';
   if (!CORREO.test(String(f?.email || '').trim())) e.email = 'Correo no válido.';
   const clave = String(f?.clave || '');
-  if (esNuevo && clave.length < 8) e.clave = 'Mínimo 8 caracteres.';
-  if (!esNuevo && clave && clave.length < 8) e.clave = 'Mínimo 8 caracteres (o déjala vacía para no cambiarla).';
+  // La misma regla que aplica el servidor (01-12-2026). Un usuario nuevo por
+  // invitación no lleva clave: la elige él desde el correo.
+  const debeTenerClave = esNuevo && !f?.invitar;
+  if (debeTenerClave || clave) {
+    const p = problemasDeClave(clave, { rut: f?.rut, nombre: f?.nombre, email: f?.email });
+    if (p.length) e.clave = p.join(' ');
+  }
   if (!ROLES.some((r) => r.id === f?.rol)) e.rol = 'Elige un rol.';
   return e;
 };

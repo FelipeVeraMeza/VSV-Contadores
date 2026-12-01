@@ -26,7 +26,16 @@ const FILTROS = [
     { id: 'IGNORADO', texto: 'Ignorados' },
     { id: 'abonos', texto: 'Solo abonos' },
     { id: 'cargos', texto: 'Solo cargos' },
+    // FLOW O BANCO · 30-11-2026. Felipe: «necesito diferenciar entre Flow y
+    // bancos, saber de dónde vienen». Flow junta los pagos con tarjeta y los
+    // deposita en la cuenta como «TRANSFER DE FLOW SPA»: esa plata ya está
+    // en «Pagos por aprobar» como pagos de Flow, no es una transferencia más.
+    { id: 'flow', texto: 'Depósitos de Flow' },
+    { id: 'directas', texto: 'Transferencias directas' },
 ];
+
+// Un abono que deposita Flow (liquidación de pagos con tarjeta/Webpay/Khipu).
+const esDepositoFlow = (m) => Number(m?.abono) > 0 && /\bFLOW\b/i.test(String(m?.descripcion || ''));
 
 const clp = (n) => (n === null || n === undefined ? '—' : `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`);
 const dia = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('-') : '—');
@@ -34,6 +43,14 @@ const nombreMes = (k) => {
     const [a, m] = k.split('-').map(Number);
     const n = new Date(a, m - 1, 1).toLocaleString('es-CL', { month: 'long' });
     return `${n.charAt(0).toUpperCase()}${n.slice(1)} ${a}`;
+};
+// ['2026-06', …, '2026-10'] → 'jun–oct 2026' (o 'jun 2026' si es uno).
+const rangoMeses = (lista = []) => {
+    if (!lista.length) return '';
+    const corto = (k) => new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)) - 1, 1).toLocaleString('es-CL', { month: 'short' }).replace('.', '');
+    const a = lista[0]; const b = lista[lista.length - 1];
+    if (a === b) return `${corto(a)} ${a.slice(0, 4)}`;
+    return a.slice(0, 4) === b.slice(0, 4) ? `${corto(a)}–${corto(b)} ${b.slice(0, 4)}` : `${corto(a)} ${a.slice(0, 4)}–${corto(b)} ${b.slice(0, 4)}`;
 };
 const leerPreferencia = (k, porDefecto) => { try { return localStorage.getItem(k) || porDefecto; } catch { return porDefecto; } };
 const guardarPreferencia = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
@@ -94,6 +111,8 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
         return delMes.filter((mov) => {
             if (filtro === 'abonos' && !(Number(mov.abono) > 0)) return false;
             if (filtro === 'cargos' && !(Number(mov.cargo) > 0)) return false;
+            if (filtro === 'flow' && !esDepositoFlow(mov)) return false;
+            if (filtro === 'directas' && !(Number(mov.abono) > 0 && !esDepositoFlow(mov))) return false;
             if (ESTADOS[filtro] && (mov.estado || 'PENDIENTE') !== filtro) return false;
             if (!t) return true;
             // Buscar por monto: «59500» o «59.500» encuentran el abono de $59.500.
@@ -163,6 +182,12 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
                             <div className="text-sm text-slate-400">—</div>
                         ) : resumen.cuadra ? (
                             <div className="text-sm font-semibold text-emerald-700 flex items-center gap-1"><CheckCircle2 size={14} /> Cuadra</div>
+                        ) : resumen.cuadraMes && resumen.faltan?.length ? (
+                            // El mes cuadra por dentro; lo que falta son meses enteros de antes (30-11-2026).
+                            <div className="min-w-0" title={`El mes cuadra solo. Pero la cartola anterior cierra en ${clp(resumen.cortes[0]?.esperado)} y este mes abre en ${clp(resumen.cortes[0]?.encontrado)}: faltan las cartolas de ${rangoMeses(resumen.faltan)}.`}>
+                                <div className="text-sm font-semibold text-emerald-700 flex items-center gap-1"><CheckCircle2 size={14} /> Cuadra el mes</div>
+                                <div className="text-[11px] text-amber-700 truncate flex items-center gap-1"><AlertTriangle size={11} /> faltan {rangoMeses(resumen.faltan)}</div>
+                            </div>
                         ) : (
                             <div className="text-sm font-semibold text-amber-700 flex items-center gap-1" title="Saldo inicial + abonos − cargos no da el saldo final, o la cadena de saldos se corta: falta al menos un movimiento en la cartola.">
                                 <AlertTriangle size={14} /> {resumen.cortes.length ? `${resumen.cortes.length} corte(s)` : clp(resumen.diferencia)}
@@ -190,10 +215,16 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
                     )}
                     {meses.map((m) => (
                         <button key={m.mes} onClick={() => setMesActivo(m.mes)}
-                            title={unaCuenta && !m.cuadra ? 'Este mes no cuadra: falta al menos un movimiento' : undefined}
+                            // Un mes que cuadra por dentro pero tiene meses vacíos antes
+                            // no «no cuadra»: faltan esos meses (30-11-2026).
+                            title={unaCuenta && !m.cuadra
+                                ? (m.cuadraMes && m.faltan?.length
+                                    ? `Este mes cuadra. Faltan las cartolas de ${rangoMeses(m.faltan)}.`
+                                    : 'Este mes no cuadra: falta al menos un movimiento')
+                                : undefined}
                             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] whitespace-nowrap border ${mesActivo === m.mes ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-[#efe8dd] hover:bg-slate-50'}`}>
                             {nombreMes(m.mes)}
-                            {unaCuenta && !m.cuadra && <AlertTriangle size={11} className={mesActivo === m.mes ? 'text-amber-200' : 'text-amber-600'} />}
+                            {unaCuenta && !m.cuadra && !(m.cuadraMes && m.faltan?.length) && <AlertTriangle size={11} className={mesActivo === m.mes ? 'text-amber-200' : 'text-amber-600'} />}
                         </button>
                     ))}
                 </div>
@@ -249,7 +280,9 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
                                         <td className="px-3 py-1.5 text-slate-500 tabular-nums whitespace-nowrap">
                                             {corte && (
                                                 <span className="inline-block mr-1 align-[-2px] text-amber-600"
-                                                    title={`Antes de este movimiento el saldo debía ser ${clp(corte.esperado)} y es ${clp(corte.encontrado)}: falta un movimiento de ${clp(Math.abs(corte.encontrado - corte.esperado))}.`}>
+                                                    title={corte.hueco
+                                                        ? `Faltan las cartolas de ${rangoMeses(corte.faltan)}: la anterior cierra en ${clp(corte.esperado)} y este mes abre en ${clp(corte.encontrado)}.`
+                                                        : `Antes de este movimiento el saldo debía ser ${clp(corte.esperado)} y es ${clp(corte.encontrado)}: falta un movimiento de ${clp(Math.abs(corte.encontrado - corte.esperado))}.`}>
                                                     <AlertTriangle size={12} />
                                                 </span>
                                             )}
@@ -257,8 +290,16 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
                                         </td>
                                         {!unaCuenta && <td className="px-3 py-1.5 text-slate-500 whitespace-nowrap">{nombreBanco(mov.banco)}{mov.numeroCuenta ? ` ${mov.numeroCuenta}` : ''}</td>}
                                         <td className="px-3 py-1.5">
-                                            <div className={`text-slate-900 truncate max-w-[360px] ${repetido ? 'line-through' : ''}`}
-                                                title={[mov.descripcion, mov.oficina].filter(Boolean).join(' · ')}>{mov.descripcion || 'Sin detalle'}</div>
+                                            <div className={`flex items-center gap-1.5 text-slate-900 max-w-[420px] ${repetido ? 'line-through' : ''}`}
+                                                title={[mov.descripcion, mov.oficina].filter(Boolean).join(' · ')}>
+                                                {esDepositoFlow(mov) && (
+                                                    <span className="shrink-0 rounded px-1.5 py-px text-[10px] font-semibold bg-violet-100 text-violet-700"
+                                                        title="Depósito de Flow: junta varios pagos con tarjeta de clientes. Esos pagos se aprueban en «Pagos por aprobar» como pagos de Flow.">
+                                                        Depósito de Flow
+                                                    </span>
+                                                )}
+                                                <span className="truncate">{mov.descripcion || 'Sin detalle'}</span>
+                                            </div>
                                         </td>
                                         <td className="px-3 py-1.5 text-slate-500 font-mono">{mov.documento && mov.documento !== '0' ? mov.documento : '—'}</td>
                                         <td className="px-3 py-1.5 text-right tabular-nums whitespace-nowrap text-rose-600">{Number(mov.cargo) > 0 ? clp(mov.cargo) : ''}</td>

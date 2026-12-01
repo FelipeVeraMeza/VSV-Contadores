@@ -655,7 +655,7 @@ export const actualizarTarea = async (req, res) => {
         // Se guarda el responsable anterior para saber si CAMBIÓ, y avisar solo
         // en ese caso.
         const chk = await pool.query(
-            `SELECT id, responsable_id FROM tarea WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`, [id, org]);
+            `SELECT id, responsable_id, creado_por, estado FROM tarea WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`, [id, org]);
         if (chk.rows.length === 0) return res.status(404).json({ success: false, message: 'Tarea no encontrada.' });
         const antes = chk.rows[0];
 
@@ -684,6 +684,32 @@ export const actualizarTarea = async (req, res) => {
         // Ahora la fecha se pone solo al PASAR a completada, y se borra solo al
         // salir de ese estado hacia uno válido.
         const estadoValido = ESTADOS.includes(estado) ? estado : null;
+
+        // MADRE COMPLETADA CON HIJAS ABIERTAS · 01-12-2026 (auditoría, T3)
+        // Había 7 madres «completadas» con subtareas abiertas: la madre salía de
+        // la lista y sus pasos pendientes quedaban colgando sin que nadie los
+        // viera. Ahora completar una madre con subtareas (o nietas) abiertas se
+        // rechaza con 409 y la cuenta; si se confirma (`cerrarHijas: true`),
+        // se cierran todas junto con ella.
+        let cerrarHijas = false;
+        if (estadoValido === 'completada' && antes.estado !== 'completada') {
+            const { rows: [h] } = await pool.query(
+                `WITH RECURSIVE bajo AS (
+                     SELECT id, estado, archivada_at FROM tarea WHERE parent_id = $1
+                     UNION ALL
+                     SELECT t.id, t.estado, t.archivada_at FROM tarea t JOIN bajo b ON t.parent_id = b.id)
+                 SELECT count(*)::int AS n FROM bajo
+                  WHERE estado NOT IN ('completada', 'cancelada') AND archivada_at IS NULL`, [id]);
+            if (h.n > 0) {
+                if (req.body.cerrarHijas !== true) {
+                    return res.status(409).json({
+                        success: false, hijasAbiertas: h.n,
+                        message: `Tiene ${h.n} subtarea${h.n === 1 ? '' : 's'} abierta${h.n === 1 ? '' : 's'}. Ciérralas primero o confirma para cerrarlas junto con esta.`,
+                    });
+                }
+                cerrarHijas = true;
+            }
+        }
         const completedAt = estadoValido === 'completada'
             ? `CASE WHEN estado = 'completada' AND completed_at IS NOT NULL THEN completed_at ELSE NOW() END`
             : (estadoValido ? 'NULL' : 'completed_at');
@@ -816,6 +842,16 @@ export const actualizarTarea = async (req, res) => {
                 tocaVence,
             ]
         );
+        if (cerrarHijas) {
+            await pool.query(
+                `WITH RECURSIVE bajo AS (
+                     SELECT id FROM tarea WHERE parent_id = $1
+                     UNION ALL
+                     SELECT t.id FROM tarea t JOIN bajo b ON t.parent_id = b.id)
+                 UPDATE tarea SET estado = 'completada', completed_at = NOW()
+                  WHERE id IN (SELECT id FROM bajo)
+                    AND estado NOT IN ('completada', 'cancelada') AND archivada_at IS NULL`, [id]);
+        }
         if (Array.isArray(colaboradores)) await setColaboradores(id, colaboradores);
 
         // ------------------------------------------------------------------
@@ -886,6 +922,28 @@ export const actualizarTarea = async (req, res) => {
                 prioridad: actualizada.prioridad || null,
                 entidad: 'tarea', entidadId: id,
             });
+        }
+
+        // AVISO AL CAMBIAR DE ESTADO · 01-12-2026
+        // Tarea «DECIDIR · Avisar por correo cuando una tarea cambia de estado»
+        // (decidido por Felipe/PM, 30-11). Solo al PASAR a «en revisión» o
+        // «completada», que es cuando hay algo para validar o se cerró. Le llega
+        // al creador y al responsable, nunca a quien hizo el cambio, y no a los
+        // colaboradores (sería ruido). Va en el resumen de correo, no al
+        // instante; la campana sí avisa en el momento.
+        if (estadoValido && estadoValido !== antes.estado && ['en_revision', 'completada'].includes(estadoValido)) {
+            const actorId = req.user?.usuarioId || null;
+            const destinos = [...new Set([antes.creado_por, actualizada.responsableId || antes.responsable_id].filter(Boolean))]
+                .filter((u) => String(u) !== String(actorId));
+            const revision = estadoValido === 'en_revision';
+            for (const para of destinos) {
+                await notificar({
+                    para, actor: req.user, tipo: revision ? 'tarea_en_revision' : 'tarea_completada',
+                    titulo: `${req.user?.nombre || 'Alguien'} ${revision ? 'dejó para revisar' : 'completó'}: ${actualizada.titulo}`,
+                    descripcion: actualizada.proyectoNombre ? `En el proyecto ${actualizada.proyectoNombre}` : null,
+                    entidad: 'tarea', entidadId: id,
+                });
+            }
         }
 
         return res.json({ success: true, tarea: actualizada, subtareasReasignadas, subtareasMovidas });

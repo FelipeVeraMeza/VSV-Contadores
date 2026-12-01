@@ -11,6 +11,8 @@ import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Loader2, Mail, KeyRound, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { API_BASE_URL } from '../../../config.js';
+import { claveAceptable } from '@/lib/politicaClave';
+import MedidorClave from './MedidorClave';
 
 const enviar = async (ruta, cuerpo) => {
   const res = await fetch(`${API_BASE_URL}${ruta}`, {
@@ -19,7 +21,7 @@ const enviar = async (ruta, cuerpo) => {
     body: JSON.stringify(cuerpo),
   });
   const d = await res.json().catch(() => ({}));
-  return { ok: res.ok && d.success !== false, message: d.message };
+  return { ok: res.ok && d.success !== false, message: d.message, problemas: d.problemas };
 };
 
 function Marco({ icono: Icono, titulo, sub, children }) {
@@ -86,13 +88,17 @@ export function RestablecerClave() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const token = params.get('token') || '';
+  // Viene de la invitación al crear la cuenta (01-12-2026), no de «olvidé mi clave».
+  const bienvenida = params.get('bienvenida') === '1';
   const [clave, setClave] = useState('');
   const [repetida, setRepetida] = useState('');
   const [ver, setVer] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [estado, setEstado] = useState(null);
 
-  const largoOk = clave.length >= 8;
+  // La misma regla del servidor (src/lib/politicaClave.js). El RUT y el nombre
+  // los mira el servidor, que sabe de qué cuenta es el enlace.
+  const largoOk = claveAceptable(clave);
   const iguales = clave === repetida;
 
   const guardar = async (e) => {
@@ -100,7 +106,7 @@ export function RestablecerClave() {
     setEnviando(true);
     try {
       const r = await enviar('/auth/restablecer-clave', { token, clave });
-      setEstado({ ok: r.ok, texto: r.message });
+      setEstado({ ok: r.ok, texto: r.message, problemas: r.problemas });
     } catch {
       setEstado({ ok: false, texto: 'No se pudo conectar con el servidor.' });
     } finally {
@@ -110,14 +116,14 @@ export function RestablecerClave() {
 
   if (estado?.ok) {
     return (
-      <Marco icono={CheckCircle2} titulo="Clave cambiada" sub={estado.texto || 'Ya puedes entrar con tu clave nueva.'}>
+      <Marco icono={CheckCircle2} titulo={bienvenida ? 'Cuenta lista' : 'Clave cambiada'} sub={bienvenida ? 'Ya puedes entrar con tu RUT (sin dígito verificador) y la clave que elegiste.' : (estado.texto || 'Ya puedes entrar con tu clave nueva.')}>
         <button onClick={() => navigate('/login', { replace: true })} className={claseBoton}>Entrar</button>
       </Marco>
     );
   }
 
   return (
-    <Marco icono={KeyRound} titulo="Elige tu clave nueva" sub="Mínimo 8 caracteres. Al guardarla se cierran tus sesiones abiertas en otros equipos.">
+    <Marco icono={KeyRound} titulo={bienvenida ? 'Elige tu clave' : 'Elige tu clave nueva'} sub={bienvenida ? 'Con ella y tu RUT vas a entrar a Simple Pyme. Mínimo 8 caracteres, con letras y números.' : 'Mínimo 8 caracteres, con letras y números. Al guardarla se cierran tus sesiones abiertas en otros equipos.'}>
       {!token ? (
         <div className="space-y-4">
           <p className="text-sm text-red-600">Este enlace está incompleto. Pide uno nuevo.</p>
@@ -133,7 +139,7 @@ export function RestablecerClave() {
                 {ver ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </span>
-            {clave && !largoOk && <span className="mt-1 block text-xs text-red-600">Le faltan {8 - clave.length} caracteres.</span>}
+            <MedidorClave clave={clave} />
           </label>
           <label className="block">
             <span className="text-xs font-bold text-slate-700">Repítela</span>
@@ -142,7 +148,9 @@ export function RestablecerClave() {
           </label>
           {estado && !estado.ok && (
             <p className="text-sm text-red-600">
-              {estado.texto} <Link to="/recuperar-clave" className="font-bold underline">Pedir otro enlace</Link>
+              {estado.texto}{' '}
+              {/* Si lo rechazado fue la clave, el enlace sigue sirviendo: solo hay que elegir otra. */}
+              {!estado.problemas?.length && <Link to="/recuperar-clave" className="font-bold underline">Pedir otro enlace</Link>}
             </p>
           )}
           <button type="submit" disabled={!largoOk || !iguales || enviando} className={claseBoton}>

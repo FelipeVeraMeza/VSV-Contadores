@@ -235,14 +235,32 @@ const FichaCobranza = ({ empresaId, sessionId, onCerrar, onCambio }) => {
             {/* Todas sus facturas, de todos los meses. */}
             <div className="px-5 py-3 border-b border-slate-100">
               <p className="text-[11px] font-medium text-slate-500 mb-1.5">Facturas ({datos.cobros.length})</p>
+              {/* HISTORIAL COMPLETO DE CADA FACTURA · 30-11-2026. Tarea «FACTURADOR ·
+                  Historial al desplegar una factura»: emisión, vencimiento, cuánto
+                  se pagó y cuánto queda. El servidor ya los mandaba; no se veían. */}
               <table className="w-full text-[12px]">
+                <thead>
+                  <tr className="text-[10px] text-slate-400 border-b border-slate-100">
+                    <th className="py-1 text-left font-normal">Servicio</th>
+                    <th className="py-1 text-left font-normal">Folio</th>
+                    <th className="py-1 text-left font-normal">Emitida</th>
+                    <th className="py-1 text-left font-normal">Vence</th>
+                    <th className="py-1 text-right font-normal">Total</th>
+                    <th className="py-1 text-right font-normal">Pagado</th>
+                    <th className="py-1 text-right font-normal">Queda</th>
+                    <th className="py-1 pl-3 text-left font-normal">Estado</th>
+                  </tr>
+                </thead>
                 <tbody>
                   {datos.cobros.map((c) => (
                     <tr key={c.id} className="border-b border-slate-50 last:border-0">
                       <td className="py-1 text-slate-600 whitespace-nowrap">{mesCorto(c.periodo)}</td>
                       <td className="py-1 text-slate-500 tabular-nums">{c.folio || '—'}</td>
+                      <td className="py-1 text-slate-500 tabular-nums whitespace-nowrap">{f(c.fechaEmision) || '—'}</td>
+                      <td className="py-1 text-slate-500 tabular-nums whitespace-nowrap">{f(c.fechaVencimiento) || '—'}</td>
                       <td className="py-1 text-right tabular-nums">{clp(c.montoBruto)}</td>
-                      <td className={`py-1 text-right tabular-nums ${c.falta > 0 ? 'text-amber-700' : 'text-slate-400'}`}>{c.falta > 0 ? `debe ${clp(c.falta)}` : ''}</td>
+                      <td className="py-1 text-right tabular-nums text-emerald-700">{c.pagado > 0 ? clp(c.pagado) : <span className="text-slate-300">—</span>}</td>
+                      <td className={`py-1 text-right tabular-nums ${c.falta > 0 ? 'text-amber-700' : 'text-slate-400'}`}>{c.falta > 0 ? clp(c.falta) : '$0'}</td>
                       <td className={`py-1 pl-3 whitespace-nowrap ${c.vencido ? 'text-red-600 font-medium' : 'text-slate-500'}`}>
                         {c.vencido ? `vencida hace ${diasDeAtraso(c, hoy)} d` : { PAGADA: `pagada ${f(c.fechaPago)}`, PENDIENTE_PAGO: 'por cobrar', POR_EMITIR: 'por emitir', ANULADA: 'anulada', PENDIENTE_RECIBO: 'pend. recibo' }[c.estado] || c.estado}
                       </td>

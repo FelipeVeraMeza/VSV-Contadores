@@ -28,6 +28,16 @@ const ResponderCorreo = ({ correo, modo = 'responder', onClose, onEnviado }) => 
     const [para, setPara] = useState('');
     const [enviando, setEnviando] = useState(false);
 
+    // NO SE BOTA LO ESCRITO SIN PREGUNTAR · 30-11-2026 (auditoría 03-10). Un clic
+    // fuera del cuadro cerraba y la respuesta a medio escribir se perdía. Con
+    // algo escrito, cerrar pide confirmación (clic fuera, la X y «Cancelar»).
+    const hayTexto = () => String(cuerpo || '').replace(/<[^>]*>/g, '').trim() !== '' || String(para || '').trim() !== '';
+    const cerrar = () => {
+        if (enviando) return;
+        if (hayTexto() && !window.confirm(`¿Descartar ${reenviar ? 'el reenvío' : 'la respuesta'}? Lo escrito se pierde.`)) return;
+        onClose();
+    };
+
     const enviar = async () => {
         setEnviando(true);
         try {
@@ -48,7 +58,7 @@ const ResponderCorreo = ({ correo, modo = 'responder', onClose, onEnviado }) => 
 
     return (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4"
-             onClick={onClose}>
+             onClick={cerrar}>
             <div className="bg-white w-full max-w-2xl max-h-[88vh] rounded-2xl border border-[#efe8dd] shadow-2xl flex flex-col overflow-hidden"
                  onClick={(e) => e.stopPropagation()}>
 
@@ -58,7 +68,7 @@ const ResponderCorreo = ({ correo, modo = 'responder', onClose, onEnviado }) => 
                     <p className="text-sm font-black text-slate-900">
                         {reenviar ? 'Reenviar' : 'Responder'}
                     </p>
-                    <button onClick={onClose} className="ml-auto text-slate-400 hover:text-red-500"><X size={16} /></button>
+                    <button onClick={cerrar} className="ml-auto text-slate-400 hover:text-red-500"><X size={16} /></button>
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-4 space-y-3">
@@ -111,7 +121,7 @@ const ResponderCorreo = ({ correo, modo = 'responder', onClose, onEnviado }) => 
                         {enviando ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
                         {enviando ? 'Enviando…' : reenviar ? 'Reenviar' : 'Enviar respuesta'}
                     </button>
-                    <button onClick={onClose}
+                    <button onClick={cerrar}
                         className="px-4 rounded-lg border border-[#efe8dd] text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900">
                         Cancelar
                     </button>

@@ -34,7 +34,7 @@ const seguro = async (fn) => {
 // momento: van por la campana, que llega en vivo. Mandar un correo por cada una
 // es como se arruina una bandeja de entrada.
 const TIPOS_CON_CORREO = new Set([
-    'tarea_asignada', 'tarea_comentada', 'agregado_a_proyecto',
+    'tarea_asignada', 'tarea_comentada', 'agregado_a_proyecto', 'tarea_en_revision', 'tarea_completada',
     'reunion_agendada',
 ]);
 

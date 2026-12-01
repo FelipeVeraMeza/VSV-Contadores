@@ -265,11 +265,16 @@ describe('La urgencia viaja con el aviso (punto 2)', () => {
     }
   });
 
+  // Avisos que llevan prioridad a propósito (01-12-2026): la oficina virtual,
+  // WhatsApp, el F29 por vencer, el resumen de tareas vencidas y el del lote
+  // del día 28. Un tipo nuevo con prioridad tiene que sumarse aquí a conciencia.
+  const CON_PRIORIDAD = ['tarea_asignada', 'oficina_virtual', 'whatsapp', 'f29_por_vencer',
+    'tareas_vencidas', 'lote_mensual'];
   test('un aviso que no es de una tarea no inventa urgencia', async () => {
     if (!await hayColumna()) return;
     const { rows } = await pool.query(
       `SELECT COUNT(*)::int AS n FROM notificacion
-        WHERE tipo <> 'tarea_asignada' AND prioridad IS NOT NULL`);
+        WHERE tipo <> ALL($1) AND prioridad IS NOT NULL`, [CON_PRIORIDAD]);
     assert.equal(rows[0].n, 0,
       `${rows[0].n} aviso(s) que no son de asignación traen prioridad`);
   });

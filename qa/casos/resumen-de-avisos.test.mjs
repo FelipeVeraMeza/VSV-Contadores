@@ -268,7 +268,11 @@ describe('Los enlaces del correo', () => {
     test('NINGÚN ENLACE APUNTA A UNA RUTA QUE NO EXISTE', () => {
         const rutas = readFileSync('src/routes/App.jsx', 'utf8');
         const html = armarHtml({ porProyecto: grupo([['Uno', [aviso('x')]]]), total: 1 });
-        for (const [, ruta] of html.matchAll(/href="https?:\/\/[^/"]+(\/[^?"]*)/g)) {
+        // Desde el 06-11-2026 la app vive bajo /octopus (basename del router):
+        // esa parte del enlace no es una ruta de App.jsx.
+        const base = new URL(enlaceTarea('x')).pathname.replace(/\/tareas$/, '');
+        for (const [, completa] of html.matchAll(/href="https?:\/\/[^/"]+(\/[^?"]*)/g)) {
+            const ruta = completa.startsWith(base + '/') ? completa.slice(base.length) : completa;
             assert.ok(rutas.includes(`path="${ruta}"`), `el correo enlaza a ${ruta}, que no está en App.jsx`);
         }
     });

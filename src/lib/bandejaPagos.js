@@ -214,3 +214,27 @@ export const candidatasPorEmpresa = (candidatas = []) => {
   }
   return grupos;
 };
+
+/**
+ * Quién transfirió, sacado de la glosa de la cartola BCI (30-11-2026). La
+ * cartola oficial trae el nombre recortado a ~15 letras:
+ *   'TRANSFER DE N.COPA ZARATE'                  → { nombre: 'N. Copa Zarate' }
+ *   'ABONO TERCEROS 15538858-7 D.PEREZ VILLAL'   → { nombre: 'D. Perez Villal', rut: '15.538.858-7' }
+ *   'TRANSFERENCIA DE FONDOS AUTOSERVICIO'        → { nombre: null, generico: 'Transferencia propia' }
+ * `nombre` null = el banco no dice quién.
+ */
+export const pagadorDeGlosa = (glosa = '') => {
+  const g = String(glosa || '').replace(/\s+/g, ' ').trim();
+  const limpio = (s) => nombrePropio(String(s).replace(/\./g, '. ').replace(/#/g, 'Ñ')).replace(/\s+/g, ' ').trim();
+  const rutBonito = (r) => {
+    const [n, dv] = r.split('-');
+    return `${Number(n).toLocaleString('es-CL')}-${dv.toUpperCase()}`;
+  };
+  let m = g.match(/^ABONO TERCEROS (\d{6,9}-[\dkK])\s+(.+)$/i);
+  if (m) return { nombre: limpio(m[2]), rut: rutBonito(m[1]) };
+  m = g.match(/^TRANSFER(?:ENCIA)? DE (?!FONDOS AUTOSERVICIO)(.+)$/i);
+  if (m) return { nombre: limpio(m[1]), rut: null };
+  if (/FONDOS AUTOSERVICIO/i.test(g)) return { nombre: null, rut: null, generico: 'Transferencia de fondos' };
+  if (/OTRO BANCO/i.test(g)) return { nombre: null, rut: null, generico: 'Desde otro banco' };
+  return { nombre: null, rut: null, generico: g ? nombrePropio(g) : 'Transferencia' };
+};
