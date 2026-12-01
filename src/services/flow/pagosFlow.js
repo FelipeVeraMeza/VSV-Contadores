@@ -941,15 +941,29 @@ export async function candidatosDeCobro({ organizacionId, cobroId }) {
   // 09-06 y llegaba al 29-05. El diálogo ahora lo dice, en vez de mostrar una
   // lista corta que parece un error.
   let cartolaHasta = null
+  let cartolaSinFecha = null
   // LA CUENTA QUE SE PUEDE BAJAR SOLA · 16-11-2026. Con la cartola atrasada, el
   // diálogo ofrece bajarla del banco con el robot (Bancos → sincronizar). Para
   // eso necesita saber qué cuenta es, si tiene la clave guardada y cuándo se
   // intentó por última vez (para no lanzar el robot en cada factura que se abre).
   let cuentaBanco = null
   if (propia) {
+    // LA CARTOLA NO CUBRE ESTA FACTURA · 01-12-2026. La de la oficina tiene
+    // feb-may y noviembre, con un hueco de junio a octubre: un pago de agosto
+    // de una factura de agosto no puede aparecer, y la lista mostraba abonos de
+    // noviembre de otros clientes «por monto». Si en los 60 días desde la
+    // emisión no hay NI UN movimiento, y la cartola ya pasó esa ventana (si no,
+    // es solo que está atrasada, y eso se avisa aparte), el diálogo abre
+    // directo en «registrar con fecha». Caso: PARTY CARS, folio 1366.
     const { rows: [u] } = await pool.query(
-      `SELECT to_char(max(fecha), 'YYYY-MM-DD') AS hasta FROM movimientos_bancarios WHERE empresa_id = $1`, [propia.id])
+      `SELECT to_char(max(fecha), 'YYYY-MM-DD') AS hasta,
+              to_char($2::date + 60, 'YYYY-MM-DD') AS fin_ventana,
+              COUNT(*) FILTER (WHERE fecha BETWEEN $2::date AND $2::date + 60)::int AS en_ventana
+         FROM movimientos_bancarios WHERE empresa_id = $1`, [propia.id, cobro.emision || null])
     cartolaHasta = u?.hasta || null
+    if (cobro.emision && u?.hasta && u.fin_ventana <= u.hasta && u.en_ventana === 0) {
+      cartolaSinFecha = { desde: cobro.emision, hasta: u.fin_ventana }
+    }
     const { rows: cuentas } = await pool.query(
       `SELECT id, banco, organizacion_id, empresa_id, (usuario_encrypted IS NOT NULL AND clave_encrypted IS NOT NULL) AS con_clave,
               ultima_sincronizacion, ultimo_resultado
@@ -1016,6 +1030,7 @@ export async function candidatosDeCobro({ organizacionId, cobroId }) {
     })),
     cartola: !!propia,
     cartolaHasta,
+    cartolaSinFecha,
     cuentaBanco,
   }
 }

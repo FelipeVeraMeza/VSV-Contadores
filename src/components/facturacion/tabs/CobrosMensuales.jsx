@@ -1333,8 +1333,12 @@ const CobrosMensuales = () => {
   const variosMeses = useMemo(() => {
     const meses = new Set(filtrados.map(c => String(c.periodo || '').slice(0, 7)));
     meses.delete('');
+    // Buscando un folio de OTRO mes (01-12-2026): una sola fila de agosto con
+    // «Servicio septiembre» arriba hacía creer que el selector no servía. Si lo
+    // que se ve no es del mes elegido, la columna del período tiene que estar.
+    if (folioBuscado && [...meses].some(m => m !== periodo)) return true;
     return meses.size > 1;
-  }, [filtrados]);
+  }, [filtrados, folioBuscado, periodo]);
 
   const FILTROS = [
     { id: 'TODOS', label: 'Todos' },
@@ -1638,6 +1642,14 @@ const CobrosMensuales = () => {
             className="text-xs text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2 flex-shrink-0">
             Mes actual
           </button>
+        )}
+        {/* AL BUSCAR UN FOLIO EL MES NO MANDA · 01-12-2026. El folio se busca en
+            todos los meses (27-10), pero nada lo decía: la oficina buscó la 1366
+            (agosto) parada en septiembre y concluyó que el selector «no sirve». */}
+        {folioBuscado && (
+          <span className="text-[11px] text-sky-800 bg-sky-50 border border-sky-200 rounded-md px-2 py-1 whitespace-nowrap flex-shrink-0">
+            Buscando el folio en <strong>todos los meses</strong> · el mes elegido no aplica mientras busques un número
+          </span>
         )}
         {/* LAS TRES FECHAS, EN UNA LÍNEA · 30-11-2026. Tarea «FACTURADOR · Que se
             entienda qué mes se está cobrando»: la pantalla mostraba el mes del

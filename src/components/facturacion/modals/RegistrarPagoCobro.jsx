@@ -208,12 +208,19 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
     }
     if (vivo.current) setBajando(false);
   }, [sessionId, cuentaBanco?.id, bajando, cargar]);
+  // LA CARTOLA NO TIENE LAS FECHAS DE ESTA FACTURA · 01-12-2026 (folio 1366).
+  // El servidor avisa cuando no hay ni un movimiento en los 60 días desde la
+  // emisión (hoy: el hueco de junio a octubre). Buscar ahí no sirve —la lista
+  // ofrecía abonos de noviembre de otros clientes— así que la transferencia se
+  // registra directo con su fecha, y la fecha parte VACÍA: con «hoy» por
+  // defecto, un pago de agosto quedaba fechado el día en que se anotó.
+  const sinFechaEnCartola = datos?.cartolaSinFecha || null;
   useEffect(() => {
-    if (medio !== 'transferencia' || !cartolaAtrasada || !cuentaBanco?.conClave || yaIntento.current) return;
+    if (medio !== 'transferencia' || sinVinculo || !cartolaAtrasada || !cuentaBanco?.conClave || yaIntento.current) return;
     const ultima = cuentaBanco.ultimaSincronizacion ? Date.parse(cuentaBanco.ultimaSincronizacion) : 0;
     if (Date.now() - ultima < HORAS_ENTRE_BAJADAS * 36e5) return;
     bajarCartola();
-  }, [medio, cartolaAtrasada, cuentaBanco, bajarCartola]);
+  }, [medio, sinVinculo, cartolaAtrasada, cuentaBanco, bajarCartola]);
 
   useEffect(() => {
     const alTeclear = (e) => { if (e.key === 'Escape') onCerrar(); };
@@ -229,23 +236,46 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
   useEffect(() => {
     if (!cargando && origen === 'flow' && !sugerencia && !yaPregunto.current) traerDeFlow(true);
   }, [cargando, origen, sugerencia, traerDeFlow]);
-  const lista = useMemo(() => (datos?.candidatos || [])
-    .filter((c) => c.origen === origen)
-    .filter((c) => coincideBusqueda(c, buscar)), [datos, origen, buscar]);
+  // MONTOS PARECIDOS PRIMERO · 01-12-2026. «No tiene mucho sentido que aparezca
+  // una transferencia de 12 lucas para una factura de más de 300» (oficina,
+  // folio 1368). Cuando nada calzaba, el orden era por fecha y el monto casi no
+  // pesaba. Ahora: lo que propone el motor, después lo que tiene una pista
+  // fuerte (orden de Flow, folio o correo del cliente: 50 puntos o más), y el
+  // resto por cercanía al monto que se debe. Los abonos de menos de la mitad
+  // de lo que debe, sin pista, quedan detrás de un botón; buscando se ve todo.
+  const [verMenores, setVerMenores] = useState(false);
+  const saldoLista = Math.round(datos?.cobro?.saldo ?? cobro.falta ?? 0);
+  const { lista, menores } = useMemo(() => {
+    const pista = (c) => !!c.propuesto || c.puntos >= 50;
+    const todos = (datos?.candidatos || [])
+      .filter((c) => c.origen === origen)
+      .filter((c) => coincideBusqueda(c, buscar))
+      .sort((a, b) => (Number(!!b.propuesto) - Number(!!a.propuesto))
+        || (Number(pista(b)) - Number(pista(a)))
+        || (Math.abs(Number(a.monto) - saldoLista) - Math.abs(Number(b.monto) - saldoLista))
+        || String(b.fecha || '').localeCompare(String(a.fecha || '')));
+    if (buscar.trim() || !saldoLista) return { lista: todos, menores: 0 };
+    const esMenor = (c) => !pista(c) && Number(c.monto) < saldoLista / 2;
+    const n = todos.filter(esMenor).length;
+    return { lista: verMenores ? todos : todos.filter((c) => !esMenor(c)), menores: n };
+  }, [datos, origen, buscar, saldoLista, verMenores]);
 
   const cambiarMedio = (m) => {
     setMedio(m);
     setDiferencia(null);
-    setSinVinculo(false);
+    const aMano = m === 'transferencia' && !!sinFechaEnCartola;
+    setSinVinculo(aMano);
+    if (aMano) setFecha('');
     setBuscar('');
     const o = MEDIO_CON_VINCULO[m];
-    setElegido(o ? (datos?.sugerido?.[o] || null) : null);
+    setElegido(o && !aMano ? (datos?.sugerido?.[o] || null) : null);
   };
+  const registrarAMano = () => { setSinVinculo(true); setElegido(null); };
 
   const ligando = !!origen && !sinVinculo;
   const saldo = datos?.cobro?.saldo ?? cobro.falta ?? 0;
   const puedeGuardar = !!medio && !guardando && (
-    ligando ? !!elegido : (medio !== 'otro' || nota.trim().length > 0)
+    ligando ? !!elegido : (!!fecha && (medio !== 'otro' || nota.trim().length > 0))
   );
 
   // Al cambiar de pago, se marcan solas las facturas solo si calzan exacto.
@@ -412,6 +442,17 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
                 </p>
               )}
 
+              {/* Arriba y como botón (01-12-2026): abajo de la lista, como
+                  enlace, la oficina no lo veía y concluía que no se podía
+                  poner la fecha del pago. */}
+              {medio === 'transferencia' && (
+                <button type="button" onClick={registrarAMano}
+                  className="w-full text-left rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 px-3 py-2 text-[12px] text-slate-800">
+                  <span className="font-medium">¿No está en la lista o pagó en otra fecha?</span>{' '}
+                  Registrar la transferencia con la fecha del pago →
+                </button>
+              )}
+
               <div>
                 <div className="flex items-center gap-2 border border-slate-200 rounded-md px-2.5 py-1.5 focus-within:border-slate-400">
                   <Search size={13} className="text-slate-400 shrink-0" />
@@ -428,12 +469,20 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
                           : flowTraido
                             ? `No hay pagos de Flow sin ligar con esa búsqueda. Ya se consultó a Flow por los últimos ${DIAS_FLOW_AHORA} días: si pagó antes, tráelo en Bancos → «Traer pagos de Flow».`
                             : 'No hay pagos de Flow sin ligar con esa búsqueda. Si el pago es reciente, usa «Consultar Flow ahora».')
-                        : datos?.cartola ? 'No hay abonos sin conciliar con esa búsqueda.' : 'No hay cartola de la oficina cargada.'}
+                        : datos?.cartola ? (menores ? 'Ningún abono se acerca a lo que debe.' : 'No hay abonos sin conciliar con esa búsqueda.') : 'No hay cartola de la oficina cargada.'}
                     </p>
                   ) : lista.map((c) => (
                     <FilaPago key={`${c.origen}-${c.id}`} c={c} elegido={elegido?.id === c.id} onElegir={setElegido} />
                   ))}
                 </div>
+                {menores > 0 && (
+                  <button type="button" onClick={() => setVerMenores((v) => !v)}
+                    className="mt-1.5 text-[11px] text-slate-500 hover:text-slate-800 underline underline-offset-2">
+                    {verMenores
+                      ? 'Ocultar los abonos chicos'
+                      : `Ver ${menores} abono${menores === 1 ? '' : 's'} de menos de ${clp(saldoLista / 2)} (la mitad de lo que debe)`}
+                  </button>
+                )}
                 {origen === 'flow' && (
                   <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-400">
                     <span>
@@ -456,12 +505,6 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
                   elegidas={facturasPago} onAlternar={alternarFactura} />
               )}
 
-              {medio === 'transferencia' && (
-                <button type="button" onClick={() => { setSinVinculo(true); setElegido(null); }}
-                  className="text-[12px] text-slate-600 underline underline-offset-2 hover:text-slate-900">
-                  No está en la cartola: registrar la transferencia a mano
-                </button>
-              )}
               {medio === 'flow' && (
                 <p className="text-[11px] text-slate-400">
                   Si pagó por Flow pero el pago no aparece, elige «Otro» y anota la orden de Flow.
@@ -472,6 +515,16 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
 
           {!cargando && medio && (!origen || sinVinculo) && (
             <div className="px-5 py-3 grid grid-cols-2 gap-3">
+              {sinVinculo && sinFechaEnCartola && (
+                <div className="col-span-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 flex items-start gap-2">
+                  <AlertTriangle size={14} className="text-amber-600 mt-0.5 shrink-0" />
+                  <p className="text-[12px] text-amber-800">
+                    La cartola cargada no tiene movimientos entre el {fechaCorta(sinFechaEnCartola.desde)} y
+                    el {fechaCorta(sinFechaEnCartola.hasta)}, así que este pago no puede aparecer ahí.
+                    Indica la <strong>fecha en que se pagó</strong>.
+                  </p>
+                </div>
+              )}
               {sinVinculo && (
                 <button type="button" onClick={() => setSinVinculo(false)}
                   className="col-span-2 text-left text-[12px] text-slate-600 underline underline-offset-2 hover:text-slate-900">
@@ -479,7 +532,9 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
                 </button>
               )}
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">Fecha del pago</label>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Fecha del pago {!fecha && <span className="text-red-600 font-normal">· elige la fecha</span>}
+                </label>
                 <SelectorFecha value={fecha} max={hoyChile()} onChange={setFecha} ariaLabel="Fecha del pago" />
               </div>
               <div>
