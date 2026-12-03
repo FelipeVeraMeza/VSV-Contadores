@@ -13,6 +13,7 @@ import OvMarco, { pesos, BOTON, BOTON_SECUNDARIO, CAMPO, Pasos } from './OvMarco
 import FormularioDatosOv from './FormularioDatosOv';
 import LecturaContrato, { puedeLeerse } from './LecturaContrato';
 import { ovPublico } from '@/services/ovApi';
+import { nombreArchivoContrato, nombreDelCliente } from '@/lib/ovNombreArchivo';
 import { fechaEnPalabras, validarDevolucion, TIPOS_CUENTA } from '@/lib/ovSolicitud';
 import { guardarSolicitud, origenGuardado } from './sesionOv';
 import { informarCompraMeta } from '@/lib/metaPixel';
@@ -215,7 +216,7 @@ function PasoContrato({ s, token, setS, corregir }) {
       </div>
       <div className="mt-2 flex flex-wrap gap-3 text-[13px]">
         {blob && <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#188a3e] hover:underline"><ExternalLink size={14} /> Abrir el PDF</a>}
-        {blob && <a href={url} download={`Contrato oficina virtual ${s.codigo}.pdf`} className="inline-flex items-center gap-1 text-[#188a3e] hover:underline"><FileText size={14} /> Descargar</a>}
+        {blob && <a href={url} download={nombreArchivoContrato({ codigo: s.codigo, cliente: nombreDelCliente(d) })} className="inline-flex items-center gap-1 text-[#188a3e] hover:underline"><FileText size={14} /> Descargar</a>}
       </div>
       <dl className="mt-4 grid gap-x-4 gap-y-1 rounded-xl bg-slate-50 p-4 text-[13px] sm:grid-cols-2">
         <div><dt className="text-slate-500">{d.tipoCliente === 'persona' ? 'Nombre' : 'Razón social'}</dt><dd className="font-medium">{d.razonSocial}</dd></div>

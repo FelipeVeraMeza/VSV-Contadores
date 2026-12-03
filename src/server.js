@@ -85,6 +85,9 @@ import {
     estadoSincronizacion, comenzarSincronizacion,
     avanzarSincronizacion, terminarSincronizacion,
 } from './utils/estadoSincronizacion.js';
+import {
+    progresoManual, claveProgresoManual, marcarProgresoManual,
+} from './utils/progresoExtraccionManual.js';
 import { mesesAtras } from './sii_core/rangoSincronizacion.mjs';
 
 // --- Inicialización del Servidor ---
@@ -321,15 +324,19 @@ app.post('/api/sincronizar-sii', apiLimiter, requireSession, requireAdmin, async
 
         const { rutEmpresa, rutRepresentante, clave, razonSocial } = credenciales;
         console.log(`\n👨‍💻 [MODO MANUAL] ${razonSocial} | representante ${rutRepresentante} → empresa ${rutEmpresa} | Rango: ${mesDesde}/${anioDesde} → ${mesHasta}/${anioHasta}`);
+        const claveAvance = claveProgresoManual(req.user?.organizacionId, empresaId);
+        marcarProgresoManual(claveAvance, { etapa: 'inicio', detalle: 'Abriendo el navegador del robot…', razonSocial });
         try {
             const resultado = await ejecutarRobotSII({
                 rutRepresentante, clave, rutEmpresa,
                 mesDesde, anioDesde, mesHasta, anioHasta,
+                onProgreso: (p) => marcarProgresoManual(claveAvance, p),
             });
 
             if (resultado.success) {
                 console.log(`✅ Extracción completada. Subiendo a BD...`);
-                
+                marcarProgresoManual(claveAvance, { etapa: 'bd', detalle: 'Guardando los documentos en la base…' });
+
                 // Inyectamos llamando a la función importada en lugar de usar exec
                 const cargaExitosa = await cargarJSONaBD(empresaId);
                 
@@ -385,6 +392,7 @@ app.post('/api/sincronizar-sii', apiLimiter, requireSession, requireAdmin, async
                             periodos.push(`${a}-${String(m).padStart(2, '0')}`);
                             m++; if (m > 12) { m = 1; a++; }
                         }
+                        marcarProgresoManual(claveAvance, { etapa: 'f29', detalle: 'Recalculando el F29 de esos meses…' });
                         const { refrescarF29TrasDescarga } = await import('./controllers/iva.controllers.js');
                         f29 = await refrescarF29TrasDescarga(empresaId, periodos, req, { compras, ventas, resumenes });
                         if (f29.length) {
@@ -414,6 +422,11 @@ app.post('/api/sincronizar-sii', apiLimiter, requireSession, requireAdmin, async
                 success: false,
                 message: error.message || "Error interno del servidor al iniciar Puppeteer.",
             });
+        } finally {
+            // Termine bien o mal, deja de figurar «en curso». Se borra un rato
+            // después para que una consulta tardía alcance a ver el 100 %.
+            marcarProgresoManual(claveAvance, { etapa: 'fin', detalle: 'Terminado.' });
+            setTimeout(() => progresoManual.delete(claveAvance), 5 * 60 * 1000).unref?.();
         }
     }
 
@@ -513,6 +526,15 @@ app.post('/api/sincronizar-sii', apiLimiter, requireSession, requireAdmin, async
 // para que la pantalla pueda mostrarlo aunque el usuario no estuviera mirando.
 app.get('/api/sincronizar-sii/progreso', requireSession, (req, res) => {
     res.json({ success: true, ...estadoSincronizacion });
+});
+
+// Avance de la extracción MANUAL (botón «Extraer datos del SII» de una empresa).
+// La petición POST sigue siendo una sola espera larga; esto se consulta en
+// paralelo para que el modal diga en qué mes y en qué módulo va.
+app.get('/api/sincronizar-sii/progreso-manual', requireSession, (req, res) => {
+    const clave = claveProgresoManual(req.user?.organizacionId, req.query.empresaId);
+    const avance = progresoManual.get(clave);
+    res.json({ success: true, activo: !!avance && avance.etapa !== 'fin', ...(avance || {}) });
 });
 
 // ============================================================================

@@ -34,6 +34,10 @@ export async function ejecutarRobotSII({
     rutRepresentante, clave, rutEmpresa,
     mesDesde, anioDesde, mesHasta, anioHasta,
     rut, // alias heredado: antes se llamaba así al único RUT que se enviaba
+    // AVANCE (01-12-2026). Antes el robot solo hablaba por la consola del
+    // servidor y la pantalla quedaba en «Extrayendo datos...» durante minutos
+    // sin decir en qué mes iba. Opcional: quien no lo pase no cambia nada.
+    onProgreso,
 }) {
     const rutLogin = rutRepresentante || rut;
     if (!rutLogin) throw new Error('Falta el RUT del representante legal para iniciar sesión en el SII.');
@@ -102,7 +106,19 @@ export async function ejecutarRobotSII({
     // peor que una que falla, porque nadie la revisa.
     const avisos = [];
 
+    // Cuántos meses hay que recorrer y cuántos van. Un fallo al avisar nunca
+    // debe tumbar la extracción: por eso va envuelto.
+    const totalPeriodos = Math.max(1, (_anioHasta * 12 + _mesHasta) - (_anioDesde * 12 + _mesDesde) + 1);
+    let periodosHechos = 0;
+    const avisar = (datos) => {
+        if (typeof onProgreso !== 'function') return;
+        try {
+            onProgreso({ totalPeriodos, periodosHechos, documentos: masterData.length, ...datos });
+        } catch { /* el avance es informativo */ }
+    };
+
     try {
+        avisar({ etapa: 'login', detalle: 'Entrando al portal del SII…' });
         // 1. LOGIN con el RUT del representante legal
         await page.goto('https://zeusr.sii.cl/AUT2000/InicioAutenticacion/IngresoRutClave.html?https://www4.sii.cl/consdcvinternetui/', { waitUntil: 'networkidle2' });
         // El formulario del SII usa '#rutcntr' en unas pantallas y '#rut' en otras.
@@ -155,6 +171,7 @@ export async function ejecutarRobotSII({
         }
 
         // 2. SELECCIÓN DE EMPRESA
+        avisar({ etapa: 'empresa', detalle: 'Seleccionando la empresa en el SII…' });
         await seleccionarEmpresa(page, rutEmpresa);
 
         // 3. Registro de Compras y Ventas de la empresa seleccionada
@@ -166,29 +183,36 @@ export async function ejecutarRobotSII({
 
         while (anio > _anioDesde || (anio === _anioDesde && mes >= _mesDesde)) {
             console.log(`\n📅 --- PROCESANDO PERIODO: ${mes}/${anio} ---`);
-            
+            const enPeriodo = (modulo, detalle) => avisar({ etapa: 'periodo', mes, anio, modulo, detalle });
+            enPeriodo(null, 'Consultando el registro de compras y ventas…');
+
             await matarPopups(page);
             await prepararYConsultarRCV(page, anio, mes, rutEmpresa);
             await clickConsultar(page);
 
             // A. COMPRAS
+            enPeriodo('compras', 'Revisando compras…');
             await page.click('#tabCompra');
             await new Promise(r => setTimeout(r, 2000));
             const compras = await mirarPanel(page, 'COMPRAS');
             if (!compras.vacio) {
                 console.log("🛒 Escaneando tabla de Resúmenes (COMPRAS)...");
-                await escanearTablaResumen(page, masterData, anio, mes, 'Compra', avisos);
+                await escanearTablaResumen(page, masterData, anio, mes, 'Compra', avisos,
+                    (doc) => enPeriodo('compras', `Leyendo ${doc}`));
             }
 
             // B. VENTAS
+            enPeriodo('ventas', 'Revisando ventas…');
             await page.click('a[ui-sref="venta"]');
             await new Promise(r => setTimeout(r, 2000));
             const ventas = await mirarPanel(page, 'VENTAS');
             if (!ventas.vacio) {
                 console.log("📈 Escaneando tabla de Resúmenes (VENTAS)...");
-                await escanearTablaResumen(page, masterData, anio, mes, 'Venta', avisos);
+                await escanearTablaResumen(page, masterData, anio, mes, 'Venta', avisos,
+                    (doc) => enPeriodo('ventas', `Leyendo ${doc}`));
             }
 
+            periodosHechos++;
             mes--;
         if (mes < 1) {
             mes = 12;
@@ -197,6 +221,7 @@ export async function ejecutarRobotSII({
 }
 
         console.log(`🏁 Proceso de escaneo terminado. Documentos recogidos: ${masterData.length}.`);
+        avisar({ etapa: 'fin-portal', detalle: 'Cerrando la sesión del SII…' });
         if (!masterData.length) {
             console.log('   ↳ Si arriba dice «el portal responde No hay información», el SII no tiene nada registrado para ese periodo y la extracción está bien: no hay qué traer.');
             console.log('   ↳ Si dice «sin aviso del portal y sin filas», la página no alcanzó a cargar y hay que volver a intentar.');
@@ -238,7 +263,7 @@ export async function ejecutarRobotSII({
 // LÓGICA DE NAVEGACIÓN Y EXTRACCIÓN
 // ==========================================
 
-async function escanearTablaResumen(page, masterData, anio, mes, tipo, avisos = []) {
+async function escanearTablaResumen(page, masterData, anio, mes, tipo, avisos = [], alAbrir = null) {
     // LO QUE EL PORTAL DICE QUE HAY, ANTES DE TOCAR NADA.
     // Es la única forma de saber si la extracción se trajo todo: se compara
     // contra esto al final. Sin esta comparación, un tipo de documento que el
@@ -268,7 +293,8 @@ async function escanearTablaResumen(page, masterData, anio, mes, tipo, avisos = 
             abiertos++;
             const nombreDoc = await page.evaluate(el => el.innerText.trim(), link);
             console.log(` 📄 Clic en: ${nombreDoc}`);
-            
+            if (alAbrir) alAbrir(nombreDoc);
+
             await link.click();
             await new Promise(r => setTimeout(r, 3000)); 
 

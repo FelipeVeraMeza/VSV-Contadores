@@ -20,6 +20,8 @@ import { FRONTEND_URL } from '../../../config.js';
 import { escaparValor as esc } from '../../utils/htmlCorreo.js';
 import { PRECIO_TOTAL, pesos, fechaEnPalabras, DIRECCION_OV, planDeSolicitud } from '../../lib/ovSolicitud.js';
 import { CONTENIDO_POR_DEFECTO } from '../../lib/ovContenido.js';
+// El adjunto lleva el nombre del cliente (02-12-2026): ver src/lib/ovNombreArchivo.js.
+import { nombreArchivoContrato, nombreDelClienteFila } from '../../lib/ovNombreArchivo.js';
 
 // La venta vive dentro de la app (Felipe, 20-10-2026). Desde el 06-11-2026 la
 // app está en simple-pyme.cl/octopus, así que los enlaces van a
@@ -115,7 +117,7 @@ export function correoAceptado(s, token, pdfAceptado, envio) {
       <p><strong>Próximo paso, la firma:</strong> te llegará un correo de <strong>MiGrup</strong> para firmar el contrato electrónicamente. La firma está incluida en el precio. Simple Pyme nunca te pedirá claves.</p>
       <p>Cuando firmen las dos partes te enviaremos el contrato firmado y sus anexos.</p>
       ${boton(enlaceSolicitud(token), 'Ver el estado de mi solicitud')}`),
-  }, pdfAceptado ? [{ nombre: `Contrato oficina virtual ${s.codigo} (aceptado).pdf`, contenido: pdfAceptado }] : [], envio, s);
+  }, pdfAceptado ? [{ nombre: nombreArchivoContrato({ codigo: s.codigo, cliente: nombreDelClienteFila(s), etapa: 'aceptado' }), contenido: pdfAceptado }] : [], envio, s);
 }
 
 /**
@@ -148,7 +150,7 @@ export function correoContratoEquipo(s, { urlPago = null, pdf = null } = {}, env
       </ol>
       ${urlPago ? boton(urlPago, `Pagar ${pesos(s.monto)}`) : ''}
       <p>Cuando esté pagado y firmado por las dos partes te enviaremos el contrato firmado con sus anexos. Simple Pyme nunca te pedirá claves.</p>`}`),
-  }, pdf ? [{ nombre: `Contrato oficina virtual ${s.codigo}.pdf`, contenido: pdf }] : [], envio, s);
+  }, pdf ? [{ nombre: nombreArchivoContrato({ codigo: s.codigo, cliente: nombreDelClienteFila(s) }), contenido: pdf }] : [], envio, s);
 }
 
 export function correoDevolucion(s, venceDia, envio) {
@@ -197,7 +199,7 @@ export function correoFinal(s, { firmado, anexos = [] }, envio) {
       </table>
       <p>El contrato no se renueva solo: antes del último día te escribiremos para renovarlo.</p>`),
   }, [
-    { nombre: `Contrato oficina virtual ${s.codigo} (firmado).pdf`, contenido: firmado.contenido },
+    { nombre: nombreArchivoContrato({ codigo: s.codigo, cliente: nombreDelClienteFila(s), etapa: 'firmado' }), contenido: firmado.contenido },
     ...anexos.map((a) => ({ nombre: /\.pdf$/i.test(a.nombre) ? a.nombre : `${a.nombre}.pdf`, contenido: a.contenido })),
   ], envio, s);
 }

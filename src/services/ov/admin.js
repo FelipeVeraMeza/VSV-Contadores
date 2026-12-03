@@ -99,7 +99,7 @@ export async function detalle(organizacionId, id) {
 export async function documento(organizacionId, id) {
   exigirUuid(id);
   const { rows: [d] } = await pool.query(
-    `SELECT d.tipo, d.version, d.contenido, s.codigo FROM ov_documento d JOIN ov_solicitud s ON s.id = d.solicitud_id
+    `SELECT d.tipo, d.version, d.contenido, s.codigo, s.tipo_cliente, s.razon_social, s.rep_nombre FROM ov_documento d JOIN ov_solicitud s ON s.id = d.solicitud_id
       WHERE d.id = $1 AND s.organizacion_id IS NOT DISTINCT FROM $2::uuid`, [id, organizacionId]);
   if (!d) throw new ErrorOv('No existe ese documento.', 404);
   return d;

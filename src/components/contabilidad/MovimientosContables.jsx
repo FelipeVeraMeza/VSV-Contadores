@@ -2620,7 +2620,8 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
 
       {/* MODALES */}
       <SyncSIIModal isOpen={isSyncModalOpen} setIsOpen={setIsSyncModalOpen} onSync={handleSyncSII} isSyncing={isSyncing}
-        empresaNombre={selectedCompany?.razon_social || selectedCompany?.razonSocial} />
+        empresaNombre={selectedCompany?.razon_social || selectedCompany?.razonSocial}
+        empresaId={targetId} sessionId={user?.sessionId} />
       <NuevoMovimientoModal isOpen={isNuevoModalOpen} setIsOpen={setIsNuevoModalOpen} tipo={activeTab} empresaId={targetId}
         onGuardado={() => { cargarDatos(); queryClient.invalidateQueries(['comprobantes', targetId]); }} />
       <AsientoDocumentoModal isOpen={isAsientoModalOpen} setIsOpen={setIsAsientoModalOpen} documento={selectedDocumento}

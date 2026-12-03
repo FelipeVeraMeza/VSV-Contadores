@@ -162,3 +162,51 @@ describe('El nombre del representante (05-11-2026)', () => {
     assert.equal(p.datos.razonSocial, 'Juan Prueba Rojas', 'persona natural: la razón social es su nombre');
   });
 });
+
+// 02-12-2026 · pedido del equipo: «que el documento tenga la razón social de
+// nuestro cliente; cuando necesito descargarlo me cuesta encontrarlo en MiGrup».
+describe('Nombre del contrato con el cliente', async () => {
+  const { nombreDocumentoMigrup, nombreArchivoContrato, nombreDelCliente, nombreDelClienteFila, disposicionPdf } = await import('../../src/lib/ovNombreArchivo.js');
+  test('M40 en MiGrup lleva el cliente y el número, en 20 caracteres', () => {
+    const casos = {
+      'TRANSPORTES MPC SPA': 'TRANSP MPC 0594.pdf',
+      'MR. PASTA SPA': 'MR PASTA 0594.pdf',
+      'COMERCIALIZADORA INSUMOSUR LIMITADA': 'INSUMOSUR 0594.pdf',
+      'INVERSIONES PEÑALOLÉN Y CIA LTDA': 'PENALOLEN 0594.pdf',
+      'R&R SERVICIOS S.P.A.': 'R Y R SERV 0594.pdf',
+      'ASOCIACIÓN SEMBRANDO UN SUEÑO': 'SEMBRANDO 0594.pdf',
+    };
+    for (const [cliente, esperado] of Object.entries(casos)) {
+      const n = nombreDocumento('OV-2026-0594', cliente);
+      assert.equal(n, esperado, cliente);
+      assert.ok(n.length <= 20, n);
+      assert.match(n, /^[A-Z0-9 ]+\.pdf$/, 'sin tildes ni signos: MiGrup busca por nombre exacto');
+    }
+  });
+  test('M41 persona natural: apellido + inicial', () => {
+    assert.equal(nombreDocumento('OV-2026-0594', 'MARIA TERESA CASTRO NUÑEZ', { persona: true }), 'CASTRO M 0594.pdf');
+  });
+  test('M42 una prueba lleva P y sin cliente queda como antes', () => {
+    assert.equal(nombreDocumento('PRUEBA-2026-0594', 'TRANSPORTES MPC SPA'), 'TRANSP MPC P0594.pdf');
+    assert.equal(nombreDocumento('OV-2026-0594', ''), 'OV-2026-0594.pdf');
+    assert.equal(nombreDocumentoMigrup('OV-2026-0594'), 'OV-2026-0594.pdf');
+  });
+  test('M43 dos contratos del mismo cliente no se llaman igual (el robot busca por nombre exacto)', () => {
+    assert.notEqual(nombreDocumento('OV-2026-0594', 'TRANSPORTES MPC SPA'), nombreDocumento('OV-2026-0601', 'TRANSPORTES MPC SPA'));
+  });
+  test('M44 descargas y adjuntos: cliente primero, código y etapa', () => {
+    assert.equal(nombreArchivoContrato({ codigo: 'OV-2026-0594', cliente: 'TRANSPORTES MPC SPA', etapa: 'firmado' }),
+      'TRANSPORTES MPC SPA - Contrato oficina virtual OV-2026-0594 (firmado).pdf');
+    assert.equal(nombreArchivoContrato({ codigo: 'OV-2026-0594' }), 'Contrato oficina virtual OV-2026-0594.pdf');
+    assert.equal(nombreArchivoContrato({ codigo: 'OV-1', cliente: 'A/B: "C"' }), 'A B C - Contrato oficina virtual OV-1.pdf');
+  });
+  test('M45 quién es el cliente: razón social, o el nombre si es persona', () => {
+    assert.equal(nombreDelCliente({ tipoCliente: 'empresa', razonSocial: 'X SPA', repNombre: 'Ana' }), 'X SPA');
+    assert.equal(nombreDelCliente({ tipoCliente: 'persona', razonSocial: 'IGNORADA', repNombre: 'Ana Soto' }), 'Ana Soto');
+    assert.equal(nombreDelClienteFila({ tipo_cliente: 'empresa', razon_social: 'X SPA' }), 'X SPA');
+  });
+  test('M46 la cabecera lleva las tildes en UTF-8 y un respaldo sin tildes', () => {
+    const h = disposicionPdf('PEÑALOLÉN - Contrato.pdf');
+    assert.match(h, /^inline; filename="PENALOLEN - Contrato\.pdf"; filename\*=UTF-8''PE%C3%91ALOL%C3%89N/);
+  });
+});

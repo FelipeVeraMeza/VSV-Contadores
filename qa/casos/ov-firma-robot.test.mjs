@@ -29,6 +29,11 @@ import { envioDePrueba } from '../../src/services/ov/correos.js';
 import { hoyChile } from '../../src/lib/hoyChile.js';
 import { cuentaOcupada, tomarCuenta, soltarCuenta } from '../../src/utils/candadoSii.js';
 import { sha256 } from '../../src/services/ov/contratoPdf.js';
+import { nombreDocumento } from '../../src/lib/ovFirmasMigrup.js';
+import { nombreDelClienteFila } from '../../src/lib/ovNombreArchivo.js';
+
+// El nombre con que esa solicitud sube a MiGrup (con el cliente desde el 02-12-2026).
+const nombreDe = (s) => nombreDocumento(s.codigo, nombreDelClienteFila(s), { persona: s.tipo_cliente === 'persona' });
 
 let tx; let q; let org; let flow;
 const hoy = hoyChile();
@@ -162,7 +167,8 @@ describe('El envío', () => {
     const e = m.envios[0];
     const { rows: [doc] } = await q(`SELECT sha256 FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'aceptado'`, [s.id]);
     assert.equal(sha256(e.pdf), doc.sha256);
-    assert.ok(e.nombre.length <= 20); assert.match(e.nombre, /^OV-\d{4}-\d+\.pdf$/);
+    // 02-12-2026: lleva el cliente («COMERCIAL QA FICTICIA SPA») para encontrarlo en MiGrup.
+    assert.ok(e.nombre.length <= 20); assert.match(e.nombre, /^QA FICTICIA \d+\.pdf$/); assert.equal(e.nombre, nombreDe(s));
     assert.equal(e.claveFirma, CLAVES.claveFirma);
     assert.ok(e.simplePyme.x < e.cliente.x);
     assert.equal(e.simplePyme.y, e.cliente.y);
@@ -225,7 +231,7 @@ describe('El envío', () => {
     // El barrido no lo vuelve a enviar: solo retoma los «pendiente».
     const m2 = migrup();
     await barridoFirmas(robot(m2));
-    assert.equal(m2.envios.filter((e) => e.nombre === `${f.codigo}.pdf`).length, 0);
+    assert.equal(m2.envios.filter((e) => e.nombre === nombreDe(f)).length, 0);
   });
   test('R07b con id: queda «en firma» y la respuesta de MiGrup queda en el historial', async () => {
     const s = await aceptada();
@@ -267,7 +273,7 @@ describe('Lo que falla antes de salir se puede reintentar', () => {
     assert.ok(b.resultados.some((r) => r.ok), JSON.stringify(b));
     assert.equal((await fila(s.id)).migrup_estado, 'enviado');
     // Por expediente: el barrido también retoma otros que quedaron en esta transacción.
-    assert.equal(bien.envios.filter((e) => e.nombre === `${s.codigo}.pdf`).length, 1);
+    assert.equal(bien.envios.filter((e) => e.nombre === nombreDe(s)).length, 1);
   });
   test(`R12 después de ${MAX_INTENTOS} intentos: a la tarea, diciendo que no salió nada`, async () => {
     const s = await aceptada();
@@ -294,7 +300,7 @@ describe('Lo que falla antes de salir se puede reintentar', () => {
     const s = await aceptada();
     const m = migrup();
     await barridoFirmas(robot(m));
-    assert.equal(m.envios.filter((e) => e.nombre === `${s.codigo}.pdf`).length, 0);
+    assert.equal(m.envios.filter((e) => e.nombre === nombreDe(s)).length, 0);
     assert.equal((await fila(s.id)).migrup_estado, 'pendiente');
   });
 });
@@ -317,7 +323,7 @@ describe('Lo que falla al salir NUNCA se reintenta', () => {
     const previos = m.envios.length;
     assert.equal((await enviarAFirma(s.id, robot(m))).omitida, true);
     await barridoFirmas(robot(m));
-    assert.equal(m.envios.filter((e) => e.nombre === `${s.codigo}.pdf`).length, 1);
+    assert.equal(m.envios.filter((e) => e.nombre === nombreDe(s)).length, 1);
     assert.equal(previos, 1);
   });
   test('R22 una validación que rechaza ANTES de la llamada sí cuenta como «no salió»', async () => {
@@ -334,7 +340,7 @@ describe('Lo que falla al salir NUNCA se reintenta', () => {
     assert.ok(b.colgados >= 1);
     const x = await fila(s.id);
     assert.equal(x.migrup_estado, 'error'); assert.match((await tarea(x.tarea_id)).descripcion, /Revisa en MiGrup/);
-    assert.equal(m.envios.filter((e) => e.nombre === `${s.codigo}.pdf`).length, 0);
+    assert.equal(m.envios.filter((e) => e.nombre === nombreDe(s)).length, 0);
   });
   test('R24 en «enviando» hace poco: el barrido lo deja tranquilo', async () => {
     const s = await aceptada();
@@ -579,7 +585,8 @@ describe('Prueba de verdad en MiGrup (MIGRUP_EN_PRUEBA=1)', () => {
     assert.deepEqual(r, { ok: true, id: 'doc-prueba-43' });
     assert.equal(m.aperturas, 1); assert.equal(m.envios.length, 1);
     const e = m.envios[0];
-    assert.match(e.nombre, /^PRUEBA-\d{4}-\d+\.pdf$/); assert.ok(e.nombre.length <= 20, e.nombre);
+    // 02-12-2026: con el cliente («COMERCIAL QA FICTICIA SPA» → «QA») y la P de prueba.
+    assert.match(e.nombre, /^QA P\d+\.pdf$/); assert.ok(e.nombre.length <= 20, e.nombre);
     const { rows: [doc] } = await q(`SELECT sha256 FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'aceptado'`, [s.id]);
     assert.notEqual(sha256(e.pdf), doc.sha256, 'no se envía el contrato limpio');
     const pag = await leerUltimaPagina(e.pdf);

@@ -41,6 +41,7 @@ import { decrypt } from '../../utils/crypto.js';
 import { puedeUsarCuentaDelSistema } from '../../utils/credencialesFacturacion.js';
 import { cuentaOcupada, tomarCuenta, soltarCuenta } from '../../utils/candadoSii.js';
 import { nombreDocumento, posicionFirmas, rutParaMigrup, separarNombre } from '../../lib/ovFirmasMigrup.js';
+import { nombreDelClienteFila } from '../../lib/ovNombreArchivo.js';
 import { enTransaccion, actualizar, anotar, transicionar, esPrueba, datosDe, dia } from './solicitudes.js';
 import { generarContratoPdf } from './contratoPdf.js';
 import { ESTADO_MIGRUP } from '../migrup/cliente.js';
@@ -208,6 +209,9 @@ export async function enviarAFirma(id, deps = {}) {
       datos = {
         pdf,
         firmas,
+        // Con el cliente en el nombre (02-12-2026): en la lista de MiGrup solo
+        // se veía «OV-2026-0594.pdf» y costaba encontrar el contrato.
+        nombre: nombreDocumento(tomada.codigo, nombreDelClienteFila(tomada), { persona: tomada.tipo_cliente === 'persona' }),
         contacto: {
           ...separarNombre(tomada.rep_nombre),
           ...rutParaMigrup(decrypt(tomada.rep_rut_enc)),
@@ -233,7 +237,7 @@ export async function enviarAFirma(id, deps = {}) {
       saliendo = true;
       resultado = await sesion.cliente.enviarAFirma({
         pdf: datos.pdf,
-        nombre: nombreDocumento(tomada.codigo),
+        nombre: datos.nombre,
         claveFirma: cred.claveFirma,
         contactoId,
         pagina: datos.firmas.pagina,
@@ -272,7 +276,7 @@ export async function enviarAFirma(id, deps = {}) {
     // el aviso de revisar MiGrup ANTES de reenviarlo (Matías pudo haber firmado),
     // y con lo que respondió MiGrup para saber qué pasó.
     if (!resultado?.id) {
-      const motivo = `MiGrup respondió OK pero el documento ${nombreDocumento(tomada.codigo)} no apareció en la cuenta${resultado?.resumen ? ` (respuesta: ${resultado.resumen})` : ''}`;
+      const motivo = `MiGrup respondió OK pero el documento ${datos.nombre} no apareció en la cuenta${resultado?.resumen ? ` (respuesta: ${resultado.resumen})` : ''}`;
       await aTareaManual(id, motivo, { aviso: REVISAR_MIGRUP });
       return { ok: false, motivo, revisar: true };
     }

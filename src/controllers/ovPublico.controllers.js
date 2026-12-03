@@ -9,6 +9,7 @@
 import * as sol from '../services/ov/solicitudes.js';
 import { responderChat } from '../services/ov/chat.js';
 import { leerContenido } from '../services/ov/admin.js';
+import { nombreArchivoContrato, disposicionPdf } from '../lib/ovNombreArchivo.js';
 import { PRECIO_NETO, PRECIO_IVA, PRECIO_TOTAL, EQUIVALENTE_MENSUAL, DIRECCION_OV, PLANES_OV } from '../lib/ovSolicitud.js';
 
 const responderError = (res, e, contexto) => {
@@ -89,7 +90,7 @@ export const contratoPdf = async (req, res) => {
   try {
     const d = await sol.contratoPublico(req.params.token);
     res.set('Content-Type', 'application/pdf');
-    res.set('Content-Disposition', `inline; filename="Contrato oficina virtual ${d.codigo} (${d.tipo}).pdf"`);
+    res.set('Content-Disposition', disposicionPdf(nombreArchivoContrato({ codigo: d.codigo, cliente: d.cliente, etapa: d.tipo })));
     // La vista previa la arma el navegador con un blob (fetch con CORS): la API
     // no se abre a iframes de otro dominio.
     return res.send(d.contenido);

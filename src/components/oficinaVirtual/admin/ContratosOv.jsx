@@ -22,7 +22,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
-import { ovAdmin, abrirBlob } from '@/services/ovApi';
+import { ovAdmin, descargarBlob } from '@/services/ovApi';
+import { nombreArchivoContrato, nombreDelCliente } from '@/lib/ovNombreArchivo';
 import { BTN, inputCls } from '@/components/admin/AdminUI';
 import { armarContrato } from '@/lib/ovContrato';
 import { PLANES_OV, planOv, finDeVigencia, pesos, conPrecioPactado } from '@/lib/ovSolicitud';
@@ -358,7 +359,22 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
   const bajarPdf = async () => {
     const doc = guardado?.documentos?.find((d) => d.tipo === 'firmado') || guardado?.documentos?.find((d) => d.tipo === 'aceptado') || guardado?.documentos?.find((d) => d.tipo === 'borrador');
     if (!doc) return;
-    try { abrirBlob(await ovAdmin.documento(sid, doc.id)); } catch (e) { toast({ variant: 'destructive', title: 'No se pudo abrir el PDF', description: e.message }); }
+    // Con el nombre del cliente (02-12-2026): abierto en otra pestaña el archivo no
+    // tenía nombre y después no había cómo saber de quién era.
+    const nombre = nombreArchivoContrato({ codigo: guardado?.codigo, cliente: nombreDelCliente(datos) || empresa?.razonSocial, etapa: doc.tipo });
+    try { descargarBlob(await ovAdmin.documento(sid, doc.id), nombre); } catch (e) { toast({ variant: 'destructive', title: 'No se pudo descargar el PDF', description: e.message }); }
+  };
+
+  // LLEVAR AL CAMPO QUE FALTA (02-12-2026). «No encontré dónde agregar la
+  // dirección del representante»: el aviso rojo decía «domicilio» y el campo
+  // estaba más abajo, en el paso 3. Ahora cada dato que falta es un enlace.
+  const irAlCampo = (k) => {
+    const el = document.querySelector(`[data-campo="${k}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.querySelector('input, select, textarea, button')?.focus({ preventScroll: true });
+    el.classList.add('ring-2', 'ring-rose-300', 'ring-offset-2', 'rounded-md');
+    setTimeout(() => el.classList.remove('ring-2', 'ring-rose-300', 'ring-offset-2', 'rounded-md'), 1800);
   };
 
   if (cargando) return <p className="flex items-center justify-center gap-2 py-16 text-[13px] text-slate-400"><Loader2 size={14} className="animate-spin" /> Abriendo el contrato…</p>;
@@ -367,6 +383,7 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
   // Una comuna escrita que no existe deja sin región: se marca como «comuna».
   // El folio lo pone el sistema al guardar: no es algo que falte llenar.
   const faltan = [...new Set((vista?.faltan || []).filter((k) => k !== 'folio').map((k) => (k === 'codigoActividad' ? 'giro' : k === 'repRegion' ? 'repComuna' : k)))];
+  const falta = (k) => faltan.includes(k);
   return (
     <div className="flex flex-col gap-3 lg:h-full lg:min-h-0">
       {/* Barra superior */}
@@ -385,7 +402,7 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
           {guardado && !editable && <EstadoOv estado={guardado.estado} />}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {guardado?.documentos?.length > 0 && <button type="button" onClick={bajarPdf} className={BTN.secundario}><Download size={13} /> PDF</button>}
+          {guardado?.documentos?.length > 0 && <button type="button" onClick={bajarPdf} className={BTN.secundario} title="Descarga el PDF con el nombre del cliente"><Download size={13} /> Descargar PDF</button>}
           {editable ? (
             <>
               {guardado && <button type="button" onClick={descartar} disabled={Boolean(ocupado)} className={BTN.peligro}><Trash2 size={13} /> Descartar</button>}
@@ -441,7 +458,7 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
 
       <div className="grid grid-cols-1 gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(360px,0.9fr)]">
         {/* IZQUIERDA · el contrato en vivo */}
-        <VistaContrato vista={vista} faltan={faltan} pdf={pdfVista} />
+        <VistaContrato vista={vista} faltan={faltan} pdf={pdfVista} onIr={irAlCampo} />
 
         {/* DERECHA · el formulario */}
         <div className="min-w-0 space-y-3 pb-6 lg:min-h-0 lg:overflow-auto lg:pr-1">
@@ -512,7 +529,7 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
 
           <Paso n={3} titulo="Datos del cliente" listo={faltan.length === 0} aviso={faltan.length ? `Faltan ${faltan.length}` : null}>
             <fieldset disabled={!editable} className="space-y-2.5">
-              <div className="flex gap-2">
+              <div className="flex gap-2" data-campo="tipoCliente">
                 {[['empresa', 'Empresa'], ['persona', 'Persona natural']].map(([v, t]) => (
                   <button key={v} type="button" onClick={() => cambiar('tipoCliente')(v)}
                     className={`flex-1 rounded-lg border px-3 py-1.5 text-[13px] ${datos.tipoCliente === v ? 'border-emerald-500 bg-emerald-50 font-medium text-emerald-800' : 'border-[#e5ddd0] text-slate-600 hover:bg-slate-50'}`}>{t}</button>
@@ -530,30 +547,30 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
               )}
               {datos.tipoCliente !== 'persona' && (
                 <div className="grid grid-cols-[1fr_140px] gap-2">
-                  <Campo etiqueta="Razón social" error={errores.razonSocial}><input value={datos.razonSocial} onChange={cambiar('razonSocial')} className={inputCls} /></Campo>
-                  <Campo etiqueta="RUT empresa" error={errores.rutEmpresa}><input value={datos.rutEmpresa} onChange={cambiar('rutEmpresa')} placeholder="76.123.456-7" className={inputCls} /></Campo>
+                  <Campo campo="razonSocial" falta={falta('razonSocial')} etiqueta="Razón social" error={errores.razonSocial}><input value={datos.razonSocial} onChange={cambiar('razonSocial')} className={inputCls} /></Campo>
+                  <Campo campo="rutEmpresa" falta={falta('rutEmpresa')} etiqueta="RUT empresa" error={errores.rutEmpresa}><input value={datos.rutEmpresa} onChange={cambiar('rutEmpresa')} placeholder="76.123.456-7" className={inputCls} /></Campo>
                 </div>
               )}
               <div className="grid grid-cols-[1fr_140px] gap-2">
-                <Campo etiqueta={datos.tipoCliente === 'persona' ? 'Nombre completo' : 'Representante legal'} error={errores.repNombre}><input value={datos.repNombre} onChange={cambiar('repNombre')} className={inputCls} /></Campo>
-                <Campo etiqueta={datos.tipoCliente === 'persona' ? 'RUT' : 'RUT representante'} error={errores.repRut}><input value={datos.repRut} onChange={cambiar('repRut')} placeholder="12.345.678-9" className={inputCls} /></Campo>
+                <Campo campo="repNombre" falta={falta('repNombre')} etiqueta={datos.tipoCliente === 'persona' ? 'Nombre completo' : 'Representante legal'} error={errores.repNombre}><input value={datos.repNombre} onChange={cambiar('repNombre')} className={inputCls} /></Campo>
+                <Campo campo="repRut" falta={falta('repRut')} etiqueta={datos.tipoCliente === 'persona' ? 'RUT' : 'RUT representante'} error={errores.repRut}><input value={datos.repRut} onChange={cambiar('repRut')} placeholder="12.345.678-9" className={inputCls} /></Campo>
               </div>
               <div className="grid grid-cols-[1fr_170px] gap-2">
-                <Campo etiqueta="Domicilio donde vive el representante" error={errores.repDireccion}><input value={datos.repDireccion} onChange={cambiar('repDireccion')} placeholder="Calle y número" className={inputCls} /></Campo>
-                <Campo etiqueta="Comuna" error={errores.repComuna}>
+                <Campo campo="repDireccion" falta={falta('repDireccion')} etiqueta={datos.tipoCliente === 'persona' ? 'Domicilio donde vive' : 'Domicilio donde vive el representante'} ayuda="Su casa, no la oficina virtual. Queda guardado para la próxima renovación." error={errores.repDireccion}><input value={datos.repDireccion} onChange={cambiar('repDireccion')} placeholder="Calle y número" className={inputCls} /></Campo>
+                <Campo campo="repComuna" falta={falta('repComuna')} etiqueta="Comuna" ayuda="Elige de la lista: de ahí sale la región" error={errores.repComuna}>
                   <input list="ov-comunas" value={datos.repComuna} onChange={cambiar('repComuna')} className={inputCls} />
                 </Campo>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <Campo etiqueta="Correo" error={errores.repCorreo}><input type="email" value={datos.repCorreo} onChange={cambiar('repCorreo')} className={inputCls} /></Campo>
-                <Campo etiqueta="Teléfono" error={errores.repTelefono}><input value={datos.repTelefono} onChange={cambiar('repTelefono')} placeholder="+56 9 1234 5678" className={inputCls} /></Campo>
+                <Campo campo="repCorreo" falta={falta('repCorreo')} etiqueta="Correo" error={errores.repCorreo}><input type="email" value={datos.repCorreo} onChange={cambiar('repCorreo')} className={inputCls} /></Campo>
+                <Campo campo="repTelefono" falta={falta('repTelefono')} etiqueta="Teléfono" error={errores.repTelefono}><input value={datos.repTelefono} onChange={cambiar('repTelefono')} placeholder="+56 9 1234 5678" className={inputCls} /></Campo>
               </div>
-              <Campo etiqueta="Actividad y lugar real de operación (va en el Anexo A)" error={errores.operacion}>
+              <Campo campo="operacion" falta={falta('operacion')} etiqueta="Actividad y lugar real de operación (va en el Anexo A)" error={errores.operacion}>
                 <textarea value={datos.operacion || ''} onChange={cambiar('operacion')} rows={2} maxLength={600}
                   placeholder="Ej.: Asesorías contables a pymes; trabaja desde su casa en Ñuñoa."
                   className="w-full resize-y rounded-md border border-[#e5ddd0] bg-white px-2.5 py-1.5 text-[13px] text-slate-800 outline-none placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50" />
               </Campo>
-              <div className="rounded-lg border border-[#efe8dd] p-2.5">
+              <div className="rounded-lg border border-[#efe8dd] p-2.5" data-campo="giro">
                 <SelectorGiros valor={datos.actividades || []} onChange={cambiar('actividades')} error={errores.actividades} />
               </div>
               <datalist id="ov-comunas">{COMUNAS.map((c) => <option key={`${c.comuna}-${c.region}`} value={c.comuna} />)}</datalist>
@@ -593,10 +610,10 @@ function Paso({ n, titulo, listo, aviso, opcional, children }) {
   );
 }
 
-function Campo({ etiqueta, ayuda, error, children }) {
+function Campo({ etiqueta, ayuda, error, campo, falta, children }) {
   return (
-    <label className="block min-w-0">
-      <span className="mb-1 block text-[12px] text-slate-500">{etiqueta}</span>
+    <label className="block min-w-0" data-campo={campo}>
+      <span className="mb-1 block text-[12px] text-slate-500">{etiqueta}{falta && <span className="ml-1 font-medium text-rose-600">· falta</span>}</span>
       {children}
       {error ? <span className="mt-0.5 block text-[11.5px] text-rose-600">{error}</span> : ayuda ? <span className="mt-0.5 block text-[11px] text-slate-400">{ayuda}</span> : null}
     </label>
@@ -780,7 +797,7 @@ function PaginasPdf({ blob }) {
   return <div ref={caja} className="w-full" />;
 }
 
-function VistaContrato({ vista, faltan, pdf }) {
+function VistaContrato({ vista, faltan, pdf, onIr }) {
   return (
     <div className="flex h-[65vh] min-w-0 flex-col rounded-xl border border-[#efe8dd] bg-[#f4f1ec] lg:h-auto lg:min-h-0">
       <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#e9e2d6] px-4 py-2">
@@ -791,7 +808,16 @@ function VistaContrato({ vista, faltan, pdf }) {
       </div>
       {faltan.length > 0 && (
         <p className="mx-4 mt-3 flex items-start gap-1.5 rounded-lg bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
-          <AlertTriangle size={13} className="mt-px shrink-0" /> Para enviarlo falta: {[...new Set(faltan.map((k) => VistaEtiqueta[k] || k))].join(', ')}. En el PDF va entre corchetes.
+          <AlertTriangle size={13} className="mt-px shrink-0" />
+          <span>
+            Para enviarlo falta (clic para ir al campo):{' '}
+            {faltan.map((k, i) => (
+              <React.Fragment key={k}>
+                {i > 0 && ', '}
+                <button type="button" onClick={() => onIr?.(k)} className="font-medium underline decoration-rose-300 underline-offset-2 hover:text-rose-900">{VistaEtiqueta[k] || k}</button>
+              </React.Fragment>
+            ))}. En el PDF va entre corchetes.
+          </span>
         </p>
       )}
       {pdf.error && (
@@ -809,6 +835,6 @@ function VistaContrato({ vista, faltan, pdf }) {
 
 const VistaEtiqueta = {
   tipoCliente: 'tipo de cliente', razonSocial: 'razón social', rutEmpresa: 'RUT de la empresa', repNombre: 'representante',
-  repRut: 'RUT del representante', repDireccion: 'domicilio', repComuna: 'comuna', repRegion: 'comuna válida', repCorreo: 'correo',
+  repRut: 'RUT del representante', repDireccion: 'domicilio del representante', repComuna: 'comuna del representante', repRegion: 'comuna válida', repCorreo: 'correo',
   repTelefono: 'teléfono', giro: 'giro', codigoActividad: 'giro', operacion: 'actividad y lugar real', fechaContrato: 'fecha', inicioVigencia: 'inicio', finVigencia: 'último día',
 };

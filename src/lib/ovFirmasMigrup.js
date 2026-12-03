@@ -14,6 +14,7 @@
 // 53 pt de alto. Matías revisó la ubicación: va sobre la línea de firma, que
 // queda unos 13 pt sobre el nombre.
 import { cleanRut, validateRut } from './rut.js';
+import { nombreDocumentoMigrup } from './ovNombreArchivo.js';
 
 // 05-11-2026: medido en la pantalla de MiGrup (el recuadro arrastrable mide
 // 136,8 × 54,7 pt). Con 110 de ancho el recuadro quedaba ~13 pt a la derecha
@@ -60,9 +61,13 @@ export function posicionFirmas({ paginas, ancho, items = [], representante, clie
   };
 }
 
-/** MiGrup rechaza un `doctoNombre` de más de 20 caracteres. */
-export function nombreDocumento(codigo) {
-  const n = `${String(codigo || '').trim()}.pdf`;
+/**
+ * MiGrup rechaza un `doctoNombre` de más de 20 caracteres. Desde el 02-12-2026
+ * lleva el cliente («TRANSP MPC 0594.pdf») para encontrarlo en la lista de
+ * MiGrup; sin cliente queda como antes, solo el código. Ver src/lib/ovNombreArchivo.js.
+ */
+export function nombreDocumento(codigo, cliente = '', opciones = {}) {
+  const n = nombreDocumentoMigrup(codigo, cliente, opciones);
   return n.length <= LARGO_MAX_NOMBRE_DOC ? n : n.slice(-LARGO_MAX_NOMBRE_DOC);
 }
 

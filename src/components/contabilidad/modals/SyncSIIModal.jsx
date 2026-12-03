@@ -1,7 +1,8 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { DownloadCloud, RefreshCcw, CalendarDays, AlertCircle, ChevronRight } from 'lucide-react';
+import { API_BASE_URL } from '../../../../config.js';
 
 const MESES = [
   { value: '01', label: 'Enero' }, { value: '02', label: 'Febrero' },
@@ -19,7 +20,79 @@ const ANIOS = (() => {
   return Array.from({ length: 5 }, (_, i) => String(y - 3 + i));
 })();
 
-const SyncSIIModal = ({ isOpen, setIsOpen, onSync, isSyncing, empresaNombre }) => {
+// AVANCE DEL ROBOT (01-12-2026). La extracción es una sola petición larga y el
+// modal quedaba en «Extrayendo datos...» sin decir nada durante minutos. Ahora,
+// mientras dura, se consulta al servidor en qué mes y en qué módulo va.
+const useAvanceExtraccion = (activo, empresaId, sessionId) => {
+  const [avance, setAvance] = useState(null);
+  useEffect(() => {
+    if (!activo || !empresaId) { setAvance(null); return undefined; }
+    let vivo = true;
+    const consultar = async () => {
+      try {
+        const r = await fetch(`${API_BASE_URL}/sincronizar-sii/progreso-manual?empresaId=${encodeURIComponent(empresaId)}`,
+          { headers: { 'x-session-id': sessionId } });
+        const d = await r.json();
+        if (vivo && d?.success && d.etapa) setAvance(d);
+      } catch { /* sin avance no se rompe nada: queda el texto de siempre */ }
+    };
+    consultar();
+    const id = setInterval(consultar, 3000);
+    return () => { vivo = false; clearInterval(id); };
+  }, [activo, empresaId, sessionId]);
+  return avance;
+};
+
+const nombreMes = (m) => MESES.find(x => Number(x.value) === Number(m))?.label || m;
+
+const PanelAvance = ({ avance }) => {
+  if (!avance) {
+    return (
+      <div className="bg-slate-50 border border-[#efe8dd] rounded-xl px-4 py-3 text-xs text-slate-500">
+        Esperando el primer aviso del robot…
+      </div>
+    );
+  }
+  const pct = Math.max(0, Math.min(100, avance.porcentaje || 0));
+  const enMeses = avance.etapa === 'periodo';
+  const modulo = avance.modulo === 'compras' ? 'Compras' : avance.modulo === 'ventas' ? 'Ventas' : '—';
+  const hechos = Math.min(avance.periodosHechos || 0, avance.totalPeriodos || 0);
+  const segundos = avance.actualizadoEn ? Math.round((Date.now() - new Date(avance.actualizadoEn)) / 1000) : null;
+  return (
+    <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 space-y-2">
+      <div className="flex items-baseline justify-between">
+        <p className="text-xs font-black text-emerald-700 uppercase tracking-widest">Avance</p>
+        <p className="text-lg font-black text-emerald-700 tabular-nums">{pct}%</p>
+      </div>
+      <div className="h-2 rounded-full bg-emerald-100 overflow-hidden">
+        <div className="h-full bg-emerald-600 transition-all duration-700" style={{ width: `${pct}%` }} />
+      </div>
+      {enMeses && (
+        <div className="grid grid-cols-3 gap-2 text-[11px]">
+          <div><span className="block text-[9px] text-slate-400 font-black uppercase">Mes</span>
+            <span className="font-bold text-slate-800">{nombreMes(avance.mes)} {avance.anio}</span></div>
+          <div><span className="block text-[9px] text-slate-400 font-black uppercase">Módulo</span>
+            <span className="font-bold text-slate-800">{modulo}</span></div>
+          <div><span className="block text-[9px] text-slate-400 font-black uppercase">Meses listos</span>
+            <span className="font-bold text-slate-800 tabular-nums">{hechos} de {avance.totalPeriodos}</span></div>
+        </div>
+      )}
+      <p className="text-[11px] text-slate-600">
+        {avance.detalle}
+        {typeof avance.documentos === 'number' && ` · ${avance.documentos.toLocaleString('es-CL')} documento(s) recogidos`}
+      </p>
+      {enMeses && (
+        <p className="text-[10px] text-slate-400">Va de atrás hacia adelante: parte por el mes «Hasta» y termina en el «Desde».</p>
+      )}
+      {segundos !== null && segundos > 90 && (
+        <p className="text-[10px] text-amber-600 font-bold">Sin novedades del robot hace {Math.round(segundos / 60)} min: puede estar leyendo una tabla grande o haberse trabado.</p>
+      )}
+    </div>
+  );
+};
+
+const SyncSIIModal = ({ isOpen, setIsOpen, onSync, isSyncing, empresaNombre, empresaId, sessionId }) => {
+  const avance = useAvanceExtraccion(isOpen && isSyncing, empresaId, sessionId);
   const now = new Date();
   const mesActual = (now.getMonth() + 1).toString().padStart(2, '0');
   const anioActual = now.getFullYear().toString();
@@ -162,6 +235,9 @@ const SyncSIIModal = ({ isOpen, setIsOpen, onSync, isSyncing, empresaNombre }) =
               <p className="text-xs font-black text-amber-600">El rango máximo es 36 meses. Reduce el período seleccionado.</p>
             </div>
           )}
+
+          {/* AVANCE EN VIVO */}
+          {isSyncing && <PanelAvance avance={avance} />}
 
           {/* ADVERTENCIA ROBOT */}
           {esValido && totalMeses > 6 && (

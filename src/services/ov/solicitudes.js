@@ -33,6 +33,7 @@ import { generarContratoPdf } from './contratoPdf.js';
 import { validarExtras, textoExtras } from '../../lib/ovServiciosExtra.js';
 import { crearTarea, avisarEquipo } from './avisos.js';
 import * as correos from './correos.js';
+import { nombreDelClienteFila } from '../../lib/ovNombreArchivo.js';
 
 export class ErrorOv extends Error {
   constructor(mensaje, status = 400, extra = {}) { super(mensaje); this.status = status; this.extra = extra; }
@@ -758,7 +759,7 @@ export async function contratoPublico(token) {
       WHERE solicitud_id = $1 AND (tipo IN ('firmado', 'aceptado') OR (tipo = 'borrador' AND vigente))
       ORDER BY CASE tipo WHEN 'firmado' THEN 0 WHEN 'aceptado' THEN 1 ELSE 2 END, version DESC LIMIT 1`, [s.id]);
   if (!d) throw new ErrorOv('Todavía no hay un contrato generado.', 404);
-  return { ...d, codigo: s.codigo };
+  return { ...d, codigo: s.codigo, cliente: nombreDelClienteFila(s) };
 }
 
 // ---------------------------------------------------------------------------

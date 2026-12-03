@@ -8,7 +8,8 @@ import { Link } from 'react-router-dom';
 import { Loader2, Download, Upload, Send, UserPlus, XCircle, RotateCcw, Mail, ExternalLink } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
-import { ovAdmin, abrirBlob } from '@/services/ovApi';
+import { ovAdmin, descargarBlob } from '@/services/ovApi';
+import { nombreArchivoContrato, nombreDelCliente } from '@/lib/ovNombreArchivo';
 import { PanelLateral, Seccion, BTN, inputCls } from '@/components/admin/AdminUI';
 import { ETIQUETA_ESTADO, ETIQUETA_CATEGORIA, MAX_PDF_BYTES } from '@/lib/ovSolicitud';
 import { EstadoOv, Fila, textoDocumento, clp, fechaHora, fechaCorta, kb } from './comunesOv';
@@ -66,11 +67,14 @@ export default function DetalleSolicitudOv({ id, onCerrar, onCambio }) {
   };
 
   const s = d?.solicitud;
-  const descargar = (docId) => ovAdmin.documento(sid, docId).then(abrirBlob).catch((e) => toast({ variant: 'destructive', title: 'No se pudo descargar', description: e.message }));
+  // Se baja con el nombre del cliente (02-12-2026), no se abre en otra pestaña sin nombre.
+  const descargar = (doc) => ovAdmin.documento(sid, doc.id)
+    .then((b) => descargarBlob(b, nombreArchivoContrato({ codigo: s?.codigo, cliente: nombreDelCliente(s || {}), etapa: doc.tipo })))
+    .catch((e) => toast({ variant: 'destructive', title: 'No se pudo descargar', description: e.message }));
   const aceptado = d?.documentos?.find((x) => x.tipo === 'aceptado');
 
   const acciones = s ? [
-    s.estado === 'aceptada' && aceptado && <button key="bajar" className={BTN.secundario} onClick={() => descargar(aceptado.id)}><Download size={13} /> Contrato aceptado</button>,
+    s.estado === 'aceptada' && aceptado && <button key="bajar" className={BTN.secundario} onClick={() => descargar(aceptado)}><Download size={13} /> Contrato aceptado</button>,
     s.estado === 'aceptada' && <button key="migrup" disabled={!!ocupado} className={BTN.secundario} onClick={() => hacer('migrup', () => ovAdmin.migrupEnviado(sid, id), () => 'Marcada como enviada a MiGrup')}>{ocupado === 'migrup' ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Marcar enviado a MiGrup</button>,
     ['aceptada', 'en_firma'].includes(s.estado) && <button key="firmado" disabled={!!ocupado} className={BTN.primario} onClick={() => archivo.current?.click()}>{ocupado === 'firmado' ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />} Subir PDF firmado</button>,
     ['firmada', 'entregada', 'error'].includes(s.estado) && <button key="correo" disabled={!!ocupado} className={BTN.secundario} onClick={() => hacer('correo', () => ovAdmin.reenviarCorreo(sid, id), (r) => r.solicitud?.correoResultado || 'Correo reenviado')}>{ocupado === 'correo' ? <Loader2 size={13} className="animate-spin" /> : <Mail size={13} />} Reenviar correo final</button>,
@@ -159,7 +163,7 @@ export default function DetalleSolicitudOv({ id, onCerrar, onCambio }) {
                 {d.documentos.map((x) => (
                   <li key={x.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[12px]">
                     <span className="min-w-0 truncate text-slate-700">{TIPO_DOC[x.tipo]} v{x.version}{x.tipo === 'borrador' && !x.vigente ? ' (reemplazado)' : ''} · {fechaCorta(x.fechaContrato)} · {kb(x.tamano)} · <span className="font-mono text-slate-400" title={x.sha256}>{x.sha256.slice(0, 10)}</span></span>
-                    <button className="shrink-0 text-slate-500 hover:text-slate-900" onClick={() => descargar(x.id)} aria-label="Descargar"><Download size={14} /></button>
+                    <button className="shrink-0 text-slate-500 hover:text-slate-900" onClick={() => descargar(x)} aria-label="Descargar"><Download size={14} /></button>
                   </li>
                 ))}
               </ul>

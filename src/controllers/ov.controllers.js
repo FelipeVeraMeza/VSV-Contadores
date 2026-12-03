@@ -4,6 +4,7 @@
 import * as adm from '../services/ov/admin.js';
 import { ErrorOv } from '../services/ov/solicitudes.js';
 import { registrar } from '../utils/bitacora.js';
+import { nombreArchivoContrato, nombreDelClienteFila, disposicionPdf } from '../lib/ovNombreArchivo.js';
 
 const org = (req) => req.user?.organizacionId || null;
 const usuario = (req) => ({ usuarioId: req.user?.usuarioId || null, nombre: req.user?.nombre || null, rol: req.user?.rol || null });
@@ -64,7 +65,7 @@ export const reenviarEnlace = async (req, res) => {
 
 const enviarPdf = (res, contenido, nombre) => {
   res.set('Content-Type', 'application/pdf');
-  res.set('Content-Disposition', `inline; filename="${String(nombre).replace(/["\\\r\n]/g, '')}"`);
+  res.set('Content-Disposition', disposicionPdf(nombre));
   res.set('Cache-Control', 'private, no-store');
   return res.send(contenido);
 };
@@ -72,7 +73,7 @@ const enviarPdf = (res, contenido, nombre) => {
 export const documento = async (req, res) => {
   try {
     const d = await adm.documento(org(req), req.params.id);
-    return enviarPdf(res, d.contenido, `Contrato ${d.codigo} (${d.tipo} v${d.version}).pdf`);
+    return enviarPdf(res, d.contenido, nombreArchivoContrato({ codigo: d.codigo, cliente: nombreDelClienteFila(d), etapa: `${d.tipo} v${d.version}` }));
   } catch (e) { return responderError(res, e, 'documento'); }
 };
 

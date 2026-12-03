@@ -127,6 +127,19 @@ export const ovAdmin = {
   },
 };
 
+/**
+ * Descarga un blob con ese nombre de archivo (02-12-2026). Abrirlo en otra
+ * pestaña pierde el nombre: al guardarlo, el navegador propone un código al azar
+ * y después no hay cómo encontrar de qué cliente era.
+ */
+export function descargarBlob(blob, nombre) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = nombre || 'documento.pdf';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /** Abre un blob PDF en otra pestaña (y libera la URL después). */
 export function abrirBlob(blob) {
   const url = URL.createObjectURL(blob);
