@@ -9,40 +9,65 @@
 // ============================================================================
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, ExternalLink, Link2, Loader2, Search } from 'lucide-react';
-import { toast } from '@/components/ui/use-toast';
-import { Boton, EtiquetaEstado, Kpi, PanelLateral, Pildoras, Seccion, clp, fechaHora, inputCls } from '@/components/declaraciones/comunes';
-import { ESTADO_RENTA, TIPO_EVENTO_RENTA } from '@/lib/rentaFormulario';
-import { formatRut } from '@/lib/rut';
-import { rutaApp } from '@/lib/rutaApp';
 import {
-    agregarNovedadRentaApi, clavesRentaApi, clienteRentaApi, panelRentaApi, revisadoRentaApi,
+    ChevronRight, Copy, Download, ExternalLink, Link2, Loader2, Mail, MessageCircle, Search,
+} from 'lucide-react';
+import { toast } from '@/components/ui/use-toast';
+import { Boton, EtiquetaEstado, PanelLateral, Pildoras, Seccion, clp, fechaCorta, fechaHora, inputCls } from '@/components/declaraciones/comunes';
+import { ESTADO_RENTA, GRUPO_RENTA, TIPO_EVENTO_RENTA, anioDeLaRenta, filaExcelRenta, mensajeRenta } from '@/lib/rentaFormulario';
+import { formatRut } from '@/lib/rut';
+import { numeroParaWhatsapp } from '@/lib/whatsapp';
+import { FRONTEND_URL } from '../../../config.js';
+import {
+    agregarNovedadRentaApi, clavesRentaApi, clienteRentaApi, panelRentaApi, respuestasRentaApi, revisadoRentaApi,
 } from '@/services/rentaService';
+import { AgregarEmpresa, BotonRecordatorios, EtiquetaServicio, SeccionServicio, useCuentaServicio } from './ServicioRenta';
 
-export const enlaceFormulario = (rut) => `${window.location.origin}${rutaApp('/formulario-renta')}${rut ? `?rut=${rut.replace(/\./g, '')}` : ''}`;
+// Siempre el link de producción: es el que se le manda al cliente, también
+// cuando se trabaja en localhost.
+export const enlaceFormulario = (rut) => `${FRONTEND_URL}/formulario-renta${rut ? `?rut=${rut.replace(/\./g, '')}` : ''}`;
 
-export const copiarEnlace = async (rut) => {
+const copiarTexto = async (texto, titulo) => {
     try {
-        await navigator.clipboard.writeText(enlaceFormulario(rut));
-        toast({ title: 'Link copiado' });
-    } catch { toast({ variant: 'destructive', title: 'No se pudo copiar', description: enlaceFormulario(rut) }); }
+        if (!navigator.clipboard?.writeText) throw new Error('sin portapapeles');
+        await navigator.clipboard.writeText(texto);
+        toast({ title: titulo, duration: 1800 });
+    } catch { toast({ variant: 'destructive', title: 'No se pudo copiar', description: texto }); }
 };
+export const copiarEnlace = (rut) => copiarTexto(enlaceFormulario(rut), 'Link copiado');
+
+/** WhatsApp con el mensaje escrito: al número del cliente si lo tenemos, o para elegir a quién. */
+const linkWhatsapp = (mensaje, telefono) => `https://wa.me/${numeroParaWhatsapp(telefono || '') || ''}?text=${encodeURIComponent(mensaje)}`;
+const primerCorreo = (c) => String(c || '').split(/[;,\s]+/).find((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)) || '';
+const linkCorreo = (mensaje, correo, anio) => `mailto:${primerCorreo(correo)}?subject=${encodeURIComponent(`Operación Renta ${anioDeLaRenta(anio)} · formulario`)}&body=${encodeURIComponent(mensaje)}`;
+const mensajeDe = (anio, cliente) => mensajeRenta({ anio, enlace: enlaceFormulario(cliente?.rut), razonSocial: cliente?.razonSocial });
 
 export const usePanelRenta = (sid, anio) => useQuery({
     queryKey: ['renta-panel', anio], queryFn: () => panelRentaApi(sid, anio), enabled: !!sid,
 });
 
-/** «hoy», «ayer», «hace 5 días» */
-const haceCuanto = (v) => {
+const diasDesde = (v) => {
     const dia = (d) => Date.parse(`${new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Santiago' })}T12:00:00Z`);
-    const n = Math.round((dia(Date.now()) - dia(v)) / 86400000);
-    return n <= 0 ? 'hoy' : n === 1 ? 'ayer' : `hace ${n} días`;
+    return Math.round((dia(Date.now()) - dia(v)) / 86400000);
 };
+/** «hoy», «ayer», «hace 5 días» */
+const haceCuanto = (v) => { const n = diasDesde(v); return n <= 0 ? 'hoy' : n === 1 ? 'ayer' : `hace ${n} días`; };
 
 const textoEvento = (tipo, texto) => texto || TIPO_EVENTO_RENTA[tipo];
 const nombreClave = (k) => (k === 'empresa' ? 'empresa' : k === 'representante' ? 'representante legal' : `socio ${k.slice(5)}`);
+const porcentaje = (n, total) => (total ? Math.round((n * 100) / total) : 0);
 
-const Cargando = () => <Loader2 className="animate-spin text-slate-400" />;
+export const Cargando = () => (
+    <div className="flex items-center gap-2 py-10 text-[13px] text-slate-500"><Loader2 size={16} className="animate-spin" /> Cargando…</div>
+);
+
+/** «Externa» o «Sin contrato de renta» junto al nombre; las internas no llevan nada. */
+const MarcaGrupo = ({ grupo }) => (grupo && grupo !== 'interna' ? (
+    <span className={`ml-2 inline-block rounded px-1.5 py-px text-[11px] font-medium align-middle ${
+        grupo === 'externa' ? 'bg-slate-100 text-slate-600' : 'bg-amber-50 text-amber-800'}`}>{GRUPO_RENTA[grupo].corto}</span>
+) : null);
+
+const Vacio = ({ children }) => <p className="px-4 py-8 text-center text-[13px] text-slate-500">{children}</p>;
 
 const Dato = ({ label, children }) => (
     <div className="flex justify-between gap-4 border-b border-slate-100 py-1.5 text-[13px] last:border-0">
@@ -51,86 +76,202 @@ const Dato = ({ label, children }) => (
     </div>
 );
 
-/** Una fila de la lista de novedades o de «por revisar». */
-const FilaNovedad = ({ titulo, texto, fecha, onClick }) => (
-    <li className="border-t border-slate-100 first:border-0">
-        <button type="button" onClick={onClick} className="flex w-full justify-between gap-4 px-4 py-2 text-left text-[13px] hover:bg-slate-50">
-            <span className="min-w-0">
-                <span className="font-medium text-slate-900">{titulo}</span>
-                {texto && <span className="block break-words text-slate-600">{texto}</span>}
-            </span>
-            {fecha && <span className="shrink-0 text-[12px] text-slate-500" title={fechaHora(fecha)}>{haceCuanto(fecha)}</span>}
-        </button>
-    </li>
-);
+const BotonIcono = ({ titulo, onClick, href, children }) => {
+    const cls = 'inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900';
+    const parar = (e) => e.stopPropagation();
+    return href
+        ? <a href={href} target="_blank" rel="noreferrer" title={titulo} aria-label={titulo} onClick={parar} className={cls}>{children}</a>
+        : <button type="button" title={titulo} aria-label={titulo} onClick={(e) => { parar(e); onClick(); }} className={cls}>{children}</button>;
+};
 
-const quienYQue = (n) => `${textoEvento(n.tipo, n.texto)}${n.usuarioNombre ? ` · ${n.usuarioNombre}` : ''}`;
+// ---------------------------------------------------------------------------
+// EL LINK DEL FORMULARIO · arriba del Dashboard y en «Formulario»
+// ---------------------------------------------------------------------------
+export const TarjetaEnlace = ({ anio, compacta = false }) => {
+    const mensaje = mensajeRenta({ anio, enlace: enlaceFormulario() });
+    return (
+        <section className="rounded-xl border border-[#efe8dd] bg-white px-4 py-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <div className="min-w-0 flex-1">
+                    <p className="text-[12px] font-medium text-slate-500">Formulario para clientes · Renta {anioDeLaRenta(anio)}</p>
+                    <a href={enlaceFormulario()} target="_blank" rel="noreferrer"
+                        className="block truncate text-[14px] font-medium text-[#158240] hover:underline">{enlaceFormulario()}</a>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                    <Boton primario onClick={() => copiarEnlace()}><Link2 size={13} /> Copiar link</Boton>
+                    <a href={linkWhatsapp(mensaje)} target="_blank" rel="noreferrer"
+                        className="flex items-center gap-1.5 rounded-lg border border-[#efe8dd] bg-white px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50">
+                        <MessageCircle size={13} /> Compartir por WhatsApp
+                    </a>
+                    {!compacta && (
+                        <a href={enlaceFormulario()} target="_blank" rel="noreferrer"
+                            className="flex items-center gap-1.5 rounded-lg border border-[#efe8dd] bg-white px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50">
+                            <ExternalLink size={13} /> Abrir
+                        </a>
+                    )}
+                </div>
+            </div>
+        </section>
+    );
+};
 
 // ---------------------------------------------------------------------------
 // DASHBOARD
 // ---------------------------------------------------------------------------
-export const DashboardRenta = ({ data, anio, onAbrir, onIr }) => {
+// La barra va del estado menos avanzado al más avanzado: un solo verde que se
+// oscurece, y «sin abrir» en gris. Cada parte lleva su % adentro si cabe.
+const BARRA = {
+    sin_abrir: { fondo: '#e2e8f0', texto: '#334155' },
+    abierto:   { fondo: '#a7f3d0', texto: '#064e3b' },
+    recibido:  { fondo: '#34d399', texto: '#064e3b' },
+    revisado:  { fondo: '#047857', texto: '#ffffff' },
+};
+
+const BarraAvance = ({ cuenta, total, onIr }) => {
+    const partes = Object.keys(ESTADO_RENTA).map((id) => ({ id, n: cuenta[id] || 0 })).filter((p) => p.n > 0);
+    const resumen = partes.map((p) => `${ESTADO_RENTA[p.id].label}: ${p.n} (${porcentaje(p.n, total)}%)`).join(', ');
+    return (
+        <div>
+            <div role="img" aria-label={`Avance de la cartera. ${resumen}`} className="flex h-7 gap-[2px] overflow-hidden rounded-md bg-white">
+                {partes.map((p) => {
+                    const pct = porcentaje(p.n, total);
+                    return (
+                        <button key={p.id} type="button" onClick={() => onIr('clientes', { estado: p.id })}
+                            title={`${ESTADO_RENTA[p.id].label}: ${p.n} de ${total} (${pct}%)`}
+                            style={{ width: `${(p.n * 100) / total}%`, background: BARRA[p.id].fondo, color: BARRA[p.id].texto }}
+                            className="flex min-w-[6px] items-center rounded-[4px] px-2 text-[12px] font-medium hover:opacity-90">
+                            {pct >= 8 && `${pct}%`}
+                        </button>
+                    );
+                })}
+            </div>
+            <ul className="mt-2.5 flex flex-wrap gap-x-5 gap-y-1 text-[12px] text-slate-600">
+                {Object.entries(ESTADO_RENTA).map(([id, info]) => (
+                    <li key={id} className="flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-sm" style={{ background: BARRA[id].fondo }} />
+                        {info.label} <span className="text-slate-900">{cuenta[id] || 0}</span>
+                    </li>
+                ))}
+            </ul>
+        </div>
+    );
+};
+
+const Indicador = ({ label, valor, detalle, onClick }) => (
+    <button type="button" onClick={onClick}
+        className="rounded-xl border border-[#efe8dd] bg-white px-4 py-3 text-left transition-colors hover:border-slate-300">
+        <p className="text-[12px] text-slate-500">{label}</p>
+        <p className="mt-0.5 text-2xl font-semibold leading-tight text-slate-900">{valor}</p>
+        {detalle && <p className="mt-0.5 text-[12px] text-slate-500">{detalle}</p>}
+    </button>
+);
+
+const ListaTrabajo = ({ titulo, total, vacio, filas, onVerTodas }) => (
+    <Seccion titulo={`${titulo} · ${total}`} className="overflow-hidden"
+        extra={total > filas.length && <button type="button" onClick={onVerTodas} className="flex items-center gap-0.5 text-[12px] text-slate-600 hover:text-slate-900">Ver todos <ChevronRight size={13} /></button>}>
+        {filas.length ? <ol className="-mx-4 -my-3 divide-y divide-slate-100">{filas}</ol> : <p className="text-[13px] text-slate-500">{vacio}</p>}
+    </Seccion>
+);
+
+const FilaTrabajo = ({ titulo, detalle, derecha, onClick, acciones }) => (
+    <li>
+        <div role="button" tabIndex={0} onClick={onClick} onKeyDown={(e) => e.key === 'Enter' && onClick()}
+            className="flex cursor-pointer items-center gap-3 px-4 py-2 text-[13px] hover:bg-slate-50">
+            <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium text-slate-900">{titulo}</span>
+                {detalle && <span className="block truncate text-slate-500">{detalle}</span>}
+            </span>
+            {acciones}
+            {derecha && <span className="shrink-0 text-[12px] text-slate-500">{derecha}</span>}
+        </div>
+    </li>
+);
+
+export const DashboardRenta = ({ sid, data, anio, onAbrir, onIr, onAbrirExterna }) => {
+    // El avance del formulario se mide sobre quienes tienen la renta contratada.
+    const contratados = useMemo(() => data.clientes.filter((c) => c.grupo !== 'sin_contrato'), [data]);
     const cuenta = useMemo(() => {
         const n = {};
-        for (const c of data.clientes) n[c.estado] = (n[c.estado] || 0) + 1;
+        for (const c of contratados) n[c.estado] = (n[c.estado] || 0) + 1;
         return n;
-    }, [data]);
-    const total = data.clientes.length;
+    }, [contratados]);
+    const servicio = useCuentaServicio(data.clientes);
+    const externas = data.externas || [];
+    const total = contratados.length;
     const respondieron = (cuenta.recibido || 0) + (cuenta.revisado || 0);
-    const pct = total ? Math.round((respondieron / total) * 100) : 0;
     const porRevisar = data.clientes.filter((c) => c.estado === 'recibido')
         .sort((a, b) => String(a.enviadoAt).localeCompare(String(b.enviadoAt)));
+    const seguimiento = data.clientes.filter((c) => c.estado === 'abierto')
+        .sort((a, b) => String(a.abiertoAt).localeCompare(String(b.abiertoAt)));
     const repetidos = data.clientes.filter((c) => c.version > 1).length;
+    const N = 6;
 
     return (
         <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+            <TarjetaEnlace anio={anio} />
+
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                <Indicador label="Renta contratada" valor={servicio.contratadas} detalle="pagaron el link o marcadas a mano" onClick={() => onIr('clientes')} />
+                <Indicador label="Link de pago enviado" valor={servicio.link} detalle={servicio.link ? `${clp(servicio.porCobrar)} por cobrar` : 'nadie esperando pagar'} onClick={() => onIr('clientes')} />
+                <Indicador label="Por contratar" valor={servicio.porContratar} detalle="sin link todavía" onClick={() => onIr('clientes')} />
+                <Indicador label="Externas por dar de alta" valor={externas.length} detalle="llenaron el formulario largo" onClick={() => onIr('externas')} />
+            </div>
+            <div className="flex justify-end"><BotonRecordatorios sid={sid} anio={anio} /></div>
+
+            <section className="rounded-xl border border-[#efe8dd] bg-white px-5 py-4">
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                        <p className="text-[12px] font-medium text-slate-500">Respondieron el formulario</p>
+                        <p className="text-5xl font-semibold leading-none text-slate-900">{porcentaje(respondieron, total)}%</p>
+                        <p className="mt-1.5 text-[13px] text-slate-600">{respondieron} de {total} clientes con la renta contratada</p>
+                    </div>
+                    {repetidos > 0 && (
+                        <button type="button" onClick={() => onIr('clientes')} className="text-[12px] text-amber-800 hover:underline">
+                            {repetidos} lo envi{repetidos === 1 ? 'ó' : 'aron'} más de una vez
+                        </button>
+                    )}
+                </div>
+                <div className="mt-4"><BarraAvance cuenta={cuenta} total={total} onIr={onIr} /></div>
+            </section>
+
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                 {Object.entries(ESTADO_RENTA).map(([id, info]) => (
-                    <Kpi key={id} label={info.label} value={cuenta[id] || 0} onClick={() => onIr('clientes', { estado: id })} />
+                    <Indicador key={id} label={info.label} valor={cuenta[id] || 0}
+                        detalle={`${porcentaje(cuenta[id] || 0, total)}% del total`} onClick={() => onIr('clientes', { estado: id })} />
                 ))}
             </div>
-            <Seccion titulo={`Avance de la renta ${anio}`}>
-                <div className="flex items-baseline justify-between gap-3 text-[13px]">
-                    <span className="text-slate-700">{respondieron} de {total} clientes enviaron el formulario</span>
-                    <span className="font-semibold tabular-nums text-slate-900">{pct}%</span>
-                </div>
-                <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
-                    <div className="h-full bg-emerald-500 transition-all" style={{ width: `${pct}%` }} />
-                </div>
-                {repetidos > 0 && (
-                    <p className="mt-2 text-[12px] text-amber-800">{repetidos} cliente{repetidos === 1 ? '' : 's'} lo envió más de una vez.</p>
-                )}
-            </Seccion>
+
             <div className="grid items-start gap-4 lg:grid-cols-2">
-                <Seccion titulo={`Por revisar · ${porRevisar.length}`} className="overflow-hidden">
-                    {porRevisar.length ? (
-                        <ol className="-mx-4 -my-3">
-                            {porRevisar.slice(0, 8).map((c) => (
-                                <FilaNovedad key={c.id} titulo={c.razonSocial} fecha={c.enviadoAt}
-                                    texto={c.version > 1 ? `${c.version} envíos` : null} onClick={() => onAbrir(c)} />
-                            ))}
-                        </ol>
-                    ) : <p className="text-[13px] text-slate-500">No hay formularios esperando revisión.</p>}
-                    {porRevisar.length > 8 && (
-                        <button type="button" onClick={() => onIr('clientes', { estado: 'recibido' })}
-                            className="mt-3 flex items-center gap-1 text-[12px] text-slate-600 hover:text-slate-900">Ver los {porRevisar.length} <ChevronRight size={13} /></button>
-                    )}
-                </Seccion>
-                <Seccion titulo="Últimas novedades" className="overflow-hidden">
-                    {data.novedades.length ? (
-                        <ol className="-mx-4 -my-3">
-                            {data.novedades.slice(0, 8).map((n) => (
-                                <FilaNovedad key={n.id} titulo={n.razonSocial} texto={quienYQue(n)} fecha={n.createdAt}
-                                    onClick={() => onAbrir(data.clientes.find((c) => c.id === n.empresaId))} />
-                            ))}
-                        </ol>
-                    ) : <p className="text-[13px] text-slate-500">Todavía no hay movimientos de la renta {anio}.</p>}
-                    {data.novedades.length > 8 && (
-                        <button type="button" onClick={() => onIr('novedades')}
-                            className="mt-3 flex items-center gap-1 text-[12px] text-slate-600 hover:text-slate-900">Ver todas <ChevronRight size={13} /></button>
-                    )}
-                </Seccion>
+                <ListaTrabajo titulo="Por revisar" total={porRevisar.length} vacio="No hay formularios esperando revisión."
+                    onVerTodas={() => onIr('clientes', { estado: 'recibido' })}
+                    filas={porRevisar.slice(0, N).map((c) => (
+                        <FilaTrabajo key={c.id} titulo={c.razonSocial} onClick={() => onAbrir(c)}
+                            detalle={`Enviado el ${fechaCorta(c.enviadoAt)}${c.version > 1 ? ` · ${c.version} envíos` : ''}`}
+                            derecha={diasDesde(c.enviadoAt) > 0 ? `esperando ${haceCuanto(c.enviadoAt).replace('hace ', '')}` : 'hoy'} />
+                    ))} />
+                <ListaTrabajo titulo="Lo abrieron y no lo enviaron" total={seguimiento.length}
+                    vacio="Nadie quedó a medias." onVerTodas={() => onIr('clientes', { estado: 'abierto' })}
+                    filas={seguimiento.slice(0, N).map((c) => (
+                        <FilaTrabajo key={c.id} titulo={c.razonSocial} onClick={() => onAbrir(c)}
+                            detalle={`Lo abrió ${haceCuanto(c.abiertoAt)}`}
+                            acciones={<BotonIcono titulo="Recordarle por WhatsApp" href={linkWhatsapp(mensajeDe(anio, c), c.telefono)}><MessageCircle size={15} /></BotonIcono>} />
+                    ))} />
             </div>
+
+            {externas.length > 0 && (
+                <ListaTrabajo titulo="Externas por dar de alta" total={externas.length} vacio="" onVerTodas={() => onIr('externas')}
+                    filas={externas.slice(0, N).map((x) => (
+                        <FilaTrabajo key={x.id} titulo={x.razonSocial} onClick={() => onAbrirExterna(x)}
+                            detalle={`${x.rut} · ${x.correo || 'sin correo'}`} derecha={haceCuanto(x.createdAt)} />
+                    ))} />
+            )}
+
+            <ListaTrabajo titulo="Últimas novedades" total={data.novedades.length} vacio={`Todavía no hay movimientos de la renta ${anioDeLaRenta(anio)}.`}
+                onVerTodas={() => onIr('novedades')}
+                filas={data.novedades.slice(0, N).map((n) => (
+                    <FilaTrabajo key={n.id} titulo={n.razonSocial} detalle={`${textoEvento(n.tipo, n.texto)}${n.usuarioNombre ? ` · ${n.usuarioNombre}` : ''}`}
+                        derecha={haceCuanto(n.createdAt)} onClick={() => onAbrir(data.clientes.find((c) => c.id === n.empresaId))} />
+                ))} />
         </div>
     );
 };
@@ -141,17 +282,42 @@ export const DashboardRenta = ({ data, anio, onAbrir, onIr }) => {
 const calza = (q, nombre, rut) => !q || `${nombre} ${rut || ''} ${(rut || '').replace(/\./g, '')}`.toLowerCase().includes(q);
 
 const Buscador = ({ valor, onChange }) => (
-    <div className="relative min-w-[200px] flex-1">
+    <div className="relative min-w-[220px] flex-1">
         <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-        <input value={valor} onChange={(e) => onChange(e.target.value)} aria-label="Buscar cliente" placeholder="Buscar cliente" className={`${inputCls} pl-8`} />
+        <input value={valor} onChange={(e) => onChange(e.target.value)} aria-label="Buscar cliente" placeholder="Buscar por nombre o RUT" className={`${inputCls} pl-8`} />
     </div>
 );
 
-export const ClientesRenta = ({ data, estado, onEstado, onAbrir }) => {
+const ORDEN = {
+    nombre: { label: 'Nombre', fn: (a, b) => a.razonSocial.localeCompare(b.razonSocial, 'es') },
+    movimiento: { label: 'Último movimiento', fn: (a, b) => String(b.ultimoAt || '').localeCompare(String(a.ultimoAt || '')) },
+    estado: { label: 'Estado', fn: (a, b) => Object.keys(ESTADO_RENTA).indexOf(b.estado) - Object.keys(ESTADO_RENTA).indexOf(a.estado) },
+};
+
+const descargarExcel = async (sid, anio) => {
+    const { respuestas } = await respuestasRentaApi(sid, anio);
+    if (!respuestas.length) { toast({ title: 'Todavía no hay respuestas', description: `Nadie ha enviado el formulario de la renta ${anioDeLaRenta(anio)}.` }); return; }
+    const { utils, writeFile } = await import('xlsx');
+    const socios = Math.max(4, ...respuestas.map((r) => r.datos?.cantidadSocios || 0));
+    const hoja = utils.json_to_sheet(respuestas.map((r) => filaExcelRenta({ ...r, anio }, socios)));
+    hoja['!cols'] = Object.keys(hoja).filter((k) => /^[A-Z]+1$/.test(k)).map(() => ({ wch: 22 }));
+    const libro = utils.book_new();
+    utils.book_append_sheet(libro, hoja, `Renta ${anioDeLaRenta(anio)}`);
+    writeFile(libro, `Operacion Renta ${anioDeLaRenta(anio)}.xlsx`);
+};
+
+export const ClientesRenta = ({ sid, data, anio, estado, onEstado, onAbrir }) => {
     const [buscar, setBuscar] = useState('');
+    const [orden, setOrden] = useState('nombre');
+    const [bajando, setBajando] = useState(false);
     const q = buscar.trim().toLowerCase();
     const cuenta = (id) => data.clientes.filter((c) => c.estado === id).length;
-    const clientes = data.clientes.filter((c) => (!estado || c.estado === estado) && calza(q, c.razonSocial, c.rut));
+    const clientes = data.clientes.filter((c) => (!estado || c.estado === estado) && calza(q, c.razonSocial, c.rut))
+        .sort(ORDEN[orden].fn);
+    const bajar = async () => {
+        setBajando(true);
+        try { await descargarExcel(sid, anio); } catch (e) { toast({ variant: 'destructive', title: 'No se pudo descargar', description: e.message }); } finally { setBajando(false); }
+    };
     return (
         <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -160,113 +326,186 @@ export const ClientesRenta = ({ data, estado, onEstado, onAbrir }) => {
                     ...Object.entries(ESTADO_RENTA).map(([id, info]) => ({ id, label: info.label, n: cuenta(id) })),
                 ]} />
                 <Buscador valor={buscar} onChange={setBuscar} />
+                <select value={orden} onChange={(e) => setOrden(e.target.value)} aria-label="Ordenar por" className={`${inputCls} !w-auto`}>
+                    {Object.entries(ORDEN).map(([id, o]) => <option key={id} value={id}>Ordenar: {o.label}</option>)}
+                </select>
+                <Boton onClick={bajar} cargando={bajando}><Download size={13} /> Descargar Excel</Boton>
+                <AgregarEmpresa sid={sid} anio={anio} onAbrir={onAbrir} />
             </div>
             <div className="overflow-x-auto rounded-xl border border-[#efe8dd] bg-white">
-                <table className="w-full min-w-[680px] text-left text-[13px]">
+                <table className="w-full min-w-[980px] text-left text-[13px]">
                     <thead className="bg-slate-50 text-[12px] text-slate-500">
-                        <tr>{['Cliente', 'Formulario', 'Último movimiento', 'Responsable'].map((t) => <th key={t} className="px-4 py-2 font-medium">{t}</th>)}</tr>
+                        <tr>
+                            {['Cliente', 'Servicio', 'Formulario', 'Enviado', 'Último movimiento', 'Responsable', ''].map((t, i) => (
+                                <th key={i} className="px-4 py-2 font-medium">{t}</th>
+                            ))}
+                        </tr>
                     </thead>
                     <tbody>
                         {clientes.map((c) => (
                             <tr key={c.id} onClick={() => onAbrir(c)} className="cursor-pointer border-t border-slate-100 hover:bg-slate-50">
                                 <td className="px-4 py-2">
                                     <button type="button" className="text-left font-medium text-slate-900 hover:underline">{c.razonSocial}</button>
+                                    <MarcaGrupo grupo={c.grupo} />
                                     <span className="block text-[12px] text-slate-500">{c.rut}</span>
+                                </td>
+                                <td className="whitespace-nowrap px-4 py-2">
+                                    <EtiquetaServicio estado={c.servicio} />
+                                    {c.precioNeto && <span className="block text-[12px] text-slate-500">{clp(c.precioNeto)} + IVA</span>}
+                                    {['error', 'tarea_manual'].includes(c.docEstado) && <span className="block text-[12px] font-medium text-red-600">Factura por revisar</span>}
                                 </td>
                                 <td className="whitespace-nowrap px-4 py-2">
                                     <EtiquetaEstado info={ESTADO_RENTA[c.estado]} />
                                     {c.version > 1 && <span className="ml-2 text-[12px] font-medium text-amber-700">{c.version} envíos</span>}
                                 </td>
-                                <td className="px-4 py-2 text-slate-700">
-                                    {c.ultimoAt && <>
+                                <td className="whitespace-nowrap px-4 py-2 text-slate-700">
+                                    {c.enviadoAt ? fechaCorta(c.enviadoAt) : <span className="text-slate-400">—</span>}
+                                    {c.revisadoPor && <span className="block text-[12px] text-slate-500">Revisó {c.revisadoPor}</span>}
+                                </td>
+                                <td className="max-w-[260px] px-4 py-2 text-slate-700">
+                                    {c.ultimoAt ? <>
                                         <span className="line-clamp-1">{textoEvento(c.ultimoTipo, c.ultimoTexto)}</span>
                                         <span className="text-[12px] text-slate-500" title={fechaHora(c.ultimoAt)}>{haceCuanto(c.ultimoAt)}</span>
-                                    </>}
+                                    </> : <span className="text-slate-400">—</span>}
                                 </td>
-                                <td className="px-4 py-2 text-slate-600">{c.responsable}</td>
+                                <td className="px-4 py-2 text-slate-600">{c.responsable || <span className="text-slate-400">—</span>}</td>
+                                <td className="whitespace-nowrap px-2 py-2 text-right">
+                                    <BotonIcono titulo="Copiar su link" onClick={() => copiarEnlace(c.rut)}><Copy size={15} /></BotonIcono>
+                                    <BotonIcono titulo="Enviar por WhatsApp" href={linkWhatsapp(mensajeDe(anio, c), c.telefono)}><MessageCircle size={15} /></BotonIcono>
+                                    {primerCorreo(c.correo) && <BotonIcono titulo="Enviar por correo" href={linkCorreo(mensajeDe(anio, c), c.correo, anio)}><Mail size={15} /></BotonIcono>}
+                                </td>
                             </tr>
                         ))}
                     </tbody>
                 </table>
-                {!clientes.length && <p className="px-4 py-6 text-center text-[13px] text-slate-500">Ningún cliente calza con la búsqueda.</p>}
+                {!clientes.length && <Vacio>Ningún cliente calza con la búsqueda.</Vacio>}
             </div>
+            <p className="text-[12px] text-slate-500">
+                El Excel trae el último envío de cada cliente con las columnas de la planilla de siempre. Las claves no van: solo dice si las envió.
+            </p>
         </div>
     );
 };
 
 // ---------------------------------------------------------------------------
-// NOVEDADES
+// NOVEDADES · agrupadas por día
 // ---------------------------------------------------------------------------
+const FILTROS_NOVEDAD = {
+    todas: { label: 'Todas', tipos: null },
+    envio: { label: 'Envíos', tipos: ['envio', 'reenvio'] },
+    apertura: { label: 'Aperturas', tipos: ['apertura'] },
+    novedad: { label: 'Del equipo', tipos: ['novedad', 'revisado'] },
+};
+
+const nombreDia = (v) => {
+    const n = diasDesde(v);
+    if (n <= 0) return 'Hoy';
+    if (n === 1) return 'Ayer';
+    const t = new Date(v).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Santiago' });
+    return t.charAt(0).toUpperCase() + t.slice(1);
+};
+
 export const NovedadesRenta = ({ data, anio, onAbrir }) => {
     const [buscar, setBuscar] = useState('');
+    const [filtro, setFiltro] = useState('todas');
     const q = buscar.trim().toLowerCase();
-    const novedades = data.novedades.filter((n) => calza(q, n.razonSocial));
+    const { tipos } = FILTROS_NOVEDAD[filtro];
+    const novedades = data.novedades.filter((n) => calza(q, n.razonSocial) && (!tipos || tipos.includes(n.tipo)));
+    const dias = [];
+    for (const n of novedades) {
+        const d = nombreDia(n.createdAt);
+        if (dias.at(-1)?.dia !== d) dias.push({ dia: d, items: [] });
+        dias.at(-1).items.push(n);
+    }
     return (
         <div className="space-y-3">
-            <Buscador valor={buscar} onChange={setBuscar} />
-            <ol className="rounded-xl border border-[#efe8dd] bg-white">
-                {novedades.map((n) => (
-                    <FilaNovedad key={n.id} titulo={n.razonSocial} texto={quienYQue(n)} fecha={n.createdAt}
-                        onClick={() => onAbrir(data.clientes.find((c) => c.id === n.empresaId))} />
-                ))}
-                {!novedades.length && <li className="px-4 py-6 text-center text-[13px] text-slate-500">Sin novedades de la renta {anio}.</li>}
-            </ol>
+            <div className="flex flex-wrap items-center gap-2">
+                <Pildoras valor={filtro} onChange={setFiltro} opciones={Object.entries(FILTROS_NOVEDAD).map(([id, f]) => ({
+                    id, label: f.label, n: f.tipos ? data.novedades.filter((x) => f.tipos.includes(x.tipo)).length : data.novedades.length,
+                }))} />
+                <Buscador valor={buscar} onChange={setBuscar} />
+            </div>
+            {!dias.length && <div className="rounded-xl border border-[#efe8dd] bg-white"><Vacio>Sin novedades de la renta {anioDeLaRenta(anio)} con este filtro.</Vacio></div>}
+            {dias.map(({ dia, items }) => (
+                <section key={dia}>
+                    <h3 className="mb-1.5 text-[12px] font-medium text-slate-500">{dia}</h3>
+                    <ol className="divide-y divide-slate-100 rounded-xl border border-[#efe8dd] bg-white">
+                        {items.map((n) => (
+                            <FilaTrabajo key={n.id} titulo={n.razonSocial}
+                                detalle={`${textoEvento(n.tipo, n.texto)}${n.usuarioNombre ? ` · ${n.usuarioNombre}` : ''}`}
+                                derecha={new Date(n.createdAt).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Santiago' })}
+                                onClick={() => onAbrir(data.clientes.find((c) => c.id === n.empresaId))} />
+                        ))}
+                    </ol>
+                </section>
+            ))}
         </div>
     );
 };
 
 // ---------------------------------------------------------------------------
-// FORMULARIO · el link y lo que se le pregunta al cliente
+// FORMULARIO · el link, el mensaje para mandarlo y lo que se pregunta
 // ---------------------------------------------------------------------------
 const PREGUNTAS = [
-    ['Datos de la empresa', 'Correo, RUT del representante legal y las claves del SII de la empresa y del representante. Lo que ya está en la ficha se muestra tapado y lo puede dejar igual.'],
-    ['Socios', 'Cantidad de socios; RUT, clave del SII y total de retiros de cada uno; si participan en otras empresas; otros ingresos con su detalle y monto anual.'],
+    ['Datos de la empresa', 'Correo, RUT del representante legal y claves del SII de la empresa y del representante. Lo que ya está en la ficha aparece confirmado, tapado, y solo se cambia si el cliente lo pide.'],
+    ['Socios', 'Cantidad de socios; RUT, clave del SII y total de retiros de cada uno; participación en otras empresas; otros ingresos con su detalle y monto anual.'],
     ['Gastos del año', 'Trabajadores y total de remuneraciones; arriendo con ROL y RUT del propietario; gastos sin factura.'],
 ];
 
-export const FormularioEnlace = () => (
-    <div className="max-w-3xl space-y-4">
-        <Seccion titulo="Link para los clientes">
-            <p className="mb-3 text-[13px] text-slate-600">
-                El cliente entra con el RUT de su empresa, sin cuenta. Desde el detalle de cada cliente
-                puedes copiar su link con el RUT ya puesto.
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-                <code className="min-w-0 flex-1 truncate rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[12px] text-slate-700">{enlaceFormulario()}</code>
-                <Boton primario onClick={() => copiarEnlace()}><Link2 size={13} /> Copiar</Boton>
-                <a href={enlaceFormulario()} target="_blank" rel="noreferrer"
-                    className="flex items-center gap-1.5 rounded-lg border border-[#efe8dd] bg-white px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50">
-                    <ExternalLink size={13} /> Abrir
-                </a>
-            </div>
-        </Seccion>
-        <Seccion titulo="Qué se le pregunta">
-            {PREGUNTAS.map(([t, d]) => (
-                <div key={t} className="border-b border-slate-100 py-2 last:border-0">
-                    <p className="text-[13px] font-medium text-slate-900">{t}</p>
-                    <p className="text-[13px] text-slate-600">{d}</p>
+export const FormularioEnlace = ({ anio }) => {
+    const mensaje = mensajeRenta({ anio, enlace: enlaceFormulario() });
+    return (
+        <div className="max-w-3xl space-y-4">
+            <TarjetaEnlace anio={anio} />
+            <Seccion titulo="Mensaje sugerido" extra={
+                <div className="flex gap-2">
+                    <Boton onClick={() => copiarTexto(mensaje, 'Mensaje copiado')}><Copy size={13} /> Copiar mensaje</Boton>
+                    <a href={linkWhatsapp(mensaje)} target="_blank" rel="noreferrer"
+                        className="flex items-center gap-1.5 rounded-lg border border-[#efe8dd] bg-white px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50">
+                        <MessageCircle size={13} /> WhatsApp
+                    </a>
                 </div>
-            ))}
-            <p className="mt-2 text-[12px] text-slate-500">
-                Se responde una vez por año tributario. Si el cliente lo envía de nuevo, queda como otro envío y el anterior se conserva.
-                Las respuestas no cambian la ficha del cliente: quedan para que el equipo las revise.
-            </p>
-        </Seccion>
-    </div>
-);
+            }>
+                <p className="whitespace-pre-line rounded-lg bg-slate-50 px-3 py-2.5 text-[13px] leading-relaxed text-slate-700">{mensaje}</p>
+                <p className="mt-2 text-[12px] text-slate-500">
+                    Desde «Clientes» cada cliente tiene su propio link y mensaje, con su RUT ya puesto y su nombre en el texto.
+                </p>
+            </Seccion>
+            <Seccion titulo="Qué se le pregunta">
+                {PREGUNTAS.map(([t, d]) => (
+                    <div key={t} className="border-b border-slate-100 py-2 last:border-0">
+                        <p className="text-[13px] font-medium text-slate-900">{t}</p>
+                        <p className="text-[13px] text-slate-600">{d}</p>
+                    </div>
+                ))}
+            </Seccion>
+            <Seccion titulo="Cómo funciona">
+                <ul className="list-disc space-y-1 pl-5 text-[13px] text-slate-600">
+                    <li>El cliente entra con el RUT de su empresa; no necesita cuenta.</li>
+                    <li>Es un solo link para todos. Si el RUT no está entre nuestros clientes, le aparece el formulario para empresas nuevas y queda en «Externas» para que el equipo la dé de alta.</li>
+                    <li>Se responde una vez por año tributario. Si lo envía de nuevo, queda como otro envío y el anterior se conserva.</li>
+                    <li>Las respuestas no cambian la ficha del cliente: quedan aquí para que el equipo las revise.</li>
+                    <li>Las claves se guardan cifradas. Cada vez que alguien las mira, queda registrado.</li>
+                </ul>
+            </Seccion>
+        </div>
+    );
+};
 
 // ---------------------------------------------------------------------------
 // DETALLE DE UN CLIENTE (panel lateral)
 // ---------------------------------------------------------------------------
 const Respuestas = ({ datos: d, empresa }) => {
-    const clave = (k, enFicha) => (d.clavesEnviadas.includes(k) ? 'La envió' : enFicha ? 'La de la ficha' : <span className="text-red-600">Falta</span>);
-    const cambio = (c) => (d.cambios.includes(c) ? <span className="text-amber-700"> · lo escribió el cliente</span> : null);
+    const clave = (k, enFicha) => (d.clavesEnviadas.includes(k) ? 'La envió' : enFicha ? 'En la ficha' : <span className="text-red-600">Falta</span>);
+    const cambio = (c) => (d.cambios.includes(c) ? <span className="text-amber-700"> · distinto a la ficha</span> : null);
     return (
         <>
+            <p className="pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Empresa</p>
             <Dato label="Correo">{d.correo}{cambio('correo')}</Dato>
             <Dato label="Clave SII empresa">{clave('empresa', empresa.tieneClaveEmpresa)}</Dato>
             <Dato label="RUT representante legal">{formatRut(d.rutRepresentante)}{cambio('rutRepresentante')}</Dato>
             <Dato label="Clave SII representante">{clave('representante', empresa.tieneClaveRep)}</Dato>
+            <p className="pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Socios</p>
             <Dato label="Cantidad de socios">{d.cantidadSocios}</Dato>
             {d.socios.map((s, i) => (
                 <React.Fragment key={i}>
@@ -277,6 +516,7 @@ const Respuestas = ({ datos: d, empresa }) => {
             ))}
             <Dato label="Participación en otras empresas">{d.participaOtras ? 'Sí' : 'No'}</Dato>
             <Dato label="Otros ingresos de los socios">{d.otrosIngresos ? d.detalleOtrosIngresos : 'No'}</Dato>
+            <p className="pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Gastos del año</p>
             <Dato label="Trabajadores">{d.trabajadores}</Dato>
             <Dato label="Remuneraciones">{clp(d.remuneraciones)}</Dato>
             <Dato label="Arriendo">{clp(d.arriendo)}</Dato>
@@ -310,13 +550,61 @@ export const DetalleRenta = ({ sid, cliente, anio, onCerrar }) => {
     };
     const f = data && (data.formularios.find((x) => x.id === elegido) || data.formularios[0]);
     const esUltimo = f && f.id === data.formularios[0].id;
+    const mensaje = mensajeDe(anio, cliente);
 
     return (
-        <PanelLateral abierto onCerrar={onCerrar} titulo={cliente.razonSocial} subtitulo={`${cliente.rut || 'Sin RUT'} · Renta ${anio}`}
-            acciones={cliente.rut && <Boton onClick={() => copiarEnlace(cliente.rut)}><Link2 size={13} /> Copiar link</Boton>}>
+        <PanelLateral abierto onCerrar={onCerrar} titulo={cliente.razonSocial}
+            subtitulo={<><span>{cliente.rut || 'Sin RUT'} · Renta {anioDeLaRenta(anio)}</span>{ESTADO_RENTA[cliente.estado] && <EtiquetaEstado info={ESTADO_RENTA[cliente.estado]} />}<MarcaGrupo grupo={cliente.grupo} /></>}
+            acciones={
+                <div className="flex gap-1">
+                    {cliente.rut && <BotonIcono titulo="Copiar su link" onClick={() => copiarEnlace(cliente.rut)}><Copy size={15} /></BotonIcono>}
+                    <BotonIcono titulo="Enviar por WhatsApp" href={linkWhatsapp(mensaje, cliente.telefono)}><MessageCircle size={15} /></BotonIcono>
+                    {primerCorreo(cliente.correo) && <BotonIcono titulo="Enviar por correo" href={linkCorreo(mensaje, cliente.correo, anio)}><Mail size={15} /></BotonIcono>}
+                </div>
+            }>
             <div className="space-y-4 p-5">
                 {error && <p className="text-[13px] text-red-600">{error.message}</p>}
                 {!data && !error && <Cargando />}
+                {data && <SeccionServicio sid={sid} cliente={cliente} contrato={data.contrato} anio={anio} />}
+                {data && !f && (
+                    <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-5 text-center text-[13px] text-slate-600">
+                        Todavía no envía el formulario. Mándale su link con el RUT ya puesto con los botones de arriba.
+                    </div>
+                )}
+                {f && (
+                    <Seccion titulo={`Respuestas · ${fechaHora(f.createdAt)}`} extra={
+                        <div className="flex gap-2">
+                            {f.datos.clavesEnviadas.length > 0 && (
+                                <Boton cargando={ocupado === 'claves'} onClick={() => (claves ? setClaves(null)
+                                    : hacer('claves', async () => setClaves((await clavesRentaApi(sid, f.id)).claves)))}>
+                                    {claves ? 'Ocultar claves' : 'Ver claves'}
+                                </Boton>
+                            )}
+                            {esUltimo && (
+                                <Boton primario={!f.revisadoAt} cargando={ocupado === 'revisado'}
+                                    onClick={() => hacer('revisado', () => revisadoRentaApi(sid, f.id, !f.revisadoAt))}>
+                                    {f.revisadoAt ? 'Volver a «por revisar»' : 'Marcar revisado'}
+                                </Boton>
+                            )}
+                        </div>
+                    }>
+                        {f.revisadoAt && <p className="mb-2 text-[12px] text-emerald-700">Revisado por {f.revisadoPor || 'el equipo'} el {fechaHora(f.revisadoAt)}.</p>}
+                        {data.formularios.length > 1 && (
+                            <div className="mb-3">
+                                <p className="mb-1.5 text-[13px] text-amber-800">Lo envió {data.formularios.length} veces. Se muestra el último; puedes ver los anteriores.</p>
+                                <Pildoras valor={f.id} onChange={(id) => { setElegido(id); setClaves(null); }}
+                                    opciones={data.formularios.map((x) => ({ id: x.id, label: `Envío ${x.version}` }))} />
+                            </div>
+                        )}
+                        {claves && (
+                            <div className="mb-3 rounded-lg bg-slate-50 px-3 py-1">
+                                {Object.entries(claves).map(([k, v]) => <Dato key={k} label={`Clave SII ${nombreClave(k)}`}><code>{v}</code></Dato>)}
+                                <p className="py-1.5 text-[11px] text-slate-500">Quedó registrado que las viste.</p>
+                            </div>
+                        )}
+                        <Respuestas datos={f.datos} empresa={data.empresa} />
+                    </Seccion>
+                )}
                 {data && (
                     <Seccion titulo="Historial de la renta">
                         <form className="mb-3 flex gap-2" onSubmit={(e) => {
@@ -324,7 +612,7 @@ export const DetalleRenta = ({ sid, cliente, anio, onCerrar }) => {
                             hacer('novedad', async () => { await agregarNovedadRentaApi(sid, cliente.id, { anio, texto: novedad }); setNovedad(''); });
                         }}>
                             <input value={novedad} onChange={(e) => setNovedad(e.target.value)} maxLength={1000}
-                                aria-label="Novedad" placeholder="Agregar una novedad" className={inputCls} />
+                                aria-label="Novedad" placeholder="Agregar una novedad (ej.: falta el certificado del banco)" className={inputCls} />
                             <button type="submit" disabled={!novedad.trim() || ocupado === 'novedad'}
                                 className="shrink-0 rounded-lg bg-slate-900 px-3 text-xs font-medium text-white disabled:opacity-50">Agregar</button>
                         </form>
@@ -341,41 +629,7 @@ export const DetalleRenta = ({ sid, cliente, anio, onCerrar }) => {
                         </ol>
                     </Seccion>
                 )}
-                {f && (
-                    <Seccion titulo={`Respuestas del ${fechaHora(f.createdAt)}`} extra={
-                        <div className="flex gap-2">
-                            {f.datos.clavesEnviadas.length > 0 && (
-                                <Boton cargando={ocupado === 'claves'} onClick={() => (claves ? setClaves(null)
-                                    : hacer('claves', async () => setClaves((await clavesRentaApi(sid, f.id)).claves)))}>
-                                    {claves ? 'Ocultar claves' : 'Ver claves'}
-                                </Boton>
-                            )}
-                            {esUltimo && (
-                                <Boton primario={!f.revisadoAt} cargando={ocupado === 'revisado'}
-                                    onClick={() => hacer('revisado', () => revisadoRentaApi(sid, f.id, !f.revisadoAt))}>
-                                    {f.revisadoAt ? 'Volver a «por revisar»' : 'Marcar revisado'}
-                                </Boton>
-                            )}
-                        </div>
-                    }>
-                        {data.formularios.length > 1 && (
-                            <div className="mb-3">
-                                <p className="mb-1.5 text-[13px] text-amber-800">Lo envió {data.formularios.length} veces.</p>
-                                <Pildoras valor={f.id} onChange={(id) => { setElegido(id); setClaves(null); }}
-                                    opciones={data.formularios.map((x) => ({ id: x.id, label: `Envío ${x.version}` }))} />
-                            </div>
-                        )}
-                        {claves && (
-                            <div className="mb-3 rounded-lg bg-slate-50 px-3 py-1">
-                                {Object.entries(claves).map(([k, v]) => <Dato key={k} label={`Clave SII ${nombreClave(k)}`}><code>{v}</code></Dato>)}
-                            </div>
-                        )}
-                        <Respuestas datos={f.datos} empresa={data.empresa} />
-                    </Seccion>
-                )}
             </div>
         </PanelLateral>
     );
 };
-
-export { Cargando };

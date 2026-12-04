@@ -31,7 +31,8 @@ export const urlRetorno = () => `${PUBLIC_API}/flow/retorno`
 // D7: 15 días para la cobranza, 3 en WhatsApp, 7 para un enlace a mano.
 // Oficina virtual (20-10-2026): 1 día. El cliente paga en el momento; si vuelve
 // otro día, la solicitud pide un enlace nuevo (src/services/ov/solicitudes.js).
-const VIGENCIA_SEG = { cobro: 15 * 86400, whatsapp: 3 * 86400, manual: 7 * 86400, oficina_virtual: 86400 }
+// La renta (04-12-2026): el cliente la paga cuando junta sus papeles; 30 días.
+const VIGENCIA_SEG = { cobro: 15 * 86400, whatsapp: 3 * 86400, manual: 7 * 86400, oficina_virtual: 86400, renta: 30 * 86400 }
 const CORREO_VALIDO = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 const RUT_PROPIO = () => process.env.RUT_EMPRESA_EMISORA || '78306207-0'
 const pesos = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`
@@ -283,7 +284,26 @@ export async function enlacesPorAnular(organizacionId, cliente = pool) {
         AND cm.estado IN ('PAGADA', 'ANULADA')
       ORDER BY (p.vence_at IS NULL) DESC, cm.fecha_pago NULLS LAST, p.created_at`,
     [organizacionId || null])
-  return rows
+  // OPERACIÓN RENTA (04-12-2026): un link de la renta todavía cobrable cuando
+  // la renta ya se marcó contratada a mano o se canceló. No tiene factura
+  // (sale al pagar), así que no entra por el JOIN de arriba. Consulta aparte: si
+  // la tabla de la renta no existe todavía, la lista de siempre sigue igual.
+  const renta = await cliente.query(
+    `SELECT p.id, p.commerce_order AS orden, p.flow_order AS "ordenFlow", NULL AS folio, e.razon_social AS empresa,
+            CASE rc.estado WHEN 'cancelada' THEN 'RENTA CANCELADA' ELSE 'RENTA CONTRATADA' END AS factura,
+            round(p.monto)::int AS monto,
+            to_char(p.vence_at AT TIME ZONE 'America/Santiago', 'YYYY-MM-DD') AS vence,
+            to_char(rc.updated_at AT TIME ZONE 'America/Santiago', 'YYYY-MM-DD') AS "fechaPago"
+       FROM pago_flow p
+       JOIN renta_contrato rc ON rc.pago_flow_id = p.id
+       JOIN empresa e ON e.id = rc.empresa_id
+      WHERE p.organizacion_id IS NOT DISTINCT FROM $1::uuid
+        AND p.estado = 'pendiente' AND p.url IS NOT NULL
+        AND (p.vence_at IS NULL OR p.vence_at > now())
+        AND rc.estado IN ('contratada', 'cancelada')
+      ORDER BY rc.updated_at`,
+    [organizacionId || null]).catch((e) => (e.code === '42P01' ? { rows: [] } : Promise.reject(e)))
+  return [...rows, ...renta.rows]
 }
 
 /** Pregunta a Flow por cada enlace de la lista. Si Flow falla con uno, sigue con los demás. */

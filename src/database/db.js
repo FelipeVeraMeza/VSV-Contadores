@@ -13,7 +13,9 @@ export const pool = new pg.Pool({
     host: process.env.DBS_HOST,
     port: process.env.DBS_PORT,
     database: process.env.DBS_DATABASE,
-    ssl: {
+    // DBS_SSL=0 solo lo usan las pruebas contra un Postgres desechable local
+    // (qa/rentaPostgres.mjs), que no habla SSL. Producción no lo define.
+    ssl: process.env.DBS_SSL === '0' ? false : {
         rejectUnauthorized: false
     },
     // Reutilizar conexiones en vez de abrir una por request.

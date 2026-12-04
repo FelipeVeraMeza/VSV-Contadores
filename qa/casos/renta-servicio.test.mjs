@@ -1,0 +1,132 @@
+// ============================================================================
+// OPERACIÓN RENTA COMO SERVICIO · las reglas puras · 04-12-2026
+// node --test qa/casos/renta-servicio.test.mjs
+// Lo que toca la base está en renta-servicio-api.test.mjs (Postgres desechable).
+// ============================================================================
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  correoRecordatorio, datosFacturaRenta, estadoServicio, filaExcelExterna, glosaRenta, grupoServicio, leerPrecioNeto,
+  mensajeLinkPago, motivoSinRecordatorio, precioSugerido, totalConIva, validarExterna, REGIMENES, TIPOS_CONTABILIDAD,
+} from '../../src/lib/rentaServicio.js';
+
+describe('Precio: neto + IVA, igual que la factura', () => {
+  test('el total es el mismo que calcula el robot (neto + round(neto × 0,19))', () => {
+    assert.equal(totalConIva(80000), 95200);
+    // 33.333 × 0,19 = 6.333,27 → 6.333: si se redondeara el total completo daría otro peso.
+    assert.equal(totalConIva(33333), 33333 + 6333);
+  });
+  test('el precio se lee como lo escribe el equipo', () => {
+    assert.equal(leerPrecioNeto('$80.000'), 80000);
+    assert.equal(leerPrecioNeto('80000'), 80000);
+    assert.equal(leerPrecioNeto(120000), 120000);
+  });
+  test('lo que no es un precio no pasa', () => {
+    for (const v of ['', null, 'abc', '999', 0, -5, 80000.5, '80.000,50', 1e9]) assert.equal(leerPrecioNeto(v), null, String(v));
+  });
+  test('sugerido: el del año anterior; sin historia, vacío', () => {
+    assert.equal(precioSugerido({ precioNeto: '90000' }), 90000);
+    assert.equal(precioSugerido({ precio_neto: 70000 }), 70000);
+    assert.equal(precioSugerido(null), null);
+    assert.equal(precioSugerido({}), null);
+  });
+});
+
+describe('Estado y grupo', () => {
+  test('el contrato del año manda; si no hay, el «Contrato renta» del CRM cuenta como contratada', () => {
+    assert.equal(estadoServicio({ estado: 'link_enviado', contratoRentaFicha: true }), 'link_enviado');
+    assert.equal(estadoServicio({ estado: null, contratoRentaFicha: true }), 'contratada');
+    assert.equal(estadoServicio({ estado: null, contratoRentaFicha: false }), null);
+  });
+  test('interna = contratada y cliente MENSUAL; externa = contratada sin plan mensual', () => {
+    assert.equal(grupoServicio({ estado: 'pagada', clienteMensual: true }), 'interna');
+    assert.equal(grupoServicio({ estado: 'contratada', clienteMensual: false }), 'externa');
+  });
+  test('una externa dada de alta (activa, sin plan mensual) sigue siendo externa', () => {
+    // Con la regla vieja (en cartera y activa) esta empresa pasaba a «interna».
+    assert.equal(grupoServicio({ estado: 'pagada', clienteMensual: false }), 'externa');
+  });
+  test('mientras no paga ni se marca, no está contratada', () => {
+    for (const e of ['por_contratar', 'link_enviado', 'cancelada', null]) assert.equal(grupoServicio({ estado: e, clienteMensual: true }), 'sin_contrato');
+  });
+});
+
+describe('La factura', () => {
+  const d = datosFacturaRenta({
+    empresaId: 'e1', organizacionId: 'o1', rut: '76.123.456-K', razonSocial: 'ALFA SPA', correo: 'a@alfa.cl', anioTributario: 2027, neto: 80000,
+  });
+  test('NO lleva el mes del servicio: nunca salda la mensualidad del cliente', () => {
+    assert.equal(d.periodoServicio, null);
+    assert.equal(d.mesPago, null);
+  });
+  test('factura afecta por el neto, ya pagada, a la empresa del CRM', () => {
+    assert.equal(d.tipo_documento, '33');
+    assert.equal(d.producto.precio, '80000');
+    assert.equal(d.pagada, true);
+    assert.equal(d.empresa_id, 'e1');
+    assert.deepEqual([d.rutReceptor, d.dvReceptor], ['76123456', 'K']);
+  });
+  test('la glosa dice el año tributario y el comercial, sin tildes ni eñes', () => {
+    assert.equal(glosaRenta(2027), 'OPERACION RENTA AT 2027 - EJERCICIO COMERCIAL 2026');
+    assert.match(d.producto.descripcion, /^[\x20-\x7E]+$/);
+  });
+});
+
+describe('Lo que recibe el cliente', () => {
+  test('el mensaje del link dice el total con IVA y el neto', () => {
+    const m = mensajeLinkPago({ anio: 2027, enlace: 'https://flow/x', razonSocial: 'ALFA SPA', neto: 80000 });
+    assert.ok(m.includes('$95.200') && m.includes('$80.000 + IVA') && m.includes('Operación Renta 2026') && m.includes('https://flow/x'));
+  });
+  test('el correo escapa lo que viene de la ficha', () => {
+    const { asunto, cuerpo } = correoRecordatorio({ tipo: 'formulario', anio: 2027, razonSocial: '<b>X</b> & "Y"', enlace: 'https://x/?a=1&b=2' });
+    assert.ok(!cuerpo.includes('<b>X</b>') && cuerpo.includes('&lt;b&gt;X&lt;/b&gt; &amp;'));
+    assert.ok(cuerpo.includes('https://x/?a=1&amp;b=2'));
+    assert.ok(asunto.includes('Operación Renta 2026'));
+  });
+});
+
+describe('Recordatorios: quien cumplió sale solo', () => {
+  const base = { correo: 'a@x.cl', servicio: 'contratada', version: null, linkVigente: false };
+  test('formulario: contratada y sin enviar → sí', () => assert.equal(motivoSinRecordatorio(base, 'formulario'), null));
+  test('formulario: ya lo envió → no', () => assert.match(motivoSinRecordatorio({ ...base, version: 1 }, 'formulario'), /Ya envió/));
+  test('formulario: sin la renta contratada → no', () => assert.match(motivoSinRecordatorio({ ...base, servicio: 'link_enviado' }, 'formulario'), /No tiene la renta/));
+  test('sin correo en la ficha → no', () => assert.match(motivoSinRecordatorio({ ...base, correo: 'sin correo' }, 'formulario'), /correo/));
+  test('pago: link vigente sin pagar → sí', () => assert.equal(motivoSinRecordatorio({ ...base, servicio: 'link_enviado', linkVigente: true }, 'pago'), null));
+  test('pago: ya pagó → no', () => assert.match(motivoSinRecordatorio({ ...base, servicio: 'pagada', linkVigente: true }, 'pago'), /Ya pagó/));
+  test('pago: el link venció → no (hay que generar otro)', () => assert.match(motivoSinRecordatorio({ ...base, servicio: 'link_enviado', linkVigente: false }, 'pago'), /venció/));
+});
+
+describe('Externas: el formulario largo', () => {
+  const ok = {
+    razonSocial: 'NUEVA SPA', correo: 'n@nueva.cl', rutRepresentante: '12345678-5', claveEmpresa: 'secreta', cantidadSocios: 1,
+    socios: [{ retiros: '0' }], participaOtras: false, otrosIngresos: false, trabajadores: '0', pagaArriendo: false,
+    gastosNoFacturados: '0', contabilidadSimplePyme: false, fechaInicioActividades: '2020-03-01',
+    tipoContabilidad: TIPOS_CONTABILIDAD[0], tieneBalance: true, regimenTributario: REGIMENES[0], detallePendientes: 'Convenio de pago 2024',
+  };
+  const errores = (cambios) => Object.keys(validarExterna({ ...ok, ...cambios }, '2026-12-04').errores);
+  test('completo pasa, y las claves no quedan en los datos', () => {
+    const r = validarExterna(ok, '2026-12-04');
+    assert.deepEqual(r.errores, {});
+    assert.equal(r.claves.empresa, 'secreta');
+    assert.ok(!JSON.stringify(r.datos).includes('secreta'));
+    assert.deepEqual(r.datos.clavesEnviadas, ['empresa']);
+  });
+  test('sin ficha, el correo y el RUT del representante son obligatorios', () => {
+    assert.deepEqual(errores({ correo: '', rutRepresentante: '' }).sort(), ['correo', 'rutRepresentante']);
+  });
+  test('lo propio de la externa se valida', () => {
+    assert.deepEqual(errores({ razonSocial: '', fechaInicioActividades: '2027-01-01', tipoContabilidad: 'Otra', regimenTributario: 'x', tieneBalance: null }).sort(),
+      ['fechaInicioActividades', 'razonSocial', 'regimenTributario', 'tieneBalance', 'tipoContabilidad']);
+    assert.deepEqual(errores({ fechaInicioActividades: '2021-02-30' }), ['fechaInicioActividades']);
+  });
+  test('el Excel trae las columnas de la planilla de externas, sin el valor de las claves', () => {
+    const r = validarExterna(ok, '2026-12-04');
+    const f = filaExcelExterna({ anio: 2027, rut: '76.123.456-0', razonSocial: 'NUEVA SPA', version: 1, datos: r.datos, altaEstado: 'por_dar_de_alta', createdAt: '2026-12-04T15:00:00Z' });
+    for (const col of ['¿Contabilidad con Simple Pyme?', 'Fecha Inicio Actividades', 'Tipo de Contabilidad', '¿Tiene Balance?', 'Régimen Tributario',
+      'Detalle Pendientes, Convenios o Multas SII', 'RUT y Clave SII Socio 2', 'Total Retiros Socio 4 ($)']) assert.ok(col in f, col);
+    assert.equal(f['Clave SII Empresa'], 'La envió');
+    assert.equal(f['Clave SII Representante Legal'], 'Falta');
+    assert.equal(f['Período / Año Tributario'], '2026 (AT 2027)');
+    assert.ok(!JSON.stringify(f).includes('secreta'));
+  });
+});

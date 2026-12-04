@@ -31,6 +31,16 @@ async function efectosDePago(pago) {
     }
     return
   }
+  // La Operación Renta (04-12-2026): la renta queda pagada y sale su factura.
+  if (pago?.origen === 'renta') {
+    try {
+      const renta = await import('../services/renta/servicio.js')
+      await renta.alConfirmarPagoFlow(pago)
+    } catch (e) {
+      console.error('⚠️ [FLOW] No se pudo marcar pagada la Operación Renta:', e.message)
+    }
+    return
+  }
   if (pago?.origen !== 'whatsapp' || !pago.conversacion_id) return
   try {
     const bot = await import('../services/whatsapp/whatsappBot.js')

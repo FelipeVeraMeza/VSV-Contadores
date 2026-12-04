@@ -7,7 +7,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  anioTributarioActual, estadoRenta, leerMonto, taparCorreo, taparRut, validarRenta,
+  anioDeLaRenta, anioTributarioActual, estadoRenta, grupoRenta, filaExcelRenta, leerMonto, mensajeRenta, taparCorreo, taparRut, validarRenta,
 } from '../../src/lib/rentaFormulario.js';
 
 const FICHA = { tieneCorreo: true, tieneRutRep: true };
@@ -20,6 +20,7 @@ const errores = (cambios, ficha = FICHA) => Object.keys(validarRenta({ ...BASE, 
 describe('Año tributario', () => {
   test('en diciembre de 2026 ya toca la renta 2027', () => assert.equal(anioTributarioActual('2026-12-04'), 2027));
   test('en abril de 2027 sigue siendo la 2027', () => assert.equal(anioTributarioActual('2027-04-30'), 2027));
+  test('en pantalla es la Renta 2026 (los datos de 2026)', () => assert.equal(anioDeLaRenta(anioTributarioActual('2026-12-04')), 2026));
 });
 
 describe('Lo que ve cualquiera que sepa el RUT', () => {
@@ -50,6 +51,42 @@ describe('Respuestas', () => {
     assert.ok(!JSON.stringify(r.datos).includes('secreta'));
   });
   test('basura no lo hace reventar', () => { for (const v of [null, 'x', [], { socios: 'x', cantidadSocios: 1e9 }]) assert.ok(Object.keys(validarRenta(v).errores).length); });
+});
+
+describe('Excel y mensaje', () => {
+  const r = {
+    anio: 2027, rut: '76.123.456-0', razonSocial: 'ALFA SPA', version: 2, createdAt: '2026-12-04T15:00:00Z',
+    tieneClaveEmpresa: true, tieneClaveRep: false, revisadoAt: null,
+    datos: { correo: 'a@alfa.cl', cantidadSocios: 2, rutRepresentante: '12345678-5', clavesEnviadas: ['socio2'],
+      socios: [{ retiros: 100 }, { rut: '11111111-1', retiros: 0 }], participaOtras: false, otrosIngresos: true,
+      detalleOtrosIngresos: 'Ana, sueldo', trabajadores: 0, remuneraciones: 0, arriendo: 0, gastosNoFacturados: 5 },
+  };
+  const f = filaExcelRenta(r);
+  test('las columnas de la planilla de siempre', () => {
+    assert.equal(f['RUT Empresa'], '76.123.456-0');
+    assert.equal(f['Total Retiros Socio 1 ($)'], 100);
+    assert.equal(f['Total Retiros Socio 3 ($)'], '');
+    assert.equal(f['¿Socios tienen otros ingresos?'], 'Sí');
+  });
+  test('las claves dicen si están, nunca el valor', () => {
+    assert.equal(f['Clave SII Empresa'], 'En la ficha');
+    assert.equal(f['Clave SII Representante Legal'], 'Falta');
+    assert.equal(f['Clave SII Socio 2'], 'La envió');
+  });
+  test('el mensaje lleva el link y el año de los datos', () => {
+    const m = mensajeRenta({ anio: 2027, enlace: 'https://x/formulario-renta', razonSocial: 'ALFA SPA' });
+    assert.ok(m.includes('https://x/formulario-renta') && m.includes('Operación Renta 2026') && m.includes('diciembre de 2026') && m.includes('ALFA SPA'));
+    assert.ok(!m.includes('2027'), 'al cliente se le habla de la Renta 2026, no del año tributario');
+  });
+});
+
+describe('Internas y externas', () => {
+  test('con renta y cliente mensual: interna', () => assert.equal(grupoRenta({ contratoRenta: true, enCartera: true, activo: true }), 'interna'));
+  test('con renta pero de baja o fuera de cartera: externa', () => {
+    assert.equal(grupoRenta({ contratoRenta: true, enCartera: false, activo: true }), 'externa');
+    assert.equal(grupoRenta({ contratoRenta: true, enCartera: true, activo: false }), 'externa');
+  });
+  test('sin «Contrato renta» en la ficha: sin contrato', () => assert.equal(grupoRenta({ contratoRenta: false, enCartera: true, activo: true }), 'sin_contrato'));
 });
 
 describe('Estado en el panel', () => {

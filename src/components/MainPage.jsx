@@ -177,6 +177,8 @@ function MainPage() {
   const subOperacionRenta = [
     { id: 'dashboard',  name: 'Dashboard',  icon: LayoutDashboard, match: ['dashboard', null] },
     { id: 'clientes',   name: 'Clientes',   icon: Building2 },
+    // Quien llenó el formulario con un RUT que no está en el CRM (04-12-2026).
+    { id: 'externas',   name: 'Externas',   icon: UserPlus },
     { id: 'novedades',  name: 'Novedades',  icon: Activity },
     { id: 'formulario', name: 'Formulario', icon: ClipboardCheck },
   ];

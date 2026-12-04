@@ -9,8 +9,13 @@ import {
 import { requireSession, requireAdmin, requireModulo } from "../middleware/auth.js";
 import { uuidValido } from '../middleware/uuid.middleware.js';
 import {
-    panelRenta, clienteRenta, agregarNovedadRenta, marcarRevisadoRenta, clavesFormularioRenta,
+    panelRenta, respuestasRenta, clienteRenta, agregarNovedadRenta, marcarRevisadoRenta, clavesFormularioRenta,
 } from '../controllers/rentaFormulario.controllers.js';
+import {
+    agregarRenta, contratarRenta, cancelarRenta, linkPagoRenta, revisarPagoRenta, reintentarFacturaRenta, anotarFolioRenta,
+    candidatasRenta, vistaRecordatorio, enviarRecordatorio, progresoRecordatorio,
+    detalleExterna, altaExterna, descartarExternaRenta, respuestasExternas,
+} from '../controllers/rentaServicio.controllers.js';
 
 
 const router = Router();
@@ -26,9 +31,31 @@ router.get('/declaraciones', getDeclaracionesRenta);
 
 // El formulario del cliente y las novedades de la renta (04-12-2026).
 router.get('/panel', panelRenta);
+router.get('/respuestas', respuestasRenta);
 router.get('/clientes/:empresaId', uuidValido('empresaId'), clienteRenta);
 router.post('/clientes/:empresaId/novedades', uuidValido('empresaId'), agregarNovedadRenta);
 router.post('/formularios/:id/revisado', uuidValido('id'), marcarRevisadoRenta);
 router.post('/formularios/:id/claves', uuidValido('id'), clavesFormularioRenta);
+
+// La renta como servicio: contrato, link de pago, factura (04-12-2026).
+router.get('/candidatas', candidatasRenta);
+router.post('/clientes/:empresaId/servicio/agregar', uuidValido('empresaId'), agregarRenta);
+router.post('/clientes/:empresaId/servicio/contratar', uuidValido('empresaId'), contratarRenta);
+router.post('/clientes/:empresaId/servicio/cancelar', uuidValido('empresaId'), cancelarRenta);
+router.post('/clientes/:empresaId/servicio/link', uuidValido('empresaId'), linkPagoRenta);
+router.post('/clientes/:empresaId/servicio/revisar-pago', uuidValido('empresaId'), revisarPagoRenta);
+router.post('/clientes/:empresaId/servicio/reintentar-factura', uuidValido('empresaId'), reintentarFacturaRenta);
+router.post('/clientes/:empresaId/servicio/folio', uuidValido('empresaId'), anotarFolioRenta);
+
+// Recordatorios: botón del equipo, prueba primero.
+router.get('/recordatorios', vistaRecordatorio);
+router.get('/recordatorios/progreso', progresoRecordatorio);
+router.post('/recordatorios', enviarRecordatorio);
+
+// Externas: el formulario largo y el alta en el CRM.
+router.get('/externas/respuestas', respuestasExternas);
+router.get('/externas/:id', uuidValido('id'), detalleExterna);
+router.post('/externas/:id/alta', uuidValido('id'), altaExterna);
+router.post('/externas/:id/descartar', uuidValido('id'), descartarExternaRenta);
 
 export default router;

@@ -4,6 +4,19 @@ import { fetchWithAuth, conExito } from './apiClient';
 // los datos, o lanzan con el mensaje del servidor.
 const leer = async (pendiente) => (await conExito(pendiente)).json();
 export const panelRentaApi = (sid, anio) => leer(fetchWithAuth(`/renta/panel?anio=${anio}`, sid));
+export const respuestasRentaApi = (sid, anio) => leer(fetchWithAuth(`/renta/respuestas?anio=${anio}`, sid));
+
+// La renta como servicio (04-12-2026).
+const post = (ruta, sid, body) => leer(fetchWithAuth(ruta, sid, { method: 'POST', body }));
+export const servicioRentaApi = (sid, empresaId, accion, data) => post(`/renta/clientes/${empresaId}/servicio/${accion}`, sid, data);
+export const candidatasRentaApi = (sid, q, anio) => leer(fetchWithAuth(`/renta/candidatas?anio=${anio}&q=${encodeURIComponent(q)}`, sid));
+export const vistaRecordatorioApi = (sid, tipo, anio) => leer(fetchWithAuth(`/renta/recordatorios?tipo=${tipo}&anio=${anio}`, sid));
+export const enviarRecordatorioApi = (sid, data) => post('/renta/recordatorios', sid, data);
+export const progresoRecordatorioApi = (sid) => leer(fetchWithAuth('/renta/recordatorios/progreso', sid));
+export const externaRentaApi = (sid, id) => leer(fetchWithAuth(`/renta/externas/${id}`, sid));
+export const altaExternaApi = (sid, id) => post(`/renta/externas/${id}/alta`, sid, {});
+export const descartarExternaApi = (sid, id, motivo) => post(`/renta/externas/${id}/descartar`, sid, { motivo });
+export const respuestasExternasApi = (sid, anio) => leer(fetchWithAuth(`/renta/externas/respuestas?anio=${anio}`, sid));
 export const clienteRentaApi = (sid, empresaId, anio) => leer(fetchWithAuth(`/renta/clientes/${empresaId}?anio=${anio}`, sid));
 export const agregarNovedadRentaApi = (sid, empresaId, data) => leer(fetchWithAuth(`/renta/clientes/${empresaId}/novedades`, sid, { method: 'POST', body: data }));
 export const revisadoRentaApi = (sid, id, revisado) => leer(fetchWithAuth(`/renta/formularios/${id}/revisado`, sid, { method: 'POST', body: { revisado } }));

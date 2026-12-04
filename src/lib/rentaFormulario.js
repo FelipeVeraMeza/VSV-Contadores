@@ -17,6 +17,12 @@ export const anioTributarioActual = (hoy = hoyChile()) => {
   return mes >= 9 ? anio + 1 : anio;
 };
 
+// CÓMO SE LLAMA EN PANTALLA · 04-12-2026
+// Por dentro se guarda el AÑO TRIBUTARIO (el del SII: 2027 se declara en abril
+// de 2027). El equipo y los clientes la llaman por el año de los datos: «Renta
+// 2026» son las cifras de enero a diciembre de 2026. Todo lo visible usa esto.
+export const anioDeLaRenta = (anioTributario) => anioTributario - 1;
+
 /**
  * 'felipe@gmail.com' → 'fe•••@gmail.com'. La ficha a veces trae varios
  * correos ('a@x.cl; b@y.cl'): se tapa cada uno (hasta tres) y se descarta lo
@@ -139,7 +145,79 @@ export const estadoRenta = ({ version, revisadoAt, aperturas }) => {
   return aperturas ? 'abierto' : 'sin_abrir';
 };
 
+// A QUIÉN SE LE HACE LA RENTA · 04-12-2026
+// No toda la cartera la contrata. Manda «Contrato renta» de la ficha del CRM
+// (empresa.contrato_renta):
+//   · interna       la contrató y es cliente mensual (en cartera y activa);
+//   · externa       la contrató pero no es cliente mensual (solo renta, o de baja);
+//   · sin_contrato  no la contrató, pero abrió o envió el formulario igual.
+export const GRUPO_RENTA = {
+  interna: { label: 'Internas', corto: 'Interna' },
+  externa: { label: 'Externas', corto: 'Externa' },
+  sin_contrato: { label: 'Sin contrato', corto: 'Sin contrato de renta' },
+};
+
+export const grupoRenta = ({ contratoRenta, enCartera, activo }) => {
+  if (contratoRenta !== true) return 'sin_contrato';
+  return enCartera !== false && activo !== false ? 'interna' : 'externa';
+};
+
 export const TIPO_EVENTO_RENTA = {
   apertura: 'Abrió el formulario', envio: 'Envió el formulario', reenvio: 'Lo envió de nuevo',
   revisado: 'Revisión', novedad: 'Novedad',
+};
+
+// ---------------------------------------------------------------------------
+// LO QUE SE LE MANDA AL CLIENTE
+// ---------------------------------------------------------------------------
+/** El texto para WhatsApp o correo. Sin el nombre de la empresa si es el general. */
+export const mensajeRenta = ({ anio, enlace, razonSocial = null }) => [
+  'Hola, ¿cómo estás?',
+  `Estamos preparando la Operación Renta ${anio - 1}${razonSocial ? ` de ${razonSocial}` : ''}. Para hacerla necesitamos que completes este formulario con los datos de enero a diciembre de ${anio - 1}:`,
+  enlace,
+  'Toma unos 5 minutos. Si tienes dudas, respóndenos por aquí.',
+  'Equipo Simple Pyme',
+].join('\n\n');
+
+// ---------------------------------------------------------------------------
+// EXCEL · las mismas columnas de la planilla de Google Forms que se usaba
+// ---------------------------------------------------------------------------
+const siNoTexto = (v) => (v ? 'Sí' : 'No');
+const estadoClave = (enviada, enFicha) => (enviada ? 'La envió' : enFicha ? 'En la ficha' : 'Falta');
+
+/** Una fila por cliente (su último envío). Las claves NUNCA van: solo si están. */
+export const filaExcelRenta = (r, maxSocios = 4) => {
+  const d = r.datos || {};
+  const env = d.clavesEnviadas || [];
+  const socios = d.socios || [];
+  const fila = {
+    'Marca Temporal': r.createdAt ? new Date(r.createdAt).toLocaleString('es-CL', { timeZone: 'America/Santiago' }) : '',
+    'Período': r.anio - 1,
+    'RUT Empresa': r.rut || '',
+    'Razón Social': r.razonSocial,
+    'Clave SII Empresa': estadoClave(env.includes('empresa'), r.tieneClaveEmpresa),
+    'Correo Electrónico': d.correo || '',
+    'Cantidad de Socios': d.cantidadSocios ?? '',
+    'RUT Representante Legal': d.rutRepresentante || '',
+    'Clave SII Representante Legal': estadoClave(env.includes('representante'), r.tieneClaveRep),
+  };
+  for (let i = 2; i <= maxSocios; i++) {
+    fila[`RUT Socio ${i}`] = socios[i - 1]?.rut || '';
+    fila[`Clave SII Socio ${i}`] = socios[i - 1] ? estadoClave(env.includes(`socio${i}`), false) : '';
+  }
+  Object.assign(fila, {
+    '¿Participación en otras empresas?': siNoTexto(d.participaOtras),
+    '¿Socios tienen otros ingresos?': siNoTexto(d.otrosIngresos),
+    'Detalle Socio(s) y Monto Otros Ingresos Anual': d.detalleOtrosIngresos || '',
+    'Cantidad de Trabajadores': d.trabajadores ?? '',
+    'Total Pagado Remuneraciones ($)': d.remuneraciones ?? 0,
+    'Total Pagado Arriendo ($)': d.arriendo ?? 0,
+    'ROL Propiedad': d.rolPropiedad || '',
+    'RUT Propietario': d.rutPropietario || '',
+    'Gastos No Facturados ($)': d.gastosNoFacturados ?? 0,
+  });
+  for (let i = 1; i <= maxSocios; i++) fila[`Total Retiros Socio ${i} ($)`] = socios[i - 1] ? socios[i - 1].retiros : '';
+  fila['Envío N°'] = r.version;
+  fila['Revisado'] = r.revisadoAt ? `Sí${r.revisadoPor ? ` · ${r.revisadoPor}` : ''}` : 'No';
+  return fila;
 };

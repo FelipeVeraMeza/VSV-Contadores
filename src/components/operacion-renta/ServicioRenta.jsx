@@ -1,0 +1,515 @@
+// ============================================================================
+// OPERACIÓN RENTA · EL SERVICIO, EL LINK DE PAGO, LOS RECORDATORIOS Y LAS
+// EXTERNAS (lo que ve el equipo) · 04-12-2026
+// ----------------------------------------------------------------------------
+// Reglas: src/lib/rentaServicio.js · servidor: services/renta/servicio.js.
+// Decisiones de Felipe (04-12): precio NETO por cliente (sugerido: el del año
+// anterior), la factura sale sola al pagar, a una externa primero se le da de
+// alta y después se le manda el link, recordatorios con prueba primero.
+// ============================================================================
+import React, { useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bell, Copy, CreditCard, Download, Mail, MessageCircle, Plus, Search, UserPlus } from 'lucide-react';
+import { toast } from '@/components/ui/use-toast';
+import {
+    BarraProgreso, Boton, Campo, EtiquetaEstado, Modal, ModalEstado, PanelLateral, Pildoras, Seccion, clp, fechaCorta, fechaHora, inputCls,
+} from '@/components/declaraciones/comunes';
+import {
+    ALTA_EXTERNA, ESTADO_SERVICIO, MAX_RECORDATORIOS, TIPO_RECORDATORIO, VIA_CONTRATO, filaExcelExterna, leerPrecioNeto,
+    mensajeLinkPago, servicioContratado, totalConIva,
+} from '@/lib/rentaServicio';
+import { anioDeLaRenta } from '@/lib/rentaFormulario';
+import { formatRut } from '@/lib/rut';
+import { numeroParaWhatsapp } from '@/lib/whatsapp';
+import {
+    altaExternaApi, candidatasRentaApi, clavesRentaApi, descartarExternaApi, enviarRecordatorioApi, externaRentaApi,
+    progresoRecordatorioApi, respuestasExternasApi, servicioRentaApi, vistaRecordatorioApi,
+} from '@/services/rentaService';
+
+const copiar = async (texto, titulo) => {
+    try { await navigator.clipboard.writeText(texto); toast({ title: titulo, duration: 1800 }); } catch { toast({ variant: 'destructive', title: 'No se pudo copiar', description: texto }); }
+};
+const whatsapp = (mensaje, telefono) => `https://wa.me/${numeroParaWhatsapp(telefono || '') || ''}?text=${encodeURIComponent(mensaje)}`;
+const primerCorreo = (c) => String(c || '').split(/[;,\s]+/).find((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)) || '';
+
+const useRefrescar = () => {
+    const qc = useQueryClient();
+    return () => Promise.all([
+        qc.invalidateQueries({ queryKey: ['renta-panel'] }),
+        qc.invalidateQueries({ queryKey: ['renta-cliente'] }),
+        qc.invalidateQueries({ queryKey: ['renta-externa'] }),
+    ]);
+};
+
+/** El estado del servicio en una etiqueta. Sin estado: «Sin contrato». */
+export const EtiquetaServicio = ({ estado }) => (estado
+    ? <EtiquetaEstado info={ESTADO_SERVICIO[estado]} />
+    : <span className="text-[12px] text-slate-400">Sin contrato</span>);
+
+// ---------------------------------------------------------------------------
+// EL LINK DE PAGO
+// ---------------------------------------------------------------------------
+const ModalLinkPago = ({ sid, cliente, anio, sugerido, onCerrar }) => {
+    const refrescar = useRefrescar();
+    const [precio, setPrecio] = useState(sugerido ? Number(sugerido).toLocaleString('es-CL') : '');
+    const [correo, setCorreo] = useState(primerCorreo(cliente.correo));
+    const [enviando, setEnviando] = useState(false);
+    const [listo, setListo] = useState(null);
+    const neto = leerPrecioNeto(precio);
+    const crear = async () => {
+        setEnviando(true);
+        try {
+            const r = await servicioRentaApi(sid, cliente.id, 'link', { anio, precioNeto: neto, correo });
+            setListo(r);
+            await refrescar();
+        } catch (e) {
+            toast({ variant: 'destructive', title: 'No se creó el link', description: e.message });
+        } finally { setEnviando(false); }
+    };
+    if (listo) {
+        return (
+            <Modal titulo="Link de pago listo" subtitulo={cliente.razonSocial} onCerrar={onCerrar} ancho="max-w-lg"
+                pie={<Boton onClick={onCerrar}>Cerrar</Boton>}>
+                {listo.reutilizado && <p className="text-[12px] text-slate-600">Es el mismo link que ya estaba vigente: no se creó otro.</p>}
+                <p className="whitespace-pre-line rounded-lg bg-slate-50 px-3 py-2.5 text-[13px] text-slate-700">{listo.mensaje}</p>
+                <div className="flex flex-wrap gap-2">
+                    <Boton primario onClick={() => copiar(listo.mensaje, 'Mensaje copiado')}><Copy size={13} /> Copiar mensaje</Boton>
+                    <Boton onClick={() => copiar(listo.enlace, 'Link copiado')}><Copy size={13} /> Copiar solo el link</Boton>
+                    <a href={whatsapp(listo.mensaje, cliente.telefono)} target="_blank" rel="noreferrer"
+                        className="flex items-center gap-1.5 rounded-lg border border-[#efe8dd] bg-white px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50">
+                        <MessageCircle size={13} /> WhatsApp
+                    </a>
+                    <a href={`mailto:${listo.correo}?subject=${encodeURIComponent(`Operación Renta ${anioDeLaRenta(anio)} · link de pago`)}&body=${encodeURIComponent(listo.mensaje)}`}
+                        className="flex items-center gap-1.5 rounded-lg border border-[#efe8dd] bg-white px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50">
+                        <Mail size={13} /> Correo
+                    </a>
+                </div>
+                <p className="text-[12px] text-slate-500">Cuando pague, la renta queda contratada y la factura sale sola a {listo.correo}.</p>
+            </Modal>
+        );
+    }
+    return (
+        <Modal titulo="Enviar link de pago" subtitulo={`${cliente.razonSocial} · Renta ${anioDeLaRenta(anio)}`} onCerrar={onCerrar}
+            pie={<>
+                <Boton onClick={onCerrar}>Cancelar</Boton>
+                <Boton primario onClick={crear} disabled={!neto || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)} cargando={enviando}>Crear link</Boton>
+            </>}>
+            <Campo label="Precio neto" ayuda={sugerido ? 'sugerido: el del año anterior' : 'sin precio anterior'}>
+                <input value={precio} autoFocus inputMode="numeric" placeholder="$0" className={inputCls}
+                    onChange={(e) => { const n = e.target.value.replace(/\D/g, ''); setPrecio(n ? Number(n).toLocaleString('es-CL') : ''); }} />
+            </Campo>
+            <p className="text-[13px] text-slate-700">
+                {neto ? <>El cliente paga <strong>{clp(totalConIva(neto))}</strong> ({clp(neto)} + IVA). La factura sale por {clp(neto)} neto.</>
+                    : <span className="text-slate-500">Desde $1.000 neto.</span>}
+            </p>
+            <Campo label="Correo del cliente" ayuda="Flow le manda ahí el comprobante y la factura sale a este correo">
+                <input value={correo} onChange={(e) => setCorreo(e.target.value.trim())} className={inputCls} />
+            </Campo>
+            <p className="text-[12px] text-slate-500">
+                Un link por cliente: Flow no deja anularlos desde acá. Si después cambias el precio, primero hay que anular el anterior en el panel de Flow.
+            </p>
+        </Modal>
+    );
+};
+
+// ---------------------------------------------------------------------------
+// EL SERVICIO EN EL DETALLE DE UN CLIENTE
+// ---------------------------------------------------------------------------
+const TEXTO_FACTURA = {
+    pendiente: 'Factura en cola: sale sola en unos minutos.',
+    emitiendo: 'Emitiendo la factura en el SII…',
+    error: 'El robot falló. Revisa en el SII si salió y anota el folio (hay una tarea con los datos).',
+    tarea_manual: 'No se emitió sola: quedó una tarea para emitirla a mano.',
+};
+
+export const SeccionServicio = ({ sid, cliente, contrato, anio }) => {
+    const refrescar = useRefrescar();
+    const [modal, setModal] = useState(null);
+    const [ocupado, setOcupado] = useState(null);
+    const estado = contrato?.estado === 'cancelada' ? 'cancelada' : (contrato?.estado || cliente.servicio || null);
+    const hacer = async (que, accion, data = {}, ok = null) => {
+        setOcupado(que);
+        try {
+            const r = await servicioRentaApi(sid, cliente.id, accion, { anio, ...data });
+            if (r.aviso) toast({ title: 'Atención', description: r.aviso, duration: 9000 });
+            else if (ok) toast({ title: ok, duration: 2000 });
+            await refrescar();
+            setModal(null);
+        } catch (e) {
+            toast({ variant: 'destructive', title: 'No se pudo completar', description: e.message });
+        } finally { setOcupado(null); }
+    };
+    const link = contrato?.linkUrl;
+    const mensajeLink = link && contrato?.precioNeto
+        ? mensajeLinkPago({ anio, enlace: link, razonSocial: cliente.razonSocial, neto: Number(contrato.precioNeto) }) : null;
+
+    return (
+        <Seccion titulo="Servicio de renta" extra={<EtiquetaServicio estado={estado} />}>
+            <div className="space-y-2 text-[13px]">
+                {!contrato && cliente.servicio === 'contratada' && (
+                    <p className="text-slate-600">Marcada «Contrato renta» en la ficha del CRM, sin precio ni pago registrados acá.</p>
+                )}
+                {contrato?.precioNeto && (
+                    <p className="text-slate-700">Precio pactado: <strong>{clp(contrato.precioNeto)}</strong> neto ({clp(totalConIva(Number(contrato.precioNeto)))} con IVA)</p>
+                )}
+                {contrato?.via && servicioContratado(estado) && (
+                    <p className="text-slate-600">{VIA_CONTRATO[contrato.via]}{contrato.pagadoAt ? ` · pagó el ${fechaHora(contrato.pagadoAt)}` : contrato.contratadaAt ? ` · ${fechaCorta(contrato.contratadaAt)}` : ''}{contrato.nota ? ` · ${contrato.nota}` : ''}</p>
+                )}
+                {estado === 'link_enviado' && (
+                    <div className="rounded-lg bg-amber-50 px-3 py-2">
+                        {link ? <>
+                            <p className="text-amber-900">Link enviado el {fechaCorta(contrato.linkEnviadoAt)} a {contrato.pagoCorreo}; vence el {fechaCorta(contrato.venceAt)}.</p>
+                            <div className="mt-1.5 flex flex-wrap gap-2">
+                                <Boton onClick={() => copiar(mensajeLink, 'Mensaje copiado')}><Copy size={13} /> Copiar mensaje</Boton>
+                                <a href={whatsapp(mensajeLink, cliente.telefono)} target="_blank" rel="noreferrer"
+                                    className="flex items-center gap-1.5 rounded-lg border border-[#efe8dd] bg-white px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50"><MessageCircle size={13} /> WhatsApp</a>
+                                <Boton cargando={ocupado === 'revisar'} onClick={() => hacer('revisar', 'revisar-pago', {}, 'Revisado en Flow')}>¿Pagó? Revisar en Flow</Boton>
+                            </div>
+                        </> : <p className="text-amber-900">El link venció sin pagarse. Genera uno nuevo.</p>}
+                    </div>
+                )}
+                {contrato && contrato.docEstado && contrato.docEstado !== 'no_aplica' && (
+                    <div className={`rounded-lg px-3 py-2 ${contrato.docEstado === 'emitido' ? 'bg-emerald-50 text-emerald-800' : ['error', 'tarea_manual'].includes(contrato.docEstado) ? 'bg-red-50 text-red-800' : 'bg-slate-50 text-slate-700'}`}>
+                        {contrato.docEstado === 'emitido' ? `Factura N° ${contrato.docFolio} emitida el ${fechaCorta(contrato.docEmitidoAt)}.` : TEXTO_FACTURA[contrato.docEstado]}
+                        {contrato.docError && contrato.docEstado !== 'emitido' && <span className="block text-[12px] opacity-80">{contrato.docError}</span>}
+                        <div className="mt-1.5 flex gap-2">
+                            {contrato.docEstado === 'pendiente' && <Boton cargando={ocupado === 'reintentar'} onClick={() => hacer('reintentar', 'reintentar-factura', {}, 'Factura en cola')}>Emitir ahora</Boton>}
+                            {['error', 'tarea_manual'].includes(contrato.docEstado) && <Boton onClick={() => setModal('folio')}>Anotar folio</Boton>}
+                        </div>
+                    </div>
+                )}
+                <div className="flex flex-wrap gap-2 pt-1">
+                    {!servicioContratado(estado) && (
+                        <Boton primario onClick={() => setModal('link')}><CreditCard size={13} /> {estado === 'link_enviado' ? 'Nuevo link de pago' : 'Enviar link de pago'}</Boton>
+                    )}
+                    {!servicioContratado(estado) && <Boton onClick={() => setModal('contratar')}>Marcar contratada</Boton>}
+                    {estado && estado !== 'cancelada' && estado !== 'pagada' && <Boton peligro onClick={() => setModal('cancelar')}>Cancelar renta</Boton>}
+                    {((!contrato && !cliente.servicio) || contrato?.estado === 'cancelada') && (
+                        <Boton cargando={ocupado === 'agregar'} onClick={() => hacer('agregar', 'agregar', {}, 'Agregada a la renta')}>Agregar a la renta</Boton>
+                    )}
+                </div>
+            </div>
+            {modal === 'link' && <ModalLinkPago sid={sid} cliente={cliente} anio={anio} sugerido={cliente.precioSugerido} onCerrar={() => setModal(null)} />}
+            {modal === 'contratar' && (
+                <ModalEstado titulo="Marcar la renta contratada" subtitulo={cliente.razonSocial} pideMotivo textoBoton="Marcar contratada"
+                    nota="Para quien ya la contrató sin pagar el link (transferencia, incluida en su plan…). No emite factura."
+                    onConfirmar={({ motivo }) => hacer('contratar', 'contratar', { nota: motivo }, 'Renta contratada')} onCerrar={() => setModal(null)} />
+            )}
+            {modal === 'cancelar' && (
+                <ModalEstado titulo="Cancelar la renta" subtitulo={cliente.razonSocial} pideMotivo textoBoton="Cancelar renta"
+                    onConfirmar={({ motivo }) => hacer('cancelar', 'cancelar', { motivo }, 'Renta cancelada')} onCerrar={() => setModal(null)} />
+            )}
+            {modal === 'folio' && <ModalFolio onCerrar={() => setModal(null)} onConfirmar={(folio) => hacer('folio', 'folio', { folio }, 'Folio anotado')} />}
+        </Seccion>
+    );
+};
+
+const ModalFolio = ({ onConfirmar, onCerrar }) => {
+    const [folio, setFolio] = useState('');
+    return (
+        <Modal titulo="Anotar el folio de la factura" onCerrar={onCerrar}
+            pie={<><Boton onClick={onCerrar}>Cancelar</Boton><Boton primario disabled={!/^\d{1,10}$/.test(folio)} onClick={() => onConfirmar(folio)}>Anotar</Boton></>}>
+            <p className="text-[12px] text-slate-600">Solo si la factura ya está emitida en el SII (la sacó el robot antes de caerse, o la emitiste a mano).</p>
+            <Campo label="Folio"><input value={folio} onChange={(e) => setFolio(e.target.value.replace(/\D/g, ''))} autoFocus className={inputCls} /></Campo>
+        </Modal>
+    );
+};
+
+// ---------------------------------------------------------------------------
+// AGREGAR UNA EMPRESA DEL CRM A LA RENTA
+// ---------------------------------------------------------------------------
+export const AgregarEmpresa = ({ sid, anio, onAbrir }) => {
+    const refrescar = useRefrescar();
+    const [abierto, setAbierto] = useState(false);
+    const [q, setQ] = useState('');
+    const [lista, setLista] = useState([]);
+    useEffect(() => {
+        if (!abierto || q.trim().length < 2) { setLista([]); return undefined; }
+        const t = setTimeout(() => candidatasRentaApi(sid, q.trim(), anio).then((r) => setLista(r.empresas)).catch(() => setLista([])), 250);
+        return () => clearTimeout(t);
+    }, [q, abierto, sid, anio]);
+    const agregar = async (e) => {
+        try {
+            await servicioRentaApi(sid, e.id, 'agregar', { anio });
+            await refrescar();
+            toast({ title: `${e.razonSocial} agregada a la renta`, duration: 2000 });
+            setAbierto(false); setQ('');
+            onAbrir?.({ id: e.id, razonSocial: e.razonSocial, rut: e.rut, estado: 'sin_abrir', servicio: 'por_contratar' });
+        } catch (err) { toast({ variant: 'destructive', title: 'No se pudo agregar', description: err.message }); }
+    };
+    return (
+        <>
+            <Boton onClick={() => setAbierto(true)}><Plus size={13} /> Agregar empresa</Boton>
+            {abierto && (
+                <Modal titulo={`Agregar a la renta ${anioDeLaRenta(anio)}`} subtitulo="Una empresa del CRM: queda «por contratar»" onCerrar={() => setAbierto(false)}>
+                    <div className="relative">
+                        <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input value={q} onChange={(e) => setQ(e.target.value)} autoFocus placeholder="Nombre o RUT" className={`${inputCls} pl-8`} />
+                    </div>
+                    <ul className="divide-y divide-slate-100">
+                        {lista.map((e) => (
+                            <li key={e.id} className="flex items-center justify-between gap-3 py-2 text-[13px]">
+                                <span className="min-w-0">
+                                    <span className="block truncate font-medium text-slate-900">{e.razonSocial}</span>
+                                    <span className="text-[12px] text-slate-500">{e.rut || 'Sin RUT'}{e.activo === false ? ' · de baja' : ''}</span>
+                                </span>
+                                {e.contratoEstado && e.contratoEstado !== 'cancelada'
+                                    ? <EtiquetaServicio estado={e.contratoEstado} />
+                                    : <Boton onClick={() => agregar(e)}>Agregar</Boton>}
+                            </li>
+                        ))}
+                        {q.trim().length >= 2 && !lista.length && <li className="py-3 text-[13px] text-slate-500">Nada con «{q}» en el CRM. Si no es cliente, que llene el formulario: queda en «Externas».</li>}
+                    </ul>
+                </Modal>
+            )}
+        </>
+    );
+};
+
+// ---------------------------------------------------------------------------
+// RECORDATORIOS · prueba primero, quien cumplió sale solo
+// ---------------------------------------------------------------------------
+const CORREO_PRUEBA = 'felipe.veram2001@gmail.com';
+
+export const BotonRecordatorios = ({ sid, anio }) => {
+    const [abierto, setAbierto] = useState(false);
+    return (
+        <>
+            <Boton onClick={() => setAbierto(true)}><Bell size={13} /> Recordatorios</Boton>
+            {abierto && <ModalRecordatorios sid={sid} anio={anio} onCerrar={() => setAbierto(false)} />}
+        </>
+    );
+};
+
+const ModalRecordatorios = ({ sid, anio, onCerrar }) => {
+    const qc = useQueryClient();
+    const [tipo, setTipo] = useState('formulario');
+    const [fuera, setFuera] = useState(() => new Set());
+    const [correoPrueba, setCorreoPrueba] = useState(() => { try { return localStorage.getItem('avisoCorreoPrueba') || CORREO_PRUEBA; } catch { return CORREO_PRUEBA; } });
+    const [enviando, setEnviando] = useState(null);
+    const [progreso, setProgreso] = useState(null);
+    const { data, error, refetch } = useQuery({ queryKey: ['renta-recordatorio', tipo, anio], queryFn: () => vistaRecordatorioApi(sid, tipo, anio) });
+    useEffect(() => { setFuera(new Set()); }, [tipo]);
+    useEffect(() => {
+        if (!progreso?.activo) return undefined;
+        const t = setInterval(async () => {
+            const r = await progresoRecordatorioApi(sid).catch(() => null);
+            if (r?.progreso) setProgreso(r.progreso);
+            if (r?.progreso && !r.progreso.activo) { refetch(); qc.invalidateQueries({ queryKey: ['renta-panel'] }); }
+        }, 1500);
+        return () => clearInterval(t);
+    }, [progreso?.activo, sid, refetch, qc]);
+
+    const elegidos = (data?.incluidos || []).filter((i) => !fuera.has(i.id));
+    const enviar = async (prueba) => {
+        setEnviando(prueba ? 'prueba' : 'real');
+        try {
+            if (prueba) { try { localStorage.setItem('avisoCorreoPrueba', correoPrueba); } catch { /* */ } }
+            const r = await enviarRecordatorioApi(sid, { tipo, anio, prueba, correoPrueba: prueba ? correoPrueba : null, empresaIds: elegidos.map((i) => i.id) });
+            setProgreso(r.progreso);
+            toast({ title: prueba ? `Prueba enviada a ${correoPrueba}` : `Enviando a ${r.total} cliente${r.total === 1 ? '' : 's'}`, duration: 3000 });
+            await refetch();
+        } catch (e) {
+            toast({ variant: 'destructive', title: 'No se envió', description: e.message });
+        } finally { setEnviando(null); }
+    };
+
+    return (
+        <Modal titulo={`Recordatorios · Renta ${anioDeLaRenta(anio)}`} subtitulo="Por correo, con tu remitente y tu firma" onCerrar={onCerrar} ancho="max-w-2xl"
+            pie={<>
+                <Boton onClick={onCerrar}>Cerrar</Boton>
+                <Boton onClick={() => enviar(true)} cargando={enviando === 'prueba'} disabled={!elegidos.length || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correoPrueba) || progreso?.activo}>1 · Enviar prueba</Boton>
+                <Boton primario onClick={() => enviar(false)} cargando={enviando === 'real'}
+                    disabled={!data?.pruebaHecha || !elegidos.length || elegidos.length > (data?.maximo || MAX_RECORDATORIOS) || progreso?.activo}
+                    title={data?.pruebaHecha ? '' : 'Primero manda la prueba y revísala'}>
+                    2 · Enviar a {elegidos.length}
+                </Boton>
+            </>}>
+            <Pildoras valor={tipo} onChange={setTipo} opciones={Object.entries(TIPO_RECORDATORIO).map(([id, t]) => ({ id, label: t.label }))} />
+            <p className="text-[12px] text-slate-600">{TIPO_RECORDATORIO[tipo].detalle} Quien ya cumplió sale solo de la lista.</p>
+            {error && <p className="text-[13px] text-red-600">{error.message}</p>}
+            {progreso && <BarraProgreso progreso={progreso} texto={progreso.prueba ? 'Enviando la prueba' : 'Enviando recordatorios'} />}
+            {data && <>
+                <Campo label="Prueba a" ayuda="llega UNA, la del primer cliente de la lista">
+                    <input value={correoPrueba} onChange={(e) => setCorreoPrueba(e.target.value.trim())} className={inputCls} />
+                </Campo>
+                {!data.pruebaHecha && <p className="text-[12px] text-amber-800">El envío real se habilita después de mandar la prueba (vale por una hora).</p>}
+                {elegidos.length > data.maximo && <p className="text-[12px] text-red-700">Máximo {data.maximo} por envío (el cupo diario de correos es 100). Desmarca algunos.</p>}
+                <div className="max-h-56 overflow-y-auto rounded-lg border border-[#efe8dd]">
+                    {!data.incluidos.length && <p className="px-3 py-4 text-center text-[13px] text-slate-500">No hay a quién recordarle.</p>}
+                    {data.incluidos.map((i) => (
+                        <label key={i.id} className="flex cursor-pointer items-center gap-2 border-b border-slate-100 px-3 py-1.5 text-[13px] last:border-0">
+                            <input type="checkbox" checked={!fuera.has(i.id)} onChange={() => setFuera((s) => { const n = new Set(s); n.has(i.id) ? n.delete(i.id) : n.add(i.id); return n; })} />
+                            <span className="min-w-0 flex-1 truncate">{i.razonSocial}</span>
+                            <span className="truncate text-[12px] text-slate-500">{i.correos.join(', ')}</span>
+                        </label>
+                    ))}
+                </div>
+                {data.excluidos.length > 0 && (
+                    <details className="text-[12px] text-slate-600">
+                        <summary className="cursor-pointer">No reciben ({data.excluidos.length})</summary>
+                        <ul className="mt-1 max-h-32 overflow-y-auto">{data.excluidos.map((x) => <li key={x.id}>{x.razonSocial} · {x.motivo}</li>)}</ul>
+                    </details>
+                )}
+                {data.ejemplo && (
+                    <div className="overflow-hidden rounded-lg border border-[#efe8dd]">
+                        <div className="border-b border-[#efe8dd] bg-slate-50 px-3 py-2 text-[11px] text-slate-500">Vista previa · <span className="text-slate-800">{data.ejemplo.asunto}</span></div>
+                        {/* El HTML lo arma el servidor con los datos escapados (lib/rentaServicio.js · correoRecordatorio). */}
+                        <div className="max-h-60 overflow-y-auto px-4 py-3 text-[13px] text-slate-700 [&_p]:mb-2" dangerouslySetInnerHTML={{ __html: data.ejemplo.cuerpo }} />
+                    </div>
+                )}
+            </>}
+        </Modal>
+    );
+};
+
+// ---------------------------------------------------------------------------
+// EXTERNAS · el formulario largo de quien no está en el CRM
+// ---------------------------------------------------------------------------
+const descargarExternas = async (sid, anio) => {
+    const { respuestas } = await respuestasExternasApi(sid, anio);
+    if (!respuestas.length) { toast({ title: 'Todavía no hay externas', description: `Nadie sin ficha ha llenado el formulario de la renta ${anioDeLaRenta(anio)}.` }); return; }
+    const { utils, writeFile } = await import('xlsx');
+    const socios = Math.max(4, ...respuestas.map((r) => r.datos?.cantidadSocios || 0));
+    const hoja = utils.json_to_sheet(respuestas.map((r) => filaExcelExterna({ ...r, anio }, socios)));
+    hoja['!cols'] = Object.keys(hoja).filter((k) => /^[A-Z]+1$/.test(k)).map(() => ({ wch: 22 }));
+    const libro = utils.book_new();
+    utils.book_append_sheet(libro, hoja, `Externas ${anioDeLaRenta(anio)}`);
+    writeFile(libro, `Operacion Renta ${anioDeLaRenta(anio)} - externas.xlsx`);
+};
+
+export const ExternasRenta = ({ sid, data, anio, onAbrirExterna }) => {
+    const [bajando, setBajando] = useState(false);
+    const bajar = async () => {
+        setBajando(true);
+        try { await descargarExternas(sid, anio); } catch (e) { toast({ variant: 'destructive', title: 'No se pudo descargar', description: e.message }); } finally { setBajando(false); }
+    };
+    const externas = data.externas || [];
+    return (
+        <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="max-w-2xl text-[13px] text-slate-600">
+                    Empresas que entraron al formulario con un RUT que no está en el CRM y llenaron la versión larga. Revisa sus respuestas y dalas de alta:
+                    quedan como cliente activo, sin plan mensual y sin F29, con la renta por contratar. Después mándales el link de pago.
+                </p>
+                <Boton onClick={bajar} cargando={bajando}><Download size={13} /> Excel de externas</Boton>
+            </div>
+            <div className="overflow-hidden rounded-xl border border-[#efe8dd] bg-white">
+                {!externas.length && <p className="px-4 py-8 text-center text-[13px] text-slate-500">No hay externas esperando el alta.</p>}
+                <ol className="divide-y divide-slate-100">
+                    {externas.map((x) => (
+                        <li key={x.id}>
+                            <button type="button" onClick={() => onAbrirExterna(x)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] hover:bg-slate-50">
+                                <span className="min-w-0 flex-1">
+                                    <span className="block truncate font-medium text-slate-900">{x.razonSocial}</span>
+                                    <span className="text-[12px] text-slate-500">{x.rut} · {x.correo || 'sin correo'}{x.version > 1 ? ` · ${x.version} envíos` : ''}</span>
+                                </span>
+                                <span className="shrink-0 text-[12px] text-slate-500">{fechaCorta(x.createdAt)}</span>
+                                <UserPlus size={15} className="shrink-0 text-slate-400" />
+                            </button>
+                        </li>
+                    ))}
+                </ol>
+            </div>
+        </div>
+    );
+};
+
+const D = ({ label, children }) => (
+    <div className="flex justify-between gap-4 border-b border-slate-100 py-1.5 text-[13px] last:border-0">
+        <span className="text-slate-500">{label}</span>
+        <span className="min-w-0 break-words text-right text-slate-900">{children ?? '—'}</span>
+    </div>
+);
+const siNo = (v) => (v ? 'Sí' : 'No');
+
+export const DetalleExterna = ({ sid, externa, onCerrar }) => {
+    const refrescar = useRefrescar();
+    const [claves, setClaves] = useState(null);
+    const [ocupado, setOcupado] = useState(null);
+    const [descartar, setDescartar] = useState(false);
+    const { data, error } = useQuery({ queryKey: ['renta-externa', externa.id], queryFn: () => externaRentaApi(sid, externa.id) });
+    const f = data?.formularios?.[0];
+    const d = f?.datos || {};
+    const pendiente = data?.externa?.altaEstado === 'por_dar_de_alta';
+    const hacer = async (que, fn, ok) => {
+        setOcupado(que);
+        try { await fn(); await refrescar(); toast({ title: ok, duration: 3000 }); onCerrar(); } catch (e) { toast({ variant: 'destructive', title: 'No se pudo completar', description: e.message }); } finally { setOcupado(null); }
+    };
+    const clave = (k) => (d.clavesEnviadas?.includes(k) ? 'La envió' : <span className="text-red-600">Falta</span>);
+    return (
+        <PanelLateral abierto onCerrar={onCerrar} titulo={externa.razonSocial}
+            subtitulo={<><span>{externa.rut} · Externa</span>{data && <EtiquetaEstado info={ALTA_EXTERNA[data.externa.altaEstado]} />}</>}>
+            <div className="space-y-4 p-5">
+                {error && <p className="text-[13px] text-red-600">{error.message}</p>}
+                {pendiente && (
+                    <div className="rounded-xl border border-[#efe8dd] bg-white px-4 py-3">
+                        <p className="text-[13px] text-slate-700">Al darla de alta queda en el CRM como cliente activo, <strong>sin plan mensual y sin F29</strong> (no entra al Cobro del Mes ni a la cartera del F29), con la renta por contratar.</p>
+                        <div className="mt-2 flex gap-2">
+                            <Boton primario cargando={ocupado === 'alta'} onClick={() => hacer('alta', () => altaExternaApi(sid, externa.id), 'Dada de alta en el CRM')}><UserPlus size={13} /> Dar de alta en el CRM</Boton>
+                            <Boton peligro onClick={() => setDescartar(true)}>Descartar</Boton>
+                        </div>
+                    </div>
+                )}
+                {f && (
+                    <Seccion titulo={`Respuestas · ${fechaHora(f.createdAt)}`} extra={d.clavesEnviadas?.length > 0 && (
+                        <Boton cargando={ocupado === 'claves'} onClick={async () => {
+                            if (claves) { setClaves(null); return; }
+                            setOcupado('claves');
+                            try { setClaves((await clavesRentaApi(sid, f.id)).claves); } catch (e) { toast({ variant: 'destructive', title: 'No se pudo', description: e.message }); } finally { setOcupado(null); }
+                        }}>{claves ? 'Ocultar claves' : 'Ver claves'}</Boton>
+                    )}>
+                        {data.formularios.length > 1 && <p className="mb-2 text-[13px] text-amber-800">Lo envió {data.formularios.length} veces; se muestra el último.</p>}
+                        {claves && <div className="mb-3 rounded-lg bg-slate-50 px-3 py-1">{Object.entries(claves).map(([k, v]) => <D key={k} label={`Clave SII ${k}`}><code>{v}</code></D>)}<p className="py-1.5 text-[11px] text-slate-500">Quedó registrado que las viste.</p></div>}
+                        <p className="pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">La empresa</p>
+                        <D label="Correo">{d.correo}</D>
+                        <D label="¿Contabilidad con Simple Pyme?">{siNo(d.contabilidadSimplePyme)}</D>
+                        <D label="Inicio de actividades">{d.fechaInicioActividades && fechaCorta(d.fechaInicioActividades)}</D>
+                        <D label="Tipo de contabilidad">{d.tipoContabilidad}</D>
+                        <D label="¿Tiene balance?">{siNo(d.tieneBalance)}</D>
+                        <D label="Régimen tributario">{d.regimenTributario}</D>
+                        <D label="Pendientes, convenios o multas SII">{d.detallePendientes || 'No indicó'}</D>
+                        <D label="Clave SII empresa">{clave('empresa')}</D>
+                        <D label="RUT representante legal">{d.rutRepresentante && formatRut(d.rutRepresentante)}</D>
+                        <D label="Clave SII representante">{clave('representante')}</D>
+                        <p className="pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Socios</p>
+                        <D label="Cantidad de socios">{d.cantidadSocios}</D>
+                        {(d.socios || []).map((s, i) => (
+                            <React.Fragment key={i}>
+                                {i > 0 && <D label={`RUT socio ${i + 1}`}>{s.rut && formatRut(s.rut)}</D>}
+                                {i > 0 && <D label={`Clave SII socio ${i + 1}`}>{clave(`socio${i + 1}`)}</D>}
+                                <D label={`Retiros socio ${i + 1}`}>{clp(s.retiros)}</D>
+                            </React.Fragment>
+                        ))}
+                        <D label="Participación en otras empresas">{siNo(d.participaOtras)}</D>
+                        <D label="Otros ingresos de los socios">{d.otrosIngresos ? d.detalleOtrosIngresos : 'No'}</D>
+                        <p className="pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Gastos del año</p>
+                        <D label="Trabajadores">{d.trabajadores}</D>
+                        <D label="Remuneraciones">{clp(d.remuneraciones)}</D>
+                        <D label="Arriendo">{clp(d.arriendo)}</D>
+                        {d.pagaArriendo && <D label="ROL de la propiedad">{d.rolPropiedad}</D>}
+                        {d.pagaArriendo && <D label="RUT del propietario">{d.rutPropietario && formatRut(d.rutPropietario)}</D>}
+                        <D label="Gastos no facturados">{clp(d.gastosNoFacturados)}</D>
+                    </Seccion>
+                )}
+            </div>
+            {descartar && (
+                <ModalEstado titulo="Descartar esta externa" subtitulo={externa.razonSocial} pideMotivo textoBoton="Descartar"
+                    nota="Sale de la lista. Si vuelve a llenar el formulario, aparece de nuevo."
+                    onConfirmar={({ motivo }) => hacer('descartar', () => descartarExternaApi(sid, externa.id, motivo), 'Descartada')}
+                    onCerrar={() => setDescartar(false)} />
+            )}
+        </PanelLateral>
+    );
+};
+
+/** Resumen del servicio para el Dashboard. */
+export const useCuentaServicio = (clientes) => useMemo(() => {
+    const n = { contratadas: 0, link: 0, porContratar: 0, porCobrar: 0 };
+    for (const c of clientes) {
+        if (servicioContratado(c.servicio)) n.contratadas++;
+        else if (c.servicio === 'link_enviado') { n.link++; n.porCobrar += totalConIva(Number(c.precioNeto) || 0); }
+        else if (c.servicio === 'por_contratar') n.porContratar++;
+    }
+    return n;
+}, [clientes]);
