@@ -184,7 +184,9 @@ export const TRANSICIONES = {
   datos_completos: ['borrador_generado', 'devolucion_solicitada', 'rechazada'],
   borrador_generado: ['borrador_generado', 'aceptada', 'devolucion_solicitada', 'rechazada'],
   aceptada: ['en_firma', 'devolucion_solicitada', 'rechazada'],
-  en_firma: ['firmada', 'devolucion_solicitada', 'rechazada'],
+  // en_firma → aceptada: un contrato del equipo corregido antes de que el cliente
+  // firme (04-12-2026, contratosEquipo.js · corregirContrato).
+  en_firma: ['firmada', 'aceptada', 'devolucion_solicitada', 'rechazada'],
   firmada: ['entregada', 'error'],
   error: ['entregada', 'error'],
   entregada: ['entregada'],                 // reenviar el correo final no cambia nada

@@ -125,16 +125,17 @@ export function correoAceptado(s, token, pdfAceptado, envio) {
  * arma Simple Pyme desde el módulo. Lleva el contrato, el enlace de pago de
  * Flow (si no está pagado) y avisa que llega el correo de MiGrup para firmar.
  */
-export function correoContratoEquipo(s, { urlPago = null, pdf = null } = {}, envio) {
+export function correoContratoEquipo(s, { urlPago = null, pdf = null, corregido = false } = {}, envio) {
   const plan = planDeSolicitud(s);
   const renovacion = s.motivo === 'renovacion';
   // Pagado de antes (transferencia, 17-11-2026): no se le pide pagar.
   const pagado = Boolean(s.pagado_at);
   return enviar({
     to: destinatarios(s),
-    subject: `${renovacion ? 'Renovación de tu' : 'Tu'} oficina virtual Simple Pyme · contrato para firmar (${s.codigo})`,
+    subject: `${renovacion ? 'Renovación de tu' : 'Tu'} oficina virtual Simple Pyme · contrato ${corregido ? 'corregido ' : ''}para firmar (${s.codigo})`,
     html: marco(renovacion ? 'Renovación de tu oficina virtual' : 'Tu contrato de oficina virtual', `
       <p>Hola${s.rep_nombre ? ` ${esc(String(s.rep_nombre).split(' ')[0])}` : ''}. Te enviamos el contrato de ${renovacion ? 'renovación de ' : ''}tu oficina virtual en Providencia (${esc(plan.plazoLargo)}), con vigencia del ${esc(fechaEnPalabras(s.inicio_vigencia))} al ${esc(fechaEnPalabras(s.fin_vigencia))}. Va adjunto para que lo revises.</p>
+      ${corregido ? '<p><strong>Este contrato reemplaza al que te enviamos antes.</strong> Firma solo este.</p>' : ''}
       <table style="border-collapse:collapse;margin:12px 0;font-size:14px">
         <tr><td style="padding:3px 14px 3px 0;color:#6b7280">Valor</td><td><strong>${esc(pesos(plan.neto))} + IVA</strong> (${esc(pesos(s.monto))} en total)</td></tr>
         <tr><td style="padding:3px 14px 3px 0;color:#6b7280">Contrato</td><td>${esc(s.codigo)}</td></tr>

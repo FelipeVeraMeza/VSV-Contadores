@@ -32,11 +32,11 @@ export const FilterChip = ({ icon: Icon, label, value, color, onClick, active })
   </button>
 );
 
-export const EditableField = ({ label, name, value, isEditing, onChange, isMono = false }) => (
+export const EditableField = ({ label, name, value, isEditing, onChange, isMono = false, list, placeholder }) => (
   <div className="flex flex-col gap-1.5 w-full">
     <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest">{label}</span>
     {isEditing ? (
-      <input type="text" name={name} value={value || ''} onChange={onChange} className="bg-white border border-[#e5ddd0] rounded-lg p-2 text-xs text-slate-900 outline-none focus:border-[#199b4d] transition-colors w-full" />
+      <input type="text" name={name} value={value || ''} onChange={onChange} list={list} placeholder={placeholder} className="bg-white border border-[#e5ddd0] rounded-lg p-2 text-xs text-slate-900 outline-none focus:border-[#199b4d] transition-colors w-full" />
     ) : (
       <div className={`text-xs font-bold text-slate-700 truncate ${isMono ? 'font-mono tracking-wider' : ''}`}>{value || <span className="text-slate-400 italic text-[10px]">Vacío</span>}</div>
     )}

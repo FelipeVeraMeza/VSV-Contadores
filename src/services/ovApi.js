@@ -117,6 +117,8 @@ export const ovAdmin = {
   // pago = { yaPagado: true, fecha, nota } cuando el cliente ya pagó por transferencia (17-11-2026).
   enviarContrato: (sid, id, pago = null) => priv(sid, `/contratos/${id}/enviar`, { method: 'POST', body: pago ? { pago } : {} }),
   registrarPagoContrato: (sid, id, datos) => priv(sid, `/contratos/${id}/pago`, { method: 'POST', body: datos }),
+  corregirContrato: (sid, id, datos) => priv(sid, `/contratos/${id}/corregir`, { method: 'POST', body: datos }),
+  anularFacturaContrato: (sid, id, datos = {}) => priv(sid, `/contratos/${id}/anular-factura`, { method: 'POST', body: datos }),
   reenviarContrato: (sid, id) => priv(sid, `/contratos/${id}/reenviar`, { method: 'POST' }),
   descartarContrato: (sid, id) => priv(sid, `/contratos/${id}`, { method: 'DELETE' }),
   /** Una prueba del equipo deja de contar en el embudo (o vuelve a contar). */

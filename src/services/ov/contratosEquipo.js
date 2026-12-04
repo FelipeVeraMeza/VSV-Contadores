@@ -32,14 +32,20 @@ import {
 } from './solicitudes.js';
 import { errorDePagoManual } from '../../lib/pagoDeCobro.js';
 import { generarContratoPdf } from './contratoPdf.js';
+import { facturaAnulada } from './documentoTributario.js';
 import { crearTarea, avisarEquipo } from './avisos.js';
 import * as correos from './correos.js';
 import * as pf from '../flow/pagosFlow.js';
 import { MESES_POR_PERIODICIDAD } from '../../lib/periodicidades.js';
+import { buscarComuna } from '../../lib/comunasChile.js';
+import { domicilioRepDesdeContrato } from '../../utils/domicilioRep.js';
 
 export const MOTIVOS = ['nuevo', 'renovacion'];
 export const MAX_ACUERDOS = 4000;
 const EDITABLES = ['datos_completos', 'borrador_generado'];
+// Enviado y sin la firma del cliente: se puede corregir (04-12-2026).
+const CORREGIBLES = ['aceptada', 'en_firma'];
+const corregible = (s) => CORREGIBLES.includes(s.estado) && !s.firmado_at;
 const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ES_DIA = /^\d{4}-\d{2}-\d{2}$/;
 const exigirUuid = (id, que = 'Identificador') => { if (!ES_UUID.test(String(id || ''))) throw new ErrorOv(`${que} inválido.`, 400); };
@@ -107,8 +113,8 @@ export async function prepararDesdeEmpresa(organizacionId, empresaId, { hoy = ho
     rutEmpresa: rutParaMostrar(decrypt(e.rut_encrypted)),
     repNombre: e.nombre_rep || nombrePersona || '',
     repRut: rutParaMostrar(decrypt(e.rut_rep_encrypted) || decrypt(per?.rut_encrypted)),
-    repDireccion: per?.direccion || '',
-    repComuna: per?.comuna || '',
+    repDireccion: e.direccion_rep || per?.direccion || '',
+    repComuna: e.direccion_rep ? (e.comuna_rep || '') : (per?.comuna || ''),
     repCorreo: per?.correo || e.email_corporativo || '',
     repTelefono: per?.telefono || e.telefono_corporativo || '',
     actividades: [],
@@ -120,6 +126,12 @@ export async function prepararDesdeEmpresa(organizacionId, empresaId, { hoy = ho
     : desdeCrm;
   // El CRM manda en la razón social (si se corrigió en la ficha después).
   if (previo && e.razon_social && datos.tipoCliente === 'empresa') datos.razonSocial = e.razon_social;
+  // Y en el domicilio del representante, si la ficha es de la misma persona.
+  if (previo && e.direccion_rep && e.rut_rep_hash === generateHash(cleanRut(String(previo.repRut || '')))) {
+    datos.repDireccion = e.direccion_rep;
+    datos.repComuna = e.comuna_rep || datos.repComuna;
+    datos.repRegion = buscarComuna(datos.repComuna)?.region || datos.repRegion;
+  }
 
   const finAnterior = ultimo?.fin_vigencia ? dia(ultimo.fin_vigencia) : null;
   // El plan que tiene hoy, con su vencimiento (exacto o estimado, ver arriba).
@@ -260,6 +272,7 @@ export async function verContrato(organizacionId, id) {
   const manual = s.pagado_at && !s.pago_flow_id ? await pagoManualDe(pool, s.id) : null;
   return {
     id: s.id, codigo: s.codigo, estado: s.estado, motivo: s.motivo, empresaId: s.empresa_id, editable: EDITABLES.includes(s.estado),
+    corregible: corregible(s), facturaAnulada: facturaAnulada(s),
     meses: Number(s.plan_meses) || 12, precioNeto: s.precio_neto, inicio: dia(s.inicio_vigencia), fin: dia(s.fin_vigencia),
     conPoder: Boolean(s.con_poder),
     acuerdos: s.acuerdos_especiales || '', preparadoPor: s.preparado_por,
@@ -356,7 +369,7 @@ export async function guardarContrato(organizacionId, entrada = {}, usuario, { h
     let s;
     if (entrada.id) {
       s = await deLaOrganizacion(c, organizacionId, entrada.id, { bloquear: true });
-      if (!EDITABLES.includes(s.estado)) throw new ErrorOv('Este contrato ya se envió: no se puede editar. Haz uno nuevo si hace falta.', 409);
+      if (!EDITABLES.includes(s.estado)) throw new ErrorOv(corregible(s) ? 'Este contrato ya se envió: usa «Corregir contrato».' : 'Este contrato ya no se puede editar.', 409);
       s = await actualizar(c, s.id, campos);
     } else {
       const t = nuevoToken();
@@ -375,6 +388,9 @@ export async function guardarContrato(organizacionId, entrada = {}, usuario, { h
       s = await actualizar(c, nuevo.id, campos);
     }
     await generarBorradorEquipo(c, s, x, hoy, usuario);
+    // Si la ficha no tenía el domicilio, queda desde el borrador: así no se vuelve
+    // a escribir aunque el contrato se descarte (04-12-2026).
+    if (!prueba) await domicilioRepDesdeContrato(c, emp.id, x.datos, { rutHash: generateHash(cleanRut(String(x.datos.repRut || ''))) });
     return s.id;
   });
   return verContrato(organizacionId, id);
@@ -490,6 +506,20 @@ export async function registrarPagoContrato(organizacionId, id, usuario, entrada
   return { contrato: await verContrato(organizacionId, s.id) };
 }
 
+/** La tarea por si el robot no alcanza a subir el contrato a MiGrup. */
+const tareaDeMigrup = (c, s, usuario, hoy, { corregido = false } = {}) => crearTarea(c, {
+  organizacionId: s.organizacion_id, prioridad: 'alta', venceAt: instanteChile(sumarDias(hoy, 1), 18),
+  titulo: `Oficina virtual ${s.codigo}: enviar el contrato a firma en MiGrup`,
+  descripcion: [
+    `Contrato ${s.motivo === 'renovacion' ? 'de renovación' : 'nuevo'}${corregido ? ' CORREGIDO (reemplaza al anterior)' : ''} de ${s.razon_social} preparado por ${usuario?.nombre || 'el equipo'} el ${fechaCorta(hoy)}.`,
+    '',
+    'Si el robot no alcanzó a subirlo a MiGrup (esta tarea sigue abierta):',
+    `1. Descarga el contrato desde Oficina Virtual → Contratos → ${s.codigo} (${ADMIN_URL()}?sub=contratos).`,
+    `2. Súbelo a MiGrup con 2 firmantes: Matías Olivos por Simple Pyme y ${s.rep_nombre} (${s.rep_correo}).`,
+    '3. Cuando firmen los dos, sube el PDF firmado en la solicitud: el correo final con los anexos sale cuando además esté pagado.',
+  ].join('\n'),
+});
+
 // ---------------------------------------------------------------------------
 // Enviar: el contrato queda fijo, el cliente recibe el contrato y el enlace de
 // pago, y va a firma en MiGrup.
@@ -531,19 +561,7 @@ export async function enviarContrato(organizacionId, id, usuario, deps = {}) {
         doc_tipo: doc, doc_estado: doc === 'factura' ? null : 'tarea_manual', migrup_estado: 'pendiente',
       },
     });
-    const tareaMigrup = await crearTarea(c, {
-      organizacionId, prioridad: 'alta', venceAt: instanteChile(sumarDias(hoy, 1), 18),
-      titulo: `Oficina virtual ${s.codigo}: enviar el contrato a firma en MiGrup`,
-      descripcion: [
-        `Contrato ${s.motivo === 'renovacion' ? 'de renovación' : 'nuevo'} de ${s.razon_social} preparado por ${usuario?.nombre || 'el equipo'} el ${fechaCorta(hoy)}.`,
-        '',
-        'Si el robot no alcanzó a subirlo a MiGrup (esta tarea sigue abierta):',
-        `1. Descarga el contrato desde Oficina Virtual → Contratos → ${s.codigo} (${ADMIN_URL()}?sub=contratos).`,
-        `2. Súbelo a MiGrup con 2 firmantes: Matías Olivos por Simple Pyme y ${s.rep_nombre} (${s.rep_correo}).`,
-        '3. Cuando firmen los dos, sube el PDF firmado en la solicitud: el correo final con los anexos sale cuando además esté pagado.',
-      ].join('\n'),
-    });
-    s = await actualizar(c, s.id, { tarea_id: tareaMigrup });
+    s = await actualizar(c, s.id, { tarea_id: await tareaDeMigrup(c, s, usuario, hoy) });
     if (prueba) {
       s = await actualizar(c, s.id, { pagado_at: new Date(), ...(doc === 'factura' ? { doc_estado: 'pendiente' } : {}) });
       await anotar(c, s, 'Modo prueba: pago omitido, no se cobró nada');
@@ -552,14 +570,27 @@ export async function enviarContrato(organizacionId, id, usuario, deps = {}) {
     }
     return s;
   });
+  const { avisos, urlPago } = await entregarAlCliente(r, usuario, deps);
+  if ((prueba || pagoManual) && r.doc_estado === 'pendiente') {
+    const emitir = deps.emitir || ((sid) => import('./documentoTributario.js').then((m) => m.emitirDocumento(sid)));
+    setImmediate(() => { Promise.resolve(emitir(r.id)).catch((e) => console.error(`❌ [OV] ${r.codigo}: emisión del documento:`, e.message)); });
+  }
+  await avisarEquipo(organizacionId, {
+    titulo: `Oficina virtual ${r.codigo}: contrato enviado a ${r.razon_social}`,
+    descripcion: pagoManual ? `Pagado por transferencia (${pesos(r.monto)}): falta la firma en MiGrup.` : `Para pagar ${pesos(r.monto)} y firmar en MiGrup.`, solicitudId: r.id,
+  }).catch(() => {});
+  return { contrato: await verContrato(organizacionId, r.id), avisos, urlPago };
+}
 
+/** Después del COMMIT: el enlace de pago (si falta), el correo con el contrato y la subida a MiGrup. */
+async function entregarAlCliente(r, usuario, deps = {}, { corregido = false } = {}) {
   const avisos = [];
   let urlPago = null;
   // Ya pagado (prueba o transferencia): no se le manda a pagar.
   if (!r.pagado_at) {
     try {
       const enlace = await (deps.crearEnlace || pf.crearEnlace)({
-        organizacionId, origen: 'oficina_virtual', empresaId: r.empresa_id,
+        organizacionId: r.organizacion_id, origen: 'oficina_virtual', empresaId: r.empresa_id,
         asunto: `Oficina virtual Simple Pyme · ${r.motivo === 'renovacion' ? 'renovación ' : ''}${planOv(r.plan_meses)?.plazoLargo || ''} · ${r.codigo}`,
         monto: Number(r.monto), email: r.rep_correo || r.correo, detalle: { ovSolicitud: r.id }, creadoPor: usuario?.usuarioId || null,
       });
@@ -575,8 +606,8 @@ export async function enviarContrato(organizacionId, id, usuario, deps = {}) {
   const { rows: [aceptado] } = await pool.query(
     `SELECT contenido FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'aceptado' ORDER BY version DESC LIMIT 1`, [r.id]);
   try {
-    await (deps.correo || correos.correoContratoEquipo)(r, { urlPago, pdf: aceptado?.contenido || null });
-    await enTransaccion((c) => anotar(c, r, `Correo con el contrato${urlPago ? ' y el enlace de pago' : ''} enviado a ${correos.destinatarios(r)}`, quien(usuario)));
+    await (deps.correo || correos.correoContratoEquipo)(r, { urlPago, pdf: aceptado?.contenido || null, corregido });
+    await enTransaccion((c) => anotar(c, r, `Correo con el contrato${corregido ? ' corregido' : ''}${urlPago ? ' y el enlace de pago' : ''} enviado a ${correos.destinatarios(r)}`, quien(usuario)));
   } catch (e) {
     avisos.push(`El correo al cliente no salió (${e.message}).`);
   }
@@ -589,13 +620,117 @@ export async function enviarContrato(organizacionId, id, usuario, deps = {}) {
   // prueba), además la factura.
   const firmar = deps.firmar || ((sid) => import('./firmaMigrup.js').then((m) => m.enviarAFirma(sid, { activo: true })));
   setImmediate(() => { Promise.resolve(firmar(r.id)).catch((e) => console.error(`❌ [OV] ${r.codigo}: envío a MiGrup:`, e.message)); });
-  if ((prueba || pagoManual) && r.doc_estado === 'pendiente') {
+  return { avisos, urlPago };
+}
+
+// ---------------------------------------------------------------------------
+// CORREGIR UN CONTRATO YA ENVIADO (04-12-2026): «que se permita editar el
+// contrato si el cliente no lo firma aún» (Simple Pyme). Es el MISMO contrato:
+// conserva su código, su pago y su factura; no se emite otra. El anterior sigue
+// valiendo hasta que se presiona «Guardar y reenviar», y ahí se reemplaza de una
+// vez. Queda guardado como versión anterior (es inmutable).
+// ---------------------------------------------------------------------------
+const exigirCorregible = (s) => {
+  if (s.firmado_at || ['firmada', 'entregada', 'error'].includes(s.estado)) throw new ErrorOv('El cliente ya firmó este contrato: no se puede corregir.', 409);
+  if (!corregible(s)) throw new ErrorOv('Solo se corrige un contrato enviado y todavía sin firmar.', 409);
+};
+
+/**
+ * Pagado: no puede cambiar nada que ya esté en la factura, salvo que se haya
+ * anulado desde el mismo panel (documentoTributario.js · anularFactura). Lo que
+ * el cliente pagó por Flow no cambia nunca: es plata que entró por ese monto.
+ */
+async function exigirIgualALaFactura(c, s, x) {
+  if (!s.pagado_at) return;
+  const errores = {};
+  if (facturaAnulada(s)) {
+    if (Math.round(Number(s.monto)) !== x.plan.total && !(await pagoManualDe(c, s.id))) {
+      const m = `El cliente ya pagó ${pesos(s.monto)} por Flow: el precio total tiene que seguir igual.`;
+      throw new ErrorOv(m, 409, { errores: { precioNeto: m } });
+    }
+    return;
+  }
+  const factura = s.doc_folio ? `la factura N° ${s.doc_folio}` : 'el pago';
+  if (Math.round(Number(s.monto)) !== x.plan.total) errores.precioNeto = `Ya está pagado por ${pesos(s.monto)}: el precio tiene que seguir igual a ${factura}.`;
+  if ((Number(s.plan_meses) || 12) !== x.meses) errores.meses = `Ya está pagado: el plazo tiene que seguir igual a ${factura}.`;
+  if (s.rut_empresa_hash !== generateHash(x.datos.rutEmpresa)) errores.rutEmpresa = `Ya está pagado: el RUT tiene que seguir igual a ${factura}.`;
+  if (s.tipo_cliente !== x.datos.tipoCliente || (s.categoria_sii || null) !== (x.datos.categoriaSii || null)) errores.categoriaSii = `Ya está pagado: el tipo de cliente tiene que seguir igual a ${factura}.`;
+  if (Object.keys(errores).length) throw new ErrorOv(`${Object.values(errores)[0]}${s.doc_folio ? ' Para cambiarlo, anula primero la factura.' : ''}`, 409, { errores });
+}
+
+export async function corregirContrato(organizacionId, entrada = {}, usuario, deps = {}) {
+  exigirUuid(entrada.id, 'Contrato');
+  const hoy = deps.hoy || hoyChile();
+  const prueba = deps.modoPrueba ?? modoPrueba();
+  const previo = await deLaOrganizacion(pool, organizacionId, entrada.id);
+  exigirCorregible(previo);
+  if (prueba && !esPruebaCodigo(previo)) throw new ErrorOv('El modo prueba está encendido: no se corrigen contratos reales.', 409);
+  const x = validarContrato(entrada, { hoy });
+  await exigirIgualALaFactura(pool, previo, x);
+  await (deps.revisarMigrup || ((s, o) => import('./firmaMigrup.js').then((m) => m.exigirSinContratoVivo(s, o))))(previo, { anulado: entrada.anuladoEnMigrup === true });
+
+  const r = await enTransaccion(async (c) => {
+    let s = await deLaOrganizacion(c, organizacionId, entrada.id, { bloquear: true });
+    exigirCorregible(s);
+    // Entre la revisión y ahora pudo subirse a MiGrup o pagarse.
+    if (s.estado !== previo.estado || s.migrup_estado !== previo.migrup_estado || s.migrup_id !== previo.migrup_id) {
+      throw new ErrorOv('El contrato cambió mientras lo corregías. Ábrelo de nuevo y repite el cambio.', 409);
+    }
+    await exigirIgualALaFactura(c, s, x);
+    if (!s.pagado_at && s.pago_flow_id) {
+      const { rows: [p] } = await c.query('SELECT estado FROM pago_flow WHERE id = $1', [s.pago_flow_id]);
+      if (p?.estado === 'pagado') throw new ErrorOv('Flow acaba de confirmar el pago de este contrato. Espera unos minutos y vuelve a intentar.', 409);
+    }
+    // Con el mismo RUT ya se validó al crearlo, y la factura pudo dejar ese RUT en otra ficha.
+    if (s.rut_empresa_hash !== generateHash(x.datos.rutEmpresa)) await empresaDelContrato(c, organizacionId, s.empresa_id, x.datos.rutEmpresa);
+
+    const { pdf, sha256, version } = await generarContratoPdf({
+      ...x.datos, meses: x.meses, precioNeto: x.precioNeto, acuerdos: x.acuerdos, folio: s.codigo, conPoder: x.conPoder,
+      fechaContrato: hoy, inicioVigencia: x.inicio, finVigencia: x.fin,
+    });
+    const n = await siguienteVersion(c, s.id, 'aceptado');
+    await c.query(
+      `INSERT INTO ov_documento (solicitud_id, tipo, version, contrato_version, fecha_contrato, sha256, contenido, tamano, vigente, creado_por)
+       VALUES ($1, 'aceptado', $2, $3, $4::date, $5, $6, $7, true, $8)`,
+      [s.id, n, version, hoy, sha256, pdf, pdf.length, usuario?.nombre || 'Equipo']);
+
+    const doc = documentoTributario({ tipoCliente: x.datos.tipoCliente, categoriaSii: x.datos.categoriaSii });
+    const campos = {
+      ...(await camposDeDatos(c, x.datos)),
+      correo: x.datos.repCorreo, monto: x.plan.total, plan_meses: x.meses, precio_neto: x.precioNeto,
+      acuerdos_especiales: x.acuerdos || null, motivo: x.motivo,
+      ...(await tieneColumnasContratoNuevo(c) ? { con_poder: x.conPoder } : {}),
+      contrato_version: version, fecha_contrato: hoy, inicio_vigencia: x.inicio, fin_vigencia: x.fin,
+      aceptado_at: new Date(), aceptado_ua: `Equipo: ${usuario?.nombre || '—'}`.slice(0, 500),
+      // Pagado: la factura queda como está (es lo que evita emitir otra), salvo
+      // que se haya anulado: ahí sale la nueva con los datos corregidos.
+      ...(facturaAnulada(s) ? { doc_tipo: doc, doc_estado: doc === 'factura' ? 'pendiente' : 'tarea_manual', doc_error: null }
+        : s.pagado_at ? {} : { doc_tipo: doc, doc_estado: doc === 'factura' ? null : 'tarea_manual' }),
+      migrup_estado: 'pendiente', migrup_id: null, migrup_error: null, migrup_intentos: 0, migrup_tomado_at: null, migrup_enviado_at: null,
+    };
+    const detalle = `Contrato corregido antes de la firma del cliente (versión ${n}, sha256 ${sha256.slice(0, 12)}…): reemplaza al anterior`;
+    const tareaVieja = s.tarea_id;
+    if (s.estado === 'en_firma') s = await transicionar(c, s, 'aceptada', { ...quien(usuario), detalle, campos });
+    else { s = await actualizar(c, s.id, campos); await anotar(c, s, detalle, quien(usuario)); }
+    if (tareaVieja) await c.query(`UPDATE tarea SET estado = 'cancelada' WHERE id = $1 AND estado NOT IN ('completada', 'cancelada')`, [tareaVieja]);
+    return actualizar(c, s.id, { tarea_id: await tareaDeMigrup(c, s, usuario, hoy, { corregido: true }) });
+  });
+
+  const { avisos, urlPago } = await entregarAlCliente(r, usuario, deps, { corregido: true });
+  const facturaNueva = facturaAnulada(previo) && r.doc_estado === 'pendiente';
+  if (facturaNueva) {
     const emitir = deps.emitir || ((sid) => import('./documentoTributario.js').then((m) => m.emitirDocumento(sid)));
-    setImmediate(() => { Promise.resolve(emitir(r.id)).catch((e) => console.error(`❌ [OV] ${r.codigo}: emisión del documento:`, e.message)); });
+    setImmediate(() => { Promise.resolve(emitir(r.id)).catch((e) => console.error(`❌ [OV] ${r.codigo}: factura nueva:`, e.message)); });
+  }
+  if (r.pagado_at && Math.round(Number(previo.monto)) !== Math.round(Number(r.monto))) {
+    avisos.push(`La transferencia estaba registrada por ${pesos(previo.monto)} y la factura nueva sale por ${pesos(r.monto)}: revisa que sea lo que pagó el cliente.`);
+  }
+  if (!r.pagado_at && previo.pago_flow_id && Math.round(Number(previo.monto)) !== Math.round(Number(r.monto))) {
+    avisos.push(`Cambió el precio: el enlace de pago anterior (${pesos(previo.monto)}) sigue cobrable. Anúlalo en el panel de Flow.`);
   }
   await avisarEquipo(organizacionId, {
-    titulo: `Oficina virtual ${r.codigo}: contrato enviado a ${r.razon_social}`,
-    descripcion: pagoManual ? `Pagado por transferencia (${pesos(r.monto)}): falta la firma en MiGrup.` : `Para pagar ${pesos(r.monto)} y firmar en MiGrup.`, solicitudId: r.id,
+    titulo: `Oficina virtual ${r.codigo}: contrato corregido y reenviado a ${r.razon_social}`,
+    descripcion: facturaNueva ? 'La factura anterior se anuló y se está emitiendo la nueva. Falta la firma en MiGrup.' : r.pagado_at ? 'Ya estaba pagado: no se emite otra factura. Falta la firma en MiGrup.' : `Para pagar ${pesos(r.monto)} y firmar en MiGrup.`, solicitudId: r.id,
   }).catch(() => {});
   return { contrato: await verContrato(organizacionId, r.id), avisos, urlPago };
 }

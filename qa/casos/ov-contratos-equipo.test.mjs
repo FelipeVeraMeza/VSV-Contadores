@@ -568,3 +568,164 @@ describe('Pagado por transferencia: el mismo recorrido sin Flow', () => {
     assert.equal((await fila(b.id)).pagado_at, null);
   });
 });
+
+// ---------------------------------------------------------------------------
+// CORREGIR UN CONTRATO ENVIADO Y SIN FIRMAR (04-12-2026): «que se permita editar
+// el contrato si el cliente no lo firma aún» (Simple Pyme) y «debería poder del
+// mismo panel anular la factura y editar el documento» (Felipe).
+// ---------------------------------------------------------------------------
+describe('Corregir un contrato enviado y sin firmar', () => {
+  const ADMIN = { ...EQUIPO, rol: 'Administrador' };
+  const CLAVES = { run: '11111111-1', clave: 'x', claveFirma: 'y' };
+  let doc; let firma; let n = 0;
+  const emitidos = []; const alMigrup = []; const notas = [];
+  before(async () => {
+    if (!hayColumna) return;
+    doc = await import('../../src/services/ov/documentoTributario.js');
+    firma = await import('../../src/services/ov/firmaMigrup.js');
+  });
+  const deps = (extra = {}) => ({ ...DEPS(), emitir: async (id) => { emitidos.push(id); }, firmar: async (id) => { alMigrup.push(id); }, revisarMigrup: async () => {}, ...extra });
+  const depsNota = (extra = {}) => ({
+    credenciales: () => ({ DTE_RUT: '1', DTE_DV: '9', DTE_PASS: 'x' }), puedeUsarCuenta: async () => true, sincronizar: async () => {},
+    candado: { claveDeCuenta: () => 'qa', cuentaOcupada: () => null, tomarCuenta: () => true, soltarCuenta: () => {} },
+    robotNota: async (d) => { notas.push(d); return { ok: true, folio: `88${notas.length}` }; }, ...extra,
+  });
+  const ROBOT = () => ({ robot: robotDeMentira(q).robot, credenciales: CREDENCIALES, puedeUsarCuenta: async () => true, candado: CANDADO_LIBRE });
+  const tic = () => new Promise((r) => setImmediate(r));
+  async function enviado({ pago = null } = {}) {
+    const rut = rutPrueba(77991300 + ++n);
+    const { generateHash, encrypt } = await import('../../src/utils/crypto.js');
+    const { rows: [emp] } = await q(`INSERT INTO empresa (razon_social, rut_hash, rut_encrypted, organizacion_id) VALUES ($1, $2, $3, $4) RETURNING id`, [`CORRIGE QA ${n} SPA`, generateHash(rut), encrypt(rut), org]);
+    const entrada = { empresaId: emp.id, motivo: 'nuevo', meses: 12, inicio: hoy, datos: { ...BASE, razonSocial: `CORRIGE QA ${n} SPA`, rutEmpresa: rut, actividades: [{ codigo: '620200' }] } };
+    const ct = await ce.guardarContrato(org, entrada, EQUIPO, { hoy });
+    await ce.enviarContrato(org, ct.id, ADMIN, deps(pago ? { pago: { yaPagado: true, fecha: hoy } } : {}));
+    await tic();
+    if (pago) await doc.emitirDocumento(ct.id, ROBOT());
+    return { id: ct.id, entrada: (cambios = {}, datos = {}) => ({ ...entrada, ...cambios, id: ct.id, datos: { ...entrada.datos, ...datos } }) };
+  }
+  const aceptados = async (id) => (await q(`SELECT version FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'aceptado' ORDER BY version`, [id])).rows.length;
+  const cobro = async (folio) => (await q(`SELECT estado, medio_pago FROM cobro_mensual WHERE TRIM(folio) = $1 AND organizacion_id = $2`, [folio, org])).rows[0];
+
+  test('Q90 P · pagado y facturado: cambia la dirección, misma factura, versión 2 y vuelve a MiGrup', { skip: sinMigracion() }, async () => {
+    const k = await enviado({ pago: true });
+    const a = await fila(k.id);
+    assert.equal(a.doc_estado, 'emitido'); emitidos.length = 0; alMigrup.length = 0; enviados.length = 0;
+    const r = await ce.corregirContrato(org, k.entrada({}, { repDireccion: 'Calle Corregida 55' }), EQUIPO, deps());
+    await tic();
+    const s = await fila(k.id);
+    assert.equal(s.rep_direccion, 'Calle Corregida 55'); assert.equal(s.estado, 'aceptada'); assert.equal(s.migrup_estado, 'pendiente');
+    assert.equal(s.doc_folio, a.doc_folio); assert.equal(s.doc_estado, 'emitido'); assert.ok(s.pagado_at);
+    assert.deepEqual(emitidos, [], 'no se emite otra factura'); assert.deepEqual(alMigrup, [k.id]); assert.equal(await aceptados(k.id), 2);
+    assert.ok(enviados.some((o) => /corregido/.test(o.subject) && /reemplaza al que te enviamos/.test(o.html)));
+    assert.equal(r.urlPago, null);
+    assert.equal((await q('SELECT estado FROM tarea WHERE id = $1', [a.tarea_id])).rows[0].estado, 'cancelada');
+  });
+  test('Q91 C · facturado: el precio, el plazo y el RUT no cambian sin anular la factura', { skip: sinMigracion() }, async () => {
+    const k = await enviado({ pago: true });
+    for (const c of [k.entrada({ precioNeto: 90000 }), k.entrada({ meses: 36 }), k.entrada({}, { rutEmpresa: rutPrueba(77991999) })]) {
+      await assert.rejects(ce.corregirContrato(org, c, EQUIPO, deps()), (e) => e.status === 409 && /anula primero la factura/.test(e.message));
+    }
+    assert.equal(await aceptados(k.id), 1);
+  });
+  test('Q92 P · anular y corregir el precio: nota de crédito, factura nueva y queda pagada', { skip: sinMigracion() }, async () => {
+    const k = await enviado({ pago: true });
+    const vieja = (await fila(k.id)).doc_folio; notas.length = 0;
+    const r = await doc.anularFactura(org, k.id, ADMIN, depsNota());
+    assert.equal(r.folio, vieja); assert.equal(notas.length, 1); assert.equal(notas[0].referencia.folio, vieja); assert.equal(notas[0].referencia.codigo, '1');
+    assert.equal((await ce.verContrato(org, k.id)).facturaAnulada, true);
+    await assert.rejects(doc.anularFactura(org, k.id, ADMIN, depsNota()), (e) => e.status === 409); assert.equal(notas.length, 1);
+    emitidos.length = 0;
+    await ce.corregirContrato(org, k.entrada({ precioNeto: 90000 }), EQUIPO, deps()); await tic();
+    assert.deepEqual(emitidos, [k.id]); assert.equal((await fila(k.id)).doc_estado, 'pendiente');
+    await doc.emitirDocumento(k.id, ROBOT());
+    const s = await fila(k.id);
+    assert.notEqual(s.doc_folio, vieja); assert.equal(s.doc_estado, 'emitido');
+    assert.equal((await cobro(s.doc_folio)).estado, 'PAGADA');
+  });
+  test('Q93 P · pagado por Flow: la factura nueva usa el mismo pago, y el precio no se mueve', { skip: sinMigracion() }, async () => {
+    const k = await enviado();
+    const pago = await flowConfirma(q, (await fila(k.id)).pago_flow_id, 'pagado');
+    await sol.enTransaccion(async (c) => sol.marcarPagadoEquipo(c, (await c.query('SELECT * FROM ov_solicitud WHERE id = $1', [k.id])).rows[0], pago));
+    await doc.emitirDocumento(k.id, ROBOT());
+    const vieja = (await fila(k.id)).doc_folio; assert.equal((await cobro(vieja)).estado, 'PAGADA');
+    await doc.anularFactura(org, k.id, ADMIN, depsNota());
+    await assert.rejects(ce.corregirContrato(org, k.entrada({ precioNeto: 90000 }), EQUIPO, deps()), (e) => /por Flow/.test(e.message));
+    await ce.corregirContrato(org, k.entrada({}, { repDireccion: 'Otra 9' }), EQUIPO, deps()); await tic();
+    await doc.emitirDocumento(k.id, ROBOT());
+    const s = await fila(k.id); const c = await cobro(s.doc_folio);
+    assert.notEqual(s.doc_folio, vieja); assert.equal(c.estado, 'PAGADA'); assert.equal(c.medio_pago, 'flow');
+  });
+  test('Q94 C · anular: solo administrador, y si el robot queda a medias no se repite a ciegas', { skip: sinMigracion() }, async () => {
+    const k = await enviado({ pago: true });
+    await assert.rejects(doc.anularFactura(org, k.id, EQUIPO, depsNota()), (e) => e.status === 403);
+    const cae = (enviadoAlSii) => depsNota({ robotNota: async () => { throw Object.assign(new Error('caído'), { enviadoAlSii }); } });
+    await assert.rejects(doc.anularFactura(org, k.id, ADMIN, cae(false)), (e) => /sigue igual/.test(e.message));
+    assert.equal((await fila(k.id)).doc_estado, 'emitido');
+    await assert.rejects(doc.anularFactura(org, k.id, ADMIN, cae(true)), (e) => e.extra.revisarSii === true);
+    notas.length = 0;
+    await assert.rejects(doc.anularFactura(org, k.id, ADMIN, depsNota()), (e) => e.extra.revisarSii === true);
+    assert.equal(notas.length, 0);
+    await doc.anularFactura(org, k.id, ADMIN, depsNota({ revisadoSii: true })); assert.equal(notas.length, 1);
+  });
+  test('Q95 P · ya tenía nota de crédito (hecha en Facturación): se toma esa y no se emite otra', { skip: sinMigracion() }, async () => {
+    const k = await enviado({ pago: true }); const s = await fila(k.id); notas.length = 0;
+    await q(`INSERT INTO documentos_emitidos (empresa_id, rut_cliente, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision, folio_ref, tipo_dte_ref, cod_ref)
+             VALUES ($1, '1-9', 61, 987654, 1, 0, 1, now(), $2, 33, 1)`, [s.empresa_id, s.doc_folio]);
+    assert.equal((await doc.anularFactura(org, k.id, ADMIN, depsNota())).nota, '987654'); assert.equal(notas.length, 0);
+  });
+  test('Q96 P · sin pagar: cambia el precio, sale un enlace nuevo y avisa del anterior', { skip: sinMigracion() }, async () => {
+    const k = await enviado();
+    const r = await ce.corregirContrato(org, k.entrada({ precioNeto: 90000 }), EQUIPO, deps());
+    assert.equal(flow.llamadas.at(-1).monto, 107100); assert.ok(r.avisos.some((a) => /enlace de pago anterior/.test(a)));
+    assert.equal((await fila(k.id)).doc_estado, null);
+  });
+  test('Q97 C · firmado ya no se corrige; otra organización tampoco', { skip: sinMigracion() }, async () => {
+    const k = await enviado();
+    const { rows: [otra] } = await q(`SELECT id FROM organizacion WHERE id <> $1 LIMIT 1`, [org]);
+    await assert.rejects(ce.corregirContrato(otra.id, k.entrada(), EQUIPO, deps()), (e) => e.status === 404);
+    await adm.subirFirmado(org, k.id, { pdf: PDF }, EQUIPO);
+    await assert.rejects(ce.corregirContrato(org, k.entrada(), EQUIPO, deps()), (e) => /ya firmó/.test(e.message));
+    assert.equal((await ce.verContrato(org, k.id)).corregible, false);
+  });
+
+  // MiGrup: el contrato anterior no puede quedar vivo.
+  const migrup = (docs) => ({
+    credenciales: () => CLAVES, puedeUsarCuenta: async () => true, candado: { cuentaOcupada: () => null, tomarCuenta: () => true, soltarCuenta: () => {} },
+    abrirSesion: async () => ({ cerrar: async () => {}, cliente: { entrar: async () => {}, documentos: async () => new Map(docs.map((d) => [d.id, d])) } }),
+  });
+  const enFirma = async () => {
+    const k = await enviado();
+    await q(`UPDATE ov_solicitud SET estado = 'en_firma', migrup_estado = 'enviado', migrup_id = 'm1' WHERE id = $1`, [k.id]);
+    return k;
+  };
+  const con = (docs) => deps({ revisarMigrup: (s, o) => firma.exigirSinContratoVivo(s, { ...o, ...migrup(docs) }) });
+  test('Q98 C · en MiGrup por firmar o ya firmado por el cliente: no se reemplaza', { skip: sinMigracion() }, async () => {
+    const k = await enFirma();
+    await assert.rejects(ce.corregirContrato(org, k.entrada(), EQUIPO, con([{ id: 'm1', nombre: 'a.pdf', estadoId: 3 }])), (e) => e.extra.anularEnMigrup === true);
+    // Ni siquiera marcando la casilla.
+    await assert.rejects(ce.corregirContrato(org, { ...k.entrada(), anuladoEnMigrup: true }, EQUIPO, con([{ id: 'm1', nombre: 'a.pdf', estadoId: 3 }])), (e) => e.extra.anularEnMigrup === true);
+    await assert.rejects(ce.corregirContrato(org, k.entrada(), EQUIPO, con([{ id: 'm1', nombre: 'a.pdf', estadoId: 4 }])), (e) => /ya firmó/.test(e.message));
+    assert.equal((await fila(k.id)).estado, 'en_firma');
+  });
+  test('Q99 P · anulado en MiGrup: vuelve a «aceptada» sin el id viejo', { skip: sinMigracion() }, async () => {
+    const k = await enFirma();
+    await ce.corregirContrato(org, k.entrada({}, { repDireccion: 'Nueva 1' }), EQUIPO, con([{ id: 'm1', nombre: 'a.pdf', estadoId: 6 }]));
+    const s = await fila(k.id); assert.equal(s.estado, 'aceptada'); assert.equal(s.migrup_id, null); assert.equal(s.migrup_estado, 'pendiente');
+  });
+  test('Q100 P · el caso de Isidora (MiGrup dio error y no está allá): pide confirmar y sigue', { skip: sinMigracion() }, async () => {
+    const k = await enviado();
+    await q(`UPDATE ov_solicitud SET migrup_estado = 'error' WHERE id = $1`, [k.id]);
+    await assert.rejects(ce.corregirContrato(org, k.entrada(), EQUIPO, con([])), (e) => e.extra.confirmarMigrup === true);
+    await ce.corregirContrato(org, { ...k.entrada(), anuladoEnMigrup: true }, EQUIPO, con([]));
+    assert.equal((await fila(k.id)).migrup_estado, 'pendiente');
+  });
+  test('Q101 P · el corregido sube con otro nombre: no se confunde con el anulado', { skip: sinMigracion() }, async () => {
+    const k = await enviado(); await ce.corregirContrato(org, k.entrada(), EQUIPO, deps());
+    let nombre = null;
+    await firma.enviarAFirma(k.id, {
+      ...migrup([]), activo: true, modoPrueba: false, enPruebaReal: false,
+      abrirSesion: async () => ({ cerrar: async () => {}, cliente: { entrar: async () => {}, contactoDe: async () => ({ contactoId: 1 }), enviarAFirma: async (x) => { nombre = x.nombre; return { id: 'm2' }; } } }),
+    });
+    const s = await fila(k.id); assert.equal(nombre, `${s.codigo}-2.pdf`); assert.equal(s.migrup_id, 'm2'); assert.equal(s.estado, 'en_firma');
+  });
+});

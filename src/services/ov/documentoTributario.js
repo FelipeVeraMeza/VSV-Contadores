@@ -220,7 +220,7 @@ export async function emitirDocumento(id, deps = {}) {
     });
     // El cliente ya pagó (por Flow o por transferencia): la factura nace PAGADA
     // (Felipe, 22-10-2026).
-    const pagada = transferencia ? await pagarConTransferencia(id, deps) : await pagarConFlow(id);
+    const pagada = transferencia ? await pagarConTransferencia(id, deps) : (await pagarConFlow(id)) || (await pagarReemplazo(id, deps));
     return { ok: true, folio, pagada };
   } catch (e) {
     console.error(`❌ [OV] emitirDocumento(${id}):`, e.message);
@@ -384,6 +384,128 @@ export async function pagarConTransferencia(id, deps = {}) {
     return true;
   } catch (e) {
     console.warn(`⚠️ [OV] ${id}: la factura no quedó pagada sola (transferencia):`, e.message);
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// ANULAR LA FACTURA DESDE EL CONTRATO (04-12-2026): «debería poder del mismo
+// panel anular la factura y editar el documento» (Felipe). Emite la nota de
+// crédito con el MISMO robot de Facturación. La factura nueva sale al guardar y
+// reenviar el contrato corregido, con el pago que el cliente ya hizo.
+//   · una factura se anula una sola vez: si ya tiene nota de crédito, se toma esa;
+//   · si el robot falla después de firmar, no se reintenta a ciegas.
+// ---------------------------------------------------------------------------
+export const FACTURA_ANULADA = 'Factura anulada';
+const ANULACION_DUDOSA = 'Anulación sin confirmar';
+/** Anulada desde el contrato y todavía sin la factura nueva. */
+export const facturaAnulada = (s) => s?.doc_estado === 'tarea_manual' && !s.doc_folio && String(s.doc_error || '').startsWith(FACTURA_ANULADA);
+
+const robotNota = async (datos, credenciales) => {
+  const { emitirNotaCDPuppeteer } = await import('../../components/facturacion/scripts/nota_credito_debito.mjs');
+  return emitirNotaCDPuppeteer(datos, credenciales);
+};
+const notaQueAnula = async (folio, organizacionId) => {
+  const { rows: [n] } = await pool.query(
+    `SELECT d.folio FROM documentos_emitidos d LEFT JOIN empresa e ON e.id = d.empresa_id
+      WHERE d.tipo_dte = 61 AND d.cod_ref = 1 AND d.folio_ref = $1 AND d.tipo_dte_ref = 33
+        AND (d.empresa_id IS NULL OR e.organizacion_id IS NOT DISTINCT FROM $2::uuid)
+      ORDER BY d.fecha_emision LIMIT 1`, [String(folio).replace(/\D/g, '') || null, organizacionId]);
+  return n ? String(n.folio) : null;
+};
+
+export async function anularFactura(organizacionId, id, usuario, { revisadoSii = false, ...deps } = {}) {
+  if (usuario?.rol !== 'Administrador') throw new ErrorOv('Solo un administrador puede anular una factura.', 403);
+  const leer = async () => {
+    const { rows: [s] } = await pool.query(
+      'SELECT * FROM ov_solicitud WHERE id = $1::uuid AND organizacion_id IS NOT DISTINCT FROM $2::uuid', [id, organizacionId]);
+    if (!s || !esDelEquipo(s)) throw new ErrorOv('No existe ese contrato.', 404);
+    if (!['aceptada', 'en_firma'].includes(s.estado)) throw new ErrorOv('La factura se anula desde acá solo mientras el cliente no haya firmado.', 409);
+    if (facturaAnulada(s)) throw new ErrorOv('La factura de este contrato ya está anulada.', 409);
+    if (s.doc_estado !== 'emitido' || !s.doc_folio) throw new ErrorOv('Este contrato no tiene una factura emitida.', 409);
+    return s;
+  };
+  const cerrar = (s, nota) => enTransaccion(async (c) => {
+    const texto = `${FACTURA_ANULADA}: N° ${s.doc_folio}${nota ? ` con la nota de crédito N° ${nota}` : ' (modo prueba)'}. La nueva sale al guardar y reenviar el contrato.`;
+    const x = await actualizar(c, s.id, { doc_estado: 'tarea_manual', doc_folio: null, doc_emitido_at: null, doc_error: texto });
+    await anotar(c, x, texto, { actor: usuario?.nombre || 'Equipo', usuarioId: usuario?.usuarioId || null });
+    return { folio: s.doc_folio, nota };
+  });
+
+  let s = await leer();
+  if (esPrueba(s)) return cerrar(s, null);
+  const credenciales = (deps.credenciales || credencialesDelSistema)();
+  if (!credenciales?.DTE_RUT || !credenciales?.DTE_PASS || !(await (deps.puedeUsarCuenta || puedeUsarCuentaDelSistema)(organizacionId))) {
+    throw new ErrorOv('La cuenta del SII del sistema no está configurada o no es de esta organización.', 409);
+  }
+  const candado = deps.candado || { claveDeCuenta, cuentaOcupada, tomarCuenta, soltarCuenta };
+  const clave = candado.claveDeCuenta(credenciales);
+  if (candado.cuentaOcupada(clave)) throw new ErrorOv('El SII está ocupado con otra emisión. Vuelve a intentar en unos minutos.', 409);
+  candado.tomarCuenta(clave, `anular la factura ${s.doc_folio}`, usuario?.nombre || null);
+  let nota;
+  try {
+    s = await leer();
+    nota = await notaQueAnula(s.doc_folio, organizacionId);
+    if (!nota) {
+      if (String(s.doc_error || '').startsWith(ANULACION_DUDOSA) && !revisadoSii) {
+        throw new ErrorOv(`El intento anterior quedó a medias. Revisa en el SII si salió la nota de crédito de la factura ${s.doc_folio}; si no salió, vuelve a intentar.`, 409, { revisarSii: true });
+      }
+      const datos = datosDe(s);
+      const [rutReceptor, dvReceptor] = cleanRut(datos.rutEmpresa).split('-');
+      try {
+        const r = await (deps.robotNota || robotNota)({
+          empresa_id: 'SIN_ID', tipo_documento: 61, rutReceptor, dvReceptor, razonSocial: datos.razonSocial,
+          producto: { precio: String(Math.round(Number(s.monto))) }, organizacion_id: organizacionId,
+          referencia: { folio: s.doc_folio, tipo_dte: 33, codigo: '1', razon: 'ANULA DOCUMENTO' },
+        }, credenciales);
+        if (!r?.ok || !r.folio) throw Object.assign(new Error('el robot no devolvió el folio de la nota'), { enviadoAlSii: true });
+        nota = String(r.folio);
+      } catch (e) {
+        console.error(`❌ [OV] ${s.codigo}: anular la factura ${s.doc_folio}:`, e.message);
+        if (!e.enviadoAlSii) throw new ErrorOv(`El SII no respondió y la factura ${s.doc_folio} sigue igual. Vuelve a intentar.`, 502);
+        await enTransaccion(async (c) => {
+          const x = await actualizar(c, s.id, { doc_error: `${ANULACION_DUDOSA}: revisar en el SII si salió la nota de crédito.` });
+          await anotar(c, x, `La anulación de la factura N° ${s.doc_folio} quedó a medias: revisar en el SII si salió la nota de crédito.`);
+        });
+        throw new ErrorOv(`La anulación quedó a medias: revisa en el SII si salió la nota de crédito de la factura ${s.doc_folio} antes de repetir.`, 502, { revisarSii: true });
+      }
+    }
+  } finally {
+    candado.soltarCuenta(clave);
+  }
+  const r = await cerrar(s, nota);
+  // El cobro viejo pasa a ANULADA al tiro, sin esperar el barrido.
+  const sincronizar = deps.sincronizar || (async (o) => (await import('../../controllers/cobros.controllers.js')).sincronizarAnulaciones(o));
+  await sincronizar(organizacionId).catch((e) => console.error('⚠️ La nota se emitió pero no se aplicó al cobro todavía:', e.message));
+  return r;
+}
+
+/**
+ * La factura que reemplaza a una anulada, con el pago de Flow ya aprobado contra
+ * la anterior: queda PAGADA. Si no, al cliente le llegarían recordatorios por
+ * algo que ya pagó. Nunca lanza.
+ */
+async function pagarReemplazo(id, deps = {}) {
+  try {
+    const { rows: [s] } = await pool.query(
+      `SELECT s.id, s.codigo, s.estado, s.organizacion_id, s.doc_folio, s.pagado_at, s.razon_social, s.monto, p.monto AS pagado,
+              (SELECT e.detalle FROM ov_evento e WHERE e.solicitud_id = s.id AND e.detalle LIKE $2 ORDER BY e.created_at DESC LIMIT 1) AS anulada,
+              (SELECT c.id FROM cobro_mensual c WHERE TRIM(c.folio) = TRIM(s.doc_folio)
+                  AND c.organizacion_id IS NOT DISTINCT FROM s.organizacion_id ORDER BY c.created_at DESC LIMIT 1) AS cobro_id
+         FROM ov_solicitud s JOIN pago_flow p ON p.id = s.pago_flow_id
+        WHERE s.id = $1::uuid AND p.estado = 'pagado' AND p.revision = 'aprobado'`, [id, `${FACTURA_ANULADA}%`]);
+    if (!s?.anulada || !s.cobro_id || Math.round(Number(s.pagado)) !== Math.round(Number(s.monto))) return false;
+    const fn = deps.pagarCobro || (await import('../flow/pagosFlow.js')).pagarCobro;
+    await fn({
+      organizacionId: s.organizacion_id, usuario: { id: null, nombre: 'Sistema · oficina virtual' }, cobroId: s.cobro_id,
+      medio: 'otro', fecha: dia(s.pagado_at), pagadoPor: s.razon_social,
+      nota: `Pagada por Flow en ${s.codigo}. ${s.anulada}`.slice(0, 500),
+    });
+    await pool.query(`UPDATE cobro_mensual SET medio_pago = 'flow' WHERE id = $1 AND medio_pago = 'otro'`, [s.cobro_id]);
+    await enTransaccion((c) => anotar(c, s, `Factura N° ${s.doc_folio} marcada PAGADA: reemplaza a la anulada y usa el mismo pago de Flow.`));
+    return true;
+  } catch (e) {
+    console.warn(`⚠️ [OV] ${id}: la factura nueva no quedó pagada sola:`, e.message);
     return false;
   }
 }

@@ -14,6 +14,7 @@ import { completarDesdeSiiEnFondo } from './siiDatos.controllers.js';
 // El F29 cambiado desde la ficha también mueve la declaración del mes (20-10-2026).
 import { seguirCambioDelCrm } from './iva.controllers.js';
 import { periodoQueToca } from '../lib/declaraciones.js';
+import { tieneDomicilioRep, leerDomicilioRep } from '../utils/domicilioRep.js';
 
 // RUT chileno con dígito verificador (módulo 11)
 const validarRutDV = (rut) => {
@@ -593,6 +594,9 @@ export const getClientesCRM = async (req, res) => {
                 rut_encrypted: cliente.rut_encrypted,
                 repRut: decryptData(cliente.rut_rep_encrypted),
                 repNombre: cliente.nombre_rep,
+                // Dónde VIVE el representante (no la casa matriz): lo pide el contrato.
+                repDireccion: cliente.direccion_rep || '',
+                repComuna: cliente.comuna_rep || '',
                 giro: cliente.giro,
                 regimen: cliente.regimen_tributario,
                 telefono: cliente.telefono_corporativo,
@@ -924,6 +928,17 @@ export const updateClienteCRM = async (req, res) => {
         let i = 1;
         for (const [key, col] of Object.entries(textCols)) {
             if (b[key] !== undefined) { sets.push(`${col} = $${i++}`); vals.push(txt(b[key])); }
+        }
+        // DOMICILIO DEL REPRESENTANTE · 04-12-2026. La ficha solo tenía la dirección
+        // de la empresa, y el contrato de oficina virtual pide la del representante.
+        const domRep = leerDomicilioRep(b);
+        if (domRep.error) return res.status(400).json({ success: false, message: domRep.error });
+        if (domRep.direccion !== undefined || domRep.comuna !== undefined) {
+            if (!(await tieneDomicilioRep())) {
+                return res.status(409).json({ success: false, message: 'El domicilio del representante todavía no se puede guardar: falta actualizar la base de datos.' });
+            }
+            if (domRep.direccion !== undefined) { sets.push(`direccion_rep = $${i++}`); vals.push(domRep.direccion); }
+            if (domRep.comuna !== undefined) { sets.push(`comuna_rep = $${i++}`); vals.push(domRep.comuna); }
         }
         // F29 CON PERÍODO (30-09-2026): al cambiar el estado se guarda de qué mes
         // es. Por omisión el ANTERIOR al actual, que es el que se declara ahora;
@@ -2017,6 +2032,14 @@ export const crearEmpresaCRM = async (req, res) => {
 
         const planesEntrada = (Array.isArray(planes) ? planes : []).filter(p => p?.planId);
 
+        // El domicilio del representante PRINCIPAL va a la ficha (04-12-2026).
+        const domRep = leerDomicilioRep({ repDireccion: repsFinales[0]?.direccion, repComuna: repsFinales[0]?.comuna });
+        if (domRep.error) return res.status(400).json({ success: false, message: domRep.error });
+        const guardarDomRep = Boolean(domRep.direccion || domRep.comuna);
+        if (guardarDomRep && !(await tieneDomicilioRep(client))) {
+            return res.status(409).json({ success: false, message: 'El domicilio del representante todavía no se puede guardar: falta actualizar la base de datos. Déjalo vacío por ahora.' });
+        }
+
         if (!rut || !rut.trim() || !validarRutDV(rut)) {
             return res.status(400).json({ success: false, message: 'El RUT ingresado no es válido (revisa el dígito verificador).' });
         }
@@ -2140,6 +2163,10 @@ export const crearEmpresaCRM = async (req, res) => {
             ]
         );
         const empresaId = ins.rows[0].id;
+        if (guardarDomRep) {
+            await client.query('UPDATE empresa SET direccion_rep = $2, comuna_rep = $3 WHERE id = $1',
+                [empresaId, domRep.direccion ?? null, domRep.comuna ?? null]);
+        }
 
         // ---- Representantes legales · pueden ser varios ----
         // El primero queda como principal; es el que se muestra en la ficha y el

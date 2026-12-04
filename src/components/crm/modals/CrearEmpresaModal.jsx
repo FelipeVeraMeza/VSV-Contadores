@@ -31,6 +31,7 @@ import { getCatalogosApi } from '@/services/personaService';
 import { formatRut } from '@/lib/rut';
 import { PERIODICIDADES, sumaAlMes, etiquetaPeriodicidad } from '@/lib/periodicidades';
 import LogoUploader from '@/components/ui/LogoUploader';
+import { COMUNAS } from '@/lib/comunasChile';
 
 const getSessionId = () => {
     try { return JSON.parse(localStorage.getItem('user') || '{}').sessionId; }
@@ -440,6 +441,16 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                                                     onChange={(e) => cambiar('email', e.target.value)} placeholder="Correo (opcional)" />
                                                 <input className={inputCls} value={r.telefono}
                                                     onChange={(e) => cambiar('telefono', e.target.value)} placeholder="Teléfono (opcional)" />
+                                                {/* Solo el principal: es el que firma el contrato. */}
+                                                {i === 0 && (
+                                                    <>
+                                                        <input className={inputCls} value={r.direccion || ''}
+                                                            onChange={(e) => cambiar('direccion', e.target.value)} placeholder="Domicilio donde vive (para el contrato)" />
+                                                        <input className={inputCls} value={r.comuna || ''} list="alta-comunas-rep"
+                                                            onChange={(e) => cambiar('comuna', e.target.value)} placeholder="Comuna donde vive" />
+                                                        <datalist id="alta-comunas-rep">{COMUNAS.map((c) => <option key={`${c.comuna}-${c.region}`} value={c.comuna} />)}</datalist>
+                                                    </>
+                                                )}
                                             </div>
 
                                             {/* Aviso, no bloqueo: representar a varias empresas es

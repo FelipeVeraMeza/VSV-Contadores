@@ -42,7 +42,7 @@ import { puedeUsarCuentaDelSistema } from '../../utils/credencialesFacturacion.j
 import { cuentaOcupada, tomarCuenta, soltarCuenta } from '../../utils/candadoSii.js';
 import { nombreDocumento, posicionFirmas, rutParaMigrup, separarNombre } from '../../lib/ovFirmasMigrup.js';
 import { nombreDelClienteFila } from '../../lib/ovNombreArchivo.js';
-import { enTransaccion, actualizar, anotar, transicionar, esPrueba, datosDe, dia } from './solicitudes.js';
+import { enTransaccion, actualizar, anotar, transicionar, esPrueba, datosDe, dia, ErrorOv } from './solicitudes.js';
 import { generarContratoPdf } from './contratoPdf.js';
 import { ESTADO_MIGRUP } from '../migrup/cliente.js';
 import { avisarEquipo } from './avisos.js';
@@ -187,7 +187,7 @@ export async function enviarAFirma(id, deps = {}) {
     let datos;
     try {
       const { rows: [doc] } = await pool.query(
-        `SELECT contenido FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'aceptado' ORDER BY version DESC LIMIT 1`, [id]);
+        `SELECT contenido, version FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'aceptado' ORDER BY version DESC LIMIT 1`, [id]);
       if (!doc) throw new Error('no está el contrato aceptado');
       let pdf = Buffer.from(doc.contenido);
       // Una prueba que va de verdad a MiGrup sale con la marca, nunca con el
@@ -209,9 +209,15 @@ export async function enviarAFirma(id, deps = {}) {
       datos = {
         pdf,
         firmas,
-        // Con el cliente en el nombre (02-12-2026): en la lista de MiGrup solo
-        // se veía «OV-2026-0594.pdf» y costaba encontrar el contrato.
-        nombre: nombreDocumento(tomada.codigo, nombreDelClienteFila(tomada), { persona: tomada.tipo_cliente === 'persona' }),
+        // SOLO EL CÓDIGO, como siempre funcionó. El 03-12-2026 el primer envío con
+        // el cliente en el nombre («PROFESIONAL 2021.pdf») recibió un 500 de MiGrup;
+        // no está probado que sea la causa. MIGRUP_NOMBRE_CLIENTE=1 lo vuelve a
+        // encender, para una prueba controlada.
+        // Un contrato corregido lleva su versión («OV-2026-0594-2.pdf»): el id se
+        // busca por el nombre, y con el mismo tomaría el documento ya anulado.
+        nombre: Number(doc.version) > 1 ? nombreDocumento(`${tomada.codigo}-${doc.version}`) : process.env.MIGRUP_NOMBRE_CLIENTE === '1'
+          ? nombreDocumento(tomada.codigo, nombreDelClienteFila(tomada), { persona: tomada.tipo_cliente === 'persona' })
+          : nombreDocumento(tomada.codigo),
         contacto: {
           ...separarNombre(tomada.rep_nombre),
           ...rutParaMigrup(decrypt(tomada.rep_rut_enc)),
@@ -333,6 +339,56 @@ export async function barridoFirmas(deps = {}) {
   const resultados = [];
   for (const { id } of rows) resultados.push(await enviarAFirma(id, deps));
   return { colgados: colgados.length, intentadas: rows.length, resultados };
+}
+
+// ---------------------------------------------------------------------------
+// CORREGIR UN CONTRATO ENVIADO (04-12-2026)
+// ---------------------------------------------------------------------------
+// Antes de reemplazarlo hay que saber que el anterior ya no se puede firmar: si
+// no, quedarían dos contratos vivos, los dos con la firma de Matías. El sistema
+// solo MIRA en MiGrup; anular lo hace una persona allá.
+const ANULADOS = [ESTADO_MIGRUP.RECHAZADO, ESTADO_MIGRUP.CANCELADO];
+/** Lanza si el contrato anterior sigue vivo o ya se firmó. `anulado`: la persona confirma que lo revisó. */
+export async function exigirSinContratoVivo(s, { anulado = false, ...deps } = {}) {
+  if (s.migrup_estado === 'enviando') throw new ErrorOv('El contrato se está subiendo a MiGrup en este momento. Espera un par de minutos y vuelve a intentar.', 409);
+  // Nunca salió, o fue una simulación: no hay nada que anular.
+  if (s.estado === 'aceptada' && s.migrup_estado === 'pendiente') return;
+  if (esPrueba(s) && (!s.migrup_id || /^P-/.test(s.migrup_id))) return;
+  const pedirConfirmacion = (motivo) => {
+    if (!anulado) throw new ErrorOv(`${motivo} Entra a MiGrup, anula el contrato ${s.codigo} si está ahí y marca la casilla para continuar.`, 409, { confirmarMigrup: true });
+  };
+  const cred = (deps.credenciales || credencialesMigrup)();
+  if (!cred?.run || !cred?.clave || !(await (deps.puedeUsarCuenta || puedeUsarCuentaDelSistema)(s.organizacion_id))) {
+    return pedirConfirmacion('No puedo revisar MiGrup desde acá.');
+  }
+  const candado = deps.candado || CANDADO;
+  const clave = claveCandado(cred);
+  if (candado.cuentaOcupada(clave) || candado.tomarCuenta(clave, `revisar ${s.codigo}`, 'Oficina virtual') === false) {
+    throw new ErrorOv('La cuenta de MiGrup está ocupada. Vuelve a intentar en un par de minutos.', 409);
+  }
+  let sesion = null; let docs;
+  try {
+    sesion = await (deps.abrirSesion || abrirSesionPorDefecto)();
+    await sesion.cliente.entrar({ run: cred.run, clave: cred.clave });
+    docs = [...(await sesion.cliente.documentos()).values()];
+  } catch (e) {
+    console.error(`❌ [OV] ${s.codigo}: revisar MiGrup antes de corregir:`, e.message);
+    throw new ErrorOv('MiGrup no respondió, así que no se cambió nada. Vuelve a intentar en unos minutos.', 503);
+  } finally {
+    await sesion?.cerrar?.();
+    candado.soltarCuenta(clave);
+  }
+  const conCliente = nombreDocumento(s.codigo, nombreDelClienteFila(s), { persona: s.tipo_cliente === 'persona' });
+  const suyos = docs.filter((d) => d.id === String(s.migrup_id || '') || d.nombre === conCliente || String(d.nombre || '').startsWith(s.codigo));
+  if (suyos.some((d) => d.estadoId === ESTADO_MIGRUP.FINALIZADO)) {
+    throw new ErrorOv('El cliente ya firmó este contrato: no se puede corregir. En unos minutos queda como firmado.', 409);
+  }
+  const vivo = suyos.find((d) => !ANULADOS.includes(d.estadoId));
+  if (vivo) {
+    throw new ErrorOv(`El contrato anterior sigue en MiGrup y el cliente todavía puede firmarlo${vivo.nombre ? ` (${vivo.nombre})` : ''}. Anúlalo allá y vuelve a presionar «Guardar y reenviar».`, 409, { anularEnMigrup: true });
+  }
+  // Anulado con su id: seguro. Sin id (subido a mano, con cualquier nombre) no alcanza con no verlo.
+  if (!s.migrup_id || !suyos.some((d) => d.id === String(s.migrup_id))) pedirConfirmacion('No encontré el contrato anterior en MiGrup, pero pudo subirse a mano con otro nombre.');
 }
 
 // ---------------------------------------------------------------------------

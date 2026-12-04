@@ -204,6 +204,24 @@ export const enviarContrato = async (req, res) => {
     return res.json({ success: true, ...r });
   } catch (e) { return responderError(res, e, 'enviar contrato'); }
 };
+/** Enviado y sin la firma del cliente: se corrige el mismo contrato (04-12-2026). */
+export const corregirContrato = async (req, res) => {
+  try {
+    const r = await (await ce()).corregirContrato(org(req), { ...(req.body || {}), id: req.params.id }, usuario(req));
+    await bitacoraContrato(req, 'contrato_corregido', r.contrato, 'contrato corregido y reenviado antes de la firma del cliente');
+    return res.json({ success: true, ...r });
+  } catch (e) { return responderError(res, e, 'corregir contrato'); }
+};
+/** Nota de crédito para la factura del contrato, antes de corregirlo (solo administrador). */
+export const anularFacturaContrato = async (req, res) => {
+  try {
+    const m = await import('../services/ov/documentoTributario.js');
+    const r = await m.anularFactura(org(req), req.params.id, usuario(req), { revisadoSii: req.body?.revisadoSii === true });
+    const ct = await (await ce()).verContrato(org(req), req.params.id);
+    await bitacoraContrato(req, 'contrato_factura_anulada', ct, `factura ${r.folio} anulada${r.nota ? ` con la nota de crédito ${r.nota}` : ''}`);
+    return res.json({ success: true, contrato: ct, ...r });
+  } catch (e) { return responderError(res, e, 'anular la factura del contrato'); }
+};
 /** Un contrato enviado y sin pagar: el cliente pagó por transferencia (solo administrador). */
 export const registrarPagoContrato = async (req, res) => {
   try {

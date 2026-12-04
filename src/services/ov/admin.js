@@ -19,6 +19,7 @@ import { sha256 } from './contratoPdf.js';
 import * as correos from './correos.js';
 import { avisarEquipo } from './avisos.js';
 import { agregarPlan, reabrirPlanPrincipal, darDeBajaPlan } from '../cobrosPorPlan.js';
+import { domicilioRepDesdeContrato } from '../../utils/domicilioRep.js';
 
 // La huella del RUT de una prueba se arma sobre el RUT limpio, para que
 // «76.123.456-7» y «761234567» den la misma (ver darDeAlta).
@@ -485,6 +486,8 @@ export async function darDeAlta(organizacionId, id, usuario, { cliente = null } 
     } else {
       cambiosFicha.push(...await fichaConElContrato(c, emp, d, { prueba, huella }));
     }
+    const dom = await domicilioRepDesdeContrato(c, emp.id, d);
+    if (dom?.antes) cambiosFicha.push(cambio('domicilio del representante', dom.antes, dom.ahora));
     // La lista de representantes de la ficha: quien firmó queda como principal.
     cambiosFicha.push(...await representanteDelContrato(c, emp.id, d, huella));
 

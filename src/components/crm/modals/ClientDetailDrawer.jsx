@@ -17,6 +17,7 @@ import CompletarDatosSii from './CompletarDatosSii';
 import { useAuth } from '@/hooks/useAuth';
 import { estadoF29 as leerF29, nombreMesF29 } from '@/lib/f29Periodo';
 import { numeroParaWhatsapp } from '@/lib/whatsapp';
+import { COMUNAS } from '@/lib/comunasChile';
 
 const getSessionId = () => {
     try { return JSON.parse(localStorage.getItem('user') || '{}').sessionId; }
@@ -1295,6 +1296,11 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                         <EditableField label="Neto mensual (honorario)" name="honorario" value={isEditing ? (formData.honorario ?? honorario) : fmt(honorario)} isEditing={isEditing} onChange={handleInputChange} />
                         <EditableField label="Representante Legal" name="repNombre" value={isEditing ? formData.repNombre : repNombre} isEditing={isEditing} onChange={handleInputChange} />
                         <EditableField label="RUT Representante" name="repRut" value={isEditing ? formData.repRut : repRut} isEditing={isEditing} onChange={handleInputChange} />
+                        {/* Dónde VIVE el representante: lo pide el contrato de oficina virtual.
+                            La dirección de la empresa va más abajo, en «Casa Matriz». */}
+                        <EditableField label="Domicilio del representante" name="repDireccion" value={formData.repDireccion} isEditing={isEditing} onChange={handleInputChange} placeholder="Donde vive: calle y número" />
+                        <EditableField label="Comuna del representante" name="repComuna" value={formData.repComuna} isEditing={isEditing} onChange={handleInputChange} list="crm-comunas-rep" placeholder="Elige de la lista" />
+                        {isEditing && <datalist id="crm-comunas-rep">{COMUNAS.map((c) => <option key={`${c.comuna}-${c.region}`} value={c.comuna} />)}</datalist>}
                         <EditableField label="Correo Electrónico" name="correo" value={isEditing ? formData.correo : correo} isEditing={isEditing} onChange={handleInputChange} />
                         <EditableField label="WhatsApp / Teléfono" name="whatsapp" value={isEditing ? formData.whatsapp : whatsapp} isEditing={isEditing} onChange={handleInputChange} />
                         <EditableField label="Giro" name="giro" value={isEditing ? formData.giro : giro} isEditing={isEditing} onChange={handleInputChange} />

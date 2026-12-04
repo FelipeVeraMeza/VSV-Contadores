@@ -30,10 +30,9 @@ import { hoyChile } from '../../src/lib/hoyChile.js';
 import { cuentaOcupada, tomarCuenta, soltarCuenta } from '../../src/utils/candadoSii.js';
 import { sha256 } from '../../src/services/ov/contratoPdf.js';
 import { nombreDocumento } from '../../src/lib/ovFirmasMigrup.js';
-import { nombreDelClienteFila } from '../../src/lib/ovNombreArchivo.js';
 
-// El nombre con que esa solicitud sube a MiGrup (con el cliente desde el 02-12-2026).
-const nombreDe = (s) => nombreDocumento(s.codigo, nombreDelClienteFila(s), { persona: s.tipo_cliente === 'persona' });
+// El nombre con que esa solicitud sube a MiGrup: solo el código (ver firmaMigrup.js, 04-12-2026).
+const nombreDe = (s) => nombreDocumento(s.codigo);
 
 let tx; let q; let org; let flow;
 const hoy = hoyChile();
@@ -167,8 +166,7 @@ describe('El envío', () => {
     const e = m.envios[0];
     const { rows: [doc] } = await q(`SELECT sha256 FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'aceptado'`, [s.id]);
     assert.equal(sha256(e.pdf), doc.sha256);
-    // 02-12-2026: lleva el cliente («COMERCIAL QA FICTICIA SPA») para encontrarlo en MiGrup.
-    assert.ok(e.nombre.length <= 20); assert.match(e.nombre, /^QA FICTICIA \d+\.pdf$/); assert.equal(e.nombre, nombreDe(s));
+    assert.ok(e.nombre.length <= 20); assert.match(e.nombre, /^OV-\d{4}-\d+\.pdf$/); assert.equal(e.nombre, nombreDe(s));
     assert.equal(e.claveFirma, CLAVES.claveFirma);
     assert.ok(e.simplePyme.x < e.cliente.x);
     assert.equal(e.simplePyme.y, e.cliente.y);
@@ -585,8 +583,7 @@ describe('Prueba de verdad en MiGrup (MIGRUP_EN_PRUEBA=1)', () => {
     assert.deepEqual(r, { ok: true, id: 'doc-prueba-43' });
     assert.equal(m.aperturas, 1); assert.equal(m.envios.length, 1);
     const e = m.envios[0];
-    // 02-12-2026: con el cliente («COMERCIAL QA FICTICIA SPA» → «QA») y la P de prueba.
-    assert.match(e.nombre, /^QA P\d+\.pdf$/); assert.ok(e.nombre.length <= 20, e.nombre);
+    assert.match(e.nombre, /^PRUEBA-\d{4}-\d+\.pdf$/); assert.ok(e.nombre.length <= 20, e.nombre);
     const { rows: [doc] } = await q(`SELECT sha256 FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'aceptado'`, [s.id]);
     assert.notEqual(sha256(e.pdf), doc.sha256, 'no se envía el contrato limpio');
     const pag = await leerUltimaPagina(e.pdf);
