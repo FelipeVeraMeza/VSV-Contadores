@@ -1,128 +1,79 @@
-import React, { useState, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  LayoutDashboard, BarChart3, Calculator, Users, 
-  FileText, Brain, FileBarChart, Loader2 
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { toast } from '@/components/ui/use-toast';
+// =====================================================================
+// OPERACIÓN RENTA · 04-12-2026
+// ---------------------------------------------------------------------
+// Como Declaraciones: las sub-páginas viven en el menú lateral
+// (?sub=dashboard | clientes | novedades | formulario) y el año
+// tributario va arriba a la derecha (?anio=). Todo sale del formulario
+// que llena el cliente y de las novedades del equipo (PanelRenta.jsx).
+//
+// Las pestañas que había antes (análisis de operaciones, cálculo de
+// impuestos, análisis de socios, gestión de declaraciones) y los botones
+// «Recomendaciones IA» y «Generar Borrador F22» se sacaron de la
+// pantalla: su servidor responde 501 y no mostraban nada. Sus archivos
+// siguen en operacion-renta/ por si se construyen.
+// =====================================================================
+import React, { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
+import { FileBarChart } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { Encabezado } from '@/components/declaraciones/comunes';
+import { ESTADO_RENTA, anioTributarioActual } from '@/lib/rentaFormulario';
+import {
+    Cargando, ClientesRenta, DashboardRenta, DetalleRenta, FormularioEnlace, NovedadesRenta, usePanelRenta,
+} from '@/components/operacion-renta/PanelRenta';
 
-import OperacionRentaDashboard from '@/components/operacion-renta/OperacionRentaDashBoard';
-import AnalisisOperaciones from '@/components/operacion-renta/AnalisisOperaciones';
-import CalculoImpuestos from '@/components/operacion-renta/CalculoImpuestos';
-import AnalisisSocios from '@/components/operacion-renta/AnalisisSocios';
-import GestionDeclaraciones from '@/components/operacion-renta/GestionDeclaraciones';
+const SUBS = { dashboard: 'Dashboard', clientes: 'Clientes', novedades: 'Novedades', formulario: 'Formulario' };
 
 const OperacionRenta = () => {
-  const { selectedCompany, user } = useAuth();
-  const isAdmin = user?.rol === 'Administrador';
-  const empresaId = selectedCompany?.id;
-  const [activeTab, setActiveTab] = useState('dashboard');
+    const { user } = useAuth();
+    const sid = user?.sessionId;
+    const [params, setParams] = useSearchParams();
+    const actual = anioTributarioActual();
+    const anio = [actual, actual - 1].includes(Number(params.get('anio'))) ? Number(params.get('anio')) : actual;
+    const sub = SUBS[params.get('sub')] ? params.get('sub') : 'dashboard';
+    const estado = ESTADO_RENTA[params.get('estado')] ? params.get('estado') : null;
+    const [abierto, setAbierto] = useState(null);
+    const { data, error } = usePanelRenta(sid, anio);
 
-  // Antes del return condicional de abajo: si no, al elegir empresa cambia
-  // el número de hooks y React bota la pantalla.
-  const tabs = useMemo(() => [
-    { id: 'dashboard', name: 'Dashboard Renta', icon: LayoutDashboard, component: <OperacionRentaDashboard empresaId={empresaId} /> },
-    { id: 'analisis', name: 'Análisis de Operaciones', icon: BarChart3, component: <AnalisisOperaciones empresaId={empresaId} /> },
-    { id: 'calculo', name: 'Cálculo de Impuestos', icon: Calculator, component: <CalculoImpuestos empresaId={empresaId} /> },
-    { id: 'socios', name: 'Análisis de Socios', icon: Users, component: <AnalisisSocios empresaId={empresaId} /> },
-    { id: 'declaraciones', name: 'Gestión de Declaraciones', icon: FileText, component: <GestionDeclaraciones empresaId={empresaId} /> },
-  ], [empresaId]);
+    const cambiar = (cambios) => {
+        const n = new URLSearchParams(params);
+        for (const [k, v] of Object.entries(cambios)) (v == null ? n.delete(k) : n.set(k, v));
+        setParams(n, { replace: true });
+    };
+    const ir = (destino, extra = {}) => cambiar({ sub: destino, estado: null, ...extra });
+    const abrir = (c) => c && setAbierto(c);
 
-  // GOD MODE
-  if (!empresaId && !isAdmin) {
-    return (
-      <div className="flex flex-col items-center justify-center h-[70vh] text-center">
-        <Loader2 className="h-12 w-12 text-teal-500 animate-spin mb-4" />
-        <h2 className="text-xl font-bold text-slate-900 uppercase tracking-tighter italic">
-          Preparando Operación Renta 2026
-        </h2>
-        <p className="text-slate-500 text-sm mt-2 font-bold uppercase tracking-widest">
-          Selecciona una entidad para analizar el búnker tributario.
-        </p>
-      </div>
+    const selectorAnio = (
+        <select value={anio} onChange={(e) => cambiar({ anio: e.target.value })} aria-label="Año tributario"
+            className="h-9 rounded-lg border border-[#efe8dd] bg-white px-3 text-[13px] text-slate-800">
+            {[actual, actual - 1].map((a) => <option key={a} value={a}>Renta {a}</option>)}
+        </select>
     );
-  }
 
-  const showNotImplementedToast = () => {
-    toast({
-      title: "🚧 Funcionalidad en desarrollo",
-      description: "¡Esta característica no está implementada aún!",
-      duration: 4000,
-    });
-  };
+    let cuerpo;
+    if (sub === 'formulario') cuerpo = <FormularioEnlace />;
+    else if (error) cuerpo = <p className="text-[13px] text-red-600">{error.message}</p>;
+    else if (!data) cuerpo = <Cargando />;
+    else if (sub === 'clientes') cuerpo = <ClientesRenta data={data} estado={estado} onEstado={(e) => cambiar({ estado: e })} onAbrir={abrir} />;
+    else if (sub === 'novedades') cuerpo = <NovedadesRenta data={data} anio={anio} onAbrir={abrir} />;
+    else cuerpo = <DashboardRenta data={data} anio={anio} onAbrir={abrir} onIr={ir} />;
 
-
-  return (
-    <div className="space-y-8">
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between space-y-4 lg:space-y-0">
-        <div>
-           <h1 className="text-4xl font-black text-slate-900 mb-2 italic uppercase tracking-tighter">
-            Módulo de Operación Renta
-          </h1>
-          <p className="text-slate-500 text-[10px] font-bold uppercase tracking-[0.3em]">
-            Análisis, cálculo y gestión del proceso de renta anual
-          </p>
+    return (
+        <div className="h-full flex flex-col gap-4 min-h-0">
+            <Encabezado icono={FileBarChart} titulo={sub === 'dashboard' ? 'Operación Renta' : `Operación Renta · ${SUBS[sub]}`}
+                subtitulo="El formulario de cada cliente y las novedades de su renta"
+                derecha={sub !== 'formulario' && selectorAnio} />
+            <div className="flex-1 min-h-0 overflow-y-auto pb-20">
+                <AnimatePresence mode="wait">
+                    <motion.div key={sub} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.2 }}>
+                        {cuerpo}
+                    </motion.div>
+                </AnimatePresence>
+            </div>
+            {abierto && <DetalleRenta key={abierto.id} sid={sid} cliente={abierto} anio={anio} onCerrar={() => setAbierto(null)} />}
         </div>
-        
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
-          <Button 
-            onClick={showNotImplementedToast}
-            variant="outline"
-            className="border-[#efe8dd] text-slate-700 hover:bg-slate-100 h-11 px-4 w-full sm:w-auto flex items-center justify-center text-sm font-bold transition-all"
-          >
-            <Brain className="h-4 w-4 mr-2 shrink-0" />
-            <span className="whitespace-nowrap">Recomendaciones IA</span>
-          </Button>
-
-          <Button 
-            onClick={showNotImplementedToast}
-            className="bg-gradient-to-r from-teal-500 to-cyan-600 hover:from-teal-600 hover:to-cyan-700 text-white h-11 px-4 w-full sm:w-auto flex items-center justify-center text-sm font-bold transition-all shadow-lg shadow-teal-900/20"
-          >
-            <span className="whitespace-nowrap">Generar Borrador F22</span>
-          </Button>
-        </div>
-      </div>
-
-      <div className="bg-white backdrop-blur-xl rounded-2xl border border-[#efe8dd] overflow-hidden shadow-2xl">
-        <div className="flex border-b border-[#efe8dd] overflow-x-auto no-scrollbar">
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex-shrink-0 flex items-center space-x-2 px-6 py-4 text-[10px] font-black uppercase tracking-widest transition-all ${
-                  isActive
-                    ? 'bg-gradient-to-r from-teal-500/20 to-cyan-500/20 text-white border-b-2 border-teal-500'
-                    : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
-                }`}
-              >
-                <Icon className={`h-4 w-4 ${isActive ? 'text-teal-600' : 'text-slate-400'}`} />
-                <span>{tab.name}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="p-6">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeTab}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.2 }}
-            >
-              {tabs.find(t => t.id === activeTab)?.component}
-            </motion.div>
-          </AnimatePresence>
-        </div>
-      </div>
-    </div>
-  );
+    );
 };
 
 export default OperacionRenta;

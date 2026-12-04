@@ -848,29 +848,49 @@ function usePdfVista(sid, entrada) {
   return estado;
 }
 
-// pdfjs pesa: se carga solo cuando se abre un contrato, una vez.
+// pdfjs pesa: se carga solo cuando se abre un contrato, una vez. Va la versión
+// «legacy» (04-12-2026): la normal exige un navegador muy al día, y en un
+// computador con Chrome más viejo la vista quedaba en blanco.
 let pdfjsListo = null;
 const cargarPdfjs = () => {
-  pdfjsListo ||= Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')])
+  pdfjsListo ||= Promise.all([import('pdfjs-dist/legacy/build/pdf.mjs'), import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')])
     .then(([pdfjs, worker]) => { pdfjs.GlobalWorkerOptions.workerSrc = worker.default; return pdfjs; })
     .catch((e) => { pdfjsListo = null; throw e; });
   return pdfjsListo;
 };
 
+// Si en este tiempo no se dibujó ni una hoja, se ofrece abrir el PDF aparte.
+const ESPERA_MAX_MS = 15000;
+
 function PaginasPdf({ blob }) {
   const caja = useRef(null);
-  const [sinPdfjs, setSinPdfjs] = useState(false);
+  const [avance, setAvance] = useState(null); // { hecha, total } mientras se dibuja la primera vez
+  const [fallo, setFallo] = useState(false);
   const [url, setUrl] = useState(null);
+
+  useEffect(() => {
+    if (!blob) return undefined;
+    const u = URL.createObjectURL(blob);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [blob]);
+
   useEffect(() => {
     if (!blob) return undefined;
     let vivo = true;
+    // La primera vez las hojas aparecen una por una; al actualizar se cambian todas
+    // juntas al final, para que el scroll no salte mientras se escribe.
+    const primeraVez = !caja.current?.childElementCount;
+    const reloj = setTimeout(() => { if (vivo && !caja.current?.childElementCount) setFallo(true); }, ESPERA_MAX_MS);
     (async () => {
+      let doc = null;
       try {
         const pdfjs = await cargarPdfjs();
-        const doc = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+        doc = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
         const ancho = Math.min(Math.max((caja.current?.clientWidth || 720) - 2, 280), 820);
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const hojas = [];
+        if (primeraVez && vivo) setAvance({ hecha: 0, total: doc.numPages });
         for (let i = 1; i <= doc.numPages; i++) {
           const pag = await doc.getPage(i);
           const escala = ancho / pag.getViewport({ scale: 1 }).width;
@@ -881,27 +901,39 @@ function PaginasPdf({ blob }) {
           cv.className = 'mx-auto mb-4 block bg-white shadow-[0_1px_3px_rgba(0,0,0,0.08),0_8px_24px_-12px_rgba(0,0,0,0.15)]';
           cv.setAttribute('aria-label', `Página ${i} de ${doc.numPages}`);
           await pag.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
-          if (!vivo) { doc.destroy(); return; }
+          if (!vivo) return;
           hojas.push(cv);
+          if (primeraVez && caja.current) { caja.current.appendChild(cv); setAvance({ hecha: i, total: doc.numPages }); setFallo(false); }
         }
-        doc.destroy();
-        // Se cambian todas las hojas de una vez: el scroll queda donde estaba.
-        if (vivo && caja.current) caja.current.replaceChildren(...hojas);
+        if (!primeraVez && caja.current) caja.current.replaceChildren(...hojas);
+        if (vivo) { setAvance(null); setFallo(false); }
       } catch (e) {
         console.warn('Vista del contrato con pdfjs:', e?.message);
-        if (vivo) setSinPdfjs(true);
+        if (vivo) { setAvance(null); if (!caja.current?.childElementCount) setFallo(true); }
+      } finally {
+        clearTimeout(reloj);
+        doc?.destroy();
       }
     })();
-    return () => { vivo = false; };
+    return () => { vivo = false; clearTimeout(reloj); };
   }, [blob]);
-  useEffect(() => {
-    if (!sinPdfjs || !blob) return undefined;
-    const u = URL.createObjectURL(blob);
-    setUrl(u);
-    return () => URL.revokeObjectURL(u);
-  }, [sinPdfjs, blob]);
-  if (sinPdfjs) return url ? <iframe title="Vista del contrato" src={`${url}#view=FitH`} className="h-full min-h-[60vh] w-full border-0 bg-white" /> : null;
-  return <div ref={caja} className="w-full" />;
+
+  return (
+    <>
+      {fallo && url && (
+        <div className="mx-auto mb-4 max-w-[820px] rounded-lg bg-white px-4 py-3 text-[13px] text-slate-600">
+          <p>Este navegador no alcanzó a dibujar la vista del contrato.</p>
+          <a href={url} target="_blank" rel="noreferrer" className="mt-1 inline-block font-medium text-emerald-700 underline underline-offset-2">Abrir el PDF en otra pestaña</a>
+        </div>
+      )}
+      {avance && avance.hecha < avance.total && !fallo && (
+        <p className="flex items-center justify-center gap-2 pb-3 text-[13px] text-slate-500" aria-live="polite">
+          <Loader2 size={14} className="animate-spin" /> Dibujando la página {avance.hecha + 1} de {avance.total}…
+        </p>
+      )}
+      <div ref={caja} className="w-full" />
+    </>
+  );
 }
 
 function VistaContrato({ vista, faltan, pdf, onIr }) {

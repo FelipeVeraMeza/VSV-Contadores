@@ -1,0 +1,62 @@
+// ============================================================================
+// FORMULARIO DE OPERACIÓN RENTA · 04-12-2026
+// ----------------------------------------------------------------------------
+// Las reglas puras (src/lib/rentaFormulario.js): qué año toca, qué se tapa en la
+// página pública y qué respuestas se aceptan. No usa la base.
+// ============================================================================
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  anioTributarioActual, estadoRenta, leerMonto, taparCorreo, taparRut, validarRenta,
+} from '../../src/lib/rentaFormulario.js';
+
+const FICHA = { tieneCorreo: true, tieneRutRep: true };
+const BASE = {
+  cantidadSocios: 1, socios: [{ retiros: '0' }], participaOtras: false, otrosIngresos: false,
+  trabajadores: '0', pagaArriendo: false, gastosNoFacturados: '0',
+};
+const errores = (cambios, ficha = FICHA) => Object.keys(validarRenta({ ...BASE, ...cambios }, ficha).errores).sort();
+
+describe('Año tributario', () => {
+  test('en diciembre de 2026 ya toca la renta 2027', () => assert.equal(anioTributarioActual('2026-12-04'), 2027));
+  test('en abril de 2027 sigue siendo la 2027', () => assert.equal(anioTributarioActual('2027-04-30'), 2027));
+});
+
+describe('Lo que ve cualquiera que sepa el RUT', () => {
+  test('el correo va tapado', () => assert.equal(taparCorreo('contacto@alfa.cl'), 'co•••@alfa.cl'));
+  test('el RUT va tapado', () => assert.equal(taparRut('12345678-5'), '12.•••.•••-5'));
+  test('varios correos en la ficha: se tapa cada uno', () => assert.equal(taparCorreo('ayala@gmail.com; salcedo840@hotmail.com'), 'ay•••@gmail.com, sa•••@hotmail.com'));
+  test('lo que no es correo no se muestra', () => assert.equal(taparCorreo('salcedo840'), null));
+  test('sin dato no inventa', () => { assert.equal(taparCorreo(null), null); assert.equal(taparRut(''), null); });
+});
+
+describe('Montos', () => {
+  test('con y sin puntos', () => { assert.equal(leerMonto('1.250.000'), 1250000); assert.equal(leerMonto('$ 5000'), 5000); assert.equal(leerMonto(0), 0); });
+  test('rechaza lo que no es un monto en pesos', () => {
+    for (const v of ['', null, '-5', '1,5', '1.5', 'abc', {}]) assert.equal(leerMonto(v), null, String(v));
+  });
+});
+
+describe('Respuestas', () => {
+  test('lo mínimo, con lo demás ya en la ficha, pasa', () => assert.deepEqual(errores({}), []));
+  test('si la ficha no los tiene, pide correo y RUT del representante', () => assert.deepEqual(errores({}, {}), ['correo', 'rutRepresentante']));
+  test('«no respondió» no es lo mismo que «No»', () => assert.deepEqual(errores({ pagaArriendo: null }), ['pagaArriendo']));
+  test('con arriendo pide monto, ROL y propietario', () => assert.deepEqual(errores({ pagaArriendo: true }), ['arriendo', 'rolPropiedad', 'rutPropietario']));
+  test('con trabajadores pide las remuneraciones', () => assert.deepEqual(errores({ trabajadores: '2' }), ['remuneraciones']));
+  test('cada socio lleva su RUT y sus retiros', () => assert.deepEqual(errores({ cantidadSocios: 2 }), ['retiros2', 'rutSocio2']));
+  test('las claves salen aparte, nunca en los datos', () => {
+    const r = validarRenta({ ...BASE, claveEmpresa: 'secreta' }, FICHA);
+    assert.deepEqual(r.claves, { empresa: 'secreta' });
+    assert.ok(!JSON.stringify(r.datos).includes('secreta'));
+  });
+  test('basura no lo hace reventar', () => { for (const v of [null, 'x', [], { socios: 'x', cantidadSocios: 1e9 }]) assert.ok(Object.keys(validarRenta(v).errores).length); });
+});
+
+describe('Estado en el panel', () => {
+  test('sin abrir → lo abrió → recibido → revisado', () => {
+    assert.equal(estadoRenta({ aperturas: 0 }), 'sin_abrir');
+    assert.equal(estadoRenta({ aperturas: 1 }), 'abierto');
+    assert.equal(estadoRenta({ aperturas: 1, version: 1 }), 'recibido');
+    assert.equal(estadoRenta({ version: 1, revisadoAt: 'x' }), 'revisado');
+  });
+});

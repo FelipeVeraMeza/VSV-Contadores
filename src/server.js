@@ -38,6 +38,7 @@ import reporteriaRoutes from './routes/reporteria.routes.js';
 import gastosMenoresRoutes from './routes/gastosMenores.routes.js';
 import rrhhRoutes from './routes/rrhh.routes.js';
 import rentaRoutes from './routes/renta.routes.js';
+import rentaPublicoRoutes from './routes/rentaPublico.routes.js';
 import bancoRoutes from './routes/bancos.routes.js';
 import dteConsultaRoutes from "./routes/dteConsulta.routes.js";
 import cajaRoutes from "./routes/caja.routes.js";
@@ -175,6 +176,8 @@ app.use('/api/reporteria', apiLimiter, requireSession, requireModulo('contabilid
 // Gastos menores que sube el cliente: el contador los autoriza y se contabilizan (10-11-2026).
 app.use('/api/gastos-menores', apiLimiter, requireSession, requireModulo('contabilidad'), gastosMenoresRoutes);
 app.use('/api/rrhh', apiLimiter, requireSession, requireModulo('rrhh'), rrhhRoutes);
+// El formulario que llena el cliente (sin cuenta) va ANTES que la ruta privada.
+app.use('/api/renta/publico', apiLimiter, rentaPublicoRoutes);
 app.use('/api/renta', apiLimiter, requireSession, requireModulo('operacion_renta'), rentaRoutes);
 app.use('/api/bancos', apiLimiter, bancoRoutes);
 app.use('/api/dte', apiLimiter, requireSession, requireModulo('facturacion'), dteRoutes);

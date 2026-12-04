@@ -170,6 +170,15 @@ function MainPage() {
     ...(user?.modulos?.puedeVerRrhh !== false ? [{ id: 'previred', name: 'Previred', icon: Users }] : []),
   ];
 
+  // Submódulos de Operación Renta (04-12-2026): el formulario de los clientes y
+  // las novedades de su renta. Mismo patrón que Declaraciones (?sub=).
+  const subOperacionRenta = [
+    { id: 'dashboard',  name: 'Dashboard',  icon: LayoutDashboard, match: ['dashboard', null] },
+    { id: 'clientes',   name: 'Clientes',   icon: Building2 },
+    { id: 'novedades',  name: 'Novedades',  icon: Activity },
+    { id: 'formulario', name: 'Formulario', icon: ClipboardCheck },
+  ];
+
   // Submódulos del menú de Tickets.
   //
   // El módulo se llama TICKETS y adentro conserva la sección "Tareas": un ticket
@@ -205,6 +214,7 @@ function MainPage() {
     else if (location.pathname.startsWith('/facturacion')) setExpandedModule('facturacion');
     else if (location.pathname.startsWith('/tareas')) setExpandedModule('tareas');
     else if (location.pathname.startsWith('/declaraciones')) setExpandedModule('declaraciones');
+    else if (location.pathname.startsWith('/operacion-renta')) setExpandedModule('operacionRenta');
     else if (location.pathname.startsWith('/oficina-virtual-admin')) setExpandedModule('oficinaVirtual');
   }, [location.pathname]);
 
@@ -252,7 +262,7 @@ function MainPage() {
     // del dato al pago. Cada sub-página se recorta con el permiso de su módulo
     // de origen (Contabilidad y RRHH), igual que en el servidor.
     ...(subDeclaraciones.length ? [{ id: 'declaraciones', path: '/declaraciones', name: 'Declaraciones', icon: ClipboardCheck, color: 'from-teal-500 to-emerald-600', sub: subDeclaraciones }] : []),
-    { id: 'operacionRenta', path: '/operacion-renta', name: 'Operación Renta', icon: FileBarChart, color: 'from-teal-500 to-cyan-600' },
+    { id: 'operacionRenta', path: '/operacion-renta', name: 'Operación Renta', icon: FileBarChart, color: 'from-teal-500 to-cyan-600', sub: subOperacionRenta },
     { id: 'bancos', path: '/bancos', name: 'Bancos', icon: Landmark, color: 'from-indigo-500 to-blue-600' },
     { id: 'admin', path: '/admin', name: 'Administración', icon: ShieldCheck, color: 'from-yellow-500 to-amber-500' },
     // DOCUMENTACION · como funciona cada modulo. Va antes de Mi Perfil y

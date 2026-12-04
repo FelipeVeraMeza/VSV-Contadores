@@ -1,0 +1,274 @@
+// ============================================================================
+// OPERACIÓN RENTA · FORMULARIO DEL CLIENTE Y PANEL DEL EQUIPO · 04-12-2026
+// ----------------------------------------------------------------------------
+// Dos caras de lo mismo:
+//   · PÚBLICA: el cliente entra con el RUT de su empresa, sin cuenta. Un RUT lo
+//     conoce cualquiera, así que por acá nunca sale una clave ni un dato entero
+//     (correo y RUT van tapados), ni lo que el cliente ya respondió. Tampoco
+//     cambia la ficha: las respuestas quedan aparte para que el equipo las revise.
+//   · DEL EQUIPO: quién lo abrió, quién lo envió y cuántas veces, las respuestas
+//     y las novedades de la renta de cada cliente.
+// ============================================================================
+import { pool } from '../database/db.js';
+import { encrypt, decrypt, generateHash } from '../utils/crypto.js';
+import { cleanRut, formatRut, validateRut } from '../lib/rut.js';
+import { empresaPermitida, empresasVisibles } from '../utils/scope.js';
+import { organizacionDelSistema } from '../utils/credencialesFacturacion.js';
+import { registrar } from '../utils/bitacora.js';
+import { anioTributarioActual, estadoRenta, taparCorreo, taparRut, validarRenta } from '../lib/rentaFormulario.js';
+
+const fallo = (res, error, mensaje) => {
+    // 42P01: la tabla no existe todavía (falta la migración del 04-12-2026).
+    const sinTabla = error.code === '42P01';
+    console.error('❌ [RENTA]', error.message);
+    return res.status(sinTabla ? 503 : 500).json({
+        success: false, message: sinTabla ? 'El formulario de renta todavía no está habilitado.' : mensaje,
+    });
+};
+
+const anotar = (db, { organizacionId, empresaId, anio, tipo, texto = null, usuario = null }) => db.query(
+    `INSERT INTO renta_evento (organizacion_id, empresa_id, anio_tributario, tipo, texto, usuario_id, usuario_nombre)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [organizacionId, empresaId, anio, tipo, texto, usuario?.usuarioId || null, usuario?.nombre || null]);
+
+const leerAnio = (v) => {
+    const n = Number(v);
+    return Number.isInteger(n) && n >= 2020 && n <= 2100 ? n : anioTributarioActual();
+};
+
+const rutLegible = (cifrado) => {
+    const r = cifrado ? decrypt(cifrado) : null;
+    return r ? formatRut(r) : null;
+};
+
+// ---------------------------------------------------------------------------
+// PÚBLICA
+// ---------------------------------------------------------------------------
+/** La empresa de ese RUT, si es cliente de la firma. */
+const empresaDelRut = async (rut) => {
+    if (typeof rut !== 'string' || !validateRut(rut)) return null;
+    const { rows } = await pool.query(
+        `SELECT e.id, e.organizacion_id, e.razon_social, e.giro, e.email_corporativo, e.rut_rep_encrypted,
+                NULLIF(c.web_password_encrypted, '') IS NOT NULL AS tiene_clave_empresa,
+                NULLIF(c.sii_password_encrypted, '') IS NOT NULL AS tiene_clave_rep
+           FROM empresa e
+           LEFT JOIN empresa_credenciales c ON c.empresa_id = e.id
+          WHERE e.rut_hash = $1 AND e.organizacion_id IS NOT DISTINCT FROM $2::uuid
+            AND e.es_principal IS NOT TRUE
+          LIMIT 1`,
+        [generateHash(cleanRut(rut)), await organizacionDelSistema()]);
+    return rows[0] || null;
+};
+
+const NO_ESTA = 'No encontramos una empresa con ese RUT. Revísalo o escríbenos por WhatsApp.';
+
+const fichaDe = (e) => ({
+    tieneCorreo: Boolean(taparCorreo(e.email_corporativo)),
+    tieneRutRep: Boolean(taparRut(decrypt(e.rut_rep_encrypted))),
+});
+
+export const buscarEmpresaRenta = async (req, res) => {
+    try {
+        const e = await empresaDelRut(req.body?.rut);
+        if (!e) return res.status(404).json({ success: false, message: NO_ESTA });
+        const anio = anioTributarioActual();
+        const { rows: [ultimo] } = await pool.query(
+            `SELECT created_at FROM renta_formulario
+              WHERE empresa_id = $1 AND anio_tributario = $2 ORDER BY version DESC LIMIT 1`, [e.id, anio]);
+        // Una apertura por día: recargar la página no llena el historial.
+        await pool.query(
+            `INSERT INTO renta_evento (organizacion_id, empresa_id, anio_tributario, tipo)
+             SELECT $1, $2, $3, 'apertura'
+              WHERE NOT EXISTS (
+                SELECT 1 FROM renta_evento
+                 WHERE empresa_id = $2 AND anio_tributario = $3 AND tipo = 'apertura'
+                   AND (created_at AT TIME ZONE 'America/Santiago')::date = (now() AT TIME ZONE 'America/Santiago')::date)`,
+            [e.organizacion_id, e.id, anio]);
+        return res.json({
+            success: true, anio, razonSocial: e.razon_social, giro: e.giro,
+            correo: taparCorreo(e.email_corporativo),
+            rutRepresentante: taparRut(decrypt(e.rut_rep_encrypted)),
+            tieneClaveEmpresa: e.tiene_clave_empresa, tieneClaveRep: e.tiene_clave_rep,
+            enviadoAt: ultimo?.created_at || null,
+        });
+    } catch (error) {
+        return fallo(res, error, 'No pudimos buscar tu empresa. Intenta de nuevo.');
+    }
+};
+
+export const enviarFormularioRenta = async (req, res) => {
+    try {
+        const e = await empresaDelRut(req.body?.rut);
+        if (!e) return res.status(404).json({ success: false, message: NO_ESTA });
+        const { errores, datos, claves } = validarRenta(req.body?.respuestas, fichaDe(e));
+        if (Object.keys(errores).length) {
+            return res.status(400).json({ success: false, message: 'Faltan datos por completar.', errores });
+        }
+        const clavesCifradas = Object.keys(claves).length ? encrypt(JSON.stringify(claves)) : null;
+        if (Object.keys(claves).length && !clavesCifradas) throw new Error('No se pudieron cifrar las claves.');
+        // Lo que dejó «sigue igual» se guarda con el valor de hoy de la ficha.
+        datos.cambios = ['correo', 'rutRepresentante'].filter((c) => datos[c]);
+        datos.correo ||= e.email_corporativo;
+        datos.rutRepresentante ||= cleanRut(decrypt(e.rut_rep_encrypted) || '');
+
+        const anio = anioTributarioActual();
+        const c = await pool.connect();
+        try {
+            await c.query('BEGIN');
+            // Dos envíos a la vez (doble clic) se atienden de a uno.
+            await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`renta:${e.id}:${anio}`]);
+            const { rows: [{ ultima }] } = await c.query(
+                `SELECT COALESCE(max(version), 0)::int AS ultima FROM renta_formulario
+                  WHERE empresa_id = $1 AND anio_tributario = $2`, [e.id, anio]);
+            if (ultima && req.body?.corregir !== true) {
+                await c.query('ROLLBACK');
+                return res.status(409).json({ success: false, yaEnviado: true, message: 'Este formulario ya fue enviado.' });
+            }
+            await c.query(
+                `INSERT INTO renta_formulario (organizacion_id, empresa_id, anio_tributario, version, datos, claves_encrypted)
+                 VALUES ($1, $2, $3, $4, $5::jsonb, $6)`,
+                [e.organizacion_id, e.id, anio, ultima + 1, JSON.stringify(datos), clavesCifradas]);
+            await anotar(c, { organizacionId: e.organizacion_id, empresaId: e.id, anio, tipo: ultima ? 'reenvio' : 'envio' });
+            await c.query('COMMIT');
+        } catch (error) {
+            await c.query('ROLLBACK').catch(() => {});
+            throw error;
+        } finally { c.release(); }
+        return res.status(201).json({ success: true });
+    } catch (error) {
+        return fallo(res, error, 'No pudimos guardar tus respuestas. Intenta de nuevo.');
+    }
+};
+
+// ---------------------------------------------------------------------------
+// DEL EQUIPO
+// ---------------------------------------------------------------------------
+export const panelRenta = async (req, res) => {
+    try {
+        const anio = leerAnio(req.query.anio);
+        const params = [req.user?.organizacionId || null, anio, await empresasVisibles(req)];
+        // La misma cartera del F29, más quien ya tenga algo de la renta este año
+        // (un cliente de baja también puede declarar con nosotros).
+        const { rows: clientes } = await pool.query(
+            `SELECT e.id, e.razon_social, e.rut_encrypted, u.nombre AS responsable,
+                    f.version, f.created_at AS enviado_at, f.revisado_at,
+                    COALESCE(a.n, 0)::int AS aperturas,
+                    h.tipo AS ultimo_tipo, h.texto AS ultimo_texto, h.created_at AS ultimo_at
+               FROM empresa e
+               LEFT JOIN usuario u ON u.id = e.responsable_id
+               LEFT JOIN LATERAL (
+                    SELECT version, created_at, revisado_at FROM renta_formulario
+                     WHERE empresa_id = e.id AND anio_tributario = $2 ORDER BY version DESC LIMIT 1) f ON true
+               LEFT JOIN LATERAL (
+                    SELECT count(*) AS n FROM renta_evento
+                     WHERE empresa_id = e.id AND anio_tributario = $2 AND tipo = 'apertura') a ON true
+               LEFT JOIN LATERAL (
+                    SELECT tipo, texto, created_at FROM renta_evento
+                     WHERE empresa_id = e.id AND anio_tributario = $2 ORDER BY created_at DESC LIMIT 1) h ON true
+              WHERE e.organizacion_id IS NOT DISTINCT FROM $1::uuid
+                AND ($3::uuid[] IS NULL OR e.id = ANY($3::uuid[]))
+                AND e.es_principal IS NOT TRUE AND e.es_prueba IS NOT TRUE
+                AND (h.created_at IS NOT NULL OR (
+                    e.en_cartera IS NOT FALSE AND e.activo IS NOT FALSE
+                    AND (SELECT x.rol::text FROM audita y JOIN usuario x ON x.id = y.usuario_id
+                          WHERE y.empresa_id = e.id ORDER BY y.fecha_asignacion LIMIT 1) IS DISTINCT FROM 'Cliente'))
+              ORDER BY e.razon_social`, params);
+        const { rows: novedades } = await pool.query(
+            `SELECT ev.id, ev.empresa_id, e.razon_social, ev.tipo, ev.texto, ev.usuario_nombre, ev.created_at
+               FROM renta_evento ev JOIN empresa e ON e.id = ev.empresa_id
+              WHERE ev.organizacion_id IS NOT DISTINCT FROM $1::uuid AND ev.anio_tributario = $2
+                AND ($3::uuid[] IS NULL OR ev.empresa_id = ANY($3::uuid[]))
+              ORDER BY ev.created_at DESC LIMIT 200`, params);
+        return res.json({
+            success: true, anio,
+            clientes: clientes.map(({ rut_encrypted, ...c }) => ({
+                ...c, rut: rutLegible(rut_encrypted),
+                estado: estadoRenta({ version: c.version, revisadoAt: c.revisado_at, aperturas: c.aperturas }),
+            })),
+            novedades,
+        });
+    } catch (error) {
+        return fallo(res, error, 'No se pudo cargar el panel de renta.');
+    }
+};
+
+export const clienteRenta = async (req, res) => {
+    try {
+        const { empresaId } = req.params;
+        if (!await empresaPermitida(req, empresaId)) return res.status(404).json({ success: false, message: 'Esa empresa no existe.' });
+        const anio = leerAnio(req.query.anio);
+        const [{ rows: [empresa] }, { rows: formularios }, { rows: eventos }] = await Promise.all([
+            pool.query(
+                `SELECT e.razon_social, e.rut_encrypted,
+                        NULLIF(c.web_password_encrypted, '') IS NOT NULL AS tiene_clave_empresa,
+                        NULLIF(c.sii_password_encrypted, '') IS NOT NULL AS tiene_clave_rep
+                   FROM empresa e LEFT JOIN empresa_credenciales c ON c.empresa_id = e.id WHERE e.id = $1`, [empresaId]),
+            pool.query(
+                `SELECT id, version, datos, revisado_at, revisado_por, created_at FROM renta_formulario
+                  WHERE empresa_id = $1 AND anio_tributario = $2 ORDER BY version DESC`, [empresaId, anio]),
+            pool.query(
+                `SELECT id, tipo, texto, usuario_nombre, created_at FROM renta_evento
+                  WHERE empresa_id = $1 AND anio_tributario = $2 ORDER BY created_at DESC`, [empresaId, anio]),
+        ]);
+        const { rut_encrypted, ...resto } = empresa;
+        return res.json({ success: true, empresa: { ...resto, rut: rutLegible(rut_encrypted) }, formularios, eventos });
+    } catch (error) {
+        return fallo(res, error, 'No se pudo cargar la renta de este cliente.');
+    }
+};
+
+export const agregarNovedadRenta = async (req, res) => {
+    try {
+        const { empresaId } = req.params;
+        const empresa = await empresaPermitida(req, empresaId);
+        if (!empresa) return res.status(404).json({ success: false, message: 'Esa empresa no existe.' });
+        const texto = typeof req.body?.texto === 'string' ? req.body.texto.trim().slice(0, 1000) : '';
+        if (!texto) return res.status(400).json({ success: false, message: 'Escribe la novedad.' });
+        await anotar(pool, {
+            organizacionId: empresa.organizacion_id, empresaId, anio: leerAnio(req.body?.anio), tipo: 'novedad', texto, usuario: req.user,
+        });
+        return res.status(201).json({ success: true });
+    } catch (error) {
+        return fallo(res, error, 'No se pudo guardar la novedad.');
+    }
+};
+
+const formularioPermitido = async (req) => {
+    const { rows: [f] } = await pool.query(`SELECT * FROM renta_formulario WHERE id = $1`, [req.params.id]);
+    return f && await empresaPermitida(req, f.empresa_id) ? f : null;
+};
+
+export const marcarRevisadoRenta = async (req, res) => {
+    try {
+        const f = await formularioPermitido(req);
+        if (!f) return res.status(404).json({ success: false, message: 'Ese formulario no existe.' });
+        const revisado = req.body?.revisado !== false;
+        await pool.query(
+            `UPDATE renta_formulario SET revisado_at = CASE WHEN $2::boolean THEN now() END, revisado_por = $3 WHERE id = $1`,
+            [f.id, revisado, revisado ? req.user?.nombre || null : null]);
+        await anotar(pool, {
+            organizacionId: f.organizacion_id, empresaId: f.empresa_id, anio: f.anio_tributario, tipo: 'revisado',
+            texto: revisado ? 'Marcado como revisado' : 'Vuelto a «por revisar»', usuario: req.user,
+        });
+        return res.json({ success: true });
+    } catch (error) {
+        return fallo(res, error, 'No se pudo guardar la revisión.');
+    }
+};
+
+/** Las claves que escribió el cliente. Queda anotado quién las vio. */
+export const clavesFormularioRenta = async (req, res) => {
+    try {
+        const f = await formularioPermitido(req);
+        if (!f) return res.status(404).json({ success: false, message: 'Ese formulario no existe.' });
+        const claro = f.claves_encrypted ? decrypt(f.claves_encrypted) : null;
+        if (f.claves_encrypted && !claro) throw new Error('No se pudieron descifrar las claves.');
+        await registrar(req, {
+            modulo: 'renta', accion: 'ver_claves', entidad: 'empresa', entidadId: f.empresa_id,
+            descripcion: `Vio las claves del SII del formulario de renta ${f.anio_tributario}`,
+        });
+        return res.json({ success: true, claves: claro ? JSON.parse(claro) : {} });
+    } catch (error) {
+        return fallo(res, error, 'No se pudieron leer las claves.');
+    }
+};
