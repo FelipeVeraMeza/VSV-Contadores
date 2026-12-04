@@ -120,12 +120,20 @@ export const lineasSii = (d = {}) => [
  * @param d         declaración ya calculada
  * @param anterior  declaración del mes anterior (o null)
  * @param ctx       { docsSinPeriodo, liquidacionesSinAprobar, trabajadores,
- *                    moroso, umbralVariacion, historial3, tasaPpmSinDato }
+ *                    moroso, umbralVariacion, historial3, tasaPpmSinDato,
+ *                    bajadoAMedias: fecha de la descarga si fue antes de cerrar el mes }
  */
 export const alertasF29 = (d = {}, anterior = null, ctx = {}) => {
     const out = [];
     const umbral = n(ctx.umbralVariacion) || 50;
 
+    // EL MES A MEDIAS · 04-12-2026. MR. PASTA: septiembre se bajó el día 21 y su
+    // F29 quedó «Datos listos» con dos tercios de los documentos.
+    if (ctx.bajadoAMedias) {
+        const dia = new Date(ctx.bajadoAMedias).toLocaleDateString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'long' });
+        out.push({ codigo: 'mes_incompleto', nivel: 'error',
+            texto: `Mes incompleto: los documentos se descargaron el ${dia}, antes de que terminara el mes. Extrae del SII de nuevo.` });
+    }
     if (r(d.remanente_anterior) > 0 && (!n(d.utm_anterior) || !n(d.utm_actual))) {
         out.push({ codigo: 'utm', nivel: 'aviso',
             texto: 'Falta la UTM de uno de los dos meses: el remanente no se reajustó.' });

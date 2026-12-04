@@ -44,7 +44,7 @@ import { cerrar } from '../arnes.mjs';
 const RUTA = 'src/components/contabilidad/MovimientosContables.jsx';
 let src = '';
 
-// La cabecera del panel expandido: desde el rótulo «Asiento — Folio #» hasta
+// La cabecera del panel expandido: desde el rótulo «Asiento del folio » hasta
 // donde arranca el cuerpo del panel. Es el trozo donde el botón de cerrar tiene
 // que estar para quedar al lado de «+ Línea» y «Contabilizar».
 //
@@ -54,7 +54,7 @@ let src = '';
 // convierte la prueba en una trampa que se dispara sola cuando el componente
 // crece.
 const cabeceraDelPanel = () => {
-    const desde = src.indexOf('Asiento — Folio #');
+    const desde = src.indexOf('Asiento del folio ');
     assert.ok(desde > 0, 'no se encontró la cabecera del panel del asiento');
     // El bloque de botones termina donde empieza el comentario del selector de
     // documento afectado, que es la primera sección del cuerpo del panel.

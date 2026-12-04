@@ -51,7 +51,7 @@ const SelectorRango = ({ rango, setRango }) => {
   const activo = (p) => rango.desde === p.desde && rango.hasta === p.hasta;
 
   return (
-    <div className="flex flex-col xl:flex-row xl:items-center gap-2.5 bg-white border border-[#efe8dd] rounded-2xl p-2.5 shadow-sm">
+    <div className="flex flex-col xl:flex-row xl:items-center gap-2.5 bg-white border border-[#efe8dd] rounded-xl p-2">
       {/* Campos desde / hasta. Cada uno se puede TECLEAR o elegir del calendario
           con su ícono. El calendario decorativo que iba antes acá a la izquierda
           se quitó: con dos íconos de calendario que ahora sí hacen algo, un
@@ -70,11 +70,8 @@ const SelectorRango = ({ rango, setRango }) => {
       <div className="flex items-center gap-1.5 flex-wrap">
         {presets.map(p => (
           <button key={p.label} onClick={() => setRango({ desde: p.desde, hasta: p.hasta })}
-            className={`px-3 py-2 rounded-full text-[9px] font-black uppercase tracking-widest transition-all border ${
-              activo(p)
-                ? 'bg-gradient-to-r from-emerald-600 to-green-600 border-blue-400/50 text-white shadow-lg shadow-emerald-900/40'
-                : 'bg-slate-50 border-[#efe8dd] text-slate-500 hover:text-slate-900 hover:border-blue-400/30 hover:bg-slate-100'
-            }`}>
+            className={`h-9 px-3.5 rounded-full text-[13px] transition-colors ${
+              activo(p) ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
             {p.label}
           </button>
         ))}
@@ -165,7 +162,7 @@ const Contabilidad = () => {
           <h1 className="text-3xl font-bold text-slate-900 mb-1 tracking-tight">{TITULOS[sub] || 'Contabilidad'}</h1>
           {/* De qué empresa es lo que estás viendo. Acá ya no hay caso «todas»:
               sin empresa la pantalla ni siquiera llega a este punto. */}
-          <p className="text-slate-500 text-sm font-medium uppercase tracking-wider">
+          <p className="text-slate-500 text-sm">
             {selectedCompany?.razon_social || selectedCompany?.razonSocial}
           </p>
         </div>

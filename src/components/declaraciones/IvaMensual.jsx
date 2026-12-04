@@ -1,18 +1,17 @@
 // =====================================================================
 // IVA · F29 DEL MES · 20-10-2026 (diseño revisado el mismo día)
 // ---------------------------------------------------------------------
-// «Más simple y entendible»: arriba qué es la pantalla y de qué mes;
-// después cinco tarjetas que dicen cuántos hay en cada etapa y qué
-// significa; y una tabla donde cada cliente muestra su estado como
-// etiqueta y su PRÓXIMO PASO como botón. El detalle se abre al lado.
+// «Más simple y entendible»: el DASHBOARD dice cómo va el mes y qué falta
+// resolver (ResumenMes.jsx, 04-12-2026); la LISTA es solo la tabla, donde
+// cada cliente muestra su estado y su PRÓXIMO PASO como botón. El detalle se abre al lado.
 // Las acciones masivas aparecen solo cuando hay filas elegidas.
 // =====================================================================
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
-    Loader2, Search, AlertTriangle, RefreshCw, Download, Send, DownloadCloud, CheckCheck, AlertCircle, Info,
-    FileText, FileEdit, Eye, Clock, CheckCircle2, MoreHorizontal, PlusCircle, Play,
+    Search, RefreshCw, Download, Send, DownloadCloud, CheckCheck, AlertCircle,
+    FileText, CheckCircle2, MoreHorizontal, Play,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
@@ -26,12 +25,13 @@ import {
     extraerF29Api, progresoExtraccionF29Api, vistaAvisoF29Api, leerIndicadoresApi, guardarIndicadoresApi, leerOFallar,
     comenzarF29Api, mesesF29Api, problemasExtraccionF29Api, tasasPpmApi,
 } from '@/services/declaracionesService';
-import { PanelProblemasSii, ModalClaveSii } from './ClavesSii';
+import { ListaProblemasSii, ModalClaveSii, resumenProblemas } from './ClavesSii';
+import { ResumenMes, vistaYFiltro, porResponsable } from './ResumenMes';
 import { ModalTasasPpm } from './TasasPpm';
 import { descargarCsv } from '@/services/rrhhReportes';
 import {
     clp, fechaCorta, claveCamel, Boton, ModalEstado, ModalAviso, BarraProgreso, Modal, Campo, inputCls,
-    Encabezado, TarjetaResumen, EtiquetaEstado, Persona, MenuMes, Aviso, Filtros, Paginacion, Vacio,
+    Encabezado, EtiquetaEstado, Persona, MenuMes, Paginacion, Vacio,
     MesesPendientes, VistaMensual, SelectorVista, ColumnaOrden, ordenar, FilasCargando, useRecordado,
 } from './comunes';
 import { F29_CERRADO } from '@/lib/declaraciones';
@@ -76,9 +76,6 @@ const FILTROS = [
     { id: 'atrasados', label: 'Con meses sin cerrar' },
     { id: 'no_declarar', label: 'No declarar', estados: ['no_declarar'] },
 ];
-// Los que ya son tarjeta arriba: no se repiten como botón de filtro.
-const EN_TARJETA = new Set(['preparar', 'guardado', 'notificado', 'vencido', 'declarado']);
-
 const aptaParaAviso = (d, tipo) => (tipo === 'disponible'
     ? ['guardado', 'notificado', 'vencido'].includes(d.estado) && Number(d.totalPagar) > 0
     : d.estado === 'declarado' || (d.estado === 'guardado' && Number(d.totalPagar) <= 0));
@@ -86,7 +83,7 @@ const aptaParaAviso = (d, tipo) => (tipo === 'disponible'
 // El próximo paso de cada fila, en palabras de quien trabaja el F29.
 const proximoPaso = (d) => {
     switch (d.estado) {
-        case 'pendiente': return { t: 'Comenzar proceso', accion: 'comenzar', primario: true };
+        case 'pendiente': return { t: 'Comenzar', accion: 'comenzar' };
         case 'datos_listos': return { t: 'Revisar', accion: 'detalle' };
         case 'guardado': return Number(d.totalPagar) > 0
             ? { t: 'Avisar', accion: 'disponible', primario: true }
@@ -97,7 +94,8 @@ const proximoPaso = (d) => {
     }
 };
 
-// Cuándo vence, dicho en días.
+// Cuándo vence, dicho en días: solo si ya aprieta. Con el plazo lejos, todas las
+// filas repetían «en 17 días» (la fecha del mes está en el Dashboard).
 const textoPlazo = (d) => {
     if (['declarado', 'no_declarar'].includes(d.estado)) return null;
     const f = diasHasta(d.vencimiento);
@@ -105,7 +103,7 @@ const textoPlazo = (d) => {
     if (f < 0) return { t: `venció hace ${-f} día${f === -1 ? '' : 's'}`, c: 'text-red-600' };
     if (f === 0) return { t: 'vence hoy', c: 'text-amber-700' };
     if (f <= 5) return { t: `en ${f} día${f === 1 ? '' : 's'}`, c: 'text-amber-700' };
-    return { t: `en ${f} días`, c: 'text-slate-400' };
+    return null;
 };
 
 // Qué compone el monto: solo lo que tiene valor.
@@ -117,7 +115,7 @@ const Conceptos = ({ d }) => {
     if (Number(d.impuestoUnico) > 0) items.push(['Imp. único', d.impuestoUnico]);
     const remanente = Number(d.remanenteSiguiente) > 0;
     if (!items.length && !remanente) {
-        return <span className="text-[12px] text-slate-400">{d.estado === 'pendiente' ? 'Sin cifras aún' : 'Sin movimiento'}</span>;
+        return <span className="text-[12px] text-slate-400">{d.estado === 'pendiente' ? '—' : 'Sin movimiento'}</span>;
     }
     return (
         <div className="flex flex-wrap gap-1">
@@ -136,7 +134,8 @@ const Conceptos = ({ d }) => {
     );
 };
 
-const IvaMensual = () => {
+/** `resumen`: solo su columna del Dashboard (con las mismas ventanas para resolver). */
+const IvaMensual = ({ resumen: soloResumen = false }) => {
     const { user } = useAuth();
     const sid = user?.sessionId;
     const esAdmin = user?.rol === 'Administrador';
@@ -146,10 +145,8 @@ const IvaMensual = () => {
 
     const [datos, setDatos] = useState(null);
     const [cargando, setCargando] = useState(true);
-    const filtro = FILTROS.some(f => f.id === params.get('filtro')) ? params.get('filtro') : 'todos';
-    const setFiltro = (f) => { const n = new URLSearchParams(params); if (f === 'todos') n.delete('filtro'); else n.set('filtro', f); setParams(n, { replace: true }); };
+    const { vista, filtro, responsable, ir, setVista, setFiltro, setResponsable } = vistaYFiltro(params, setParams, FILTROS, 'iva');
     const [busqueda, setBusqueda] = useState('');
-    const [responsable, setResponsable] = useState('todos');
     const [seleccion, setSeleccion] = useState(() => new Set());
     const [abierto, setAbierto] = useState(null);
     const [generando, setGenerando] = useState(false);
@@ -157,9 +154,6 @@ const IvaMensual = () => {
     const [extraccion, setExtraccion] = useState(null);
     const [avisos, setAvisos] = useState(null);
     const [pagina, setPagina] = useState(1);
-    // LA VISTA POR CLIENTE (22-10-2026): cliente × últimos 6 meses.
-    const vista = params.get('vista') === 'clientes' ? 'clientes' : 'mes';
-    const setVista = (v) => { const n = new URLSearchParams(params); if (v === 'mes') n.delete('vista'); else n.set('vista', v); setParams(n, { replace: true }); };
     // 6 · cuántos meses muestra la vista por cliente (recordado).
     const [nMeses, setNMeses] = useRecordado('f29_vista_meses', 6);
     // 5 · orden de la tabla
@@ -441,93 +435,108 @@ const IvaMensual = () => {
     ];
     const accionMenu = 'text-[13px] cursor-pointer gap-2';
 
+    // EL RESUMEN · cómo va el mes y lo que hay que resolver antes de trabajarlo.
+    const cuantos = (f) => (f.id === 'todos' ? declaraciones.length
+        : f.id === 'alertas' ? declaraciones.filter(d => (d.alertas || []).length).length
+            : f.id === 'atrasados' ? declaraciones.filter(d => (d.periodosPendientes || []).length).length
+                : (f.estados || []).reduce((s, e) => s + n(e), 0));
+    const nDe = (id) => cuantos(FILTROS.find(f => f.id === id));
+    const s = (x, uno, varios) => `${x} ${x === 1 ? uno : varios}`;
+    const vence = declaraciones.filter(d => !F29_CERRADO.has(d.estado) && d.vencimiento).map(d => d.vencimiento).sort()[0];
+    const diasVence = vence ? diasHasta(vence) : null;
+    const pendientes = [
+        resumen.sinGenerar > 0 && {
+            id: 'generar', texto: `${s(resumen.sinGenerar, 'cliente', 'clientes')} sin declaración de ${nombrePeriodo(periodo)}`,
+            detalle: 'Hay que crearla para poder trabajarla.', boton: 'Comenzar el mes', primario: true, cargando: generando, onClick: generar,
+        },
+        tasasPpm?.faltan > 0 && {
+            id: 'ppm', urgente: true, texto: `${s(tasasPpm.faltan, 'cliente', 'clientes')} sin tasa de PPM`,
+            detalle: 'Su PPM sale en $0 hasta cargarla (código 115).', boton: 'Cargar tasas', onClick: () => setModal({ tipo: 'tasasPpm' }),
+        },
+        faltaUtm && {
+            id: 'utm', texto: `Falta la UTM de ${[!indicadores.anterior?.utm && nombrePeriodo(indicadores.anterior.periodo), !indicadores.actual?.utm && nombrePeriodo(periodo)].filter(Boolean).join(' y ')}`,
+            detalle: `Sin ella el remanente no se reajusta.${esAdmin ? '' : ' Pídesela a un administrador.'}`,
+            boton: esAdmin ? 'Cargar UTM' : null, onClick: () => setModal({ tipo: 'utm' }),
+        },
+        problemas.length > 0 && {
+            id: 'claves', urgente: problemas.some(p => p.tipo === 'clave'),
+            texto: `${s(problemas.length, 'cliente no se puede', 'clientes no se pueden')} extraer del SII`, detalle: resumenProblemas(problemas),
+            lista: <ListaProblemasSii problemas={problemas} esAdmin={esAdmin} onArreglar={setClaveDe} onAbrir={(p) => setAbierto(p.id)} />,
+        },
+        nDe('atrasados') > 0 && {
+            id: 'atrasados', texto: `${s(nDe('atrasados'), 'cliente', 'clientes')} con meses anteriores sin cerrar`,
+            boton: 'Ver lista', onClick: () => ir({ filtro: 'atrasados' }),
+        },
+        nDe('alertas') > 0 && {
+            id: 'alertas', texto: `${s(nDe('alertas'), 'declaración', 'declaraciones')} con alertas en sus cifras`,
+            boton: 'Ver lista', onClick: () => ir({ filtro: 'alertas' }),
+        },
+    ].filter(Boolean);
+    const etapas = [
+        ['preparar', 'bg-slate-400', 'Faltan cifras o revisarlas antes de guardar en el SII.'],
+        ['guardado', 'bg-slate-400', 'Guardadas en el SII; falta avisar al cliente.'],
+        ['notificado', 'bg-slate-400', 'Avisados; falta que paguen.'],
+        ['vencido', 'bg-red-500', 'Pasó la fecha de pago sin que se registrara.'],
+        ['declarado', 'bg-[#199b4d]', 'Cerradas este mes.'],
+        ...(n('no_declarar') ? [['no_declarar', 'bg-slate-300', 'Este mes no les corresponde declarar.']] : []),
+    ].map(([id, tono, ayuda]) => ({ id, tono, ayuda, label: FILTROS.find(f => f.id === id).label, n: nDe(id), onClick: () => ir({ filtro: id }) }));
+
     return (
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-2.5 h-full min-h-0">
-            <Encabezado icono={FileText} titulo="IVA · F29"
-                subtitulo="Declaración mensual de cada cliente: cifras, aviso y pago."
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className={`flex flex-col gap-2.5 ${soloResumen ? '' : 'h-full min-h-0'}`}>
+            {!soloResumen && <Encabezado icono={FileText} titulo="IVA · F29"
                 derecha={<div className="flex items-center gap-2 flex-wrap">
                     <SelectorVista valor={vista} onChange={setVista} nMeses={nMeses} />
                     <MenuMes periodo={periodo} onChange={setPeriodo} prefijo={vista === 'clientes' ? 'Hasta ' : 'F29 de '} />
-                </div>} />
+                </div>} />}
 
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 flex-shrink-0">
-                <TarjetaResumen icono={FileEdit} tono="sky" titulo="Por preparar" valor={n('pendiente') + n('datos_listos')}
-                    descripcion="Faltan cifras o revisarlas antes de guardar en el SII."
-                    onClick={() => setFiltro(filtro === 'preparar' ? 'todos' : 'preparar')} activo={filtro === 'preparar'} />
-                <TarjetaResumen icono={Eye} tono="violet" titulo="Por avisar" valor={n('guardado')}
-                    descripcion="Guardadas en el SII; falta avisar al cliente."
-                    onClick={() => setFiltro(filtro === 'guardado' ? 'todos' : 'guardado')} activo={filtro === 'guardado'} />
-                <TarjetaResumen icono={Clock} tono="amber" titulo="Esperando pago" valor={n('notificado')}
-                    descripcion={resumen.totalPagar > 0 ? `${clp(resumen.totalPagar)} por pagar entre todos.` : 'Avisados; falta que paguen.'}
-                    onClick={() => setFiltro(filtro === 'notificado' ? 'todos' : 'notificado')} activo={filtro === 'notificado'} />
-                <TarjetaResumen icono={AlertTriangle} tono="red" titulo="Vencidas" valor={n('vencido')}
-                    descripcion="Pasó la fecha de pago sin que se registrara."
-                    onClick={() => setFiltro(filtro === 'vencido' ? 'todos' : 'vencido')} activo={filtro === 'vencido'} />
-                <TarjetaResumen icono={CheckCircle2} tono="emerald" titulo="Declaradas" valor={n('declarado')}
-                    descripcion={`Cerradas este mes, de ${resumen.total || 0} clientes.`}
-                    onClick={() => setFiltro(filtro === 'declarado' ? 'todos' : 'declarado')} activo={filtro === 'declarado'} />
-            </div>
-
-            {resumen.sinGenerar > 0 && (
-                <Aviso icono={Info} tono="sky"
-                    accion={<Boton primario onClick={generar} cargando={generando}>{!generando && <Play size={13} />} Comenzar proceso del mes</Boton>}>
-                    <span className="font-medium">{resumen.sinGenerar} cliente{resumen.sinGenerar === 1 ? '' : 's'} de la cartera</span> sin declaración de {nombrePeriodo(periodo)}.
-                </Aviso>
-            )}
-            {faltaUtm && (
-                <Aviso icono={AlertTriangle} tono="amber"
-                    accion={esAdmin ? <Boton onClick={() => setModal({ tipo: 'utm' })}>Cargar UTM</Boton> : <span className="text-[12px]">Pídesela a un administrador.</span>}>
-                    Falta la UTM de {[!indicadores.anterior?.utm && nombrePeriodo(indicadores.anterior.periodo), !indicadores.actual?.utm && nombrePeriodo(periodo)].filter(Boolean).join(' y ')}: sin ella el remanente no se reajusta.
-                </Aviso>
-            )}
-            {tasasPpm?.faltan > 0 && (
-                <Aviso icono={AlertTriangle} tono="red"
-                    accion={<Boton onClick={() => setModal({ tipo: 'tasasPpm' })}>Cargar tasas</Boton>}>
-                    <span className="font-medium">{tasasPpm.faltan} cliente{tasasPpm.faltan === 1 ? '' : 's'} sin tasa de PPM (código 115)</span>: su PPM sale en $0.
-                    {' '}Se escriben todas juntas y el F29 se recalcula solo.
-                </Aviso>
-            )}
             {extraccion && (extraccion.activo || extraccion.errores?.length > 0) && (
-                // Los errores van ordenados en la franja de abajo, no como lista roja acá.
+                // Los errores van ordenados en el Dashboard, no como lista roja acá.
                 <BarraProgreso progreso={{ ...extraccion, errores: [] }} texto={extraccion.activo ? 'Extrayendo del SII con las claves de cada cliente…'
-                    : `Extracción terminada: ${extraccion.exitos} listas, ${extraccion.fallidos} con error`
+                    : `Extracción terminada: ${extraccion.exitos} listas, ${extraccion.fallidos} con error${extraccion.fallidos ? ' (están en el Dashboard)' : ''}`
                         + (extraccion.reutilizadas ? ` · ${extraccion.reutilizadas} sin entrar al SII (ya estaban descargadas)` : '')} />
             )}
-            <PanelProblemasSii problemas={problemas} esAdmin={esAdmin}
-                onArreglar={setClaveDe} onAbrir={(p) => setAbierto(p.id)} />
             {avisos && (avisos.activo || avisos.errores?.length > 0) && (
                 <BarraProgreso progreso={avisos} texto={avisos.activo ? `Enviando avisos${avisos.prueba ? ' de prueba' : ''}…`
                     : `Avisos: ${avisos.enviados} enviados, ${avisos.fallidos} fallidos`} />
             )}
 
-            {/* Búsqueda, filtros que no tienen tarjeta y acciones en UNA fila
-                (16-11-2026). Los de etapa —Por preparar, Por avisar…— ya están
-                en las tarjetas de arriba: repetirlos acá costaba una fila entera. */}
+            {soloResumen ? (
+                <ResumenMes icono={FileText} titulo="IVA · F29" onAbrir={() => ir()} cargando={cargando} pendientes={pendientes} etapas={etapas}
+                    avance={{ cerradas: n('declarado'), total: declaraciones.length - n('no_declarar'), palabra: 'declaradas' }}
+                    datos={[
+                        vence && { label: 'Vence', valor: fechaCorta(vence), alerta: diasVence < 0,
+                            nota: diasVence < 0 ? `hace ${-diasVence} d` : diasVence === 0 ? 'hoy' : `en ${diasVence} d` },
+                        { label: 'Por pagar entre todos', valor: clp(resumen.totalPagar) },
+                    ].filter(Boolean)}
+                    responsables={porResponsable(declaraciones.filter(d => d.estado !== 'no_declarar'), d => d.estado === 'declarado')}
+                    onResponsable={(id) => ir({ responsable: id })} />
+            ) : (<>
+            {/* Una sola fila: buscar, dos filtros y las acciones. */}
             <div className="flex flex-col md:flex-row md:items-center gap-2 flex-shrink-0 flex-wrap">
                 <div className="relative flex-1 min-w-[200px]">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                     <input placeholder="Buscar empresa, RUT o responsable…" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
                         className="w-full h-9 pl-9 pr-3 bg-white border border-[#efe8dd] rounded-lg text-[13px] text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-400" />
                 </div>
-                {vista !== 'clientes' && (
-                    <Filtros valor={filtro} onChange={setFiltro}
-                        opciones={FILTROS.filter(f => !EN_TARJETA.has(f.id)).map(f => ({ ...f, n: f.id === 'todos' ? declaraciones.length
-                            : f.id === 'alertas' ? declaraciones.filter(d => (d.alertas || []).length).length
-                                : f.id === 'atrasados' ? declaraciones.filter(d => (d.periodosPendientes || []).length).length
-                                    : (f.estados || []).reduce((s, e) => s + n(e), 0) }))} />
+                {vista === 'mes' && (
+                    <div className="w-full md:w-56">
+                        <ThemedSelect value={filtro} onChange={setFiltro}
+                            options={FILTROS.map(f => ({ value: f.id, label: `${f.label} (${cuantos(f)})` }))}
+                            className="h-9 bg-white border-[#efe8dd] text-[13px] text-slate-700 rounded-lg" />
+                    </div>
                 )}
                 <div className="w-full md:w-56">
                     <ThemedSelect value={responsable} onChange={setResponsable} options={opcionesResponsable}
                         className="h-9 bg-white border-[#efe8dd] text-[13px] text-slate-700 rounded-lg" />
                 </div>
-                {esAdmin && vista !== 'clientes' && (
+                {esAdmin && vista === 'mes' && (
                     <Boton onClick={() => setModal({ tipo: 'extraerTodas' })} disabled={procesoActivo} className="h-9"
                         title="Extrae del SII todos los clientes del mes que todavía no se avisan">
                         <DownloadCloud size={14} /> Extraer todas
                     </Boton>
                 )}
-                <Boton onClick={exportar} title="Descargar la lista filtrada en CSV (abre en Excel)" className="h-9"><Download size={14} /> Exportar</Boton>
-                <Boton onClick={() => { setCargando(true); cargar(); }} title="Recargar" className="h-9 w-9 px-0"><RefreshCw size={14} /></Boton>
+                <Boton onClick={exportar} title="Descargar la lista filtrada en CSV (abre en Excel)" className="h-9 w-9 !px-0"><Download size={14} /></Boton>
+                <Boton onClick={() => { setCargando(true); cargar(); }} title="Recargar" className="h-9 w-9 !px-0"><RefreshCw size={14} /></Boton>
             </div>
 
             {vista === 'clientes' ? (
@@ -615,7 +624,7 @@ const IvaMensual = () => {
                                                     <input type="checkbox" checked={seleccion.has(d.id)} onChange={() => alternar(d.id)}
                                                         className="h-4 w-4 accent-slate-900 align-middle" aria-label={`Seleccionar ${d.razonSocial}`} />
                                                 </td>
-                                                <td className="px-3 py-3 max-w-[250px]">
+                                                <td className="px-3 py-3 max-w-[320px]">
                                                     <span className="flex items-center gap-1.5 min-w-0">
                                                         <span className="text-[13px] font-medium text-slate-900 truncate" title={d.razonSocial}>{d.razonSocial}</span>
                                                         {alertas.length > 0 && (
@@ -627,10 +636,10 @@ const IvaMensual = () => {
                                                     <span className="block text-[12px] text-slate-500 tabular-nums">
                                                         {d.rut || 'Sin RUT'}
                                                         {d.moroso && <span className="text-amber-700"> · honorarios impagos</span>}
+                                                        {(d.periodosPendientes || []).length > 0 && (
+                                                            <> · <MesesPendientes periodos={d.periodosPendientes} onClick={() => setVista('clientes')} /></>
+                                                        )}
                                                     </span>
-                                                    {(d.periodosPendientes || []).length > 0 && (
-                                                        <span className="block mt-1"><MesesPendientes periodos={d.periodosPendientes} onClick={() => setVista('clientes')} /></span>
-                                                    )}
                                                 </td>
                                                 <td className="px-3 py-3 max-w-[150px]"><Persona nombre={d.responsableNombre} corto /></td>
                                                 <td className="px-3 py-3"><Conceptos d={d} /></td>
@@ -639,7 +648,9 @@ const IvaMensual = () => {
                                                     <span className="block text-[13px] text-slate-700">{fechaCorta(d.vencimiento)}</span>
                                                     {plazo && <span className={`block text-[11px] ${plazo.c}`}>{plazo.t}</span>}
                                                 </td>
-                                                <td className="px-3 py-3 text-right text-[14px] font-semibold tabular-nums text-slate-900 whitespace-nowrap">{clp(d.totalPagar)}</td>
+                                                <td className="px-3 py-3 text-right text-[14px] font-semibold tabular-nums text-slate-900 whitespace-nowrap">
+                                                    {d.estado === 'pendiente' && !Number(d.totalPagar) ? <span className="font-normal text-slate-400">—</span> : clp(d.totalPagar)}
+                                                </td>
                                                 <td className="pl-3 pr-4 py-3" onClick={(e) => e.stopPropagation()}>
                                                     <div className="flex items-center justify-end gap-1.5">
                                                         <button onClick={() => ejecutarPaso(d)} disabled={comenzando === d.id}
@@ -695,7 +706,7 @@ const IvaMensual = () => {
                             )}
                             {declaraciones.length > 0 && !filtradas.length && (
                                 <Vacio icono={Search} titulo="Nada con estos filtros." texto="Prueba con otro estado, responsable o búsqueda.">
-                                    <Boton onClick={() => { setFiltro('todos'); setBusqueda(''); setResponsable('todos'); }} className="h-9 px-4">Limpiar filtros</Boton>
+                                    <Boton onClick={() => { ir(); setBusqueda(''); }} className="h-9 px-4">Limpiar filtros</Boton>
                                 </Vacio>
                             )}
                         </div>
@@ -704,6 +715,7 @@ const IvaMensual = () => {
                     </>
                 )}
             </div>
+            </>)}
             </>)}
 
             {abierto && (
@@ -755,7 +767,7 @@ const IvaMensual = () => {
                         {saltadas > 0 && (
                             <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
                                 Se saltan <strong>{saltadas}</strong> que no tienen la clave del SII o el RUT del representante:
-                                fallarían igual. Están en la franja «no se pueden extraer», con el botón para completarlas.
+                                fallarían igual. Están en el Dashboard, en «Por resolver», con el botón para completarlas.
                             </p>
                         )}
                         {yaBajadas > 0 && (
@@ -769,7 +781,7 @@ const IvaMensual = () => {
                             El robot entra al SII de a un cliente: {alSii > 0
                                 ? <>calcula cerca de un minuto por cliente ({alSii} {alSii === 1 ? 'entra' : 'entran'} al SII).</>
                                 : <>esta vez ninguna necesita entrar.</>} Puedes seguir trabajando;
-                            al terminar, la franja dice cuáles tuvieron la clave rechazada.
+                            al terminar, el Dashboard dice cuáles tuvieron la clave rechazada.
                         </p>
                     </Modal>
                 );

@@ -15,8 +15,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
-    Loader2, Search, AlertTriangle, RefreshCw, Download, Send, KeyRound, Plus, Users, Upload, Clock, CheckCircle2,
-    FileEdit, MoreHorizontal, Play, Circle, PauseCircle, FileText,
+    Search, RefreshCw, Download, Send, KeyRound, Plus, Users, Upload, CheckCircle2,
+    MoreHorizontal, Play, Circle, PauseCircle, FileText,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
@@ -32,10 +32,12 @@ import {
 import { descargarCsv } from '@/services/rrhhReportes';
 import {
     clp, fechaCorta, claveCamel, Boton, ModalAviso, ModalEstado, BarraProgreso, Modal, Campo, inputCls,
-    Encabezado, TarjetaResumen, EtiquetaEstado, MenuMes, Aviso, Filtros, Paginacion, Vacio,
+    Encabezado, EtiquetaEstado, MenuMes, Paginacion, Vacio,
     MesesPendientes, VistaMensual, SelectorVista, ColumnaOrden, ordenar, FilasCargando, useRecordado,
 } from './comunes';
 import { useNavigate } from 'react-router-dom';
+import { ThemedSelect } from '@/components/ui/ThemedSelect';
+import { ResumenMes, vistaYFiltro, porResponsable } from './ResumenMes';
 import DetallePrevired from './DetallePrevired';
 
 const FILTROS = [
@@ -47,6 +49,7 @@ const FILTROS = [
     { id: 'dnp', label: 'Con DNP', estados: ['dnp'] },
     { id: 'vencida', label: 'Vencidas', estados: ['vencida'] },
     { id: 'pagada', label: 'Pagadas', estados: ['pagada'] },
+    { id: 'sin_trabajadores', label: 'Sin trabajadores', estados: ['sin_trabajadores'] },
     { id: 'atrasados', label: 'Con meses sin cerrar' },
 ];
 
@@ -77,7 +80,7 @@ const liquidaciones = (p) => {
 
 const proximoPaso = (p) => {
     switch (p.estado) {
-        case 'pendiente': return { t: 'Comenzar proceso', accion: 'comenzar', primario: true };
+        case 'pendiente': return { t: 'Comenzar', accion: 'comenzar' };
         case 'datos_listos': return { t: Number(p.errores) > 0 ? 'Corregir errores' : 'Validar', accion: 'detalle' };
         case 'validada': return { t: 'Cargar en Previred', accion: 'detalle', primario: true };
         case 'cargada': return { t: 'Avisar al cliente', accion: 'avisar', primario: true };
@@ -88,7 +91,8 @@ const proximoPaso = (p) => {
     }
 };
 
-const PreviredMensual = () => {
+/** `resumen`: solo su columna del Dashboard (con las mismas ventanas para resolver). */
+const PreviredMensual = ({ resumen: soloResumen = false }) => {
     const { user, setSelectedCompany } = useAuth();
     const navigate = useNavigate();
     const sid = user?.sessionId;
@@ -99,8 +103,7 @@ const PreviredMensual = () => {
 
     const [datos, setDatos] = useState(null);
     const [cargando, setCargando] = useState(true);
-    const filtro = FILTROS.some(f => f.id === params.get('filtro')) ? params.get('filtro') : 'todos';
-    const setFiltro = (f) => { const n = new URLSearchParams(params); if (f === 'todos') n.delete('filtro'); else n.set('filtro', f); setParams(n, { replace: true }); };
+    const { vista, filtro, responsable, ir, setVista, setFiltro, setResponsable } = vistaYFiltro(params, setParams, FILTROS, 'previred');
     const [busqueda, setBusqueda] = useState('');
     const [seleccion, setSeleccion] = useState(() => new Set());
     const [abierto, setAbierto] = useState(null);
@@ -109,8 +112,6 @@ const PreviredMensual = () => {
     const [avisos, setAvisos] = useState(null);
     const [pagina, setPagina] = useState(1);
     const [porPagina, setPorPagina] = useRecordado('previred_por_pagina', 50);
-    const vista = params.get('vista') === 'clientes' ? 'clientes' : 'mes';
-    const setVista = (v) => { const n = new URLSearchParams(params); if (v === 'mes') n.delete('vista'); else n.set('vista', v); setParams(n, { replace: true }); };
     const [nMeses, setNMeses] = useRecordado('previred_vista_meses', 6);
     const [orden, setOrden] = useState(null);
     const [matriz, setMatriz] = useState(null);
@@ -161,13 +162,14 @@ const PreviredMensual = () => {
         return planillas.filter(p => {
             if (f?.estados && !f.estados.includes(p.estado)) return false;
             if (filtro === 'atrasados' && !(p.periodosPendientes || []).length) return false;
+            if (responsable !== 'todos' && (p.responsableId || 'sin') !== responsable) return false;
             if (q && !`${p.razonSocial} ${p.rut || ''} ${p.responsableNombre || ''}`.toLowerCase().includes(q)) return false;
             return true;
         });
-    }, [planillas, filtro, busqueda]);
+    }, [planillas, filtro, busqueda, responsable]);
     const ordenadas = useMemo(() => ordenar(filtradas, orden, (p, c) => (
         c === 'totalPagar' ? Number(p.totalPagar) : c === 'liq' ? (Number(p.liqAprobadas) || 0) - (Number(p.liqVigentes) || 0) : p[c])), [filtradas, orden]);
-    useEffect(() => { setPagina(1); }, [filtro, busqueda, porPagina]);
+    useEffect(() => { setPagina(1); }, [filtro, busqueda, responsable, porPagina]);
     const visibles = ordenadas.slice((pagina - 1) * porPagina, pagina * porPagina);
 
     const elegidas = filtradas.filter(p => seleccion.has(p.id));
@@ -305,70 +307,94 @@ const PreviredMensual = () => {
     const btnLote = 'flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40';
     const accionMenu = 'text-[13px] cursor-pointer gap-2';
 
+    // EL RESUMEN · cómo va el mes y lo que hay que resolver (04-12-2026).
+    const cuantos = (f) => (f.id === 'todos' ? planillas.length
+        : f.id === 'atrasados' ? planillas.filter(p => (p.periodosPendientes || []).length).length
+            : (f.estados || []).reduce((s, e) => s + n(e), 0));
+    const nDe = (id) => cuantos(FILTROS.find(f => f.id === id));
+    const s = (x, uno, varios) => `${x} ${x === 1 ? uno : varios}`;
+    const vence = planillas.filter(p => !PREVIRED_CERRADO.has(p.estado) && p.vencimiento).map(p => p.vencimiento).sort()[0];
+    const diasVence = vence ? diasHasta(vence) : null;
+    const pendientes = [
+        resumen.sinGenerar > 0 && {
+            id: 'generar', texto: `${s(resumen.sinGenerar, 'cliente', 'clientes')} con trabajadores sin planilla de ${nombrePeriodo(periodo)}`,
+            detalle: 'Hay que crearla para poder trabajarla.', boton: 'Comenzar el mes', primario: true, cargando: generando, onClick: generar,
+        },
+        nDe('atrasados') > 0 && {
+            id: 'atrasados', texto: `${s(nDe('atrasados'), 'cliente', 'clientes')} con meses anteriores sin cerrar`,
+            boton: 'Ver lista', onClick: () => ir({ filtro: 'atrasados' }),
+        },
+        datos?.layout && !datos.layout.validado && {
+            id: 'layout', texto: 'El archivo de carga masiva todavía no se probó contra Previred',
+            detalle: 'Hasta la primera carga de prueba, usa la vista «para carga manual» de cada planilla.',
+        },
+    ].filter(Boolean);
+    const etapas = [
+        ['preparar', 'bg-slate-400', 'Falta cargar trabajadores o validar la planilla.'],
+        ['validada', 'bg-slate-400', 'Validadas; falta subirlas a Previred.'],
+        ['cargada', 'bg-slate-400', 'Cargadas en Previred; falta avisar al cliente.'],
+        ['notificada', 'bg-slate-400', 'Avisados; falta que paguen.'],
+        ...(n('dnp') ? [['dnp', 'bg-amber-500', 'Declaradas con el pago postergado.']] : []),
+        ['vencida', 'bg-red-500', 'Pasó la fecha de pago sin que se registrara.'],
+        ['pagada', 'bg-[#199b4d]', 'Cerradas este mes.'],
+        ...(n('sin_trabajadores') ? [['sin_trabajadores', 'bg-slate-300', 'Este mes no tienen a quién cotizar.']] : []),
+    ].map(([id, tono, ayuda]) => ({ id, tono, ayuda, label: FILTROS.find(f => f.id === id).label, n: nDe(id), onClick: () => ir({ filtro: id }) }));
+    const conTrabajadores = planillas.filter(p => p.estado !== 'sin_trabajadores');
+
     return (
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-4 h-full min-h-0">
-            <Encabezado icono={Users} titulo="Previred"
-                subtitulo="Cotizaciones de cada cliente: liquidaciones, carga, aviso y pago."
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className={`flex flex-col gap-2.5 ${soloResumen ? '' : 'h-full min-h-0'}`}>
+            {!soloResumen && <Encabezado icono={Users} titulo="Previred"
                 derecha={<div className="flex items-center gap-2 flex-wrap">
                     <SelectorVista valor={vista} onChange={setVista} nMeses={nMeses} />
                     <MenuMes periodo={periodo} onChange={setPeriodo} prefijo={vista === 'clientes' ? 'Hasta ' : 'Sueldos de '} />
-                </div>} />
+                </div>} />}
 
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
-                <TarjetaResumen icono={FileEdit} tono="sky" titulo="Por preparar" valor={n('pendiente') + n('datos_listos')}
-                    descripcion="Falta cargar trabajadores o validar la planilla."
-                    onClick={() => setFiltro(filtro === 'preparar' ? 'todos' : 'preparar')} activo={filtro === 'preparar'} />
-                <TarjetaResumen icono={Upload} tono="violet" titulo="Por cargar" valor={n('validada')}
-                    descripcion="Validadas; falta subirlas a Previred."
-                    onClick={() => setFiltro(filtro === 'validada' ? 'todos' : 'validada')} activo={filtro === 'validada'} />
-                <TarjetaResumen icono={Clock} tono="amber" titulo="Esperando pago" valor={n('cargada') + n('notificada') + n('dnp')}
-                    descripcion={n('dnp') ? `${n('dnp')} con pago postergado (DNP).` : (resumen.totalPagar > 0 ? `${clp(resumen.totalPagar)} por pagar entre todos.` : 'Cargadas; falta que paguen.')}
-                    onClick={() => setFiltro(filtro === 'notificada' ? 'todos' : 'notificada')} activo={filtro === 'notificada'} />
-                <TarjetaResumen icono={AlertTriangle} tono="red" titulo="Vencidas" valor={n('vencida')}
-                    descripcion="Pasó la fecha de pago sin que se registrara."
-                    onClick={() => setFiltro(filtro === 'vencida' ? 'todos' : 'vencida')} activo={filtro === 'vencida'} />
-                <TarjetaResumen icono={CheckCircle2} tono="emerald" titulo="Pagadas" valor={n('pagada')}
-                    descripcion={`${resumen.trabajadores || 0} trabajadores en ${resumen.total || 0} planillas.`}
-                    onClick={() => setFiltro(filtro === 'pagada' ? 'todos' : 'pagada')} activo={filtro === 'pagada'} />
-            </div>
-
-            {resumen.sinGenerar > 0 && (
-                <Aviso icono={AlertTriangle} tono="sky"
-                    accion={<Boton primario onClick={generar} cargando={generando}>{!generando && <Play size={13} />} Comenzar proceso del mes</Boton>}>
-                    <span className="font-medium">{resumen.sinGenerar} cliente{resumen.sinGenerar === 1 ? '' : 's'} con trabajadores</span> sin planilla de {nombrePeriodo(periodo)}.
-                </Aviso>
-            )}
-            {datos?.layout && !datos.layout.validado && (
-                <Aviso icono={AlertTriangle} tono="amber">
-                    El archivo de carga masiva todavía no se probó contra Previred: hasta la primera carga de prueba, usa la vista «para carga manual» de cada planilla.
-                </Aviso>
-            )}
             {avisos && (avisos.activo || avisos.errores?.length > 0) && (
                 <BarraProgreso progreso={avisos} texto={avisos.activo ? 'Enviando avisos…' : `Avisos: ${avisos.enviados} enviados, ${avisos.fallidos} fallidos`} />
             )}
 
-            <div className="flex flex-col md:flex-row md:items-center gap-2 flex-shrink-0">
+            {soloResumen ? (
+                <ResumenMes icono={Users} titulo="Previred" onAbrir={() => ir()} cargando={cargando} pendientes={pendientes} etapas={etapas}
+                    avance={{ cerradas: n('pagada'), total: conTrabajadores.length, palabra: 'pagadas' }}
+                    datos={[
+                        vence && { label: 'Vence', valor: fechaCorta(vence), alerta: diasVence < 0,
+                            nota: diasVence < 0 ? `hace ${-diasVence} d` : diasVence === 0 ? 'hoy' : `en ${diasVence} d` },
+                        { label: 'Trabajadores', valor: resumen.trabajadores || 0 },
+                        { label: 'Por pagar entre todos', valor: clp(resumen.totalPagar) },
+                    ].filter(Boolean)}
+                    responsables={porResponsable(conTrabajadores, p => p.estado === 'pagada')}
+                    onResponsable={(id) => ir({ responsable: id })} />
+            ) : (<>
+            <div className="flex flex-col md:flex-row md:items-center gap-2 flex-shrink-0 flex-wrap">
                 <div className="relative flex-1 min-w-[200px]">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                     <input placeholder="Buscar empresa, RUT o responsable…" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
                         className="w-full h-9 pl-9 pr-3 bg-white border border-[#efe8dd] rounded-lg text-[13px] text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-400" />
                 </div>
+                {vista === 'mes' && (
+                    <div className="w-full md:w-56">
+                        <ThemedSelect value={filtro} onChange={setFiltro}
+                            options={FILTROS.map(f => ({ value: f.id, label: `${f.label} (${cuantos(f)})` }))}
+                            className="h-9 bg-white border-[#efe8dd] text-[13px] text-slate-700 rounded-lg" />
+                    </div>
+                )}
+                <div className="w-full md:w-56">
+                    <ThemedSelect value={responsable} onChange={setResponsable}
+                        options={[{ value: 'todos', label: 'Todos los responsables' }, { value: 'sin', label: 'Sin responsable' },
+                            ...(datos?.equipo || []).map(u => ({ value: u.id, label: u.nombre }))]}
+                        className="h-9 bg-white border-[#efe8dd] text-[13px] text-slate-700 rounded-lg" />
+                </div>
                 <Boton onClick={() => setModal({ tipo: 'nueva' })} title="Para un cliente que lleva los sueldos fuera del sistema" className="h-9"><Plus size={14} /> Agregar cliente</Boton>
-                <Boton onClick={exportar} className="h-9"><Download size={14} /> Exportar</Boton>
-                <Boton onClick={() => { setCargando(true); cargar(); if (vista === 'clientes') cargarMatriz(); }} title="Recargar" className="h-9 w-9 px-0"><RefreshCw size={14} /></Boton>
+                <Boton onClick={exportar} title="Descargar la lista filtrada en CSV (abre en Excel)" className="h-9 w-9 !px-0"><Download size={14} /></Boton>
+                <Boton onClick={() => { setCargando(true); cargar(); if (vista === 'clientes') cargarMatriz(); }} title="Recargar" className="h-9 w-9 !px-0"><RefreshCw size={14} /></Boton>
             </div>
 
             {vista === 'clientes' ? (
-                <VistaMensual meses={matriz?.meses || []} filas={matriz?.filas || []} cargando={cargandoMatriz && !matriz}
+                <VistaMensual meses={matriz?.meses || []} filas={(matriz?.filas || []).filter(f => responsable === 'todos' || (f.responsableId || 'sin') === responsable)} cargando={cargandoMatriz && !matriz}
                     estados={ESTADO_PREVIRED} cerrados={PREVIRED_CERRADO} busqueda={busqueda}
                     nMeses={nMeses} onMeses={setNMeses} onExportar={exportarMatriz}
                     onAbrir={(c) => setAbierto(c.id)} />
             ) : (<>
-                <Filtros valor={filtro} onChange={setFiltro}
-                    opciones={FILTROS.map(f => ({ ...f, n: f.id === 'todos' ? planillas.length
-                        : f.id === 'atrasados' ? planillas.filter(p => (p.periodosPendientes || []).length).length
-                            : (f.estados || []).reduce((s, e) => s + n(e), 0) }))} />
-
                 {elegidas.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2 bg-slate-900 text-white rounded-xl px-4 py-2.5 shadow-sm flex-shrink-0">
                         <span className="text-[13px] mr-1"><span className="font-semibold tabular-nums">{elegidas.length}</span> seleccionada{elegidas.length === 1 ? '' : 's'}</span>
@@ -427,17 +453,17 @@ const PreviredMensual = () => {
                                                         <input type="checkbox" checked={seleccion.has(p.id)} onChange={() => alternar(p.id)}
                                                             className="h-4 w-4 accent-slate-900 align-middle" aria-label={`Seleccionar ${p.razonSocial}`} />
                                                     </td>
-                                                    <td className="px-3 py-3 max-w-[230px]">
+                                                    <td className="px-3 py-3 max-w-[320px]">
                                                         <span className="flex items-center gap-1.5 min-w-0">
                                                             <span className="text-[13px] font-medium text-slate-900 truncate" title={p.razonSocial}>{p.razonSocial}</span>
                                                             {!p.tieneClave && <span title="Sin clave de Previred registrada" className="shrink-0 inline-flex"><KeyRound size={13} className="text-amber-500" /></span>}
                                                         </span>
                                                         <span className="block text-[12px] text-slate-500 tabular-nums truncate">
                                                             {p.rut || 'Sin RUT'} · {p.trabajadores} trab.{p.responsableNombre ? ` · ${String(p.responsableNombre).split(' ')[0]}` : ''}
+                                                            {(p.periodosPendientes || []).length > 0 && (
+                                                                <> · <MesesPendientes periodos={p.periodosPendientes} onClick={() => setVista('clientes')} /></>
+                                                            )}
                                                         </span>
-                                                        {(p.periodosPendientes || []).length > 0 && (
-                                                            <span className="block mt-1"><MesesPendientes periodos={p.periodosPendientes} onClick={() => setVista('clientes')} /></span>
-                                                        )}
                                                     </td>
                                                     <td className="px-3 py-3" onClick={(e) => { if (!liq.ok && Number(p.liqVigentes) > 0) { e.stopPropagation(); irALiquidaciones(p); } }}>
                                                         <Paso {...liq} />
@@ -465,7 +491,7 @@ const PreviredMensual = () => {
                                                                     : `Vence ${fechaCorta(p.vencimiento)}${!cerrada && faltan !== null ? (faltan < 0 ? ` · hace ${-faltan} d` : faltan === 0 ? ' · hoy' : ` · en ${faltan} d`) : ''}`}
                                                         </span>
                                                     </td>
-                                                    <td className="px-3 py-3 text-right text-[14px] font-semibold tabular-nums text-slate-900 whitespace-nowrap">{clp(p.totalPagar)}</td>
+                                                    <td className="px-3 py-3 text-right text-[14px] font-semibold tabular-nums text-slate-900 whitespace-nowrap">{p.estado === 'pendiente' && !Number(p.totalPagar) ? <span className="font-normal text-slate-400">—</span> : clp(p.totalPagar)}</td>
                                                     <td className="pl-3 pr-4 py-3" onClick={(e) => e.stopPropagation()}>
                                                         <div className="flex items-center justify-end gap-1.5">
                                                             <button onClick={() => ejecutarPaso(p)} disabled={comenzando === p.id}
@@ -515,7 +541,7 @@ const PreviredMensual = () => {
                                 )}
                                 {planillas.length > 0 && !filtradas.length && (
                                     <Vacio icono={Search} titulo="Nada con estos filtros." texto="Prueba con otro estado o búsqueda.">
-                                        <Boton onClick={() => { setFiltro('todos'); setBusqueda(''); }} className="h-9 px-4">Limpiar filtros</Boton>
+                                        <Boton onClick={() => { ir(); setBusqueda(''); }} className="h-9 px-4">Limpiar filtros</Boton>
                                     </Vacio>
                                 )}
                             </div>
@@ -524,6 +550,7 @@ const PreviredMensual = () => {
                         </>
                     )}
                 </div>
+            </>)}
             </>)}
 
             {abierto && <DetallePrevired key={abierto} id={abierto} onIr={setAbierto} equipo={datos?.equipo || []} onCerrar={() => setAbierto(null)}

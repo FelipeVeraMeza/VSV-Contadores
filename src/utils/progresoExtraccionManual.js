@@ -1,7 +1,7 @@
 // AVANCE DE LA EXTRACCIÓN MANUAL DEL SII (01-12-2026)
 // -----------------------------------------------------------------------------
-// El botón «Extraer datos del SII» de Contabilidad hace UNA petición larga: el
-// robot entra al portal y recorre mes por mes. Hasta hoy la pantalla solo decía
+// El botón «Extraer del SII» de Contabilidad manda un robot que entra al portal y
+// recorre mes por mes. Hasta hoy la pantalla solo decía
 // «Extrayendo datos...» y no había forma de saber en qué mes ni en qué módulo
 // iba, ni si seguía vivo. Lo único que lo contaba era la consola del servidor.
 //
@@ -13,7 +13,7 @@
 //   0-5    entrar al SII y elegir la empresa
 //   5-90   los meses, en partes iguales (dentro de cada mes, compras primero
 //          y ventas después)
-//   90-100 cerrar la sesión, guardar en la base y recalcular el F29
+//   90-100 cerrar la sesión y recalcular el F29
 //
 // OJO: el robot recorre los meses de ATRÁS HACIA ADELANTE. Con Enero→Diciembre
 // empieza por Diciembre y termina en Enero.
@@ -25,7 +25,7 @@ export const claveProgresoManual = (organizacionId, empresaId) =>
     `${organizacionId ?? 'sin-org'}:${empresaId ?? ''}`;
 
 const PORCENTAJE_FIJO = {
-    inicio: 1, login: 2, empresa: 4, 'fin-portal': 90, bd: 93, f29: 97, fin: 100,
+    inicio: 1, login: 2, empresa: 4, 'fin-portal': 90, f29: 95, fin: 100,
 };
 
 export function calcularPorcentaje(p) {

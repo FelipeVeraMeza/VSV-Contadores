@@ -451,15 +451,6 @@ export const FichaTributaria = ({ ficha, onGuardar, modulo = 'iva' }) => {
 // sistema; cambian la forma y la jerarquía.
 // =====================================================================
 
-const TONO = {
-    slate:   'bg-slate-100 text-slate-600',
-    sky:     'bg-sky-50 text-sky-600',
-    violet:  'bg-violet-50 text-violet-600',
-    amber:   'bg-amber-50 text-amber-600',
-    red:     'bg-red-50 text-red-600',
-    emerald: 'bg-emerald-50 text-emerald-600',
-};
-
 /** Título de la pantalla con su ícono y lo que va a la derecha (el mes). */
 // ESPACIO PARA LA TABLA · 16-11-2026. En una pantalla de notebook la tabla del
 // F29 mostraba DOS filas: encabezado, tarjetas altas con su explicación, aviso,
@@ -479,25 +470,6 @@ export const Encabezado = ({ icono: Icono, titulo, subtitulo, derecha }) => (
         </div>
         {derecha}
     </div>
-);
-
-/** Tarjeta de resumen en una línea: ícono, qué es y cuánto. La explicación va
- *  en la ayuda del mouse, y escrita debajo solo en pantallas grandes. */
-export const TarjetaResumen = ({ icono: Icono, tono = 'slate', titulo, valor, descripcion, onClick, activo }) => (
-    <button type="button" onClick={onClick} title={descripcion || undefined}
-        className={`text-left bg-white rounded-lg border px-3 py-2 transition-all flex gap-2.5 items-center min-w-0 ${
-            activo ? 'border-slate-400 ring-2 ring-slate-200 shadow-sm' : 'border-[#efe8dd] hover:border-slate-300 hover:shadow-sm'}`}>
-        <span className={`h-7 w-7 rounded-md flex items-center justify-center shrink-0 ${TONO[tono]}`}>
-            <Icono size={15} />
-        </span>
-        <span className="min-w-0 flex-1">
-            <span className="flex items-baseline justify-between gap-2">
-                <span className="text-[12px] font-medium text-slate-700 truncate">{titulo}</span>
-                <span className={`text-lg font-semibold tabular-nums leading-none ${Number(valor) === 0 ? 'text-slate-300' : 'text-slate-900'}`}>{valor}</span>
-            </span>
-            {descripcion && <span className="hidden 2xl:block text-[11px] text-slate-500 leading-snug mt-0.5 truncate">{descripcion}</span>}
-        </span>
-    </button>
 );
 
 /** El estado como etiqueta: se lee de un vistazo en una columna larga. */
@@ -552,39 +524,6 @@ export const MenuMes = ({ periodo, onChange, prefijo = '' }) => {
         </div>
     );
 };
-
-/** Aviso de una línea con su acción a la derecha. */
-export const Aviso = ({ icono: Icono, tono = 'sky', children, accion }) => {
-    const c = {
-        sky: 'bg-sky-50/70 border-sky-200 text-sky-900',
-        amber: 'bg-amber-50/70 border-amber-200 text-amber-900',
-        red: 'bg-red-50/70 border-red-200 text-red-900',
-    }[tono];
-    return (
-        <div className={`flex items-center gap-2.5 rounded-lg border px-3 py-1.5 text-[12px] flex-shrink-0 ${c}`}>
-            {Icono && <Icono size={15} className="shrink-0 opacity-80" />}
-            <span className="flex-1">{children}</span>
-            {accion}
-        </div>
-    );
-};
-
-/** Pestañas de filtro con su contador. */
-export const Filtros = ({ opciones, valor, onChange }) => (
-    <div className="flex flex-wrap gap-1.5 flex-shrink-0">
-        {opciones.map(o => {
-            const activo = valor === o.id;
-            return (
-                <button key={o.id} onClick={() => onChange(o.id)}
-                    className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md text-[12px] border transition-colors ${
-                        activo ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-[#efe8dd] text-slate-600 hover:border-slate-300 hover:text-slate-900'}`}>
-                    {o.label}
-                    <span className={`min-w-[20px] px-1.5 rounded-md text-[11px] tabular-nums ${activo ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'}`}>{o.n ?? 0}</span>
-                </button>
-            );
-        })}
-    </div>
-);
 
 /** Pie de la tabla: cuántos se ven y las páginas. */
 export const Paginacion = ({ total, pagina, porPagina, onPagina, onPorPagina, nombre = 'clientes' }) => {
@@ -641,14 +580,16 @@ const mesCorto = (p) => {
     return `${t.slice(0, 3)} ${t.slice(-2)}`;
 };
 
-/** «2 meses sin cerrar»: los meses anteriores que siguen abiertos. */
+/** «2 meses sin cerrar»: los meses anteriores que siguen abiertos. Texto y no
+ *  etiqueta roja: cuando casi todos tienen meses abiertos, la columna entera
+ *  quedaba en rojo y no destacaba a nadie (04-12-2026). */
 export const MesesPendientes = ({ periodos = [], onClick }) => {
     if (!periodos?.length) return null;
     const texto = periodos.map(p => nombrePeriodo(p)).join(', ');
     return (
-        <button type="button" onClick={(e) => { e.stopPropagation(); onClick?.(); }} title={`Sin cerrar: ${texto}`}
-            className="inline-flex items-center gap-1 rounded-md bg-red-50 border border-red-200 px-1.5 py-0.5 text-[11px] text-red-700 whitespace-nowrap hover:bg-red-100">
-            {periodos.length} {periodos.length === 1 ? 'mes anterior' : 'meses anteriores'} sin cerrar
+        <button type="button" onClick={(e) => { e.stopPropagation(); onClick?.(); }} title={`Meses anteriores sin cerrar: ${texto}`}
+            className="text-slate-500 whitespace-nowrap hover:text-slate-900 hover:underline">
+            {periodos.length} {periodos.length === 1 ? 'mes' : 'meses'} sin cerrar
         </button>
     );
 };
@@ -769,7 +710,7 @@ export const VistaMensual = ({ meses = [], filas = [], estados, cerrados, onAbri
 /** Elegir entre la lista del mes y la vista por cliente. */
 export const SelectorVista = ({ valor, onChange, nMeses = 6 }) => (
     <div className="inline-flex rounded-lg border border-[#efe8dd] bg-white p-0.5 flex-shrink-0">
-        {[['mes', 'Mes seleccionado'], ['clientes', `Por cliente · ${nMeses} meses`]].map(([id, t]) => (
+        {[['mes', 'Lista'], ['clientes', `Por cliente · ${nMeses} meses`]].map(([id, t]) => (
             <button key={id} onClick={() => onChange(id)}
                 className={`h-8 px-3 rounded-md text-[13px] transition-colors ${valor === id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}>
                 {t}

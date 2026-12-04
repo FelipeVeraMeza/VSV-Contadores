@@ -1,276 +1,194 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import React, { useMemo, useState } from 'react';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { DownloadCloud, RefreshCcw, CalendarDays, AlertCircle, ChevronRight } from 'lucide-react';
-import { API_BASE_URL } from '../../../../config.js';
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, Loader2 } from 'lucide-react';
 
-const MESES = [
-  { value: '01', label: 'Enero' }, { value: '02', label: 'Febrero' },
-  { value: '03', label: 'Marzo' }, { value: '04', label: 'Abril' },
-  { value: '05', label: 'Mayo' }, { value: '06', label: 'Junio' },
-  { value: '07', label: 'Julio' }, { value: '08', label: 'Agosto' },
-  { value: '09', label: 'Septiembre' }, { value: '10', label: 'Octubre' },
-  { value: '11', label: 'Noviembre' }, { value: '12', label: 'Diciembre' }
-];
-// Los anios del selector se calculan, no se escriben. La lista fija
-// ['2024'...'2027'] deja de ofrecer el anio en curso apenas llega 2028, y el
-// sintoma es de los que nadie relaciona con esto: "no me deja elegir el anio".
-const ANIOS = (() => {
-  const y = new Date().getFullYear();
-  return Array.from({ length: 5 }, (_, i) => String(y - 3 + i));
-})();
+const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const indice = (periodo) => { const [a, m] = periodo.split('-').map(Number); return a * 12 + m - 1; };
+const periodo = (i) => `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+const num = (n) => Number(n || 0).toLocaleString('es-CL');
+const nombre = (p, conAnio = true) => `${MESES[Number(p.slice(5, 7)) - 1].toLowerCase()}${conAnio ? ` ${p.slice(0, 4)}` : ''}`;
+const tramo = (desde, hasta) => (desde === hasta ? nombre(desde)
+  : `${nombre(desde, desde.slice(0, 4) !== hasta.slice(0, 4))} a ${nombre(hasta)}`);
+const plural = (n, uno, varios) => `${num(n)} ${n === 1 ? uno : varios}`;
 
-// AVANCE DEL ROBOT (01-12-2026). La extracción es una sola petición larga y el
-// modal quedaba en «Extrayendo datos...» sin decir nada durante minutos. Ahora,
-// mientras dura, se consulta al servidor en qué mes y en qué módulo va.
-const useAvanceExtraccion = (activo, empresaId, sessionId) => {
-  const [avance, setAvance] = useState(null);
-  useEffect(() => {
-    if (!activo || !empresaId) { setAvance(null); return undefined; }
-    let vivo = true;
-    const consultar = async () => {
-      try {
-        const r = await fetch(`${API_BASE_URL}/sincronizar-sii/progreso-manual?empresaId=${encodeURIComponent(empresaId)}`,
-          { headers: { 'x-session-id': sessionId } });
-        const d = await r.json();
-        if (vivo && d?.success && d.etapa) setAvance(d);
-      } catch { /* sin avance no se rompe nada: queda el texto de siempre */ }
-    };
-    consultar();
-    const id = setInterval(consultar, 3000);
-    return () => { vivo = false; clearInterval(id); };
-  }, [activo, empresaId, sessionId]);
-  return avance;
-};
-
-const nombreMes = (m) => MESES.find(x => Number(x.value) === Number(m))?.label || m;
-
-const PanelAvance = ({ avance }) => {
-  if (!avance) {
-    return (
-      <div className="bg-slate-50 border border-[#efe8dd] rounded-xl px-4 py-3 text-xs text-slate-500">
-        Esperando el primer aviso del robot…
-      </div>
-    );
-  }
-  const pct = Math.max(0, Math.min(100, avance.porcentaje || 0));
-  const enMeses = avance.etapa === 'periodo';
-  const modulo = avance.modulo === 'compras' ? 'Compras' : avance.modulo === 'ventas' ? 'Ventas' : '—';
-  const hechos = Math.min(avance.periodosHechos || 0, avance.totalPeriodos || 0);
-  const segundos = avance.actualizadoEn ? Math.round((Date.now() - new Date(avance.actualizadoEn)) / 1000) : null;
+const Mes = ({ etiqueta, valor, onChange, hoy }) => {
+  const anios = Array.from({ length: 4 }, (_, i) => Number(hoy.slice(0, 4)) - i);
+  const [a, m] = valor.split('-');
+  const clase = 'h-10 rounded-lg border border-[#e6dccb] bg-white px-2.5 text-sm text-slate-900 focus:outline-none focus:border-emerald-600';
   return (
-    <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 space-y-2">
-      <div className="flex items-baseline justify-between">
-        <p className="text-xs font-black text-emerald-700 uppercase tracking-widest">Avance</p>
-        <p className="text-lg font-black text-emerald-700 tabular-nums">{pct}%</p>
+    <fieldset className="min-w-0 flex-1">
+      <legend className="mb-1.5 text-[13px] text-slate-500">{etiqueta}</legend>
+      <div className="flex gap-1.5">
+        <select aria-label={`Mes ${etiqueta.toLowerCase()}`} value={m} onChange={e => onChange(`${a}-${e.target.value}`)} className={`${clase} min-w-0 flex-1`}>
+          {MESES.map((t, i) => <option key={t} value={String(i + 1).padStart(2, '0')}>{t}</option>)}
+        </select>
+        <select aria-label={`Año ${etiqueta.toLowerCase()}`} value={a} onChange={e => onChange(`${e.target.value}-${m}`)} className={clase}>
+          {anios.map(x => <option key={x} value={x}>{x}</option>)}
+        </select>
       </div>
-      <div className="h-2 rounded-full bg-emerald-100 overflow-hidden">
-        <div className="h-full bg-emerald-600 transition-all duration-700" style={{ width: `${pct}%` }} />
-      </div>
-      {enMeses && (
-        <div className="grid grid-cols-3 gap-2 text-[11px]">
-          <div><span className="block text-[9px] text-slate-400 font-black uppercase">Mes</span>
-            <span className="font-bold text-slate-800">{nombreMes(avance.mes)} {avance.anio}</span></div>
-          <div><span className="block text-[9px] text-slate-400 font-black uppercase">Módulo</span>
-            <span className="font-bold text-slate-800">{modulo}</span></div>
-          <div><span className="block text-[9px] text-slate-400 font-black uppercase">Meses listos</span>
-            <span className="font-bold text-slate-800 tabular-nums">{hechos} de {avance.totalPeriodos}</span></div>
-        </div>
-      )}
-      <p className="text-[11px] text-slate-600">
-        {avance.detalle}
-        {typeof avance.documentos === 'number' && ` · ${avance.documentos.toLocaleString('es-CL')} documento(s) recogidos`}
-      </p>
-      {enMeses && (
-        <p className="text-[10px] text-slate-400">Va de atrás hacia adelante: parte por el mes «Hasta» y termina en el «Desde».</p>
-      )}
-      {segundos !== null && segundos > 90 && (
-        <p className="text-[10px] text-amber-600 font-bold">Sin novedades del robot hace {Math.round(segundos / 60)} min: puede estar leyendo una tabla grande o haberse trabado.</p>
-      )}
-    </div>
+    </fieldset>
   );
 };
 
-const SyncSIIModal = ({ isOpen, setIsOpen, onSync, isSyncing, empresaNombre, empresaId, sessionId }) => {
-  const avance = useAvanceExtraccion(isOpen && isSyncing, empresaId, sessionId);
-  const now = new Date();
-  const mesActual = (now.getMonth() + 1).toString().padStart(2, '0');
-  const anioActual = now.getFullYear().toString();
+/** Los meses pedidos, uno por casilla: guardado, leyendo o en espera. */
+const Calendario = ({ desde, hasta, meses, leyendo, terminado }) => {
+  const hechos = new Map(meses.map(m => [m.periodo, m]));
+  const lista = Array.from({ length: indice(hasta) - indice(desde) + 1 }, (_, i) => periodo(indice(desde) + i));
+  const variosAnios = desde.slice(0, 4) !== hasta.slice(0, 4);
+  return (
+    <ul className="grid max-h-[45vh] grid-cols-2 gap-1.5 overflow-y-auto sm:grid-cols-4">
+      {lista.map(p => {
+        const m = hechos.get(p);
+        const activo = !m && p === leyendo;
+        const docs = m ? m.compras + m.ventas + m.omitidos + m.resumenes : 0;
+        return (
+          <li key={p} className={`rounded-lg px-3 py-2 ${m ? 'bg-emerald-50' : activo ? 'bg-white ring-2 ring-inset ring-emerald-600' : 'bg-slate-50'}`}>
+            <span className={`flex items-center justify-between text-[13px] ${m || activo ? 'font-medium text-slate-900' : 'text-slate-400'}`}>
+              {MESES[Number(p.slice(5, 7)) - 1].slice(0, variosAnios ? 3 : 10)}{variosAnios && ` ${p.slice(2, 4)}`}
+              {m && <Check className="h-3.5 w-3.5 text-emerald-700" aria-label="Guardado" />}
+              {activo && <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-700" aria-label="Leyendo" />}
+            </span>
+            <span className="block text-xs tabular-nums text-slate-500">
+              {m ? (docs ? plural(docs, 'documento', 'documentos') : 'Sin movimiento') : activo ? 'Leyendo' : terminado ? 'Falta' : 'En espera'}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+};
 
-  const [mesDesde, setMesDesde] = useState(mesActual);
-  const [anioDesde, setAnioDesde] = useState(anioActual);
-  const [mesHasta, setMesHasta] = useState(mesActual);
-  const [anioHasta, setAnioHasta] = useState(anioActual);
-
-  const totalMeses = useMemo(() => {
-    const desde = parseInt(anioDesde) * 12 + parseInt(mesDesde);
-    const hasta = parseInt(anioHasta) * 12 + parseInt(mesHasta);
-    return hasta - desde + 1;
-  }, [mesDesde, anioDesde, mesHasta, anioHasta]);
-
-  const esValido = totalMeses >= 1 && totalMeses <= 36;
-  const desdeStr = `${MESES.find(m => m.value === mesDesde)?.label} ${anioDesde}`;
-  const hastaStr = `${MESES.find(m => m.value === mesHasta)?.label} ${anioHasta}`;
-
-  const handleEjecutar = () => {
-    onSync({ mesDesde, anioDesde, mesHasta, anioHasta });
-  };
+const Elegir = ({ onIniciar, hoy }) => {
+  const [desde, setDesde] = useState(hoy);
+  const [hasta, setHasta] = useState(hoy);
+  const anterior = periodo(indice(hoy) - 1);
+  const atajos = [
+    ['Este mes', hoy, hoy], ['Mes pasado', anterior, anterior],
+    [`Todo ${hoy.slice(0, 4)}`, `${hoy.slice(0, 4)}-01`, hoy],
+  ];
+  const total = indice(hasta) - indice(desde) + 1;
+  const problema = total < 1 ? 'El mes «Hasta» debe ser igual o posterior al mes «Desde».'
+    : total > 36 ? 'El máximo es de 36 meses por vez.'
+      : indice(hasta) > indice(hoy) ? 'Ese período todavía no empieza.' : null;
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => { if (!isSyncing) setIsOpen(open); }}>
-      <DialogContent className="sm:max-w-[480px] bg-white border-[#efe8dd] text-slate-700 shadow-2xl">
-        <DialogHeader>
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-blue-500/10">
-              <DownloadCloud className="h-5 w-5 text-blue-600" />
-            </div>
-            <div>
-              <DialogTitle className="text-lg font-black tracking-tight uppercase text-blue-600">
-                Extraer Datos del SII
-              </DialogTitle>
-              <DialogDescription className="text-slate-500 text-xs mt-0.5">
-                {empresaNombre ? `Empresa: ${empresaNombre}` : 'Selecciona el rango de períodos a sincronizar'}
-              </DialogDescription>
-            </div>
-          </div>
-        </DialogHeader>
+    <>
+      <div className="flex flex-wrap gap-2">
+        {atajos.map(([t, d, h]) => {
+          const puesto = d === desde && h === hasta;
+          return (
+            <button key={t} type="button" aria-pressed={puesto} onClick={() => { setDesde(d); setHasta(h); }}
+              className={`h-9 rounded-full px-4 text-[13px] transition-colors ${puesto ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+              {t}
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <Mes etiqueta="Desde" valor={desde} onChange={setDesde} hoy={hoy} />
+        <ArrowRight className="mb-3 hidden h-4 w-4 shrink-0 text-slate-400 sm:block" />
+        <Mes etiqueta="Hasta" valor={hasta} onChange={setHasta} hoy={hoy} />
+      </div>
+      <div className="flex items-center justify-between gap-4 pt-1">
+        <p className={`text-[13px] ${problema ? 'text-red-600' : 'text-slate-500'}`}>
+          {problema || `${plural(total, 'mes', 'meses')}. Demora cerca de ${plural(total, 'minuto', 'minutos')}.`}
+        </p>
+        <Button disabled={Boolean(problema)} onClick={() => onIniciar(desde, hasta)}
+          className="h-11 shrink-0 rounded-lg bg-emerald-700 px-6 text-sm font-medium text-white hover:bg-emerald-800">
+          Extraer
+        </Button>
+      </div>
+    </>
+  );
+};
 
-        <div className="space-y-5 mt-2">
-          {/* DESDE */}
-          <div className="bg-slate-50 rounded-xl border border-[#efe8dd] p-4">
-            <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-3 flex items-center gap-2">
-              <CalendarDays className="h-3 w-3" /> Desde
-            </p>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-[9px] text-slate-400 font-black uppercase tracking-widest mb-1.5 block">Mes</label>
-                <select
-                  value={mesDesde}
-                  onChange={(e) => setMesDesde(e.target.value)}
-                  className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-emerald-500 appearance-none"
-                >
-                  {MESES.map(m => (
-                    <option key={m.value} value={m.value} className="bg-white">{m.label}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="text-[9px] text-slate-400 font-black uppercase tracking-widest mb-1.5 block">Año</label>
-                <select
-                  value={anioDesde}
-                  onChange={(e) => setAnioDesde(e.target.value)}
-                  className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-emerald-500 appearance-none"
-                >
-                  {ANIOS.map(a => (
-                    <option key={a} value={a} className="bg-white">{a}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* FLECHA */}
-          <div className="flex items-center justify-center">
-            <div className="flex items-center gap-2 text-slate-400">
-              <div className="h-px w-12 bg-slate-100" />
-              <ChevronRight className="h-4 w-4" />
-              <div className="h-px w-12 bg-slate-100" />
-            </div>
-          </div>
-
-          {/* HASTA */}
-          <div className="bg-slate-50 rounded-xl border border-[#efe8dd] p-4">
-            <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-3 flex items-center gap-2">
-              <CalendarDays className="h-3 w-3" /> Hasta
-            </p>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-[9px] text-slate-400 font-black uppercase tracking-widest mb-1.5 block">Mes</label>
-                <select
-                  value={mesHasta}
-                  onChange={(e) => setMesHasta(e.target.value)}
-                  className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-emerald-500 appearance-none"
-                >
-                  {MESES.map(m => (
-                    <option key={m.value} value={m.value} className="bg-white">{m.label}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="text-[9px] text-slate-400 font-black uppercase tracking-widest mb-1.5 block">Año</label>
-                <select
-                  value={anioHasta}
-                  onChange={(e) => setAnioHasta(e.target.value)}
-                  className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-emerald-500 appearance-none"
-                >
-                  {ANIOS.map(a => (
-                    <option key={a} value={a} className="bg-white">{a}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* RESUMEN DEL RANGO */}
-          {totalMeses >= 1 && totalMeses <= 36 ? (
-            <div className="flex items-center gap-3 bg-blue-500/10 border border-blue-500/20 rounded-xl px-4 py-3">
-              <CalendarDays className="h-4 w-4 text-blue-600 flex-shrink-0" />
-              <div>
-                <p className="text-xs font-black text-blue-600 uppercase tracking-widest">
-                  {desdeStr} → {hastaStr}
-                </p>
-                <p className="text-[10px] text-slate-500 mt-0.5">
-                  {totalMeses} {totalMeses === 1 ? 'período' : 'períodos'} — el robot extraerá compras y ventas de cada mes
-                </p>
-              </div>
-            </div>
-          ) : totalMeses < 1 ? (
-            <div className="flex items-center gap-3 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3">
-              <AlertCircle className="h-4 w-4 text-red-500 flex-shrink-0" />
-              <p className="text-xs font-black text-red-500">La fecha "Hasta" debe ser igual o posterior a "Desde"</p>
-            </div>
-          ) : (
-            <div className="flex items-center gap-3 bg-amber-500/10 border border-amber-500/20 rounded-xl px-4 py-3">
-              <AlertCircle className="h-4 w-4 text-amber-600 flex-shrink-0" />
-              <p className="text-xs font-black text-amber-600">El rango máximo es 36 meses. Reduce el período seleccionado.</p>
-            </div>
-          )}
-
-          {/* AVANCE EN VIVO */}
-          {isSyncing && <PanelAvance avance={avance} />}
-
-          {/* ADVERTENCIA ROBOT */}
-          {esValido && totalMeses > 6 && (
-            <div className="text-[10px] text-slate-400 font-bold text-center">
-              ⏱ Rangos largos pueden tardar varios minutos. No cierres el navegador.
-            </div>
-          )}
+const Avance = ({ avance, onCerrar }) => {
+  const pct = Math.max(0, Math.min(100, avance?.porcentaje || 0));
+  const leyendo = avance?.etapa === 'periodo' ? `${avance.anio}-${String(avance.mes).padStart(2, '0')}` : null;
+  return (
+    <>
+      <div>
+        <div className="mb-2 flex items-baseline justify-between gap-4">
+          <p className="text-[13px] text-slate-600" aria-live="polite">{avance?.detalle || 'Abriendo el SII…'}</p>
+          <p className="text-2xl font-semibold tabular-nums text-slate-900">{pct}%</p>
         </div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+          <div className="h-full rounded-full bg-emerald-600 transition-all duration-700" style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+      {avance?.desde && <Calendario desde={avance.desde} hasta={avance.hasta} meses={avance.meses || []} leyendo={leyendo} />}
+      <div className="flex items-center justify-between gap-4 pt-1">
+        <p className="text-[13px] text-slate-500">Cada mes se guarda apenas se lee. Puedes cerrar esta ventana y seguir trabajando.</p>
+        <Button variant="outline" onClick={onCerrar} className="h-11 shrink-0 rounded-lg border-[#e6dccb] bg-white px-5 text-sm text-slate-700">Cerrar</Button>
+      </div>
+    </>
+  );
+};
 
-        <DialogFooter className="mt-4 flex gap-2">
-          <Button
-            variant="ghost"
-            onClick={() => setIsOpen(false)}
-            disabled={isSyncing}
-            className="text-slate-500 hover:text-slate-900"
-          >
-            Cancelar
-          </Button>
-          <Button
-            onClick={handleEjecutar}
-            disabled={!esValido || isSyncing}
-            className={`font-black uppercase text-xs tracking-widest flex-1 ${
-              esValido && !isSyncing
-                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                : 'bg-slate-50 text-slate-400'
-            }`}
-          >
-            {isSyncing
-              ? <><RefreshCcw className="h-4 w-4 mr-2 animate-spin" /> Extrayendo datos...</>
-              : <><DownloadCloud className="h-4 w-4 mr-2" /> Iniciar Extracción</>
-            }
-          </Button>
-        </DialogFooter>
+const Resultado = ({ r, onIniciar, onOtro, onCerrar }) => {
+  const meses = r.meses || [];
+  const nuevos = [r.compras ? plural(r.compras, 'compra nueva', 'compras nuevas') : null, r.ventas ? plural(r.ventas, 'venta nueva', 'ventas nuevas') : null].filter(Boolean);
+  const avisos = [...(r.avisos || []), ...(r.errores ? [`${plural(r.errores, 'documento no se pudo', 'documentos no se pudieron')} guardar.`] : [])];
+  // El robot va del mes más nuevo al más antiguo: lo que falta es lo de más atrás.
+  const faltaHasta = !r.ok && r.desde ? periodo(indice(r.hasta) - meses.length) : null;
+  const titulo = r.ok ? (avisos.length ? 'Terminó, con algo que revisar' : 'Todo quedó guardado')
+    : meses.length ? `Se guardaron ${meses.length} de ${r.pedidos} meses` : 'No se pudo extraer';
+  const Icono = r.ok && !avisos.length ? CheckCircle2 : AlertTriangle;
+  return (
+    <>
+      <div className="flex gap-3">
+        <Icono className={`mt-0.5 h-5 w-5 shrink-0 ${r.ok && !avisos.length ? 'text-emerald-700' : 'text-amber-600'}`} />
+        <div className="min-w-0 space-y-1 text-[13px] text-slate-600">
+          <p className="text-base font-medium text-slate-900">{titulo}</p>
+          {meses.length > 0 && (
+            <p>{nuevos.length ? `${nuevos.join(' y ')}.` : 'No había documentos nuevos.'}{r.omitidos ? ` Otros ${num(r.omitidos)} ya estaban.` : ''}</p>
+          )}
+          {r.error && <p>{r.error}</p>}
+          {r.falla === 'clave' && <p>Corrige la clave del SII en la ficha del cliente y vuelve a intentar.</p>}
+        </div>
+      </div>
+      {meses.length > 0 && r.desde && <Calendario desde={r.desde} hasta={r.hasta} meses={meses} terminado />}
+      {avisos.length > 0 && (
+        <ul className="max-h-32 list-disc space-y-1 overflow-y-auto rounded-lg bg-amber-50 py-3 pl-8 pr-4 text-[13px] text-amber-900">
+          {avisos.map(a => <li key={a}>{a}</li>)}
+        </ul>
+      )}
+      <div className="flex justify-end gap-2 pt-1">
+        <Button variant="outline" onClick={onOtro} className="h-11 rounded-lg border-[#e6dccb] bg-white px-5 text-sm text-slate-700">Elegir otros meses</Button>
+        <Button onClick={faltaHasta && r.falla !== 'clave' ? () => onIniciar(r.desde, faltaHasta) : onCerrar}
+          className="h-11 rounded-lg bg-emerald-700 px-6 text-sm font-medium text-white hover:bg-emerald-800">
+          {faltaHasta && r.falla !== 'clave' ? 'Seguir con lo que falta' : 'Listo'}
+        </Button>
+      </div>
+    </>
+  );
+};
+
+const SyncSIIModal = ({ isOpen, setIsOpen, extraccion, empresaNombre }) => {
+  const { enCurso, avance, resultado, iniciar, limpiar } = extraccion;
+  const hoy = useMemo(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }, []);
+  const cerrar = () => { setIsOpen(false); limpiar(); };
+  const alIniciar = (desde, hasta) => iniciar({
+    anioDesde: desde.slice(0, 4), mesDesde: desde.slice(5), anioHasta: hasta.slice(0, 4), mesHasta: hasta.slice(5),
+  });
+  const rango = enCurso ? avance : resultado;
+  return (
+    <Dialog open={isOpen} onOpenChange={(abierto) => { if (!abierto) cerrar(); }}>
+      <DialogContent className="border-[#efe8dd] bg-white p-6 text-slate-700 shadow-2xl focus:outline-none focus-visible:outline-none focus-visible:ring-0 sm:max-w-[560px]">
+        <div className="space-y-5">
+          <div className="pr-8">
+            <DialogTitle className="text-xl font-semibold tracking-tight text-slate-900">
+              {enCurso ? 'Extrayendo del SII' : 'Extraer del SII'}
+            </DialogTitle>
+            <DialogDescription className="mt-1 text-[13px] text-slate-500">
+              {empresaNombre}{rango?.desde ? ` · ${tramo(rango.desde, rango.hasta)}` : ' · compras y ventas'}
+            </DialogDescription>
+          </div>
+          {enCurso ? <Avance avance={avance} onCerrar={cerrar} />
+            : resultado ? <Resultado r={resultado} onIniciar={alIniciar} onOtro={limpiar} onCerrar={cerrar} />
+              : <Elegir onIniciar={alIniciar} hoy={hoy} />}
+        </div>
       </DialogContent>
     </Dialog>
   );

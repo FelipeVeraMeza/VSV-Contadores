@@ -100,15 +100,8 @@ describe('La columna existe en las dos tablas', () => {
 });
 
 describe('El extractor lo guarda', () => {
-    test('EL INSERT DE COMPRAS LLEVA EL PERIODO', async () => {
-        assert.ok(/INSERT INTO \$\{tablaCompras\}[\s\S]{0,400}periodo_tributario/.test(subir),
-            'el INSERT de compras no guarda el periodo tributario: el dato llega y se descarta');
-    });
-
-    test('el insert de ventas lleva el periodo', async () => {
-        assert.ok(/INSERT INTO \$\{tablaVentas\}[\s\S]{0,400}periodo_tributario/.test(subir),
-            'el INSERT de ventas no guarda el periodo tributario');
-    });
+    // Que el INSERT de compras y el de ventas guarden el periodo se prueba cargando
+    // documentos de verdad, en sii-carga-documentos.test.mjs.
 
     test('el periodo sale de lo que se le PIDIÓ al SII, no de la fecha del documento', async () => {
         // Es el punto entero: si se dedujera de fecha_emision, la columna nueva

@@ -32,7 +32,8 @@ import {
 import {
   cuentasAprendidas, proponerCuentaGasto, buscarCuentas, NIVEL_CUENTA, rutLimpio,
 } from '@/lib/cuentaSugerida';
-import { API_BASE_URL } from '../../../config.js';
+import { useExtraccionSii } from '@/hooks/useExtraccionSii';
+import { formatRut } from '@/lib/rut';
 const MESES = [
   { value: '01', label: 'ENERO' }, { value: '02', label: 'FEBRERO' },
   { value: '03', label: 'MARZO' }, { value: '04', label: 'ABRIL' },
@@ -131,6 +132,12 @@ const fechaEnPalabras = (iso) => {
   if (!a || !m || !d) return null;
   return `${d} de ${MESES_LARGO[m - 1]} de ${a}`;
 };
+
+// Una sola acción fuerte por pantalla; las demás, en blanco.
+const BOTON = 'h-10 rounded-lg px-4 text-sm font-medium disabled:opacity-50';
+const BOTON_FUERTE = 'bg-emerald-700 text-white hover:bg-emerald-800';
+const BOTON_SUAVE = 'border border-[#e6dccb] bg-white text-slate-800 hover:bg-slate-50';
+const mesCorto = (p) => `${['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}`;
 
 const COLOR_MAP = {
   ventas:    { active: 'bg-emerald-500/10 text-emerald-600 border-b-2 border-emerald-500', badge: 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20', total: 'text-emerald-600', row: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20' },
@@ -350,9 +357,6 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
 
   const [activeTab, setActiveTab]           = useState(tipoInicial || 'ventas');
   const [isLoading, setIsLoading]           = useState(false);
-  const [isSyncing, setIsSyncing]           = useState(false);
-  // Para poder abortar el `fetch` del robot del SII desde el botón.
-  const abortSyncRef = useRef(null);
   const [rawVentas, setRawVentas]           = useState([]);
   const [rawCompras, setRawCompras]         = useState([]);
   const [honorarios]                        = useState([]);
@@ -414,6 +418,19 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   React.useEffect(() => { cargarDatos(); }, [targetId, user?.sessionId]);
+
+  // Extraer del SII corre en el servidor: al terminar se recarga la lista y, si la
+  // ventana estaba cerrada, se avisa.
+  const extraccion = useExtraccionSii({
+    empresaId: targetId, sessionId: user?.sessionId,
+    alTerminar: (r) => {
+      cargarDatos();
+      if (isSyncModalOpen) return;
+      toast(r.ok
+        ? { title: 'Extracción del SII lista', description: `${r.compras} compras y ${r.ventas} ventas nuevas.` }
+        : { variant: 'destructive', title: 'La extracción del SII no terminó', description: r.error });
+    },
+  });
   React.useEffect(() => { setCurrentPage(1); }, [activeTab, busqueda, periodoAplicado, filtroEstado]);
   React.useEffect(() => { if (tipoInicial) setActiveTab(tipoInicial); }, [tipoInicial]);
 
@@ -557,7 +574,9 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
   // del mismo documento mostraban cifras distintas.
   const totales = useMemo(() => docActivos.reduce((acc, doc) => {
     const { neto, iva, total } = calcularMontos(doc);
-    return { count: acc.count + 1, total: acc.total + total, neto: acc.neto + neto, iva: acc.iva + iva };
+    // Una nota de crédito resta. Se sumaba, y el total no cuadraba con el SII.
+    const signo = esNotaCredito(doc.tipo_dte) ? -1 : 1;
+    return { count: acc.count + 1, total: acc.total + signo * total, neto: acc.neto + signo * neto, iva: acc.iva + signo * iva };
   }, { count: 0, total: 0, neto: 0, iva: 0 }), [docActivos]);
 
   const hayDatos = ventas.length > 0 || compras.length > 0;
@@ -1469,80 +1488,6 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
     setIsSyncModalOpen(true);
   };
 
-  const handleSyncSII = async ({ mesDesde, anioDesde, mesHasta, anioHasta }) => {
-    setIsSyncing(true);
-    // DEJAR DE ESPERAR AL ROBOT (10-09-2026).
-    //
-    // Acá no hay bucle que cortar: es UNA petición larga —el robot entra al
-    // portal del SII y navega—, así que se aborta el `fetch`.
-    //
-    // OJO CON LO QUE ESTO SIGNIFICA, Y SE DICE EN EL AVISO: el robot sigue
-    // corriendo en el servidor. Lo que se cancela es la espera del navegador.
-    // Prometer que «se detuvo» sería mentir; lo que sí es cierto es que lo que
-    // el robot alcance a traer queda guardado igual y aparece al recargar.
-    const ctrl = new AbortController();
-    abortSyncRef.current = ctrl;
-    toast({ title:'🤖 Robot SII Iniciado', description:`Extrayendo ${mesDesde}/${anioDesde} → ${mesHasta}/${anioHasta}...` });
-    try {
-      const respuesta = await fetch(`${API_BASE_URL}/sincronizar-sii`, {
-        method:'POST', headers:{'Content-Type':'application/json', 'x-session-id': user?.sessionId},
-        signal: ctrl.signal,
-        // Sin credenciales: el backend las lee de la ficha del cliente. Antes se
-        // enviaban el RUT y la clave del SII desde el navegador.
-        body: JSON.stringify({ mesDesde, anioDesde, mesHasta, anioHasta, empresaId: targetId }),
-      });
-      const result = await respuesta.json();
-      if (result.success) {
-        // Traer CERO documentos no es un fracaso —el SII puede no tener nada en
-        // ese periodo— pero tampoco es «listo, revísalos»: no hay nada que
-        // revisar. El texto de «quedaron como Pendientes» solo corresponde
-        // cuando de verdad entró algo, si no manda a buscar lo que no existe.
-        const entraron = (result.compras || 0) + (result.ventas || 0);
-        toast({
-          title: entraron > 0 ? '✅ Extracción Exitosa' : 'Extracción terminada sin novedades',
-          description: entraron > 0
-            ? `${result.message} Quedaron como Pendientes: revísalos y contabiliza cuando corresponda.`
-            : result.message,
-        });
-        setIsSyncModalOpen(false);
-        cargarDatos();
-      } else {
-        // «Error en el robot» para TODO era parte de la confusión: cuando falta
-        // la clave del SII de la empresa, el robot ni siquiera llegó a arrancar
-        // y el título mandaba a buscar el problema donde no estaba. El servidor
-        // responde 400 cuando el problema son los datos de la ficha y 500 cuando
-        // se cayó de verdad en el portal.
-        toast({
-          variant: 'destructive',
-          description: result.message,
-          title: respuesta.status === 400 ? 'Faltan datos de la empresa' : '❌ Error en el Robot',
-        });
-      }
-    } catch (e) {
-      // Cancelar no es un error de conexión. Sin distinguirlo, quien aprieta
-      // «dejar de esperar» recibe un aviso rojo de fallo y cree que algo se
-      // rompió.
-      if (e?.name === 'AbortError') {
-        toast({
-          title: 'Dejaste de esperar al robot',
-          description: 'El robot sigue trabajando en el servidor. Lo que alcance a traer aparecerá al recargar.',
-        });
-      } else {
-        toast({ variant:'destructive', title:'Error de Conexión', description:'No se pudo contactar al servidor.' });
-      }
-    } finally {
-      setIsSyncing(false);
-      abortSyncRef.current = null;
-    }
-  };
-
-  // Deja de esperar la respuesta del robot. No lo detiene: eso requiere que el
-  // servidor sepa cancelar el proceso, y hoy no lo sabe. Queda anotado.
-  const dejarDeEsperarSii = () => {
-    abortSyncRef.current?.abort();
-  };
-
-  const colors = COLOR_MAP[activeTab];
   const TABS = [
     { id:'ventas',    label:'Ventas',    icon:ArrowUpRight,   count: ventas.length },
     { id:'compras',   label:'Compras',   icon:ArrowDownRight, count: compras.length },
@@ -1575,11 +1520,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
           )}
           {/* BOTÓN BUSCAR: aplica el período seleccionado (la lista no cambia hasta presionarlo) */}
           <Button onClick={aplicarBusqueda}
-            className={`flex-shrink-0 font-black uppercase text-[10px] tracking-widest h-[42px] px-4 transition-all ${
-              hayCambiosPeriodo
-                ? 'bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white shadow-lg shadow-emerald-900/40 ring-2 ring-blue-400/40 animate-pulse'
-                : 'bg-blue-600/80 hover:bg-blue-600 text-white'
-            }`}>
+            className={`${BOTON} flex-shrink-0 ${hayCambiosPeriodo ? BOTON_FUERTE : BOTON_SUAVE}`}>
             <Search className="h-4 w-4 mr-2" /> Buscar
           </Button>
           {/* BUSCADOR unificado: folio + RUT + nombre.
@@ -1589,7 +1530,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input type="text" value={busqueda} onChange={e => setBusqueda(e.target.value)}
               placeholder="Buscar por folio, RUT o nombre..."
-              className="w-full bg-slate-50 border border-[#efe8dd] rounded-xl pl-9 pr-8 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 transition-colors" />
+              className="h-10 w-full bg-white border border-[#e6dccb] rounded-lg pl-9 pr-8 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 transition-colors" />
             {busqueda && (
               <button onClick={() => setBusqueda('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-900">
                 <span className="text-xs">✕</span>
@@ -1598,18 +1539,15 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
           </div>
 
           {/* FILTRO DE ESTADO */}
-          <div className="flex items-center bg-slate-50 border border-[#efe8dd] rounded-xl p-1 flex-shrink-0">
+          <div className="flex h-10 items-center bg-white border border-[#e6dccb] rounded-lg p-1 flex-shrink-0">
             {[
-              { id: 'contabilizado', label: '✓ Contabilizados' },
               { id: 'pendiente',     label: 'Pendientes' },
+              { id: 'contabilizado', label: 'Contabilizados' },
               { id: 'todos',         label: 'Todos' },
             ].map(f => (
-              <button key={f.id} onClick={() => setFiltroEstado(f.id)}
-                className={`px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${
-                  filtroEstado === f.id
-                    ? (f.id === 'contabilizado' ? 'bg-emerald-600 text-white' : f.id === 'pendiente' ? 'bg-amber-600 text-white' : 'bg-blue-600 text-white')
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}>
+              <button key={f.id} onClick={() => setFiltroEstado(f.id)} aria-pressed={filtroEstado === f.id}
+                className={`h-8 px-3 rounded-md text-[13px] transition-colors whitespace-nowrap ${
+                  filtroEstado === f.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}>
                 {f.label}
               </button>
             ))}
@@ -1617,31 +1555,20 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <Button onClick={abrirSyncModal} disabled={isSyncing || targetId === 'ALL'}
-            className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-slate-900 font-black uppercase text-[10px] tracking-widest">
-            {isSyncing ? <RefreshCcw className="h-4 w-4 mr-2 animate-spin" /> : <DownloadCloud className="h-4 w-4 mr-2" />}
-            {isSyncing ? 'EXTRAYENDO...' : 'EXTRAER DE SII'}
+          <Button onClick={abrirSyncModal} disabled={targetId === 'ALL'} className={`${BOTON} ${BOTON_SUAVE}`}>
+            {extraccion.enCurso ? <RefreshCcw className="h-4 w-4 mr-2 animate-spin" /> : <DownloadCloud className="h-4 w-4 mr-2" />}
+            {extraccion.enCurso ? `Extrayendo ${extraccion.avance?.porcentaje || 0}%` : 'Extraer del SII'}
           </Button>
-          {/* Dice «dejar de esperar» y no «detener» a propósito: el robot sigue
-              corriendo en el servidor. Poner «detener» sería prometer algo que
-              el sistema hoy no puede cumplir. */}
-          {isSyncing && (
-            <Button onClick={dejarDeEsperarSii}
-              className="bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 font-black uppercase text-[10px] tracking-widest">
-              <X className="h-4 w-4 mr-2" />DEJAR DE ESPERAR
-            </Button>
-          )}
-          <Button onClick={() => setIsNuevoModalOpen(true)}
-            className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-slate-900 font-black uppercase text-[10px] tracking-widest">
+          <Button onClick={() => setIsNuevoModalOpen(true)} className={`${BOTON} ${BOTON_SUAVE}`}>
             <Plus className="h-4 w-4 mr-2" />
-            Nueva {activeTab === 'ventas' ? 'Venta' : activeTab === 'compras' ? 'Compra' : 'Honorario'}
+            {activeTab === 'ventas' ? 'Nueva venta' : activeTab === 'compras' ? 'Nueva compra' : 'Nuevo honorario'}
           </Button>
-          <Button onClick={() => setPanelContab(v => !v)} disabled={isContabilizando || !hayDatos}
-            className="bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 disabled:opacity-50 text-slate-900 font-black uppercase text-[10px] tracking-widest">
-            {isContabilizando ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Bot className="h-4 w-4 mr-2" />}
-            {isContabilizando
-              ? (progreso ? `CONTABILIZANDO ${progreso.hechos}/${progreso.total}` : 'CONTABILIZANDO...')
-              : 'CONTABILIZAR'}
+          <Button onClick={() => setIsLibroModalOpen(true)} disabled={!hayDatos} className={`${BOTON} ${BOTON_SUAVE}`}>
+            <BookCopy className="h-4 w-4 mr-2" /> Centralizar
+          </Button>
+          <Button onClick={() => setPanelContab(v => !v)} disabled={isContabilizando || !hayDatos} className={`${BOTON} ${BOTON_FUERTE}`}>
+            {isContabilizando ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <FileCheck className="h-4 w-4 mr-2" />}
+            {isContabilizando ? `Contabilizando${progreso ? ` ${progreso.hechos}/${progreso.total}` : ''}` : 'Contabilizar'}
           </Button>
           {/* DETENER · solo mientras corre.
               El botón cambia a «Deteniendo…» en vez de desaparecer: la parada
@@ -1649,20 +1576,12 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
               ese estado uno lo aprieta tres veces creyendo que no funcionó. */}
           {isContabilizando && (
             <Button onClick={pedirCancelar} disabled={cancelando}
-              className="bg-white border border-red-300 text-red-700 hover:bg-red-50 disabled:opacity-60 font-black uppercase text-[10px] tracking-widest">
+              className={`${BOTON} bg-white border border-red-300 text-red-700 hover:bg-red-50`}>
               {cancelando
-                ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />DETENIENDO…</>
-                : <><X className="h-4 w-4 mr-2" />DETENER</>}
+                ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Deteniendo…</>
+                : <><X className="h-4 w-4 mr-2" />Detener</>}
             </Button>
           )}
-          <Button onClick={() => setIsLibroModalOpen(true)} disabled={!hayDatos}
-            className={`font-black uppercase text-[10px] tracking-widest transition-all ${
-              hayDatos ? 'bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white shadow-lg shadow-emerald-900/30'
-              : 'bg-slate-50 border border-[#efe8dd] text-slate-400 opacity-50 cursor-not-allowed'
-            }`}>
-            <BookCopy className="h-4 w-4 mr-2" />
-            CENTRALIZAR
-          </Button>
         </div>
       </div>
 
@@ -2101,64 +2020,60 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
       )}
 
       {/* RESUMEN */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <dl className="grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-4 rounded-xl border border-[#efe8dd] bg-white px-5 py-4 sm:gap-x-8 sm:px-6 sm:py-5">
         {[
-          { label:'Documentos', value: String(totales.count) },
-          { label:'Neto',       value: formatCLP(totales.neto) },
-          { label:'IVA 19%',    value: formatCLP(totales.iva) },
-          { label:'Total',      value: formatCLP(totales.total) },
-        ].map(item => (
-          <div key={item.label} className="bg-slate-50 rounded-xl border border-[#efe8dd] p-4">
-            <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1">{item.label}</p>
-            <p className="font-black text-slate-900 font-mono text-sm tracking-tighter">{item.value}</p>
+          ['Documentos', formatNum(totales.count)],
+          ['Neto', formatCLP(totales.neto)],
+          ['IVA', formatCLP(totales.iva)],
+          ['Total', formatCLP(totales.total)],
+        ].map(([t, v]) => (
+          <div key={t} className="min-w-0">
+            <dt className="text-[13px] text-slate-500">{t}</dt>
+            <dd className="mt-0.5 text-base font-semibold tracking-tight tabular-nums text-slate-900 sm:text-2xl">{v}</dd>
           </div>
         ))}
-      </div>
+      </dl>
 
       {/* TABLA */}
-      <div className="bg-white rounded-xl border border-[#efe8dd] overflow-hidden backdrop-blur-md shadow-2xl">
+      <div className="bg-white rounded-xl border border-[#efe8dd] overflow-hidden">
         {isLoading ? (
           <div className="p-16 flex flex-col items-center justify-center">
-            <Loader2 className="h-10 w-10 text-blue-500 animate-spin mb-4" />
-            <span className="text-blue-600 font-black text-xs uppercase tracking-widest animate-pulse">Consultando Bunker...</span>
+            <Loader2 className="h-8 w-8 text-emerald-600 animate-spin mb-3" />
+            <span className="text-sm text-slate-500">Cargando documentos…</span>
           </div>
         ) : docActivos.length === 0 ? (
           <div className="p-16 text-center flex flex-col items-center justify-center">
             <div className="bg-slate-50 p-5 rounded-full mb-4 border border-[#efe8dd]">
               <FileCheck className="h-8 w-8 text-slate-400" />
             </div>
-            <h4 className="text-slate-900 font-black tracking-wide uppercase text-sm">Sin Registros</h4>
+            <h4 className="text-base font-medium text-slate-900">No hay nada que mostrar</h4>
             {/* Distingue "no hay documentos" de "los hay, pero el filtro los esconde":
                 antes ambos casos decían lo mismo y parecía que faltaban los datos. */}
             {docPorTab.length > 0 ? (
-              <p className="text-slate-500 text-[10px] mt-2 uppercase tracking-widest font-black">
+              <p className="text-slate-500 text-sm mt-1">
                 Hay {docPorTab.length} {activeTab} en el período, pero el filtro «{filtroEstado}» las oculta.{' '}
                 <button onClick={() => setFiltroEstado('todos')} className="text-emerald-600 underline">Ver todas</button>
               </p>
             ) : (
-              <p className="text-slate-400 text-[10px] mt-2 uppercase tracking-widest font-black">No hay {activeTab} para este período.</p>
+              <p className="text-slate-500 text-sm mt-1">No hay {activeTab} para este período.</p>
             )}
-            <Button onClick={abrirSyncModal} disabled={isSyncing || targetId === 'ALL'}
-              className="mt-4 bg-emerald-600 hover:bg-emerald-500 text-slate-900 font-black uppercase text-[10px] tracking-widest disabled:opacity-50">
-              {isSyncing ? <RefreshCcw className="h-3.5 w-3.5 mr-2 animate-spin" /> : <DownloadCloud className="h-3.5 w-3.5 mr-2" />}
-              {isSyncing ? 'Extrayendo...' : 'Extraer del SII'}
+            <Button onClick={abrirSyncModal} disabled={targetId === 'ALL'} className={`${BOTON} ${BOTON_SUAVE} mt-4`}>
+              <DownloadCloud className="h-4 w-4 mr-2" /> Extraer del SII
             </Button>
           </div>
         ) : (
           <>
             <div className="overflow-x-auto custom-scrollbar">
               <table className="w-full text-left text-sm text-slate-600 min-w-[900px]">
-                <thead className="bg-slate-50 border-b border-[#efe8dd] text-[10px] uppercase tracking-widest font-black text-slate-500">
-                  <tr>
-                    <th className="px-5 py-4">Fecha Emisión</th>
-                    <th className="px-5 py-4">Período</th>
-                    <th className="px-5 py-4">Tipo Documento</th>
-                    <th className="px-5 py-4">Folio</th>
-                    <th className="px-5 py-4">RUT {activeTab === 'compras' ? 'Proveedor' : 'Cliente'}</th>
-                    <th className="px-5 py-4">Razón Social</th>
-                    <th className="px-5 py-4 text-center">Estado</th>
-                    <th className="px-5 py-4 text-right">Monto</th>
-                    <th className="px-5 py-4 text-center">Asiento</th>
+                <thead className="border-b border-[#efe8dd] text-[13px] text-slate-500">
+                  <tr className="[&>th]:px-5 [&>th]:py-3 [&>th]:font-medium">
+                    <th>Emisión</th>
+                    <th title="Mes en que el SII registra el documento. Puede ser distinto al de emisión.">Mes SII</th>
+                    <th>Documento</th>
+                    <th>{activeTab === 'compras' ? 'Proveedor' : 'Cliente'}</th>
+                    <th>Estado</th>
+                    <th className="!text-right">Total</th>
+                    <th aria-label="Asiento" />
                   </tr>
                 </thead>
                 <tbody>
@@ -2167,7 +2082,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                     const rut   = activeTab === 'compras' ? doc.rut_proveedor : doc.rut_cliente;
                     const razon = formatText(activeTab === 'compras' ? doc.razon_social_proveedor : doc.razon_social);
                     const fecha = doc.fecha_emision ? new Date(doc.fecha_emision).toLocaleDateString('es-CL', { timeZone:'UTC' }) : 'N/A';
-                    const per   = doc.fecha_emision ? doc.fecha_emision.substring(0, 7) : 'N/A';
+                    const per   = doc.periodo_tributario || (doc.fecha_emision ? doc.fecha_emision.substring(0, 7) : null);
                     const folio = String(doc.folio);
                     const comp  = comprobanteDe(doc);
                     const isExpanded = expandedRows.has(doc.id || idx);
@@ -2185,21 +2100,18 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                           className={`border-b transition-colors group cursor-pointer ${isExpanded ? 'bg-slate-50 border-[#efe8dd]' : 'hover:bg-white border-[#efe8dd]'}`}
                           onClick={() => toggleRow(doc.id || idx, doc)}
                         >
-                          <td className="px-5 py-3.5 text-xs text-slate-500 font-bold whitespace-nowrap">{fecha}</td>
-                          <td className="px-5 py-3.5 text-xs font-mono text-blue-600 font-bold">{per}</td>
-                          <td className="px-5 py-3.5">
-                            <span className={`px-2 py-1 rounded text-[9px] font-black uppercase border whitespace-nowrap ${
-                              doc.tipo_dte === 61 ? 'bg-amber-500/10 text-amber-600 border-amber-500/20' :
-                              doc.tipo_dte === 56 ? 'bg-orange-500/10 text-orange-600 border-orange-500/20' :
-                              colors.row
-                            }`}>
-                              {TIPO_DTE_MAP[doc.tipo_dte] || `TIPO ${doc.tipo_dte}`}
+                          <td className="px-5 py-3 text-[13px] tabular-nums text-slate-600 whitespace-nowrap">{fecha}</td>
+                          <td className="px-5 py-3 text-[13px] text-slate-600 whitespace-nowrap">{per ? mesCorto(per) : '—'}</td>
+                          <td className="px-5 py-3 whitespace-nowrap">
+                            <span className="block text-sm font-medium tabular-nums text-slate-900">{doc.folio}</span>
+                            <span className={`block text-xs lowercase first-letter:uppercase ${esNota(doc.tipo_dte) ? 'text-amber-700' : 'text-slate-500'}`}>
+                              {TIPO_DTE_MAP[doc.tipo_dte] || `Tipo ${doc.tipo_dte}`}
                             </span>
                           </td>
-                          <td className="px-5 py-3.5 font-black text-slate-900 italic text-sm">#{doc.folio}</td>
-                          <td className="px-5 py-3.5 font-mono text-xs text-slate-500">{rut}</td>
-                          <td className="px-5 py-3.5 max-w-[200px]">
-                            <span className="text-xs text-slate-700 font-bold truncate block">{razon || 'SIN RAZÓN SOCIAL'}</span>
+                          <td className="px-5 py-3 max-w-[340px]">
+                            <span className="text-sm text-slate-900 truncate block" title={razon}>{razon || 'Sin razón social'}</span>
+                            <div className="mt-0.5 flex items-center gap-3 min-w-0 text-xs text-slate-500">
+                            {rut && <span className="shrink-0 tabular-nums">{formatRut(rut)}</span>}
                             {/* LA CUENTA DE GASTO, a la vista (17-11-2026): la del
                                 asiento guardado, o la propuesta con su semáforo. */}
                             {activeTab === 'compras' && (() => {
@@ -2207,35 +2119,31 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                               if (!c) return null;
                               const n = c.nivel === 'guardada' ? null : NIVEL_CUENTA[c.nivel];
                               return (
-                                <span className="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-500 min-w-0"
-                                  title={c.nivel === 'guardada' ? 'Cuenta del asiento contabilizado' : `${n.t} · ${c.motivo}`}>
+                                <span className="flex items-center gap-1.5 min-w-0"
+                                  title={c.nivel === 'guardada' ? `${c.codigo} · Cuenta del asiento contabilizado` : `${c.codigo} · ${n.t} · ${c.motivo}`}>
                                   <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${n ? n.punto : 'bg-slate-400'}`} />
-                                  <span className="font-mono shrink-0">{c.codigo}</span>
-                                  <span className="truncate">{getNombre(c.codigo)}</span>
+                                  <span className="truncate lowercase first-letter:uppercase">{getNombre(c.codigo)}</span>
                                 </span>
                               );
                             })()}
+                            </div>
                           </td>
                           {/* ESTADO */}
-                          <td className="px-5 py-3.5 text-center">
+                          <td className="px-5 py-3 text-[13px] whitespace-nowrap">
                             {comp ? (
-                              <div className="flex flex-col items-center gap-0.5">
-                                <span className="text-[8px] font-black uppercase text-emerald-600 bg-emerald-500/10 px-2 py-1 rounded border border-emerald-500/20 whitespace-nowrap">
-                                  ✓ Contabilizado{comp.numero != null ? ` N°${comp.numero}` : ''}
-                                </span>
+                              <>
+                                <span className="text-emerald-700">Contabilizado{comp.numero != null ? ` N°${comp.numero}` : ''}</span>
                                 {comp.contabilizadoPor && (
-                                  <span className="text-[8px] text-slate-400 normal-case whitespace-nowrap" title={comp.contabilizadoAt ? new Date(comp.contabilizadoAt).toLocaleString('es-CL') : ''}>
+                                  <span className="block text-xs text-slate-500" title={comp.contabilizadoAt ? new Date(comp.contabilizadoAt).toLocaleString('es-CL') : ''}>
                                     por {comp.contabilizadoPor}
                                   </span>
                                 )}
-                              </div>
-                            ) : (
-                              <span className="text-[8px] font-black uppercase text-amber-600 bg-amber-500/10 px-2 py-1 rounded border border-amber-500/20 whitespace-nowrap">
-                                Pendiente
-                              </span>
-                            )}
+                              </>
+                            ) : <span className="text-slate-500">Pendiente</span>}
                           </td>
-                          <td className={`px-5 py-3.5 text-right font-black font-mono tracking-tighter ${colors.total}`}>{formatCLP(total)}</td>
+                          <td className="px-5 py-3 text-right text-sm font-medium tabular-nums text-slate-900 whitespace-nowrap">
+                            {esNotaCredito(doc.tipo_dte) ? '−' : ''}{formatCLP(total)}
+                          </td>
                           {/* ASIENTO — solo botones */}
                           <td className="px-5 py-3.5">
                             <div className="flex items-center justify-center gap-1.5">
@@ -2275,33 +2183,33 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                             const isSavingRow = savingRows.has(rowId);
                             return (
                               <tr>
-                                <td colSpan={9} className="p-0 border-b border-[#efe8dd]">
+                                <td colSpan={7} className="p-0 border-b border-[#efe8dd]">
                                   <motion.div initial={{ opacity:0, height:0 }} animate={{ opacity:1, height:'auto' }} exit={{ opacity:0, height:0 }} transition={{ duration:0.2 }} className="overflow-hidden">
-                                    <div className="mx-5 my-3 bg-white rounded-xl border border-[#efe8dd] overflow-hidden shadow-xl">
+                                    <div className="mx-5 my-3 bg-white rounded-xl border border-[#e6dccb] overflow-hidden">
                                       {/* Header */}
-                                      <div className="px-5 py-3 border-b border-white/[0.06] flex items-center justify-between gap-2 bg-white">
+                                      <div className="px-5 py-3 border-b border-[#efe8dd] flex items-center justify-between gap-2 bg-white">
                                         <div className="flex items-center gap-3">
-                                          <span className="text-[10px] font-black uppercase tracking-widest text-slate-600">
-                                            Asiento — Folio #{folio}
+                                          <span className="text-[13px] text-slate-600">
+                                            Asiento del folio {folio}
                                           </span>
                                           {comp
-                                            ? <span className="flex items-center gap-1 text-[9px] font-black uppercase text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20"><CheckCircle className="h-2.5 w-2.5" /> Guardado</span>
-                                            : <span className="flex items-center gap-1 text-[9px] font-black uppercase text-amber-600 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20"><AlertCircle className="h-2.5 w-2.5" /> Sin guardar</span>
+                                            ? <span className="flex items-center gap-1 text-[13px] text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20"><CheckCircle className="h-2.5 w-2.5" /> Guardado</span>
+                                            : <span className="flex items-center gap-1 text-[13px] text-amber-600 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20"><AlertCircle className="h-2.5 w-2.5" /> Sin guardar</span>
                                           }
                                           {cuadrado
-                                            ? <span className="text-[9px] font-black uppercase text-emerald-600">✓ Cuadrado</span>
-                                            : editLineas.length > 0 && <span className="text-[9px] font-black uppercase text-red-500 bg-red-500/10 px-2 py-0.5 rounded border border-red-500/20">⚠ Descuadre {formatCLP(Math.abs(tDebe-tHaber))}</span>
+                                            ? <span className="text-[13px] text-emerald-600">✓ Cuadrado</span>
+                                            : editLineas.length > 0 && <span className="text-[13px] text-red-500 bg-red-500/10 px-2 py-0.5 rounded border border-red-500/20">⚠ Descuadre {formatCLP(Math.abs(tDebe-tHaber))}</span>
                                           }
                                         </div>
                                         <div className="flex items-center gap-2">
                                           <button onClick={e => { e.stopPropagation(); addLinea(rowId); }}
-                                            className="flex items-center gap-1 text-[9px] font-black uppercase text-blue-600 hover:text-blue-700 transition-colors px-2.5 py-1.5 rounded-lg hover:bg-blue-500/10 border border-transparent hover:border-blue-500/20">
+                                            className="flex items-center gap-1 text-[13px] text-blue-600 hover:text-blue-700 transition-colors px-2.5 py-1.5 rounded-lg hover:bg-blue-500/10 border border-transparent hover:border-blue-500/20">
                                             <Plus className="h-3 w-3" /> Línea
                                           </button>
                                           <button
                                             onClick={e => { e.stopPropagation(); saveLineas(rowId, doc); }}
                                             disabled={!cuadrado || isSavingRow}
-                                            className="flex items-center gap-1.5 text-[9px] font-black uppercase px-3 py-1.5 rounded-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/20">
+                                            className="flex items-center gap-1.5 text-[13px] px-3 py-1.5 rounded-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed bg-emerald-700 hover:bg-emerald-800 text-white">
                                             {isSavingRow ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
                                             {isSavingRow ? 'Contabilizando...' : 'Contabilizar'}
                                           </button>
@@ -2331,7 +2239,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                                               toggleRow(rowId, doc);
                                             }}
                                             title="Cerrar el asiento"
-                                            className="flex items-center gap-1 text-[9px] font-black uppercase text-slate-400 hover:text-slate-900 transition-colors px-2.5 py-1.5 rounded-lg hover:bg-slate-500/10 border border-transparent hover:border-slate-300">
+                                            className="flex items-center gap-1 text-[13px] text-slate-500 hover:text-slate-900 transition-colors px-2.5 py-1.5 rounded-lg hover:bg-slate-500/10 border border-transparent hover:border-slate-300">
                                             <X className="h-3 w-3" /> Cerrar
                                           </button>
                                         </div>
@@ -2363,19 +2271,19 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                                               <input type="checkbox" checked={pago.activo}
                                                 onChange={e => setPago({ activo: e.target.checked })}
                                                 className="h-3.5 w-3.5 accent-emerald-600 cursor-pointer" />
-                                              <span className="text-[10px] font-black uppercase tracking-widest text-slate-600">
+                                              <span className="text-[13px] text-slate-600">
                                                 {esVentaTab ? 'Pago recibido' : 'Pago efectuado'}
                                               </span>
                                             </label>
                                             {pago.activo && (
                                               <>
                                                 <select value={pago.medio} onChange={e => setPago({ medio: e.target.value })}
-                                                  className="bg-white border border-[#efe8dd] rounded-lg px-2 py-1.5 text-[11px] text-slate-900 focus:outline-none focus:border-emerald-500">
+                                                  className="bg-white border border-[#efe8dd] rounded-lg px-2 py-1.5 text-[13px] text-slate-900 focus:outline-none focus:border-emerald-500">
                                                   <option value="transferencia">Transferencia</option>
                                                   <option value="efectivo">Efectivo</option>
                                                   <option value="cheque">Cheque</option>
                                                 </select>
-                                                <span className="text-[10px] text-slate-500">
+                                                <span className="text-[13px] text-slate-500">
                                                   {formatCLP(calcularMontos(doc).total)} a{' '}
                                                   <span className="font-bold text-slate-700">
                                                     {pago.medio === 'efectivo' ? 'Caja (1101-01)' : 'Banco (1101-02)'}
@@ -2392,9 +2300,9 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                                       <div className="px-5 py-3">
                                         {/* Header columnas */}
                                         <div className="grid grid-cols-[1fr_130px_130px_32px] gap-3 mb-2 px-1">
-                                          <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">Cuenta</span>
-                                          <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 text-right">Debe</span>
-                                          <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 text-right">Haber</span>
+                                          <span className="text-[13px] text-slate-500">Cuenta</span>
+                                          <span className="text-[13px] text-slate-500 text-right">Debe</span>
+                                          <span className="text-[13px] text-slate-500 text-right">Haber</span>
                                           <span/>
                                         </div>
 
@@ -2404,9 +2312,9 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                                             <div key={li} className="grid grid-cols-[1fr_130px_130px_32px] gap-3 items-center" onClick={e => e.stopPropagation()}>
                                               <div>
                                                 <Select value={l.cuenta} onValueChange={val => updateLinea(rowId, li, 'cuenta', val)}>
-                                                  <SelectTrigger className="bg-white border-[#efe8dd] text-[10px] text-slate-700 h-8 w-full">
+                                                  <SelectTrigger className="bg-white border-[#efe8dd] text-[13px] text-slate-900 h-9 w-full">
                                                     <SelectValue placeholder="Seleccionar cuenta...">
-                                                      {l.cuenta ? <span className="font-mono">{l.cuenta} — {l.nombre || getNombre(l.cuenta)}</span> : <span className="text-slate-400">Seleccionar cuenta...</span>}
+                                                      {l.cuenta ? <span className="tabular-nums">{l.cuenta} — {l.nombre || getNombre(l.cuenta)}</span> : <span className="text-slate-500">Seleccionar cuenta...</span>}
                                                     </SelectValue>
                                                   </SelectTrigger>
                                                   {/* `z-50` explícito era más bajo que la capa de modales y
@@ -2414,8 +2322,8 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                                                       del componente. */}
                                                   <SelectContent className="bg-white border-[#efe8dd] text-slate-700 max-h-[200px] overflow-y-auto">
                                                     {soloImputables(plan).map(c => (
-                                                      <SelectItem key={c.codigo} value={c.codigo} className="text-[10px]">
-                                                        <span className="font-mono text-blue-600">{c.codigo}</span> — {c.descripcion}
+                                                      <SelectItem key={c.codigo} value={c.codigo} className="text-[13px]">
+                                                        <span className="tabular-nums text-blue-600">{c.codigo}</span> — {c.descripcion}
                                                       </SelectItem>
                                                     ))}
                                                   </SelectContent>
@@ -2423,10 +2331,10 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                                               </div>
                                               <input type="number" min="0" value={l.debe || ''} placeholder="0"
                                                 onChange={e => updateLinea(rowId, li, 'debe', e.target.value)}
-                                                className="w-full bg-white border border-[#efe8dd] rounded-lg px-3 py-1.5 text-[10px] text-emerald-600 font-mono text-right focus:outline-none focus:border-emerald-500 h-8" />
+                                                className="w-full bg-white border border-[#efe8dd] rounded-lg px-3 py-1.5 text-[13px] text-slate-900 tabular-nums text-right focus:outline-none focus:border-emerald-500 h-9" />
                                               <input type="number" min="0" value={l.haber || ''} placeholder="0"
                                                 onChange={e => updateLinea(rowId, li, 'haber', e.target.value)}
-                                                className="w-full bg-white border border-[#efe8dd] rounded-lg px-3 py-1.5 text-[10px] text-orange-600 font-mono text-right focus:outline-none focus:border-orange-500 h-8" />
+                                                className="w-full bg-white border border-[#efe8dd] rounded-lg px-3 py-1.5 text-[13px] text-slate-900 tabular-nums text-right focus:outline-none focus:border-emerald-500 h-9" />
                                               <div className="flex justify-center">
                                                 {editLineas.length > 2 && (
                                                   <button onClick={e => { e.stopPropagation(); removeLinea(rowId, li); }}
@@ -2440,10 +2348,10 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                                         </div>
 
                                         {/* Totales */}
-                                        <div className="grid grid-cols-[1fr_130px_130px_32px] gap-3 mt-3 pt-3 border-t border-white/[0.06]">
-                                          <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 px-1">Totales</span>
-                                          <span className="text-right font-mono text-[10px] font-black text-emerald-600">{tDebe > 0 ? formatCLP(tDebe) : '—'}</span>
-                                          <span className="text-right font-mono text-[10px] font-black text-orange-600">{tHaber > 0 ? formatCLP(tHaber) : '—'}</span>
+                                        <div className="grid grid-cols-[1fr_130px_130px_32px] gap-3 mt-3 pt-3 border-t border-[#efe8dd]">
+                                          <span className="text-[13px] text-slate-500 px-1">Totales</span>
+                                          <span className="text-right tabular-nums text-[13px] text-slate-900">{tDebe > 0 ? formatCLP(tDebe) : '—'}</span>
+                                          <span className="text-right tabular-nums text-[13px] text-slate-900">{tHaber > 0 ? formatCLP(tHaber) : '—'}</span>
                                           <span/>
                                         </div>
                                       </div>
@@ -2461,19 +2369,19 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
               </table>
             </div>
 
-            <div className="flex items-center justify-between px-5 py-4 bg-slate-50 border-t border-[#efe8dd]">
-              <div className="text-[10px] text-slate-400 font-black uppercase tracking-widest">
-                Mostrando {(currentPage-1)*ITEMS_PER_PAGE+1}–{Math.min(currentPage*ITEMS_PER_PAGE, docActivos.length)} de {docActivos.length}
+            <div className="flex items-center justify-between px-5 py-3">
+              <div className="text-[13px] text-slate-500 tabular-nums">
+                {(currentPage-1)*ITEMS_PER_PAGE+1}–{Math.min(currentPage*ITEMS_PER_PAGE, docActivos.length)} de {docActivos.length}
               </div>
               <div className="flex items-center gap-2">
                 <Button variant="outline" size="sm" onClick={() => setCurrentPage(p => Math.max(1,p-1))} disabled={currentPage===1}
-                  className="h-8 bg-slate-50 border-[#efe8dd] text-slate-500 hover:text-slate-900 disabled:opacity-20 font-black text-xs uppercase">
-                  <ChevronLeft size={14} className="mr-1" /> ANT
+                  className="h-9 rounded-lg bg-white border-[#e6dccb] text-[13px] font-normal text-slate-700 disabled:opacity-40">
+                  <ChevronLeft size={14} className="mr-1" /> Anterior
                 </Button>
-                <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-2">Pág {currentPage} de {totalPages}</span>
+                <span className="text-[13px] text-slate-600 px-2">Página {currentPage} de {totalPages}</span>
                 <Button variant="outline" size="sm" onClick={() => setCurrentPage(p => Math.min(totalPages,p+1))} disabled={currentPage===totalPages}
-                  className="h-8 bg-slate-50 border-[#efe8dd] text-slate-500 hover:text-slate-900 disabled:opacity-20 font-black text-xs uppercase">
-                  SIG <ChevronRight size={14} className="ml-1" />
+                  className="h-9 rounded-lg bg-white border-[#e6dccb] text-[13px] font-normal text-slate-700 disabled:opacity-40">
+                  Siguiente <ChevronRight size={14} className="ml-1" />
                 </Button>
               </div>
             </div>
@@ -2619,9 +2527,8 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
       </Dialog>
 
       {/* MODALES */}
-      <SyncSIIModal isOpen={isSyncModalOpen} setIsOpen={setIsSyncModalOpen} onSync={handleSyncSII} isSyncing={isSyncing}
-        empresaNombre={selectedCompany?.razon_social || selectedCompany?.razonSocial}
-        empresaId={targetId} sessionId={user?.sessionId} />
+      <SyncSIIModal isOpen={isSyncModalOpen} setIsOpen={setIsSyncModalOpen} extraccion={extraccion}
+        empresaNombre={selectedCompany?.razon_social || selectedCompany?.razonSocial} />
       <NuevoMovimientoModal isOpen={isNuevoModalOpen} setIsOpen={setIsNuevoModalOpen} tipo={activeTab} empresaId={targetId}
         onGuardado={() => { cargarDatos(); queryClient.invalidateQueries(['comprobantes', targetId]); }} />
       <AsientoDocumentoModal isOpen={isAsientoModalOpen} setIsOpen={setIsAsientoModalOpen} documento={selectedDocumento}

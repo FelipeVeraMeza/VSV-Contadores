@@ -23,9 +23,8 @@
 //      se guarda entero o no se guarda, así que parar deja asientos completos y
 //      el resto pendiente. Nada a medias.
 //
-//   2. EL SII dice «dejar de esperar», NO «detener». El robot sigue corriendo
-//      en el servidor: lo que se cancela es la espera del navegador. Prometer
-//      que se detuvo sería mentir.
+//   2. EL SII corre en el servidor (04-12-2026): la ventana se cierra cuando uno
+//      quiere y el trabajo sigue. Se prueba en sii-extraccion-rango.test.mjs.
 // ============================================================================
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -78,35 +77,8 @@ describe('Contabilizar se puede detener', () => {
 
     test('el botón aparece solo mientras corre', () => {
         assert.ok(/isContabilizando && \(/.test(src), 'el botón de detener no está condicionado');
-        assert.ok(src.includes('DETENIENDO'),
+        assert.ok(src.includes('Deteniendo'),
             'no hay estado intermedio: se apretaría tres veces creyendo que no funciona');
-    });
-});
-
-describe('La extracción del SII se puede abandonar', () => {
-    test('EXISTE EL ABORTCONTROLLER', () => {
-        assert.ok(src.includes('AbortController'), 'no se puede abortar la petición');
-        assert.ok(src.includes('signal: ctrl.signal'), 'el fetch no escucha la señal');
-    });
-
-    test('DICE «DEJAR DE ESPERAR», NO «DETENER»', () => {
-        // La distinción honesta: el robot sigue corriendo en el servidor.
-        assert.ok(src.includes('DEJAR DE ESPERAR'),
-            'el botón promete detener algo que el sistema no puede detener');
-        assert.ok(!/>DETENER ROBOT|Detener el robot/.test(src),
-            'promete detener el robot del SII, que sigue corriendo en el servidor');
-    });
-
-    test('avisa que el robot sigue trabajando', () => {
-        assert.ok(src.includes('sigue trabajando en el servidor'),
-            'no advierte que el proceso continúa del otro lado');
-    });
-
-    test('CANCELAR NO SE REPORTA COMO ERROR DE CONEXIÓN', () => {
-        // Sin distinguir el AbortError, quien cancela recibe un aviso rojo de
-        // fallo y cree que algo se rompió.
-        assert.ok(/e\?\.name === 'AbortError'/.test(src),
-            'cancelar se reportaría como error de conexión');
     });
 });
 

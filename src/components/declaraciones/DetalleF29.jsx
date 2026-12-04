@@ -375,6 +375,10 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
         no_declarar: 'Este mes no se declara para este cliente.',
     }[d.estado];
 
+    // SIN CIFRAS · un «$0» sin documentos parecía un mes sin movimiento (04-12-2026).
+    const sinCifras = d.estado === 'pendiente' && !d.extraidoAt && !cambiados.length
+        && !d.origen?.ventasNetas && !d.origen?.comprasNetas && !Number(calc.total_pagar);
+
     // LA LÍNEA DE AVANCE: cuatro etapas que se entienden sin conocer los estados.
     const ETAPAS = [
         { t: 'Cifras', estados: ['pendiente', 'datos_listos'] },
@@ -525,6 +529,16 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                 {pestana === 'resumen' && (
                     <div className="space-y-4">
                         {/* Cuánto paga y por qué */}
+                        {sinCifras ? (
+                            <section className="bg-white border border-[#efe8dd] rounded-xl shadow-sm px-4 py-4">
+                                <p className="text-[14px] font-semibold text-slate-900">Todavía no hay cifras de {nombrePeriodo(d.periodo)}</p>
+                                <p className="text-[13px] text-slate-600 mt-0.5">
+                                    {(d.contabilidad?.ventas?.documentos || 0) + (d.contabilidad?.compras?.documentos || 0) > 0
+                                        ? 'Sus documentos ya están descargados: presiona «Comenzar proceso» para cargarlos aquí.'
+                                        : 'No se han descargado sus documentos del SII. No significa que el cliente no tenga movimiento.'}
+                                </p>
+                            </section>
+                        ) : (
                         <section className="bg-white border border-[#efe8dd] rounded-xl shadow-sm">
                             <div className="px-4 py-3 space-y-2">
                                 {[
@@ -549,6 +563,7 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                                 <span className="text-xl font-semibold tabular-nums text-slate-900">{clp(calc.total_pagar)}</span>
                             </div>
                         </section>
+                        )}
 
                         {/* Cifras */}
                         <Seccion titulo="Cifras del mes"
@@ -624,8 +639,10 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                                             <tr key={h.periodo} className="text-right tabular-nums text-slate-600 border-t border-[#f5f0e8]">
                                                 <td className="text-left py-1.5">{nombrePeriodo(h.periodo)}</td>
                                                 <td className="text-left"><EtiquetaEstado info={ESTADO_F29[h.estado]} /></td>
-                                                <td>{clp(h.ventasNetas)}</td><td>{clp(h.comprasNetas)}</td>
-                                                <td className="text-slate-900">{clp(h.totalPagar)}</td><td>{clp(h.remanenteSiguiente)}</td>
+                                                {h.estado === 'pendiente' && !Number(h.ventasNetas) && !Number(h.comprasNetas)
+                                                    ? <td colSpan={4} className="text-slate-400">Sin cifras</td>
+                                                    : <><td>{clp(h.ventasNetas)}</td><td>{clp(h.comprasNetas)}</td>
+                                                        <td className="text-slate-900">{clp(h.totalPagar)}</td><td>{clp(h.remanenteSiguiente)}</td></>}
                                             </tr>
                                         ))}
                                     </tbody>

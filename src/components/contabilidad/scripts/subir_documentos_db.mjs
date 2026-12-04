@@ -1,5 +1,3 @@
-import fs from 'fs';
-import path from 'path';
 import { pool } from '../../../database/db.js';
 // Boletas (39/41) y comprobantes de pago electrónico (48): el SII los declara
 // por TOTAL DEL MES. Ver src/lib/resumenRcv.js.
@@ -75,19 +73,71 @@ export async function guardarResumenDelMes(client, doc, empresaId, tabla, esVent
     return { accion: 'insertado', etiqueta, documentos, neto };
 }
 
-export async function cargarJSONaBD(empresaId) {
-    const rutaArchivo = path.join(process.cwd(), 'src', 'components', 'contabilidad', 'scripts', 'datos_sii', 'reporte_completo_sii.json');
+const TAMANO_BLOQUE = 200;
 
-    if (!fs.existsSync(rutaArchivo)) {
-        console.error('❌ Archivo JSON no encontrado. Ejecuta el robot primero.');
-        return false;
+/**
+ * Guarda de una vez los documentos de un libro. · 04-12-2026
+ * De a uno eran dos viajes a la base por documento: 487 tardaron más de tres
+ * minutos y parecía que no guardaba. Lo que ya existía no se duplica; si le falta
+ * el período (lo bajado antes del 24-09), se completa.
+ * Si un bloque falla se reintenta de a uno: Postgres anula la transacción con el
+ * primer error, y un documento malo no puede botar a los demás.
+ */
+async function guardarDocumentos(client, tabla, esVenta, empresaId, filas) {
+    const colRut = esVenta ? 'rut_cliente' : 'rut_proveedor';
+    const colNombre = esVenta ? 'razon_social_cliente' : 'razon_social_proveedor';
+    const conPeriodo = tabla.endsWith('_empresa'); // las tablas de la firma no lo tienen
+    const campos = `x(rut text, razon text, tipo int, folio bigint, neto numeric, iva numeric, total numeric, fecha timestamptz, periodo date)`;
+    const clave = (f) => `${f.tipo}|${f.folio}|${f.rut || ''}`;
+    const cuenta = { guardados: 0, omitidos: 0, errores: 0 };
+    if (!filas.length) return cuenta;
+
+    const { rows } = await client.query(
+        `SELECT tipo_dte AS tipo, folio::text AS folio, ${colRut} AS rut FROM ${tabla} WHERE empresa_id = $1 AND folio = ANY($2::bigint[])`,
+        [empresaId, filas.map(f => f.folio)]);
+    const vistos = new Set(rows.map(clave));
+    const nuevos = [], repetidos = [];
+    for (const f of filas) {
+        if (vistos.has(clave(f))) repetidos.push(f);
+        else { vistos.add(clave(f)); nuevos.push(f); }
+    }
+    cuenta.omitidos = repetidos.length;
+
+    if (conPeriodo && repetidos.length) {
+        await client.query(
+            `UPDATE ${tabla} d SET periodo_tributario = x.periodo
+               FROM jsonb_to_recordset($2::jsonb) AS ${campos}
+              WHERE d.empresa_id = $1 AND d.tipo_dte = x.tipo AND d.folio = x.folio AND d.${colRut} = x.rut
+                AND d.periodo_tributario IS NULL AND x.periodo IS NOT NULL`,
+            [empresaId, JSON.stringify(repetidos)]);
     }
 
+    const insertar = async (bloque) => {
+        await client.query('SAVEPOINT bloque');
+        try {
+            const { rowCount } = await client.query(
+                `INSERT INTO ${tabla} (empresa_id, ${colRut}, ${colNombre}, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision${conPeriodo ? ', periodo_tributario' : ''})
+                 SELECT $1, rut, razon, tipo, folio, neto, iva, total, fecha${conPeriodo ? ', periodo' : ''}
+                   FROM jsonb_to_recordset($2::jsonb) AS ${campos}
+                 ON CONFLICT DO NOTHING`,
+                [empresaId, JSON.stringify(bloque)]);
+            await client.query('RELEASE SAVEPOINT bloque');
+            cuenta.guardados += rowCount;
+            cuenta.omitidos += bloque.length - rowCount; // lo guardó otra extracción al mismo tiempo
+        } catch (err) {
+            await client.query('ROLLBACK TO SAVEPOINT bloque');
+            if (bloque.length > 1) { for (const f of bloque) await insertar([f]); return; }
+            console.error(`⚠️ Error insertando registro con folio ${bloque[0].folio}:`, err.message);
+            cuenta.errores++;
+        }
+    };
+    for (let i = 0; i < nuevos.length; i += TAMANO_BLOQUE) await insertar(nuevos.slice(i, i + TAMANO_BLOQUE));
+    return cuenta;
+}
+
+export async function cargarJSONaBD(empresaId, documentosRaw = []) {
     let client;
     try {
-        console.log(`\n📦 Leyendo archivo: ${rutaArchivo}`);
-        const documentosRaw = JSON.parse(fs.readFileSync(rutaArchivo, 'utf8'));
-        
         // ==========================================
         // 🧹 FILTRO ANTI-FANTASMAS DEL SII
         // ==========================================
@@ -142,6 +192,7 @@ export async function cargarJSONaBD(empresaId) {
         let resumenes = 0;
         let documentosEnResumen = 0;
 
+        const porGuardar = { Compra: [], Venta: [] };
         for (const doc of documentos) {
             try {
                 // ¿ES LA FILA DEL MES Y NO UN DOCUMENTO?
@@ -149,6 +200,7 @@ export async function cargarJSONaBD(empresaId) {
                 // de emisión propia, así que la limpieza de abajo no le sirve.
                 if (doc.Es_Resumen) {
                     const esVenta = doc.Categoria === 'Venta';
+                    await client.query('SAVEPOINT resumen');
                     const r = await guardarResumenDelMes(
                         client, doc, empresaId, esVenta ? tablaVentas : tablaCompras, esVenta
                     );
@@ -208,49 +260,25 @@ export async function cargarJSONaBD(empresaId) {
                     return `${m[2]}-${String(m[1]).padStart(2, '0')}-01`;
                 })();
 
-                // ==========================================
-                // 🛡️ INYECCIÓN CON PROTECCIÓN ANTI-DUPLICADOS (RUT + FOLIO)
-                // ==========================================
-                if (doc.Categoria === 'Compra') {
-                    const check = await client.query(`
-                        SELECT 1 FROM ${tablaCompras}
-                        WHERE empresa_id = $1 AND folio = $2 AND rut_proveedor = $3 AND tipo_dte = $4
-                    `, [empresaId, folio, rut, tipoDte]);
-
-                    if (check.rowCount > 0) {
-                        omitidos++; // Ya existe
-                    } else {
-                        const queryCompra = `
-                            INSERT INTO ${tablaCompras}
-                            (empresa_id, rut_proveedor, razon_social_proveedor, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision, periodo_tributario)
-                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-                        `;
-                        await client.query(queryCompra, [empresaId, rut, razonSocial, tipoDte, folio, montoNeto, montoIva, montoTotal, fechaEmision, periodoTrib]);
-                        comprasCargadas++;
-                    }
-
-                } else if (doc.Categoria === 'Venta') {
-                    const check = await client.query(`
-                        SELECT 1 FROM ${tablaVentas}
-                        WHERE empresa_id = $1 AND folio = $2 AND rut_cliente = $3 AND tipo_dte = $4
-                    `, [empresaId, folio, rut, tipoDte]);
-
-                    if (check.rowCount > 0) {
-                        omitidos++; // Ya existe
-                    } else {
-                        const queryVenta = `
-                            INSERT INTO ${tablaVentas}
-                            (empresa_id, rut_cliente, razon_social_cliente, tipo_dte, folio, monto_neto, monto_iva, monto_total, fecha_emision, periodo_tributario)
-                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-                        `;
-                        await client.query(queryVenta, [empresaId, rut, razonSocial, tipoDte, folio, montoNeto, montoIva, montoTotal, fechaEmision, periodoTrib]);
-                        ventasCargadas++;
-                    }
+                if (porGuardar[doc.Categoria]) {
+                    porGuardar[doc.Categoria].push({
+                        rut, razon: razonSocial, tipo: tipoDte, folio, neto: montoNeto, iva: montoIva,
+                        total: montoTotal, fecha: fechaEmision, periodo: periodoTrib,
+                    });
                 }
             } catch (err) {
+                if (doc.Es_Resumen) await client.query('ROLLBACK TO SAVEPOINT resumen');
                 console.error(`⚠️ Error insertando registro con folio ${doc.Folio}:`, err.message);
                 errores++;
             }
+        }
+
+        for (const [categoria, filas] of Object.entries(porGuardar)) {
+            const esVenta = categoria === 'Venta';
+            const r = await guardarDocumentos(client, esVenta ? tablaVentas : tablaCompras, esVenta, empresaId, filas);
+            if (esVenta) ventasCargadas = r.guardados; else comprasCargadas = r.guardados;
+            omitidos += r.omitidos;
+            errores += r.errores;
         }
 
         // Confirmamos todos los inserts
@@ -268,23 +296,13 @@ export async function cargarJSONaBD(empresaId) {
         if (errores > 0) console.log(`❌ Registros fallidos: ${errores}`);
         console.log("=".repeat(50) + "\n");
 
-        // ==========================================
-        // 🗑️ LIMPIEZA DE ARCHIVO TEMPORAL
-        // ==========================================
-        try {
-            fs.unlinkSync(rutaArchivo);
-            console.log(`🗑️ Archivo temporal eliminado con éxito: ${rutaArchivo}`);
-        } catch (delErr) {
-            console.error(`⚠️ No se pudo eliminar el archivo JSON temporal: ${delErr.message}`);
-        }
-
         // Se devuelven los NÚMEROS, no solo `true`. El servidor los necesita para
         // decirle al usuario qué pasó: hasta ahora una carga de cero documentos
         // respondía «Extracción Exitosa» igual que una de doscientos, y quien
         // miraba la pantalla no tenía cómo distinguir «el SII no tenía nada» de
         // «algo se rompió». Se mantiene compatible con `if (cargaExitosa)` porque
         // un objeto también es verdadero.
-        return { ok: true, compras: comprasCargadas, ventas: ventasCargadas, omitidos, resumenes, documentosEnResumen };
+        return { ok: true, compras: comprasCargadas, ventas: ventasCargadas, omitidos, errores, resumenes, documentosEnResumen };
 
     } catch (e) {
         if (client) await client.query('ROLLBACK');

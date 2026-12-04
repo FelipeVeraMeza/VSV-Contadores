@@ -166,6 +166,8 @@ function MainPage() {
 
   // Submódulos de Declaraciones: cada uno con el permiso de su módulo de origen.
   const subDeclaraciones = [
+    ...(user?.modulos?.puedeVerContabilidad !== false || user?.modulos?.puedeVerRrhh !== false
+      ? [{ id: 'dashboard', name: 'Dashboard', icon: LayoutDashboard, match: ['dashboard', null] }] : []),
     ...(user?.modulos?.puedeVerContabilidad !== false ? [{ id: 'iva', name: 'IVA · F29', icon: Percent }] : []),
     ...(user?.modulos?.puedeVerRrhh !== false ? [{ id: 'previred', name: 'Previred', icon: Users }] : []),
   ];

@@ -549,7 +549,8 @@ export const consultarHistorialBunkerController = async (req, res) => {
             query = `
                 SELECT d.id, d.empresa_id, d.folio, d.tipo_dte, d.monto_neto, d.monto_iva, d.monto_total,
                        d.fecha_emision, d.url_pdf, d.rut_cliente,
-                       d.razon_social_cliente AS razon_social
+                       d.razon_social_cliente AS razon_social,
+                       to_char(d.periodo_tributario, 'YYYY-MM') AS periodo_tributario
                 FROM documentos_emitidos_empresa d
                 JOIN empresa e ON d.empresa_id = e.id
                 WHERE d.empresa_id = $1 AND e.organizacion_id IS NOT DISTINCT FROM $2::uuid
@@ -630,7 +631,8 @@ export const consultarComprasBunkerController = async (req, res) => {
             values = [empId, organizacionId];
             query = `
                 SELECT d.id, d.empresa_id, d.rut_proveedor, d.razon_social_proveedor, d.tipo_dte, d.folio,
-                       d.monto_neto, d.monto_iva, d.monto_total, d.fecha_emision, d.url_pdf
+                       d.monto_neto, d.monto_iva, d.monto_total, d.fecha_emision, d.url_pdf,
+                       to_char(d.periodo_tributario, 'YYYY-MM') AS periodo_tributario
                 FROM documentos_recibidos_empresa d
                 JOIN empresa e ON d.empresa_id = e.id
                 WHERE d.empresa_id = $1 AND e.organizacion_id IS NOT DISTINCT FROM $2::uuid

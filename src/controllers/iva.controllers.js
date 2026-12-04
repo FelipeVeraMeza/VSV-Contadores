@@ -266,6 +266,13 @@ export const generarF29 = async (req, res) => {
     }
 };
 
+// EL DÍA DEL DOCUMENTO · 04-12-2026. Lo que baja del SII trae solo el día y queda
+// a las 00:00 UTC; en hora de Chile eso es la noche ANTERIOR, y las facturas del
+// día 1 se iban al mes pasado (MR. PASTA, septiembre: 10 compras por $4.613.149).
+// Las que emite el sistema sí traen hora, y esa se lee en hora de Chile.
+export const fechaDocumento = (col) => `(CASE WHEN (${col} AT TIME ZONE 'UTC')::time = '00:00'
+        THEN ${col} AT TIME ZONE 'UTC' ELSE ${col} AT TIME ZONE 'America/Santiago' END)`;
+
 // ---------------------------------------------------------------------------
 // DETALLE
 // ---------------------------------------------------------------------------
@@ -284,8 +291,8 @@ const contabilidadDelPeriodo = async (empresaId, periodo, esPrincipal) => {
         : { ventas: 'documentos_emitidos_empresa', compras: 'documentos_recibidos_empresa', conPeriodo: true };
     const filtro = t.conPeriodo
         ? `(x.periodo_tributario = $2::date
-            OR (x.periodo_tributario IS NULL AND date_trunc('month', x.fecha_emision AT TIME ZONE 'America/Santiago')::date = $2::date))`
-        : `date_trunc('month', x.fecha_emision AT TIME ZONE 'America/Santiago')::date = $2::date`;
+            OR (x.periodo_tributario IS NULL AND date_trunc('month', ${fechaDocumento('x.fecha_emision')})::date = $2::date))`
+        : `date_trunc('month', ${fechaDocumento('x.fecha_emision')})::date = $2::date`;
     const contar = async (tabla, clase, colRut) => {
         const { rows: [r] } = await pool.query(
             `SELECT count(*)::int AS documentos,
@@ -390,9 +397,9 @@ const documentosDelPeriodo = async (empresaId, periodo, esPrincipal) => {
     const filtro = tablas.conPeriodo
         ? `(periodo_tributario = $2::date
             OR (periodo_tributario IS NULL AND tipo_dte NOT IN (39, 41, 48)
-                AND date_trunc('month', fecha_emision AT TIME ZONE 'America/Santiago')::date = $2::date)
+                AND date_trunc('month', ${fechaDocumento('fecha_emision')})::date = $2::date)
             OR (periodo_tributario IS NULL AND tipo_dte IN (39, 41, 48) AND folio = $3))`
-        : `(date_trunc('month', fecha_emision AT TIME ZONE 'America/Santiago')::date = $2::date
+        : `(date_trunc('month', ${fechaDocumento('fecha_emision')})::date = $2::date
             OR (tipo_dte IN (39, 41, 48) AND folio = $3))`;
     const sinPeriodo = tablas.conPeriodo ? `count(*) FILTER (WHERE periodo_tributario IS NULL AND tipo_dte NOT IN (39, 41, 48))` : '0';
 
@@ -400,7 +407,7 @@ const documentosDelPeriodo = async (empresaId, periodo, esPrincipal) => {
         const { rows } = await pool.query(
             `SELECT tipo_dte,
                     sum(monto_neto)::numeric AS neto, sum(monto_iva)::numeric AS iva, sum(monto_total)::numeric AS total,
-                    count(*)::int AS filas,
+                    count(*)::int AS filas, max(created_at) AS bajado,
                     ${sinPeriodo}::int AS sin_periodo,
                     string_agg(CASE WHEN tipo_dte IN (39, 41, 48) THEN ${colEtiqueta} END, '|') AS etiquetas
                FROM ${tabla}
@@ -418,7 +425,7 @@ const documentosDelPeriodo = async (empresaId, periodo, esPrincipal) => {
                 }, 0);
             }
             return { tipo_dte: Number(r.tipo_dte), neto: Number(r.neto) || 0, iva: Number(r.iva) || 0,
-                     total: Number(r.total) || 0, cantidad, sin_periodo: r.sin_periodo };
+                     total: Number(r.total) || 0, cantidad, sin_periodo: r.sin_periodo, bajado: r.bajado };
         });
     };
 
@@ -426,7 +433,9 @@ const documentosDelPeriodo = async (empresaId, periodo, esPrincipal) => {
         leer(tablas.ventas, 'razon_social_cliente'),
         leer(tablas.compras, 'razon_social_proveedor'),
     ]);
-    return { ventas, compras, sinPeriodo: [...ventas, ...compras].reduce((s, r) => s + (r.sin_periodo || 0), 0) };
+    const todos = [...ventas, ...compras];
+    return { ventas, compras, sinPeriodo: todos.reduce((s, r) => s + (r.sin_periodo || 0), 0),
+             bajado: todos.reduce((m, r) => (r.bajado && (!m || new Date(r.bajado) > m) ? new Date(r.bajado) : m), null) };
 };
 
 /** Impuesto único del mes desde Remuneraciones. */
@@ -511,6 +520,9 @@ export const recalcularDeclaracion = async (d, req = null, { forzar = [] } = {})
         moroso: emp?.estado_pago === 'NO PAGADO' || emp?.estado_pago === 'SERVICIO SUSPENDIDO',
         historial3: hist3,
         tasaPpmSinDato,
+        // Con el mes sin terminar al descargar, faltan documentos (04-12-2026).
+        bajadoAMedias: hayDocs && !mesYaDescargado(d) && docs.bajado && !mesYaDescargado({ ...d, extraido_at: docs.bajado })
+            ? docs.bajado : null,
     });
     if (!hayDocs && !d.extraido_at) {
         alertas.unshift({ codigo: 'sin_documentos', nivel: 'aviso',
@@ -625,7 +637,7 @@ export const editarF29 = async (req, res) => {
             [d.empresa_id, fechaPeriodo(sumarMesesPeriodo(periodoDeFila(d), -1))]);
         // Las alertas que dependen de fuentes externas se conservan; las del
         // cálculo se rehacen con las cifras nuevas.
-        const externas = (d.alertas || []).filter(a => ['periodo', 'liquidaciones', 'moroso', 'sin_documentos'].includes(a.codigo));
+        const externas = (d.alertas || []).filter(a => ['periodo', 'liquidaciones', 'moroso', 'sin_documentos', 'mes_incompleto'].includes(a.codigo));
         const alertas = [...externas, ...alertasF29({ ...entrada, ...calc }, ant || null, {})];
 
         await cli.query('BEGIN');
@@ -1069,8 +1081,8 @@ export const extraerF29 = async (req, res) => {
         if (!Array.isArray(ids) || !ids.length || ids.length > 150) {
             return res.status(400).json({ success: false, message: 'Elige entre 1 y 150 declaraciones.' });
         }
-        // Un solo robot del SII a la vez en el servidor: comparten el archivo de
-        // intercambio y, con la misma cuenta, el portal bota la sesión del otro.
+        // Una sola extracción masiva a la vez: con la misma cuenta, el portal bota
+        // la sesión del otro.
         if (estadoSincronizacion.activo) {
             return res.status(409).json({ success: false, message: `Ya hay una extracción del SII en curso${estadoSincronizacion.lanzadoPor ? ` (la lanzó ${estadoSincronizacion.lanzadoPor})` : ''}.` });
         }
@@ -1120,7 +1132,7 @@ export const extraerF29 = async (req, res) => {
                                 mesDesde: mes, anioDesde: anio, mesHasta: mes, anioHasta: anio,
                             });
                             if (!r.success) throw new Error(r.error || 'El robot no pudo completar la extracción.');
-                            carga = await cargarJSONaBD(d.empresa_id);
+                            carga = await cargarJSONaBD(d.empresa_id, r.documentos);
                             if (!carga) throw new Error('Se extrajo del SII pero falló la escritura en la base.');
                             await pool.query(`UPDATE f29_declaracion SET extraido_at = now() WHERE id = $1`, [d.id]);
                         }
@@ -1133,7 +1145,7 @@ export const extraerF29 = async (req, res) => {
                             if (fresca.estado === 'pendiente') await cli.query(`UPDATE f29_declaracion SET estado = 'datos_listos' WHERE id = $1`, [d.id]);
                             await anotarF29(cli, d.id, reqCopia, {
                                 tipo: 'extraccion', desde: fresca.estado, hasta: fresca.estado === 'pendiente' ? 'datos_listos' : fresca.estado,
-                                detalle: { compras: carga.compras, ventas: carga.ventas, resumenes: carga.resumenes, avisos: r.avisos || [],
+                                detalle: { compras: carga.compras, ventas: carga.ventas, resumenes: carga.resumenes, errores: carga.errores || 0, avisos: r.avisos || [],
                                            ...(carga.reutilizado ? { reutilizado: true, descargado_at: carga.descargadoAt } : {}) },
                             });
                             await cli.query('COMMIT');

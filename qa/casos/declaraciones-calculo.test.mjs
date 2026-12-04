@@ -233,3 +233,16 @@ describe('Tasa de PPM: falta vs. 0 a propósito', () => {
         assert.equal(alertasF29({ ...d, ...c }, null, { tasaPpmSinDato: false }).filter(x => x.codigo.startsWith('ppm')).length, 0);
     });
 });
+
+describe('Documentos descargados antes de terminar el mes', () => {
+    const d = { ventas_netas: 18_303_198, tasa_ppm: 0.25 };
+    const alerta = (ctx) => alertasF29({ ...d, ...calcularF29(d) }, null, ctx).find(a => a.codigo === 'mes_incompleto');
+
+    test('se avisa como error, con la fecha de la descarga', () => {
+        const a = alerta({ bajadoAMedias: new Date('2026-09-21T21:18:26Z') });
+        assert.equal(a.nivel, 'error');
+        assert.match(a.texto, /21 de septiembre/);
+    });
+
+    test('descargado con el mes cerrado no avisa', () => assert.equal(alerta({ bajadoAMedias: null }), undefined));
+});

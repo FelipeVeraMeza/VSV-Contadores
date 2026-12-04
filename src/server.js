@@ -68,9 +68,7 @@ import { cerrarCampanasZombi } from "./controllers/correos.controllers.js";
 import { reconectarSesionesGuardadas } from "./services/whatsapp/whatsappBot.js";
 
 // Importación del Robot Manual
-import { ejecutarRobotSII } from './components/contabilidad/scripts/sincronizador_sii.mjs';
-import { credencialesSiiDeEmpresa } from './utils/credencialesSii.js';
-import { cargarJSONaBD } from './components/contabilidad/scripts/subir_documentos_db.mjs';
+import { iniciarExtraccionSii, progresoExtraccionSii } from './controllers/extraccionSii.controllers.js';
 
 // 🔒 Estado del Facturador Masivo: si está activo, NO sincronizamos el SII (misma cuenta = se botan la sesión)
 import { estadoRobot } from './components/facturacion/scripts/factura_masiva.mjs';
@@ -86,9 +84,6 @@ import {
     estadoSincronizacion, comenzarSincronizacion,
     avanzarSincronizacion, terminarSincronizacion,
 } from './utils/estadoSincronizacion.js';
-import {
-    progresoManual, claveProgresoManual, marcarProgresoManual,
-} from './utils/progresoExtraccionManual.js';
 import { mesesAtras } from './sii_core/rangoSincronizacion.mjs';
 
 // --- Inicialización del Servidor ---
@@ -308,130 +303,10 @@ const ejecutarSincronizacion = async (tipo) => {
 // consulta no encontraba sesión y devolvía siempre 403 "Solo administradores",
 // incluso a un administrador legítimo. La sincronización nunca funcionó.
 app.post('/api/sincronizar-sii', apiLimiter, requireSession, requireAdmin, async (req, res) => {
-    const { tipo, mes, anio, mesDesde, anioDesde, mesHasta, anioHasta, empresaId } = req.body;
+    const { tipo, empresaId } = req.body;
 
-    // 1. MODO MANUAL: Extracción por rango de fechas para una empresa específica
-    if (empresaId) {
-        // Las credenciales se leen de la BD, NO del cuerpo del POST.
-        //
-        // Antes el frontend enviaba `rut` y `clave` desde el navegador: la clave
-        // del SII de cada cliente viajaba al browser y quedaba a la vista en las
-        // herramientas de desarrollo. Además mandaba el RUT de la EMPRESA como
-        // usuario de login, cuando al SII se entra con el del representante legal.
-        let credenciales;
-        try {
-            credenciales = await credencialesSiiDeEmpresa(empresaId, req.user?.organizacionId);
-        } catch (error) {
-            return res.status(400).json({ success: false, message: error.message });
-        }
-
-        const { rutEmpresa, rutRepresentante, clave, razonSocial } = credenciales;
-        console.log(`\n👨‍💻 [MODO MANUAL] ${razonSocial} | representante ${rutRepresentante} → empresa ${rutEmpresa} | Rango: ${mesDesde}/${anioDesde} → ${mesHasta}/${anioHasta}`);
-        const claveAvance = claveProgresoManual(req.user?.organizacionId, empresaId);
-        marcarProgresoManual(claveAvance, { etapa: 'inicio', detalle: 'Abriendo el navegador del robot…', razonSocial });
-        try {
-            const resultado = await ejecutarRobotSII({
-                rutRepresentante, clave, rutEmpresa,
-                mesDesde, anioDesde, mesHasta, anioHasta,
-                onProgreso: (p) => marcarProgresoManual(claveAvance, p),
-            });
-
-            if (resultado.success) {
-                console.log(`✅ Extracción completada. Subiendo a BD...`);
-                marcarProgresoManual(claveAvance, { etapa: 'bd', detalle: 'Guardando los documentos en la base…' });
-
-                // Inyectamos llamando a la función importada en lugar de usar exec
-                const cargaExitosa = await cargarJSONaBD(empresaId);
-                
-                if (cargaExitosa) {
-                    // EL MENSAJE DICE LO QUE PASÓ DE VERDAD.
-                    //
-                    // Antes una extracción que no trajo NADA respondía «Datos
-                    // extraídos y guardados con éxito», igual que una de
-                    // doscientos documentos. El usuario veía el visto verde,
-                    // buscaba las compras y no había ninguna, sin forma de saber
-                    // si el SII no tenía nada o si el robot se había roto en
-                    // silencio. Pasó con A&L SOLUCIONES el 27-08-2026.
-                    const { compras = 0, ventas = 0, omitidos = 0,
-                            resumenes = 0, documentosEnResumen = 0 } = cargaExitosa;
-                    const total = compras + ventas + resumenes;
-
-                    // Las boletas y los comprobantes de pago entran como UNA fila
-                    // con el total del mes, así que hay que nombrarlos: si no, una
-                    // extracción que trajo 3.993 boletas dice «1 venta» y parece
-                    // que no trajo nada.
-                    const notaResumen = resumenes > 0
-                        ? ` Además, ${resumenes} total(es) del mes (boletas / comprobantes de pago) por `
-                          + `${documentosEnResumen.toLocaleString('es-CL')} documento(s).`
-                        : '';
-
-                    let message;
-                    if (total > 0) {
-                        message = `Se agregaron ${compras} compra(s) y ${ventas} venta(s).${notaResumen}`;
-                        if (omitidos) message += ` Otros ${omitidos} ya estaban registrados.`;
-                    } else if (omitidos > 0) {
-                        message = `Sin novedades: los ${omitidos} documentos del periodo ya estaban registrados.`;
-                    } else {
-                        message = 'El SII no tiene documentos registrados en ese periodo, así que no se agregó nada. Revisa que el rango de meses sea el correcto.';
-                    }
-                    // Lo que el portal declaró y el robot no pudo traer se dice
-                    // ACÁ, en la misma pantalla del visto verde. Si queda solo en
-                    // el log del servidor, nadie lo ve.
-                    const avisos = resultado.avisos || [];
-                    if (avisos.length) {
-                        message += ` ATENCIÓN: ${avisos.join(' ')}`;
-                    }
-
-                    // DESCARGAR UNA SOLA VEZ (17-11-2026): lo que se acaba de bajar
-                    // es lo mismo que lee el F29. Se deja su F29 de esos meses al
-                    // día —marcado como extraído y recalculado— para que el IVA no
-                    // tenga que volver a entrar al SII.
-                    let f29 = [];
-                    try {
-                        const periodos = [];
-                        let a = Number(anioDesde), m = Number(mesDesde);
-                        const fin = Number(anioHasta) * 12 + Number(mesHasta);
-                        while (a * 12 + m <= fin && periodos.length < 36) {
-                            periodos.push(`${a}-${String(m).padStart(2, '0')}`);
-                            m++; if (m > 12) { m = 1; a++; }
-                        }
-                        marcarProgresoManual(claveAvance, { etapa: 'f29', detalle: 'Recalculando el F29 de esos meses…' });
-                        const { refrescarF29TrasDescarga } = await import('./controllers/iva.controllers.js');
-                        f29 = await refrescarF29TrasDescarga(empresaId, periodos, req, { compras, ventas, resumenes });
-                        if (f29.length) {
-                            message += ` IVA: ${f29.length === 1 ? 'el F29' : 'los F29'} de ${f29.map(x => x.periodo).join(', ')} se recalcularon con estos documentos.`;
-                        }
-                    } catch (e) {
-                        console.error('⚠️ No se pudo dejar al día el F29 tras la descarga:', e.message);
-                    }
-
-                    return res.json({ success: true, message, compras, ventas, omitidos, resumenes, documentosEnResumen, avisos, f29 });
-                } else {
-                    return res.status(500).json({ success: false, message: "Los datos se extrajeron, pero falló la escritura en BD." });
-                }
-            } else {
-                return res.status(500).json({
-                    success: false,
-                    message: resultado.error || "Fallo durante la ejecución del robot en el portal del SII.",
-                });
-            }
-        } catch (error) {
-            // El mensaje del robot VIAJA a la pantalla. Antes se reemplazaba por
-            // "Error interno del servidor al iniciar Puppeteer", así que cuando el
-            // SII decía "La Clave Tributaria ingresada no es correcta" el usuario
-            // veía un error genérico y no tenía idea de qué corregir.
-            console.error("❌ Error al ejecutar robot manual:", error);
-            return res.status(500).json({
-                success: false,
-                message: error.message || "Error interno del servidor al iniciar Puppeteer.",
-            });
-        } finally {
-            // Termine bien o mal, deja de figurar «en curso». Se borra un rato
-            // después para que una consulta tardía alcance a ver el 100 %.
-            marcarProgresoManual(claveAvance, { etapa: 'fin', detalle: 'Terminado.' });
-            setTimeout(() => progresoManual.delete(claveAvance), 5 * 60 * 1000).unref?.();
-        }
-    }
+    // 1. MODO MANUAL: un rango de meses de una empresa (botón de Contabilidad).
+    if (empresaId) return iniciarExtraccionSii(req, res);
 
     // ========================================================================
     // 2. MODO GLOBAL · ventas + compras, EN SEGUNDO PLANO
@@ -534,11 +409,7 @@ app.get('/api/sincronizar-sii/progreso', requireSession, (req, res) => {
 // Avance de la extracción MANUAL (botón «Extraer datos del SII» de una empresa).
 // La petición POST sigue siendo una sola espera larga; esto se consulta en
 // paralelo para que el modal diga en qué mes y en qué módulo va.
-app.get('/api/sincronizar-sii/progreso-manual', requireSession, (req, res) => {
-    const clave = claveProgresoManual(req.user?.organizacionId, req.query.empresaId);
-    const avance = progresoManual.get(clave);
-    res.json({ success: true, activo: !!avance && avance.etapa !== 'fin', ...(avance || {}) });
-});
+app.get('/api/sincronizar-sii/progreso-manual', requireSession, progresoExtraccionSii);
 
 // ============================================================================
 // ⏰ TAREAS PROGRAMADAS (DESHABILITADAS - Solo Manual para Administradores)

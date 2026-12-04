@@ -1,6 +1,4 @@
 import puppeteer from 'puppeteer';
-import fs from 'fs';
-import path from 'path';
 import { cerrarNavegador } from '../../facturacion/scripts/cerrarNavegador.mjs';
 // Boletas (39/41) y comprobantes de pago electrónico (48): el SII los declara
 // por TOTAL DEL MES, no documento por documento. Ver src/lib/resumenRcv.js.
@@ -38,6 +36,10 @@ export async function ejecutarRobotSII({
     // servidor y la pantalla quedaba en «Extrayendo datos...» durante minutos
     // sin decir en qué mes iba. Opcional: quien no lo pase no cambia nada.
     onProgreso,
+    // MES LISTO (04-12-2026). Recibe los documentos de cada mes apenas se leen,
+    // para guardarlos en el acto: si el SII se cae en el mes 8 de 12, los siete
+    // anteriores ya están en la base. Si esto lanza, la extracción se detiene.
+    onMesListo,
 }) {
     const rutLogin = rutRepresentante || rut;
     if (!rutLogin) throw new Error('Falta el RUT del representante legal para iniciar sesión en el SII.');
@@ -181,7 +183,7 @@ export async function ejecutarRobotSII({
         let anio = _anioHasta;
         let mes = _mesHasta;
 
-        while (anio > _anioDesde || (anio === _anioDesde && mes >= _mesDesde)) {
+        const leerMes = async () => {
             console.log(`\n📅 --- PROCESANDO PERIODO: ${mes}/${anio} ---`);
             const enPeriodo = (modulo, detalle) => avisar({ etapa: 'periodo', mes, anio, modulo, detalle });
             enPeriodo(null, 'Consultando el registro de compras y ventas…');
@@ -212,13 +214,28 @@ export async function ejecutarRobotSII({
                     (doc) => enPeriodo('ventas', `Leyendo ${doc}`));
             }
 
+        };
+
+        while (anio > _anioDesde || (anio === _anioDesde && mes >= _mesDesde)) {
+            const documentosAntes = masterData.length;
+            const avisosAntes = avisos.length;
+            await leerMes();
+
+            // Si el mes no cuadra con lo que declara el SII, se lee otra vez desde
+            // cero: casi siempre es una tabla que no alcanzó a cargar.
+            if (avisos.length > avisosAntes) {
+                console.log(`   🔁 ${mes}/${anio} no cuadra con el SII. Se lee de nuevo.`);
+                masterData.length = documentosAntes;
+                avisos.length = avisosAntes;
+                await page.goto('https://www4.sii.cl/consdcvinternetui/', { waitUntil: 'networkidle2' });
+                await leerMes();
+            }
+
+            if (onMesListo) await onMesListo({ mes, anio, documentos: masterData.slice(documentosAntes) });
             periodosHechos++;
             mes--;
-        if (mes < 1) {
-            mes = 12;
-            anio--;
-    }
-}
+            if (mes < 1) { mes = 12; anio--; }
+        }
 
         console.log(`🏁 Proceso de escaneo terminado. Documentos recogidos: ${masterData.length}.`);
         avisar({ etapa: 'fin-portal', detalle: 'Cerrando la sesión del SII…' });
@@ -226,28 +243,19 @@ export async function ejecutarRobotSII({
             console.log('   ↳ Si arriba dice «el portal responde No hay información», el SII no tiene nada registrado para ese periodo y la extracción está bien: no hay qué traer.');
             console.log('   ↳ Si dice «sin aviso del portal y sin filas», la página no alcanzó a cargar y hay que volver a intentar.');
         }
-        return { success: true, count: masterData.length, avisos };
+        return { success: true, count: masterData.length, avisos, documentos: masterData };
 
     } catch (e) {
         // El motivo se devuelve para que llegue a la pantalla. Antes se perdía acá
         // (`return { success: false }` sin más) y el usuario recibía un error
         // genérico aunque el SII hubiera dicho exactamente qué estaba mal.
         console.error("❌ Error crítico:", e.message);
-        return { success: false, error: e.message };
+        return { success: false, error: e.message, avisos };
     } finally {
-        // Cada paso de la limpieza va protegido POR SEPARADO. Antes eran cuatro
-        // líneas encadenadas: si fallaba la escritura del archivo o el logout,
-        // `browser.close()` no llegaba a correr y quedaba un Chrome vivo comiendo
-        // memoria hasta reiniciar el servidor.
-        try {
-            const dir = path.join(process.cwd(), 'src', 'components', 'contabilidad', 'scripts', 'datos_sii');
-            if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-            const rutaFinal = path.join(dir, 'reporte_completo_sii.json');
-            fs.writeFileSync(rutaFinal, JSON.stringify(masterData, null, 2));
-            console.log(`💾 Reporte único guardado en: ${rutaFinal}`);
-        } catch (e) {
-            console.log(`⚠️ No se pudo guardar el reporte: ${e.message}`);
-        }
+        // Cada paso de la limpieza va protegido POR SEPARADO: si falla el cierre de
+        // sesión, el navegador se cierra igual. Los documentos se devuelven en
+        // memoria; antes iban a un archivo común y dos extracciones a la vez podían
+        // guardar los documentos de un cliente en el libro de otro.
 
         // Cerrar la sesión del SII es lo primero y lo más importante: si se cae
         // el navegador sin salir, la sesión queda tomada en el portal y el
@@ -695,7 +703,7 @@ async function seleccionarEmpresa(page, rutEmpresa) {
 // final y la guardaba bajo el empresaId solicitado. Datos de otra empresa en el
 // libro equivocado, sin ningún aviso.
 async function prepararYConsultarRCV(page, anio, mes, rutEmpresa) {
-    const elegido = await page.evaluate((a, m, rutObjetivo) => {
+    const puesto = await page.evaluate((a, m, rutObjetivo) => {
         const selects = document.querySelectorAll('select');
         let textoRut = null;
 
@@ -714,8 +722,19 @@ async function prepararYConsultarRCV(page, anio, mes, rutEmpresa) {
         }
         if (selects[1]) { selects[1].value = m.toString().padStart(2, '0'); selects[1].dispatchEvent(new Event('change')); }
         if (selects[2]) { selects[2].value = a.toString(); selects[2].dispatchEvent(new Event('change')); }
-        return textoRut;
+        return { textoRut, mes: selects[1]?.value, anio: selects[2]?.value };
     }, anio, mes, rutEmpresa || null);
+    const elegido = puesto.textoRut;
+
+    // Si el portal quedó en otra empresa o en otro mes, seguir sería guardar
+    // documentos ajenos con la etiqueta equivocada.
+    const soloRut = (v) => String(v || '').replace(/[^0-9kK]/gi, '');
+    if (rutEmpresa && soloRut(elegido).length > 6 && !soloRut(elegido).includes(soloRut(rutEmpresa).slice(0, -1))) {
+        throw new Error(`El SII no muestra a la empresa ${rutEmpresa} en la cuenta de este representante legal (quedó en ${elegido}).`);
+    }
+    if (puesto.mes !== undefined && (Number(puesto.mes) !== Number(mes) || Number(puesto.anio) !== Number(anio))) {
+        throw new Error(`El SII no dejó elegir el período ${mes}/${anio}.`);
+    }
 
     if (elegido) console.log(`   RUT consultado en el portal: ${elegido}`);
     await new Promise(r => setTimeout(r, 1000));
