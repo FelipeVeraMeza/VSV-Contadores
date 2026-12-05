@@ -149,6 +149,7 @@ export const enviarCotizacion = async (req, res) => {
                 replyTo: perfil?.correo_respuesta || perfil?.correo_remitente || undefined,
                 subject: `Cotización N° ${cot.numero} · Simple Pyme`,
                 html: htmlCorreo({ ...cot, enviadaAt: ahora }, { nombre: per?.nombre, remitente: firma }),
+                registro: { tipo: 'cotizacion', organizacionId: req.user?.organizacionId || null, razonSocial: per?.nombre || null, guardarCuerpo: true },
             });
         } else {
             const tel = telefonoWa(req.body?.para || await telefonoDePersona(p.id));

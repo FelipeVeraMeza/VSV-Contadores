@@ -227,7 +227,8 @@ async function avisarRechazo({ req, envio, motivo, enviar = enviarCorreo }) {
         const { asunto, cuerpo } = correoRechazoGastos({ razonSocial: e?.razon_social || '', archivo: envio.archivo, enviadoAt: envio.created_at, motivo });
         const perfil = await perfilDe(req.user?.usuarioId);
         const replyTo = await correoDeRespuesta(perfil, org);
-        await enviar({ to: para, subject: asunto, html: armarHtml(cuerpo, '', null, null), from: armarRemitente(perfil), ...(replyTo ? { replyTo } : {}) });
+        await enviar({ to: para, subject: asunto, html: armarHtml(cuerpo, '', null, null), from: armarRemitente(perfil), ...(replyTo ? { replyTo } : {}),
+            registro: { tipo: 'automatico', organizacionId: org, empresaId: envio.empresa_id, razonSocial: e?.razon_social || null, guardarCuerpo: true } });
         return { enviado: true, para };
     } catch (err) {
         console.error('⚠️ Gastos menores · aviso de rechazo:', err.message);

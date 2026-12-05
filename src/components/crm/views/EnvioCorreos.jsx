@@ -319,6 +319,8 @@ const EnvioCorreos = () => {
     const [adjuntos, setAdjuntos] = useState([]);
     const adjRef = useRef(null);
     const [correoPrueba, setCorreoPrueba] = useState('');
+    // Vacío = sale ahora. Se guarda como lo da el navegador: hora local.
+    const [programarPara, setProgramarPara] = useState('');
     // El registro de lo enviado. Vive acá porque los correos NO pasan por Gmail
     // —salen por Resend, por HTTPS— y en «Enviados» de Gmail no van a aparecer.
     const [verEnviados, setVerEnviados] = useState(false);
@@ -774,7 +776,9 @@ const EnvioCorreos = () => {
                 + (previa.totalConDatosVacios
                     ? `⚠️ ${previa.totalConDatosVacios} lo recibirían con algún dato en blanco o en cero.\n\n`
                     : '')
-                + `Esto NO se puede deshacer. ¿Continuar?`
+                + (programarPara
+                    ? `Sale el ${new Date(programarPara).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })}. Los datos y montos quedan como están AHORA: si alguien paga antes, igual lo recibe. Se puede cancelar en Enviados → Por campaña.\n\n¿Programar?`
+                    : `Esto NO se puede deshacer. ¿Continuar?`)
             );
             if (!ok) return;
         }
@@ -784,6 +788,7 @@ const EnvioCorreos = () => {
         const cuerpoPeticion = {
             ...destinos, asunto, cuerpo, firma, firmaImagen, soloPrueba, plantillaId,
             adjuntos,
+            programarPara: !soloPrueba && programarPara ? new Date(programarPara).toISOString() : undefined,
             correoPrueba: soloPrueba ? (correoPrueba.trim() || undefined) : undefined,
         };
         try {
@@ -900,9 +905,8 @@ const EnvioCorreos = () => {
                             + `. Las pruebas y las copias ocultas gastan cuota igual, porque salen por el mismo proveedor.`
                             + (cuota.reinicia ? `\n\nOJO: el contador es el del proveedor, que corta a medianoche UTC`
                                 + ` — o sea a las ${cuota.reinicia} de Chile, no a las 00:00.`
-                                + ` Lo que mandes después de esa hora cuenta para el día siguiente.` : '')
-                            + `\n\nEl tope se ajusta con CORREOS_LIMITE_DIARIO según el plan contratado.`}>
-                        {cuota.enviados}/{cuota.limite}
+                                + ` Lo que mandes después de esa hora cuenta para el período siguiente.` : '')}>
+                        {cuota.enviados}/{cuota.limite} {cuota.periodo === 'mes' ? 'al mes' : 'hoy'}
                         {cuota.pruebas > 0 && (
                             <span className="ml-1 opacity-60 font-normal normal-case">
                                 ({cuota.pruebas} {cuota.pruebas === 1 ? 'prueba' : 'pruebas'})
@@ -1464,7 +1468,7 @@ const EnvioCorreos = () => {
                                         Va <b>oculta</b>: el cliente no la ve.
                                         {' '}<b className="text-amber-700">
                                             Ojo: cada copia gasta cuota — una campaña de 38 pasa a consumir 76
-                                            de {cuota?.limite ?? 100}.
+                                            de {cuota?.limite ?? 50000}.
                                         </b>
                                     </span>
                                 </span>
@@ -1724,6 +1728,15 @@ const EnvioCorreos = () => {
                                 className="flex-1 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 py-1 text-[10px] outline-none focus:border-emerald-500" />
                         </div>
                     )}
+                    {!enviando && (
+                        <div className="flex items-center gap-2">
+                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest shrink-0">Enviar el</span>
+                            <input type="datetime-local" value={programarPara} onChange={(e) => setProgramarPara(e.target.value)}
+                                title="Vacío: sale ahora. Hasta 30 días adelante."
+                                className="flex-1 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 py-1 text-[10px] outline-none focus:border-emerald-500" />
+                            {programarPara && <button onClick={() => setProgramarPara('')} className="text-[10px] text-slate-500 underline">Ahora</button>}
+                        </div>
+                    )}
                     <div className="flex gap-2">
                         {enviando ? (
                             <Button onClick={detener} disabled={deteniendo}
@@ -1741,7 +1754,7 @@ const EnvioCorreos = () => {
                         <Button onClick={() => enviar(false)} disabled={!listo || enviando}
                             className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg h-10 text-[10px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20">
                             {enviando ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-                            {enviando ? 'Enviando…' : `Enviar a ${previa?.total ?? elegidos}`}
+                            {enviando ? 'Enviando…' : `${programarPara ? 'Programar' : 'Enviar'} a ${previa?.total ?? elegidos}`}
                         </Button>
                     </div>
                 </div>

@@ -421,6 +421,7 @@ export const enviarResumen = async (usuarioId) => {
         to: correo.trim(),
         subject: armarAsunto({ porProyecto, total }),
         html: armarHtml({ porProyecto, total, nombre: u.nombre?.split(' ')[0] }),
+        tipo: 'interno',
     });
 
     // Se marcan DESPUÉS de que el envío salió bien. Al revés, un fallo de

@@ -91,6 +91,7 @@ const avisarPorCorreo = async (usuarioId, { tipo, titulo, descripcion }) => {
         await enviarCorreo({
             to: correo.trim(), subject: titulo,
             html: plantillaCorreo({ titulo, descripcion, seccion: SECCION_POR_TIPO(tipo) }),
+            tipo: 'interno',
         });
     } catch (err) {
         console.warn(`⚠️  No se pudo enviar el correo de aviso a ${usuarioId}: ${err.message}`);

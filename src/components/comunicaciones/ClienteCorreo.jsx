@@ -121,7 +121,7 @@ const ClienteCorreo = () => {
                         <Loader2 size={12} className="animate-spin text-slate-300" />
                     ) : (
                         <>
-                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Envíos de hoy</p>
+                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">{cuota.periodo === 'mes' ? 'Envíos del mes' : 'Envíos de hoy'}</p>
                             <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden my-1.5">
                                 <div className={`h-full transition-all ${
                                     cuota.quedan === 0 ? 'bg-red-500'

@@ -45,6 +45,10 @@ export const historialCampanasApi = (sessionId, pruebas = false) =>
 export const detalleCampanaApi = (sessionId, id) =>
     fetchWithAuth(`/correos/campanas/${id}`, sessionId);
 
+/** Cancela los correos programados que todavía no salen. */
+export const cancelarCampanaApi = (sessionId, id) =>
+    fetchWithAuth(`/correos/campanas/${id}/cancelar`, sessionId, { method: 'POST', body: {} });
+
 /** «¿le llegó a este cliente?» */
 export const enviosDeEmpresaApi = (sessionId, empresaId) =>
     fetchWithAuth(`/correos/empresa/${empresaId}/envios`, sessionId);

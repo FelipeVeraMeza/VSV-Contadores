@@ -75,7 +75,7 @@ const casos = [
     ['C29', 'días como texto «5, 10 20»', () => assert.deepEqual(normalizarDias('5, 10 20'), [5, 10, 20])],
     ['C30', 'días fuera de rango se descartan', () => assert.deepEqual(normalizarDias([0, 29, 31, -1, 3]), [3])],
     ['C31', 'días repetidos y desordenados', () => assert.deepEqual(normalizarDias([20, 5, 20, 10]), [5, 10, 20])],
-    ['C32', 'el tope automático deja cupo en Resend (100/día)', () => assert.ok(TOPE_AUTOMATICO < 100)],
+    ['C32', 'el tope automático cubre la cartera y sigue siendo un freno (Resend Pro)', () => assert.ok(TOPE_AUTOMATICO >= 150 && TOPE_AUTOMATICO <= 1000)],
     // ---------------------------------------------------------------- indicadores
     ['C33', 'tasa de cobro y días a pagar', () => {
         const r = indicadoresDe([

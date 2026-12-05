@@ -17,10 +17,11 @@
 // ============================================================================
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-    Send, Search, Loader2, CheckCircle2, AlertTriangle, Clock, Ban,
+    Send, Search, Loader2, AlertTriangle,
     Building2, ChevronLeft, LayoutList, FlaskConical, Mail,
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
+import { estadoEntrega } from '@/components/comunicaciones/estadoEntrega';
 import CuerpoCorreo from '@/components/comunicaciones/CuerpoCorreo';
 import { HistorialCorreos } from '@/components/crm/modals/HistorialCorreosModal';
 import { enviadosApi, enviadoApi } from '@/services/correosService';
@@ -29,14 +30,6 @@ const getUser = () => { try { return JSON.parse(localStorage.getItem('user') || 
 const getSessionId = () => getUser().sessionId;
 
 const inp = 'w-full bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-500';
-
-const ESTADO = {
-    enviado:   { texto: 'Llegó',     Icono: CheckCircle2,  clase: 'text-emerald-600' },
-    fallido:   { texto: 'Falló',     Icono: AlertTriangle, clase: 'text-red-500' },
-    omitido:   { texto: 'Omitido',   Icono: Ban,           clase: 'text-slate-400' },
-    rebotado:  { texto: 'Rebotó',    Icono: AlertTriangle, clase: 'text-amber-600' },
-    pendiente: { texto: 'Pendiente', Icono: Clock,         clase: 'text-slate-400' },
-};
 
 const FILTROS = [['todos', 'Todos'], ['fallidos', 'Fallidos'], ['pruebas', 'Pruebas']];
 
@@ -178,7 +171,7 @@ const Enviados = () => {
                     ) : (
                         <>
                             {lista.map(e => {
-                                const est = ESTADO[e.estado] || ESTADO.pendiente;
+                                const est = estadoEntrega(e);
                                 return (
                                     <button key={e.id} onClick={() => abrir(e)}
                                         className={`w-full text-left px-3 py-2.5 border-b border-[#f5f0e8] flex items-start gap-2.5 transition-colors
@@ -195,6 +188,7 @@ const Enviados = () => {
                                             <span className="block text-[10px] text-slate-700 truncate">{e.asuntoFinal}</span>
                                             <span className="block text-[9px] text-slate-400 truncate">{e.resumen}</span>
                                             <span className="flex items-center gap-1.5 mt-0.5">
+                                                <span className={`text-[9px] font-bold shrink-0 ${est.clase}`}>{est.texto}</span>
                                                 {e.esPrueba && (
                                                     <span className="text-[8px] font-black uppercase tracking-wider text-slate-500 bg-slate-500/10 border border-slate-400/30 rounded px-1">
                                                         Prueba
@@ -255,6 +249,11 @@ const Enviados = () => {
                                 De {abierto.remitente} · {abierto.enviadoAt && new Date(abierto.enviadoAt).toLocaleString('es-CL')}
                                 {abierto.autor && ` · lo mandó ${abierto.autor}`}
                             </p>
+                            {/* El recorrido del correo, según avisa Resend. */}
+                            <p className="text-[10px] text-slate-500 mt-1">
+                                {[['Entregado', abierto.entregadoAt], ['Abierto', abierto.abiertoAt], ['Clic', abierto.clicAt], ['Rebotó', abierto.rebotadoAt], ['Programado para', abierto.estado === 'programado' && abierto.programadoPara]]
+                                    .filter(([, v]) => v).map(([t, v]) => `${t}: ${new Date(v).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })}`).join(' · ')}
+                            </p>
                             {abierto.motivo && (
                                 <p className="text-[10px] text-red-600 mt-1 flex items-center gap-1">
                                     <AlertTriangle size={11} /> {abierto.motivo}
@@ -271,6 +270,7 @@ const Enviados = () => {
                             <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">
                                 Lo que recibió, tal cual
                             </p>
+                            {!abierto.cuerpoFinal && <p className="text-xs text-slate-400">El contenido de este correo no se guarda.</p>}
                             <CuerpoCorreo texto={abierto.cuerpoFinal}
                                 className="text-xs text-slate-700 leading-relaxed" />
                             {(abierto.firma || abierto.firmaImagen) && (

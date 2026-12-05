@@ -17,11 +17,12 @@
 // =====================================================================
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
-    X, Send, Loader2, Search, CheckCircle2, AlertTriangle, Clock,
-    Mail, User, ChevronRight, Inbox, Ban,
+    X, Send, Loader2, Search,
+    Mail, User, ChevronRight, Inbox,
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
-import { historialCampanasApi, detalleCampanaApi } from '@/services/correosService';
+import { claveEntrega, estadoDe, estadoEntrega } from '@/components/comunicaciones/estadoEntrega';
+import { historialCampanasApi, detalleCampanaApi, cancelarCampanaApi } from '@/services/correosService';
 import CuerpoCorreo from '@/components/comunicaciones/CuerpoCorreo';
 
 const getUser = () => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } };
@@ -47,16 +48,8 @@ const ESTADO_CAMPANA = {
     detenida:  { texto: 'Detenida',  clase: 'text-amber-700 bg-amber-500/10 border-amber-500/40' },
     fallida:   { texto: 'Fallida',   clase: 'text-red-700 bg-red-500/10 border-red-500/30' },
     pendiente: { texto: 'Pendiente', clase: 'text-slate-500 bg-slate-500/10 border-slate-400/30' },
-};
-
-// Los de cada destinatario. «Omitido» es el que más se explica solo mal: no es
-// un error, es que no se alcanzó a enviar (normalmente por un reinicio).
-const ESTADO_ENVIO = {
-    enviado:   { texto: 'Llegó',    Icono: CheckCircle2,   clase: 'text-emerald-600' },
-    fallido:   { texto: 'Falló',    Icono: AlertTriangle,  clase: 'text-red-500' },
-    omitido:   { texto: 'Omitido',  Icono: Ban,            clase: 'text-slate-400' },
-    rebotado:  { texto: 'Rebotó',   Icono: AlertTriangle,  clase: 'text-amber-600' },
-    pendiente: { texto: 'Pendiente',Icono: Clock,          clase: 'text-slate-400' },
+    programada: { texto: 'Programada', clase: 'text-blue-700 bg-blue-500/10 border-blue-500/30' },
+    cancelada: { texto: 'Cancelada', clase: 'text-slate-500 bg-slate-500/10 border-slate-400/30' },
 };
 
 // El contenido, sin la ventana encima. Se usa en DOS lugares:
@@ -128,7 +121,7 @@ export const HistorialCorreos = ({ onClose = null }) => {
     const lista = useMemo(() => {
         const q = busqueda.trim().toLowerCase();
         return envios.filter(e => {
-            if (filtro !== 'todos' && e.estado !== filtro) return false;
+            if (filtro !== 'todos' && claveEntrega(e) !== filtro) return false;
             if (!q) return true;
             return String(e.razonSocial || '').toLowerCase().includes(q)
                 || String(e.destinatario || '').toLowerCase().includes(q);
@@ -136,10 +129,23 @@ export const HistorialCorreos = ({ onClose = null }) => {
     }, [envios, busqueda, filtro]);
 
     const cuenta = useMemo(() => {
-        const c = { enviado: 0, fallido: 0, omitido: 0, pendiente: 0, rebotado: 0 };
-        for (const e of envios) if (c[e.estado] !== undefined) c[e.estado]++;
+        const c = {};
+        for (const e of envios) { const k = claveEntrega(e); c[k] = (c[k] || 0) + 1; }
         return c;
     }, [envios]);
+
+    const cancelar = async () => {
+        if (!window.confirm('Se cancelan los correos programados que todavía no salen. ¿Continuar?')) return;
+        try {
+            const d = await (await cancelarCampanaApi(getSessionId(), elegida.id)).json();
+            toast({ variant: d.success ? undefined : 'destructive', title: d.success ? 'Envío cancelado' : 'No se canceló', description: d.message });
+            if (d.success) {
+                const estado = d.cancelados === d.total ? 'cancelada' : elegida.estado;
+                setCampanas(l => l.map(c => (c.id === elegida.id ? { ...c, estado } : c)));
+                setElegida(c => ({ ...c, estado }));
+            }
+        } catch (e) { toast({ variant: 'destructive', title: 'No se pudo cancelar', description: e.message }); }
+    };
 
     return (
         <div className="h-full min-h-0 flex flex-col overflow-hidden">
@@ -229,6 +235,12 @@ export const HistorialCorreos = ({ onClose = null }) => {
                                     {elegida?.autor && <> · <User size={9} className="inline mx-0.5" />{elegida.autor}</>}
                                 </p>
                             </div>
+                            {elegida?.estado === 'programada' && (
+                                <button onClick={cancelar}
+                                    className="shrink-0 text-[10px] font-bold text-red-600 border border-red-200 rounded-lg px-2.5 py-1.5 hover:bg-red-50">
+                                    Sale el {fecha(elegida.programadaPara)} · Cancelar
+                                </button>
+                            )}
                         </div>
 
                         <div className="flex items-center gap-2">
@@ -243,7 +255,7 @@ export const HistorialCorreos = ({ onClose = null }) => {
                             <div className="flex gap-1">
                                 {[['todos', `Todos ${envios.length}`],
                                   ...Object.entries(cuenta).filter(([, n]) => n > 0)
-                                      .map(([k, n]) => [k, `${ESTADO_ENVIO[k]?.texto || k} ${n}`])
+                                      .map(([k, n]) => [k, `${estadoDe(k).texto} ${n}`])
                                 ].map(([k, texto]) => (
                                     <button key={k} onClick={() => setFiltro(k)}
                                         className={`text-[9px] font-black uppercase tracking-wider px-2 py-1.5 rounded-lg border transition-colors whitespace-nowrap ${
@@ -262,7 +274,7 @@ export const HistorialCorreos = ({ onClose = null }) => {
                         ) : lista.length === 0 ? (
                             <p className="text-[11px] text-slate-400 italic text-center py-12">Ningún destinatario calza.</p>
                         ) : lista.map((e, i) => {
-                            const est = ESTADO_ENVIO[e.estado] || ESTADO_ENVIO.pendiente;
+                            const est = estadoEntrega(e);
                             const leyendo = abierto === i;
                             return (
                                 <div key={i} className="border-b border-[#f5f0e8]">

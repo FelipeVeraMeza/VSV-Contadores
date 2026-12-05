@@ -237,14 +237,15 @@ export const listarEnviados = async (req, res) => {
         const filtro = String(req.query.filtro || 'todos');
         const pagina = Math.max(0, parseInt(req.query.pagina, 10) || 0);
 
-        const cond = ['e.organizacion_id IS NOT DISTINCT FROM $1::uuid'];
+        // Lo interno (claves, avisos al equipo) se cuenta pero no se muestra acá.
+        const cond = ['e.organizacion_id IS NOT DISTINCT FROM $1::uuid', "e.tipo IS DISTINCT FROM 'interno'"];
         const args = [org];
 
         // Las pruebas no se mezclan con lo que salió a clientes, igual que en el
         // historial por campaña: mientras se prepara un envío, TODO es prueba.
         if (filtro !== 'pruebas') cond.push('e.es_prueba = false');
         if (filtro === 'pruebas')  cond.push('e.es_prueba = true');
-        if (filtro === 'fallidos') cond.push("e.estado <> 'enviado'");
+        if (filtro === 'fallidos') cond.push("e.estado NOT IN ('enviado', 'programado')");
 
         if (q) {
             args.push(`%${q.replace(/[\\%_]/g, c => '\\' + c)}%`);   // «%» y «_» como texto, no comodín
@@ -258,6 +259,7 @@ export const listarEnviados = async (req, res) => {
         const { rows } = await pool.query(
             `SELECT e.id, e.destinatario, e.razon_social, e.asunto_final,
                     e.estado, e.motivo, e.es_prueba, e.enviado_at, e.empresa_id,
+                    e.estado_entrega, e.abierto_at, e.clic_at, e.programado_para,
                     e.campana_id, c.remitente, u.nombre AS autor,
                     left(regexp_replace(coalesce(e.cuerpo_final, ''), '<[^>]*>', ' ', 'g'), 200) AS resumen
                FROM correo_envio e
@@ -373,6 +375,7 @@ export const responderCorreoRecibido = async (req, res) => {
             ...(responderA ? { replyTo: responderA } : {}),
             ...(copiaA ? { bcc: copiaA } : {}),
             subject: asuntoFinal.slice(0, 300),
+            registro: { tipo: 'respuesta', organizacionId: req.user?.organizacionId || null, empresaId: original.empresa_id || null, guardarCuerpo: true },
             html: `<div style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;line-height:1.6;color:#1f2937;max-width:600px">
                      ${cuerpoLimpio}
                      ${perfil?.firma_texto ? `<div style="margin-top:18px;color:#6b7280;font-size:12px">${escaparValor(perfil.firma_texto).replace(/\n/g, '<br>')}</div>` : ''}

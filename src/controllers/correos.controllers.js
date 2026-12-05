@@ -27,6 +27,8 @@ import { FRONTEND_URL } from '../../config.js';
 import { registrar } from '../utils/bitacora.js';
 import { notificar } from '../utils/notificaciones.js';
 import { enviarCorreo, correoConfigurado } from '../utils/mailer.js';
+import { cancelarProgramado } from '../services/correo/resendApi.js';
+import { validarProgramado } from '../lib/correoResend.js';
 import { decrypt } from '../utils/crypto.js';
 import {
     esHtmlCorreo, sanitizarHtmlCorreo, cuerpoVacio, escaparValor,
@@ -125,7 +127,12 @@ const huellaDe = (asunto, cuerpo, ids) =>
 //
 // Se cuenta desde `correo_envio`, que es el registro real de lo que salió, y no
 // desde un contador aparte que habría que acordarse de mantener.
-export const LIMITE_DIARIO = Math.max(1, parseInt(process.env.CORREOS_LIMITE_DIARIO, 10) || 100);
+//
+// 04-12-2026 · RESEND PRO: ya no hay tope por día, hay cupo del mes (50.000).
+// CORREOS_LIMITE_DIARIO vacío o 0 = sin tope diario. Si algún día se vuelve al
+// plan gratis: CORREOS_LIMITE_DIARIO=100 y todo vuelve a contar por día.
+export const LIMITE_DIARIO = Math.max(0, parseInt(process.env.CORREOS_LIMITE_DIARIO, 10) || 0);
+export const LIMITE_MENSUAL = Math.max(1, parseInt(process.env.CORREOS_LIMITE_MENSUAL, 10) || 50000);
 
 // EL DÍA SE CORTA EN UTC, QUE ES COMO LO CORTA EL PROVEEDOR.
 //
@@ -161,24 +168,31 @@ export const cuotaDelDia = async (organizacionId) => {
            FROM correo_envio
           WHERE estado = 'enviado'
             AND organizacion_id IS NOT DISTINCT FROM $1::uuid
-            AND (enviado_at AT TIME ZONE 'UTC')::date
-              = (now()  AT TIME ZONE 'UTC')::date`,
-        [organizacionId || null]);
+            AND date_trunc($2, enviado_at AT TIME ZONE 'UTC')
+              = date_trunc($2, now()  AT TIME ZONE 'UTC')`,
+        [organizacionId || null, LIMITE_DIARIO ? 'day' : 'month']);
     const reales  = rows[0]?.reales  ?? 0;
     const pruebas = rows[0]?.pruebas ?? 0;
     const enviados = reales + pruebas;
+    const porDia = LIMITE_DIARIO > 0;
+    const limite = porDia ? LIMITE_DIARIO : LIMITE_MENSUAL;
+    const hoy = new Date();
+    const corte = porDia
+        ? new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), hoy.getUTCDate() + 1))
+        : new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, 1));
     return {
-        limite: LIMITE_DIARIO,
+        limite,
+        // 'dia' o 'mes': qué ventana cuentan `enviados`, `limite` y `quedan`.
+        periodo: porDia ? 'dia' : 'mes',
         enviados,
         reales,
         pruebas,
-        quedan: Math.max(0, LIMITE_DIARIO - enviados),
+        quedan: Math.max(0, limite - enviados),
         // A qué hora local vuelve a cero, para que no haya que saberse que el
         // corte es en UTC. Se calcula en vez de fijarlo: en horario de verano
         // Chile cambia de UTC-4 a UTC-3 y la hora del reinicio se corre.
-        reinicia: new Date(Date.UTC(
-            new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1))
-            .toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit' }),
+        reinicia: corte.toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit' })
+            + (porDia ? '' : ` del ${corte.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit' })}`),
     };
 };
 
@@ -1335,7 +1349,9 @@ export const historialCampanas = async (req, res) => {
         // si estuviera rota. Vienen marcadas con `es_prueba` para no confundir.
         const conPruebas = req.query?.pruebas === '1';
         const { rows } = await pool.query(
-            `SELECT c.id, c.asunto, c.estado, c.total, c.enviados, c.fallidos,
+            `SELECT c.id, c.asunto, c.programada_para,
+                    CASE WHEN c.estado = 'programada' AND c.programada_para <= now() THEN 'terminada' ELSE c.estado END AS estado,
+                    c.total, c.enviados, c.fallidos,
                     c.remitente, c.created_at, c.terminada_at, c.es_prueba,
                     u.nombre AS autor
                FROM correo_campana c
@@ -1364,7 +1380,7 @@ export const detalleCampana = async (req, res) => {
             // llegó?». Reconstruirlo hoy con la plantilla daría otro texto: el
             // plan del cliente, o las cifras del mes, pudieron cambiar.
             `SELECT e.razon_social, e.destinatario, e.estado, e.motivo, e.enviado_at,
-                    e.asunto_final, e.cuerpo_final
+                    e.asunto_final, e.cuerpo_final, e.estado_entrega, e.abierto_at, e.clic_at, e.entregado_at
                FROM correo_envio e
                JOIN correo_campana c ON c.id = e.campana_id
               WHERE e.campana_id = $1
@@ -1375,6 +1391,35 @@ export const detalleCampana = async (req, res) => {
     } catch (error) {
         console.error('❌ Error leyendo el detalle:', error.message);
         return res.status(500).json({ success: false, message: 'No se pudo cargar el detalle.' });
+    }
+};
+
+// Cancela lo programado que todavía no sale. Uno por uno en Resend: si alguno ya
+// salió, Resend lo rechaza y esa fila queda como estaba.
+export const cancelarCampana = async (req, res) => {
+    try {
+        const { rows } = await pool.query(
+            `SELECT e.id, e.proveedor_id FROM correo_envio e JOIN correo_campana c ON c.id = e.campana_id
+              WHERE c.id = $1 AND c.organizacion_id IS NOT DISTINCT FROM $2::uuid
+                AND e.estado = 'programado' AND e.proveedor_id IS NOT NULL`,
+            [req.params.id, req.user?.organizacionId || null]);
+        if (!rows.length) return res.status(409).json({ success: false, message: 'No queda nada programado que cancelar.' });
+        let cancelados = 0;
+        for (const e of rows) {
+            try {
+                await cancelarProgramado(e.proveedor_id);
+                await pool.query(`UPDATE correo_envio SET estado = 'cancelado', estado_entrega = 'cancelado' WHERE id = $1`, [e.id]);
+                cancelados++;
+            } catch (err) { console.error('⚠️ [CORREO] No se pudo cancelar:', err.message); }
+        }
+        if (cancelados === rows.length) await pool.query(`UPDATE correo_campana SET estado = 'cancelada' WHERE id = $1`, [req.params.id]);
+        await registrar(req, { modulo: 'correos', accion: 'cancelar', entidad: 'campana', entidadId: req.params.id,
+            descripcion: `Canceló ${cancelados} de ${rows.length} correos programados` });
+        return res.json({ success: cancelados > 0, cancelados, total: rows.length,
+            message: cancelados === rows.length ? `Se cancelaron ${cancelados} correos.` : `Se cancelaron ${cancelados} de ${rows.length}. El resto puede salir a su hora: revísalo en Resend.` });
+    } catch (error) {
+        console.error('❌ Error cancelando la campaña:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudo cancelar.' });
     }
 };
 
@@ -1389,6 +1434,7 @@ export const enviosDeEmpresa = async (req, res) => {
         }
         const { rows } = await pool.query(
             `SELECT e.destinatario, e.asunto_final, e.estado, e.motivo, e.enviado_at,
+                    e.estado_entrega, e.entregado_at, e.abierto_at, e.clic_at,
                     u.nombre AS autor
                FROM correo_envio e
                LEFT JOIN correo_campana c ON c.id = e.campana_id
@@ -1521,8 +1567,14 @@ export const enviarCampana = async (req, res) => {
     try {
         const {
             empresaIds, asunto, cuerpo: cuerpoCrudo, firma, firmaImagen, soloPrueba, plantillaId,
-            adjuntos, correoPrueba, filas, columnaCorreo,
+            adjuntos, correoPrueba, filas, columnaCorreo, programarPara,
         } = req.body || {};
+
+        // ENVÍO CON HORA (04-12-2026): Resend lo guarda y lo suelta a esa hora.
+        // Una prueba sale siempre al momento.
+        const hora = validarProgramado(soloPrueba ? null : programarPara);
+        if (!hora.ok) return res.status(400).json({ success: false, message: hora.motivo });
+        const programadoPara = hora.fecha;
 
         // El cuerpo se limpia ACÁ, antes de todo lo demás: de aquí en adelante
         // se guarda en `correo_campana`, se combina por destinatario, se guarda
@@ -1711,7 +1763,7 @@ export const enviarCampana = async (req, res) => {
                 success: false,
                 excedeCuota: true,
                 cuota,
-                message: `Hoy ya salieron ${cuota.enviados} de ${cuota.limite} correos, así que quedan ${cuota.quedan}. `
+                message: `${cuota.periodo === 'mes' ? 'Este mes' : 'Hoy'} ya salieron ${cuota.enviados} de ${cuota.limite} correos, así que quedan ${cuota.quedan}. `
                        + `Esta campaña son ${gasto}${copiaA ? ' (con la copia oculta, cada envío cuenta doble)' : ''}`
                        + `: se pasaría por ${gasto - cuota.quedan}. `
                        + `Los que sobren los va a rechazar el proveedor.`,
@@ -1780,7 +1832,7 @@ export const enviarCampana = async (req, res) => {
             total: estadoCampana.total,
             mensaje: soloPrueba
                 ? `Correo de prueba en camino a ${destinoPrueba}.`
-                : `Enviando a ${conCorreo.length} ${desdeExcel ? 'destinatario(s) de la planilla' : 'empresa(s)'} en segundo plano.`,
+                : `${programadoPara ? 'Programando' : 'Enviando'} a ${conCorreo.length} ${desdeExcel ? 'destinatario(s) de la planilla' : 'empresa(s)'} en segundo plano.`,
         });
 
         // La cuenta sube solo con el envío de verdad: si contara las pruebas,
@@ -1859,6 +1911,13 @@ export const enviarCampana = async (req, res) => {
                     // proveedor anota SOBRE este objeto el id del correo, y hay
                     // que poder leerlo después para registrarlo.
                     const opciones = {
+                            // La fila ya existe: el envío solo le pega el id de
+                            // Resend, y la respuesta del cliente se amarra a ella.
+                            registro: { envioId: d.envioId, tipo: 'campana' },
+                            etiquetas: { campana: campanaId },
+                            ...(programadoPara ? { programadoPara } : {}),
+                            // «Darse de baja» de Gmail. En la prueba no va.
+                            ...(soloPrueba ? {} : { urlBaja: urlBajaPara(d.correos, org) }),
                             // Sale desde la dirección de quien lo mandó, no desde una
                             // fija: si el cliente responde, le responde a esa persona.
                             from: remitente,
@@ -1882,7 +1941,7 @@ export const enviarCampana = async (req, res) => {
                     try {
                         await enviarCorreo(opciones);
                         estadoCampana.enviados++;
-                        await marcarEnvio(d.envioId, 'enviado', null, opciones.proveedorId);
+                        await marcarEnvio(d.envioId, programadoPara ? 'programado' : 'enviado', null, opciones.proveedorId);
                     } catch (err) {
                         estadoCampana.fallidos++;
                         estadoCampana.errores.push({ razonSocial: d.razonSocial, error: err.message });
@@ -1899,10 +1958,10 @@ export const enviarCampana = async (req, res) => {
 
             await pool.query(
                 `UPDATE correo_campana
-                    SET estado = $2, enviados = $3, fallidos = $4, terminada_at = now()
+                    SET estado = $2, enviados = $3, fallidos = $4, terminada_at = now(), programada_para = $5
                   WHERE id = $1`,
-                [campanaId, estadoCampana.detener ? 'detenida' : 'terminada',
-                 estadoCampana.enviados, estadoCampana.fallidos]).catch(() => {});
+                [campanaId, estadoCampana.detener ? 'detenida' : (programadoPara && estadoCampana.enviados ? 'programada' : 'terminada'),
+                 estadoCampana.enviados, estadoCampana.fallidos, programadoPara]).catch(() => {});
             estadoCampana.activo = false;
             estadoCampana.finalizado = true;
             estadoCampana.empresaActual = null;

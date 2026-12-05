@@ -83,7 +83,10 @@ export const marcarPrueba = (opciones, s) => (esSolicitudDePrueba(s)
   : opciones);
 
 const enviar = (opciones, adjuntos = [], envio = null, s = null) => conAdjuntos(adjuntos, (attachments) =>
-  (envio || envioDePrueba.fn || enviarCorreo)({ ...marcarPrueba(opciones, s), from: REMITENTE(), replyTo: RESPONDER_A(), ...(attachments.length ? { attachments } : {}) }));
+  (envio || envioDePrueba.fn || enviarCorreo)({ ...marcarPrueba(opciones, s), from: REMITENTE(), replyTo: RESPONDER_A(),
+    // Sin guardar el cuerpo: lleva el enlace de acceso a la solicitud.
+    registro: { tipo: 'ov', organizacionId: s?.organizacion_id || null, empresaId: s?.empresa_id || null },
+    ...(attachments.length ? { attachments } : {}) }));
 
 export function correoPagoRecibido(s, token, envio) {
   return enviar({

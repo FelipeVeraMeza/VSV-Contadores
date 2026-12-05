@@ -251,6 +251,7 @@ export async function enviarEnlaceDeClave(user, { bienvenida = false } = {}) {
         to: correo,
         subject: bienvenida ? 'Tu cuenta en Simple Pyme: elige tu clave' : 'Restablece tu clave · Simple Pyme',
         html: bienvenida ? correoBienvenida(user.nombre, enlace) : correoRestablecer(user.nombre, enlace),
+        tipo: 'interno',
     });
     console.log(`📧 Enlace para ${bienvenida ? 'elegir' : 'restablecer'} la clave enviado a la cuenta de ${user.nombre}.`);
     return 'enviado';

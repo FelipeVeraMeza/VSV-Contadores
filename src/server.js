@@ -46,6 +46,7 @@ import credencialesRoutes from "./routes/credenciales.routes.js";
 import cobrosRoutes from "./routes/cobros.routes.js";
 import whatsappRoutes from "./routes/whatsapp.routes.js";
 import correosRoutes from "./routes/correos.routes.js";
+import { webhookResend } from './controllers/resendWebhook.controllers.js';
 import bajaRoutes from "./routes/baja.routes.js";
 import asistenteRoutes from "./routes/asistente.routes.js";
 import auditoriaRoutes from "./routes/auditoria.routes.js";
@@ -104,6 +105,9 @@ app.use(compression());
 // Se escribe la URL con ese valor tapado; el resto del formato es el de 'dev'.
 morgan.token('url', (req) => String(req.originalUrl || req.url).replace(/([?&]sesion=)[^&]*/gi, '$1***'));
 app.use(morgan('dev'));
+// AVISOS DE RESEND · va ANTES del lector de JSON: la firma se calcula sobre el
+// texto crudo que llegó, y una vez leído como JSON ya no se puede comprobar.
+app.post('/api/correo-webhook/resend', apiLimiter, express.raw({ type: '*/*', limit: '2mb' }), webhookResend);
 app.use(express.json({ limit: '10mb' }));
 // Express 5 deja `req.body` en undefined cuando la petición no trae JSON (un PUT
 // o DELETE sin cuerpo, o con otro Content-Type). Los 60 `const { … } = req.body`

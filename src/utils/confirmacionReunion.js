@@ -172,6 +172,7 @@ const avisar = async (reunion, { organizacionId, enlace, motivo }) => {
         try {
             await enviarCorreo({
                 to: contacto.correo,
+                registro: { tipo: 'reunion', organizacionId: reunion.organizacionId ?? reunion.organizacion_id ?? null },
                 subject: `${r.asunto}${cuando ? ` · ${cuando} h` : ''}`,
                 html: `
                     <div style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;color:#1f2937;line-height:1.6">

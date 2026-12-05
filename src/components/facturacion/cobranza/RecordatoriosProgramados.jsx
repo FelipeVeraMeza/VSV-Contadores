@@ -73,7 +73,7 @@ const RecordatoriosProgramados = ({ sessionId }) => {
                 <input value={dias} onChange={(e) => setDias(e.target.value)} placeholder="5, 10, 20"
                   className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px]" />
               </div>
-              <p className="text-[11px] text-slate-400">Máximo {TOPE_AUTOMATICO} correos por día, para no gastar el cupo diario de Resend que se usa para lo demás.</p>
+              <p className="text-[11px] text-slate-400">Máximo {TOPE_AUTOMATICO} correos por día, como freno de seguridad.</p>
               {config?.ultimoEnvio && (
                 <p className="text-[11px] text-slate-500">Último envío: {config.ultimoEnvio} · {config.ultimoResultado}</p>
               )}

@@ -6,7 +6,7 @@ import {
     camposDisponibles, previewCampana, enviarCampana, progresoCampana,
     listarPlantillasCorreo, guardarPlantillaCorreo, eliminarPlantillaCorreo,
     miPerfilCorreo, guardarPerfilCorreo,
-    detenerCampanaController, historialCampanas, detalleCampana, enviosDeEmpresa,
+    detenerCampanaController, historialCampanas, detalleCampana, enviosDeEmpresa, cancelarCampana,
     listarBajas, quitarBaja, cuotaController, empresasConImpaga,
 } from '../controllers/correos.controllers.js';
 import {
@@ -45,6 +45,7 @@ router.post('/campana/detener', requireAdmin, detenerCampanaController);
 // Registro: qué se envió, a quién y con qué resultado.
 router.get('/campanas', requireAdmin, historialCampanas);
 router.get('/campanas/:id', requireAdmin, uuidValido('id'), detalleCampana);
+router.post('/campanas/:id/cancelar', requireAdmin, uuidValido('id'), cancelarCampana);
 // «¿le llegó a este cliente?» — la pregunta que motivó todo el registro.
 router.get('/empresa/:empresaId/envios', requireAdmin, uuidValido('empresaId'), enviosDeEmpresa);
 

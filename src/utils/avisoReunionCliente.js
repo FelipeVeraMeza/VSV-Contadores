@@ -14,6 +14,7 @@
 // reunión y cliente: la marca es la notificación `reunion_recordatorio` que se
 // le deja en la campana (sin columna nueva en la base).
 // ============================================================================
+import crypto from 'node:crypto';
 import cron from 'node-cron';
 import { pool } from '../database/db.js';
 import { decrypt } from './crypto.js';
@@ -116,8 +117,10 @@ export async function avisarReunionAlCliente({ tipo, reunion, clienteId, cliente
         const html = armarHtml(cuerpo, '', null, null);
         const campanaId = await abrirRegistroTanda({ organizacionId: org, usuarioId: remitenteId, asunto, remitente, total: 1 });
         try {
-            await enviar({ to: para, subject: asunto, html, from: remitente, ...(responder ? { replyTo: responder } : {}) });
-            await anotarEnvio(campanaId, { organizacionId: org, empresaId: reunion.empresa_id ?? null, razonSocial: razonSocial || null, destinatario: para, asunto, cuerpo: html, estado: 'enviado' });
+            const seguimientoId = crypto.randomUUID();
+            const correo = { registro: false, seguimientoId, tipo: 'reunion', to: para, subject: asunto, html, from: remitente, ...(responder ? { replyTo: responder } : {}) };
+            await enviar(correo);
+            await anotarEnvio(campanaId, { id: seguimientoId, proveedorId: correo.proveedorId, tipo: 'reunion', organizacionId: org, empresaId: reunion.empresa_id ?? null, razonSocial: razonSocial || null, destinatario: para, asunto, cuerpo: html, estado: 'enviado' });
             await cerrarRegistroTanda(campanaId, { enviados: 1, fallidos: 0 });
             return { enviado: true, para };
         } catch (e) {

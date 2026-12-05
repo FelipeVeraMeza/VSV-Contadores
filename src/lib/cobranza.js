@@ -96,10 +96,10 @@ export const normalizarDias = (dias) => {
   return [...new Set(arr)].sort((a, b) => a - b);
 };
 
-// TOPE DEL DÍA · el plan gratis de Resend deja 100 correos al día (ver la
-// memoria del proyecto). El recordatorio automático se queda en 80 para no
-// dejar sin cupo a lo que se manda a mano ese mismo día.
-export const TOPE_AUTOMATICO = 80;
+// TOPE DEL DÍA del recordatorio automático. Eran 80 por el plan gratis de Resend
+// (100 al día). Con Pro (04-12-2026) no hay tope diario: 500 cubre la cartera
+// entera y queda solo de freno, por si un error seleccionara de más.
+export const TOPE_AUTOMATICO = 500;
 
 /**
  * Los indicadores del mes a partir de los cobros emitidos.

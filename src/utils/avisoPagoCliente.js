@@ -23,6 +23,7 @@
 // correo del sistema) y en la gestión de cobranza de la empresa (cobro_gestion,
 // tipo «correo»), que es donde el equipo mira qué se le dijo a cada cliente.
 // ============================================================================
+import crypto from 'node:crypto';
 import { pool } from '../database/db.js';
 import { enviarCorreo } from './mailer.js';
 import { abrirRegistroTanda, anotarEnvio, cerrarRegistroTanda } from './registroEnvio.js';
@@ -147,13 +148,16 @@ async function enviarAlCliente({ usuario, c, asunto, cuerpo, textoGestion, envia
     const html = armarHtml(cuerpo, '', firma ? perfil?.firma_imagen : null, null);
     const campanaId = await abrirRegistroTanda({ organizacionId: org, usuarioId: usuario?.usuarioId, asunto, remitente, total: para.length });
     try {
-        await enviar({
+        const seguimientoId = crypto.randomUUID();
+        const correo = {
+            registro: false, seguimientoId, tipo: 'aviso_pago',
             to: para.join(', '), subject: asunto, html, from: remitente,
             ...(responder ? { replyTo: responder } : {}),
             ...(firma ? { attachments: [firma] } : {}),
-        });
-        for (const dest of para) {
-            await anotarEnvio(campanaId, { organizacionId: org, empresaId: c.empresa_id, razonSocial: c.razon_social, destinatario: dest, asunto, cuerpo: html, estado: 'enviado' });
+        };
+        await enviar(correo);
+        for (const [i, dest] of para.entries()) {
+            await anotarEnvio(campanaId, { id: i === 0 ? seguimientoId : null, proveedorId: correo.proveedorId, tipo: 'aviso_pago', cobroId: c.id || null, organizacionId: org, empresaId: c.empresa_id, razonSocial: c.razon_social, destinatario: dest, asunto, cuerpo: html, estado: 'enviado' });
         }
         await cerrarRegistroTanda(campanaId, { enviados: para.length, fallidos: 0 });
     } catch (e) {

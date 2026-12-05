@@ -10,6 +10,18 @@ import { pool } from '../../../../database/db.js';
 import { cerrarSesionSii } from '../../../../utils/siiSesion.js';
 import { enlaceParaCorreo } from '../../../../services/flow/pagosFlow.js';
 import { rutDelReceptor, empresaDelReceptor } from '../../../../lib/receptorDeFactura.js';
+import crypto from 'crypto';
+import { enviarEmail } from '../../../../services/correo/resendApi.js';
+import { pegarProveedor } from '../../../../utils/registroEnvio.js';
+import {
+    htmlATexto, etiquetasResend, encabezadosBaja, urlBajaApiDesde,
+    direccionRespuesta, unirResponderA, tipoValido,
+} from '../../../../lib/correoResend.js';
+
+// Sin «onboarding@resend.dev» (04-12-2026): ver enviarPorResend.
+const REMITENTE_POR_OMISION = '"Matias Olivos" <matias.olivos@vsvconsultores.com>';
+// La API pública: el botón «darse de baja» de Gmail le pega acá directo.
+const PUBLIC_API_CORREO = (process.env.PUBLIC_API_URL || 'https://vsv-contadores-production-b077.up.railway.app/api').replace(/\/+$/, '');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -414,8 +426,16 @@ async function enviarPorGmailApi(mailOptions) {
 // Envía por la API HTTPS de Resend (funciona donde SMTP está bloqueado, ej: Railway).
 // Reusa el mismo mailOptions de nodemailer: los adjuntos (PDF) van como adjuntos y
 // la firma va como imagen EN LÍNEA, referenciada desde el HTML con cid:.
+//
+// 04-12-2026 (Resend Pro): la llamada pasa por services/correo/resendApi.js,
+// que lleva el ritmo y los reintentos, y el correo sale con:
+//   · Idempotency-Key  → un reintento nunca le duplica el correo al cliente.
+//   · text             → versión en texto plano (menos puntos de spam).
+//   · tags             → para filtrar en el panel de Resend.
+//   · headers          → List-Unsubscribe, solo en los masivos.
+//   · scheduled_at     → envío con hora.
+//   · reply_to         → la casilla de la persona + la de seguimiento.
 async function enviarPorResend(mailOptions) {
-    const apiKey = process.env.RESEND_API_KEY;
     const html = mailOptions.html;
     const attachments = [];
 
@@ -453,35 +473,36 @@ async function enviarPorResend(mailOptions) {
     // Estaba al revés, y así `RESEND_FROM` pisaba el remitente de cada persona:
     // escribiera quien escribiera, al cliente le llegaba a nombre de Matías.
     // `RESEND_FROM` queda como valor por omisión para quien no pide ninguno.
-    const from = mailOptions.from || process.env.RESEND_FROM || 'Simple Pyme <onboarding@resend.dev>';
+    //
+    // 04-12-2026: sin el respaldo `onboarding@resend.dev`. Es la casilla de
+    // pruebas de Resend: un correo a un cliente desde ahí parece phishing, y
+    // con la cuenta en Pro solo sale si el dominio es nuestro.
+    const from = mailOptions.from || process.env.RESEND_FROM || REMITENTE_POR_OMISION;
+    const replyTo = normalizarDestinatarios(mailOptions.replyTo || []);
     const payload = {
         from,
         // Resend exige un arreglo de direcciones, no una cadena con varias.
         to: normalizarDestinatarios(mailOptions.to),
         subject: mailOptions.subject,
         html,
-        attachments,
+        ...(mailOptions.text || html ? { text: mailOptions.text || htmlATexto(html) } : {}),
+        ...(attachments.length ? { attachments } : {}),
         // A DÓNDE CONTESTA EL CLIENTE.
         // Faltaba, y era la razón de que las respuestas no llegaran: sin esto el
         // cliente le responde a la dirección del remitente —una casilla
         // @vsvconsultores.com que vive en el servidor del hosting— en vez de al
         // correo que la persona lee todos los días.
-        ...(mailOptions.replyTo ? { reply_to: mailOptions.replyTo } : {}),
+        ...(replyTo.length ? { reply_to: replyTo } : {}),
         // COPIA OCULTA. Sirve para dejar en la casilla propia el registro de lo
         // que salió. Oculta y no CC a propósito: en CC el cliente ve que uno se
         // copió, y queda una dirección interna a la vista de todos.
         ...(mailOptions.bcc ? { bcc: normalizarDestinatarios(mailOptions.bcc) } : {}),
+        ...(mailOptions.headers && Object.keys(mailOptions.headers).length ? { headers: mailOptions.headers } : {}),
+        ...(mailOptions.tags?.length ? { tags: mailOptions.tags } : {}),
+        ...(mailOptions.programadoPara ? { scheduled_at: mailOptions.programadoPara } : {}),
     };
 
-    const res = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-    });
-    if (!res.ok) {
-        const txt = await res.text().catch(() => '');
-        throw new Error(`Resend API ${res.status}: ${txt}`);
-    }
+    const data = await enviarEmail(payload, { idempotencia: mailOptions.idempotencia || null });
 
     // EL ID QUE DEVUELVE EL PROVEEDOR.
     // Se anota SOBRE el `mailOptions` que llegó, en vez de cambiar lo que
@@ -492,10 +513,7 @@ async function enviarPorResend(mailOptions) {
     // Sirve para preguntarle después a Resend si el correo fue ENTREGADO o
     // rebotó. Sin guardarlo, lo único que sabemos es que se lo entregamos al
     // proveedor sin error, que no es lo mismo que haya llegado.
-    try {
-        const data = await res.json();
-        mailOptions.proveedorId = data?.id || null;
-    } catch { mailOptions.proveedorId = null; }
+    mailOptions.proveedorId = data?.id || null;
     return true;
 }
 
@@ -511,59 +529,201 @@ const normalizarDestinatarios = (to) => {
     return [...new Set(lista)];
 };
 
-// Envía el correo: si hay RESEND_API_KEY usa Resend (HTTPS, sirve en Railway);
-// si no, o si Resend falla, cae a Gmail SMTP (587 → 465, 2 rondas).
-// 📤 Exportada para reutilizarla en otros envíos (ej: recordatorios de pago).
+// ============================================================================
+// ENVÍA EL CORREO · LA ÚNICA SALIDA DE TODO EL SISTEMA
+// ----------------------------------------------------------------------------
+// Orden de vías (04-12-2026, con Resend Pro pagado):
+//   1. Resend por HTTPS        — la principal: es la que avisa si llegó.
+//   2. API de Gmail por HTTPS  — respaldo, si está configurada.
+//   3. Gmail SMTP              — último respaldo (solo sirve en local).
+// Antes Gmail API iba primero: si alguien la configuraba, los correos dejaban
+// de pasar por Resend sin que nadie lo notara, y con ellos el seguimiento.
+//
+// Un correo PROGRAMADO solo puede ir por Resend: si Resend falla no se cae a
+// otra vía, porque esas mandan AHORA y el cliente recibiría el correo antes de
+// tiempo.
+//
+// REGISTRO (04-12-2026): todo lo que sale queda en `correo_envio` con el id de
+// Resend, salvo que quien llama pida `registro: false`. Antes solo se anotaban
+// las campañas y algunos avisos: las facturas, cotizaciones y respuestas
+// gastaban cupo de Resend sin quedar en ninguna parte.
+//
+// Opciones nuevas en mailOptions (todas opcionales):
+//   registro: { campanaId, organizacionId, empresaId, razonSocial, tipo,
+//               cobroId, folio, envioId }   o  false para no anotar.
+//               Con `envioId`, la fila ya existe (campañas): solo se le pega
+//               el id del proveedor.
+//   programadoPara  ISO; urlBaja (página de baja: activa List-Unsubscribe);
+//   etiquetas {k:v}; idempotencia; seguimiento:false (sin Reply-To de
+//   seguimiento); seguimientoId: id de la fila que quien llama va a anotar por
+//   su cuenta (con registro:false), para que la respuesta se amarre igual.
+// ============================================================================
 export async function enviarConReintentos(mailOptions) {
+    const original = mailOptions;
+    const reg = mailOptions.registro === false ? null : (mailOptions.registro || {});
+    const tipo = tipoValido(reg?.tipo || mailOptions.tipo);
+    const envioId = reg?.envioId || mailOptions.seguimientoId || crypto.randomUUID();
     const destinatarios = normalizarDestinatarios(mailOptions.to);
+
     if (destinatarios.length === 0) {
         console.log(`   ⚠️ Sin destinatario válido (${mailOptions.to || 'vacío'}), no se envía.`);
+        if (reg && !reg.envioId) {
+            await registrarSalida({ id: envioId, reg, tipo, mailOptions, estado: 'omitido', motivo: 'sin dirección de correo válida' });
+        }
         return false;
     }
-    // nodemailer y la API de Gmail entienden la lista separada por comas;
-    // a Resend se le pasa el arreglo (ver enviarPorResend).
-    mailOptions = { ...mailOptions, to: destinatarios.join(', ') };
+
+    // Lo que necesita el proveedor y que se arma UNA vez para todas las vías.
+    mailOptions = prepararCorreo({ ...mailOptions, to: destinatarios.join(', ') }, { envioId, tipo, reg });
     if (destinatarios.length > 1) console.log(`   📧 ${destinatarios.length} destinatarios: ${destinatarios.join(', ')}`);
 
-    // 1) API de GMAIL por HTTPS (el correo sale de tu Gmail; no bloqueado por Railway).
-    if (process.env.GMAIL_REFRESH_TOKEN && process.env.GMAIL_CLIENT_ID && process.env.GMAIL_CLIENT_SECRET) {
-        try {
-            await enviarPorGmailApi(mailOptions);
-            console.log('   ✅ Enviado vía API de Gmail (HTTPS).');
-            return true;
-        } catch (err) {
-            console.log(`   ⚠️ Gmail API falló: ${err.message}. Probando otros métodos...`);
-        }
-    }
+    let ultimoError = null;
+    let via = null;
 
-    // 2) Resend por HTTPS (no bloqueado por los PaaS).
+    // 1) RESEND por HTTPS (no bloqueado por los PaaS).
     if (process.env.RESEND_API_KEY) {
         try {
             await enviarPorResend(mailOptions);
-            console.log('   ✅ Enviado vía Resend (HTTPS).');
-            return true;
+            via = 'resend';
+            console.log(`   ✅ Enviado vía Resend (HTTPS)${mailOptions.programadoPara ? `, programado para ${mailOptions.programadoPara}` : ''}.`);
         } catch (err) {
-            console.log(`   ⚠️ Resend falló: ${err.message}. Probando por SMTP...`);
+            ultimoError = err;
+            if (mailOptions.programadoPara) {
+                await anotarResultado(reg, envioId, tipo, mailOptions, 'fallido', err.message);
+                throw new Error(`No se pudo programar en Resend: ${err.message}`);
+            }
+            console.log(`   ⚠️ Resend falló: ${err.message}. Probando otros métodos...`);
+        }
+    } else if (mailOptions.programadoPara) {
+        throw new Error('Programar un envío necesita Resend (RESEND_API_KEY).');
+    }
+
+    // 2) API de GMAIL por HTTPS (el correo sale de tu Gmail; no bloqueado por Railway).
+    if (!via && process.env.GMAIL_REFRESH_TOKEN && process.env.GMAIL_CLIENT_ID && process.env.GMAIL_CLIENT_SECRET) {
+        try {
+            await enviarPorGmailApi(paraNodemailer(mailOptions));
+            via = 'gmail';
+            console.log('   ✅ Enviado vía API de Gmail (HTTPS).');
+        } catch (err) {
+            ultimoError = err;
+            console.log(`   ⚠️ Gmail API falló: ${err.message}. Probando por SMTP...`);
         }
     }
 
     // 3) Gmail SMTP (funciona en local; bloqueado en muchos PaaS como Railway).
-    let ultimoError = null;
-    for (let ronda = 1; ronda <= 2; ronda++) {
-        for (const port of [587, 465]) {
-            try {
-                const transporter = crearTransporterGmail(port);
-                await transporter.sendMail(mailOptions);
-                if (port !== 587 || ronda !== 1) console.log(`   ✅ Enviado por SMTP puerto ${port}.`);
-                return true;
-            } catch (err) {
-                ultimoError = err;
-                console.log(`   ⚠️ SMTP falló (puerto ${port}, ronda ${ronda}): ${err.message}`);
-                await new Promise(r => setTimeout(r, 1500));
+    if (!via) {
+        salir:
+        for (let ronda = 1; ronda <= 2; ronda++) {
+            for (const port of [587, 465]) {
+                try {
+                    const transporter = crearTransporterGmail(port);
+                    await transporter.sendMail(paraNodemailer(mailOptions));
+                    if (port !== 587 || ronda !== 1) console.log(`   ✅ Enviado por SMTP puerto ${port}.`);
+                    via = 'smtp';
+                    break salir;
+                } catch (err) {
+                    ultimoError = err;
+                    console.log(`   ⚠️ SMTP falló (puerto ${port}, ronda ${ronda}): ${err.message}`);
+                    await new Promise(r => setTimeout(r, 1500));
+                }
             }
         }
     }
-    throw ultimoError || new Error('No se pudo enviar el correo.');
+
+    // Lo que necesita quien llamó, en SU objeto (antes se perdía: se anotaba
+    // en una copia y por eso ninguna campaña guardó nunca el id de Resend).
+    original.proveedorId = mailOptions.proveedorId || null;
+    original.envioId = reg ? envioId : null;
+
+    if (!via) {
+        await anotarResultado(reg, envioId, tipo, mailOptions, 'fallido', ultimoError?.message || 'no salió por ninguna vía');
+        throw ultimoError || new Error('No se pudo enviar el correo.');
+    }
+    await anotarResultado(reg, envioId, tipo, mailOptions,
+        mailOptions.programadoPara ? 'programado' : 'enviado',
+        via === 'resend' ? null : `salió por ${via}: sin seguimiento de entrega`);
+    return true;
+}
+
+// Lo que el proveedor necesita y que no depende de la vía.
+function prepararCorreo(m, { envioId, tipo, reg }) {
+    const salida = { ...m };
+    // Masivos: «darse de baja con un clic» que piden Gmail y Yahoo.
+    const urlApi = urlBajaApiDesde(m.urlBaja, PUBLIC_API_CORREO);
+    salida.headers = { ...(m.headers || {}), ...encabezadosBaja(urlApi) };
+    // Seguimiento de respuestas: la casilla de la persona + r-<envío>@respuestas.
+    // Si quien llama no pidió casilla de respuesta, va la del remitente: es la
+    // que lee la persona (Matías lee matias.olivos@, 10-11-2026). Sin eso, la
+    // respuesta del cliente iría SOLO a Octopus.
+    const dominioResp = process.env.CORREO_RESPUESTAS_DOMINIO;
+    if (dominioResp && (reg || m.seguimientoId) && m.seguimiento !== false && tipo !== 'interno') {
+        const seguimiento = direccionRespuesta(envioId, dominioResp, secretoRespuestas());
+        const propia = m.replyTo || (String(m.from || '').match(/<([^>]+)>/)?.[1] || m.from);
+        salida.replyTo = unirResponderA(propia, seguimiento).join(', ');
+    }
+    salida.tags = etiquetasResend({
+        tipo,
+        ...(m.etiquetas || {}),
+        ...(reg?.folio ? { folio: reg.folio } : {}),
+        entorno: process.env.NODE_ENV === 'production' ? 'produccion' : 'local',
+    });
+    // La clave de idempotencia es la fila del registro: única por correo. Si un
+    // reintento interno llega dos veces, Resend manda uno solo.
+    salida.idempotencia = m.idempotencia || `envio-${envioId}`;
+    return salida;
+}
+
+// nodemailer y Gmail no entienden lo propio de Resend; se les pasa lo suyo.
+function paraNodemailer(m) {
+    const { registro, tags, etiquetas, idempotencia, programadoPara, urlBaja, seguimiento, seguimientoId, tipo, proveedorId, envioId, ...resto } = m;
+    return resto;
+}
+
+const secretoRespuestas = () => process.env.CORREO_RESPUESTAS_SECRETO || process.env.ENCRYPTION_KEY || '';
+
+// Anota el resultado: crea la fila o, si ya existía (campañas), le pega el id.
+async function anotarResultado(reg, envioId, tipo, mailOptions, estado, motivo) {
+    if (!reg) return;
+    if (reg.envioId) {
+        if (mailOptions.proveedorId) await pegarProveedor(reg.envioId, { proveedorId: mailOptions.proveedorId, programadoPara: mailOptions.programadoPara || null });
+        return;
+    }
+    await registrarSalida({ id: envioId, reg, tipo, mailOptions, estado, motivo });
+}
+
+// La fila de `correo_envio` de un correo que no venía anotado. La organización
+// y la empresa, si quien llama no las sabe, salen del cobro.
+async function registrarSalida({ id, reg, tipo, mailOptions, estado, motivo }) {
+    try {
+        await pool.query(
+            `INSERT INTO correo_envio
+                (id, campana_id, organizacion_id, empresa_id, razon_social, destinatario,
+                 asunto_final, cuerpo_final, estado, motivo, enviado_at, es_prueba, con_copia,
+                 proveedor_id, tipo, cobro_id, folio, programado_para, estado_entrega)
+             VALUES ($1, $2,
+                     COALESCE($3::uuid, (SELECT organizacion_id FROM cobro_mensual WHERE id = $12::uuid)),
+                     COALESCE($4::uuid, (SELECT empresa_id FROM cobro_mensual WHERE id = $12::uuid)),
+                     COALESCE($5, (SELECT e.razon_social FROM cobro_mensual c JOIN empresa e ON e.id = c.empresa_id WHERE c.id = $12::uuid)),
+                     $6, $7, $8, $9, $10, now(), false, $11, $13, $14, $12::uuid, $15, $16,
+                     $17)
+             ON CONFLICT (id) DO NOTHING`,
+            [id, reg.campanaId || null, reg.organizacionId || null, reg.empresaId || null,
+             reg.razonSocial ? String(reg.razonSocial).slice(0, 255) : null,
+             String(mailOptions.to || '').slice(0, 320),
+             mailOptions.subject ? String(mailOptions.subject).slice(0, 300) : null,
+             // El CUERPO se guarda solo si lo piden: por aquí pasan también los
+             // correos de recuperar contraseña y las liquidaciones de sueldo, y
+             // Enviados lo abre cualquier administrador.
+             reg.guardarCuerpo === true ? (mailOptions.html || null) : null,
+             estado, motivo ? String(motivo).slice(0, 500) : null,
+             !!mailOptions.bcc, reg.cobroId || null,
+             mailOptions.proveedorId ? String(mailOptions.proveedorId).slice(0, 120) : null,
+             tipo, reg.folio != null ? String(reg.folio).slice(0, 30) : null,
+             mailOptions.programadoPara || null, estado === 'programado' ? 'programado' : null]);
+    } catch (e) {
+        // Nunca corta un envío que ya salió.
+        console.error(`⚠️ [REGISTRO] No se pudo anotar el correo a ${mailOptions.to}: ${e.message}`);
+    }
 }
 
 // El botón genérico de Flow: el cliente escribe el monto y el pago llega sin
@@ -720,6 +880,12 @@ async function enviarCorreo(datosFactura, datosExtraidos, rutaPDF) {
         const { asunto, textoCorreo } = armarCorreoFactura(datosFactura, datosExtraidos);
 
         const mailOptions = {
+            // En Enviados y en la cuota: hasta el 04-12-2026 la factura solo quedaba
+            // en correos_facturas, sin saber si llegó.
+            registro: {
+                tipo: 'factura', folio: datosFactura.folio, guardarCuerpo: true,
+                cobroId: await cobroDelCorreo(datosFactura.folio, { cobroId: datosFactura.cobroId, tipoDte: datosFactura.tipoDte, rut: datosFactura.rut }),
+            },
             from: `"Matias Olivos" <matias.olivos@vsvconsultores.com>`,
             to: datosExtraidos.correo,
             subject: asunto,

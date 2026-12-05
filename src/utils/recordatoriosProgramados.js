@@ -14,7 +14,7 @@
 // LO QUE NO HACE
 // · No arranca solo: la tabla nace con `activo = false`. Hay que activarlo
 //   desde el Cobro del Mes, y queda en la bitácora quién lo hizo.
-// · No pasa el tope de Resend: como mucho TOPE_AUTOMATICO (80) correos en el
+// · No pasa el tope de Resend: como mucho TOPE_AUTOMATICO (500) correos en el
 //   día, para no dejar sin cupo lo que se manda a mano (plan Free: 100/día).
 // · No corre si hay otro envío de correos o el facturador masivo en marcha.
 // · No corre con QA_SOLO_API=1 (lo controla server.js).

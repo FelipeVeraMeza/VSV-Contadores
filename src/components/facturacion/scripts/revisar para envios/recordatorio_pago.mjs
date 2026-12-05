@@ -11,6 +11,7 @@
 //
 // Se dispara desde un botón en Facturación (endpoint /dte/enviar-recordatorios).
 // =====================================================================
+import crypto from 'node:crypto';
 import 'dotenv/config';
 import { pool } from '../../../../database/db.js';
 import { enviarConReintentos, ENLACE_FLOW_GENERICO } from './mensajes_facturador_masivo.mjs';
@@ -492,7 +493,9 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
             folio: dest.folio, monto: brutoAvisar, periodo: dest.periodo,
             enlacePago: flowDeEsta?.enlace || null,
         });
+        const seguimientoId = crypto.randomUUID();
         const mailOptions = {
+            registro: false, seguimientoId, tipo: 'recordatorio', etiquetas: { folio: dest.folio },
             from: `"Matias Olivos" <matias.olivos@vsvconsultores.com>`,
             to: dest.correo,
             subject: asunto,
@@ -536,6 +539,8 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
                 asunto: mailOptions.subject,
                 cuerpo: mailOptions.html,
                 estado: 'enviado',
+                id: seguimientoId, proveedorId: mailOptions.proveedorId,
+                tipo: 'recordatorio', cobroId: dest.cobroId || null, folio: dest.folio,
             });
         } catch (e) {
             estadoRecordatorio.fallidos++;

@@ -964,6 +964,9 @@ export const enviarLiquidacion = async (req, res) => {
       to: destino,
       subject: `Liquidación de sueldo · ${d.periodoTexto}`,
       html: payslipHtml(d),
+      // Se cuenta en la cuota, pero el sueldo no queda guardado en Enviados.
+      seguimiento: false,
+      registro: { tipo: 'liquidacion', organizacionId: req.user?.organizacionId || null },
     });
     return res.status(200).json({ success: true, email: destino });
   } catch (e) {

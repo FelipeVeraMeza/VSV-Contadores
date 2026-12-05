@@ -15,6 +15,7 @@
 // Corre en segundo plano: responde al toque y el avance se consulta aparte,
 // como el facturador masivo. Un lote por organización a la vez.
 // ============================================================================
+import crypto from 'node:crypto';
 import { enviarCorreo } from './mailer.js';
 import { abrirRegistroTanda, anotarEnvio, cerrarRegistroTanda } from './registroEnvio.js';
 import { abrirProceso, latir, cerrarProceso } from './procesoEnCurso.js';
@@ -177,16 +178,20 @@ export const lanzarAvisos = async ({ req, modulo, items, prueba = false, correoP
                 const para = prueba ? [correoPrueba] : it.correos;
                 try {
                     if (!para.length || !para[0]) throw new Error('La empresa no tiene correo para avisos.');
-                    await enviarCorreo({
+                    const seguimientoId = crypto.randomUUID();
+                    const correo = {
+                        registro: false, seguimientoId, tipo: 'aviso_declaracion',
                         to: para.join(', '),
                         subject: prueba ? `[PRUEBA] ${it.asunto}` : it.asunto,
                         html, from: remitente,
                         ...(perfil?.correo_respuesta ? { replyTo: perfil.correo_respuesta } : {}),
                         ...(firma ? { attachments: [firma] } : {}),
-                    });
+                    };
+                    await enviarCorreo(correo);
                     estado.enviados++;
-                    for (const dest of (prueba ? [] : para)) {
+                    for (const [i, dest] of (prueba ? [] : para).entries()) {
                         await anotarEnvio(campanaId, {
+                            id: i === 0 ? seguimientoId : null, proveedorId: correo.proveedorId, tipo: 'aviso_declaracion',
                             organizacionId: org, empresaId: it.empresaId, razonSocial: it.razonSocial,
                             destinatario: dest, asunto: it.asunto, cuerpo: html, estado: 'enviado',
                         });
