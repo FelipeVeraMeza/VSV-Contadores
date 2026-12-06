@@ -63,6 +63,14 @@ export const reenviarEnlace = async (req, res) => {
   catch (e) { return responderError(res, e, 'reenviar enlace'); }
 };
 
+// «Vimos que te interesó»: a quien llegó al pago y no terminó (05-12-2026).
+export const invitarATerminar = async (req, res) => {
+  try {
+    const r = await adm.invitarATerminar(org(req), req.params.id, usuario(req));
+    return res.json({ success: true, ...r });
+  } catch (e) { return responderError(res, e, 'invitar a terminar'); }
+};
+
 const enviarPdf = (res, contenido, nombre) => {
   res.set('Content-Type', 'application/pdf');
   res.set('Content-Disposition', disposicionPdf(nombre));

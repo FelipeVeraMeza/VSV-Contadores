@@ -18,6 +18,7 @@ router.post('/solicitudes/:id/migrup-enviado', c.migrupEnviado);
 router.post('/solicitudes/:id/firmado', pdf, c.firmado);
 router.post('/solicitudes/:id/reenviar-correo', c.reenviarCorreo);
 router.post('/solicitudes/:id/reenviar-enlace', c.reenviarEnlace);
+router.post('/solicitudes/:id/invitar', c.invitarATerminar);
 router.post('/solicitudes/:id/rechazar', c.rechazar);
 router.post('/solicitudes/:id/devolucion-hecha', c.devolucionHecha);
 router.post('/solicitudes/:id/dar-de-alta', c.darDeAlta);

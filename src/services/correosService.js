@@ -9,6 +9,14 @@ export const camposCorreoApi = (sessionId) =>
 export const cuotaCorreoApi = (sessionId) =>
     fetchWithAuth('/correos/cuota', sessionId);
 
+/** Correo → Automático: reglas, informe, aprobaciones, versiones y archivos. */
+export const autoCorreoApi = (sessionId, ruta, metodo = 'GET', body) =>
+    fetchWithAuth(`/correos/${ruta}`, sessionId, metodo === 'GET' ? {} : { method: metodo, body: body || {} });
+
+/** Los datos para armar los grupos de «Casos». */
+export const segmentosCorreoApi = (sessionId) =>
+    fetchWithAuth('/correos/segmentos', sessionId);
+
 /** Empresas con facturas en PENDIENTE_PAGO, para el correo de cobranza. */
 export const empresasImpagasApi = (sessionId) =>
     fetchWithAuth('/correos/impagas', sessionId);

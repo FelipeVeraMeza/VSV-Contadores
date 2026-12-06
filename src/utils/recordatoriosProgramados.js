@@ -25,6 +25,7 @@ import { hoyChile } from '../lib/hoyChile.js';
 import { tocaRecordatorio, TOPE_AUTOMATICO } from '../lib/cobranza.js';
 import { registrarComo } from './bitacora.js';
 import { enviarRecordatoriosPago } from '../components/facturacion/scripts/revisar para envios/recordatorio_pago.mjs';
+import { iniciarReglasCorreo } from '../services/correo/reglas.js';
 import { correoOcupado } from '../controllers/dte.controllers.js';
 
 export const HORARIO = '0 10 * * *';
@@ -52,6 +53,10 @@ export async function pasadaRecordatorios({ hoy = hoyChile() } = {}) {
             AND NULLIF(TRIM(cm.folio), '') IS NOT NULL
             AND cm.fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date
             AND e.es_principal IS NOT TRUE
+            -- Prometió pagar y la fecha no llega: se espera (05-12-2026).
+            AND NOT EXISTS (SELECT 1 FROM cobro_gestion g WHERE g.tipo = 'promesa' AND g.promesa_estado = 'pendiente'
+                             AND g.promesa_fecha >= (now() AT TIME ZONE 'America/Santiago')::date
+                             AND (g.cobro_id = cm.id OR (g.cobro_id IS NULL AND g.empresa_id = cm.empresa_id)))
           ORDER BY cm.fecha_vencimiento ASC
           LIMIT $2`, [c.organizacion_id, TOPE_AUTOMATICO]);
       const usuario = { organizacionId: c.organizacion_id, usuarioId: null, nombre: 'Recordatorio programado' };
@@ -89,6 +94,7 @@ export async function pasadaRecordatorios({ hoy = hoyChile() } = {}) {
 let tarea = null;
 export function iniciarRecordatoriosProgramados() {
   if (tarea) return;
+  iniciarReglasCorreo();
   tarea = cron.schedule(HORARIO, () => { pasadaRecordatorios(); }, { timezone: 'America/Santiago' });
   console.log('📨 Recordatorios de pago programados: se revisan a las 10:00 (solo organizaciones que los activaron).');
 }

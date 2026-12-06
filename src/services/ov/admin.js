@@ -814,6 +814,41 @@ export async function marcarInterna(organizacionId, id, interna, usuario = {}) {
   return s;
 }
 
+/**
+ * INVITAR A TERMINAR LA COMPRA · 05-12-2026
+ * Para quien llegó hasta el pago y no siguió. Primero se RESERVA (dos clics
+ * seguidos no mandan dos correos) y se suelta la base; recién ahí se envía. Si
+ * el envío falla, la reserva se borra.
+ */
+export const INVITACION = 'Invitación a terminar la compra enviada';
+export const MAX_INVITACIONES = 2;
+export async function invitarATerminar(organizacionId, id, usuario = {}, envio) {
+  exigirUuid(id);
+  const r = await enTransaccion(async (c) => {
+    const { rows: [s] } = await c.query('SELECT * FROM ov_solicitud WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid FOR UPDATE', [id, organizacionId]);
+    if (!s) throw new ErrorOv('No existe esa solicitud.', 404);
+    const { rows: [p] } = await c.query('SELECT estado FROM pago_flow WHERE id = $1', [s.pago_flow_id]);
+    if (s.pagado_at || p?.estado === 'pagado') throw new ErrorOv('Ya pagó: no hay que invitarlo a pagar.', 409);
+    if (!['iniciada', 'pago_pendiente', 'pago_rechazado'].includes(s.estado)) throw new ErrorOv('Esta solicitud ya no está esperando el pago.', 409);
+    const { rows: [e] } = await c.query(
+      `SELECT count(*)::int AS n, bool_or(created_at > now() - interval '24 hours') AS reciente
+         FROM ov_evento WHERE solicitud_id = $1 AND detalle LIKE $2`, [id, `${INVITACION}%`]);
+    if (e.n >= MAX_INVITACIONES) throw new ErrorOv(`Ya se le invitó ${e.n} veces. Mejor llámalo o escríbele por WhatsApp.`, 409);
+    if (e.reciente) throw new ErrorOv('Ya se le invitó en las últimas 24 horas.', 409);
+    const t = tokenDe(s);
+    if (!t) throw new ErrorOv('No se puede leer el acceso del cliente (revisa ENCRYPTION_KEY).', 503);
+    const { rows: [ev] } = await c.query(
+      `INSERT INTO ov_evento (solicitud_id, de, a, detalle, actor, usuario_id, created_at) VALUES ($1, $2, $2, $3, $4, $5::uuid, clock_timestamp()) RETURNING id`,
+      [s.id, s.estado, `${INVITACION} a ${s.correo}`, usuario.nombre || 'Equipo', usuario.usuarioId || null]);
+    return { s, t, evento: ev.id, quedan: MAX_INVITACIONES - e.n - 1 };
+  });
+  try { await correos.correoInvitarATerminar(r.s, r.t, envio); } catch (e) {
+    await pool.query('DELETE FROM ov_evento WHERE id = $1', [r.evento]);
+    throw e;
+  }
+  return { ok: true, enviadoA: r.s.correo, quedan: r.quedan };
+}
+
 /** Reenviar al cliente el enlace de su solicitud (por si perdió el correo). */
 export async function reenviarEnlace(organizacionId, id) {
   exigirUuid(id);

@@ -69,7 +69,12 @@ export const crear = async (req, res) => {
 
 export const ver = async (req, res) => {
   sinCache(res);
-  try { return res.json({ success: true, solicitud: await sol.verSolicitud(req.params.token) }); }
+  try {
+    const solicitud = await sol.verSolicitud(req.params.token);
+    // ¿Volvió después de invitarlo? Se avisa aparte: no frena la página.
+    import('../services/correo/reglas.js').then((r) => r.avisarVueltaOv(solicitud.codigo)).catch(() => {});
+    return res.json({ success: true, solicitud });
+  }
   catch (e) { return responderError(res, e, 'ver'); }
 };
 

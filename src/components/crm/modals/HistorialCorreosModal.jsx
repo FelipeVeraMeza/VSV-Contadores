@@ -243,6 +243,11 @@ export const HistorialCorreos = ({ onClose = null }) => {
                             )}
                         </div>
 
+                        {envios.some(e => e.variante === 'B') && (
+                            <p className="text-[11px] text-slate-600">
+                                {['A', 'B'].map(v => { const l = envios.filter(e => e.variante === v); return `Asunto ${v}: ${l.filter(e => e.abiertoAt).length} de ${l.length} abiertos`; }).join(' · ')}
+                            </p>
+                        )}
                         <div className="flex items-center gap-2">
                             <div className="relative flex-1">
                                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={13} />

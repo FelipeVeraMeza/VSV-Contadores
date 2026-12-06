@@ -115,6 +115,7 @@ const EditorRico = forwardRef(({ value, onChange, placeholder = '', minAlto = 26
             document.execCommand('insertText', false, texto);
             emitir();
         },
+        insertarHtml: (html) => { restaurar(); document.execCommand('insertHTML', false, html); emitir(); },
         enfocar: () => caja.current?.focus(),
     }));
 
@@ -128,6 +129,19 @@ const EditorRico = forwardRef(({ value, onChange, placeholder = '', minAlto = 26
             return;
         }
         cmd('createLink', url.trim());
+    };
+
+    const ponerBloque = (tipo) => {
+        restaurar();
+        const limpio = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+        if (tipo === 'separador') return cmd('insertHTML', '<hr><p><br></p>');
+        if (tipo === 'destacado') return cmd('insertHTML', '<p style="background-color:#ecfdf3;font-weight:600">Escribe aquí lo más importante</p><p><br></p>');
+        if (tipo !== 'boton') return undefined;
+        const texto = window.prompt('¿Qué dice el botón?', 'Ver más'); if (!texto) return undefined;
+        const url = window.prompt('¿A qué dirección lleva?', 'https://'); if (!url) return undefined;
+        if (!/^https:\/\/.+\..+/i.test(url.trim())) return window.alert('La dirección tiene que empezar con https://');
+        restaurar();
+        return cmd('insertHTML', `<p><a href="${limpio(url.trim())}" style="background-color:#178a3d;color:#ffffff">${limpio(texto)}</a></p><p><br></p>`);
     };
 
     const pegarPlano = (e) => {
@@ -180,6 +194,10 @@ const EditorRico = forwardRef(({ value, onChange, placeholder = '', minAlto = 26
                 <Boton onClick={() => cmd('justifyRight')} title="Derecha"><AlignRight size={14} /></Boton>
                 <Separador />
                 <Boton onClick={ponerEnlace} title="Insertar enlace"><Link2 size={14} /></Boton>
+                <select aria-label="Insertar un bloque" title="Insertar un bloque" value="" onMouseDown={recordar} onChange={(e) => ponerBloque(e.target.value)}
+                    className="h-7 text-[11px] text-slate-600 bg-transparent border border-[#efe8dd] rounded-md px-1">
+                    <option value="">Bloque</option><option value="boton">Botón</option><option value="destacado">Texto destacado</option><option value="separador">Línea</option>
+                </select>
                 <Boton onClick={() => cmd('removeFormat')} title="Quitar formato"><Eraser size={14} /></Boton>
             </div>
 

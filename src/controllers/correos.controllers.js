@@ -28,10 +28,13 @@ import { registrar } from '../utils/bitacora.js';
 import { notificar } from '../utils/notificaciones.js';
 import { enviarCorreo, correoConfigurado } from '../utils/mailer.js';
 import { cancelarProgramado } from '../services/correo/resendApi.js';
-import { validarProgramado } from '../lib/correoResend.js';
+import { validarProgramado, urlBajaApiDesde } from '../lib/correoResend.js';
+import { numeroDe, primerNombre, proximaHora } from '../lib/correoReglas.js';
+import { leerReglas } from '../services/correo/reglas.js';
+import { botonInteres } from '../services/correo/interes.js';
 import { decrypt } from '../utils/crypto.js';
 import {
-    esHtmlCorreo, sanitizarHtmlCorreo, cuerpoVacio, escaparValor,
+    esHtmlCorreo, sanitizarHtmlCorreo, cuerpoVacio, textoPlanoDeHtml, escaparValor,
 } from '../utils/htmlCorreo.js';
 import crypto from 'node:crypto';
 import { montosDeCobro, saldoDeCobro } from '../lib/montosCobro.js';
@@ -254,6 +257,10 @@ const montosImpago = (e) => montosDeCobro(cobroImpago(e));
 
 export const CAMPOS = [
     { marca: 'empresa',      etiqueta: 'Razón social',        ejemplo: 'TRANSPORTES CONTE XPRESS SPA', valor: (e) => e.razon_social || '' },
+    // «FERNANDA LUCIA COLPIANTE» → «Fernanda» (05-12-2026).
+    { marca: 'nombre',       etiqueta: 'Nombre de pila',       ejemplo: 'Juan',       valor: (e) => primerNombre(e.nombre_rep) },
+    // Todas las facturas impagas, en una línea por factura.
+    { marca: 'estado_cuenta', etiqueta: 'Estado de cuenta',    ejemplo: 'N° 1232 por $59.500, vence el 06/09/2026', valor: (e) => e.estado_cuenta || '' },
     { marca: 'rut',          etiqueta: 'RUT de la empresa',   ejemplo: '76.123.456-7',                 valor: (e) => rutLegible(e.rut_encrypted) },
     { marca: 'plan',         etiqueta: 'Plan contratado',     ejemplo: 'FULL EMPRENDEDOR',             valor: (e) => e.plan_nombre || 'FREE' },
     { marca: 'valor_plan',   etiqueta: 'Valor del plan',      ejemplo: '$190.000',                     valor: (e) => pesos(e.honorario_neto) },
@@ -659,6 +666,14 @@ const empresasDe = async (ids, organizacionId) => {
                 imp.id AS cobro_impago, imp.monto_esperado AS esperado_impago,
                 imp.monto_anulado AS anulado_impago, imp.tipo_dte AS tipo_dte_impago,
                 imp.abonado AS abonado_impago,
+                (SELECT string_agg('N° ' || x.folio || ' por $' || replace(to_char(x.falta, 'FM999G999G999'), ',', '.')
+                            || COALESCE(', vence el ' || to_char(x.fecha_vencimiento, 'DD/MM/YYYY'), ''), '; ' ORDER BY x.fecha_vencimiento)
+                   FROM (SELECT cm.folio, cm.fecha_vencimiento, GREATEST(0,
+                            ROUND(CASE WHEN cm.monto_facturado IS NULL THEN cm.monto_esperado ELSE GREATEST(0, cm.monto_facturado - COALESCE(cm.monto_anulado, 0)) END
+                                  * CASE WHEN cm.tipo_dte::text IN ('34', '41') THEN 1 ELSE 1.19 END)
+                            - COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = cm.id), 0)) AS falta
+                           FROM cobro_mensual cm WHERE cm.empresa_id = e.id AND cm.estado = 'PENDIENTE_PAGO' AND NULLIF(TRIM(cm.folio), '') IS NOT NULL) x
+                  WHERE x.falta > 0) AS estado_cuenta,
                 -- Dirección, comuna y teléfono (30-11-2026): la casa matriz, o
                 -- la primera sucursal; el teléfono de la empresa o su WhatsApp.
                 (SELECT s.direccion FROM sucursal s WHERE s.empresa_id = e.id
@@ -757,9 +772,17 @@ const cuerpoComoHtml = (cuerpo) => esHtmlCorreo(cuerpo)
     : enlaces(escapar(cuerpo)).split(/\n{2,}/)
         .map(p => `<p style="margin:0 0 14px">${p.replace(/\n/g, '<br>')}</p>`).join('');
 
-export const armarHtml = (cuerpo, firma, firmaImagen, urlBaja) => `
+// Un enlace con color de fondo es un botón: el saneador deja el color y aquí se
+// le da la forma, para que nadie pueda meter otros estilos en el correo.
+const botones = (html) => html.replace(/<a ([^>]*?)style="([^"]*background-color[^"]*)"/gi,
+    '<a $1style="$2;display:inline-block;padding:11px 20px;border-radius:6px;text-decoration:none;font-weight:600"');
+const urlPreferencias = (urlBaja) => urlBajaApiDesde(urlBaja, process.env.PUBLIC_API_URL || 'https://vsv-contadores-production-b077.up.railway.app/api')
+    ?.replace('/baja?', '/baja/preferencias?');
+
+// `extra`: HTML armado por el sistema (el botón «Me interesa»). Nunca texto de la persona.
+export const armarHtml = (cuerpo, firma, firmaImagen, urlBaja, extra = '') => `
 <div style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;line-height:1.6;color:#1f2937;max-width:600px">
-  ${cuerpoComoHtml(cuerpo)}
+  ${botones(cuerpoComoHtml(cuerpo))}${extra}
   ${(firma || imagenValida(firmaImagen)) ? `
   <div style="margin-top:22px;padding-top:14px;border-top:1px solid #e5e7eb;color:#6b7280;font-size:12px">
     ${/* El texto va ARRIBA de la imagen: «Saludos cordiales, Equipo Simple Pyme»
@@ -774,7 +797,7 @@ export const armarHtml = (cuerpo, firma, firmaImagen, urlBaja) => `
   <div style="margin-top:18px;padding-top:12px;border-top:1px solid #f3f4f6;color:#9ca3af;font-size:11px;line-height:1.5">
     Recibes este correo porque eres cliente de VSV Contadores.<br>
     Si no deseas recibir más correos como este,
-    <a href="${urlBaja}" style="color:#9ca3af;text-decoration:underline">cancela tu suscripción aquí</a>.
+    <a href="${urlBaja}" style="color:#9ca3af;text-decoration:underline">cancela tu suscripción aquí</a>${urlPreferencias(urlBaja) ? ` o <a href="${urlPreferencias(urlBaja)}" style="color:#9ca3af;text-decoration:underline">elige qué quieres recibir</a>` : ''}.
   </div>` : ''}
 </div>`;
 
@@ -892,7 +915,7 @@ const marcarEnvio = async (envioId, estado, motivo, proveedorId = null) => {
 
 // La dirección pública donde el cliente se da de baja. Sale del frontend porque
 // es una página que ve una persona, no una llamada de la API.
-const urlBajaPara = (correo, org) => {
+export const urlBajaPara = (correo, org) => {
     const base = (process.env.FRONTEND_URL || FRONTEND_URL).replace(/\/$/, '');
     return `${base}/baja?t=${encodeURIComponent(tokenBaja(correo, org))}`;
 };
@@ -1173,6 +1196,14 @@ export const guardarPlantillaCorreo = async (req, res) => {
             dueño,
         ];
 
+        // La versión que se está reemplazando queda guardada (05-12-2026).
+        if (id) await pool.query(
+            `INSERT INTO correo_plantilla_version (plantilla_id, asunto, cuerpo, guardada_por)
+             SELECT id, asunto, cuerpo, $3 FROM correo_plantilla
+              WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid AND (asunto, cuerpo) IS DISTINCT FROM ($4::varchar, $5::text)
+                AND (usuario_id IS NULL OR usuario_id = $6)`,
+            [id, req.user?.organizacionId || null, req.user?.nombre || null, asunto.trim().slice(0, 300), cuerpo.trim(), req.user?.usuarioId || null]);
+
         const { rows } = id
             ? await pool.query(
                 `UPDATE correo_plantilla
@@ -1380,7 +1411,7 @@ export const detalleCampana = async (req, res) => {
             // llegó?». Reconstruirlo hoy con la plantilla daría otro texto: el
             // plan del cliente, o las cifras del mes, pudieron cambiar.
             `SELECT e.razon_social, e.destinatario, e.estado, e.motivo, e.enviado_at,
-                    e.asunto_final, e.cuerpo_final, e.estado_entrega, e.abierto_at, e.clic_at, e.entregado_at
+                    e.asunto_final, e.cuerpo_final, e.estado_entrega, e.abierto_at, e.clic_at, e.entregado_at, e.variante
                FROM correo_envio e
                JOIN correo_campana c ON c.id = e.campana_id
               WHERE e.campana_id = $1
@@ -1568,6 +1599,7 @@ export const enviarCampana = async (req, res) => {
         const {
             empresaIds, asunto, cuerpo: cuerpoCrudo, firma, firmaImagen, soloPrueba, plantillaId,
             adjuntos, correoPrueba, filas, columnaCorreo, programarPara,
+            comercial, botonInteresa, asuntoB, mejorHora,
         } = req.body || {};
 
         // ENVÍO CON HORA (04-12-2026): Resend lo guarda y lo suelta a esa hora.
@@ -1647,6 +1679,13 @@ export const enviarCampana = async (req, res) => {
 
         const org = req.user?.organizacionId || null;
 
+        // Quién puede enviar masivos, si se limitó (05-12-2026).
+        const reglas = org ? await leerReglas(org) : {};
+        const permitidos = reglas.permiso_masivo?.activa ? reglas.permiso_masivo.config?.personas || [] : [];
+        if (!soloPrueba && permitidos.length && !permitidos.includes(req.user?.usuarioId)) {
+            return res.status(403).json({ success: false, message: 'No tienes permiso para enviar correos masivos. Pídeselo a otro administrador.' });
+        }
+
         // Se respeta a quien pidió no recibir más. Va acá, en el servidor, y no
         // en la pantalla: es la única forma de que no se salte por descuido.
         const bajas = await bajasDe(org);
@@ -1704,6 +1743,36 @@ export const enviarCampana = async (req, res) => {
                     cobroImpago: e.cobro_impago || null,
                 }))
                 .filter(e => e.correos.length > 0);
+        }
+
+        // UNA OFERTA no va a quien pidió no recibirlas, y quien tiene varias
+        // empresas con el mismo correo recibe una sola (05-12-2026).
+        if (comercial && !soloPrueba) {
+            const { rows: no } = await pool.query(
+                'SELECT lower(correo) AS c FROM correo_preferencia WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND NOT ofertas', [org]);
+            const fuera = new Set(no.map(x => x.c));
+            conCorreo = conCorreo.filter(d => {
+                const mios = d.correos.map(x => x.toLowerCase());
+                if (mios.some(x => fuera.has(x))) return false;
+                mios.forEach(x => fuera.add(x));
+                return true;
+            });
+        }
+        // Dos asuntos: la mitad recibe cada uno.
+        const segundo = !soloPrueba && typeof asuntoB === 'string' && asuntoB.trim() && asuntoB.trim() !== asunto.trim() ? asuntoB.trim() : null;
+        if (segundo) {
+            if (marcasDesconocidas(segundo).filter(m => !marcasDePlanilla.has(normalizarMarca(m))).length) {
+                return res.status(400).json({ success: false, message: 'El segundo asunto usa un dato que no existe.' });
+            }
+            const porId = desdeExcel ? null : new Map((await empresasDe(conCorreo.map(d => d.empresaId), org)).map(e => [e.id, e]));
+            const datosDe = desdeExcel ? new Map(desdePlanilla(filas, columnaCorreo).destinatarios.map(x => [x.correos.join(), x.datos])) : null;
+            conCorreo.forEach((d, i) => {
+                d.variante = i % 2 ? 'B' : 'A';
+                if (i % 2 === 0) return;
+                if (porId) d.asuntoFinal = combinar(segundo, porId.get(d.empresaId));
+                else if (datosDe.has(d.correos.join())) d.asuntoFinal = combinarFila(segundo, datosDe.get(d.correos.join()));
+                else d.variante = 'A';
+            });
         }
 
         if (!conCorreo.length) {
@@ -1770,7 +1839,43 @@ export const enviarCampana = async (req, res) => {
             });
         }
 
+        // SEGUNDA APROBACIÓN: avisos de suspensión y envíos grandes (05-12-2026).
+        // La huella es de ESTE texto a ESTAS personas: si cambia algo, se pide de nuevo.
+        if (!soloPrueba && reglas.doble_aprobacion?.activa) {
+            const suspension = /suspen(der|dido|sión|sion)/i.test(`${asunto} ${textoPlanoDeHtml(cuerpo)}`);
+            if (suspension || conCorreo.length > numeroDe('doble_aprobacion', reglas.doble_aprobacion.config)) {
+                const { rows: [ap] } = await pool.query(
+                    `SELECT 1 FROM correo_aprobacion WHERE organizacion_id = $1 AND huella = $2 AND estado = 'aprobada'
+                        AND revisada_por <> $3 AND revisada_at > now() - interval '24 hours'`, [org, huella, req.user?.usuarioId]);
+                if (!ap) {
+                    const motivo = suspension ? 'Aviso de suspensión' : `Envío a ${conCorreo.length} personas`;
+                    const { rowCount } = await pool.query(
+                        `INSERT INTO correo_aprobacion (organizacion_id, huella, asunto, cuerpo, total, motivo, pedida_por)
+                         VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
+                        [org, huella, asunto.trim().slice(0, 300), cuerpo, conCorreo.length, motivo, req.user?.usuarioId]);
+                    if (rowCount) {
+                        const { rows: otros } = await pool.query(
+                            `SELECT id FROM usuario WHERE organizacion_id = $1 AND activo AND rol::text = 'Administrador' AND id <> $2`, [org, req.user?.usuarioId]);
+                        for (const o of otros) await notificar({ para: o.id, actor: req.user, organizacionId: org, tipo: 'correo_aprobar', prioridad: 'alta',
+                            titulo: `${req.user?.nombre || 'Alguien'} pide aprobar un correo`, descripcion: `${motivo}: «${asunto.trim().slice(0, 80)}». Está en Comunicaciones → Correo → Automático.` });
+                    }
+                    return res.status(409).json({ success: false, esperaAprobacion: true, message: 'Otro administrador tiene que aprobarlo. Ya se le avisó; cuando lo apruebe, vuelve a apretar Enviar.' });
+                }
+            }
+        }
+
+        // A la hora en que cada cliente suele abrir; sin datos, a las 10.
+        if (mejorHora && !soloPrueba && !programadoPara) {
+            const { rows: hs } = await pool.query(
+                `SELECT empresa_id, mode() WITHIN GROUP (ORDER BY extract(hour FROM abierto_at AT TIME ZONE 'America/Santiago'))::int AS h
+                   FROM correo_envio WHERE abierto_at IS NOT NULL AND empresa_id = ANY($1::uuid[]) GROUP BY 1 HAVING count(*) >= 3`,
+                [conCorreo.map(d => d.empresaId).filter(Boolean)]);
+            const horas = new Map(hs.map(x => [x.empresa_id, x.h]));
+            for (const d of conCorreo) d.cuando = proximaHora(horas.get(d.empresaId) ?? 10);
+        }
+
         const lista = soloPrueba ? conCorreo.slice(0, 1) : conCorreo;
+        const ultimaHora = lista.map(d => d.cuando).filter(Boolean).sort().pop() || programadoPara;
 
         // La campaña queda registrada ANTES de mandar el primero: si el servidor
         // se cae a media corrida, al menos se sabe qué se estaba enviando y a
@@ -1800,11 +1905,11 @@ export const enviarCampana = async (req, res) => {
             const { rows: env } = await pool.query(
                 `INSERT INTO correo_envio
                     (campana_id, organizacion_id, empresa_id, razon_social, destinatario,
-                     asunto_final, cuerpo_final, es_prueba, con_copia)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+                     asunto_final, cuerpo_final, es_prueba, con_copia, comercial, variante, tipo)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'campana') RETURNING id`,
                 [campanaId, org, d.empresaId, d.razonSocial,
                  soloPrueba ? destinoPrueba : d.correos.join(', '),
-                 d.asuntoFinal.slice(0, 300), d.cuerpoFinal, !!soloPrueba, !!copiaA]);
+                 d.asuntoFinal.slice(0, 300), d.cuerpoFinal, !!soloPrueba, !!copiaA, !!comercial, d.variante || null]);
             d.envioId = env[0].id;
         }
 
@@ -1915,7 +2020,7 @@ export const enviarCampana = async (req, res) => {
                             // Resend, y la respuesta del cliente se amarra a ella.
                             registro: { envioId: d.envioId, tipo: 'campana' },
                             etiquetas: { campana: campanaId },
-                            ...(programadoPara ? { programadoPara } : {}),
+                            ...(d.cuando || programadoPara ? { programadoPara: d.cuando || programadoPara } : {}),
                             // «Darse de baja» de Gmail. En la prueba no va.
                             ...(soloPrueba ? {} : { urlBaja: urlBajaPara(d.correos, org) }),
                             // Sale desde la dirección de quien lo mandó, no desde una
@@ -1934,14 +2039,15 @@ export const enviarCampana = async (req, res) => {
                             // a la casilla interna y dejaría de recibir pruebas.
                             html: armarHtml(
                                 d.cuerpoFinal, firmaFinal, firmaImgFinal,
-                                soloPrueba ? null : urlBajaPara(d.correos, org)
+                                soloPrueba ? null : urlBajaPara(d.correos, org),
+                                botonInteresa ? botonInteres(d.envioId) : ''
                             ),
                             ...(paraEnviar.length ? { attachments: paraEnviar } : {}),
                     };
                     try {
                         await enviarCorreo(opciones);
                         estadoCampana.enviados++;
-                        await marcarEnvio(d.envioId, programadoPara ? 'programado' : 'enviado', null, opciones.proveedorId);
+                        await marcarEnvio(d.envioId, d.cuando || programadoPara ? 'programado' : 'enviado', null, opciones.proveedorId);
                     } catch (err) {
                         estadoCampana.fallidos++;
                         estadoCampana.errores.push({ razonSocial: d.razonSocial, error: err.message });
@@ -1960,8 +2066,8 @@ export const enviarCampana = async (req, res) => {
                 `UPDATE correo_campana
                     SET estado = $2, enviados = $3, fallidos = $4, terminada_at = now(), programada_para = $5
                   WHERE id = $1`,
-                [campanaId, estadoCampana.detener ? 'detenida' : (programadoPara && estadoCampana.enviados ? 'programada' : 'terminada'),
-                 estadoCampana.enviados, estadoCampana.fallidos, programadoPara]).catch(() => {});
+                [campanaId, estadoCampana.detener ? 'detenida' : (ultimaHora && estadoCampana.enviados ? 'programada' : 'terminada'),
+                 estadoCampana.enviados, estadoCampana.fallidos, ultimaHora]).catch(() => {});
             estadoCampana.activo = false;
             estadoCampana.finalizado = true;
             estadoCampana.empresaActual = null;

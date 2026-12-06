@@ -21,6 +21,7 @@ import {
     Building2, ChevronLeft, LayoutList, FlaskConical, Mail,
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
+import { abrirConstancia } from '@/components/comunicaciones/constancia';
 import { estadoEntrega } from '@/components/comunicaciones/estadoEntrega';
 import CuerpoCorreo from '@/components/comunicaciones/CuerpoCorreo';
 import { HistorialCorreos } from '@/components/crm/modals/HistorialCorreosModal';
@@ -235,6 +236,8 @@ const Enviados = () => {
                                 <button onClick={() => setAbierto(null)}
                                     className="lg:hidden text-slate-400 hover:text-slate-700 mt-0.5"><ChevronLeft size={16} /></button>
                                 <p className="text-base font-black text-slate-900 flex-1 min-w-0">{abierto.asuntoFinal}</p>
+                                <button onClick={() => abrirConstancia(abierto) || toast({ variant: 'destructive', title: 'El navegador bloqueó la ventana' })}
+                                    className="shrink-0 text-xs font-semibold text-emerald-700 mt-1">Constancia</button>
                                 {abierto.esPrueba && (
                                     <span className="text-[9px] font-black uppercase tracking-wider text-slate-500 bg-slate-500/10 border border-slate-400/30 rounded px-1.5 py-0.5 mt-1 inline-flex items-center gap-1">
                                         <FlaskConical size={10} /> Prueba

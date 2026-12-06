@@ -111,6 +111,25 @@ export function correoEnlaceSolicitud(s, token, envio) {
   }, [], envio, s);
 }
 
+/**
+ * «QUEDASTE A UN PASO» · 05-12-2026
+ * A quien empezó a contratar y no pagó. Lo manda una persona con el botón
+ * «Invitar a terminar»; los topes están en admin.js (invitarATerminar).
+ */
+export function correoInvitarATerminar(s, token, envio) {
+  const plan = planDeSolicitud(s);
+  return enviar({
+    to: s.correo,
+    subject: '¿Te ayudamos a terminar tu oficina virtual?',
+    html: marco('Quedaste a un paso de tu oficina virtual', `
+      <p>Hola. Vimos que te interesó nuestra oficina virtual en Providencia y alcanzaste a dejar tu solicitud lista. <strong>La guardamos para ti</strong>: puedes seguir justo donde quedaste.</p>
+      <p>Son <strong>${esc(pesos(s.monto || plan.total))}</strong> por ${esc(plan.plazoLargo)}, IVA incluido. La firma electrónica del contrato va en el precio.</p>
+      ${boton(enlaceSolicitud(token), 'Terminar mi contratación')}
+      <p><strong>¿Te quedó una duda o tuviste un problema al pagar?</strong> Responde este correo y te ayudamos.</p>
+      <p style="font-size:13px;color:#6b7280">Si ya no te interesa, no tienes que hacer nada.</p>`),
+  }, [], envio, s);
+}
+
 export function correoAceptado(s, token, pdfAceptado, envio) {
   return enviar({
     to: destinatarios(s),

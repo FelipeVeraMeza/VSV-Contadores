@@ -26,11 +26,12 @@
 // ============================================================================
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-    PenSquare, Inbox, Star, Building2, Send, Archive, Loader2,
+    PenSquare, Inbox, Star, Building2, Send, Archive, Loader2, Zap,
 } from 'lucide-react';
 import BandejaEntrada from '@/components/comunicaciones/BandejaEntrada';
 import EnvioCorreos from '@/components/crm/views/EnvioCorreos';
 import Enviados from '@/components/comunicaciones/Enviados';
+import CorreoAutomatico from '@/components/comunicaciones/CorreoAutomatico';
 import { cuotaCorreoApi } from '@/services/correosService';
 
 const getUser = () => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } };
@@ -50,6 +51,7 @@ const CARPETAS = [
     { id: 'destacados', nombre: 'Destacados',  icono: Star,      filtro: 'destacados' },
     { id: 'clientes',   nombre: 'De clientes', icono: Building2, filtro: 'clientes' },
     { id: 'archivados', nombre: 'Archivados',  icono: Archive,   filtro: 'archivados' },
+    { id: 'automatico', nombre: 'Automático',  icono: Zap,       filtro: null },
 ];
 
 const ClienteCorreo = () => {
@@ -173,7 +175,7 @@ const ClienteCorreo = () => {
                             <EnvioCorreos />
                         </div>
                     )}
-                    {redactando ? null : activa.id === 'enviados' ? (
+                    {redactando ? null : activa.id === 'automatico' ? <CorreoAutomatico /> : activa.id === 'enviados' ? (
                         <Enviados />
                     ) : (
                         <BandejaEntrada

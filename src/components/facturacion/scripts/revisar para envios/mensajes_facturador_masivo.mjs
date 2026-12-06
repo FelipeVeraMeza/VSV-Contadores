@@ -17,6 +17,7 @@ import {
     htmlATexto, etiquetasResend, encabezadosBaja, urlBajaApiDesde,
     direccionRespuesta, unirResponderA, tipoValido,
 } from '../../../../lib/correoResend.js';
+import { conMarca } from '../../../../lib/correoReglas.js';
 
 // Sin «onboarding@resend.dev» (04-12-2026): ver enviarPorResend.
 const REMITENTE_POR_OMISION = '"Matias Olivos" <matias.olivos@vsvconsultores.com>';
@@ -647,7 +648,8 @@ export async function enviarConReintentos(mailOptions) {
 
 // Lo que el proveedor necesita y que no depende de la vía.
 function prepararCorreo(m, { envioId, tipo, reg }) {
-    const salida = { ...m };
+    // El texto plano sale del correo sin la cabecera de marca.
+    const salida = { ...m, text: m.text || htmlATexto(m.html), html: conMarca(m.html, tipo) };
     // Masivos: «darse de baja con un clic» que piden Gmail y Yahoo.
     const urlApi = urlBajaApiDesde(m.urlBaja, PUBLIC_API_CORREO);
     salida.headers = { ...(m.headers || {}), ...encabezadosBaja(urlApi) };

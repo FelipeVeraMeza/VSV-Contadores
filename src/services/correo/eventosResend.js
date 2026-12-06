@@ -79,10 +79,12 @@ export async function procesarEvento({ svixId, evento, pedirCuerpo = verRecibido
                     `INSERT INTO correo_invalido (organizacion_id, correo, empresa_id, motivo, envio_id)
                      VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
                     [f.organizacion_id, unica, f.empresa_id, cambios.columnas.rebote_detalle, f.id]);
+                const { rows: [tel] } = await c.query("SELECT COALESCE(NULLIF(whatsapp, ''), telefono_corporativo) AS t FROM empresa WHERE id = $1", [f.empresa_id]);
+                const fono = String(tel?.t || '').replace(/\D/g, '');
                 despues.push(() => avisar(f, {
                     tipo: 'correo_rebotado', prioridad: 'alta',
                     titulo: `Correo rebotado: ${f.razon_social || f.destinatario}`,
-                    descripcion: `${f.destinatario} no existe o no recibe correos. Corrige la dirección en su ficha.`,
+                    descripcion: `${f.destinatario} no existe o no recibe correos. Corrige la dirección en su ficha.${fono.length >= 8 ? ` Mientras, escríbele por WhatsApp: https://wa.me/${fono.length === 9 ? `56${fono}` : fono}` : ''}`,
                 }));
             }
             if (tipo === 'email.complained' && unica) await c.query(

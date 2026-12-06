@@ -8,7 +8,8 @@
 // La seguridad no está en la sesión sino en la FIRMA del token: sin ella no se
 // puede dar de baja a una dirección arbitraria escribiéndola en la URL.
 // ============================================================================
-import { Router } from 'express';
+import express, { Router } from 'express';
+import { verInteres, confirmarInteres, verPreferencias, guardarPreferencias } from '../controllers/correoPublico.controllers.js';
 import { verBaja, confirmarBaja } from '../controllers/baja.controllers.js';
 
 const router = Router();
@@ -20,5 +21,12 @@ router.get('/', verBaja);
 // y antivirus PRE-VISITAN los enlaces para revisarlos, y con un GET que da de
 // baja, el cliente quedaría desuscrito sin haber pulsado nada.
 router.post('/', confirmarBaja);
+
+// «Me interesa» y «qué quiero recibir» (05-12-2026): formularios simples.
+const formulario = express.urlencoded({ extended: false, limit: '10kb' });
+router.get('/interes', verInteres);
+router.post('/interes', formulario, confirmarInteres);
+router.get('/preferencias', verPreferencias);
+router.post('/preferencias', formulario, guardarPreferencias);
 
 export default router;

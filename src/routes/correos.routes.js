@@ -14,6 +14,8 @@ import {
     sincronizarBandejaController, progresoBandeja, responderCorreoRecibido,
     listarEnviados, detalleEnviado,
 } from '../controllers/bandeja.controllers.js';
+import * as auto from '../controllers/correoReglas.controllers.js';
+import { segmentosCorreo } from '../controllers/segmentosCorreo.controllers.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { uuidValido } from '../middleware/uuid.middleware.js';
 import { envioMasivoLimiter } from '../config/security.js';
@@ -25,6 +27,23 @@ validarUuidParams(router);
 
 // Qué datos se pueden insertar en el texto ({{empresa}}, {{plan}}, …).
 router.get('/campos', camposDisponibles);
+
+// Los grupos de clientes para los «Casos» de Correo Masivo.
+router.get('/segmentos', requireAdmin, segmentosCorreo);
+
+// Correo → Automático (05-12-2026).
+router.get('/reglas', requireAdmin, auto.verReglas);
+router.put('/reglas/:clave', requireAdmin, auto.cambiarRegla);
+router.get('/informe', requireAdmin, auto.informe);
+router.post('/redactar', requireAdmin, auto.redactar);
+router.get('/aprobaciones', requireAdmin, auto.verAprobaciones);
+router.post('/aprobaciones/:id', requireAdmin, auto.decidirAprobacion);
+router.get('/versiones', requireAdmin, auto.versiones);
+router.post('/versiones/:id/restaurar', requireAdmin, auto.restaurarVersion);
+router.get('/archivos', requireAdmin, auto.archivos);
+router.post('/archivos', requireAdmin, auto.guardarArchivo);
+router.get('/archivos/:id', requireAdmin, auto.archivo);
+router.delete('/archivos/:id', requireAdmin, auto.borrarArchivo);
 
 // Cuántos correos quedan hoy. Se consulta al entrar y después de cada envío.
 router.get('/cuota', requireAdmin, cuotaController);

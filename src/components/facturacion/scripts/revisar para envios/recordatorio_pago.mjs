@@ -12,6 +12,7 @@
 // Se dispara desde un botón en Facturación (endpoint /dte/enviar-recordatorios).
 // =====================================================================
 import crypto from 'node:crypto';
+import { etapaRecordatorio, TEXTO_ETAPA } from '../../../../lib/correoReglas.js';
 import 'dotenv/config';
 import { pool } from '../../../../database/db.js';
 import { enviarConReintentos, ENLACE_FLOW_GENERICO } from './mensajes_facturador_masivo.mjs';
@@ -220,6 +221,9 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
                 -- cliente ya está pagada; no se le recuerda.
                 EXISTS (SELECT 1 FROM pago_flow p WHERE p.cobro_id = c.id AND p.estado = 'pagado'
                           AND p.revision = 'por_revisar') AS "pagadoPorFlow",
+                -- Días distintos en que ya se le recordó ESTA factura.
+                (SELECT count(DISTINCT (g.created_at AT TIME ZONE 'America/Santiago')::date)::int FROM cobro_gestion g
+                  WHERE g.cobro_id = c.id AND g.tipo = 'correo' AND g.texto LIKE 'Recordatorio de pago%') AS "avisosPrevios",
                 c.monto_facturado    AS "monto",
                 -- El TOTAL con IVA del documento real: es lo que el cliente
                 -- tiene que transferir. La columna monto_facturado es neto.
@@ -339,7 +343,10 @@ export function construirCorreoRecordatorio(razonSocial, {
     // Cuándo venció, si ya venció (23-11-2026): el correo lo dice en vez de
     // pedir pagar «a más tardar» en una fecha que ya pasó.
     vencidaEl = null,
+    // 1, 2 o 3: el tono sube con cada aviso de la MISMA factura (05-12-2026).
+    etapa = 1,
 } = {}) {
+    const tono = TEXTO_ETAPA[etapa] || TEXTO_ETAPA[1];
     const nombre = razonSocial || 'Estimado cliente';
     const fmt = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
 
@@ -355,7 +362,7 @@ export function construirCorreoRecordatorio(razonSocial, {
     // El asunto lleva el folio: en la bandeja del cliente se distingue de los
     // otros recordatorios sin tener que abrirlo.
     const asunto = folio
-        ? `Recordatorio de pago – Factura N°${folio}${mesTexto ? ` (${mesTexto})` : ''}`
+        ? `${tono.asunto} – Factura N°${folio}${mesTexto ? ` (${mesTexto})` : ''}`
         : 'Recordatorio de pago – Factura servicio contable';
 
     // El detalle solo aparece si hay datos: un correo con "factura N°null" es
@@ -368,7 +375,7 @@ export function construirCorreoRecordatorio(razonSocial, {
 
     const texto = `Estimados ${nombre}:
 
-Junto con saludar, le recordamos que se encuentra pendiente el pago de la factura correspondiente al servicio de contabilidad mensual contratado por la empresa.
+${tono.inicio}
 ${detalle ? `\n${detalle}\n` : ''}
 ${vencidaEl ? `Esta factura venció el ${vencidaEl}. ` : ''}Le solicitamos regularizar el pago a más tardar el ${fechaLimite}. Si ya realizó el pago, por favor ignore este mensaje y le agradecemos enviarnos el comprobante por este medio.
 
@@ -499,6 +506,7 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
             fechaLimite: limite.texto, vencidaEl: limite.vencidaEl,
             folio: dest.folio, monto: brutoAvisar, periodo: dest.periodo,
             enlacePago: flowDeEsta?.enlace || null,
+            etapa: etapaRecordatorio(dest.avisosPrevios, Boolean(limite.vencidaEl)),
         });
         const seguimientoId = crypto.randomUUID();
         const mailOptions = {

@@ -25,6 +25,9 @@ import {
     ChevronDown,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { autoCorreoApi } from '@/services/correosService';
+import { revisarCorreo } from '@/lib/correoReglas';
+import CasosCorreoModal from '@/components/crm/modals/CasosCorreoModal';
 import { toast } from '@/components/ui/use-toast';
 import LogoUploader from '@/components/ui/LogoUploader';
 import HistorialCorreosModal from '@/components/crm/modals/HistorialCorreosModal';
@@ -321,6 +324,44 @@ const EnvioCorreos = () => {
     const [correoPrueba, setCorreoPrueba] = useState('');
     // Vacío = sale ahora. Se guarda como lo da el navegador: hora local.
     const [programarPara, setProgramarPara] = useState('');
+    // comercial = es una oferta: respeta a quien no quiere recibirlas.
+    const SIN_OPCIONES = { comercial: false, botonInteresa: false, mejorHora: false, asuntoB: '' };
+    const [op, setOp] = useState(SIN_OPCIONES);
+    const [celular, setCelular] = useState(false);
+    // Segundos que quedan para arrepentirse antes de que salga.
+    const [cuenta, setCuenta] = useState(0);
+    const arrepentirse = useRef(null);
+    const [guardados, setGuardados] = useState([]);
+    const cargarGuardados = useCallback(async () => {
+        try { const d = await (await autoCorreoApi(getSessionId(), 'archivos')).json(); if (d.success) setGuardados(d.archivos); } catch { /* la lista es opcional */ }
+    }, []);
+    useEffect(() => { cargarGuardados(); }, [cargarGuardados]);
+    const usarGuardado = async (id) => {
+        try {
+            const d = await (await autoCorreoApi(getSessionId(), `archivos/${id}`)).json();
+            if (!d.success) throw new Error(d.message);
+            if (adjuntos.reduce((s, a) => s + (a.tamano || 0), 0) + d.archivo.tamano > 7 * 1024 * 1024) throw new Error('Los adjuntos sumarían más de 7 MB.');
+            setAdjuntos(p => [...p, d.archivo]);
+        } catch (e) { toast({ variant: 'destructive', title: 'No se pudo adjuntar', description: e.message }); }
+    };
+    const guardarArchivo = async (a) => {
+        const d = await (await autoCorreoApi(getSessionId(), 'archivos', 'POST', a)).json().catch(() => ({}));
+        toast({ variant: d.success ? undefined : 'destructive', title: d.success ? `«${a.nombre}» quedó guardado` : 'No se pudo guardar', description: d.message });
+        if (d.success) cargarGuardados();
+    };
+    const [pensando, setPensando] = useState(false);
+    const escribirConIA = async () => {
+        const tema = window.prompt('¿Qué quieres decirles? Por ejemplo: ofrecer remuneraciones a quienes van a contratar.'); if (!tema?.trim()) return;
+        if (conTexto(cuerpo) && !window.confirm('La IA va a reemplazar el texto actual. ¿Seguir?')) return;
+        setPensando(true);
+        try {
+            const marcas = modo === 'planilla' ? columnas.map(normalizarMarca) : ['nombre', 'empresa', 'plan', 'mes'];
+            const d = await (await autoCorreoApi(getSessionId(), 'redactar', 'POST', { tema, marcas })).json();
+            if (!d.success) throw new Error(d.message);
+            setPlantillaId(null); setAsunto(d.asunto); setCuerpo(aHtmlEditor(d.cuerpo));
+            toast({ title: 'Texto listo', description: 'Revísalo antes de enviar.' });
+        } catch (e) { toast({ variant: 'destructive', title: 'La IA no respondió', description: e.message }); } finally { setPensando(false); }
+    };
     // El registro de lo enviado. Vive acá porque los correos NO pasan por Gmail
     // —salen por Resend, por HTTPS— y en «Enviados» de Gmail no van a aparecer.
     const [verEnviados, setVerEnviados] = useState(false);
@@ -420,6 +461,26 @@ const EnvioCorreos = () => {
         } catch { /* la lista queda como estaba */ }
     }, []);
     useEffect(() => { cargarPlantillas(); }, [cargarPlantillas]);
+
+    // ---- casos: a quién y qué decirle, de una vez (05-12-2026) ----
+    const [verCasos, setVerCasos] = useState(false);
+    const cerrarCasos = useCallback(() => setVerCasos(false), []);
+    const usarCaso = (c) => {
+        if (c.cuerpo && conTexto(cuerpo) && !window.confirm('El caso va a reemplazar el asunto y el texto que ya escribiste. ¿Seguir?')) return;
+        if (c.filas) {
+            // Ex clientes y contactos no están en la cartera: van como una lista.
+            const datos = c.filas.map(({ nombre, correo }) => ({ nombre, correo }));
+            libroRef.current = null;
+            setModo('planilla');
+            setLibro({ nombre: `${c.aQuien} (${datos.length})`, hojas: [] });
+            setHoja(''); setFilas(datos); setColumnas(['nombre', 'correo']); setColCorreo('correo');
+            setFilasSel(datos.map((_, i) => i));
+        } else { setModo('cartera'); setSeleccion(c.ids); }
+        setBusqueda(''); setPrevia(null); setVerCasos(false);
+        setOp({ ...SIN_OPCIONES, comercial: c.venta !== false, botonInteresa: Boolean(c.venta) });
+        if (c.cuerpo) { setPlantillaId(null); setAsunto(c.asunto); setCuerpo(aHtmlEditor(c.cuerpo)); }
+        toast({ title: `${(c.ids || c.filas).length} destinatarios elegidos`, description: c.cuerpo ? 'Revisa el texto y la vista previa antes de enviar.' : 'Ahora escribe el correo o elige una plantilla.' });
+    };
 
     const usarPlantilla = (p) => {
         setPlantillaId(p.id);
@@ -781,13 +842,22 @@ const EnvioCorreos = () => {
                     : `Esto NO se puede deshacer. ¿Continuar?`)
             );
             if (!ok) return;
+            if (!programarPara && !op.mejorHora) {
+                const sigue = await new Promise((listoYa) => {
+                    let n = 30; setCuenta(n);
+                    const t = setInterval(() => { n -= 1; setCuenta(n); if (n <= 0) fin(true); }, 1000);
+                    const fin = (v) => { clearInterval(t); setCuenta(0); arrepentirse.current = null; listoYa(v); };
+                    arrepentirse.current = () => fin(false);
+                });
+                if (!sigue) { toast({ title: 'Envío cancelado', description: 'No salió ningún correo.' }); return; }
+            }
         }
 
         setEnviando(true);
         setProgreso(null);
         const cuerpoPeticion = {
             ...destinos, asunto, cuerpo, firma, firmaImagen, soloPrueba, plantillaId,
-            adjuntos,
+            adjuntos, ...op,
             programarPara: !soloPrueba && programarPara ? new Date(programarPara).toISOString() : undefined,
             correoPrueba: soloPrueba ? (correoPrueba.trim() || undefined) : undefined,
         };
@@ -812,6 +882,7 @@ const EnvioCorreos = () => {
                 r = await enviarCampanaApi(getSessionId(), { ...cuerpoPeticion, ...confirmado });
                 d = await r.json();
             }
+            if (d.esperaAprobacion) { setEnviando(false); toast({ title: 'Falta una aprobación', description: d.message, duration: 12000 }); return; }
             if (!d.success) throw new Error(d.message);
             // Recién ahora el estado del servidor es el de ESTE envío.
             setSiguiendo(true);
@@ -855,6 +926,11 @@ const EnvioCorreos = () => {
                     title="Qué se envió, a quién llegó y qué decía exactamente"
                     className="ml-2 text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-emerald-600 inline-flex items-center gap-1 border border-[#efe8dd] rounded-lg px-2 py-1">
                     <History size={11} /> Enviados
+                </button>
+                <button onClick={() => setVerCasos(true)} disabled={enviando}
+                    title="Escribir a clientes según su plan, lo que no tienen contratado, sus pagos y más"
+                    className="text-[10px] font-black uppercase tracking-widest text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 inline-flex items-center gap-1 rounded-lg px-2.5 py-1">
+                    <Users size={11} /> Casos
                 </button>
                 {/* El correo REAL de cada cliente, con sus datos ya puestos. Se
                     habilita recién cuando hay a quién y qué mandar: antes de eso
@@ -1544,12 +1620,19 @@ const EnvioCorreos = () => {
                                 servidor lo limpia (sanitizarHtmlCorreo: fuera scripts,
                                 eventos y estilos peligrosos) antes de guardar y mandar,
                                 igual que lo escrito en el editor. */}
+                            <span className="inline-flex items-center gap-3">
+                            <button type="button" onClick={escribirConIA} disabled={pensando}
+                                title="Le cuentas el tema y la IA escribe un borrador. Solo le llega el tema, nunca datos de clientes."
+                                className="text-[9px] font-black uppercase tracking-widest text-emerald-700 hover:text-emerald-900 disabled:opacity-50 inline-flex items-center gap-1">
+                                {pensando ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />} {pensando ? 'Escribiendo…' : 'Escribir con IA'}
+                            </button>
                             <label className="text-[9px] font-black uppercase tracking-widest text-emerald-700 hover:text-emerald-900 cursor-pointer inline-flex items-center gap-1"
                                 title="Cargar el cuerpo desde un archivo .html (reemplaza el texto actual)">
                                 <input type="file" accept=".html,.htm,text/html" className="hidden" data-testid="subir-html"
                                     onChange={(e) => subirHtml(e.target.files?.[0], e.target)} />
                                 <Upload size={11} /> Subir HTML
                             </label>
+                            </span>
                         </div>
                         <div className="mt-1">
                             <EditorRico
@@ -1569,6 +1652,13 @@ const EnvioCorreos = () => {
                             <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1">
                                 <Paperclip size={11} /> Adjuntos {adjuntos.length > 0 && `(${adjuntos.length})`}
                             </span>
+                            {guardados.length > 0 && (
+                                <select aria-label="Usar un archivo guardado" value="" onChange={(e) => e.target.value && usarGuardado(e.target.value)}
+                                    className="ml-auto mr-2 h-7 max-w-[150px] text-[11px] border border-[#efe8dd] rounded-md px-1 bg-white text-slate-600">
+                                    <option value="">Archivos guardados</option>
+                                    {guardados.map(g => <option key={g.id} value={g.id}>{g.nombre}</option>)}
+                                </select>
+                            )}
                             <button onClick={() => adjRef.current?.click()}
                                 className="text-[9px] font-black uppercase tracking-widest text-emerald-600 hover:text-emerald-700">
                                 + Agregar archivo
@@ -1584,6 +1674,7 @@ const EnvioCorreos = () => {
                                         <Paperclip size={11} className="text-slate-400 shrink-0" />
                                         <span className="text-[10px] text-slate-700 flex-1 truncate">{a.nombre}</span>
                                         <span className="text-[9px] text-slate-400 shrink-0">{kb(a.tamano)}</span>
+                                        {!guardados.some(g => g.nombre === a.nombre) && <button onClick={() => guardarArchivo(a)} title="Guardarlo para otros correos" className="text-[10px] font-semibold text-emerald-700 shrink-0">Guardar</button>}
                                         <button onClick={() => setAdjuntos(p => p.filter((_, x) => x !== i))}
                                             className="text-slate-300 hover:text-red-500 shrink-0"><Trash2 size={11} /></button>
                                     </div>
@@ -1718,6 +1809,32 @@ const EnvioCorreos = () => {
                             </div>
                         </div>
                     )}
+                    {cuenta > 0 && (
+                        <div role="status" className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2 text-xs text-amber-900">
+                            <span>Sale en {cuenta} segundos</span>
+                            <button onClick={() => arrepentirse.current?.()} className="font-bold underline">Deshacer</button>
+                        </div>
+                    )}
+                    {conTexto(cuerpo) && revisarCorreo(asunto, cuerpo).length > 0 && (
+                        <ul className="text-[11px] text-amber-800 bg-amber-50 rounded-lg px-3 py-2 space-y-0.5">
+                            {revisarCorreo(asunto, cuerpo).map(a => <li key={a}>{a}</li>)}
+                        </ul>
+                    )}
+                    {!enviando && (
+                        <details className="text-[11px] text-slate-600">
+                            <summary className="cursor-pointer font-semibold">Más opciones</summary>
+                            <div className="pt-2 space-y-1.5">
+                                {[['botonInteresa', 'Agregar el botón «Me interesa»'], ['comercial', 'Es una oferta: no enviar a quien no quiere recibirlas'], ['mejorHora', 'Enviar a la hora en que cada cliente suele abrir']].map(([k, t]) => (
+                                    <label key={k} className="flex items-start gap-2"><input type="checkbox" className="accent-emerald-600 mt-0.5" checked={op[k]} onChange={(e) => setOp(o => ({ ...o, [k]: e.target.checked }))} /> {t}</label>
+                                ))}
+                                <input aria-label="Segundo asunto" value={op.asuntoB} maxLength={300} onChange={(e) => setOp(o => ({ ...o, asuntoB: e.target.value }))} placeholder="Probar un segundo asunto con la mitad"
+                                    className="w-full h-8 border border-[#efe8dd] rounded-lg px-2 bg-slate-50" />
+                                <div className="flex gap-4">
+                                    <label className="inline-flex items-center gap-2"><input type="checkbox" className="accent-emerald-600" checked={celular} onChange={(e) => setCelular(e.target.checked)} /> Vista previa de celular</label>
+                                </div>
+                            </div>
+                        </details>
+                    )}
                     {/* A dónde va la prueba. Por omisión la casilla interna; se
                         puede cambiar para verla en Outlook o mandársela a alguien. */}
                     {!enviando && (
@@ -1751,7 +1868,7 @@ const EnvioCorreos = () => {
                                 <FlaskConical size={13} /> Probar
                             </Button>
                         )}
-                        <Button onClick={() => enviar(false)} disabled={!listo || enviando}
+                        <Button onClick={() => enviar(false)} disabled={!listo || enviando || cuenta > 0}
                             className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg h-10 text-[10px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20">
                             {enviando ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
                             {enviando ? 'Enviando…' : `${programarPara ? 'Programar' : 'Enviar'} a ${previa?.total ?? elegidos}`}
@@ -1760,11 +1877,13 @@ const EnvioCorreos = () => {
                 </div>
             </div>
 
+            {verCasos && <CasosCorreoModal onUsar={usarCaso} onClose={cerrarCasos} />}
+
             {/* ═══ CÓMO QUEDA · el correo real de cada cliente ═══ */}
             {previaAbierta && (
             <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4"
                  onClick={() => setPreviaAbierta(false)}>
-            <div className="bg-white w-full max-w-xl h-[85vh] rounded-2xl border border-[#efe8dd] shadow-2xl flex flex-col overflow-hidden"
+            <div className={`bg-white w-full ${celular ? 'max-w-[375px]' : 'max-w-xl'} h-[85vh] rounded-2xl border border-[#efe8dd] shadow-2xl flex flex-col overflow-hidden`}
                  onClick={(e) => e.stopPropagation()}>
                 <div className="px-3 py-2.5 border-b border-[#efe8dd] flex items-center gap-1.5">
                     <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest flex items-center gap-1.5">
