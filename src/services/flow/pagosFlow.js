@@ -13,6 +13,11 @@
 // persona aprueba.
 import { randomBytes } from 'node:crypto'
 import { pool } from '../../database/db.js'
+import { proponerBanco, avisosDelAbono } from '../bancos/abonos.js'
+import { identidadDeGlosa, identificarPagador } from '../../lib/pagadores.js'
+import { aprenderPagador, datosDePagadores, directorioDeCuentas, esFlow } from '../bancos/pagadores.js'
+import { exigirMesAbierto, leerConfig } from '../bancos/comun.js'
+import { asientoDePago, asientoDeDeposito, deshacerAsientoDePago } from '../bancos/asientos.js'
 import { FRONTEND_URL } from '../../../config.js'
 import * as flow from './flowApi.js'
 import { saldoDeCobro, montosDeCobro } from '../../lib/montosCobro.js'
@@ -20,7 +25,7 @@ import { generateHash } from '../../utils/crypto.js'
 import { cleanRut } from '../../lib/rut.js'
 import { bancoConRobot } from '../../lib/cartola.js'
 import { usaClaveDelEnv } from '../../utils/credencialesBanco.js'
-import { proponer, detectarDepositosFlow, EN_BLOQUE, empresasDelCorreo } from '../conciliacion/motor.js'
+import { proponer, detectarDepositosFlow, holguraDeposito, EN_BLOQUE, empresasDelCorreo } from '../conciliacion/motor.js'
 import { puntajePago, sugerido, ordenarCandidatos, errorDePagoManual, repartirPago, pagosGemelos, HORAS_PAGO_DOBLE } from '../../lib/pagoDeCobro.js'
 
 const PUBLIC_API = (process.env.PUBLIC_API_URL || 'https://vsv-contadores-production-b077.up.railway.app/api').replace(/\/+$/, '')
@@ -534,6 +539,11 @@ export async function gemelosFlow(organizacionId, desde) {
   return pagosGemelos(rows.map((r) => ({ ...r, at: r.at instanceof Date ? r.at.toISOString() : r.at })))
 }
 
+// Lo que se puede aprobar sin mirar uno por uno. Con una advertencia (pago doble,
+// cliente de baja…) no entra.
+const vaEnBloque = (it) => EN_BLOQUE.has(it.propuesta.confianza) && it.propuesta.aplicaciones.length > 0 && !it.propuesta.excedente
+  && !(it.avisosBanco || []).some((a) => a.tono === 'amber')
+
 export async function bandeja(organizacionId, { desde = null } = {}) {
   const [cobros, correos, propia, yaPagadas, nombres, empresas, porAnular] = await Promise.all([
     cobrosPendientes(organizacionId), correosPorEmpresa(organizacionId), empresaPropia(organizacionId),
@@ -557,13 +567,19 @@ export async function bandeja(organizacionId, { desde = null } = {}) {
   let depositos = new Map()
   let ultimaCartola = null
   let abonosAnteriores = 0
+  let historia = []          // abonos de un año: lo que ya pagó cada pagador
+  let pagadores = null       // quién es quién (05-12-2026, services/bancos/pagadores.js)
   if (propia) {
     const { rows } = await pool.query(
-      `SELECT id, to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion, documento, abono::float8 AS abono
+      `SELECT id, to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion, documento, oficina, abono::float8 AS abono
          FROM movimientos_bancarios
         WHERE empresa_id = $1 AND abono > 0 AND estado = 'PENDIENTE' AND fecha >= $2::date
         ORDER BY fecha DESC LIMIT 1000`, [propia.id, inicio])
     abonos = rows
+    ;({ rows: historia } = await pool.query(
+      `SELECT id, to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion, documento, abono::float8 AS abono, cargo::float8 AS cargo, estado
+         FROM movimientos_bancarios WHERE empresa_id = $1 AND fecha > current_date - 365`, [propia.id]))
+    pagadores = { ...await datosDePagadores(organizacionId), directorio: directorioDeCuentas(historia) }
     const { rows: [ant] } = await pool.query(
       `SELECT count(*)::int AS n FROM movimientos_bancarios
         WHERE empresa_id = $1 AND abono > 0 AND estado = 'PENDIENTE' AND fecha < $2::date`, [propia.id, inicio])
@@ -573,11 +589,12 @@ export async function bandeja(organizacionId, { desde = null } = {}) {
     ultimaCartola = u?.ultima || null
     // Los depósitos de Flow se cruzan contra TODOS sus pagos, aprobados o no.
     const { rows: todosFlow } = await pool.query(
-      `SELECT id, estado, neto, to_char(fecha_deposito, 'YYYY-MM-DD') AS "fechaDeposito"
+      `SELECT id, estado, neto, medio, to_char(fecha_deposito, 'YYYY-MM-DD') AS "fechaDeposito"
          FROM pago_flow
         WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND estado = 'pagado'
           AND fecha_deposito IS NOT NULL AND deposito_movimiento_id IS NULL`, [organizacionId || null])
-    depositos = detectarDepositosFlow(abonos.map((a) => ({ id: a.id, fecha: a.fecha, monto: a.abono })), todosFlow)
+    // Una transferencia con el nombre de un cliente nunca es un depósito de Flow.
+    depositos = detectarDepositosFlow(abonos.filter((a) => esFlow(a.descripcion) || !identidadDeGlosa(a.descripcion)).map((a) => ({ id: a.id, fecha: a.fecha, monto: a.abono })), todosFlow)
   }
 
   const conCandidatas = (prop) => ({
@@ -622,15 +639,18 @@ export async function bandeja(organizacionId, { desde = null } = {}) {
       datos)),
   }))
 
-  const itemsBanco = abonos.filter((a) => !depositos.has(a.id)).map((a) => ({
+  const sueltos = abonos.filter((a) => !depositos.has(a.id)).map((a) => ({ a, ...proponerBanco(a, datos, pagadores) }))
+  const avisos = await avisosDelAbono(organizacionId, sueltos, { historia, pagadores })
+  const itemsBanco = sueltos.map(({ a, propuesta, pagador }) => ({
     origen: 'banco',
     id: a.id,
     fecha: a.fecha,
     monto: a.abono,
     detalle: a.descripcion,
     documento: a.documento,
-    propuesta: conCandidatas(proponer(
-      { monto: a.abono, fecha: a.fecha, texto: `${a.descripcion || ''} ${a.documento || ''}` }, datos)),
+    pagadorBanco: pagador && { ...pagador, empresas: pagador.empresaIds.map((id) => empresas.get(id)).filter(Boolean) },
+    ...avisos.get(a.id),
+    propuesta: conCandidatas(propuesta),
   }))
 
   const itemsDeposito = abonos.filter((a) => depositos.has(a.id)).map((a) => {
@@ -652,7 +672,7 @@ export async function bandeja(organizacionId, { desde = null } = {}) {
     pendientes: [...cobros].sort((a, b) => String(a.periodo).localeCompare(String(b.periodo))),
     resumen: {
       porConfianza,
-      enBloque: items.filter((it) => EN_BLOQUE.has(it.propuesta.confianza) && it.propuesta.aplicaciones.length && !it.propuesta.excedente).length,
+      enBloque: items.filter(vaEnBloque).length,
       totalPorAprobar: items.reduce((s, it) => s + it.monto, 0),
       registrados: items.filter((it) => it.propuesta.confianza === 'registrado').length,
       desde: inicio,
@@ -678,10 +698,11 @@ async function bloquearPago(c, { organizacionId, origen, id }) {
   if (origen === 'banco') {
     const propia = await empresaPropia(organizacionId, c)
     const { rows: [m] } = await c.query(
-      `SELECT id, estado, abono::float8 AS abono, to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion
+      `SELECT id, estado, abono::float8 AS abono, to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion, documento, cuenta_id, empresa_id
          FROM movimientos_bancarios WHERE id = $1::uuid AND empresa_id = $2 FOR UPDATE`,
       [id, propia?.id || null])
     if (!m) throw new ErrorPago('No existe ese movimiento en la cuenta de la oficina.', 404)
+    await exigirMesAbierto(c, m.cuenta_id, m.fecha)
     if (!(m.abono > 0)) throw new ErrorPago('Solo un abono puede pagar una factura.')
     return { monto: m.abono, fecha: m.fecha, medio: 'transferencia', pagador: null, fila: m }
   }
@@ -692,7 +713,17 @@ async function bloquearPago(c, { organizacionId, origen, id }) {
  * Aplica un pago a una o más facturas. Transaccional: o se aplica todo, o nada.
  * @param aplicaciones [{ cobroId, monto }]  vacío solo para una venta nueva sin factura
  */
-export async function aprobar({ organizacionId, usuario, origen, id, aplicaciones = [], via = 'sugerida', confianza = null, nota = null }) {
+export async function aprobar(datos) {
+  const r = await aprobarPago(datos)
+  // Lo que una persona confirma se recuerda: el próximo mes ese pagador sale solo.
+  if (datos.origen === 'banco' && r.empresaIds.length) {
+    await aprenderPagador({ organizacionId: datos.organizacionId, glosa: r.glosa, empresaIds: r.empresaIds, usuario: datos.usuario })
+  }
+  const { glosa, empresaIds, ...resultado } = r
+  return resultado
+}
+
+async function aprobarPago({ organizacionId, usuario, origen, id, aplicaciones = [], via = 'sugerida', confianza = null, nota = null }) {
   return enTransaccion(async (c) => {
     const pago = await bloquearPago(c, { organizacionId, origen, id })
     const estadoActual = origen === 'flow' ? pago.fila.revision : pago.fila.estado
@@ -711,7 +742,7 @@ export async function aprobar({ organizacionId, usuario, origen, id, aplicacione
     const resultado = []
     for (const a of lista) {
       const { rows: [cm] } = await c.query(
-        `SELECT cm.id, cm.estado, TRIM(cm.folio) AS folio, cm.monto_esperado, cm.monto_facturado, cm.monto_anulado,
+        `SELECT cm.id, cm.empresa_id, cm.estado, TRIM(cm.folio) AS folio, cm.monto_esperado, cm.monto_facturado, cm.monto_anulado,
                 cm.tipo_dte::text AS tipo_dte,
                 COALESCE((SELECT SUM(x.monto) FROM cobro_abono x WHERE x.cobro_id = cm.id), 0) AS abonado
            FROM cobro_mensual cm
@@ -753,10 +784,23 @@ export async function aprobar({ organizacionId, usuario, origen, id, aplicacione
          VALUES ($1::uuid, $2, $3::uuid, $4::uuid, $5::uuid, $6, $7, $8, $9::uuid, $10, $11::uuid, $12)`,
         [organizacionId || null, origen, origen === 'flow' ? id : null, origen === 'banco' ? id : null,
          cm.id, a.monto, via, confianza, usuario?.id || null, usuario?.nombre || null, abonoId, marcoPagada])
-      resultado.push({ cobroId: cm.id, folio: cm.folio, monto: a.monto, pagada: marcoPagada })
+      resultado.push({ cobroId: cm.id, empresaId: cm.empresa_id, folio: cm.folio, monto: a.monto, pagada: marcoPagada })
     }
 
     const sobra = Math.round(pago.monto) - suma
+    const empresaIds = [...new Set(resultado.map((r) => r.empresaId))]
+    // LO QUE SOBRA QUEDA DISPONIBLE · 05-12-2026. Antes solo se anotaba «por
+    // revisar» y se perdía. Con un solo cliente se guarda como saldo a favor; con
+    // varios no se adivina de quién es.
+    if (sobra > 1 && empresaIds.length === 1) {
+      await c.query(
+        `INSERT INTO saldo_favor (organizacion_id, empresa_id, monto, origen_cobro_id, nota, usuario_nombre)
+         VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5, $6)`,
+        [organizacionId || null, empresaIds[0], sobra, resultado[0].cobroId, `Sobró del pago ${origen}:${id}`, usuario?.nombre || null])
+    }
+    if (resultado.length && (await leerConfig(organizacionId, c)).asientoAutomatico) {
+      await asientoDePago(c, { organizacionId, usuario, origen, id, pago, aplicado: resultado, sobra, empresaPropia: await empresaPropia(organizacionId, c) })
+    }
     const notaFinal = [nota, sobra > 1 ? `Saldo a favor por revisar: ${pesos(sobra)}` : null,
       !lista.length ? 'Pago de venta nueva verificado (sin factura todavía).' : null].filter(Boolean).join(' · ') || null
     if (origen === 'flow') {
@@ -770,7 +814,7 @@ export async function aprobar({ organizacionId, usuario, origen, id, aplicacione
                 conciliado_nombre = $3, nota_conciliacion = $4 WHERE id = $1::uuid`,
         [id, usuario?.id || null, usuario?.nombre || null, notaFinal])
     }
-    return { aplicado: resultado, sobra: sobra > 1 ? sobra : 0, ventaNueva: !lista.length }
+    return { aplicado: resultado, sobra: sobra > 1 ? sobra : 0, ventaNueva: !lista.length, glosa: pago.fila.descripcion, empresaIds }
   })
 }
 
@@ -782,6 +826,18 @@ export async function deshacer({ organizacionId, origen, id }) {
     const { rows } = await c.query(
       `SELECT * FROM conciliacion_pago WHERE ${col} = $1::uuid AND organizacion_id IS NOT DISTINCT FROM $2::uuid FOR UPDATE`,
       [id, organizacionId || null])
+    if (origen === 'banco') {
+      const { rows: [m] } = await c.query("SELECT cuenta_id, to_char(fecha, 'YYYY-MM-DD') AS fecha FROM movimientos_bancarios WHERE id = $1::uuid", [id])
+      if (m) await exigirMesAbierto(c, m.cuenta_id, m.fecha)
+    }
+    // El saldo a favor que dejó este pago: si ya se usó en otra factura, primero
+    // hay que deshacer ese uso.
+    const { rows: favor } = await c.query(
+      `SELECT id, estado FROM saldo_favor WHERE nota = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid FOR UPDATE`,
+      [`Sobró del pago ${origen}:${id}`, organizacionId || null])
+    if (favor.some((f) => f.estado === 'aplicado')) throw new ErrorPago('El saldo a favor de este pago ya se usó en otra factura: no se puede deshacer.', 409)
+    if (favor.length) await c.query('DELETE FROM saldo_favor WHERE id = ANY($1::uuid[])', [favor.map((f) => f.id)])
+    await deshacerAsientoDePago(c, origen, id)
     for (const r of rows) {
       if (r.marco_pagada) {
         await c.query(
@@ -826,6 +882,8 @@ export async function descartar({ organizacionId, usuario, origen, id, nota }) {
   }
   if (origen === 'banco') {
     const propia = await empresaPropia(organizacionId)
+    const { rows: [mov] } = await pool.query("SELECT cuenta_id, to_char(fecha, 'YYYY-MM-DD') AS fecha FROM movimientos_bancarios WHERE id = $1::uuid", [id])
+    if (mov) await exigirMesAbierto(pool, mov.cuenta_id, mov.fecha)
     const { rowCount } = await pool.query(
       `UPDATE movimientos_bancarios SET estado = 'IGNORADO', conciliado_at = now(), conciliado_por = $3::uuid,
               conciliado_nombre = $4, nota_conciliacion = $5
@@ -842,25 +900,57 @@ export async function marcarDeposito({ organizacionId, usuario, movimientoId, pa
   return enTransaccion(async (c) => {
     const propia = await empresaPropia(organizacionId, c)
     const { rows: [m] } = await c.query(
-      `SELECT id, abono::float8 AS abono, estado FROM movimientos_bancarios WHERE id = $1::uuid AND empresa_id = $2 FOR UPDATE`,
+      `SELECT id, abono::float8 AS abono, estado, cuenta_id, to_char(fecha, 'YYYY-MM-DD') AS fecha FROM movimientos_bancarios WHERE id = $1::uuid AND empresa_id = $2 FOR UPDATE`,
       [movimientoId, propia?.id || null])
     if (!m) throw new ErrorPago('No existe ese movimiento.', 404)
+    await exigirMesAbierto(c, m.cuenta_id, m.fecha)
     if (m.estado !== 'PENDIENTE') throw new ErrorPago('Ese movimiento ya fue revisado.', 409)
     const { rows } = await c.query(
       `UPDATE pago_flow SET deposito_movimiento_id = $1::uuid, updated_at = now()
         WHERE id = ANY($2::uuid[]) AND organizacion_id IS NOT DISTINCT FROM $3::uuid
           AND estado = 'pagado' AND deposito_movimiento_id IS NULL
-        RETURNING neto`, [movimientoId, pagoIds || [], organizacionId || null])
+        RETURNING neto, monto::float8 AS monto, comision::float8 AS comision, impuesto::float8 AS impuesto`, [movimientoId, pagoIds || [], organizacionId || null])
     const suma = rows.reduce((s, r) => s + Math.round(Number(r.neto) || 0), 0)
-    if (!rows.length || Math.abs(suma - Math.round(m.abono)) > 1) {
+    if (!rows.length || Math.abs(suma - Math.round(m.abono)) > holguraDeposito(rows.length)) {
       throw new ErrorPago(`Los pagos suman ${pesos(suma)} y el depósito es de ${pesos(m.abono)}.`)
     }
     await c.query(
       `UPDATE movimientos_bancarios SET estado = 'CONCILIADO', conciliado_at = now(), conciliado_por = $2::uuid,
               conciliado_nombre = $3, nota_conciliacion = $4 WHERE id = $1::uuid`,
       [movimientoId, usuario?.id || null, usuario?.nombre || null, `Depósito de Flow: ${rows.length} pago(s)`])
+    if ((await leerConfig(organizacionId, c)).asientoAutomatico) {
+      await asientoDeDeposito(c, { usuario, movimiento: m, pagos: rows, empresaPropia: propia })
+    }
     return { pagos: rows.length, suma }
   })
+}
+
+/**
+ * LOS DEPÓSITOS DE FLOW SE LIGAN SOLOS · 05-12-2026. Había 82 pagos de Flow sin
+ * unir a su depósito. Unirlos no marca ninguna factura (eso sigue pidiendo visto
+ * bueno): solo explica de dónde viene ese abono. Exige que la suma calce.
+ */
+export async function ligarDepositos({ organizacionId, usuario = { nombre: 'Automático' } }) {
+  const { depositos } = await bandeja(organizacionId)
+  const r = { depositos: 0, pagos: 0, saltados: 0 }
+  for (const d of depositos) {
+    try {
+      const x = await marcarDeposito({ organizacionId, usuario, movimientoId: d.id, pagoIds: d.pagoIds })
+      r.depositos++; r.pagos += x.pagos
+    } catch { r.saltados++ }
+  }
+  return r
+}
+
+/**
+ * Facturas pendientes que ya tienen una transferencia reconocida por revisar: a
+ * ese cliente no se le manda recordatorio (05-12-2026). Solo las que se saben por
+ * quién pagó, nunca las que calzan nada más que por el monto.
+ */
+export async function cobrosConTransferencia(organizacionId) {
+  const { items } = await bandeja(organizacionId)
+  return new Set(items.filter((i) => i.origen === 'banco' && i.pagadorBanco?.via && ['exacta', 'alta', 'media'].includes(i.propuesta.confianza))
+    .flatMap((i) => i.propuesta.aplicaciones.map((a) => a.cobroId)))
 }
 
 /**
@@ -1004,8 +1094,9 @@ export async function candidatosDeCobro({ organizacionId, cobroId }) {
         ORDER BY fecha DESC LIMIT 300`, [propia.id, desde]))
   }
 
+  const quienes = bancoRows.length ? await datosDePagadores(organizacionId) : {}
   const evaluar = (base, pagoMotor) => {
-    const empresasPagador = [...empresasDelCorreo(pagoMotor.pagador, correos)]
+    const empresasPagador = [...new Set([...empresasDelCorreo(pagoMotor.pagador, correos), ...(pagoMotor.empresasPista || [])])]
     const { puntos, razones, cuadra } = puntajePago(pagoMotor, cobro, { empresasDelPagador: empresasPagador })
     const propuesta = proponer(pagoMotor, datos)
     const propuesto = propuesta.aplicaciones.some((a) => a.cobroId === cobro.id)
@@ -1029,10 +1120,13 @@ export async function candidatosDeCobro({ organizacionId, cobroId }) {
       detalle: p.asunto, orden: p.commerce_order, medio: p.medio,
       posibleDoble: gemelos.get(p.id) || null,
     }, { monto: p.monto, fecha: p.dia_pago, pagador: p.pagador, cobroOrdenId: p.cobro_id, texto: p.asunto })),
-    ...bancoRows.map((a) => evaluar({
-      origen: 'banco', id: a.id, fecha: a.fecha, monto: a.abono, pagador: null, pagadorNombre: null,
-      detalle: [a.descripcion, a.documento ? `doc. ${a.documento}` : ''].filter(Boolean).join(' · '),
-    }, { monto: a.abono, fecha: a.fecha, texto: `${a.descripcion || ''} ${a.documento || ''}` })),
+    ...bancoRows.map((a) => {
+      const quien = identificarPagador(a.descripcion, quienes)
+      return evaluar({
+        origen: 'banco', id: a.id, fecha: a.fecha, monto: a.abono, pagador: null, pagadorNombre: quien.identidad?.nombre || null,
+        detalle: [a.descripcion, Number(a.documento) ? `doc. ${a.documento}` : ''].filter(Boolean).join(' · '),
+      }, { monto: a.abono, fecha: a.fecha, texto: `${a.descripcion || ''} ${/[^\d\s]/.test(a.documento || '') ? a.documento : ''}`, empresasPista: quien.empresaIds })
+    }),
   ]
   const ordenados = ordenarCandidatos(candidatos)
   const mejorFlow = sugerido(ordenados.filter((x) => x.origen === 'flow'))
@@ -1196,9 +1290,7 @@ export async function aprobarEnBloque({ organizacionId, usuario, ids = null, tip
     }
     return { aprobados: ligados, monto: 0, saltados }
   }
-  const elegibles = items.filter((it) => EN_BLOQUE.has(it.propuesta.confianza)
-    && it.propuesta.aplicaciones.length && !it.propuesta.excedente
-    && (!ids || ids.includes(it.id)))
+  const elegibles = items.filter((it) => vaEnBloque(it) && (!ids || ids.includes(it.id)))
   let aprobados = 0; let monto = 0
   const saltados = []
   for (const it of elegibles) {

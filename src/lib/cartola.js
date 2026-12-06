@@ -224,6 +224,86 @@ export const separarNuevos = (existentes = [], candidatos = []) => {
     return { nuevos, duplicados };
 };
 
+// -----------------------------------------------------------------------------
+// EL MES EN CURSO SE LEE VARIAS VECES AL DÍA · 04-12-2026
+// -----------------------------------------------------------------------------
+// «Movimientos desde Última Cartola» cambia de un día para otro: hoy una
+// transferencia dice «Abono Trf Desde Otro Banco en Linea» (documento 1117) y
+// mañana «TRANSFER DE INVERSIONES M» con su número propio, y el orden del día
+// (y con él el saldo de cada fila) también cambia. La huella con glosa y saldo
+// la tomaría por nueva en cada lectura. Estas filas se marcan con la oficina
+// «En línea» y se ACTUALIZAN —mismo id, así no se pierde la conciliación— hasta
+// que llega la cartola cerrada del banco y quedan definitivas.
+export const EN_LINEA = 'En línea';
+export const esProvisorio = (m) => m.oficina === EN_LINEA;
+
+const docLimpio = (d) => String(d ?? '').replace(/\D/g, '').replace(/^0+/, '');
+// 0, 1116, 1117…: códigos del banco mientras no asigna el número real.
+const docReal = (d) => docLimpio(d).length >= 6;
+const llaveMonto = (m) => `${num(m.cargo)}|${num(m.abono)}`;
+const diasEntre = (a, b) => Math.abs(new Date(`${fechaDe(a)}T12:00:00Z`) - new Date(`${fechaDe(b)}T12:00:00Z`)) / 86400000;
+
+/**
+ * Cruza lo leído con lo guardado en la cuenta.
+ *   `cierre` ('AAAA-MM-DD'): fecha de la última cartola cerrada, cuando lo leído
+ *   es el período en curso completo. Sin él, lo leído es una cartola definitiva
+ *   (o un Excel) y solo puede reemplazar filas «En línea».
+ * Devuelve { nuevos, cambios: [{ id, ...fila }], duplicados, sobrantes }.
+ *   sobrantes: filas «En línea» del período que el banco ya no muestra (no se
+ *   borran: se avisan).
+ */
+export const fusionarCartola = (existentes = [], leidos = [], { cierre = null } = {}) => {
+    const porHuella = new Map(existentes.map((m) => [huellaMovimiento(m), m]));
+    const usados = new Set();
+    const vistas = new Set();
+    let duplicados = 0;
+    let quedan = [];
+    for (const m of leidos) {
+        const h = huellaMovimiento(m);
+        if (vistas.has(h)) { duplicados++; continue; }
+        vistas.add(h);
+        const igualito = porHuella.get(h);
+        // Una fila «En línea» idéntica sigue su camino: puede haber que
+        // completarle el documento o dejarla definitiva.
+        if (igualito && !esProvisorio(igualito)) { usados.add(igualito); duplicados++; continue; }
+        quedan.push(m);
+    }
+    const ultima = leidos.reduce((x, m) => (fechaDe(m) > x ? fechaDe(m) : x), '');
+    const libres = existentes.filter((m) => !usados.has(m)
+        && (cierre ? fechaDe(m) > cierre : esProvisorio(m) && fechaDe(m) <= ultima));
+
+    const pareja = new Map();
+    const pasada = (calza) => {
+        quedan = quedan.filter((m) => {
+            const e = libres.find((x) => !usados.has(x) && llaveMonto(x) === llaveMonto(m) && calza(x, m));
+            if (!e) return true;
+            usados.add(e);
+            pareja.set(m, e);
+            return false;
+        });
+    };
+    const mismoDia = (x, m) => fechaDe(x) === fechaDe(m);
+    // De lo más seguro a lo menos: el número del banco, la misma glosa, una que
+    // todavía no tenía número, cualquiera del día, y una sin número que cambió
+    // de fecha (lo de después de las 14:00 pasa al día hábil siguiente).
+    pasada((x, m) => mismoDia(x, m) && docReal(m.documento) && docLimpio(x.documento) === docLimpio(m.documento));
+    pasada((x, m) => mismoDia(x, m) && glosaNormalizada(x.descripcion) === glosaNormalizada(m.descripcion));
+    pasada((x, m) => mismoDia(x, m) && !docReal(x.documento));
+    pasada(mismoDia);
+    pasada((x, m) => esProvisorio(x) && !docReal(x.documento) && diasEntre(x, m) <= 4);
+
+    const cambios = [];
+    for (const [m, e] of pareja) {
+        const igualTodo = huellaMovimiento(m) === huellaMovimiento(e)
+            && docLimpio(m.documento) === docLimpio(e.documento) && (m.oficina || '') === (e.oficina || '');
+        if (igualTodo || !esProvisorio(e)) { duplicados++; continue; }
+        cambios.push({ ...m, id: e.id });
+    }
+    const sobrantes = libres.filter((x) => esProvisorio(x) && !usados.has(x)
+        && (cierre || fechaDe(x) >= leidos.reduce((y, m) => (fechaDe(m) < y ? fechaDe(m) : y), '9999')));
+    return { nuevos: quedan, cambios, duplicados, sobrantes };
+};
+
 // Los movimientos ya guardados que repiten a otro (los de abril). Devuelve los
 // ids «sobrantes» para marcarlos en pantalla y dejarlos fuera de los totales;
 // no borra nada. De cada grupo se queda la fila ya conciliada (o ignorada) y,

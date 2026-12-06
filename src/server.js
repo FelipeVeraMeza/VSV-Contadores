@@ -54,6 +54,8 @@ import portalRoutes from "./routes/portal.routes.js";
 import documentacionRoutes from "./routes/documentacion.routes.js";
 import flowRoutes from "./routes/flow.routes.js";
 import conciliacionRoutes from "./routes/conciliacion.routes.js";
+import tesoreriaRoutes from './routes/tesoreria.routes.js';
+import { iniciarResumenDiario } from './services/bancos/avisos.js';
 // Módulos IVA (F29) y Previred · 20-10-2026
 import ivaRoutes from './routes/iva.routes.js';
 import previredRoutes from './routes/previred.routes.js';
@@ -190,6 +192,7 @@ app.use('/api/cobros', apiLimiter, requireSession, requireModulo('facturacion'),
 // públicos a propósito (ver flow.routes.js). /api/conciliacion es la bandeja de
 // pagos por aprobar: quien factura es quien concilia.
 app.use('/api/flow', apiLimiter, flowRoutes);
+app.use('/api/tesoreria', apiLimiter, requireSession, tesoreriaRoutes);
 app.use('/api/conciliacion', apiLimiter, requireSession, requireModulo('facturacion'), conciliacionRoutes);
 // DECLARACIONES MENSUALES · 20-10-2026. El F29 cuelga de Contabilidad y Previred
 // de Remuneraciones: quien no ve esos módulos tampoco ve sus declaraciones.
@@ -468,9 +471,10 @@ if (!SOLO_API) {
     // avisa. Ahora se traen solos cada dia a las 07:00. No aprueba nada.
     iniciarSincronizacionFlow();
     // La cartola BCI de la oficina llegaba al 29-05-2026: nadie corría el robot.
-    // Ahora se descarga sola el día 1 de cada mes (30-11-2026). Solo en
+    // Ahora se descarga sola cada 3 horas, de 08:00 a 23:00 (04-12-2026). Solo en
     // producción salvo BANCO_AUTO=1; ver utils/sincronizacionBanco.js.
     iniciarSincronizacionBanco();
+    iniciarResumenDiario();   // 20:30 · quién pagó hoy (solo campanita)
     // El lote del mes no se emite solo (se revisa la planilla antes): el día 28
     // se avisa a los administradores que toca emitir (30-11-2026).
     iniciarAvisoLoteMensual();

@@ -135,6 +135,11 @@ const CuentaBancariaModal = ({ abierto, cerrar, modo = 'nueva', cuenta = null, o
                                     placeholder="••••••••" autoComplete="new-password" className={campo} />
                             </div>
                         </div>
+                        {/* 05-12-2026: el robot entra 6 veces al día; con la clave de una persona
+                            puede cerrarle la sesión o bloquearla. */}
+                        <p className="text-[11px] text-slate-500">
+                            Mejor un usuario <b>solo de consulta</b> creado para el sistema en la banca de empresas (en BCI: Administración › Usuarios, perfil de consulta de cartolas), no la clave personal de un socio.
+                        </p>
                         {modo !== 'editar' && (
                             <label className="flex items-start gap-2 text-xs text-slate-600 cursor-pointer">
                                 <input type="checkbox" checked={guardar} onChange={(e) => setGuardar(e.target.checked)} disabled={ocupado} className="mt-0.5" />

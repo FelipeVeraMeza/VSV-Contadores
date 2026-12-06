@@ -9,9 +9,11 @@ import { fileURLToPath } from 'url';
 import { validateRut } from '../lib/rut.js';
 import { esFechaValida } from '../lib/hoyChile.js';
 import { encrypt, decrypt } from '../utils/crypto.js';
+import { periodosCerrados } from '../services/bancos/comun.js';
+import { despuesDeSincronizar } from '../services/bancos/avisos.js';
 import { credencialesBancoDelEnv, usaClaveDelEnv } from '../utils/credencialesBanco.js';
 import {
-    separarNuevos, bancoConRobot, nombreBanco, numeroCuentaValido, enmascararUsuario, TIPOS_CUENTA, BANCOS,
+    fusionarCartola, EN_LINEA, bancoConRobot, nombreBanco, numeroCuentaValido, enmascararUsuario, TIPOS_CUENTA, BANCOS,
 } from '../lib/cartola.js';
 
 const execPromise = util.promisify(exec);
@@ -42,7 +44,7 @@ const COLUMNAS_MOV = `id, empresa_id, cuenta_id, banco, numero_cuenta, to_char(f
 // insertar. Antes se comparaba contra toda la empresa: con dos cuentas, un
 // movimiento igual en la otra cuenta se tomaba por repetido.
 const movimientosExistentes = async (cuentaId) => (await pool.query(
-    `SELECT to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion,
+    `SELECT id, to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion, documento, oficina,
             cargo::float8 AS cargo, abono::float8 AS abono, saldo::float8 AS saldo
        FROM movimientos_bancarios
       WHERE cuenta_id = $1`, [cuentaId])).rows;
@@ -55,7 +57,10 @@ const movimientosExistentes = async (cuentaId) => (await pool.query(
 // y la pantalla decía «error». Al reintentar, el anti-duplicados descartaba las
 // de la primera tanda y la cartola quedaba bien… pero solo si alguien
 // reintentaba; si no, quedaba media. Ahora es una transacción.
-const insertarMovimientos = async (filas) => {
+//
+// `cambios` (04-12-2026): filas «En línea» que el banco completó (nombre, número,
+// saldo). Van en la misma transacción que las nuevas.
+const guardarMovimientos = async (filas, cambios = []) => {
     const CAMPOS = ['empresa_id', 'cuenta_id', 'banco', 'numero_cuenta', 'fecha', 'oficina', 'descripcion', 'documento', 'cargo', 'abono', 'saldo'];
     const client = await pool.connect();
     try {
@@ -70,6 +75,17 @@ const insertarMovimientos = async (filas) => {
             await client.query(
                 `INSERT INTO movimientos_bancarios (${CAMPOS.join(', ')}) VALUES ${marcas.join(', ')}`, valores);
         }
+        if (cambios.length) {
+            const col = (c) => cambios.map((m) => m[c] ?? null);
+            await client.query(
+                `UPDATE movimientos_bancarios m
+                    SET fecha = x.fecha, oficina = x.oficina, descripcion = x.descripcion,
+                        documento = x.documento, saldo = x.saldo
+                   FROM unnest($1::uuid[], $2::date[], $3::text[], $4::text[], $5::text[], $6::numeric[])
+                        AS x(id, fecha, oficina, descripcion, documento, saldo)
+                  WHERE m.id = x.id`,
+                [col('id'), col('fecha'), col('oficina'), col('descripcion'), col('documento'), col('saldo')]);
+        }
         await client.query('COMMIT');
     } catch (e) {
         await client.query('ROLLBACK').catch(() => {});
@@ -80,7 +96,7 @@ const insertarMovimientos = async (filas) => {
 };
 
 // LA HUELLA DE UN MOVIMIENTO, para el anti-duplicados, vive en lib/cartola.js
-// (separarNuevos). Desde el 07-10-2026 compara la glosa sin mayúsculas ni
+// (fusionarCartola). Desde el 07-10-2026 compara la glosa sin mayúsculas ni
 // tildes: la cartola de abril entró dos veces —Excel en MAYÚSCULAS y robot en
 // minúsculas— y las 115 filas pasaron por nuevas.
 
@@ -116,7 +132,7 @@ const empresasDeLaVista = async (req) => (await empresasVisibles(req)) ?? await 
 
 // La cuenta, si existe, está activa y es de una empresa que quien pregunta
 // puede ver. null en cualquier otro caso (se responde 404, sin decir por qué).
-const cuentaPermitida = async (req, cuentaId) => {
+export const cuentaPermitida = async (req, cuentaId) => {
     if (!cuentaId || !RE_UUID.test(String(cuentaId))) return null;
     const { rows } = await pool.query('SELECT * FROM cuenta_bancaria WHERE id = $1 AND activo', [cuentaId]);
     if (!rows[0]) return null;
@@ -161,7 +177,7 @@ const cuentaParaMostrar = (c) => ({
     conexion_sistema: c.clave_env === true,
     usuario_mascara: c.usuario_encrypted ? enmascararUsuario(decrypt(c.usuario_encrypted))
         : c.clave_env === true ? enmascararUsuario(credencialesBancoDelEnv()?.usuario || '') : null,
-    // Se descarga sola el día 1 de cada mes (utils/sincronizacionBanco.js).
+    // Se descarga sola cada 3 horas, de 08:00 a 23:00 (utils/sincronizacionBanco.js).
     automatica: bancoConRobot(c.banco) && (Boolean(c.usuario_encrypted && c.clave_encrypted) || c.clave_env === true),
     credenciales_at: c.credenciales_at,
     ultima_sincronizacion: c.ultima_sincronizacion,
@@ -400,11 +416,14 @@ const ejecutarRobotBci = async (cuenta, { usuario, clave }, { meses = null, modo
         // 'historica': folio por folio desde `desde` (o la última cartola cargada).
         BANCO_MODO: modo || '',
         BANCO_DESDE: desde || cuenta.hasta || '',
+        // Hasta dónde llegan las cartolas CERRADAS que ya tenemos: si el banco
+        // cerró otra, el robot la trae en la misma entrada.
+        BANCO_OFICIAL_HASTA: cuenta.oficial_hasta || '',
     };
     console.log(`🤖 [BANCOS] Robot BCI para la cuenta ${cuenta.id}`);
-    // 2 minutos para entrar más 1 por mes pedido: los 5 fijos de antes no
+    // 4 minutos para entrar y leer el mes en curso más 1 por mes pedido: los 5 fijos de antes no
     // alcanzaban para traer un año entero (30-11-2026).
-    const minutos = 2 + Number(env.BANCO_MESES) + Math.ceil((Number(env.BANCO_VER_SEGUNDOS) || 0) / 60);
+    const minutos = 4 + Number(env.BANCO_MESES) + Math.ceil((Number(env.BANCO_VER_SEGUNDOS) || 0) / 60);
     const { stdout, stderr } = await execPromise(`node "${RUTA_ROBOT}"`, { env, maxBuffer: 1024 * 1024 * 10, timeout: minutos * 60 * 1000 });
     console.log(stdout);
     if (stderr && !stderr.includes('Debugger attached')) console.warn('⚠️ [BANCOS] Avisos del robot:', stderr);
@@ -414,15 +433,17 @@ const ejecutarRobotBci = async (cuenta, { usuario, clave }, { meses = null, modo
     // Antes eso se leía como si fuera un mes y la sincronización moría con un
     // 500 sin explicación.
     if (leido && typeof leido.error === 'string') {
-        throw new ErrorRobot(/clave|password|rut|credencial|bloque/i.test(leido.error)
+        // Solo la marca del robot cuenta como rechazo (04-12-2026): «No se pudo
+        // escribir el RUT» también decía «rechazó el ingreso», y ahora ese texto
+        // detiene la descarga automática.
+        throw new ErrorRobot(/CLAVE_RECHAZADA|Faltan credenciales/.test(leido.error)
             ? 'El banco rechazó el ingreso. Revisa el RUT y la clave guardados.'
             : 'El robot no pudo completar la descarga en el banco. Intenta de nuevo en unos minutos.');
     }
-    const filas = [];
     let fechasMalas = 0;
-    for (const mes of Object.keys(leido || {})) {
-        if (!Array.isArray(leido[mes])) continue;
-        for (const m of leido[mes]) {
+    const aFilas = (movs, oficina = null) => {
+        const filas = [];
+        for (const m of movs) {
             if (!m.fecha || m.fecha.includes('Desde') || m.fecha.includes('AAAA')) continue;
             const [d, mon, a] = m.fecha.split('-');
             // Una fecha que el robot leyó mal tumbaba el INSERT de TODA la
@@ -430,7 +451,7 @@ const ejecutarRobotBci = async (cuenta, { usuario, clave }, { meses = null, modo
             if (!esFechaValida(`${a}-${mon}-${d}`)) { fechasMalas++; continue; }
             filas.push({
                 fecha: `${a}-${mon}-${d}`,
-                oficina: m.oficina || '',
+                oficina: oficina ?? (m.oficina || ''),
                 descripcion: m.movimiento,
                 documento: m.documento || '0',
                 cargo: parseFloat(m.cargo) || 0,
@@ -438,12 +459,17 @@ const ejecutarRobotBci = async (cuenta, { usuario, clave }, { meses = null, modo
                 saldo: parseFloat(m.saldo) || 0,
             });
         }
-    }
-    return { filas, fechasMalas };
+        return filas;
+    };
+    const filas = Object.values(leido || {}).filter(Array.isArray).flatMap((movs) => aFilas(movs));
+    const c = leido?.enCurso;
+    const enCurso = c && Array.isArray(c.movimientos) ? { ...c, filas: aFilas(c.movimientos, EN_LINEA) } : null;
+    return { filas, enCurso, fechasMalas };
 };
 
-// Guarda filas de cartola en la cuenta, sin repetir las que ya estaban.
-export const guardarEnCuenta = async (cuenta, filas) => {
+// Guarda filas de cartola en la cuenta, sin repetir las que ya estaban y
+// completando las «En línea». `cierre`: ver fusionarCartola.
+export const guardarEnCuenta = async (cuenta, filas, { cierre = null } = {}) => {
     const existentes = await movimientosExistentes(cuenta.id);
     const candidatos = filas.map((m) => ({
         ...m,
@@ -452,9 +478,15 @@ export const guardarEnCuenta = async (cuenta, filas) => {
         banco: cuenta.banco,
         numero_cuenta: cuenta.numero_cuenta,
     }));
-    const { nuevos, duplicados } = separarNuevos(existentes, candidatos);
-    if (nuevos.length) await insertarMovimientos(nuevos);
-    return { nuevos: nuevos.length, duplicados };
+    const cruce = fusionarCartola(existentes, candidatos, { cierre });
+    const { duplicados, sobrantes } = cruce;
+    // Un mes cerrado no cambia, ni por el robot ni por un Excel (05-12-2026).
+    const cerrados = await periodosCerrados(cuenta.id);
+    const abierto = (m) => !cerrados.has(m.fecha.slice(0, 7));
+    const nuevos = cruce.nuevos.filter(abierto);
+    const cambios = cruce.cambios.filter(abierto);
+    if (nuevos.length || cambios.length) await guardarMovimientos(nuevos, cambios);
+    return { nuevos: nuevos.length, actualizados: cambios.length, duplicados: duplicados + cambios.length, sobrantes: sobrantes.length };
 };
 
 const anotarResultado = (cuentaId, texto) => pool.query(
@@ -476,22 +508,34 @@ export const sincronizarCuentaConRobot = async (cuenta, credenciales, { meses = 
     try {
         // La última fecha cargada en la cuenta, para saber cuántos meses pedir.
         const { rows: [u] } = await pool.query(
-            "SELECT to_char(max(fecha), 'YYYY-MM-DD') AS hasta FROM movimientos_bancarios WHERE cuenta_id = $1", [cuenta.id]);
-        cuenta = { ...cuenta, hasta: u?.hasta || null };
-        const { filas, fechasMalas } = await ejecutarRobotBci(cuenta, credenciales, { meses, modo, desde });
-        if (!filas.length) {
+            `SELECT to_char(max(fecha), 'YYYY-MM-DD') AS hasta,
+                    to_char(max(fecha) FILTER (WHERE oficina IS DISTINCT FROM $2), 'YYYY-MM-DD') AS oficial_hasta
+               FROM movimientos_bancarios WHERE cuenta_id = $1`, [cuenta.id, EN_LINEA]);
+        cuenta = { ...cuenta, hasta: u?.hasta || null, oficial_hasta: u?.oficial_hasta || null };
+        const { filas, enCurso, fechasMalas } = await ejecutarRobotBci(cuenta, credenciales, { meses, modo, desde });
+        if (!filas.length && !enCurso?.filas.length) {
             await anotarResultado(cuenta.id, `${origen}: el banco no mostró movimientos nuevos.`);
             return { nuevos: 0, duplicados: 0, fechasMalas: 0, leidos: 0, message: 'Sincronización terminada: el banco no mostró movimientos.' };
         }
-        const { nuevos, duplicados } = await guardarEnCuenta(cuenta, filas);
-        const fechas = filas.map((f) => f.fecha).sort();
+        // Primero la cartola cerrada (deja definitivas las filas «En línea» de su
+        // período) y después lo que va del período en curso.
+        const suma = { nuevos: 0, actualizados: 0, duplicados: 0, sobrantes: 0 };
+        const anotar = (r) => { for (const k of Object.keys(suma)) suma[k] += r[k]; };
+        if (filas.length) anotar(await guardarEnCuenta(cuenta, filas));
+        if (enCurso?.filas.length) anotar(await guardarEnCuenta(cuenta, enCurso.filas, { cierre: enCurso.cierre }));
+        const { nuevos, duplicados } = suma;
+        const fechas = [...filas, ...(enCurso?.filas || [])].map((f) => f.fecha).sort();
         const dma = (f) => f.split('-').reverse().join('-');
         const texto = `${origen}: ${nuevos} nuevo(s), ${duplicados} ya estaban (${dma(fechas[0])} al ${dma(fechas.at(-1))}).`
+            + (modo || enCurso ? '' : ' El período en curso no cargó en el banco.')
+            + (enCurso && !enCurso.cuadra ? ' No cuadra con el saldo del banco.' : '')
+            + (suma.sobrantes ? ` ${suma.sobrantes} que el banco ya no muestra.` : '')
             + (fechasMalas ? ` ${fechasMalas} con fecha ilegible.` : '');
         await anotarResultado(cuenta.id, texto);
         return {
-            nuevos, duplicados, fechasMalas, leidos: filas.length, desde: fechas[0], hasta: fechas.at(-1),
+            nuevos, duplicados, fechasMalas, leidos: fechas.length, ...await despuesDeSincronizar(cuenta), desde: fechas[0], hasta: fechas.at(-1),
             message: `Sincronización exitosa. Se guardaron ${nuevos} nuevos y se ignoraron ${duplicados} repetidos.`
+                + (modo || enCurso ? '' : ' El banco no mostró el período en curso: prueba de nuevo en unos minutos.')
                 + (fechasMalas ? ` ${fechasMalas} fila(s) con fecha ilegible no se guardaron.` : ''),
         };
     } catch (error) {

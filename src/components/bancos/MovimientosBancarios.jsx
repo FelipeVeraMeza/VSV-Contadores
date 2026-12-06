@@ -1,3 +1,4 @@
+import CierreMes from '@/components/bancos/CierreMes';
 import { useState, useMemo, useEffect } from 'react';
 import { Building2, Download, AlertTriangle, CheckCircle2, ArrowDownUp, Copy } from 'lucide-react';
 import { Input } from '@/components/ui/input';
@@ -198,6 +199,8 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
                     <Cifra titulo="Abonos por conciliar" valor={porConciliar.n} clase={porConciliar.n ? 'text-amber-700' : 'text-slate-900'} nota={clp(porConciliar.monto)} />
                 </div>
             )}
+
+            {unaCuenta && mesActivo && <CierreMes cuentaId={cuenta.id} periodo={mesActivo} />}
 
             <div className="p-3 border-b border-[#efe8dd] space-y-2">
                 {repetidos.size > 0 && (

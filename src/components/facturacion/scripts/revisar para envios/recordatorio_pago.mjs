@@ -267,11 +267,18 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
     const destinatarios = [];
     const excluidos = [];
 
+    // Ya transfirió y falta el visto bueno (05-12-2026): para el cliente está
+    // pagada. Si esto falla, los recordatorios siguen como antes.
+    const transferidos = rows.length ? await import('../../../../services/flow/pagosFlow.js')
+        .then((m) => m.cobrosConTransferencia(organizacionId)).catch(() => new Set()) : new Set();
+
     for (const fila of rows) {
         const d = { ...fila, montoBruto: brutoDe(fila) };
         const correo = normalizarCorreos(d.correo);
         if (d.pagadoPorFlow) {
             excluidos.push({ ...d, motivo: 'ya pagó por Flow; falta aprobarlo en «Pagos por aprobar»' });
+        } else if (transferidos.has(d.cobroId)) {
+            excluidos.push({ ...d, motivo: 'ya transfirió; falta aprobarlo en «Pagos por aprobar»' });
         } else if (!correo) {
             excluidos.push({ ...d, motivo: 'no tiene correo válido registrado' });
         } else {

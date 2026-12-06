@@ -35,7 +35,7 @@ const seguro = async (fn) => {
 // es como se arruina una bandeja de entrada.
 const TIPOS_CON_CORREO = new Set([
     'tarea_asignada', 'tarea_comentada', 'agregado_a_proyecto', 'tarea_en_revision', 'tarea_completada',
-    'reunion_agendada',
+    'reunion_agendada', 'banco_sin_conexion',
 ]);
 
 // LOS QUE NO PUEDEN ESPERAR AL RESUMEN.
@@ -47,10 +47,13 @@ const TIPOS_CON_CORREO = new Set([
 // El resto —te asignaron una tarea, comentaron— sí puede esperar: son cosas que
 // se leen cuando uno se sienta a mirar, no en el momento.
 const URGENTE_POR_CORREO = new Set(['reunion_agendada']);
+// El banco que dejó de actualizarse (05-12-2026): sin él no se ve quién pagó.
+URGENTE_POR_CORREO.add('banco_sin_conexion');
 
 // De qué módulo es el aviso, para que el correo no diga "Tareas" cuando habla
 // de una reunión.
-const SECCION_POR_TIPO = (tipo) => (String(tipo || '').startsWith('reunion') ? 'Reuniones' : 'Tareas');
+const SECCION_POR_TIPO = (tipo) => (String(tipo || '').startsWith('reunion') ? 'Reuniones'
+    : String(tipo || '').startsWith('banco') ? 'Bancos' : 'Tareas');
 
 const escapar = (s) => String(s || '').replace(/[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

@@ -1,232 +1,68 @@
-import React, { useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
-import { GitMerge, Link2, FileWarning, Loader2, Landmark, ArrowDownRight, CheckCircle, Bot } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { toast } from '@/components/ui/use-toast';
-import { useAuth } from '@/hooks/useAuth';
+// CONCILIACIÓN BANCARIA DE UNA EMPRESA · rehecha el 05-12-2026
+// Antes cruzaba solo por monto en el navegador, juntaba todos los pagos en un
+// asiento con la fecha del primero y no marcaba nada como conciliado. Ahora cada
+// pago queda en Recaudaciones con su fecha y su asiento, y se puede deshacer.
+// La oficina se concilia en Bancos › Pagos por aprobar: una sola conciliación.
+// Backend: src/services/bancos/conciliacionEmpresa.js
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { fetchWithAuth } from '@/services/apiClient';
-import { getMovimientosBancariosApi } from '@/services/bancoService';
-import { obtenerHistorialBunker } from '@/services/dteConsultasService';
-import { hoyChile } from '@/lib/hoyChile';
+import { useAuth } from '@/hooks/useAuth';
+import { toast } from '@/components/ui/use-toast';
+import { conciliacionApi, conciliarApi } from '@/services/tesoreriaService';
+import { BTN_VERDE, CAMPO, Cargando, Falla, Panel, Vacio, clp, diaCorto } from '@/components/bancos/piezas';
 
-const formatCLP = (val) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', minimumFractionDigits: 0 }).format(val || 0);
-const formatFecha = (f) => f ? new Date(f.length === 10 ? f + 'T00:00:00' : f).toLocaleDateString('es-CL', { timeZone: 'UTC' }) : '—';
-
-const ConciliacionBancaria = ({ empresaId }) => {
+export default function ConciliacionBancaria({ empresaId }) {
   const { user, selectedCompany } = useAuth();
-  const targetId = empresaId || selectedCompany?.id || 'ALL';
+  const sid = user?.sessionId;
+  const id = empresaId || selectedCompany?.id;
+  const qc = useQueryClient();
+  const [cambios, setCambios] = useState({});        // movimiento → factura elegida ('' = ninguna)
+  const [ocupado, setOcupado] = useState(false);
+  const { data, isLoading, error } = useQuery({ queryKey: ['conciliacion-empresa', id], queryFn: () => conciliacionApi(sid, id), enabled: !!sid && !!id && id !== 'ALL' });
+  const elegidaDe = (a) => cambios[a.id] ?? (a.seguro ? a.factura.id : '');
+  const pares = useMemo(() => (data?.abonos || []).map((a) => ({ movimientoId: a.id, documentoId: cambios[a.id] ?? (a.seguro ? a.factura.id : '') })).filter((p) => p.documentoId), [data, cambios]);
+  if (!id || id === 'ALL') return <Falla>Elige una empresa para conciliar su banco.</Falla>;
+  if (isLoading) return <Cargando />;
+  if (error) return <Falla>{error.message}</Falla>;
+  if (data.principal) return <Panel titulo="Conciliación bancaria"><p className="px-4 py-6 text-sm text-slate-700">Los pagos de la oficina se concilian en <Link to="/bancos" className="font-medium text-emerald-700 underline">Bancos › Pagos por aprobar</Link>.</p></Panel>;
 
-  // Movimientos del banco (cartola ya cargada)
-  const { data: movData, isLoading: loadingMov } = useQuery({
-    queryKey: ['mov-bancarios', targetId],
-    queryFn: async () => {
-      const res = await getMovimientosBancariosApi(user.sessionId, targetId);
-      if (!res.ok) return [];
-      return res.json();
-    },
-    enabled: !!user?.sessionId,
-  });
-
-  // Facturas emitidas (para cruzar con los abonos)
-  const { data: docData, isLoading: loadingDoc } = useQuery({
-    queryKey: ['ventas-conciliar', targetId],
-    queryFn: async () => {
-      const res = await obtenerHistorialBunker(targetId, user?.sessionId);
-      return res.ok ? (res.documentos || []) : [];
-    },
-    enabled: !!user?.sessionId,
-  });
-
-  const movimientos = Array.isArray(movData) ? movData : [];
-  const documentos  = Array.isArray(docData) ? docData : [];
-
-  // ── LA UNIÓN: cruzar abonos del banco ↔ facturas por monto total ──
-  const { matches, abonosPend, facturasPend } = useMemo(() => {
-    const abonos = movimientos.filter(m => Number(m.abono) > 0);
-    const facturas = documentos
-      .filter(d => d.tipo_dte !== 61) // excluir notas de crédito
-      .map(d => {
-        const neto = Number(d.monto_neto) || 0;
-        const iva  = Number(d.monto_iva) || Math.round(neto * 0.19);
-        return { ...d, total: Number(d.monto_total) || (neto + iva) };
-      });
-
-    const matches = [];
-    const facturasUsadas = new Set();
-    abonos.forEach(abono => {
-      const fac = facturas.find(f => !facturasUsadas.has(f.id ?? f.folio) && Math.abs(f.total - Number(abono.abono)) < 1);
-      if (fac) {
-        facturasUsadas.add(fac.id ?? fac.folio);
-        matches.push({ abono, factura: fac });
-      }
-    });
-    const abonosPend = abonos.filter(a => !matches.some(m => m.abono === a));
-    const facturasPend = facturas.filter(f => !facturasUsadas.has(f.id ?? f.folio));
-    return { matches, abonosPend, facturasPend };
-  }, [movimientos, documentos]);
-
-  const isLoading = loadingMov || loadingDoc;
-  const totalConciliado = matches.reduce((s, m) => s + Number(m.abono.abono), 0);
-
-  // ── Bot: contabiliza la conciliación (asiento Banco / Clientes) ──
-  const queryClient = useQueryClient();
-  const [isConciliando, setIsConciliando] = useState(false);
-  const handleConciliarAuto = async () => {
-    if (matches.length === 0) {
-      toast({ title: 'Nada que conciliar', description: 'No hay coincidencias banco ↔ factura.' });
-      return;
-    }
-    if (!confirm(`¿Contabilizar la conciliación de ${matches.length} pago(s) por ${formatCLP(totalConciliado)}?`)) return;
-    setIsConciliando(true);
+  const conciliar = async () => {
+    setOcupado(true);
     try {
-      const empresaIdPayload = (!targetId || targetId === 'ALL') ? null : targetId;
-      const fecha = matches[0].abono.fecha || hoyChile();
-      const res = await fetchWithAuth('/accounting/comprobantes', user.sessionId, {
-        method: 'POST',
-        body: {
-          empresaId: empresaIdPayload,
-          tipo: 'traspaso',
-          clase: 'conciliacion',
-          fecha,
-          glosa: `Conciliación Bancaria ${fecha} (${matches.length} pagos)`,
-          // La conciliación no tiene folio de documento. Se usa la fecha como
-          // identidad (AAAAMMDD) para que rehacer la del mismo día reemplace la
-          // anterior en vez de acumular comprobantes duplicados, pero la de otro
-          // día siga siendo un asiento propio.
-          folio: String(fecha).slice(0, 10).replace(/\D/g, ''),
-          lineas: [
-            { cuenta: '1101-02', debe: totalConciliado, haber: 0 }, // Banco
-            { cuenta: '1104-01', debe: 0, haber: totalConciliado }, // Deudores Clientes
-          ],
-        },
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Error al contabilizar');
-      toast({ title: '✅ Conciliación contabilizada', description: `${matches.length} pagos · ${formatCLP(totalConciliado)} — Comprobante N°${data.numero}` });
-      queryClient.invalidateQueries(['comprobantes', targetId]);
-    } catch (e) {
-      toast({ variant: 'destructive', title: 'Error', description: e.message });
-    } finally {
-      setIsConciliando(false);
-    }
+      const r = await conciliarApi(sid, id, pares);
+      toast({ title: `${r.conciliados} pago(s) conciliados`, description: 'Quedaron en Recaudaciones, cada uno con su fecha.' });
+      setCambios({});
+      ['conciliacion-empresa', 'comprobantes', 'movimientos-bancarios'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+    } catch (e) { toast({ variant: 'destructive', title: 'No se concilió ninguno', description: e.message }); } finally { setOcupado(false); }
   };
-
+  const porId = new Map(data.facturas.map((f) => [f.id, f]));
   return (
-    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="space-y-6">
-      {/* RESUMEN */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-slate-50 p-6 rounded-2xl border border-[#efe8dd]">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-blue-500/10 rounded-lg text-blue-600"><GitMerge className="h-5 w-5" /></div>
-          <div>
-            <h3 className="text-xl font-black text-slate-900 uppercase italic tracking-tighter">Conciliación Bancaria</h3>
-            <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mt-0.5">Unión automática: abonos del banco ↔ facturas</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-5">
-          <div className="text-center">
-            <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest">Conciliados</p>
-            <p className="text-lg font-black text-emerald-600">{matches.length}</p>
-          </div>
-          <div className="text-center">
-            <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest">Monto Unido</p>
-            <p className="text-sm font-black text-emerald-600">{formatCLP(totalConciliado)}</p>
-          </div>
-          <div className="text-center">
-            <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest">Pendientes</p>
-            <p className="text-lg font-black text-amber-600">{abonosPend.length + facturasPend.length}</p>
-          </div>
-          <Button onClick={handleConciliarAuto} disabled={isConciliando || matches.length === 0}
-            className="bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-slate-900 font-black uppercase text-[10px] tracking-widest h-11 px-5 disabled:opacity-40">
-            {isConciliando ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Bot className="h-4 w-4 mr-2" />}
-            {isConciliando ? 'Conciliando...' : 'Conciliar Automáticamente'}
-          </Button>
-        </div>
-      </div>
-
-      {isLoading ? (
-        <div className="h-64 flex flex-col items-center justify-center text-slate-400">
-          <Loader2 className="h-10 w-10 animate-spin mb-4 text-blue-500 opacity-40" />
-          <p className="text-[10px] font-black uppercase tracking-[0.3em]">Cruzando banco con facturas...</p>
-        </div>
-      ) : (
-        <>
-          {/* CONCILIADOS — LA UNIÓN */}
-          {matches.length > 0 && (
-            <div className="bg-emerald-500/[0.07] rounded-2xl p-5 border border-emerald-500/20">
-              <div className="flex items-center gap-2 mb-4">
-                <CheckCircle className="h-4 w-4 text-emerald-600" />
-                <h4 className="text-sm font-black text-emerald-600 uppercase tracking-widest">Conciliados ({matches.length})</h4>
-              </div>
-              <div className="space-y-2">
-                {matches.map((m, i) => (
-                  <div key={i} className="flex items-center gap-3 p-3 bg-slate-50 rounded-xl border border-[#efe8dd]">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-[10px] text-slate-500 uppercase font-bold flex items-center gap-1"><Landmark className="h-3 w-3" /> Banco · {formatFecha(m.abono.fecha)}</p>
-                      <p className="text-xs text-slate-900 font-bold truncate">{m.abono.descripcion}</p>
-                    </div>
-                    <Link2 className="h-4 w-4 text-emerald-600 flex-shrink-0" />
-                    <div className="flex-1 min-w-0 text-right">
-                      <p className="text-[10px] text-slate-500 uppercase font-bold">Factura #{m.factura.folio}</p>
-                      <p className="text-xs text-slate-900 font-bold truncate">{m.factura.razon_social || m.factura.rut_cliente || 'Cliente'}</p>
-                    </div>
-                    <span className="text-sm font-black text-emerald-600 font-mono w-28 text-right flex-shrink-0">{formatCLP(m.abono.abono)}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* PENDIENTES: BANCO | FACTURAS */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="space-y-3">
-              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] px-2 flex items-center gap-2">
-                <Landmark className="h-3.5 w-3.5" /> Abonos del banco sin factura ({abonosPend.length})
-              </h4>
-              <div className="bg-slate-50 rounded-2xl p-2 border border-[#efe8dd] min-h-[300px]">
-                {abonosPend.length ? abonosPend.map((m, i) => (
-                  <div key={i} className="flex items-center justify-between p-3 hover:bg-slate-100 rounded-xl">
-                    <div className="min-w-0">
-                      <p className="text-xs text-slate-900 font-bold truncate uppercase">{m.descripcion}</p>
-                      <p className="text-[9px] text-slate-400 mt-0.5">{formatFecha(m.fecha)}</p>
-                    </div>
-                    <span className="text-sm font-black text-emerald-600 font-mono">{formatCLP(m.abono)}</span>
-                  </div>
-                )) : (
-                  <div className="h-56 flex flex-col items-center justify-center text-slate-400">
-                    <CheckCircle className="h-10 w-10 mb-2 opacity-20" />
-                    <p className="text-[10px] font-black uppercase tracking-widest">Banco al día</p>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] px-2 flex items-center gap-2">
-                <ArrowDownRight className="h-3.5 w-3.5" /> Facturas sin pago en banco ({facturasPend.length})
-              </h4>
-              <div className="bg-slate-50 rounded-2xl p-2 border border-[#efe8dd] min-h-[300px]">
-                {facturasPend.length ? facturasPend.map((f, i) => (
-                  <div key={i} className="flex items-center justify-between p-3 hover:bg-slate-100 rounded-xl">
-                    <div className="min-w-0">
-                      <p className="text-xs text-slate-900 font-bold truncate uppercase">#{f.folio} · {f.razon_social || f.rut_cliente || 'Cliente'}</p>
-                      <p className="text-[9px] text-slate-400 mt-0.5">{formatFecha(f.fecha_emision)}</p>
-                    </div>
-                    <span className="text-sm font-black text-blue-600 font-mono">{formatCLP(f.total)}</span>
-                  </div>
-                )) : (
-                  <div className="h-56 flex flex-col items-center justify-center text-slate-400">
-                    <FileWarning className="h-10 w-10 mb-2 opacity-20" />
-                    <p className="text-[10px] font-black uppercase tracking-widest">Sin facturas pendientes</p>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </>
-      )}
-    </motion.div>
+    <Panel titulo="Conciliación bancaria" ayuda={`${data.abonos.length} pagos del banco sin conciliar · ${data.facturas.length} facturas por cobrar`}
+      accion={<button className={BTN_VERDE} disabled={ocupado || !pares.length} onClick={conciliar}>Conciliar {pares.length || ''}</button>}>
+      {!data.abonos.length && <Vacio>No hay pagos del banco por conciliar.</Vacio>}
+      <ul className="divide-y divide-slate-100">
+        {data.abonos.map((a) => {
+          const opciones = [...new Map([a.factura, ...a.posibles].filter(Boolean).map((f) => [f.id, f])).values()];
+          const otras = data.facturas.filter((f) => f.saldo >= a.abono - 1 && !opciones.some((o) => o.id === f.id)).slice(0, 100);
+          const texto = (f) => `${f.folio} · ${f.cliente} · ${clp(f.saldo)}`;
+          return (
+            <li key={a.id} className="grid items-center gap-x-4 gap-y-1 px-4 py-2 text-xs sm:grid-cols-[4rem_minmax(0,1fr)_6rem_minmax(0,1.2fr)]">
+              <span className="text-slate-500">{diaCorto(a.fecha)}</span>
+              <span className="truncate text-slate-900" title={a.descripcion}>{a.descripcion}</span>
+              <span className="font-medium tabular-nums sm:text-right">{clp(a.abono)}</span>
+              <span>
+                <select className={CAMPO} value={elegidaDe(a)} onChange={(e) => setCambios({ ...cambios, [a.id]: e.target.value })} aria-label={`Factura del pago de ${clp(a.abono)}`}>
+                  <option value="">Elige la factura…</option>
+                  {opciones.length > 0 && <optgroup label="Calzan con el monto">{opciones.map((f) => <option key={f.id} value={f.id}>{texto(f)}</option>)}</optgroup>}
+                  {otras.length > 0 && <optgroup label="Abono a otra factura">{otras.map((f) => <option key={f.id} value={f.id}>{texto(f)}</option>)}</optgroup>}
+                </select>
+                {a.seguro && elegidaDe(a) === a.factura.id && <span className="text-[11px] text-emerald-700">El pagador calza con {porId.get(a.factura.id)?.cliente}</span>}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
   );
-};
-
-export default ConciliacionBancaria;
+}

@@ -4,6 +4,27 @@ import StealthPlugin from 'puppeteer-extra-plugin-stealth';
 puppeteer.use(StealthPlugin());
 const pausa = (ms) => new Promise(res => setTimeout(res, ms));
 
+// Un marco que se cierra mientras la página navega lanza el error EN EL ACTO
+// (no como promesa), así que `.catch()` no lo atrapa: botó la lectura del mes en
+// curso el 04-12-2026. Toda lectura de marcos pasa por aquí.
+const enMarco = async (leer, siFalla) => {
+    try { return await leer(); } catch { return siFalla; }
+};
+const contenidoDe = (f) => enMarco(() => f.content(), '');
+
+// Acepta las alertas del banco, UNA vez por pestaña: la misma sesión lee ahora
+// dos pantallas (04-12-2026) y con dos oyentes el segundo fallaba («dialog
+// already handled») y tumbaba el proceso.
+const conAlertas = new WeakSet();
+const aceptarAlertas = (page) => {
+    if (conAlertas.has(page)) return;
+    conAlertas.add(page);
+    page.on('dialog', async (d) => {
+        console.log(`[!] Alerta del banco: "${d.message()}"`);
+        await d.accept().catch(() => {});
+    });
+};
+
 // OCULTO EN EL SERVIDOR · 07-10-2026
 // Decía «MODO FANTASMA PARA RAILWAY» pero lanzaba con headless: false: en un
 // servidor sin pantalla el navegador no abre y el robot moría siempre. Misma
@@ -19,16 +40,23 @@ export async function iniciarNavegador() {
     });
 }
 
+const RECHAZO = /(rut|clave|contrase[ñn]a|credenciales?)[^.\n]{0,40}(incorrect|inv[aá]lid|err[oó]ne|no coincide|bloquead)[a-z]*/i;
+
 export async function loginBCI(page, rutCompleto, clave) {
     console.log(`\n[+] Cargando portal Bci Empresas...`);
-    await page.goto('https://www.bci.cl/empresas', { waitUntil: 'networkidle2' });
+    // Se espera el botón, no que la red se calle (04-12-2026): los rastreadores
+    // de la portada no paran y la carga moría a los 30 s antes de ingresar.
+    await page.goto('https://www.bci.cl/empresas', { waitUntil: 'domcontentloaded', timeout: 60000 });
 
     console.log('[-] Abriendo Banco en línea...');
     const selectorBoton = 'button.btn_login'; 
-    await page.waitForSelector(selectorBoton, { visible: true, timeout: 15000 });
+    await page.waitForSelector(selectorBoton, { visible: true, timeout: 30000 });
+    await pausa(2000);
     await page.click(selectorBoton);
 
     console.log('[-] Esperando modal de login...');
+    // Si el clic llegó antes de que la página lo escuchara, se repite una vez.
+    await page.waitForSelector('#rut_aux', { visible: true, timeout: 10000 }).catch(() => page.click(selectorBoton));
     await page.waitForSelector('#rut_aux', { visible: true, timeout: 15000 });
     await pausa(1000);
 
@@ -68,6 +96,15 @@ export async function loginBCI(page, rutCompleto, clave) {
     });
     
     await page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 30000 }).catch(() => {});
+
+    // CLAVE RECHAZADA · 04-12-2026: el robot entra ahora 6 veces al día. Si la
+    // clave cambió, insistir la bloquea: se avisa con una marca propia y la
+    // descarga automática se detiene hasta que alguien la pruebe a mano.
+    for (const f of page.frames()) {
+        const texto = await enMarco(() => f.evaluate(() => document.body?.innerText || ''), '');
+        const rechazo = texto.match(RECHAZO);
+        if (rechazo) throw new Error(`CLAVE_RECHAZADA: ${rechazo[0].replace(/\s+/g, ' ').slice(0, 120)}`);
+    }
 
     console.log('[-] Verificando pantalla de enrolamiento...');
     await pausa(2000); 
@@ -338,7 +375,7 @@ export async function numeroCuentaBciExpress(page) {
     await page.goto('https://bel.bci.cl/belwls/obtieneCtasCtes?MENU=MENU_ITEMS_CUENTAS_CORRIENTES_0&TICU=CCT', { waitUntil: 'networkidle2', timeout: 45000 });
     await pausa(2500);
     for (const f of page.frames()) {
-        const n = await f.evaluate(() => document.homeForm?.objeto?.value || document.querySelector('input[name=cta]')?.value || '').catch(() => '');
+        const n = await enMarco(() => f.evaluate(() => document.homeForm?.objeto?.value || document.querySelector('input[name=cta]')?.value || ''), '');
         if (/^\d{6,}$/.test(String(n).trim())) return String(n).trim();
     }
     throw new Error('No se encontró el número de la cuenta corriente en BCIExpress.');
@@ -350,7 +387,7 @@ export async function numeroCuentaBciExpress(page) {
  * pantalla, para mirarla en vivo.
  */
 export async function extraerPeriodoAnteriorBCI(page, { verSegundos = 0, cuenta: cuentaConocida = null } = {}) {
-    page.on('dialog', async (d) => { console.log(`[!] Alerta del banco: "${d.message()}"`); await d.accept(); });
+    aceptarAlertas(page);
     // Con el número conocido se va DIRECTO al link, sin pasar por la lista de
     // cuentas (pasar por ahí cambia lo que muestra después). Solo se busca si falta.
     let cuenta = String(cuentaConocida || '').replace(/[^0-9]/g, '');
@@ -401,7 +438,7 @@ export async function extraerPeriodoAnteriorBCI(page, { verSegundos = 0, cuenta:
     for (let i = 0; i < 20 && !leido.movimientos.length; i++) {
         await pausa(2000);
         for (const f of page.frames()) {
-            const html = await f.content().catch(() => '');
+            const html = await contenidoDe(f);
             if (!/DESCRIPCION/.test(html)) continue;
             const r = leerCartolaBciExpress(html);
             if (r.movimientos.length) { leido = r; marcoTabla = f; break; }
@@ -431,6 +468,122 @@ export async function extraerPeriodoAnteriorBCI(page, { verSegundos = 0, cuenta:
 }
 
 // =============================================================================
+// EL MES EN CURSO: «MOVIMIENTOS DESDE ÚLTIMA CARTOLA» · 04-12-2026
+// -----------------------------------------------------------------------------
+// Felipe: «para sacar el mes anterior está bueno, pero falta este mes y no hay
+// info». «Período Anterior» solo muestra cartolas CERRADAS; lo de hoy está en
+// esta otra pantalla. Dirección directa → Error 500 (30-11); entrando por la
+// función del menú, como una persona, carga bien.
+//
+// Trae fecha, glosa, N° de documento y monto, pero NO el saldo fila por fila:
+// se calcula desde el «Saldo Última Cartola» y tiene que terminar en el «Saldo
+// Contable» que muestra el banco (`cuadra`).
+// =============================================================================
+const isoDeDma = (f) => {
+    const m = String(f || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null;
+};
+const montoConSigno = (s) => {
+    const t = limpiarCelda(s);
+    return (/-/.test(t) ? -1 : 1) * monto(t);
+};
+
+/**
+ * Lee el HTML de «Movimientos desde Última Cartola». null si no es esa pantalla.
+ * Devuelve { cierre: 'AAAA-MM-DD', folio, saldoCierre, saldoContable, cuadra,
+ * movimientos } con los movimientos en la misma forma que la cartola.
+ */
+export function leerMovimientosEnCurso(html) {
+    const t = String(html).replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
+    const dato = (etiqueta) => {
+        const m = t.match(new RegExp(`<td[^>]*>\\s*${etiqueta}\\s*</td>\\s*<td[^>]*>([\\s\\S]*?)</td>`, 'i'));
+        return m ? limpiarCelda(m[1]) : null;
+    };
+    const ultima = '(?:Ú|&Uacute;|U)ltima Cartola';
+    const cierre = isoDeDma(dato(`Fecha ${ultima}`));
+    const saldoTexto = dato(`Saldo ${ultima}`);
+    if (!cierre || !saldoTexto) return null;
+    const saldoCierre = montoConSigno(saldoTexto);
+    const contable = dato('Saldo Contable');
+    let saldo = saldoCierre;
+    const movimientos = [];
+    for (const [, fila] of t.matchAll(/<tr[^>]*>((?:(?!<tr)[\s\S])*?)<\/tr>/gi)) {
+        const celdas = [...fila.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((c) => c[1]);
+        // [fecha, descripción, documento, cargo (negativo), abono]
+        if (celdas.length !== 5 || !/^\d{2}\/\d{2}\/\d{4}$/.test(limpiarCelda(celdas[0]))) continue;
+        const cargo = monto(celdas[3].replace(/<[^>]+>/g, ''));
+        const abono = monto(celdas[4].replace(/<[^>]+>/g, ''));
+        if (!cargo && !abono) continue;
+        saldo += abono - cargo;
+        // El documento lo escribe un script; queda en el id del div.
+        const doc = (celdas[2].match(/id="div_(\d+)"/i) || [])[1] || limpiarCelda(celdas[2]);
+        movimientos.push({
+            fecha: limpiarCelda(celdas[0]).replace(/\//g, '-'),
+            oficina: '',
+            movimiento: limpiarCelda(celdas[1]),
+            // 1116 y 1117 son códigos del banco mientras no asigna el número: como
+            // documento, el motor de pagos los leería como el folio de una factura.
+            documento: /^0*\d{1,5}$/.test(doc) ? '0' : String(doc).replace(/^0+(?=\d)/, '') || '0',
+            cargo, abono, saldo,
+        });
+    }
+    const saldoContable = contable === null ? null : montoConSigno(contable);
+    return {
+        cierre, folio: dato(`Folio ${ultima}`), saldoCierre, saldoContable,
+        cuadra: saldoContable === null || saldoContable === saldo, movimientos,
+    };
+}
+
+/** Abre «Movimientos desde Última Cartola» por el menú del banco y la lee. null si no cargó. */
+export async function extraerEnCursoBCI(page, cuenta) {
+    aceptarAlertas(page);
+    // El menú vive en las pantallas de cuenta corriente: se pasa por una.
+    await page.goto(`https://bel.bci.cl/cuentaswls/nuevasCartolasStruts/ConsultaCartolaPorFechaAction.do?MENU=MENU_ITEMS_CUENTAS_CORRIENTES_8&accion=cartolaXFechaIndex&objeto=${cuenta}&paso=1&codProducto=Prod21&codServicio=x03ope&glosaLog=Consulta_Cartola_por_Fecha`,
+        { waitUntil: 'networkidle2', timeout: 45000 }).catch((e) => console.log(`[!] Movimientos por Fecha: ${e.message}`));
+    console.log('[+] Abriendo «Movimientos desde Última Cartola»...');
+    let abierta = false;
+    for (let i = 0; i < 10 && !abierta; i++) {
+        await pausa(1500);
+        for (const f of page.frames()) {
+            abierta = await enMarco(() => f.evaluate((c) => {
+                const n = Object.getOwnPropertyNames(window).find((k) => /movimientos_desde_ultima_cartola/.test(k));
+                if (!n) return false;
+                setTimeout(() => window[n](c), 0);     // responde antes de que la página navegue
+                return true;
+            }, cuenta), false);
+            if (abierta) break;
+        }
+    }
+    if (!abierta) { console.log('[!] No apareció el menú de cuentas corrientes.'); return null; }
+    for (let i = 0; i < 20; i++) {
+        await pausa(2000);
+        for (const f of page.frames()) {
+            // El banco manda la página por partes: se espera a que esté completa.
+            const lista = await enMarco(() => f.evaluate(() => document.readyState === 'complete'), false);
+            const r = lista ? leerMovimientosEnCurso(await contenidoDe(f)) : null;
+            if (r) {
+                console.log(`[+] En curso desde el cierre ${r.cierre} (folio ${r.folio}): ${r.movimientos.length} movimientos${r.cuadra ? ', cuadra con el saldo del banco' : ' · NO cuadra con el saldo del banco'}.`);
+                return r;
+            }
+        }
+    }
+    console.log('[!] «Movimientos desde Última Cartola» no cargó.');
+    return null;
+}
+
+/** Espera a que el banco cargue la empresa tras el ingreso; devuelve la pestaña viva. */
+export async function esperarIngresoBCI(page) {
+    await pausa(6000);
+    for (let i = 0; i < 10; i++) {
+        const viva = await page.evaluate(() => true).catch(() => false);
+        if (!viva) page = (await page.browser().pages()).filter((p) => !p.isClosed()).at(-1) || page;
+        if (/bel\.bci\.cl/i.test(page.url())) return page;
+        await pausa(2000);
+    }
+    throw new Error(`El banco no completó el ingreso (${page.url().split('?')[0]}).`);
+}
+
+// =============================================================================
 // CARTOLA HISTÓRICA, FOLIO POR FOLIO · 30-11-2026
 // BCI cierra dos cartolas al mes (≈ día 20 y fin de mes); cada una es un folio.
 // «Período Anterior» solo muestra la última: para los meses de atrás hay que
@@ -442,7 +595,7 @@ const URL_HISTORICA = (cuenta) => `https://bel.bci.cl/cuentaswls/FoliosCartolaHi
 const marcoCon = async (page, selector, intentos = 15) => {
     for (let i = 0; i < intentos; i++) {
         for (const f of page.frames()) {
-            if (await f.$(selector).catch(() => null)) return f;
+            if (await enMarco(() => f.$(selector), null)) return f;
         }
         await pausa(1500);
     }
@@ -472,7 +625,7 @@ export async function listarFoliosBCI(page, cuenta, anio) {
  * [{ folio, fecha, periodo, movimientos }].
  */
 export async function extraerHistoricaBCI(page, { cuenta, anio, desde = null, verSegundos = 0, soloFolios = null } = {}) {
-    page.on('dialog', async (d) => { console.log(`[!] Alerta del banco: "${d.message()}"`); await d.accept(); });
+    aceptarAlertas(page);
     const aIso = (f) => f.split('/').reverse().join('-');
     const { folios } = await listarFoliosBCI(page, cuenta, anio);
     const pendientes = folios.filter((f) => (soloFolios ? soloFolios.includes(f.folio) : (!desde || aIso(f.fecha) > desde)));
@@ -491,7 +644,7 @@ export async function extraerHistoricaBCI(page, { cuenta, anio, desde = null, ve
         for (let i = 0; i < 20 && !leido.movimientos.length; i++) {
             await pausa(2000);
             for (const fr of page.frames()) {
-                const html = await fr.content().catch(() => '');
+                const html = await contenidoDe(fr);
                 if (/DESCRIPCION/.test(html) && /SALDO/.test(html)) { leido = leerCartolaBciExpress(html); if (leido.movimientos.length) break; }
             }
         }

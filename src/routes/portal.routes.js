@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireSession } from '../middleware/auth.js';
 import { envioMasivoLimiter, pedidoClienteLimiter, portalClienteLimiter } from '../config/security.js';
-import { resumen, ficha, emitirFactura, progreso, receptores, pedirCambio } from '../controllers/portal.controllers.js';
+import { resumen, banco, ficha, emitirFactura, progreso, receptores, pedirCambio } from '../controllers/portal.controllers.js';
 import { listarReunionesCliente, agendarReunionCliente, enviarGastosMenores, cancelarReunionCliente, reagendarReunionCliente } from '../controllers/portalAgenda.controllers.js';
 
 // Lo que la página necesita para una cuenta de CLIENTE y no existía para la
@@ -24,6 +24,7 @@ router.use(requireSession, soloCliente);
 
 router.get('/empresas/:id/resumen', resumen);
 router.get('/empresas/:id/ficha', ficha);
+router.get('/empresas/:id/banco', banco);
 // Emitir es un documento tributario real: mismo freno que los envíos masivos.
 router.post('/empresas/:id/facturas', envioMasivoLimiter, emitirFactura);
 router.get('/progreso', progreso);

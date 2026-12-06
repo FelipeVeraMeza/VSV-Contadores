@@ -276,6 +276,13 @@ export function proponer(pago = {}, { cobros = [], correos = new Map(), yaPagada
           [], { candidatas: pagadas })
       }
     }
+    // PAGADOR CON VARIAS EMPRESAS · 05-12-2026: una sola transferencia por las
+    // cuotas de sus empresas. Si la suma calza exacta, se propone el reparto.
+    const reparto = exactas.length ? null : combinacion(deEllas, monto)
+    if (reparto) {
+      return res(tope(porFecha('media', reparto)), `${motivo}; el pago suma exacto ${reparto.map((c) => `la ${c.folio || 's/folio'} de ${c.empresa}`).join(' y ')}${ojoFecha(reparto)}.`,
+        aplicarTodo(reparto), { candidatas: deEllas })
+    }
     return res(exactas.length ? 'baja' : tope('media'),
       `${motivo}${exactas.length ? ` y ${exactas.length} facturas tienen ese saldo` : ''}: elige.`,
       [], { candidatas: exactas.length ? exactas : deEllas })
@@ -312,27 +319,42 @@ export function proponer(pago = {}, { cobros = [], correos = new Map(), yaPagada
  * una fecha de depósito entre `ventanaDias` antes y el mismo día cuya suma de
  * netos dé el monto. Devuelve Map abonoId → { fechaDeposito, pagoIds, suma }.
  */
+//
+// DOS DEPÓSITOS EL MISMO DÍA · 05-12-2026. Flow parte los pagos de una fecha según
+// el medio (Khipu y cuotas llegan como «FLOW PAGOS CH»; Webpay y Mach como «FLOW
+// SPA») y redondea cada uno: de 17 depósitos se explicaban 11. Se prueban las
+// combinaciones de medios de la fecha, con $1 de holgura por pago.
+export const holguraDeposito = (pagos) => Math.max(TOLERANCIA, Math.min(5, pagos))
 export function detectarDepositosFlow(abonos = [], pagosFlow = [], { ventanaDias = 4 } = {}) {
-  const grupos = new Map()
+  const fechas = new Map()                 // fecha → [{ medio, pagoIds, suma }]
   for (const p of pagosFlow) {
     if (p.estado !== 'pagado' || !p.fechaDeposito || !(Number(p.neto) > 0)) continue
-    if (!grupos.has(p.fechaDeposito)) grupos.set(p.fechaDeposito, { fechaDeposito: p.fechaDeposito, pagoIds: [], suma: 0 })
-    const g = grupos.get(p.fechaDeposito)
+    if (!fechas.has(p.fechaDeposito)) fechas.set(p.fechaDeposito, [])
+    const partes = fechas.get(p.fechaDeposito)
+    let g = partes.find((x) => x.medio === (p.medio || ''))
+    if (!g) partes.push(g = { medio: p.medio || '', pagoIds: [], suma: 0 })
     g.pagoIds.push(p.id)
     g.suma += redondo(p.neto)
   }
-  const usados = new Set()
   const resultado = new Map()
   const dias = (a, b) => Math.round((new Date(`${a}T12:00:00Z`) - new Date(`${b}T12:00:00Z`)) / 864e5)
   for (const a of [...abonos].sort((x, y) => String(x.fecha).localeCompare(String(y.fecha)))) {
-    const candidatos = [...grupos.values()]
-      .filter((g) => !usados.has(g.fechaDeposito) && igual(g.suma, a.monto))
-      .map((g) => ({ g, d: dias(a.fecha, g.fechaDeposito) }))
-      .filter(({ d }) => d >= 0 && d <= ventanaDias)
-      .sort((x, y) => x.d - y.d)
-    if (candidatos.length) {
-      usados.add(candidatos[0].g.fechaDeposito)
-      resultado.set(a.id, candidatos[0].g)
+    let mejor = null
+    for (const [fechaDeposito, partes] of fechas) {
+      const d = dias(a.fecha, fechaDeposito)
+      if (d < 0 || d > ventanaDias || partes.length > 8) continue
+      for (let m = 1; m < 2 ** partes.length; m++) {
+        const usa = partes.filter((_, i) => m & (2 ** i))
+        const suma = usa.reduce((s, x) => s + x.suma, 0)
+        const pagoIds = usa.flatMap((x) => x.pagoIds)
+        const dif = Math.abs(suma - redondo(a.monto))
+        if (dif > holguraDeposito(pagoIds.length)) continue
+        if (!mejor || d < mejor.d || (d === mejor.d && dif < mejor.dif)) mejor = { d, dif, usa, r: { fechaDeposito, pagoIds, suma } }
+      }
+    }
+    if (mejor) {
+      fechas.set(mejor.r.fechaDeposito, fechas.get(mejor.r.fechaDeposito).filter((x) => !mejor.usa.includes(x)))
+      resultado.set(a.id, mejor.r)
     }
   }
   return resultado

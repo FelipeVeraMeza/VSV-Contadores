@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Landmark, Upload, Loader2, Building2, ShieldCheck, Inbox, List } from 'lucide-react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { Landmark, Upload, Loader2, Building2, ShieldCheck, Inbox, List, GitMerge, Receipt, Users, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import CuentasBancarias from '@/components/bancos/CuentasBancarias';
 import MovimientosBancarios from '@/components/bancos/MovimientosBancarios';
 import BandejaPagos from '@/components/bancos/BandejaPagos';
+import { Cargando } from '@/components/bancos/piezas';
 import CargaCartolaModal from '@/components/bancos/modals/CargaCartolaModal';
 import CuentaBancariaModal from '@/components/bancos/modals/CuentaBancariaModal';
 import { useAuth } from '@/hooks/useAuth';
@@ -27,6 +28,20 @@ import { ordenarCartola, duplicadosProbables, etiquetaCuenta } from '@/lib/carto
 //
 // LA CARGA DE CARTOLA NO FUNCIONABA (06-10): el «Subir Excel» hacía un fetch a
 // mano sin la sesión. Ahora usa uploadCartolaApi, con la sesión y la cuenta.
+// Caja, Gastos y Clientes (05-12-2026): se cargan al abrirlas, los gráficos pesan.
+const PANTALLAS = {
+  caja: lazy(() => import('@/components/bancos/Caja')),
+  egresos: lazy(() => import('@/components/bancos/Egresos')),
+  clientes: lazy(() => import('@/components/bancos/Clientes')),
+  conciliar: lazy(() => import('@/components/contabilidad/ConciliacionBancaria')),
+};
+const AYUDA = {
+  pagos: 'Pagos de Flow y transferencias de la cuenta de la oficina, con su factura propuesta.',
+  caja: 'Cuánta plata hay en la oficina, cuánta viene y qué hay que pagar.',
+  egresos: 'En qué se fue la plata y con qué documento se respalda.',
+  clientes: 'Quién pagó, quién se atrasó y cuánto tarda cada cliente.',
+  conciliar: 'Los pagos que recibió esta empresa con sus facturas.',
+};
 const leerJson = async (res) => {
   const d = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -46,8 +61,10 @@ const Bancos = () => {
   const empresaActivaId = selectedCompany?.id || user?.empresa_id;
   const nombreVista = selectedCompany ? (selectedCompany.razon_social || selectedCompany.razonSocial) : 'Todas mis empresas';
 
+  // «Conciliar» es para el banco de una empresa cliente; la oficina usa «Pagos por aprobar».
+  const esCliente = Boolean(selectedCompany?.id && !(selectedCompany.esPrincipal ?? selectedCompany.es_principal));
   const queryClient = useQueryClient();
-  const [pestana, setPestana] = useState(() => { try { return localStorage.getItem('bancos.pestana') || 'pagos'; } catch { return 'pagos'; } });
+  const [elegida, setPestana] = useState(() => { try { return localStorage.getItem('bancos.pestana') || 'pagos'; } catch { return 'pagos'; } });
   const [seleccion, setSeleccion] = useState(() => leerSeleccion(empresaActivaId));
   const [cartolaPara, setCartolaPara] = useState(null);      // cuenta a la que se sube el Excel
   const [subiendo, setSubiendo] = useState(false);
@@ -55,6 +72,7 @@ const Bancos = () => {
   const [guardandoCuenta, setGuardandoCuenta] = useState(false);
   const [sincronizando, setSincronizando] = useState(null);  // id de la cuenta
 
+  const pestana = elegida === 'conciliar' && !esCliente ? 'pagos' : elegida;
   const cambiarPestana = (p) => { setPestana(p); try { localStorage.setItem('bancos.pestana', p); } catch { /* nada */ } };
 
   const { data: datosCuentas, isLoading: cargandoCuentas } = useQuery({
@@ -227,12 +245,16 @@ const Bancos = () => {
           <div>
             <h1 className="text-lg font-semibold text-slate-900 flex items-center gap-2"><Landmark size={16} /> Tesorería y bancos</h1>
             <p className="text-xs text-slate-500">
-              {pestana === 'pagos' ? 'Pagos de Flow y transferencias de la cuenta de la oficina, con su factura propuesta.' : <>Cuentas y cartolas de: <span className="font-medium text-slate-700">{nombreVista}</span></>}
+              {AYUDA[pestana] || <>Cuentas y cartolas de: <span className="font-medium text-slate-700">{nombreVista}</span></>}
             </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Pestana id="pagos" icono={Inbox} texto="Pagos por aprobar" />
+          {esCliente && <Pestana id="conciliar" icono={GitMerge} texto="Conciliar" />}
+          <Pestana id="caja" icono={Wallet} texto="Caja" />
+          <Pestana id="egresos" icono={Receipt} texto="Gastos" />
+          <Pestana id="clientes" icono={Users} texto="Clientes" />
           <Pestana id="movimientos" icono={List} texto="Cuentas y movimientos" />
           {pestana === 'movimientos' && (
             <Button variant="outline" disabled={subiendo}
@@ -247,6 +269,8 @@ const Bancos = () => {
 
       {pestana === 'pagos' ? (
         <BandejaPagos />
+      ) : PANTALLAS[pestana] ? (
+        <Suspense fallback={<Cargando />}>{React.createElement(PANTALLAS[pestana])}</Suspense>
       ) : (
         <>
           {cargandoCuentas ? (

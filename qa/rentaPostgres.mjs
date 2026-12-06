@@ -43,12 +43,12 @@ const MIGRACIONES = [
   '../src/DatabaseThings/migrations/2026-12-04_renta_servicio.sql',
 ];
 
-export async function abrirPostgres({ migrar = true } = {}) {
+export async function abrirPostgres({ migrar = true, esquema = './fixtures/esquema-renta.sql', migraciones = MIGRACIONES } = {}) {
   const { PGlite } = await import('@electric-sql/pglite');
   const { PGLiteSocketServer } = await import('@electric-sql/pglite-socket');
   const db = await PGlite.create();
-  await db.exec(archivo('./fixtures/esquema-renta.sql'));
-  if (migrar) for (const m of MIGRACIONES) await db.exec(archivo(m));
+  await db.exec(archivo(esquema));
+  if (migrar) for (const m of migraciones) await db.exec(archivo(m));
   await db.exec(`INSERT INTO organizacion (id, nombre) VALUES ('${ORG}', 'Firma QA'), ('${OTRA_ORG}', 'Otra firma QA')`);
   const servidor = new PGLiteSocketServer({ db, port: PUERTO, host: '127.0.0.1', maxConnections: 10 });
   await servidor.start();

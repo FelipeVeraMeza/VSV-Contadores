@@ -20,6 +20,12 @@ const COLORES = {
 };
 const sigla = (banco) => (nombreBanco(banco).replace(/^Banco\s+(de\s+)?/i, '').slice(0, 3) || '?').toUpperCase();
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
+// El banco fecha lo de la tarde del viernes al lunes: «al 07-12» siendo 4 se
+// leería como un error. Nunca se muestra una fecha futura.
+const hastaHoy = (f) => {
+    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+    return f && f > hoy ? hoy : f;
+};
 const dia = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('-') : '');
 const hace = (f) => {
     if (!f) return '';
@@ -85,7 +91,7 @@ const CuentasBancarias = ({
                         <span className="text-base font-semibold tabular-nums text-slate-900">{s ? clp(s.saldo) : '—'}</span>
                         <span className={`text-[11px] tabular-nums ${atraso > 10 ? 'text-amber-700' : 'text-slate-500'}`}
                             title={atraso > 10 ? `La última cartola es de hace ${atraso} días: falta cargar lo más reciente para conciliar.` : undefined}>
-                            {c.hasta ? <>{atraso > 10 && <AlertTriangle size={11} className="inline mr-0.5 -mt-px" />}al {dia(c.hasta)}</> : 'sin movimientos'}
+                            {c.hasta ? <>{atraso > 10 && <AlertTriangle size={11} className="inline mr-0.5 -mt-px" />}al {dia(hastaHoy(c.hasta))}</> : 'sin movimientos'}
                         </span>
                     </div>
 
@@ -93,8 +99,8 @@ const CuentasBancarias = ({
                         {c.tieneRobot ? (
                             c.conexionGuardada
                                 ? <span className="text-emerald-700 inline-flex items-center gap-1"
-                                    title={c.automatica ? 'Se descarga sola los días 1 y 21 de cada mes a las 07:00 (las dos cartolas que cierra el banco). «Actualizar» trae ahora la última cerrada.' : undefined}>
-                                    <ShieldCheck size={12} /> {c.conexionSistema ? 'Clave del sistema' : 'Conexión guardada'} · {c.usuarioMascara}{c.automatica ? ' · auto 1 y 21' : ''}
+                                    title={c.automatica ? 'Se descarga sola cada 3 horas, de 08:00 a 23:00. «Actualizar» trae ahora mismo los movimientos hasta hoy.' : undefined}>
+                                    <ShieldCheck size={12} /> {c.conexionSistema ? 'Clave del sistema' : 'Conexión guardada'} · {c.usuarioMascara}{c.automatica ? ' · auto cada 3 h' : ''}
                                   </span>
                                 : <span className="text-slate-500">Sin conexión guardada</span>
                         ) : (

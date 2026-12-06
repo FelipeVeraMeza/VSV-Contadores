@@ -25,6 +25,7 @@ import {
   bandejaPagosApi, sincronizarFlowApi, aprobarPagoApi, aprobarEnBloqueApi, ligarYaPagadaApi,
   descartarPagoApi, marcarDepositoFlowApi, archivarAnterioresApi, deshacerPagoApi,
 } from '@/services/conciliacionService';
+import { ligarDepositosApi } from '@/services/tesoreriaService';
 import { hoyChile, sumarDias } from '@/lib/hoyChile';
 import {
   grupoDe, avisosDelPago, resumenSinFactura, nombrePropio, accionDe, pistaDe, conceptoDe, facturasDe,
@@ -275,6 +276,8 @@ function Detalle({ it, grupo, ocupado, elegidas, onElegir, onAprobar, onLigar, o
               <Dato k="Glosa">{it.detalle || <span className="text-slate-400">El banco no dice quién transfirió</span>}</Dato>
             )}
             <Dato k="Cómo se supo">{pista.texto}</Dato>
+            {it.pagadorBanco?.empresas?.length > 0 && <Dato k="Es cliente">{it.pagadorBanco.empresas.map((e) => <span key={e} className="block">{e}</span>)}</Dato>}
+            {it.anteriores?.length > 0 && <Dato k="Pagó antes">{it.anteriores.map((h) => `${diaCorto(h.fecha)} ${clp(h.monto)}`).join(' · ')}</Dato>}
           </dl>
         </section>
         <section>
@@ -604,9 +607,9 @@ export default function BandejaPagos() {
   const r = datos?.resumen || {};
   const automatico = textoAutomatico(datos?.automatico, hoyChile());
   const diasCartola = r.ultimaCartola ? Math.round((new Date(`${hoyChile()}T12:00:00`) - new Date(`${r.ultimaCartola}T12:00:00`)) / 864e5) : null;
-  // El banco cierra dos cartolas al mes (≈20 y fin de mes) y el robot las baja
-  // los días 1 y 21: hasta ~16 días de atraso es lo normal, no una alerta.
-  const cartolaAtrasada = diasCartola === null || diasCartola > 16;
+  // Se descarga cada 3 horas (04-12-2026). 4 días cubren un fin de semana largo
+  // sin movimientos; más que eso es que el robot no está entrando.
+  const cartolaAtrasada = diasCartola === null || diasCartola > 4;
 
   const aprobar = (it, aplicaciones, via) => accion(`ap-${it.id}`, async () => {
     const res = await leer(await aprobarPagoApi(sid, { origen: it.origen, id: it.id, aplicaciones, via, confianza: it.propuesta.confianza }));
@@ -703,9 +706,9 @@ export default function BandejaPagos() {
         <div className="flex flex-wrap items-center gap-1.5 px-4 py-2.5">
           <span className="mr-1 text-[11px] text-slate-400">Orden de la cuenta:</span>
           <Chip tono={cartolaAtrasada ? 'amber' : 'emerald'}
-            title="El robot descarga la cartola del BCI los días 1 y 21. Para traerla ya: «Cuentas y movimientos» → Actualizar.">
+            title="El robot trae los movimientos del BCI cada 3 horas, de 08:00 a 23:00. Para traerlos ya: «Cuentas y movimientos» → Actualizar.">
             <Landmark size={11} />
-            {diasCartola === null ? 'Sin cartola de la oficina' : `Cartola al ${dia(r.ultimaCartola)}`}
+            {diasCartola === null ? 'Sin cartola de la oficina' : `Cartola al ${dia(r.ultimaCartola > hoyChile() ? hoyChile() : r.ultimaCartola)}`}
             {!cartolaAtrasada && <span className="text-emerald-600">· al día</span>}
           </Chip>
           {nDepositos > 0 && (
@@ -728,7 +731,9 @@ export default function BandejaPagos() {
 
         {panel === 'depositos' && nDepositos > 0 && (
           <div className="border-t border-[#efe8dd] bg-slate-50/50">
-            <p className="px-4 pt-2 text-[11px] text-slate-500">Flow junta varios pagos en un solo depósito al banco: no son pagos nuevos, solo hay que marcarlos como explicados.</p>
+            <p className="px-4 pt-2 text-[11px] text-slate-500">Flow junta varios pagos en un solo depósito al banco: no son pagos nuevos, solo hay que marcarlos como explicados.
+              <button disabled={!!ocupado} onClick={() => accion('deps', () => ligarDepositosApi(sid), (x) => `${x.depositos} depósito(s) explicados`)} className="ml-2 font-medium text-emerald-700 underline">Explicar todos</button>
+            </p>
             {datos.depositos.map((d) => (
               <div key={d.id} className="flex flex-wrap items-center gap-3 px-4 py-2 text-xs border-b border-slate-100 last:border-0">
                 <span className="tabular-nums text-slate-500 w-16">{diaCorto(d.fecha)}</span>

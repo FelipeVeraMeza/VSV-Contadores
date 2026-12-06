@@ -38,7 +38,11 @@ export const avisosDe = (motivo = '') => {
 // misma persona, mismo monto, poco tiempo entre ellos). El motor solo lo decía
 // cuando la factura ya figuraba pagada; dos pagos sueltos no levantaban nada.
 export const avisosDelPago = (it) => {
-  const a = avisosDe(it?.propuesta?.motivo);
+  // Los de la transferencia (05-12-2026, services/bancos/abonos.js) van primero:
+  // «posible pago doble» importa más que cómo se calzó la factura.
+  const delMotivo = avisosDe(it?.propuesta?.motivo);
+  const banco = it?.avisosBanco || [];
+  const a = [...banco, ...delMotivo.filter((x) => !banco.some((b) => b.texto === x.texto))];
   if (!it?.posibleDoble) return a;
   const titulo = textoPagoDoble(it.posibleDoble);
   const ya = a.find((x) => /pago doble/i.test(x.texto));
@@ -86,7 +90,7 @@ export const accionDe = (it) => {
   const p = it?.propuesta || {};
   if (it?.ventaNueva) return 'aprobar';
   const seguro = ['exacta', 'alta'].includes(p.confianza) && !(Number(p.excedente) > 0);
-  const raro = avisosDe(p.motivo).some((a) => a.tono === 'amber');
+  const raro = avisosDelPago(it).some((a) => a.tono === 'amber');
   return seguro && !raro ? 'aprobar' : 'revisar';
 };
 
@@ -97,6 +101,13 @@ export const pistaDe = (it) => {
   if (/La orden de Flow es de la|La orden es de la/.test(m)) return { clave: 'orden', texto: 'El enlace de pago era de esa factura' };
   if (/menciona el N°/.test(m)) return { clave: 'folio', texto: 'El pago menciona el número de factura' };
   const orden = /La factura de la orden ya no está pendiente/.test(m);
+  const via = it?.pagadorBanco?.via;
+  if (via && !/menciona el N°/.test(m)) {
+    return {
+      clave: 'banco',
+      texto: { aprendido: 'Ya se le aprobó antes a ese cliente', rut: 'El RUT de la transferencia es del cliente', nombre: 'El nombre de la transferencia calza con el cliente' }[via],
+    };
+  }
   if (/El correo \S+ es de|El pago es de |está en \d+ empresas/.test(m)) {
     return { clave: 'correo', texto: `${orden ? 'El enlace era de una factura ya pagada; ' : ''}el correo está registrado en el cliente` };
   }

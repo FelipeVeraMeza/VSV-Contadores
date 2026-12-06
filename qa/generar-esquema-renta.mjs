@@ -16,12 +16,20 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
-const TABLAS = [
+// `node qa/generar-esquema-renta.mjs bancos` copia las de Tesorería (05-12-2026).
+const BANCOS = process.argv[2] === 'bancos';
+const TABLAS = BANCOS ? [
+  'organizacion', 'usuario', 'audita', 'plan', 'empresa', 'empresa_contacto', 'persona', 'persona_empresa', 'persona_correo',
+  'cuenta_bancaria', 'movimientos_bancarios', 'pago_flow', 'cobro_mensual', 'cobro_abono', 'conciliacion_pago', 'saldo_favor', 'renta_formulario',
+  'comprobantes', 'comprobantes_detalle', 'movimientos_caja', 'documentos_emitidos', 'documentos_emitidos_empresa',
+  'documentos_recibidos', 'documentos_recibidos_empresa', 'honorario_recibido', 'rem_liquidacion', 'gasto_menor_envio', 'gasto_menor',
+  'retiro_socio', 'f29_declaracion', 'crm_config', 'notificacion', 'bitacora_sistema',
+] : [
   'organizacion', 'usuario', 'audita', 'plan', 'empresa', 'empresa_credenciales', 'empresa_plan',
   'empresa_ficha_tributaria', 'pago_flow', 'cobro_mensual', 'tarea', 'bitacora_sistema', 'proceso_en_curso',
   'renta_formulario', 'renta_evento',
 ];
-const SALIDA = fileURLToPath(new URL('./fixtures/esquema-renta.sql', import.meta.url));
+const SALIDA = fileURLToPath(new URL(`./fixtures/esquema-${BANCOS ? 'bancos' : 'renta'}.sql`, import.meta.url));
 
 const c = new pg.Client({
   user: process.env.DBS_USER, password: process.env.DBS_PASSWORD, host: process.env.DBS_HOST,

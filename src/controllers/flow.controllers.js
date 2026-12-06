@@ -2,6 +2,7 @@
 // Ver src/services/flow/pagosFlow.js y docs/plan-pagos-flow-conciliacion.md.
 import * as pf from '../services/flow/pagosFlow.js'
 import { ErrorFlow } from '../services/flow/flowApi.js'
+import { ErrorTesoreria } from '../services/bancos/comun.js'
 import { registrar } from '../utils/bitacora.js'
 import { estadoSincronizacionFlow, anotarPasada } from '../utils/sincronizacionFlow.js'
 import { avisarPagoAlCliente } from '../utils/avisoPagoCliente.js'
@@ -12,7 +13,7 @@ const usuarioDe = (req) => ({ id: req.user?.usuarioId || null, nombre: req.user?
 const org = (req) => req.user?.organizacionId || null
 
 const responderError = (res, e, contexto) => {
-  if (e instanceof pf.ErrorPago) return res.status(e.status || 400).json({ success: false, message: e.message })
+  if (e instanceof pf.ErrorPago || e instanceof ErrorTesoreria) return res.status(e.status || 400).json({ success: false, message: e.message })
   if (e instanceof ErrorFlow) return res.status(502).json({ success: false, message: e.message })
   console.error(`❌ [FLOW] ${contexto}:`, e.message)
   return res.status(500).json({ success: false, message: 'No se pudo completar la operación.' })

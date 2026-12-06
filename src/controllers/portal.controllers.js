@@ -27,6 +27,7 @@ import { empresaPermitida } from '../utils/scope.js';
 import { cleanRut, validateRut } from '../lib/rut.js';
 import { saldoDeCobro } from '../lib/montosCobro.js';
 import { hoyChile } from '../lib/hoyChile.js';
+import { nombreBanco, ordenarCartola } from '../lib/cartola.js';
 import { registrar } from '../utils/bitacora.js';
 import { notificarA } from '../utils/notificaciones.js';
 import { responsableDeEmpresa } from '../utils/responsablePorDefecto.js';
@@ -135,6 +136,31 @@ const n = (v) => Math.round(Number(v) || 0);
 // Remuneraciones solo viaja si la empresa tiene trabajadores registrados: un
 // bloque lleno de ceros diría que no tiene, cuando lo que pasa es que esa parte
 // no la lleva Simple Pyme.
+// TU BANCO · 05-12-2026. Solo lectura y solo de su empresa: ni la clave guardada
+// ni las notas internas de la oficina salen de acá.
+export const banco = async (req, res) => {
+    const empresa = await empresaDelPortal(req, req.params.id).catch(() => null);
+    if (!empresa) return noEsTuya(res);
+    try {
+        const { rows: cuentas } = await pool.query('SELECT id, banco, alias, numero_cuenta FROM cuenta_bancaria WHERE empresa_id = $1 AND activo ORDER BY created_at', [empresa.id]);
+        const { rows } = cuentas.length ? await pool.query(
+            `SELECT id, cuenta_id, to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion, abono::float8 AS abono, cargo::float8 AS cargo, saldo::float8 AS saldo, estado
+               FROM movimientos_bancarios WHERE empresa_id = $1 AND fecha > current_date - 120`, [empresa.id]) : { rows: [] };
+        res.json({
+            success: true,
+            cuentas: cuentas.map((c) => {
+                const u = ordenarCartola(rows.filter((m) => m.cuenta_id === c.id)).at(-1);
+                return { nombre: c.alias || `${nombreBanco(c.banco)} ${c.numero_cuenta || ''}`.trim(), saldo: u?.saldo ?? 0, al: u?.fecha || null };
+            }).filter((c) => c.al),
+            movimientos: ordenarCartola(rows).reverse().slice(0, 40)
+                .map((m) => ({ id: m.id, fecha: m.fecha, descripcion: m.descripcion, monto: m.abono - m.cargo, conciliado: m.estado === 'CONCILIADO' })),
+        });
+    } catch (e) {
+        console.error('❌ [PORTAL] banco:', e.message);
+        res.status(500).json({ success: false, message: 'No se pudo cargar tu banco.' });
+    }
+};
+
 export const resumen = async (req, res) => {
     const empresa = await empresaDelPortal(req, req.params.id).catch(() => null);
     if (!empresa) return noEsTuya(res);

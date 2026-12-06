@@ -3,7 +3,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 // Las credenciales (BANCO_RUT, BANCO_DV, BANCO_PASS) las inyecta el orquestador
 // (bancos.controllers.js → ejecutarRobotBci) en la memoria del proceso.
-import { iniciarNavegador, loginBCI, extraerPeriodoAnteriorBCI, extraerHistoricaBCI, cerrarSesionBCI } from './bci_scraper.mjs';
+import {
+    iniciarNavegador, loginBCI, esperarIngresoBCI, numeroCuentaBciExpress, extraerEnCursoBCI,
+    extraerPeriodoAnteriorBCI, extraerHistoricaBCI, cerrarSesionBCI,
+} from './bci_scraper.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RUTA_JSON = path.join(__dirname, 'cartolas_bci.json');
@@ -63,10 +66,23 @@ async function main() {
             return;
         }
 
-        const { periodo, movimientos } = await extraerPeriodoAnteriorBCI(page, { verSegundos, cuenta: process.env.BANCO_CUENTA_NUM });
-        const datos = movimientos.length ? { [periodo || 'Período anterior']: movimientos } : {};
-        await fs.writeFile(RUTA_JSON, JSON.stringify(datos, null, 4), 'utf-8');
-        console.log(`\n📊 EXTRACCIÓN FINALIZADA: ${movimientos.length} movimientos (${periodo || 'sin período'}).`);
+        // 04-12-2026 · UN SOLO INGRESO, DOS PANTALLAS
+        // 1. «Movimientos desde Última Cartola»: lo del mes en curso, hasta hoy.
+        // 2. «Cartola Período Anterior»: solo si el banco cerró una cartola que
+        //    todavía no tenemos (BANCO_OFICIAL_HASTA) o si la primera no cargó.
+        page = await esperarIngresoBCI(page);
+        const cuenta = String(process.env.BANCO_CUENTA_NUM || '').replace(/[^0-9]/g, '') || await numeroCuentaBciExpress(page);
+        const enCurso = await extraerEnCursoBCI(page, cuenta).catch((e) => { console.log(`[!] En curso: ${e.message}`); return null; });
+        const datos = {};
+        const oficialHasta = process.env.BANCO_OFICIAL_HASTA || '';
+        if (!enCurso || enCurso.cierre > oficialHasta) {
+            const { periodo, movimientos } = await extraerPeriodoAnteriorBCI(page, { verSegundos, cuenta });
+            if (movimientos.length) datos[periodo || 'Período anterior'] = movimientos;
+        }
+        if (!enCurso && !Object.keys(datos).length) throw new Error('El banco no mostró ninguna de las dos pantallas de movimientos.');
+        const total = Object.values(datos).reduce((n, m) => n + m.length, 0) + (enCurso?.movimientos.length || 0);
+        await fs.writeFile(RUTA_JSON, JSON.stringify({ ...datos, enCurso }, null, 4), 'utf-8');
+        console.log(`\n📊 EXTRACCIÓN FINALIZADA: ${total} movimientos (${enCurso?.movimientos.length || 0} del período en curso).`);
 
         if (verSegundos > 0) {
             console.log(`[👀] El navegador queda abierto ${verSegundos} s más para revisarlo.`);

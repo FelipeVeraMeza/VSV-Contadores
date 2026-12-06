@@ -30,6 +30,7 @@ import { getCredencialGlobalApi } from '@/services/siiService';
 import { clp } from '@/lib/montosCobro';
 import { estadoF29Cliente } from '@/lib/vistaCliente';
 import AgendaYGastosCliente from '@/components/dashboard/AgendaYGastosCliente';
+import BancoCliente from '@/components/dashboard/BancoCliente';
 
 // Validados con el script de dataviz (light, 2 series): verde de la marca y azul.
 const COLOR_VENTAS = '#199b4d';
@@ -774,6 +775,7 @@ export default function ResumenCliente() {
           {/* Reuniones y gastos menores (10-11-2026): no dependen de la
               sincronización con el SII, así que van siempre. */}
           <AgendaYGastosCliente empresa={empresa} sessionId={user?.sessionId} />
+          <BancoCliente empresaId={empresa?.id} />
 
           {nuncaSincronizado ? (
             // Sin ningún documento todavía: un solo mensaje claro en vez de

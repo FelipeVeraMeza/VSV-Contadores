@@ -7,6 +7,9 @@ import { fetchWithAuth } from './apiClient';
 export const getResumenPortalApi = (sessionId, empresaId, periodo = '') =>
     fetchWithAuth(`/portal/empresas/${empresaId}/resumen${periodo ? `?periodo=${periodo}` : ''}`, sessionId);
 
+// Las cuentas de banco de su empresa, si tiene (05-12-2026).
+export const getBancoPortalApi = (sessionId, empresaId) => fetchWithAuth(`/portal/empresas/${empresaId}/banco`, sessionId);
+
 export const getFichaPortalApi = (sessionId, empresaId) =>
     fetchWithAuth(`/portal/empresas/${empresaId}/ficha`, sessionId);
 
