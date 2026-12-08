@@ -60,14 +60,39 @@ describe('La fecha límite va por factura', () => {
 });
 
 describe('El texto del correo', () => {
-  test('C01 · la vencida dice que venció y pide la fecha nueva', () => {
-    const { texto } = construirCorreoRecordatorio('GYF COSMETIC SPA', { folio: '1709', monto: 130900, periodo: '2026-10', fechaLimite: '28 de noviembre', vencidaEl: '5 de noviembre' });
-    assert.match(texto, /Esta factura venció el 5 de noviembre\. Le solicitamos regularizar el pago a más tardar el 28 de noviembre\./);
+  test('C01 · la vencida muestra su vencimiento real y NADA más (decidido 08-12-2026)', () => {
+    const { texto } = construirCorreoRecordatorio('GYF COSMETIC SPA', { folio: '1709', monto: 130900, periodo: '2026-10', fechaLimite: '28 de noviembre', vencidaEl: '5 de noviembre', vence: '2026-11-05', anio: '2026' });
+    assert.match(texto, /- Fecha de vencimiento: 5 de noviembre de 2026\n/);
+    assert.doesNotMatch(texto, /Plazo para regularizar|28 de noviembre|venció/);
   });
-  test('C02 · la que está en plazo sale igual que antes', () => {
-    const { texto } = construirCorreoRecordatorio('X', { folio: '1', fechaLimite: '5 de diciembre' });
-    assert.doesNotMatch(texto, /venció/);
-    assert.match(texto, /a más tardar el 5 de diciembre\./);
+  test('C02 · la que está en plazo: solo su fecha de vencimiento, sin plazo extra', () => {
+    const { texto } = construirCorreoRecordatorio('X', { folio: '1', fechaLimite: '5 de diciembre', vence: '2026-12-05', anio: '2026' });
+    assert.match(texto, /- Fecha de vencimiento: 5 de diciembre de 2026\n/);
+    assert.doesNotMatch(texto, /Plazo para regularizar|venció/);
+  });
+  test('C04 · EL FORMATO APROBADO EL 08-12: ustedes, etiquetas, enlace con nombre y firma del equipo', () => {
+    const { asunto, texto, html } = construirCorreoRecordatorio('ASESORÍA FINANCIERA E INMOBILIARIA SUHOUSE SpA', {
+      folio: '1721', monto: 267750, periodo: '2026-11', fechaLimite: '5 de diciembre', vence: '2026-12-05', anio: '2026', enlacePago: 'https://www.flow.cl/app/web/pay.php?token=ABC',
+    });
+    assert.equal(asunto, 'Recordatorio de pago – Factura N° 1721 (noviembre de 2026)');
+    for (const l of ['Estimados, ASESORÍA FINANCIERA E INMOBILIARIA SUHOUSE SpA:',
+      'Junto con saludar, les escribimos para recordarles que se encuentra pendiente de pago la siguiente factura correspondiente a nuestros servicios contables:',
+      '- Factura: N° 1721', '- Servicio: Contabilidad – Noviembre 2026', '- Monto pendiente: $267.750 (IVA incluido)',
+      '- Razón social: VOLLAIRE & OLIVOS SIMPLE PYME LTDA.', '- Banco: BCI', '- Tipo de cuenta: Cuenta corriente', '- RUT: 78.306.207-0',
+      '- N° de cuenta: 70809538', '- Correo: MATIAS.OLIVOS@VSVCONSULTORES.COM', '2. Pago con débito o crédito',
+      'Si el pago ya fue efectuado, pueden hacer caso omiso de este aviso y agradecemos compartirnos el comprobante.',
+      'Quedamos atentos ante cualquier consulta.', 'Equipo Simple Pyme\nAdministración y Finanzas']) assert.ok(texto.includes(l), `falta: ${l}`);
+    // Lo que estaba mal: «le» en singular, sin tildes y el comprobante pedido dos veces.
+    assert.doesNotMatch(texto, /\ble recordamos|ignore|Numero|DEBITO|CREDITO|LINK DE PAGO/);
+    assert.equal(texto.match(/comprobante/g).length, 2);
+    // El enlace va con nombre, no como URL suelta; el & del nombre va escapado.
+    assert.match(html, /<a href="https:\/\/www\.flow\.cl\/app\/web\/pay\.php\?token=ABC"[^>]*>Realizar pago en línea<\/a>/);
+    assert.ok(html.includes('VOLLAIRE &amp; OLIVOS'));
+    assert.ok(html.includes('<strong>Detalle de facturación</strong>'));
+  });
+  test('C05 · SIEMPRE EL MISMO CORREO: el envío no cambia el texto según cuántos avisos lleva', async () => {
+    const r = await fuente('src/components/facturacion/scripts/revisar para envios/recordatorio_pago.mjs');
+    assert.doesNotMatch(r, /etapaRecordatorio|TEXTO_ETAPA|Segundo aviso|necesitamos su respuesta|dificultad/);
   });
   test('C03 · el envío usa la fecha de CADA destinatario, no una de la tanda', async () => {
     const r = await fuente('src/components/facturacion/scripts/revisar para envios/recordatorio_pago.mjs');

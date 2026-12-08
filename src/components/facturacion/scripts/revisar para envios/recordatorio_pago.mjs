@@ -12,7 +12,6 @@
 // Se dispara desde un botón en Facturación (endpoint /dte/enviar-recordatorios).
 // =====================================================================
 import crypto from 'node:crypto';
-import { etapaRecordatorio, TEXTO_ETAPA } from '../../../../lib/correoReglas.js';
 import 'dotenv/config';
 import { pool } from '../../../../database/db.js';
 import { enviarConReintentos, ENLACE_FLOW_GENERICO } from './mensajes_facturador_masivo.mjs';
@@ -65,6 +64,13 @@ const sumarDias = (dia, n) => {
     const [a, m, d] = dia.split('-').map(Number);
     return new Date(Date.UTC(a, m - 1, d + n)).toISOString().slice(0, 10);
 };
+// El vencimiento real de la factura; sin él, el 5 del mes siguiente al periodo.
+export const venceDe = (dest) => {
+    if (ES_DIA.test(String(dest?.vence || ''))) return dest.vence;
+    if (!/^\d{4}-\d{2}/.test(String(dest?.periodo || ''))) return null;
+    const [a, m] = dest.periodo.split('-').map(Number);
+    return new Date(Date.UTC(a, m, 5)).toISOString().slice(0, 10);
+};
 // «28 de noviembre»; con el año solo si no es el de hoy («5 de enero de 2027»).
 const diaEnPalabras = (dia, hoy) => {
     const [a, m, d] = dia.split('-').map(Number);
@@ -78,12 +84,8 @@ const diaEnPalabras = (dia, hoy) => {
  */
 export const fechaLimiteDe = (dest, hoy, { forzada = null } = {}) => {
     if (forzada) return { texto: forzada, vencidaEl: null };
-    let vence = ES_DIA.test(String(dest?.vence || '')) ? dest.vence : null;
-    if (!vence && /^\d{4}-\d{2}/.test(String(dest?.periodo || ''))) {
-        // Sin vencimiento registrado: el 5 del mes siguiente al periodo.
-        const [a, m] = dest.periodo.split('-').map(Number);
-        vence = new Date(Date.UTC(a, m, 5)).toISOString().slice(0, 10);
-    }
+    // Sin vencimiento registrado: el 5 del mes siguiente al periodo.
+    const vence = venceDe(dest);
     if (!vence) return { texto: diaEnPalabras(sumarDias(hoy, DIAS_PLAZO_VENCIDA), hoy), vencidaEl: null };
     if (vence >= hoy) return { texto: diaEnPalabras(vence, hoy), vencidaEl: null };
     return { texto: diaEnPalabras(sumarDias(hoy, DIAS_PLAZO_VENCIDA), hoy), vencidaEl: diaEnPalabras(vence, hoy) };
@@ -337,74 +339,164 @@ export const brutoDe = (d) => Number(d.montoBruto) > 0
 // cliente no tenía cómo saber cuál era, de qué mes ni por cuánto. Con dueños
 // que tienen dos empresas —SOCIEDAD DE INVERSIONES PONCE Y AÑAZCO y AÑAZCO Y
 // PONCE llegan al mismo correo— era imposible saber cuál de las dos pagar.
+//
+// FORMATO APROBADO POR FELIPE EL 08-12-2026. Antes era texto plano con <br>:
+// mezclaba «Estimados» con «le / ignore / realizó», pedía el comprobante dos
+// veces, decía «Numero», «DEBITO», «CREDITO», los datos del banco iban sin
+// etiqueta, el enlace de Flow salía como URL larga y firmaba solo «Simple Pyme».
+// Ahora: «Detalle de facturación» y «Medios de pago» con viñetas, siempre en
+// «ustedes», enlace «Realizar pago en línea» y firma «Equipo Simple Pyme ·
+// Administración y Finanzas». Igual al modelo, sin agregados: la fecha que se
+// muestra es el vencimiento real aunque ya haya pasado (decidido el 08-12-2026).
+
+const MESES_MAYUS = MESES.map((m) => m[0].toUpperCase() + m.slice(1));
+const escaparHtml = (t) => String(t ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+// '2026-12-05' → «5 de diciembre de 2026». Siempre con año, como el modelo.
+export const fechaCompleta = (dia) => {
+    if (!ES_DIA.test(String(dia || ''))) return null;
+    const [a, m, d] = dia.split('-').map(Number);
+    return `${d} de ${MESES[m - 1]} de ${a}`;
+};
+
+// fechaLimiteDe omite el año cuando es el de hoy («13 de diciembre»); en el
+// correo va completo. Un texto que no es «día de mes» (una fecha escrita a
+// mano, por ejemplo) se deja tal cual.
+const conAnio = (texto, anio) => (anio && /^\d{1,2} de [a-záéíóú]+$/i.test(String(texto || '').trim())
+    ? `${String(texto).trim()} de ${anio}` : texto);
+
+export const TEXTO_RECORDATORIO = {
+    asunto: 'Recordatorio de pago',
+    inicio: 'Junto con saludar, les escribimos para recordarles que se encuentra pendiente de pago la siguiente factura correspondiente a nuestros servicios contables:',
+};
+
+// Datos fijos de la cuenta: un solo lugar para el texto y el HTML.
+const CUENTA = [
+    ['Razón social', 'VOLLAIRE & OLIVOS SIMPLE PYME LTDA.'],
+    ['Banco', 'BCI'],
+    ['Tipo de cuenta', 'Cuenta corriente'],
+    ['RUT', '78.306.207-0'],
+    ['N° de cuenta', '70809538'],
+    ['Correo', 'MATIAS.OLIVOS@VSVCONSULTORES.COM'],
+];
+
 export function construirCorreoRecordatorio(razonSocial, {
     fechaLimite = fechaLimitePorDefecto(), folio = null, monto = null, periodo = null,
     enlacePago = null,
-    // Cuándo venció, si ya venció (23-11-2026): el correo lo dice en vez de
-    // pedir pagar «a más tardar» en una fecha que ya pasó.
+    // Cuándo venció, si ya venció: solo se usa si no llega `vence`.
     vencidaEl = null,
-    // 1, 2 o 3: el tono sube con cada aviso de la MISMA factura (05-12-2026).
-    etapa = 1,
+    // El vencimiento real, 'AAAA-MM-DD' (08-12-2026): sale con el año completo.
+    vence = null,
+    // Año para completar las fechas que vienen sin año («5 de diciembre»).
+    anio = String(new Date().getFullYear()),
 } = {}) {
-    const tono = TEXTO_ETAPA[etapa] || TEXTO_ETAPA[1];
-    const nombre = razonSocial || 'Estimado cliente';
+    // SIEMPRE EL MISMO CORREO (08-12-2026): el 1.º, 2.º y 3.º aviso de una
+    // factura salen idénticos. Antes subía el tono con cada aviso.
+    const tono = TEXTO_RECORDATORIO;
+    const nombre = razonSocial || 'cliente';
     const fmt = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
+    const enlace = enlacePago || ENLACE_FLOW_GENERICO;
 
-    // El mes en palabras: "2026-07" → "julio de 2026".
-    const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
-                   'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    // "2026-11" → «noviembre de 2026» (asunto) y «Noviembre 2026» (detalle).
     let mesTexto = '';
+    let mesServicio = '';
     if (periodo && /^\d{4}-\d{2}/.test(periodo)) {
         const [a, m] = periodo.split('-');
         mesTexto = `${MESES[Number(m) - 1]} de ${a}`;
+        mesServicio = `${MESES_MAYUS[Number(m) - 1]} ${a}`;
     }
 
     // El asunto lleva el folio: en la bandeja del cliente se distingue de los
     // otros recordatorios sin tener que abrirlo.
     const asunto = folio
-        ? `${tono.asunto} – Factura N°${folio}${mesTexto ? ` (${mesTexto})` : ''}`
+        ? `${tono.asunto} – Factura N° ${folio}${mesTexto ? ` (${mesTexto})` : ''}`
         : 'Recordatorio de pago – Factura servicio contable';
 
-    // El detalle solo aparece si hay datos: un correo con "factura N°null" es
-    // peor que uno genérico.
+    // Fecha de vencimiento: SIEMPRE la real de la factura, aunque ya haya
+    // pasado. Sin plazo extra ni «venció el…» (Felipe, 08-12-2026: «no, malo»).
+    // Solo si no hay vencimiento se usa la fecha que diga quien llama.
+    const venceTexto = fechaCompleta(vence) || conAnio(vencidaEl || fechaLimite, anio);
+
+    // Cada viñeta aparece solo si hay dato: «Factura: N° null» es peor que nada.
     const detalle = [
-        folio    ? `Factura N°: ${folio}` : null,
-        mesTexto ? `Periodo: servicio de contabilidad de ${mesTexto}` : null,
-        monto    ? `Monto pendiente: ${fmt(monto)} (IVA incluido)` : null,
-    ].filter(Boolean).join('\n');
+        folio       ? ['Factura', `N° ${folio}`] : null,
+        mesServicio ? ['Servicio', `Contabilidad – ${mesServicio}`] : null,
+        monto       ? ['Monto pendiente', `${fmt(monto)} (IVA incluido)`] : null,
+        venceTexto  ? ['Fecha de vencimiento', venceTexto] : null,
+    ].filter(Boolean);
 
-    const texto = `Estimados ${nombre}:
+    // El cierre es el mismo en los tres avisos: solo cambian asunto y entrada.
+    const cierre = [
+        'Una vez realizado el pago, agradecemos enviar el comprobante por este mismo medio para actualizar nuestros registros.',
+        'Si el pago ya fue efectuado, pueden hacer caso omiso de este aviso y agradecemos compartirnos el comprobante.',
+        'Quedamos atentos ante cualquier consulta.',
+    ];
 
-${tono.inicio}
-${detalle ? `\n${detalle}\n` : ''}
-${vencidaEl ? `Esta factura venció el ${vencidaEl}. ` : ''}Le solicitamos regularizar el pago a más tardar el ${fechaLimite}. Si ya realizó el pago, por favor ignore este mensaje y le agradecemos enviarnos el comprobante por este medio.
+    // Versión de texto (clientes de correo sin HTML). El enlace va en su propia
+    // línea: es lo único que cambia entre el correo con Flow y sin él.
+    const texto = [
+        `Estimados, ${nombre}:`,
+        '',
+        tono.inicio,
+        '',
+        ...(detalle.length ? ['Detalle de facturación', '', ...detalle.map(([k, v]) => `- ${k}: ${v}`), ''] : []),
+        'Medios de pago',
+        '',
+        '1. Transferencia bancaria',
+        '',
+        ...CUENTA.map(([k, v]) => `- ${k}: ${v}`),
+        '',
+        '2. Pago con débito o crédito',
+        '',
+        'Realizar pago en línea:',
+        enlace,
+        '',
+        ...cierre.flatMap((p) => [p, '']),
+        'Saludos cordiales,',
+        '',
+        'Equipo Simple Pyme',
+        'Administración y Finanzas',
+    ].join('\n');
 
-Medios de pago:
+    // DISEÑO (08-12-2026): mismo texto aprobado, mejor presentado. Tablas y
+    // estilos en línea porque Gmail y Outlook ignoran CSS externo y flexbox.
+    //   · El detalle va en un recuadro con borde verde: es lo que el cliente
+    //     busca primero (qué factura, cuánto, hasta cuándo). El monto, más grande.
+    //   · Los datos del banco en tabla de dos columnas: se copian sin errores.
+    //   · El pago con tarjeta es un botón verde, no un enlace perdido en el texto.
+    const e = escaparHtml;
+    const VERDE = '#199b4d';
+    const P = 'margin:0 0 14px';
+    const SECCION = `margin:22px 0 10px;font-size:15px;font-weight:bold;color:#2f3a40`;
+    const SUB = 'margin:0 0 8px;font-weight:bold;color:#2f3a40';
+    const filaDetalle = ([k, v]) => {
+        const esMonto = k === 'Monto pendiente';
+        return `<tr><td style="padding:5px 12px 5px 0;color:#5f6b72;white-space:nowrap;vertical-align:top"><strong>${e(k)}:</strong></td>`
+            + `<td style="padding:5px 0;color:#2f3a40;${esMonto ? 'font-size:16px;font-weight:bold' : ''}">${e(v)}</td></tr>`;
+    };
+    const filaCuenta = ([k, v]) => `<tr><td style="padding:3px 12px 3px 0;color:#5f6b72;white-space:nowrap">${e(k)}:</td>`
+        + `<td style="padding:3px 0;color:#2f3a40">${e(v)}</td></tr>`;
 
-TRANSFERENCIA BANCARIA
-VOLLAIRE & OLIVOS SIMPLE PYME LTDA
-Banco BCI
-Cuenta corriente
-Rut 78.306.207-0
-Numero de cuenta: 70809538
-MATIAS.OLIVOS@VSVCONSULTORES.COM
-
-LINK DE PAGO DEBITO O CREDITO
-
-${enlacePago || ENLACE_FLOW_GENERICO}
-
-Una vez realizado el pago, agradecemos enviar el comprobante por este medio.
-
-Ante cualquier duda sobre este cobro, responda este correo y lo revisamos.
-
-Saludos cordiales,
-Simple Pyme`;
-
-    const html = `<div style="font-family: Arial, sans-serif; color: #333; line-height: 1.5;">
-                    ${texto.replace(/\n/g, '<br>')}
-                    <br><br>
-                    <img src="cid:firma_mati" style="width: 200px; height: auto;">
-                   </div>`;
+    const html = `<div style="font-family: Arial, Helvetica, sans-serif; color: #333; line-height: 1.55; font-size: 14px; max-width: 600px;">
+<p style="${P}">Estimados, ${e(nombre)}:</p>
+<p style="${P}">${e(tono.inicio)}</p>
+${detalle.length ? `<p style="${SECCION}"><strong>Detalle de facturación</strong></p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;background:#f4f8f5;border-left:4px solid ${VERDE};border-radius:4px"><tr><td style="padding:12px 16px">
+<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px">${detalle.map(filaDetalle).join('')}</table>
+</td></tr></table>` : ''}
+<p style="${SECCION}"><strong>Medios de pago</strong></p>
+<p style="${SUB}">1. Transferencia bancaria</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px;margin:0 0 18px">${CUENTA.map(filaCuenta).join('')}</table>
+<p style="${SUB}">2. Pago con débito o crédito</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 22px"><tr><td style="background:${VERDE};border-radius:6px">
+<a href="${e(enlace)}" target="_blank" style="display:inline-block;padding:11px 22px;color:#ffffff;font-weight:bold;text-decoration:none;font-size:14px">Realizar pago en línea</a>
+</td></tr></table>
+${cierre.map((t) => `<p style="${P}">${e(t)}</p>`).join('\n')}
+<p style="${P}">Saludos cordiales,</p>
+<p style="margin:0 0 12px"><strong>Equipo Simple Pyme</strong><br><span style="color:#5f6b72">Administración y Finanzas</span></p>
+<img src="cid:firma_mati" style="width: 200px; height: auto;">
+</div>`;
 
     return { asunto, texto, html };
 }
@@ -496,7 +588,7 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
             await anotarEnvio(tandaId, {
                 organizacionId: usuario?.organizacionId || null, empresaId: dest.empresaId || null,
                 razonSocial: dest.razonSocial, destinatario: dest.correo,
-                asunto: `Recordatorio de pago – Factura N°${dest.folio}`,
+                asunto: `Recordatorio de pago – Factura N° ${dest.folio}`,
                 estado: 'fallido', motivo: 'ya pagó por Flow; falta aprobarlo en «Pagos por aprobar»',
             });
             continue;
@@ -504,14 +596,14 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
 
         const { asunto, html } = construirCorreoRecordatorio(dest.razonSocial, {
             fechaLimite: limite.texto, vencidaEl: limite.vencidaEl,
+            vence: venceDe(dest), anio: hoy.slice(0, 4),
             folio: dest.folio, monto: brutoAvisar, periodo: dest.periodo,
             enlacePago: flowDeEsta?.enlace || null,
-            etapa: etapaRecordatorio(dest.avisosPrevios, Boolean(limite.vencidaEl)),
         });
         const seguimientoId = crypto.randomUUID();
         const mailOptions = {
             registro: false, seguimientoId, tipo: 'recordatorio', etiquetas: { folio: dest.folio },
-            from: `"Matias Olivos" <matias.olivos@vsvconsultores.com>`,
+            from: `"Matías Olivos" <matias.olivos@vsvconsultores.com>`,
             to: dest.correo,
             subject: asunto,
             html,

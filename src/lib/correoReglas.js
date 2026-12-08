@@ -75,11 +75,10 @@ export function revisarCorreo(asunto = '', html = '') {
 // ---- Recordatorios por etapa --------------------------------------------------
 /** 1 = primer aviso, 2 = segundo, 3 = último. `previos` = avisos ya enviados de ESA factura. */
 export const etapaRecordatorio = (previos, vencida) => (!vencida || !previos ? 1 : previos === 1 ? 2 : 3);
-export const TEXTO_ETAPA = {
-  1: { asunto: 'Recordatorio de pago', inicio: 'Junto con saludar, le recordamos que se encuentra pendiente el pago de la factura correspondiente al servicio de contabilidad mensual contratado por la empresa.' },
-  2: { asunto: 'Segundo aviso de pago', inicio: 'Le escribimos nuevamente porque todavía no registramos el pago de esta factura.' },
-  3: { asunto: 'Factura pendiente: necesitamos su respuesta', inicio: 'Le hemos escrito varias veces por esta factura y sigue pendiente. Si tiene alguna dificultad para pagarla, respóndanos y buscamos juntos una forma de ponerse al día.' },
-};
+// El CORREO del recordatorio ya no cambia por etapa (08-12-2026, Felipe:
+// «siempre un mismo correo»). Antes el 2.º y 3.º aviso tenían otro asunto y
+// otra entrada; el texto único vive en recordatorio_pago.mjs. La etapa queda
+// solo como dato de cuántas veces se avisó.
 
 // ---- Un solo diseño -----------------------------------------------------------
 const MARCA = 'border-bottom:3px solid #1fa34a';
