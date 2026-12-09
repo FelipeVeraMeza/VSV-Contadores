@@ -80,7 +80,7 @@ const ConvertirClienteModal = ({ persona, onClose, onConverted }) => {
     return (
         <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-[175] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={onClose}
         >
             <motion.div

@@ -135,7 +135,7 @@ describe('Alta automática de prospectos desde WhatsApp', () => {
         await c.query(`UPDATE persona SET estado_comercial = 'Propuesta enviada' WHERE id = $1`, [personaId]);
         await repo.registrarVentaDesdeWhatsapp({ sesion, telefono: tel, servicios: ['Contabilidad Mensual'] }, c);
         let { rows: [p] } = await c.query('SELECT estado_comercial FROM persona WHERE id = $1', [personaId]);
-        assert.equal(p.estado_comercial, 'Propuesta enviada', 'retrocedió a «En conversación»');
+        assert.equal(p.estado_comercial, 'Propuesta enviada', 'retrocedió a «Contactado»');
         await c.query(`UPDATE persona SET estado_comercial = 'Ganado' WHERE id = $1`, [personaId]);
         await repo.registrarVentaDesdeWhatsapp({ sesion, telefono: tel, cotizado: true }, c);
         ({ rows: [p] } = await c.query('SELECT estado_comercial FROM persona WHERE id = $1', [personaId]));
@@ -172,7 +172,7 @@ describe('Alta automática de prospectos desde WhatsApp', () => {
         assert.match(ctx, /no lo vuelvas a preguntar/);
         assert.match(ctx, /Actividad: venta de ropa/);
         const { rows: [p] } = await c.query('SELECT estado_comercial FROM persona WHERE id = $1', [personaId]);
-        assert.equal(p.estado_comercial, 'En conversación');
+        assert.equal(p.estado_comercial, 'Contactado');
     });
 
     test('sin número de verdad (contacto @lid oculto) no se inventa nada', async () => {

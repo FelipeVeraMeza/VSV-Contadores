@@ -6,6 +6,7 @@ import { pool } from '../../database/db.js'
 import { cleanRut, validateRut } from '../../lib/rut.js'
 import { encrypt, generateHash } from '../../utils/crypto.js'
 import { hoyChile, sumarDias, instanteChile } from '../../lib/hoyChile.js'
+import { avanza as avanzaEtapa } from '../../lib/embudoProspectos.js'
 
 // ----------------------------------------------------------------
 // CACHÉ DE LO QUE LA IA RELEE EN CADA MENSAJE
@@ -1042,7 +1043,7 @@ export async function anotarNecesidadDesdeWhatsapp({ sesion, telefono, servicios
 //     eso lo decide una persona.
 //   · si se dio un precio, seguimiento para el día hábil siguiente a las 10,
 //     para que aparezca en «A quién contactar» si el cliente no responde.
-const ORDEN_ETAPA = ['Por contactar', 'En conversación', 'Reunión', 'Propuesta enviada']
+// El orden de las etapas vive en src/lib/embudoProspectos.js (08-12-2026).
 
 const correoValido = (c) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(c || '').trim())
 
@@ -1165,11 +1166,10 @@ export async function registrarVentaDesdeWhatsapp(
   // Etapa: solo avanza, y solo para quien está en carrera.
   if (['prospecto', 'activo'].includes(p.estado)) {
     const conversando = servicios.length || Object.keys(datos).length || Object.keys(ficha).length
-    const meta = cotizado ? 'Propuesta enviada' : (conversando ? 'En conversación' : null)
-    const iActual = ORDEN_ETAPA.indexOf(p.estado_comercial || 'Por contactar')
-    const iMeta = ORDEN_ETAPA.indexOf(meta)
-    // Una etapa fuera de la lista (Ganado, Perdido, En pausa) la puso una persona: no se toca.
-    if (meta && iActual >= 0 && iMeta > iActual) {
+    // Etapas nuevas del 08-12-2026 (src/lib/embudoProspectos.js); los nombres
+    // antiguos se leen como sus equivalentes. Ganado y Perdido no se tocan.
+    const meta = cotizado ? 'Propuesta enviada' : (conversando ? 'Contactado' : null)
+    if (meta && avanzaEtapa(p.estado_comercial, meta)) {
       await cliente.query('UPDATE persona SET estado_comercial = $2 WHERE id = $1', [p.id, meta])
       cambios.push('etapa')
     }

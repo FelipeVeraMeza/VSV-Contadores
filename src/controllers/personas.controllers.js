@@ -4,6 +4,7 @@ import { cleanRut } from '../lib/rut.js';
 import { ES_UUID } from '../middleware/uuid.middleware.js';
 import { instanteDesdeTexto, esFechaValida } from '../lib/hoyChile.js';
 import { estadoParaEtapa, etapaParaEstado } from '../lib/estadoPersona.js';
+import { ETAPAS, etapaDe, MOTIVOS_PERDIDA, mencionados } from '../lib/embudoProspectos.js';
 // FECHAS Y DUEÑO DE UN PROSPECTO · 02-10-2026
 // Una fecha imposible (nacimiento, próximo contacto) llegaba a Postgres con la
 // transacción abierta y respondía 500. Y el ejecutivo se aceptaba de cualquier
@@ -46,7 +47,7 @@ const validarCorreo = (correo) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(corre
 const normalizarTelefono = (tel) => String(tel || '').replace(/\D/g, '');
 const validarTelefono = (tel) => normalizarTelefono(tel).length >= 8;
 
-const decryptSafe = (val) => {
+export const decryptSafe = (val) => {
     if (!val) return null;
     try { return decrypt(val) || null; } catch { return null; }
 };
@@ -599,8 +600,16 @@ export const obtenerPersona = async (req, res) => {
                 telefonos: tels.rows,
                 correos: mails.rows,
                 empresas: emps.rows.map(e => ({ empresaId: e.empresa_id, razonSocial: e.razon_social, cargo: e.cargo, principal: e.principal })),
-                notas: notas.rows.map(n => ({ id: n.id, texto: n.texto, autor: n.usuario_nombre || 'Sistema', esIa: n.es_ia === true, fecha: n.created_at ? new Date(n.created_at).toLocaleString('es-CL') : '' })),
-                historialEstado: hist.rows.map(h => ({ anterior: h.estado_anterior, nuevo: h.estado_nuevo, motivo: h.motivo, autor: h.usuario_nombre || 'Sistema', fecha: h.created_at ? new Date(h.created_at).toLocaleString('es-CL') : '' })),
+                // 08-12-2026 (Prospectos): la hora cruda (`at`) para ordenar la
+                // línea de tiempo; `fecha` sigue igual para lo que ya la usa.
+                notas: notas.rows.map(n => ({ id: n.id, texto: n.texto, autor: n.usuario_nombre || 'Sistema', esIa: n.es_ia === true, at: n.created_at, fecha: n.created_at ? new Date(n.created_at).toLocaleString('es-CL') : '' })),
+                historialEstado: hist.rows.map(h => ({ anterior: h.estado_anterior, nuevo: h.estado_nuevo, motivo: h.motivo, autor: h.usuario_nombre || 'Sistema', at: h.created_at, fecha: h.created_at ? new Date(h.created_at).toLocaleString('es-CL') : '' })),
+                // Campos de la migración 2026-12-08_prospectos.sql (null si aún no está).
+                valorEstimado: p.valor_estimado === undefined || p.valor_estimado === null ? null : Number(p.valor_estimado),
+                referidoPor: p.referido_por ?? null,
+                campana: p.campana ?? null,
+                calificacion: p.calificacion ?? null,
+                camposNuevos: p.valor_estimado !== undefined,
                 // Los tickets de este prospecto (CRM-003). Van con su avance
                 // para poder ver de un vistazo en qué está cada uno sin abrirlo.
                 tareas: tareas.rows.map(t => ({
@@ -825,6 +834,23 @@ export const agregarNotaPersona = async (req, res) => {
         // Registrar una nota cuenta como contacto → actualiza la fecha de último contacto.
         await pool.query(`UPDATE persona SET fecha_ultimo_contacto = NOW() WHERE id = $1`, [id]);
         const n = result.rows[0];
+        // @MENCIONES · 08-12-2026 (#66): «@Matías revisa esto» le avisa a Matías.
+        // Nunca corta la nota: si el aviso falla, la nota ya quedó guardada.
+        if (!marcaIa && texto.includes('@')) {
+            try {
+                const { rows: equipo } = await pool.query(
+                    `SELECT id, nombre FROM usuario WHERE activo AND organizacion_id IS NOT DISTINCT FROM $1::uuid AND rol::text <> 'Cliente'`,
+                    [req.user?.organizacionId || null]);
+                const { rows: [pp] } = await pool.query(`SELECT nombre, apellidos FROM persona WHERE id = $1`, [id]);
+                const { notificarA } = await import('../utils/notificaciones.js');
+                await notificarA(mencionados(texto, equipo), {
+                    actor: { usuarioId: req.user?.usuarioId, nombre: req.user?.nombre }, tipo: 'mencion',
+                    titulo: `${req.user?.nombre || 'Alguien'} te mencionó en ${[pp?.nombre, pp?.apellidos].filter(Boolean).join(' ') || 'un prospecto'}`,
+                    descripcion: texto.trim().slice(0, 240), entidad: 'persona', entidadId: id,
+                    organizacionId: req.user?.organizacionId || null, prioridad: 'media',
+                });
+            } catch (e) { console.warn('⚠️ Mención sin aviso:', e.message); }
+        }
         return res.json({
             success: true,
             nota: { id: n.id, texto: n.texto, autor: n.usuario_nombre || 'Sistema', esIa: n.es_ia === true, fecha: n.created_at ? new Date(n.created_at).toLocaleString('es-CL') : '' }
@@ -842,9 +868,20 @@ export const eliminarPersona = async (req, res) => {
     try {
         const { id } = req.params;
         if (!await cargarPersonaPermitida(req, id)) return res.status(404).json(NO_ENCONTRADO);
-        const result = await pool.query(`DELETE FROM persona WHERE id = $1 RETURNING id`, [id]);
+        // A LA PAPELERA · 08-12-2026 (#64). La ficha decía «Eliminar (a papelera)»
+        // y este endpoint borraba para siempre, con notas, historial y acciones.
+        // Ahora se archiva (activo = false) y se restaura desde la papelera.
+        // Borrar de verdad queda para el Administrador, pidiéndolo explícitamente.
+        const definitivo = String(req.query?.definitivo || '') === '1';
+        if (definitivo && !esAdmin(req)) {
+            return res.status(403).json({ success: false, message: 'Solo un administrador puede borrar para siempre.' });
+        }
+        const result = definitivo
+            ? await pool.query(`DELETE FROM persona WHERE id = $1 RETURNING id`, [id])
+            : await pool.query(`UPDATE persona SET activo = false, updated_at = NOW() WHERE id = $1 RETURNING id`, [id]);
         if (result.rows.length === 0) return res.status(404).json(NO_ENCONTRADO);
-        return res.json({ success: true, message: 'Cliente eliminado definitivamente.' });
+        return res.json({ success: true, papelera: !definitivo,
+            message: definitivo ? 'Eliminado para siempre.' : 'Enviado a la papelera. Se puede restaurar.' });
     } catch (error) {
         console.error('❌ Error eliminando persona:', error.message);
         return res.status(500).json({ success: false, message: 'No se pudo eliminar el cliente.' });
@@ -959,10 +996,10 @@ export const catalogosCRM = async (req, res) => {
         // lo usado, vuelve el mismo problema. Para agregar un estado se agrega acá.
         // Lo que no es un estado —un recordatorio, una nota de la conversación— va a
         // las observaciones o a la agenda de acciones, que para eso están.
-        const estadosComerciales = [
-            'Por contactar', 'En conversación', 'Reunión',
-            'Propuesta enviada', 'Ganado', 'Perdido', 'En pausa',
-        ];
+        // 08-12-2026: las etapas del embudo nuevo (src/lib/embudoProspectos.js),
+        // aprobadas por Felipe. Los nombres antiguos que quedan en la base se
+        // leen como su equivalente (etapaDe).
+        const estadosComerciales = ETAPAS;
         return res.json({
             success: true,
             etiquetas: etiq.rows,
@@ -1282,7 +1319,7 @@ export const fusionarPersona = async (req, res) => {
 const TIPOS_ACCION = ['llamar', 'reunion', 'seguimiento', 'prospectar', 'otro'];
 
 // Deja en persona.proximo_contacto / accion_siguiente la acción pendiente más próxima.
-const sincronizarProxima = async (client, personaId) => {
+export const sincronizarProxima = async (client, personaId) => {
     const { rows } = await client.query(
         `SELECT tipo, titulo, fecha_hora FROM persona_accion
           WHERE persona_id = $1 AND estado = 'pendiente' AND fecha_hora IS NOT NULL

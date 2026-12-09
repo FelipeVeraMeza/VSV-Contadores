@@ -22,6 +22,7 @@ import * as XLSX from "xlsx";
 
 // CONTEXTO Y SERVICIOS
 import { useAuth } from "@/hooks/useAuth.jsx";
+import { useEmpresasLista } from "@/hooks/useEmpresasLista";
 import { getCrmDataApi } from "@/services/crmService.js";
 // Faltaba. Se usa en cuatro lugares de este archivo —emitir manual, emitir
 // masivo, consultar el progreso y detener— y al no estar importado, emitir una
@@ -191,6 +192,15 @@ async function archivoAMatriz(file) {
 
 export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
   const { selectedCompany, user } = useAuth();
+  // EL RECEPTOR NO DEPENDE DEL SELECTOR DE ARRIBA · 09-12-2026
+  // La factura siempre la emite la firma; la empresa elegida en el encabezado
+  // solo sugiere a quién facturar. Con la principal (la propia firma) elegida,
+  // antes quedaba como receptor y no había cómo buscar a otro cliente.
+  const { principal } = useEmpresasLista();
+  const esPrincipalSel = Boolean(selectedCompany && (
+    selectedCompany.esPrincipal || selectedCompany.es_principal
+    || (principal && selectedCompany.id === principal.id)));
+  const clienteInicial = selectedCompany && !esPrincipalSel ? selectedCompany : null;
 
   const [activeTab, setActiveTab] = useState(TABS.UNICA);
   const [item, setItem] = useState(createEmptyItem());
@@ -246,7 +256,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
   const [progresoRobot, setProgresoRobot] = useState({ activo: false, actual: 0, total: 0, rutActual: "", exitos: 0, errores: 0 });
   const prevExitosRef = useRef(0);
 
-  const empresaEfectiva = selectedCompany || empresaEncontrada;
+  const empresaEfectiva = empresaEncontrada;
   const isExternal = empresaEncontrada?.id === 'EXTERNO';
   // Los planes vigentes de la empresa elegida, como los manda el CRM.
   const planesEmpresa = useMemo(() => {
@@ -374,25 +384,30 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
         .finally(() => setIsLoadingCrm(false));
     }
 
-    if (selectedCompany) {
-      const email = String(selectedCompany.email_corporativo || selectedCompany.correo || "").split(/[,;/\s]+/)[0].trim();
+    // Un cliente elegido arriba llega como sugerencia (se puede cambiar en el
+    // buscador); la principal no: la firma no se factura a sí misma.
+    if (clienteInicial) {
+      const c = clienteInicial;
+      const email = String(c.email_corporativo || c.correo || "").split(/[,;/\s]+/)[0].trim();
+      setEmpresaEncontrada(c);
+      setSearchTerm(c.razon_social || c.razonSocial || "");
       setItem({
         ...createEmptyItem(),
-        rutFacturar: formatRutSimple(selectedCompany.rut || selectedCompany.rut_encrypted || ""),
+        rutFacturar: formatRutSimple(c.rut || c.rut_encrypted || ""),
         contactoReceptor: email,
-        name: selectedCompany.plan_nombre || selectedCompany.plan || "",
-        precio: selectedCompany.honorarioNeto || selectedCompany.honorario_neto || selectedCompany.precioMensual || selectedCompany.impuesto_pagar || selectedCompany.neto || "",
+        name: c.plan_nombre || c.plan || "",
+        precio: c.honorarioNeto || c.honorario_neto || c.precioMensual || c.impuesto_pagar || c.neto || "",
         descripcionProducto: glosaMes(periodoServicio),
       });
     } else {
       setItem(createEmptyItem());
     }
-  }, [isOpen, selectedCompany, user]);
+  }, [isOpen, clienteInicial, user]);
 
   useEffect(() => {
-    if (isOpen && selectedCompany && planId === null && planesEmpresa.length) elegirPlanPorDefecto(planesEmpresa);
+    if (isOpen && empresaEncontrada && !isExternal && planId === null && planesEmpresa.length) elegirPlanPorDefecto(planesEmpresa);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, selectedCompany, planesEmpresa]);
+  }, [isOpen, empresaEncontrada, planesEmpresa]);
 
   // ====================================================
   // 🔗 RE-VINCULACIÓN AUTOMÁTICA CON EL CRM
@@ -1033,10 +1048,11 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                   <div className="space-y-6 pb-4">
                     <div className="bg-white border border-[#efe8dd] rounded-2xl p-6 shadow-inner relative">
                       <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
-                        <Search size={14} /> {selectedCompany ? 'Cliente seleccionado' : 'Buscar cliente'}
+                        <Search size={14} /> {empresaEncontrada ? 'Cliente a facturar (puedes cambiarlo)' : 'Buscar cliente'}
                       </h4>
 
-                      {!selectedCompany && (
+                      {(
+
                         <div className="mb-6 relative">
                           <div className="relative">
                             <Search className={`absolute left-4 top-1/2 -translate-y-1/2 transition-colors z-10 ${empresaEncontrada ? 'text-emerald-500' : 'text-slate-400'}`} size={18} />

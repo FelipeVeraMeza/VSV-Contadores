@@ -20,6 +20,7 @@ import { responder, iaDisponible, construirConocimiento, extraerTraspaso, extrae
 import { notificarA } from '../../utils/notificaciones.js'
 import * as repo from './whatsappRepo.js'
 import { calificarSiCorresponde, prospectoPorVenta } from './calificacion.js'
+import { avisarRespuesta } from '../prospectos/seguimiento.js'
 import { mediaDe } from './media.js'
 import { graficasPara, leerGrafica, cuerpoDeGrafica, dioPrecio } from './graficas.js'
 import { datosDePago, montoDe, medioElegido, HUELLA_DEL_MEDIO, HUELLAS_DE_PAGO, COMPROBANTE_RECIBIDO, PIDE_CORREO, mensajeEnlace } from './cierre.js'
@@ -533,6 +534,10 @@ async function procesarEntrante(sesionId, msg, jid) {
       else if (r.estado === 'por_confirmar') console.log(`🤔 [WA:${String(sesionId).slice(0, 8)}] Posible prospecto: queda por confirmar.`)
     })
     .catch(() => {})
+
+  // RESPONDIÓ UN PROSPECTO · 08-12-2026. Si el número es de un prospecto o de
+  // un perdido, aviso a su ejecutivo (máximo uno cada 12 h). Sin esperar.
+  avisarRespuesta({ sesion, telefono: telUtil }).catch(() => {})
 
   // PUERTA ÚNICA para toda respuesta automática. Si la IA está apagada (a nivel
   // de número o de este chat), el bot no envía NADA — ni el aviso de "solo

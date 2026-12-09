@@ -5,6 +5,7 @@ import { toast } from '@/components/ui/use-toast';
 import {
     prospectosPorConfirmarApi, decidirProspectoWaApi, revisarProspectosWaApi, archivarProspectosWaApi,
 } from '@/services/whatsappService';
+import { guardarNecesidadesApi } from '@/services/prospectosService';
 import { NOMBRE_TIPO } from '@/lib/calificacionWhatsapp';
 
 // PROSPECTOS DESDE WHATSAPP · 23-10-2026
@@ -91,32 +92,48 @@ export default function ProspectosWhatsapp({ sessionId, esAdmin, onCambio }) {
 
     const alternar = (id) => setMarcados((prev) => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
+    // QUÉ NECESITA, DESDE LA CONVERSACIÓN · 08-12-2026 (#2). La IA ya escribía
+    // la necesidad de cada uno en esta revisión y se perdía al cerrar: 80 de 81
+    // prospectos mostraban «Escribió por primera vez…». Se guarda solo donde no
+    // hay una necesidad escrita por alguien.
+    const conNecesidad = (revision?.resultados || []).filter((x) => x.necesidad && x.propuesta !== 'archivar');
+    const [guardandoNec, setGuardandoNec] = useState(false);
+    const guardarNecesidades = async () => {
+        setGuardandoNec(true);
+        try {
+            const d = await guardarNecesidadesApi(sessionId, conNecesidad.map((x) => ({ personaId: x.personaId, necesidad: x.necesidad })));
+            toast({ title: 'Qué necesita: guardado', description: `${d.guardadas} prospecto(s) ahora dicen qué pidieron.` });
+            onCambio?.();
+        } catch (e) {
+            toast({ variant: 'destructive', title: 'No se guardó', description: e.message });
+        }
+        setGuardandoNec(false);
+    };
+
     return (
         <>
-            {(pendientes.length > 0 || esAdmin) && (
-                <div className="flex items-center gap-2 flex-wrap flex-shrink-0 rounded-xl border border-[#efe8dd] bg-white px-3 py-2 text-[12px]">
-                    <Sparkles size={13} className="text-amber-500 shrink-0" />
-                    {pendientes.length > 0 ? (
-                        <button onClick={() => setAbierto((v) => !v)} className="text-slate-800 hover:underline underline-offset-2">
-                            <strong className="font-semibold">{pendientes.length}</strong> número{pendientes.length === 1 ? '' : 's'} de WhatsApp que la IA cree que {pendientes.length === 1 ? 'es prospecto' : 'son prospectos'}: {abierto ? 'ocultar' : 'revisar'}
-                        </button>
-                    ) : (
-                        <span className="text-slate-500">Los números nuevos de WhatsApp pasan a Prospectos solo si la IA ve interés real.</span>
-                    )}
-                    <span className="flex-1" />
-                    {esAdmin && (
-                        <button onClick={revisar} disabled={revisando}
-                            title="La IA lee las conversaciones de los prospectos creados por WhatsApp que nadie trabajó y propone cuáles archivar"
-                            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-slate-700 hover:border-slate-400 disabled:opacity-50">
-                            {revisando ? <Loader2 size={12} className="animate-spin" /> : <MessageCircle size={12} />}
-                            {revisando ? 'Revisando conversaciones…' : 'Revisar los creados por WhatsApp'}
-                        </button>
-                    )}
-                </div>
-            )}
-
+            {/* COMPACTO · 08-12-2026 (#36). Era una franja de ancho completo con
+                un texto fijo; ahora son dos botones que van en la barra de
+                Prospectos. La franja de sugerencias aparece solo si hay. */}
+            <span className="relative inline-flex items-center gap-1.5">
+                {pendientes.length > 0 && (
+                    <button onClick={() => setAbierto((v) => !v)}
+                        title="Números nuevos de tus WhatsApp en los que la IA vio interés: confirma si son prospectos"
+                        className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-amber-300 bg-amber-50 px-2.5 text-[12px] font-medium text-amber-800 hover:bg-amber-100">
+                        <Sparkles size={13} /> ¿Es prospecto?
+                        <span className="rounded-full bg-amber-200 px-1.5 text-[11px] tabular-nums">{pendientes.length}</span>
+                    </button>
+                )}
+                {esAdmin && (
+                    <button onClick={revisar} disabled={revisando}
+                        title="La IA lee las conversaciones de los prospectos de WhatsApp que nadie trabajó: propone qué necesita cada uno y cuáles archivar"
+                        className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-[#efe8dd] bg-white px-2.5 text-[12px] text-slate-700 hover:border-slate-300 disabled:opacity-50">
+                        {revisando ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} className="text-amber-500" />}
+                        {revisando ? 'Leyendo conversaciones…' : 'Revisar con IA'}
+                    </button>
+                )}
             {abierto && pendientes.length > 0 && (
-                <div className="flex-shrink-0 rounded-xl border border-amber-200 bg-amber-50/40 divide-y divide-amber-100 max-h-72 overflow-auto">
+                <div className="absolute left-0 top-10 z-30 w-[min(560px,90vw)] rounded-xl border border-amber-200 bg-white shadow-xl divide-y divide-amber-100 max-h-80 overflow-auto">
                     {pendientes.map((c) => (
                         <div key={c.id} className="flex items-start gap-3 px-3 py-2">
                             <div className="min-w-0 flex-1">
@@ -137,6 +154,7 @@ export default function ProspectosWhatsapp({ sessionId, esAdmin, onCambio }) {
                     ))}
                 </div>
             )}
+            </span>
 
             {revision && createPortal(
                 <div className="fixed inset-0 z-[140] bg-black/40 flex items-center justify-center p-4" onClick={() => !archivando && setRevision(null)}>
@@ -185,6 +203,13 @@ export default function ProspectosWhatsapp({ sessionId, esAdmin, onCambio }) {
                             <p className="text-[11px] text-slate-400">Archivar no borra: el prospecto sale de la lista y su número no vuelve a crearse solo.</p>
                             <div className="flex items-center gap-2">
                                 <button onClick={() => setRevision(null)} className="text-[12px] font-medium text-slate-600 hover:text-slate-900 px-3 py-1.5">Cerrar</button>
+                                {conNecesidad.length > 0 && (
+                                    <button onClick={guardarNecesidades} disabled={guardandoNec}
+                                        title="Escribe en «Qué necesita» lo que la IA leyó en cada conversación (solo donde está vacío)"
+                                        className="text-[12px] font-medium border border-emerald-600 text-emerald-700 px-3.5 py-1.5 rounded-md hover:bg-emerald-50 disabled:opacity-40">
+                                        {guardandoNec ? 'Guardando…' : `Guardar qué necesita (${conNecesidad.length})`}
+                                    </button>
+                                )}
                                 <button onClick={archivar} disabled={archivando || !marcados.size}
                                     className="text-[12px] font-medium bg-slate-900 text-white px-3.5 py-1.5 rounded-md hover:bg-slate-700 disabled:opacity-40">
                                     {archivando ? 'Archivando…' : `Archivar ${marcados.size}`}

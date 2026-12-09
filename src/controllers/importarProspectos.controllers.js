@@ -110,14 +110,15 @@ export const leerEstado = (v) => {
     // no es que contrató, es que todavía no se sabe. Darlo por ganado lo saca
     // de la lista de prospectos —que filtra por ese estado— y el lead se pierde
     // de vista justo cuando había que insistirle.
-    if (t.includes('?')) return { estado: 'prospecto', etapa: 'En conversación' };
+    // Etapas con los nombres del 08-12-2026 (src/lib/embudoProspectos.js).
+    if (t.includes('?')) return { estado: 'prospecto', etapa: 'Contactado' };
     if (/contrat|pagando|acept/.test(t))       return { estado: 'activo',    etapa: 'Ganado' };
-    if (/pausa|no aplica|desist|rechaz/.test(t)) return { estado: 'inactivo', etapa: 'En pausa' };
+    if (/pausa|no aplica|desist|rechaz/.test(t)) return { estado: 'inactivo', etapa: 'Perdido' };
     if (/perdid|no le interes/.test(t))        return { estado: 'perdido',   etapa: 'Perdido' };
-    if (/reuni/.test(t))                       return { estado: 'prospecto', etapa: 'Reunión' };
+    if (/reuni/.test(t))                       return { estado: 'prospecto', etapa: 'Negociando' };
     if (/cotiz|pensarlo|viendo|preguntas|clave|enviar|whatsapp/.test(t))
-                                               return { estado: 'prospecto', etapa: 'En conversación' };
-    if (/vender|prospect/.test(t))             return { estado: 'prospecto', etapa: 'Por contactar' };
+                                               return { estado: 'prospecto', etapa: 'Contactado' };
+    if (/vender|prospect/.test(t))             return { estado: 'prospecto', etapa: 'Nuevo' };
     return { estado: 'prospecto', etapa: null };
 };
 

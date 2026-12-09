@@ -57,10 +57,13 @@ const leerPreferencia = (k, porDefecto) => { try { return localStorage.getItem(k
 const guardarPreferencia = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
 
 const Cifra = ({ titulo, valor, clase = 'text-slate-900', nota }) => (
-    <div className="px-3 py-2 min-w-0">
-        <div className="text-[11px] text-slate-500">{titulo}</div>
-        <div className={`text-sm font-semibold tabular-nums truncate ${clase}`}>{valor}</div>
-        {nota && <div className="text-[11px] text-slate-400 truncate">{nota}</div>}
+    // Dos renglones en vez de tres (08-12-2026): la nota va al lado del valor.
+    <div className="px-3 py-1.5 min-w-0">
+        <div className="text-[11px] text-slate-500 truncate">{titulo}</div>
+        <div className="flex items-baseline gap-1.5 min-w-0" title={nota || undefined}>
+            <span className={`text-sm font-semibold tabular-nums whitespace-nowrap ${clase}`}>{valor}</span>
+            {nota && <span className="text-[11px] text-slate-400 truncate">{nota}</span>}
+        </div>
     </div>
 );
 
@@ -177,7 +180,7 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
                     <Cifra titulo="Abonos" valor={clp(resumen.abonos)} clase="text-emerald-700" nota={`${delMes.filter((m) => !repetidos.has(m.id) && Number(m.abono) > 0).length} movimientos`} />
                     <Cifra titulo="Cargos" valor={clp(resumen.cargos)} clase="text-rose-600" nota={`${delMes.filter((m) => !repetidos.has(m.id) && Number(m.cargo) > 0).length} movimientos`} />
                     <Cifra titulo="Saldo final" valor={unaCuenta ? clp(resumen.saldoFinal) : '—'} nota={unaCuenta ? 'según el banco' : 'elige una cuenta'} />
-                    <div className="px-3 py-2 min-w-0">
+                    <div className="px-3 py-1.5 min-w-0" title={unaCuenta ? 'Saldo inicial + abonos − cargos = saldo final' : 'La cuadratura es por cuenta'}>
                         <div className="text-[11px] text-slate-500">Cuadratura</div>
                         {!unaCuenta ? (
                             <div className="text-sm text-slate-400">—</div>
@@ -194,15 +197,12 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
                                 <AlertTriangle size={14} /> {resumen.cortes.length ? `${resumen.cortes.length} corte(s)` : clp(resumen.diferencia)}
                             </div>
                         )}
-                        <div className="text-[11px] text-slate-400 truncate">{unaCuenta ? 'inicial + abonos − cargos = final' : 'por cuenta'}</div>
                     </div>
                     <Cifra titulo="Abonos por conciliar" valor={porConciliar.n} clase={porConciliar.n ? 'text-amber-700' : 'text-slate-900'} nota={clp(porConciliar.monto)} />
                 </div>
             )}
 
-            {unaCuenta && mesActivo && <CierreMes cuentaId={cuenta.id} periodo={mesActivo} />}
-
-            <div className="p-3 border-b border-[#efe8dd] space-y-2">
+            <div className="px-3 py-2 border-b border-[#efe8dd] space-y-2">
                 {repetidos.size > 0 && (
                     <p className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-md px-2.5 py-1.5 flex items-start gap-1.5">
                         <Copy size={13} className="mt-px shrink-0" />
@@ -212,7 +212,10 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
                         </span>
                     </p>
                 )}
-                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                {/* Meses a la izquierda y, en la misma fila, el estado contable del
+                    mes con el informe PDF (08-12-2026: antes era otra franja entera). */}
+                <div className="flex items-center gap-2">
+                <div className="flex gap-1.5 overflow-x-auto pb-1 min-w-0 flex-1">
                     {meses.length === 0 && (
                         <span className="text-xs text-amber-700 bg-amber-50 px-2.5 py-1 rounded">No hay movimientos cargados{cuenta ? ' en esta cuenta' : ''}</span>
                     )}
@@ -230,6 +233,8 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
                             {unaCuenta && !m.cuadra && !(m.cuadraMes && m.faltan?.length) && <AlertTriangle size={11} className={mesActivo === m.mes ? 'text-amber-200' : 'text-amber-600'} />}
                         </button>
                     ))}
+                </div>
+                {unaCuenta && mesActivo && <CierreMes cuentaId={cuenta.id} periodo={mesActivo} enLinea />}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                     {FILTROS.map((f) => (

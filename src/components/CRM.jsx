@@ -17,7 +17,7 @@ import FichaClienteLectura from './crm/modals/FichaClienteLectura';
 import InteraccionesPanel from './crm/views/InteraccionesPanel';
 import CrearClienteModal from './crm/modals/CrearClienteModal';
 import CrearEmpresaModal from './crm/modals/CrearEmpresaModal';
-import PersonasPanel from './crm/views/PersonasPanel';
+import ProspectosPanel from './crm/prospectos/ProspectosPanel';
 import CatalogoPanel from './crm/views/CatalogoPanel';
 import CrmDashboard from './crm/views/CrmDashboard';
 
@@ -529,7 +529,10 @@ const CRM = () => {
           <div>
               {esCliente
                 ? <h1 className="text-2xl font-bold text-[#1a1c1e]">{clients.length === 1 ? 'Mi empresa' : 'Mis empresas'}</h1>
-                : <h1 className="text-xl md:text-2xl font-black text-[#1a1c1e] uppercase tracking-tighter">{TITULOS[activeTab] || 'CRM'}</h1>}
+                : activeTab === 'prospectos'
+                  // Letra normal en Prospectos (08-12-2026, #21).
+                  ? <h1 className="text-xl md:text-2xl font-semibold text-[#1a1c1e]">Prospectos</h1>
+                  : <h1 className="text-xl md:text-2xl font-black text-[#1a1c1e] uppercase tracking-tighter">{TITULOS[activeTab] || 'CRM'}</h1>}
           </div>
 
           {/* Sin `z-50`. Lo tenía y no servía para nada —no hay nada debajo que
@@ -549,16 +552,18 @@ const CRM = () => {
               {activeTab === 'prospectos' && (
                 <button
                     onClick={() => setShowImportProspectos(true)}
-                    className="flex items-center gap-2 bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-600 px-3 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors"
+                    className="flex items-center gap-2 bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-700 px-3 h-9 rounded-lg text-[13px] font-medium transition-colors"
                 >
                     <Upload size={14} /> Importar
                 </button>
               )}
               <button
                   onClick={() => activeTab === 'prospectos' ? setShowCrearCliente(true) : setShowCrearEmpresa(true)}
-                  className="flex items-center gap-2 bg-[#199b4d] hover:bg-[#147a3d] text-white px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest shadow-sm transition-colors"
+                  className={activeTab === 'prospectos'
+                    ? 'flex items-center gap-2 bg-[#199b4d] hover:bg-[#147a3d] text-white px-4 h-9 rounded-lg text-[13px] font-medium shadow-sm transition-colors'
+                    : 'flex items-center gap-2 bg-[#199b4d] hover:bg-[#147a3d] text-white px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest shadow-sm transition-colors'}
               >
-                  <UserPlus size={14} /> {activeTab === 'prospectos' ? 'Crear Prospecto' : 'Crear Cliente'}
+                  <UserPlus size={14} /> {activeTab === 'prospectos' ? 'Crear prospecto' : 'Crear Cliente'}
               </button>
           </div>}
         </div>
@@ -631,7 +636,8 @@ const CRM = () => {
 
       {activeTab === 'prospectos' && (
         <div className="flex-1 min-h-0">
-          <PersonasPanel reloadKey={personasReload} onCrear={() => setShowCrearCliente(true)} />
+          {/* El tablero de venta (08-12-2026, docs/prospectos-requerimientos.md). */}
+          <ProspectosPanel reloadKey={personasReload} />
         </div>
       )}
 

@@ -73,7 +73,7 @@ describe('El servidor', () => {
         assert.match(ctrl, /pg_advisory_xact_lock\(hashtext\('cotizacion:'/);
     });
     test('P · al enviar: etapa solo hacia adelante a «Propuesta enviada» y nota en la ficha', () => {
-        assert.match(ctrl, /iActual < ORDEN_ETAPA\.indexOf\('Propuesta enviada'\)/);
+        assert.match(ctrl, /avanzaEtapa\(p\.estado_comercial, 'Propuesta enviada'\)/);
         assert.match(ctrl, /INSERT INTO nota \(persona_id, texto/);
     });
     test('P · el correo sale con el remitente de quien envía', () => {

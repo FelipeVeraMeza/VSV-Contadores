@@ -29,7 +29,7 @@ import { perfilDe, armarRemitente } from './correos.controllers.js';
 import { registrar } from '../utils/bitacora.js';
 
 const NO_ENCONTRADO = { success: false, message: 'Cliente no encontrado.' };
-const ORDEN_ETAPA = ['Por contactar', 'En conversación', 'Reunión', 'Propuesta enviada'];
+import { avanza as avanzaEtapa } from '../lib/embudoProspectos.js';
 const CORREO_VALIDO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const aPantalla = (r) => ({
@@ -168,8 +168,7 @@ export const enviarCotizacion = async (req, res) => {
                   WHERE id = $1`, [r.id, canal, destino, ahora]);
             // Solo hacia adelante y solo para quien está en carrera.
             if (['prospecto', 'activo'].includes(p.estado)) {
-                const iActual = ORDEN_ETAPA.indexOf(p.estado_comercial || 'Por contactar');
-                if (iActual >= 0 && iActual < ORDEN_ETAPA.indexOf('Propuesta enviada')) {
+                if (avanzaEtapa(p.estado_comercial, 'Propuesta enviada')) {
                     await c.query(`UPDATE persona SET estado_comercial = 'Propuesta enviada', updated_at = now() WHERE id = $1`, [p.id]);
                 }
             }

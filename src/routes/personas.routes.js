@@ -10,6 +10,11 @@ import { requireSession } from '../middleware/auth.js';
 import { listarCotizaciones, crearCotizacion, enviarCotizacion, cambiarEstadoCotizacion } from '../controllers/cotizaciones.controllers.js';
 import { uuidValido } from '../middleware/uuid.middleware.js';
 import { validarUuidParams } from '../middleware/uuid.middleware.js';
+import {
+    tableroProspectos, cupoWhatsapp, registrarIntento, perderLote, revivirLote, repartirAtrasados,
+    editarLote, guardarNecesidades, conversacionWhatsapp, papelera, restaurar, metricasProspectos,
+    posiblesDuplicados, guardarExtra, tramosPlanes,
+} from '../controllers/prospectos.controllers.js';
 
 const router = Router();
 // Un id que no es UUID salta la ruta (404) en vez de reventar en Postgres (500).
@@ -26,6 +31,19 @@ router.get('/duplicados', requireSession, buscarDuplicadosCRM);
 router.get('/catalogos', requireSession, catalogosCRM);
 router.post('/catalogos/servicio', requireSession, crearServicioCRM);   // crear servicio al vuelo (#4)
 router.get('/empresas-lista', requireSession, empresasLista);
+
+// PROSPECTOS · el tablero de venta (08-12-2026, docs/prospectos-requerimientos.md).
+// Antes de /:id para que «prospectos» y «papelera» no se lean como un id.
+router.get('/prospectos', requireSession, tableroProspectos);
+router.get('/prospectos/cupo', requireSession, cupoWhatsapp);
+router.get('/prospectos/metricas', requireSession, metricasProspectos);
+router.get('/prospectos/tramos', requireSession, tramosPlanes);
+router.post('/prospectos/perder', requireSession, perderLote);
+router.post('/prospectos/revivir', requireSession, revivirLote);
+router.post('/prospectos/repartir', requireSession, repartirAtrasados);
+router.post('/prospectos/lote', requireSession, editarLote);
+router.post('/prospectos/necesidades', requireSession, guardarNecesidades);
+router.get('/papelera', requireSession, papelera);
 
 router.patch('/notas/:notaId', requireSession, uuidValido('notaId'), editarNotaPersona);
 router.delete('/notas/:notaId', requireSession, uuidValido('notaId'), eliminarNotaPersona);
@@ -45,6 +63,11 @@ router.post('/:id/empresas', requireSession, uuidValido('id'), asociarEmpresa);
 router.post('/:id/empresas/nueva', requireSession, uuidValido('id'), crearEmpresaParaPersona);
 router.delete('/:id/empresas/:empresaId', requireSession, uuidValido('id', 'empresaId'), desasociarEmpresa);
 router.post('/:id/fusionar', requireSession, uuidValido('id'), fusionarPersona);
+router.post('/:id/intento', requireSession, uuidValido('id'), registrarIntento);
+router.get('/:id/whatsapp', requireSession, uuidValido('id'), conversacionWhatsapp);
+router.get('/:id/posibles-duplicados', requireSession, uuidValido('id'), posiblesDuplicados);
+router.put('/:id/extra', requireSession, uuidValido('id'), guardarExtra);
+router.post('/:id/restaurar', requireSession, uuidValido('id'), restaurar);
 // Cotizaciones del prospecto (01-12-2026, VENTA · Cotizaciones).
 router.get('/:id/cotizaciones', requireSession, uuidValido('id'), listarCotizaciones);
 router.post('/:id/cotizaciones', requireSession, uuidValido('id'), crearCotizacion);

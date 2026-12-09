@@ -846,6 +846,16 @@ export const enviarRecordatoriosController = async (req, res) => {
         const { periodo, fechaLimite, folios } = req.body || {};
 
         correoEnCurso = true;
+        // EL ESTADO SE LIMPIA ANTES DE RESPONDER (08-12-2026). La pantalla
+        // pregunta el avance a los 3 s, y el envío recién reinicia el estado
+        // después de armar la lista (consultas a la base). En ese hueco se leía
+        // la tanda ANTERIOR, ya terminada: con 58 marcadas el aviso dijo
+        // «Enviados: 1 · Fallidos: 0» (la tanda de 1 de las 13:17) y dejó de
+        // seguir el avance mientras salían los 43 de verdad.
+        Object.assign(estadoRecordatorio, {
+            activo: true, total: 0, actual: 0, enviados: 0, fallidos: 0,
+            ultimoCorreo: '', finalizado: false, error: null,
+        });
         console.log("[INFO] Envío de recordatorios de pago solicitado.");
         res.json({ ok: true, mensaje: "Envío de recordatorios iniciado. Sigue el progreso en pantalla." });
 

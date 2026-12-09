@@ -90,6 +90,13 @@ describe('El texto del correo', () => {
     assert.ok(html.includes('VOLLAIRE &amp; OLIVOS'));
     assert.ok(html.includes('<strong>Detalle de facturación</strong>'));
   });
+  test('C06 · EL CASO DEL 08-12: al iniciar, el avance ya no muestra la tanda anterior («Enviados: 1» con 58 marcadas)', async () => {
+    const r = await fuente('src/controllers/dte.controllers.js');
+    const ctrl = r.slice(r.indexOf('export const enviarRecordatoriosController'), r.indexOf('export const getProgresoRecordatoriosController'));
+    const limpia = ctrl.search(/Object\.assign\(estadoRecordatorio,\s*\{\s*activo: true,[^}]*finalizado: false/);
+    assert.ok(limpia > 0, 'el controlador debe dejar el estado «en curso» y sin terminar');
+    assert.ok(limpia < ctrl.indexOf('res.json({ ok: true'), 'y hacerlo ANTES de responder');
+  });
   test('C05 · SIEMPRE EL MISMO CORREO: el envío no cambia el texto según cuántos avisos lleva', async () => {
     const r = await fuente('src/components/facturacion/scripts/revisar para envios/recordatorio_pago.mjs');
     assert.doesNotMatch(r, /etapaRecordatorio|TEXTO_ETAPA|Segundo aviso|necesitamos su respuesta|dificultad/);

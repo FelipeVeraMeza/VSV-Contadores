@@ -54,7 +54,7 @@ export const segmentosCorreo = async (req, res) => {
                    AND (e.en_cartera IS FALSE OR NOT e.activo)
                    AND NOT EXISTS (SELECT 1 FROM cobro_mensual c WHERE c.empresa_id = e.id AND c.estado = 'PENDIENTE_PAGO')
                 UNION ALL
-                SELECT CASE WHEN p.estado_comercial IN ('Propuesta enviada', 'Reunión') THEN 'propuesta' ELSE 'perdido' END,
+                SELECT CASE WHEN p.estado_comercial IN ('Propuesta enviada', 'Reunión', 'Negociando') THEN 'propuesta' ELSE 'perdido' END,
                        initcap(p.nombre), lower(trim(pc.correo))
                   FROM persona p JOIN persona_correo pc ON pc.persona_id = p.id
                  WHERE p.organizacion_id IS NOT DISTINCT FROM $1::uuid AND p.estado::text = 'perdido' AND p.activo

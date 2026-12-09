@@ -13,6 +13,9 @@ import { crearReunionApi } from '@/services/reunionesService';
 import CotizacionesPersona from '@/components/crm/modals/CotizacionesPersona';
 import ProcesoCreacionEmpresa from '@/components/crm/modals/ProcesoCreacionEmpresa';
 import SelectorServicios from '@/components/crm/ui/SelectorServicios';
+import ConvertirClienteModal from '@/components/crm/modals/ConvertirClienteModal';
+import { CabeceraProspecto, ProximoPaso, ConversacionWhatsapp, LineaDeTiempo, VentaProspecto } from '@/components/crm/prospectos/FichaPiezas';
+import { posiblesDuplicadosApi, restaurarPersonaApi } from '@/services/prospectosService';
 
 const getSessionId = () => {
     try { return JSON.parse(localStorage.getItem('user') || '{}').sessionId; }
@@ -35,7 +38,24 @@ const Field = ({ label, children }) => (
     </div>
 );
 
-const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
+// `modo="panel"` (08-12-2026): la ficha nueva de Prospectos, ancha y con
+// cabecera de venta (src/components/crm/prospectos/FichaPiezas.jsx). Sin `modo`
+// se ve como siempre (Interacciones la usa así).
+const PersonaDetailDrawer = ({
+    personaId, onClose, onChanged, modo = 'lateral', resumenLista = null, posicion = null,
+    onAnterior = null, onSiguiente = null, onRegistrar = null, onPerder = null, onConvertir = null,
+}) => {
+    const panel = modo === 'panel';
+    // UN SOLO «CONVERTIR» · 08-12-2026 (#52). Este botón solo cambiaba el estado
+    // a «activo», sin crear la empresa, mientras el de la lista abría el
+    // formulario que sí la crea: convertidos sin empresa. Ahora es siempre el formulario.
+    const [convirtiendo, setConvirtiendo] = useState(null);
+    const convertirPersona = (p) => (onConvertir ? onConvertir(p) : setConvirtiendo(p));
+    const [duplicados, setDuplicados] = useState([]);
+    useEffect(() => {
+        if (!panel || !personaId) return;
+        posiblesDuplicadosApi(getSessionId(), personaId).then((d) => setDuplicados(d.duplicados || [])).catch(() => setDuplicados([]));
+    }, [panel, personaId]);
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [isEditing, setIsEditing] = useState(false);
@@ -229,7 +249,14 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
             const res = await eliminarPersonaApi(getSessionId(), personaId);
             const payload = await res.json();
             if (!payload.success) throw new Error(payload.message);
-            toast({ title: 'Cliente eliminado', description: 'Se eliminó definitivamente.' });
+            // A la papelera, con «Deshacer» (08-12-2026, #64).
+            toast({
+                title: 'Enviado a la papelera', description: 'Se puede restaurar desde la papelera de Prospectos.',
+                action: <button className="text-[12px] font-medium underline" onClick={async () => {
+                    try { await restaurarPersonaApi(getSessionId(), personaId); toast({ title: 'Restaurado' }); if (onChanged) onChanged(); }
+                    catch (err) { toast({ variant: 'destructive', title: 'No se restauró', description: err.message }); }
+                }}>Deshacer</button>,
+            });
             if (onChanged) onChanged();
             onClose();
         } catch (e) {
@@ -431,12 +458,27 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
     return (
         <motion.div
             initial={{ opacity: 0, x: 50 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 50 }}
-            className="w-full lg:w-2/5 bg-white backdrop-blur-3xl border border-[#efe8dd] rounded-2xl flex flex-col overflow-hidden shadow-2xl h-full min-h-[560px]"
+            className={panel
+                ? 'w-full h-full bg-[#faf7f2] border-l border-[#efe8dd] flex flex-col overflow-hidden shadow-2xl'
+                : 'w-full lg:w-2/5 bg-white backdrop-blur-3xl border border-[#efe8dd] rounded-2xl flex flex-col overflow-hidden shadow-2xl h-full min-h-[560px]'}
         >
             {loading || !data ? (
                 <div className="flex-1 flex items-center justify-center text-slate-400"><Loader2 className="animate-spin" /></div>
             ) : (
                 <>
+                    {panel ? (
+                        <CabeceraProspecto data={data} resumen={resumenLista} posicion={posicion} sessionId={getSessionId()}
+                            onAnterior={onAnterior} onSiguiente={onSiguiente} onClose={onClose}
+                            onEditar={() => setIsEditing((v) => !v)} editando={isEditing}
+                            onEliminar={() => { if (window.confirm('¿Enviar a la papelera? Se puede restaurar.')) eliminar(); }}
+                            onRegistrar={(p, canal) => onRegistrar?.({ ...p, id: personaId }, canal)}
+                            onPerder={(p) => onPerder?.({ ...p, id: personaId })}
+                            onConvertir={(p) => convertirPersona({ ...p, id: personaId, rut: data.rut })}
+                            onEtapa={async (e) => { await guardarRapido('estadoComercial', e); await cargar(); }}
+                            onConvocar={convocarReunion} convocando={convocando}
+                            onCotizar={() => document.getElementById('ficha-cotizaciones')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                            onRevivido={() => { cargar(); if (onChanged) onChanged(); }} />
+                    ) : (<>
                     {/* Cabecera */}
                     <div className="p-5 border-b border-[#efe8dd] bg-gradient-to-r from-blue-900/30 to-transparent shrink-0">
                         <div className="flex gap-3 items-center">
@@ -497,7 +539,7 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                                 </div>
                             )}
                             {data.estado === 'prospecto' && (
-                                <button onClick={() => cambiarEstado('activo')} title="Convertir este prospecto en cliente activo"
+                                <button onClick={() => convertirPersona({ id: personaId, nombreCompleto: [data.nombre, data.apellidos].filter(Boolean).join(' '), rut: data.rut })} title="Convertir en cliente: crea su empresa"
                                     className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors">
                                     <CheckCircle2 size={12} /> Convertir
                                 </button>
@@ -615,8 +657,49 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                         )}
                     </div>
 
+                    </>)}
                     {/* Contenido */}
                     <div className="flex-1 overflow-y-auto p-4 md:p-5 space-y-4 scrollbar-thin scrollbar-thumb-white/10">
+                        {panel && (<>
+                            {/* Qué necesita: servicio + el caso (#27) */}
+                            <section className="bg-white border border-[#efe8dd] rounded-xl p-3">
+                                <h3 className="text-[13px] font-semibold text-slate-900 mb-2 flex items-center gap-1.5"><Target size={14} /> Qué necesita</h3>
+                                <div className="mb-2">
+                                    <SelectorServicios servicios={catalogos.servicios} seleccionados={serviciosSel}
+                                        onToggle={toggleServicioYGuardar} onCrear={agregarServicioPorNombre} creando={creandoServicio} />
+                                </div>
+                                <textarea key={`nec-panel-${personaId}`} defaultValue={data.necesidad || ''} rows={2}
+                                    onBlur={(e) => { const v = e.target.value.trim(); if (v !== (data.necesidad || '')) guardarRapido('necesidad', v); }}
+                                    placeholder="El caso: rubro, socios, deuda, lo que pidió…"
+                                    className="w-full bg-white border border-[#e5ddd0] rounded-lg p-2 text-[13px] text-slate-900 outline-none focus:border-[#199b4d] resize-none placeholder:text-slate-400" />
+                            </section>
+                            <ProximoPaso personaId={personaId} acciones={acciones}
+                                onCambio={() => { cargarAcciones(); cargar(); if (onChanged) onChanged(); }}
+                                onCompletar={(a) => toggleAccion(a)} onBorrar={(a) => delAccion(a)} />
+                            <ConversacionWhatsapp personaId={personaId} sessionId={getSessionId()} />
+                            <LineaDeTiempo data={data} acciones={acciones} guardandoNota={savingNote}
+                                onNota={async (t) => {
+                                    setSavingNote(true);
+                                    try {
+                                        const res = await agregarNotaPersonaApi(getSessionId(), personaId, t);
+                                        const payload = await res.json();
+                                        if (!payload.success) throw new Error(payload.message);
+                                        setData(prev => ({ ...prev, notas: [{ ...payload.nota, at: new Date().toISOString() }, ...(prev.notas || [])] }));
+                                        if (onChanged) onChanged();
+                                        return true;
+                                    } catch (e) { toast({ variant: 'destructive', title: 'No se guardó la nota', description: e.message }); return false; }
+                                    finally { setSavingNote(false); }
+                                }}
+                                onEditarNota={async (id, t) => {
+                                    try {
+                                        const r = await editarNotaApi(getSessionId(), id, t);
+                                        const d = await r.json(); if (!d.success) throw new Error(d.message);
+                                        setData(prev => ({ ...prev, notas: prev.notas.map(n => n.id === id ? { ...n, texto: t } : n) }));
+                                    } catch (e) { toast({ variant: 'destructive', title: 'Error', description: e.message }); }
+                                }}
+                                onBorrarNota={(id) => eliminarNota(id)} />
+                        </>)}
+                        {!panel && (<>
                         {/* AGENDA DE ACCIONES · qué hacer y cuándo (#5/#6/#7)
                             BAJÓ DESDE LA CABECERA (08-09). La cabecera no tiene scroll —es
                             `shrink-0`— así que todo lo que crecía ahí se lo comía al cuerpo:
@@ -625,7 +708,7 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                             «queda un pequeño espacio para moverse haciendo scroll». Arriba
                             queda lo que se LEE de un vistazo; acá abajo lo que se TRABAJA. */}
                         <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
-                            <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2"><Clock size={14} /> Agenda de acciones</h3>
+                            <h3 className="text-[13px] font-semibold text-slate-900 mb-3 flex items-center gap-2"><Clock size={14} /> Agenda de acciones</h3>
                             <div className="space-y-1 mb-2">
                                 {acciones.length === 0 && <p className="text-[10px] text-slate-400 italic">Sin acciones agendadas.</p>}
                                 {acciones.map(a => {
@@ -656,7 +739,7 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
 
                         {/* Notas — lo primero de la ficha: es el trabajo del día a día */}
                         <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
-                            <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2"><Clock size={14} /> Notas</h3>
+                            <h3 className="text-[13px] font-semibold text-slate-900 mb-3 flex items-center gap-2"><Clock size={14} /> Notas</h3>
                             <div className="flex gap-2 mb-4">
                                 <input value={newNote} onChange={(e) => setNewNote(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addNota()} placeholder="Escribe una nota..." className="flex-1 bg-slate-50 border border-[#efe8dd] rounded-xl p-2.5 text-xs text-slate-900 outline-none focus:border-emerald-500 placeholder:text-slate-400" />
                                 <Button onClick={addNota} disabled={savingNote || !newNote.trim()} className="bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl px-4 h-auto"><Send size={16} /></Button>
@@ -710,6 +793,7 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                             })()}
                         </div>
 
+                        </>)}
                         {/* REUNIONES CON ESTE CLIENTE, Y LO QUE SE ACORDÓ.
                             La nota de una reunión vivía solo dentro de la reunión,
                             así que al mes siguiente —cuando uno viene a buscar «qué
@@ -717,7 +801,7 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                             hubo una y de la fecha. Acá es donde se busca. */}
                         {/* COTIZACIONES · 01-12-2026 (VENTA · Cotizaciones). Al enviar una,
                             la etapa avanza a «Propuesta enviada» y queda una nota: se recarga la ficha. */}
-                        <CotizacionesPersona personaId={personaId} sessionId={getSessionId()} onCambio={cargar} />
+                        <div id="ficha-cotizaciones" className="scroll-mt-2"><CotizacionesPersona personaId={personaId} sessionId={getSessionId()} onCambio={() => { cargar(); if (onChanged) onChanged(); }} /></div>
                         {/* 01-12-2026: usar una plantilla de tareas (p. ej. «Formaliza tu pyme», 18 pasos)
                             ya ligada a esta ficha. Lo creado sale en «Tickets». */}
                         <ProcesoCreacionEmpresa personaId={personaId} sessionId={getSessionId()} onCreado={cargar}
@@ -732,7 +816,7 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                             servía de nada y nadie lo hacía—. */}
                         {(data.tareas || []).length > 0 && (
                             <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
-                                <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2">
+                                <h3 className="text-[13px] font-semibold text-slate-900 mb-3 flex items-center gap-2">
                                     <ListChecks size={14} /> Tickets ({data.tareas.length})
                                 </h3>
                                 <div className="space-y-2">
@@ -767,9 +851,9 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                             </div>
                         )}
 
-                        {(data.reuniones || []).length > 0 && (
+                        {!panel && (data.reuniones || []).length > 0 && (
                             <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
-                                <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2">
+                                <h3 className="text-[13px] font-semibold text-slate-900 mb-3 flex items-center gap-2">
                                     <Video size={14} /> Reuniones ({data.reuniones.length})
                                 </h3>
                                 <div className="space-y-2">
@@ -796,8 +880,8 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                             </div>
                         )}
 
-                        {/* Historial de estado */}
-                        {(data.historialEstado || []).length > 0 && (
+                        {/* Historial de estado (en el panel va dentro del Historial único) */}
+                        {!panel && (data.historialEstado || []).length > 0 && (
                             <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
                                 <button onClick={() => setShowHist(!showHist)} className="w-full flex items-center justify-between text-[10px] font-black text-slate-500 uppercase tracking-widest">
                                     <span className="flex items-center gap-2"><History size={14} /> Historial de estado ({data.historialEstado.length})</span>
@@ -816,9 +900,10 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                             </div>
                         )}
 
+                        {panel && <VentaProspecto key={`venta-${personaId}`} data={data} sessionId={getSessionId()} onCambio={() => { cargar(); if (onChanged) onChanged(); }} />}
                         {/* Datos */}
                         <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
-                            <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2"><User size={14} /> Información</h3>
+                            <h3 className="text-[13px] font-semibold text-slate-900 mb-3 flex items-center gap-2"><User size={14} /> Información</h3>
 
                             {/* "Qué necesita" subió al resumen, arriba: tenerlo dos veces en la
                                 misma pantalla invitaba a editarlo en un lado y leerlo en el otro. */}
@@ -866,25 +951,25 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                                 </div>
                             ) : (
                                 <div className="grid grid-cols-2 gap-3 text-xs">
-                                    <div><span className="text-[9px] text-slate-400 uppercase block">Teléfonos</span><span className="text-slate-700">{(data.telefonos || []).map(t => t.telefono).join(', ') || '—'}</span></div>
-                                    <div><span className="text-[9px] text-slate-400 uppercase block">Correos</span><span className="text-slate-700 break-all">{(data.correos || []).map(c => c.correo).join(', ') || '—'}</span></div>
-                                    <div><span className="text-[9px] text-slate-400 uppercase block">Dirección</span><span className="text-slate-700">{[data.direccion, data.comuna, data.region].filter(Boolean).join(', ') || '—'}</span></div>
-                                    <div><span className="text-[9px] text-slate-400 uppercase block">Rubro</span><span className="text-slate-700">{data.rubro || '—'}</span></div>
-                                    <div><span className="text-[9px] text-slate-400 uppercase block">Ejecutivo</span><span className="text-slate-700">{data.ejecutivoNombre || '—'}</span></div>
-                                    <div><span className="text-[9px] text-slate-400 uppercase block">Último contacto</span><span className="text-slate-700">{data.fechaUltimoContacto ? new Date(data.fechaUltimoContacto).toLocaleDateString('es-CL') : '—'}</span></div>
-                                    <div><span className="text-[9px] text-slate-400 uppercase block">Próxima acción</span><span className="text-slate-700">{data.proximoContacto ? new Date(data.proximoContacto).toLocaleDateString('es-CL') : '—'}</span></div>
-                                    <div><span className="text-[9px] text-slate-400 uppercase block">Contacto</span><span className={data.consentimiento !== false ? 'text-emerald-700' : 'text-red-600 font-bold'}>{data.consentimiento !== false ? 'Autorizado' : '⛔ No contactar'}</span></div>
+                                    <div><span className="text-[11px] text-slate-500 block">Teléfonos</span><span className="text-slate-700">{(data.telefonos || []).map(t => t.telefono).join(', ') || '—'}</span></div>
+                                    <div><span className="text-[11px] text-slate-500 block">Correos</span><span className="text-slate-700 break-all">{(data.correos || []).map(c => c.correo).join(', ') || '—'}</span></div>
+                                    <div><span className="text-[11px] text-slate-500 block">Dirección</span><span className="text-slate-700">{[data.direccion, data.comuna, data.region].filter(Boolean).join(', ') || '—'}</span></div>
+                                    <div><span className="text-[11px] text-slate-500 block">Rubro</span><span className="text-slate-700">{data.rubro || '—'}</span></div>
+                                    <div><span className="text-[11px] text-slate-500 block">Ejecutivo</span><span className="text-slate-700">{data.ejecutivoNombre || '—'}</span></div>
+                                    <div><span className="text-[11px] text-slate-500 block">Último contacto</span><span className="text-slate-700">{data.fechaUltimoContacto ? new Date(data.fechaUltimoContacto).toLocaleDateString('es-CL') : '—'}</span></div>
+                                    <div><span className="text-[11px] text-slate-500 block">Próxima acción</span><span className="text-slate-700">{data.proximoContacto ? new Date(data.proximoContacto).toLocaleDateString('es-CL') : '—'}</span></div>
+                                    <div><span className="text-[11px] text-slate-500 block">Contacto</span><span className={data.consentimiento !== false ? 'text-emerald-700' : 'text-red-600 font-bold'}>{data.consentimiento !== false ? 'Autorizado' : '⛔ No contactar'}</span></div>
                                     {(data.etiquetas || []).length > 0 && (
-                                        <div className="col-span-2"><span className="text-[9px] text-slate-400 uppercase block mb-1">Etiquetas</span>
+                                        <div className="col-span-2"><span className="text-[11px] text-slate-500 block mb-1">Etiquetas</span>
                                             <div className="flex flex-wrap gap-1">{data.etiquetas.map((e, i) => <span key={i} className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-700 border border-blue-500/30">{e}</span>)}</div>
                                         </div>
                                     )}
                                     {(data.serviciosInteres || []).length > 0 && (
-                                        <div className="col-span-2"><span className="text-[9px] text-slate-400 uppercase block mb-1">Servicios de interés</span>
+                                        <div className="col-span-2"><span className="text-[11px] text-slate-500 block mb-1">Servicios de interés</span>
                                             <div className="flex flex-wrap gap-1">{data.serviciosInteres.map(s => <span key={s.id} className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-[#efe8dd]">{s.nombre}</span>)}</div>
                                         </div>
                                     )}
-                                    {data.observaciones && <div className="col-span-2"><span className="text-[9px] text-slate-400 uppercase block">Observaciones</span><span className="text-slate-700">{data.observaciones}</span></div>}
+                                    {data.observaciones && <div className="col-span-2"><span className="text-[11px] text-slate-500 block">Observaciones</span><span className="text-slate-700">{data.observaciones}</span></div>}
                                 </div>
                             )}
                             {/* Empresas asociadas — atributo editable dentro de Información */}
@@ -940,8 +1025,14 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                             )}
                         </div>
 
-                        {/* Fusionar duplicado */}
-                        <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
+                        {/* Fusionar duplicado. En el panel, solo si hay un posible
+                            duplicado (mismo teléfono o RUT) (#63). */}
+                        {panel && duplicados.length > 0 && (
+                            <p className="text-[12px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                                Posible duplicado: {duplicados.map((d) => d.nombreCompleto || '(sin nombre)').join(', ')}. Revísalo y fusiónalo abajo.
+                            </p>
+                        )}
+                        {(!panel || duplicados.length > 0) && <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
                             <button onClick={() => setMergeOpen(!mergeOpen)} className="w-full flex items-center justify-between text-[10px] font-black text-slate-500 uppercase tracking-widest">
                                 <span className="flex items-center gap-2"><GitMerge size={14} /> Fusionar duplicado</span>
                                 <ChevronDown size={14} className={mergeOpen ? 'rotate-180' : ''} />
@@ -963,9 +1054,13 @@ const PersonaDetailDrawer = ({ personaId, onClose, onChanged }) => {
                                     </div>
                                 </div>
                             )}
-                        </div>
+                        </div>}
                     </div>
                 </>
+            )}
+            {convirtiendo && (
+                <ConvertirClienteModal persona={convirtiendo} onClose={() => setConvirtiendo(null)}
+                    onConverted={() => { setConvirtiendo(null); cargar(); if (onChanged) onChanged(); }} />
             )}
         </motion.div>
     );
