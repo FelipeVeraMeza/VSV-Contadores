@@ -140,7 +140,8 @@ describe('El seguimiento anota lo que de verdad salió', () => {
     const r = await fuente('src/components/facturacion/scripts/revisar para envios/recordatorio_pago.mjs');
     const envio = r.slice(r.indexOf('export async function enviarRecordatoriosPago'));
     const sale = envio.indexOf('await enviarConReintentos(mailOptions)');
-    const anota = envio.indexOf('await anotarGestionEnviada(dest, usuario)');
+    // Con o sin el tipo (recordatorio / suspension, 09-12-2026).
+    const anota = envio.indexOf('await anotarGestionEnviada(dest, usuario');
     assert.ok(sale > 0 && anota > sale);
     // «false» = no salió nada: ya no se cuenta como enviado.
     assert.match(envio, /if \(await enviarConReintentos\(mailOptions\) === false\) throw/);

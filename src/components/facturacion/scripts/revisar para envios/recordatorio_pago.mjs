@@ -165,7 +165,7 @@ function resetEstado(total) {
 // firma veía —y podía escribirle a— los clientes de esta. Se detectó el 31-jul,
 // al separar a Victor en su propia organización.
 // =====================================================================
-export async function obtenerDestinatariosRecordatorio({ periodo = null, soloActivos = true, folios = null, organizacionId = null } = {}) {
+export async function obtenerDestinatariosRecordatorio({ periodo = null, soloActivos = true, folios = null, organizacionId = null, tipo = 'recordatorio' } = {}) {
     // `folios`: si viene, se manda SOLO a esos (lo que el usuario marcó en la
     // pantalla). Si no viene, a todos los pendientes del periodo.
     const lista = Array.isArray(folios)
@@ -278,10 +278,16 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
     const transferidos = rows.length ? await import('../../../../services/flow/pagosFlow.js')
         .then((m) => m.cobrosConTransferencia(organizacionId)).catch(() => new Set()) : new Set();
 
+    // La suspensión es SOLO para lo vencido (09-12-2026): a quien todavía está
+    // en plazo no se le suspende nada, aunque se lo haya marcado.
+    const hoy = hoyChile();
     for (const fila of rows) {
         const d = { ...fila, montoBruto: brutoDe(fila) };
         const correo = normalizarCorreos(d.correo);
-        if (d.pagadoPorFlow) {
+        const vence = venceDe(d);
+        if (tipo === 'suspension' && vence && vence >= hoy) {
+            excluidos.push({ ...d, motivo: `todavía está en plazo (vence el ${fechaCompleta(vence)})` });
+        } else if (d.pagadoPorFlow) {
             excluidos.push({ ...d, motivo: 'ya pagó por Flow; falta aprobarlo en «Pagos por aprobar»' });
         } else if (transferidos.has(d.cobroId)) {
             excluidos.push({ ...d, motivo: 'ya transfirió; falta aprobarlo en «Pagos por aprobar»' });
@@ -371,6 +377,25 @@ export const TEXTO_RECORDATORIO = {
     inicio: 'Junto con saludar, les escribimos para recordarles que se encuentra pendiente de pago la siguiente factura correspondiente a nuestros servicios contables:',
 };
 
+// AVISO DE SUSPENSIÓN · 09-12-2026. Mismo formato que el recordatorio aprobado
+// el 08-12 (detalle, medios de pago, firma). Va SOLO a facturas ya vencidas.
+// Primero se escribió como «el servicio HA SIDO suspendido»; Simple Pyme pidió
+// algo más suave el mismo día: un AVISO PREVIO con plazo, «si no pagan mañana
+// 10, el servicio quedará suspendido». La fecha de corte es `fechaSuspension`
+// (por omisión, mañana).
+export const TEXTO_SUSPENSION = {
+    asunto: 'Aviso de suspensión de servicio',
+    inicio: 'Junto con saludar, les recordamos que a la fecha se encuentra vencida y pendiente de pago la siguiente factura correspondiente a nuestros servicios contables:',
+    titulo: 'Aviso de suspensión del servicio',
+    aviso: (fecha) => `Si el pago no se registra a más tardar el ${fecha}, conforme a nuestras condiciones de servicio, el servicio contable quedará suspendido temporalmente. Esto implica que no se declararán formularios, no se enviará documentación y no se realizarán reuniones (si su plan las incluye) hasta regularizar el pago.`,
+    evitar: 'Para evitar la suspensión, les pedimos realizar el pago dentro de ese plazo.',
+};
+
+// La fecha de corte del aviso: la que se pida ('AAAA-MM-DD') o mañana.
+export const fechaSuspensionDe = (pedida, hoy) => (ES_DIA.test(String(pedida || '')) ? pedida : sumarDias(hoy, 1));
+
+export const TIPOS_AVISO = ['recordatorio', 'suspension'];
+
 // Datos fijos de la cuenta: un solo lugar para el texto y el HTML.
 const CUENTA = [
     ['Razón social', 'VOLLAIRE & OLIVOS SIMPLE PYME LTDA.'],
@@ -390,10 +415,15 @@ export function construirCorreoRecordatorio(razonSocial, {
     vence = null,
     // Año para completar las fechas que vienen sin año («5 de diciembre»).
     anio = String(new Date().getFullYear()),
+    // 'recordatorio' (por omisión) o 'suspension' (09-12-2026).
+    tipo = 'recordatorio',
+    // Solo para 'suspension': el día de corte, 'AAAA-MM-DD'. Sin él, mañana.
+    fechaSuspension = null,
 } = {}) {
     // SIEMPRE EL MISMO CORREO (08-12-2026): el 1.º, 2.º y 3.º aviso de una
     // factura salen idénticos. Antes subía el tono con cada aviso.
-    const tono = TEXTO_RECORDATORIO;
+    const suspension = tipo === 'suspension';
+    const tono = suspension ? TEXTO_SUSPENSION : TEXTO_RECORDATORIO;
     const nombre = razonSocial || 'cliente';
     const fmt = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
     const enlace = enlacePago || ENLACE_FLOW_GENERICO;
@@ -411,7 +441,7 @@ export function construirCorreoRecordatorio(razonSocial, {
     // otros recordatorios sin tener que abrirlo.
     const asunto = folio
         ? `${tono.asunto} – Factura N° ${folio}${mesTexto ? ` (${mesTexto})` : ''}`
-        : 'Recordatorio de pago – Factura servicio contable';
+        : `${tono.asunto} – Factura servicio contable`;
 
     // Fecha de vencimiento: SIEMPRE la real de la factura, aunque ya haya
     // pasado. Sin plazo extra ni «venció el…» (Felipe, 08-12-2026: «no, malo»).
@@ -427,6 +457,11 @@ export function construirCorreoRecordatorio(razonSocial, {
     ].filter(Boolean);
 
     // El cierre es el mismo en los tres avisos: solo cambian asunto y entrada.
+    // El aviso de suspensión con su fecha de corte, escrita completa.
+    const avisoSuspension = suspension
+        ? tono.aviso(fechaCompleta(fechaSuspensionDe(fechaSuspension, hoyChile())))
+        : null;
+
     const cierre = [
         'Una vez realizado el pago, agradecemos enviar el comprobante por este mismo medio para actualizar nuestros registros.',
         'Si el pago ya fue efectuado, pueden hacer caso omiso de este aviso y agradecemos compartirnos el comprobante.',
@@ -441,6 +476,7 @@ export function construirCorreoRecordatorio(razonSocial, {
         tono.inicio,
         '',
         ...(detalle.length ? ['Detalle de facturación', '', ...detalle.map(([k, v]) => `- ${k}: ${v}`), ''] : []),
+        ...(suspension ? [tono.titulo, '', avisoSuspension, '', tono.evitar, ''] : []),
         'Medios de pago',
         '',
         '1. Transferencia bancaria',
@@ -485,6 +521,11 @@ ${detalle.length ? `<p style="${SECCION}"><strong>Detalle de facturación</stron
 <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;background:#f4f8f5;border-left:4px solid ${VERDE};border-radius:4px"><tr><td style="padding:12px 16px">
 <table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px">${detalle.map(filaDetalle).join('')}</table>
 </td></tr></table>` : ''}
+${suspension ? `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;background:#fff8e6;border-left:4px solid #d4a017;border-radius:4px;margin:16px 0 0"><tr><td style="padding:12px 16px">
+<p style="margin:0 0 8px;font-weight:bold;color:#8a6200">${e(tono.titulo)}</p>
+<p style="margin:0 0 8px;color:#2f3a40">${e(avisoSuspension)}</p>
+<p style="margin:0;color:#2f3a40">${e(tono.evitar)}</p>
+</td></tr></table>` : ''}
 <p style="${SECCION}"><strong>Medios de pago</strong></p>
 <p style="${SUB}">1. Transferencia bancaria</p>
 <table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px;margin:0 0 18px">${CUENTA.map(filaCuenta).join('')}</table>
@@ -503,14 +544,19 @@ ${cierre.map((t) => `<p style="${P}">${e(t)}</p>`).join('\n')}
 
 // La línea del seguimiento de cobranza (cobro_gestion) por cada correo que de
 // verdad salió. Nunca corta el envío: si falla, el correo ya se mandó.
-async function anotarGestionEnviada(dest, usuario) {
+// El aviso de suspensión queda como tipo 'suspension' (sale con su ícono en la
+// ficha de cobranza) y NO suma a «avisosPrevios», que cuenta solo recordatorios.
+async function anotarGestionEnviada(dest, usuario, tipo = 'recordatorio', corte = null) {
     if (!dest?.empresaId) return;
+    const suspension = tipo === 'suspension';
     try {
         await pool.query(
             `INSERT INTO cobro_gestion (organizacion_id, empresa_id, cobro_id, tipo, texto, usuario_id, usuario_nombre)
-             VALUES ($1, $2, $3, 'correo', $4, $5, $6)`,
+             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
             [usuario?.organizacionId || null, dest.empresaId, dest.cobroId || null,
-             `Recordatorio de pago por correo · factura ${dest.folio}`,
+             suspension ? 'suspension' : 'correo',
+             suspension ? `Aviso de suspensión por correo (se suspende si no paga el ${fechaCompleta(corte) || 'plazo indicado'}) · factura ${dest.folio}`
+                        : `Recordatorio de pago por correo · factura ${dest.folio}`,
              usuario?.usuarioId || null, usuario?.nombre || null]);
     } catch (e) {
         console.log(`   ⚠️ No se anotó el seguimiento de ${dest.razonSocial}: ${e.message}`);
@@ -521,9 +567,14 @@ async function anotarGestionEnviada(dest, usuario) {
 // 🚀 ENVÍO MASIVO DE RECORDATORIOS
 // Corre en segundo plano. Actualiza estadoRecordatorio en cada paso.
 // =====================================================================
-export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = null, soloActivos = true, folios = null, usuario = null } = {}) {
+export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = null, soloActivos = true, folios = null, usuario = null, tipo = 'recordatorio', fechaSuspension = null } = {}) {
+    if (!TIPOS_AVISO.includes(tipo)) tipo = 'recordatorio';
+    const suspension = tipo === 'suspension';
+    const nombreAviso = suspension ? 'Aviso de suspensión de servicio' : 'Recordatorio de pago';
+    // Una sola fecha de corte para toda la tanda (por omisión, mañana).
+    const corte = suspension ? fechaSuspensionDe(fechaSuspension, hoyChile()) : null;
     const { destinatarios, excluidos } = await obtenerDestinatariosRecordatorio({
-        periodo, soloActivos, folios,
+        periodo, soloActivos, folios, tipo,
         organizacionId: usuario?.organizacionId || null,
     });
     resetEstado(destinatarios.length);
@@ -542,18 +593,18 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
     const tandaId = await abrirRegistroTanda({
         organizacionId: usuario?.organizacionId || null,
         usuarioId: usuario?.usuarioId || null,
-        asunto: `Recordatorio de pago${periodo ? ` · ${periodo}` : ''}`,
+        asunto: `${nombreAviso}${periodo ? ` · ${periodo}` : ''}`,
         remitente: process.env.RESEND_FROM || 'Simple Pyme',
         total: destinatarios.length,
     });
 
     const procesoId = await abrirProceso({
         tipo: 'recordatorio_pago', usuario, total: destinatarios.length,
-        detalle: { periodo: destinatarios[0]?.periodo || periodo, deuda, fechaLimite: tope },
+        detalle: { periodo: destinatarios[0]?.periodo || periodo, deuda, fechaLimite: tope, tipo, fechaSuspension: corte },
     });
 
     console.log('==================================================');
-    console.log(`📢 RECORDATORIO DE PAGO: ${destinatarios.length} cobro(s) PENDIENTE_PAGO`);
+    console.log(`📢 ${nombreAviso.toUpperCase()}: ${destinatarios.length} cobro(s) PENDIENTE_PAGO`);
     console.log(`   Periodo: ${destinatarios[0]?.periodo || periodo || 'mes en curso'} | Límite de pago: ${tope}`);
     console.log(`   Deuda cubierta: $${deuda.toLocaleString('es-CL')}`);
     if (excluidos.length) {
@@ -588,7 +639,7 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
             await anotarEnvio(tandaId, {
                 organizacionId: usuario?.organizacionId || null, empresaId: dest.empresaId || null,
                 razonSocial: dest.razonSocial, destinatario: dest.correo,
-                asunto: `Recordatorio de pago – Factura N° ${dest.folio}`,
+                asunto: `${nombreAviso} – Factura N° ${dest.folio}`,
                 estado: 'fallido', motivo: 'ya pagó por Flow; falta aprobarlo en «Pagos por aprobar»',
             });
             continue;
@@ -599,10 +650,11 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
             vence: venceDe(dest), anio: hoy.slice(0, 4),
             folio: dest.folio, monto: brutoAvisar, periodo: dest.periodo,
             enlacePago: flowDeEsta?.enlace || null,
+            tipo, fechaSuspension: corte,
         });
         const seguimientoId = crypto.randomUUID();
         const mailOptions = {
-            registro: false, seguimientoId, tipo: 'recordatorio', etiquetas: { folio: dest.folio },
+            registro: false, seguimientoId, tipo: suspension ? 'suspension' : 'recordatorio', etiquetas: { folio: dest.folio },
             from: `"Matías Olivos" <matias.olivos@vsvconsultores.com>`,
             to: dest.correo,
             subject: asunto,
@@ -613,7 +665,7 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
         };
 
         try {
-            console.log(`📧 [${i + 1}/${destinatarios.length}] Recordatorio → ${dest.razonSocial} (${dest.correo})`);
+            console.log(`📧 [${i + 1}/${destinatarios.length}] ${nombreAviso} → ${dest.razonSocial} (${dest.correo})`);
             // `false` = no había dirección válida y NO salió nada. Antes se
             // contaba igual como enviado.
             if (await enviarConReintentos(mailOptions) === false) throw new Error('sin dirección de correo válida');
@@ -628,16 +680,16 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
             // Uno por uno, no solo el total: esto es lo que permite responder
             // después "¿a quién se le mandó?" sin depender de una terminal.
             await registrar({ user: usuario }, {
-                modulo: 'correos', accion: 'recordatorio_pago',
+                modulo: 'correos', accion: suspension ? 'servicio_suspendido' : 'recordatorio_pago',
                 entidad: 'cobro', entidadId: dest.folio,
-                descripcion: `Recordatorio de pago a ${dest.razonSocial} (${dest.correo})`,
+                descripcion: `${nombreAviso} a ${dest.razonSocial} (${dest.correo})`,
                 detalle: { folio: dest.folio, correo: dest.correo, monto: dest.monto, periodo: dest.periodo,
                            fechaLimite: limite.texto, vencidaEl: limite.vencidaEl },
             });
             // EL SEGUIMIENTO SE ANOTA AQUÍ, CUANDO SALIÓ (23-11-2026). Antes lo
             // anotaba la pantalla apenas el servidor respondía «iniciado», antes
             // de enviar nada: un correo que fallaba quedaba como «contactado».
-            await anotarGestionEnviada(dest, usuario);
+            await anotarGestionEnviada(dest, usuario, tipo, corte);
             await anotarEnvio(tandaId, {
                 organizacionId: usuario?.organizacionId || null,
                 empresaId: dest.empresaId || null,
@@ -647,16 +699,16 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
                 cuerpo: mailOptions.html,
                 estado: 'enviado',
                 id: seguimientoId, proveedorId: mailOptions.proveedorId,
-                tipo: 'recordatorio', cobroId: dest.cobroId || null, folio: dest.folio,
+                tipo: mailOptions.tipo, cobroId: dest.cobroId || null, folio: dest.folio,
             });
         } catch (e) {
             estadoRecordatorio.fallidos++;
             console.log(`   ❌ Falló ${dest.correo}: ${e.message}`);
             latir(procesoId, { actual: i + 1, exitos: estadoRecordatorio.enviados, fallidos: estadoRecordatorio.fallidos, ultimo: dest.correo });
             await registrar({ user: usuario }, {
-                modulo: 'correos', accion: 'recordatorio_pago',
+                modulo: 'correos', accion: suspension ? 'servicio_suspendido' : 'recordatorio_pago',
                 entidad: 'cobro', entidadId: dest.folio,
-                descripcion: `Falló el recordatorio a ${dest.razonSocial} (${dest.correo})`,
+                descripcion: `Falló «${nombreAviso}» a ${dest.razonSocial} (${dest.correo})`,
                 resultado: 'error', detalle: { folio: dest.folio, correo: dest.correo, error: e.message },
             });
             // Los que fallan también se anotan: en Enviados se ven en rojo con
@@ -689,8 +741,8 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
     });
 
     await registrar({ user: usuario }, {
-        modulo: 'correos', accion: 'recordatorio_pago_lote',
-        descripcion: `Recordatorio de pago: ${estadoRecordatorio.enviados} enviados, ${estadoRecordatorio.fallidos} fallidos`,
+        modulo: 'correos', accion: suspension ? 'servicio_suspendido_lote' : 'recordatorio_pago_lote',
+        descripcion: `${nombreAviso}: ${estadoRecordatorio.enviados} enviados, ${estadoRecordatorio.fallidos} fallidos`,
         resultado: estadoRecordatorio.fallidos ? 'parcial' : 'ok',
         detalle: {
             total: destinatarios.length,

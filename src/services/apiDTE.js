@@ -78,11 +78,19 @@ export const getProgresoReenvio     = ()              => dteFetch('/progreso-ree
 // ---------------------------------------------------------------------
 // Recordatorios de pago
 // ---------------------------------------------------------------------
-export const previewRecordatorios = (folios) => {
-  const query = folios?.length ? `?folios=${encodeURIComponent(folios.join(','))}` : '';
-  return dteFetch(`/recordatorios/preview${query}`);
+// `tipo`: 'recordatorio' (por omisión) o 'suspension' (aviso de servicio
+// suspendido, solo a vencidas). Mismo motor, mismo progreso.
+export const previewRecordatorios = (folios, tipo = 'recordatorio') => {
+  const params = new URLSearchParams();
+  if (folios?.length) params.set('folios', folios.join(','));
+  if (tipo !== 'recordatorio') params.set('tipo', tipo);
+  const query = params.toString();
+  return dteFetch(`/recordatorios/preview${query ? `?${query}` : ''}`);
 };
-export const enviarRecordatorios     = (folios) => dteFetch('/enviar-recordatorios', { method: 'POST', body: folios?.length ? { folios } : {} });
+export const enviarRecordatorios     = (folios, tipo = 'recordatorio') => dteFetch('/enviar-recordatorios', {
+  method: 'POST',
+  body: { ...(folios?.length ? { folios } : {}), ...(tipo !== 'recordatorio' ? { tipo } : {}) },
+});
 export const getProgresoRecordatorios = ()      => dteFetch('/recordatorios/progreso');
 
 // ---------------------------------------------------------------------

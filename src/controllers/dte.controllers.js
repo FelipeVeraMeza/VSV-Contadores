@@ -9,13 +9,13 @@ import { crear_cliente } from '../controllers/clientes.controllers.js';
 import { emitirFacturaPuppeteer, estadoFacturaManual } from '../components/facturacion/scripts/factura_manual.mjs';
 import { emitirLotePuppeteer, estadoRobot, detenerRobot } from '../components/facturacion/scripts/factura_masiva.mjs';
 import { reenviarCorreoIndividual, reenviarCorreosMasivo } from '../components/facturacion/scripts/revisar para envios/mensajes_facturador_masivo.mjs';
-import { obtenerDestinatariosRecordatorio, enviarRecordatoriosPago, estadoRecordatorio } from '../components/facturacion/scripts/revisar para envios/recordatorio_pago.mjs';
+import { obtenerDestinatariosRecordatorio, enviarRecordatoriosPago, estadoRecordatorio, fechaSuspensionDe } from '../components/facturacion/scripts/revisar para envios/recordatorio_pago.mjs';
 import { credencialesParaFacturar, describirCredenciales, puedeUsarCuentaDelSistema } from '../utils/credencialesFacturacion.js';
 import { registrar } from '../utils/bitacora.js';
 import { ultimoProceso } from '../utils/procesoEnCurso.js';
 import { claveDeCuenta, cuentaOcupada, tomarCuenta, soltarCuenta, motivoOcupada } from '../utils/candadoSii.js';
 import { pool } from '../database/db.js';
-import { diaDe } from '../lib/hoyChile.js';
+import { diaDe, hoyChile } from '../lib/hoyChile.js';
 import { empresaPermitida } from '../utils/scope.js';
 import { ES_UUID } from '../middleware/uuid.middleware.js';
 
@@ -809,16 +809,21 @@ export const previewRecordatoriosController = async (req, res) => {
     try {
         // `periodo`: primer día del mes a cobrar. Sin él, el mes en curso.
         // `folios`: lista separada por comas para acotar a lo que el usuario marcó.
+        // `tipo`: 'recordatorio' (por omisión) o 'suspension' (solo vencidas).
         const { periodo, folios } = req.query;
+        const tipo = req.query.tipo === 'suspension' ? 'suspension' : 'recordatorio';
         const { destinatarios, excluidos } = await obtenerDestinatariosRecordatorio({
             periodo: periodo || null,
             folios: folios ? String(folios).split(',').filter(Boolean) : null,
             organizacionId: req.user?.organizacionId || null,
+            tipo,
         });
         res.json({
             ok: true,
             total: destinatarios.length,
             destinatarios,
+            // Aviso de suspensión: el día de corte que dirá el correo (mañana).
+            ...(tipo === 'suspension' ? { fechaSuspension: fechaSuspensionDe(null, hoyChile()) } : {}),
             periodo: destinatarios[0]?.periodo || null,
             // Bruto, como dice la fila y como le llega al cliente en el correo.
             deuda: destinatarios.reduce((a, d) => a + d.montoBruto, 0),
@@ -844,6 +849,11 @@ export const enviarRecordatoriosController = async (req, res) => {
         }
 
         const { periodo, fechaLimite, folios } = req.body || {};
+        const tipo = req.body?.tipo === 'suspension' ? 'suspension' : 'recordatorio';
+        // La suspensión nunca sale «a todos los pendientes»: siempre con lista.
+        if (tipo === 'suspension' && !(Array.isArray(folios) && folios.length)) {
+            return res.status(400).json({ ok: false, error: 'El aviso de suspensión necesita la lista de facturas.' });
+        }
 
         correoEnCurso = true;
         // EL ESTADO SE LIMPIA ANTES DE RESPONDER (08-12-2026). La pantalla
@@ -856,13 +866,16 @@ export const enviarRecordatoriosController = async (req, res) => {
             activo: true, total: 0, actual: 0, enviados: 0, fallidos: 0,
             ultimoCorreo: '', finalizado: false, error: null,
         });
-        console.log("[INFO] Envío de recordatorios de pago solicitado.");
-        res.json({ ok: true, mensaje: "Envío de recordatorios iniciado. Sigue el progreso en pantalla." });
+        console.log(`[INFO] Envío de ${tipo === 'suspension' ? 'avisos de suspensión' : 'recordatorios de pago'} solicitado.`);
+        res.json({ ok: true, mensaje: tipo === 'suspension'
+            ? "Envío de avisos de suspensión iniciado. Sigue el progreso en pantalla."
+            : "Envío de recordatorios iniciado. Sigue el progreso en pantalla." });
 
         enviarRecordatoriosPago({
             periodo: periodo || null,
             fechaLimite: fechaLimite || undefined,
             folios: Array.isArray(folios) && folios.length ? folios : null,
+            tipo,
             // Viaja el usuario porque el envío sigue corriendo DESPUÉS de
             // responder: para entonces ya no existe `req`.
             usuario: req.user || null,

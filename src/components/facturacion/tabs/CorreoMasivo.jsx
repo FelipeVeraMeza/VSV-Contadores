@@ -15,7 +15,7 @@ import React, { Fragment, useState, useEffect, useRef, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Mail, Loader2, CheckCircle2, AlertCircle, RefreshCw, Send,
-  Search, X, Upload, FileSpreadsheet, AlertTriangle, SlidersHorizontal,
+  Search, X, Upload, FileSpreadsheet, AlertTriangle, SlidersHorizontal, Ban,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -201,6 +201,9 @@ const CorreoMasivo = () => {
   const preparandoRecordatorio = useRef(false);
   const [cuentaRecordatorio, setCuentaRecordatorio] = useState(null);
   const [progresoRecordatorio, setProgresoRecordatorio] = useState(null);
+  // Qué tanda corre: el recordatorio y el aviso de servicio suspendido usan el
+  // mismo motor y el mismo progreso; esto solo cambia los textos.
+  const tipoEnvio = useRef('recordatorio');
 
   const timers = useRef([]);
   const programar = (fn, ms) => { timers.current.push(setTimeout(fn, ms)); };
@@ -713,12 +716,89 @@ const CorreoMasivo = () => {
 
       // El contador parte de cero con el total de ESTA tanda, no con lo que
       // haya quedado de la anterior.
+      tipoEnvio.current = 'recordatorio';
       setProgresoRecordatorio({ activo: true, total: prevData.total, actual: 0, enviados: 0, fallidos: 0 });
       setIsEnviandoRecordatorios(true);
       const res = await apiDTE.enviarRecordatorios(folios);
       const data = await res.json();
       if (data.ok) {
         toast({ title: '📢 Recordatorios en camino', description: data.mensaje || `Enviando a ${prevData.total} cliente(s) en segundo plano.`, duration: 9000 });
+      } else {
+        setIsEnviandoRecordatorios(false);
+        toast({ variant: 'destructive', title: 'No se pudo iniciar', description: data.error || 'Error.' });
+      }
+    } catch (e) {
+      setIsEnviandoRecordatorios(false);
+      toast({ variant: 'destructive', title: 'Error de conexión', description: e.message });
+    } finally {
+      preparandoRecordatorio.current = false;
+    }
+  };
+
+  // ====================================================
+  // ⚠️ AVISO DE SUSPENSIÓN · 09-12-2026
+  // Mismo motor que el recordatorio, otro correo: avisa que si no paga a más
+  // tardar MAÑANA el servicio quedará suspendido (Simple Pyme pidió un aviso
+  // previo, más suave que «el servicio fue suspendido»). SOLO a vencidas (el
+  // servidor vuelve a filtrar y deja fuera a quien ya pagó, pagó por Flow o
+  // transfirió). Siempre pregunta antes: es un correo que no se puede retirar.
+  // ====================================================
+  const destinoSuspension = (() => {
+    const sel = new Set(selectedFolios);
+    const base = selectedFolios.length ? correosLog.filter(c => sel.has(String(c.folio))) : correosLog;
+    const folios = base.filter(c => pagoDe(c).tipo === 'vencida').map(c => String(c.folio));
+    return {
+      folios,
+      boton: folios.length
+        ? (selectedFolios.length ? `A ${folios.length} de ${selectedFolios.length} marcada(s)` : `A ${folios.length} vencida(s)`)
+        : (selectedFolios.length ? 'Ninguna marcada vencida' : 'Nada vencido'),
+    };
+  })();
+
+  const enviarServicioSuspendido = async () => {
+    if (preparandoRecordatorio.current) return;
+    const folios = destinoSuspension.folios;
+    if (!folios.length) return;
+    preparandoRecordatorio.current = true;
+    try {
+      const prev = await apiDTE.previewRecordatorios(folios, 'suspension');
+      const prevData = await prev.json();
+      if (!prevData.ok) {
+        return toast({ variant: 'destructive', title: 'No se pudo calcular', description: prevData.error || 'Error al obtener destinatarios.' });
+      }
+      const detalleExcluidos = (prevData.excluidos || [])
+        .map(e => `  · ${e.razonSocial} (folio ${e.folio}) — ${e.motivo}`)
+        .join('\n');
+      if (!prevData.total) {
+        return toast({
+          title: 'Nadie a quien avisar',
+          description: detalleExcluidos ? `Ninguna puede recibir el aviso:\n${detalleExcluidos}` : 'No hay facturas vencidas impagas con correo.',
+          duration: 12000, className: 'whitespace-pre-line',
+        });
+      }
+      const deuda = Number(prevData.deuda || 0).toLocaleString('es-CL');
+      const aQuienes = prevData.total <= 15
+        ? '\n' + prevData.destinatarios.map(d => `  · ${d.razonSocial} — folio ${d.folio} (${d.correo})`).join('\n') + '\n'
+        : '';
+      const corte = prevData.fechaSuspension
+        ? new Date(`${prevData.fechaSuspension}T12:00:00`).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' })
+        : 'mañana';
+      const ok = window.confirm(
+        `AVISO DE SUSPENSIÓN a ${prevData.total} cliente(s) con la factura VENCIDA:\n${aQuienes}`
+        + `\nDeuda cubierta: $${deuda}\n`
+        + `El correo les dice que si no pagan a más tardar el ${corte}, el servicio contable quedará suspendido.\n\n`
+        + (prevData.totalExcluidos ? `Quedan fuera ${prevData.totalExcluidos}:\n${detalleExcluidos}\n\n` : '')
+        + `Este correo SÍ se manda de verdad a los clientes. ¿Continuar?`
+      );
+      if (!ok) return;
+
+      tipoEnvio.current = 'suspension';
+      setProgresoRecordatorio({ activo: true, total: prevData.total, actual: 0, enviados: 0, fallidos: 0 });
+      setIsEnviandoRecordatorios(true);
+      const res = await apiDTE.enviarRecordatorios(folios, 'suspension');
+      const data = await res.json();
+      if (data.ok) {
+        toast({ title: 'Avisos de suspensión en camino', description: data.mensaje || `Enviando a ${prevData.total} cliente(s) en segundo plano.`, duration: 9000 });
       } else {
         setIsEnviandoRecordatorios(false);
         toast({ variant: 'destructive', title: 'No se pudo iniciar', description: data.error || 'Error.' });
@@ -742,7 +822,8 @@ const CorreoMasivo = () => {
         setProgresoRecordatorio(data);
         if (data.finalizado || (!data.activo && data.total > 0 && data.actual >= data.total)) {
           setIsEnviandoRecordatorios(false);
-          toast({ title: '✅ Recordatorios enviados', description: `Enviados: ${data.enviados} · Fallidos: ${data.fallidos}`, duration: 10000 });
+          toast({ title: tipoEnvio.current === 'suspension' ? '✅ Avisos de suspensión enviados' : '✅ Recordatorios enviados', description: `Enviados: ${data.enviados} · Fallidos: ${data.fallidos}`, duration: 10000 });
+          tipoEnvio.current = 'recordatorio';
         }
       } catch { /* silencioso: es solo el indicador de avance */ }
     }, 3000);
@@ -1248,9 +1329,31 @@ const CorreoMasivo = () => {
             >
               {cuentaRecordatorio !== null
                 ? <><X size={13} /> Deshacer ({cuentaRecordatorio})</>
-                : isEnviandoRecordatorios
+                : isEnviandoRecordatorios && tipoEnvio.current !== 'suspension'
                 ? <><Loader2 size={13} className="animate-spin" />{progresoRecordatorio?.total ? ` ${progresoRecordatorio.actual}/${progresoRecordatorio.total}` : ' Enviando…'}</>
                 : destinoRecordatorio.boton}
+            </Button>
+          </div>
+
+          {/* AVISO DE SUSPENSIÓN (09-12-2026): «si no paga mañana, se suspende»,
+              solo a las VENCIDAS (de lo marcado o, sin selección, del mes que
+              se mira). Siempre pregunta antes de enviar. */}
+          <div className="flex items-center gap-2.5 rounded-lg border border-red-200 bg-white pl-3 pr-1 py-1">
+            <p className="text-[12px] leading-tight whitespace-nowrap">
+              <span className="font-semibold text-red-700 inline-flex items-center gap-1.5"><Ban size={13} /> Aviso de suspensión</span>
+              <span className="hidden xl:inline text-slate-500"> · plazo hasta mañana</span>
+            </p>
+            <Button
+              onClick={enviarServicioSuspendido}
+              disabled={ocupado || cuentaRecordatorio !== null || destinoSuspension.folios.length === 0}
+              title={destinoSuspension.folios.length
+                ? `Avisa a ${destinoSuspension.folios.length} cliente(s) con la factura VENCIDA que, si no pagan a más tardar mañana, su servicio contable quedará suspendido. Pregunta antes de enviar. No adjunta la factura.`
+                : 'No hay facturas vencidas impagas en lo que estás mirando o marcaste.'}
+              className="h-7 px-3 bg-red-600 hover:bg-red-700 text-white text-[12px] font-semibold rounded-md inline-flex items-center gap-1.5"
+            >
+              {isEnviandoRecordatorios && tipoEnvio.current === 'suspension'
+                ? <><Loader2 size={13} className="animate-spin" />{progresoRecordatorio?.total ? ` ${progresoRecordatorio.actual}/${progresoRecordatorio.total}` : ' Enviando…'}</>
+                : destinoSuspension.boton}
             </Button>
           </div>
 
