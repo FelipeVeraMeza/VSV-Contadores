@@ -14,7 +14,7 @@ import {
 import {
     agregarRenta, contratarRenta, cancelarRenta, linkPagoRenta, revisarPagoRenta, reintentarFacturaRenta, anotarFolioRenta,
     pagoRenta, abonosRenta, etapaRentaCliente, bienvenidaRenta, candidatasRenta, vistaRecordatorio, enviarRecordatorio, progresoRecordatorio,
-    detalleExterna, altaExterna, descartarExternaRenta, respuestasExternas,
+    detalleExterna, altaExterna, descartarExternaRenta, respuestasExternas, vistaLinksBloque, enviarLinksBloque, progresoLinksBloque,
 } from '../controllers/rentaServicio.controllers.js';
 
 
@@ -56,6 +56,10 @@ router.post('/clientes/:empresaId/servicio/bienvenida', uuidValido('empresaId'),
 router.get('/recordatorios', vistaRecordatorio);
 router.get('/recordatorios/progreso', progresoRecordatorio);
 router.post('/recordatorios', enviarRecordatorio);
+// Links de pago en bloque (10-12-2026): los seleccionados en el panel.
+router.post('/links/vista', vistaLinksBloque);
+router.get('/links/progreso', progresoLinksBloque);
+router.post('/links', enviarLinksBloque);
 
 // Externas: el formulario largo y el alta en el CRM.
 router.get('/externas/respuestas', respuestasExternas);

@@ -7,7 +7,7 @@
 // anterior), la factura sale sola al pagar, a una externa primero se le da de
 // alta y después se le manda el link, recordatorios con prueba primero.
 // ============================================================================
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, Copy, CreditCard, Download, Mail, MessageCircle, Plus, Search, UserPlus } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
@@ -23,7 +23,8 @@ import { formatRut } from '@/lib/rut';
 import { numeroParaWhatsapp } from '@/lib/whatsapp';
 import {
     abonosRentaApi, altaExternaApi, candidatasRentaApi, clavesRentaApi, descartarExternaApi, enviarRecordatorioApi, externaRentaApi,
-    progresoRecordatorioApi, respuestasExternasApi, servicioRentaApi, vistaRecordatorioApi,
+    enviarLinksBloqueApi, progresoLinksBloqueApi, progresoRecordatorioApi, respuestasExternasApi, servicioRentaApi, vistaLinksBloqueApi,
+    vistaRecordatorioApi,
 } from '@/services/rentaService';
 
 const copiar = async (texto, titulo) => {
@@ -505,6 +506,125 @@ export const AgregarEmpresa = ({ sid, anio, onAbrir }) => {
 // RECORDATORIOS · prueba primero, quien cumplió sale solo
 // ---------------------------------------------------------------------------
 const CORREO_PRUEBA = 'felipe.veram2001@gmail.com';
+
+// ---------------------------------------------------------------------------
+// LINKS DE PAGO EN BLOQUE (10-12-2026): los seleccionados en la lista
+// ---------------------------------------------------------------------------
+// Vista previa (a quién le llega con su precio, a quién no y por qué, y el
+// correo del primero) → confirmar → el servidor crea el link de Flow y manda
+// el correo de cada uno, de a uno; acá se mira el avance.
+const barra = (p) => (p ? { total: p.total, actual: p.hechos, activo: p.activo, errores: p.fallidos } : null);
+
+export const ModalLinksBloque = ({ sid, anio, empresaIds, onCerrar, onTerminado }) => {
+    const qc = useQueryClient();
+    const [progreso, setProgreso] = useState(null);
+    const [enviando, setEnviando] = useState(false);
+    const [confirmo, setConfirmo] = useState(false);
+    const alTerminar = useRef(onTerminado);
+    alTerminar.current = onTerminado;
+    const { data, error, isLoading } = useQuery({
+        queryKey: ['renta-links-vista', anio, empresaIds.join(',')],
+        queryFn: () => vistaLinksBloqueApi(sid, anio, empresaIds),
+    });
+    useEffect(() => { if (data?.progreso?.activo) setProgreso(data.progreso); }, [data]);
+    useEffect(() => {
+        if (!progreso?.activo) return undefined;
+        const t = setInterval(async () => {
+            const r = await progresoLinksBloqueApi(sid).catch(() => null);
+            if (r?.progreso) setProgreso(r.progreso);
+            if (r?.progreso && !r.progreso.activo) {
+                qc.invalidateQueries({ queryKey: ['renta-panel'] });
+                qc.invalidateQueries({ queryKey: ['renta-cliente'] });
+                alTerminar.current?.();
+            }
+        }, 1500);
+        return () => clearInterval(t);
+    }, [progreso?.activo, sid, qc]);
+
+    const incluidos = data?.incluidos || [];
+    const excluidos = data?.excluidos || [];
+    const total = incluidos.reduce((s, i) => s + i.total, 0);
+    const enviar = async () => {
+        setEnviando(true);
+        try {
+            const r = await enviarLinksBloqueApi(sid, anio, empresaIds);
+            setProgreso(r.progreso);
+        } catch (e) {
+            toast({ variant: 'destructive', title: 'No se enviaron', description: e.message });
+        } finally { setEnviando(false); }
+    };
+    const terminado = progreso && !progreso.activo;
+
+    return (
+        <Modal titulo={`Enviar link de pago · Renta ${anioDeLaRenta(anio)}`} subtitulo={`${empresaIds.length} seleccionada${empresaIds.length === 1 ? '' : 's'} · el precio de la lista de este mes`}
+            onCerrar={progreso?.activo ? () => {} : onCerrar} ancho="max-w-3xl"
+            pie={progreso ? <Boton primario onClick={onCerrar} disabled={progreso.activo}>{progreso.activo ? 'Enviando…' : 'Listo'}</Boton> : <>
+                <Boton onClick={onCerrar}>Cancelar</Boton>
+                <Boton primario onClick={enviar} cargando={enviando} disabled={!incluidos.length || !confirmo || incluidos.length > (data?.maximo || 100)}>
+                    <CreditCard size={13} /> Enviar {incluidos.length} link{incluidos.length === 1 ? '' : 's'}
+                </Boton>
+            </>}>
+            {isLoading && <p className="text-[13px] text-slate-500">Armando la lista…</p>}
+            {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-[13px] text-red-700">{error.message}</p>}
+            {progreso && (
+                <div className="space-y-2">
+                    <BarraProgreso progreso={barra(progreso)} texto={progreso.activo ? 'Creando los links y mandando los correos' : 'Terminado'} />
+                    {terminado && (
+                        <p className={`rounded-lg px-3 py-2 text-[13px] ${progreso.fallidos.length ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-800'}`}>
+                            {progreso.enviados.length} link{progreso.enviados.length === 1 ? '' : 's'} enviado{progreso.enviados.length === 1 ? '' : 's'} por correo.
+                            {progreso.fallidos.length ? ` ${progreso.fallidos.length} con problema (arriba el detalle): revísalos en su ficha.` : ''}
+                        </p>
+                    )}
+                </div>
+            )}
+            {data && !progreso && <>
+                <div className="grid grid-cols-2 gap-2 text-[13px] sm:grid-cols-3">
+                    <div className="rounded-lg bg-emerald-50 px-3 py-2 text-emerald-800"><span className="block text-[11px]">Le llega a</span><strong>{incluidos.length}</strong></div>
+                    <div className="rounded-lg bg-slate-50 px-3 py-2 text-slate-700"><span className="block text-[11px]">No le llega a</span><strong>{excluidos.length}</strong></div>
+                    <div className="rounded-lg bg-slate-50 px-3 py-2 text-slate-700"><span className="block text-[11px]">Si pagan todos (con IVA)</span><strong>{clp(total)}</strong></div>
+                </div>
+                {incluidos.length > 0 && (
+                    <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200">
+                        <table className="w-full text-left text-[12px]">
+                            <thead className="sticky top-0 bg-slate-50 text-slate-500"><tr>
+                                <th className="px-3 py-1.5 font-medium">Cliente</th><th className="px-3 py-1.5 font-medium">Correo</th>
+                                <th className="px-3 py-1.5 text-right font-medium">Neto</th><th className="px-3 py-1.5 text-right font-medium">Con IVA</th>
+                            </tr></thead>
+                            <tbody>{incluidos.map((i) => (
+                                <tr key={i.id} className="border-t border-slate-100">
+                                    <td className="px-3 py-1.5 text-slate-800">{i.razonSocial}</td>
+                                    <td className="px-3 py-1.5 text-slate-500">{i.correo}</td>
+                                    <td className="px-3 py-1.5 text-right tabular-nums">{clp(i.neto)}</td>
+                                    <td className="px-3 py-1.5 text-right tabular-nums">{clp(i.total)}</td>
+                                </tr>
+                            ))}</tbody>
+                        </table>
+                    </div>
+                )}
+                {excluidos.length > 0 && (
+                    <div className="rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+                        <p className="mb-1 font-medium">No les llega:</p>
+                        <ul className="max-h-28 space-y-0.5 overflow-y-auto">
+                            {excluidos.map((e) => <li key={e.id}>{e.razonSocial} — {e.motivo}</li>)}
+                        </ul>
+                    </div>
+                )}
+                {data.ejemplo && (
+                    <div>
+                        <p className="mb-1 text-[12px] text-slate-500">Así le llega a {incluidos[0].razonSocial} · «{data.ejemplo.asunto}»</p>
+                        <iframe title="Vista previa del correo" sandbox="" srcDoc={data.ejemplo.cuerpo} className="h-72 w-full rounded-lg border border-slate-200 bg-white" />
+                    </div>
+                )}
+                {incluidos.length > 0 && (
+                    <label className="flex items-start gap-2 text-[13px] text-slate-700">
+                        <input type="checkbox" className="mt-0.5" checked={confirmo} onChange={(e) => setConfirmo(e.target.checked)} />
+                        <span>Entiendo que se crea un link de Flow por cliente y le llega el correo a cada uno. No se puede deshacer.</span>
+                    </label>
+                )}
+            </>}
+        </Modal>
+    );
+};
 
 export const BotonRecordatorios = ({ sid, anio }) => {
     const [abierto, setAbierto] = useState(false);

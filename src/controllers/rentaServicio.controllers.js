@@ -11,7 +11,7 @@ import { formatRut, validateRut } from '../lib/rut.js';
 import { empresaPermitida, empresasVisibles } from '../utils/scope.js';
 import { registrar } from '../utils/bitacora.js';
 import { anioTributarioActual } from '../lib/rentaFormulario.js';
-import { MAX_RECORDATORIOS, TIPO_RECORDATORIO, correoRecordatorio } from '../lib/rentaServicio.js';
+import { MAX_LINKS_BLOQUE, MAX_RECORDATORIOS, TIPO_RECORDATORIO, correoLinkPago, correoRecordatorio } from '../lib/rentaServicio.js';
 import * as renta from '../services/renta/servicio.js';
 
 const leerAnio = (v) => {
@@ -262,6 +262,47 @@ export const progresoRecordatorio = async (req, res) => {
     const { progresoAvisos } = await import('../utils/avisosDeclaracion.js');
     return res.json({ success: true, progreso: progresoAvisos('renta', org(req)) });
 };
+
+// ---------------------------------------------------------------------------
+// LINKS DE PAGO EN BLOQUE · 10-12-2026: los seleccionados en el panel
+// ---------------------------------------------------------------------------
+const idsDe = (v) => (Array.isArray(v) ? v.map(String).filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 500) : []);
+
+/** Vista previa: a quién le llega (con su precio), a quién no y el correo del primero. */
+export const vistaLinksBloque = async (req, res) => {
+    try {
+        const anio = leerAnio(req.body?.anio);
+        const { incluidos, excluidos } = await renta.destinatariosLinks({
+            organizacionId: org(req), anio, visibles: await empresasVisibles(req), empresaIds: idsDe(req.body?.empresaIds),
+        });
+        const p = incluidos[0];
+        const ejemplo = p ? correoLinkPago({
+            anio, razonSocial: p.razonSocial, enlace: 'https://www.flow.cl/', neto: p.neto, base: p.base, deLista: p.deLista,
+        }) : null;
+        return res.json({ success: true, anio, maximo: MAX_LINKS_BLOQUE, incluidos, excluidos, ejemplo, progreso: renta.progresoLinks(org(req)) });
+    } catch (error) {
+        return fallo(res, error, 'No se pudo armar la lista.');
+    }
+};
+
+export const enviarLinksBloque = async (req, res) => {
+    try {
+        const anio = leerAnio(req.body?.anio);
+        const progreso = await renta.lanzarLinks({
+            organizacionId: org(req), anio, visibles: await empresasVisibles(req), empresaIds: idsDe(req.body?.empresaIds), usuario: req.user,
+        });
+        await registrar(req, {
+            modulo: 'renta', accion: 'links_bloque',
+            descripcion: `Mandó el link de pago de la renta ${anio - 1} a ${progreso.total} cliente(s) en bloque`,
+            detalle: { anio: String(anio), total: progreso.total },
+        });
+        return res.json({ success: true, iniciado: true, progreso });
+    } catch (error) {
+        return fallo(res, error, 'No se pudieron mandar los links.');
+    }
+};
+
+export const progresoLinksBloque = async (req, res) => res.json({ success: true, progreso: renta.progresoLinks(org(req)) });
 
 // ---------------------------------------------------------------------------
 // EXTERNAS

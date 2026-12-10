@@ -10,7 +10,7 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-    ChevronRight, Copy, Download, ExternalLink, Link2, Loader2, Mail, MessageCircle, Search,
+    ChevronRight, Copy, CreditCard, Download, ExternalLink, Link2, Loader2, Mail, MessageCircle, Search,
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { Boton, EtiquetaEstado, PanelLateral, Pildoras, Seccion, clp, fechaCorta, fechaHora, inputCls } from '@/components/declaraciones/comunes';
@@ -21,7 +21,7 @@ import { FRONTEND_URL } from '../../../config.js';
 import {
     agregarNovedadRentaApi, clavesAFichaRentaApi, clavesRentaApi, clienteRentaApi, panelRentaApi, respuestasRentaApi, revisadoRentaApi,
 } from '@/services/rentaService';
-import { AgregarEmpresa, BotonRecordatorios, EtiquetaServicio, SeccionServicio, useCuentaServicio } from './ServicioRenta';
+import { AgregarEmpresa, BotonRecordatorios, EtiquetaServicio, ModalLinksBloque, SeccionServicio, useCuentaServicio } from './ServicioRenta';
 
 // Siempre el link de producción: es el que se le manda al cliente, también
 // cuando se trabaja en localhost.
@@ -310,10 +310,20 @@ export const ClientesRenta = ({ sid, data, anio, estado, onEstado, onAbrir }) =>
     const [buscar, setBuscar] = useState('');
     const [orden, setOrden] = useState('nombre');
     const [bajando, setBajando] = useState(false);
+    // Selección para mandar el link de pago en bloque (10-12-2026).
+    const [sel, setSel] = useState(() => new Set());
+    const [modalLinks, setModalLinks] = useState(false);
     const q = buscar.trim().toLowerCase();
     const cuenta = (id) => data.clientes.filter((c) => c.estado === id).length;
     const clientes = data.clientes.filter((c) => (!estado || c.estado === estado) && calza(q, c.razonSocial, c.rut))
         .sort(ORDEN[orden].fn);
+    const todosMarcados = clientes.length > 0 && clientes.every((c) => sel.has(c.id));
+    const marcarTodos = () => setSel((s) => {
+        const n = new Set(s);
+        if (todosMarcados) clientes.forEach((c) => n.delete(c.id)); else clientes.forEach((c) => n.add(c.id));
+        return n;
+    });
+    const marcar = (id) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
     const bajar = async () => {
         setBajando(true);
         try { await descargarExcel(sid, anio); } catch (e) { toast({ variant: 'destructive', title: 'No se pudo descargar', description: e.message }); } finally { setBajando(false); }
@@ -332,10 +342,23 @@ export const ClientesRenta = ({ sid, data, anio, estado, onEstado, onAbrir }) =>
                 <Boton onClick={bajar} cargando={bajando}><Download size={13} /> Descargar Excel</Boton>
                 <AgregarEmpresa sid={sid} anio={anio} onAbrir={onAbrir} />
             </div>
+            {sel.size > 0 && (
+                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[13px] text-emerald-900">
+                    <span><strong>{sel.size}</strong> seleccionada{sel.size === 1 ? '' : 's'}</span>
+                    <Boton primario onClick={() => setModalLinks(true)}><CreditCard size={13} /> Enviar link de pago</Boton>
+                    <button type="button" onClick={() => setSel(new Set())} className="text-[12px] text-emerald-800 hover:underline">Quitar selección</button>
+                </div>
+            )}
+            {modalLinks && (
+                <ModalLinksBloque sid={sid} anio={anio} empresaIds={[...sel]} onCerrar={() => setModalLinks(false)} onTerminado={() => setSel(new Set())} />
+            )}
             <div className="overflow-x-auto rounded-xl border border-[#efe8dd] bg-white">
                 <table className="w-full min-w-[980px] text-left text-[13px]">
                     <thead className="bg-slate-50 text-[12px] text-slate-500">
                         <tr>
+                            <th className="w-8 py-2 pl-4 pr-0">
+                                <input type="checkbox" aria-label="Seleccionar todos los de la lista" checked={todosMarcados} onChange={marcarTodos} className="cursor-pointer align-middle" />
+                            </th>
                             {['Cliente', 'Servicio', 'Formulario', 'Enviado', 'Último movimiento', 'Responsable', ''].map((t, i) => (
                                 <th key={i} className="px-4 py-2 font-medium">{t}</th>
                             ))}
@@ -343,7 +366,10 @@ export const ClientesRenta = ({ sid, data, anio, estado, onEstado, onAbrir }) =>
                     </thead>
                     <tbody>
                         {clientes.map((c) => (
-                            <tr key={c.id} onClick={() => onAbrir(c)} className="cursor-pointer border-t border-slate-100 hover:bg-slate-50">
+                            <tr key={c.id} onClick={() => onAbrir(c)} className={`cursor-pointer border-t border-slate-100 hover:bg-slate-50 ${sel.has(c.id) ? 'bg-emerald-50/40' : ''}`}>
+                                <td className="w-8 py-2 pl-4 pr-0" onClick={(e) => e.stopPropagation()}>
+                                    <input type="checkbox" aria-label={`Seleccionar ${c.razonSocial}`} checked={sel.has(c.id)} onChange={() => marcar(c.id)} className="cursor-pointer align-middle" />
+                                </td>
                                 <td className="px-4 py-2">
                                     <button type="button" className="text-left font-medium text-slate-900 hover:underline">{c.razonSocial}</button>
                                     <MarcaGrupo grupo={c.grupo} />

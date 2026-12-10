@@ -27,7 +27,7 @@ import { cleanRut, formatRut } from '../../lib/rut.js';
 import { anioTributarioActual } from '../../lib/rentaFormulario.js';
 import {
   ALFABETO_CLAVE, correoBienvenida, correoEtapa, leerClaveAcceso, correoInsistencia, correoLinkPago, correosDe, etapaRenta, glosaNombraA, netoDeTotal, datosFacturaRenta, estadoServicio, glosaRenta, grupoServicio,
-  INSISTENCIA, leerPrecioNeto, MARCA_BIENVENIDA, MARCA_INSISTENCIA, mensajeLinkPago, motivoSinInsistir,
+  INSISTENCIA, leerPrecioNeto, MAX_LINKS_BLOQUE, motivoSinLinkBloque, MARCA_BIENVENIDA, MARCA_INSISTENCIA, mensajeLinkPago, motivoSinInsistir,
   motivoSinRecordatorio, precioBaseRenta, precioRentaDelMes, precioRentaSugerido, proximaAlzaRenta, regimenParaFicha, segundosLinkRenta, servicioContratado, totalConIva, VIA_CONTRATO,
 } from '../../lib/rentaServicio.js';
 
@@ -1053,6 +1053,81 @@ export async function destinatariosRecordatorio({ organizacionId, anio, visibles
     });
   }
   return { incluidos, excluidos };
+}
+
+// ---------------------------------------------------------------------------
+// LINKS DE PAGO EN BLOQUE · 10-12-2026
+// ---------------------------------------------------------------------------
+// Felipe selecciona varias (o todas) en el panel y les manda el link con el
+// precio de lista del mes. Es el MISMO linkDePago de la ficha, uno tras otro
+// (Flow y el correo, con una pausa), en segundo plano: la pantalla mira el
+// avance. Uno a la vez por organización.
+const PAUSA_LINKS_MS = 800;
+const bloquesLinks = new Map();
+const claveBloque = (organizacionId) => organizacionId || 'sin-organizacion';
+
+/** Quiénes de los seleccionados reciben el link (con su precio) y quiénes no (con el motivo). */
+export async function destinatariosLinks({ organizacionId, anio, visibles, empresaIds, fecha = new Date() }) {
+  const elegidos = new Set((Array.isArray(empresaIds) ? empresaIds : []).map(String));
+  const filas = (await filasPanel({ organizacionId, anio, visibles })).filter((c) => elegidos.has(String(c.id)));
+  const incluidos = []; const excluidos = [];
+  for (const c of filas) {
+    const no = motivoSinLinkBloque(c, { anioTributario: anio, fecha });
+    if (no) { excluidos.push({ id: c.id, razonSocial: c.razon_social, motivo: no }); continue; }
+    const neto = precioRentaDelMes(c.precio_base, fecha, anio);
+    incluidos.push({
+      id: c.id, empresaId: c.id, razonSocial: c.razon_social, correo: correosDe(c.correo)[0],
+      neto, total: totalConIva(neto), base: Number(c.precio_base), deLista: Boolean(c.precio_de_lista),
+    });
+  }
+  return { incluidos, excluidos };
+}
+
+/** El avance del último envío en bloque de la organización (null si no hubo). */
+export const progresoLinks = (organizacionId) => {
+  const e = bloquesLinks.get(claveBloque(organizacionId));
+  return e ? { ...e, enviados: [...e.enviados], fallidos: [...e.fallidos] } : null;
+};
+
+/**
+ * Lanza el envío. Devuelve el avance inicial; sigue solo. `deps` va directo a
+ * linkDePago (pruebas: Flow simulado) y `deps.esperar` espera a que termine.
+ */
+export async function lanzarLinks({ organizacionId, anio, visibles, empresaIds, usuario }, deps = {}) {
+  const clave = claveBloque(organizacionId);
+  if (bloquesLinks.get(clave)?.activo) throw new ErrorRenta('Ya se están enviando links: espera a que termine.', 409);
+  const { incluidos } = await destinatariosLinks({ organizacionId, anio, visibles, empresaIds });
+  if (!incluidos.length) throw new ErrorRenta('Ninguna de las seleccionadas puede recibir el link.');
+  if (incluidos.length > MAX_LINKS_BLOQUE) throw new ErrorRenta(`Son ${incluidos.length}: manda como máximo ${MAX_LINKS_BLOQUE} por vez.`);
+  const estado = {
+    activo: true, anio, total: incluidos.length, hechos: 0, enviados: [], fallidos: [],
+    inicio: new Date().toISOString(), fin: null, por: nombre(usuario),
+  };
+  bloquesLinks.set(clave, estado);
+  const pausa = deps.pausaMs ?? PAUSA_LINKS_MS;
+  const correr = async () => {
+    for (const it of incluidos) {
+      try {
+        const r = await linkDePago({
+          organizacionId, empresaId: it.empresaId, anio, precioNeto: it.neto, correo: it.correo, usuario,
+        }, deps);
+        if (r.correoEnviado) estado.enviados.push({ razonSocial: it.razonSocial, correo: r.correo, neto: r.neto });
+        else estado.fallidos.push({ razonSocial: it.razonSocial, motivo: `El link quedó, pero el correo a ${r.correo} no salió: mándalo desde su ficha` });
+      } catch (e) {
+        estado.fallidos.push({ razonSocial: it.razonSocial, motivo: e?.message || 'Error desconocido' });
+      }
+      estado.hechos++;
+      if (pausa && estado.hechos < estado.total) await new Promise((ok) => setTimeout(ok, pausa));
+    }
+    estado.activo = false;
+    estado.fin = new Date().toISOString();
+  };
+  const corriendo = correr().catch((e) => {
+    console.error('❌ [RENTA] Links en bloque:', e?.message);
+    estado.activo = false; estado.fin = new Date().toISOString();
+  });
+  if (deps.esperar) await corriendo;
+  return progresoLinks(organizacionId);
 }
 
 /** ¿Mandó una prueba de este recordatorio en la última hora? */

@@ -254,6 +254,20 @@ export const motivoSinRecordatorio = (c, tipo) => {
   return 'Recordatorio desconocido';
 };
 
+/**
+ * Links de pago EN BLOQUE (10-12-2026): a quién de los seleccionados se le
+ * puede mandar el link con el precio de lista del mes. null = sí.
+ * Acepta la fila del panel en snake_case (servidor) o camelCase (pantalla).
+ */
+export const MAX_LINKS_BLOQUE = 100;
+export const motivoSinLinkBloque = (c, { anioTributario, fecha = new Date() } = {}) => {
+  if (servicioContratado(c.servicio)) return 'Ya pagó o está contratada';
+  if (c.servicio === 'link_enviado' && (c.linkVigente ?? c.link_vigente)) return 'Ya tiene un link vigente';
+  if (!correosDe(c.correo).length) return 'No tiene correo en la ficha';
+  if (!precioRentaDelMes(c.precioBase ?? c.precio_base, fecha, anioTributario)) return 'Sin precio de lista: mándale el link desde su ficha';
+  return null;
+};
+
 /** Hasta tres correos de la ficha ('a@x.cl; b@y.cl'). */
 export const correosDe = (texto) => String(texto || '').split(/[;,\s]+/)
   .map((c) => c.trim().toLowerCase()).filter((c) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c)).slice(0, 3);

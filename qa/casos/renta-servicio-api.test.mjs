@@ -1182,3 +1182,97 @@ describe('La lista de precios: interno por lista, externo $100.000', () => {
     assert.equal(Number(r.body.contrato.precio_base), 70000);
   });
 });
+
+// ---------------------------------------------------------------------------
+// LINKS DE PAGO EN BLOQUE · 10-12-2026: los seleccionados en el panel.
+describe('Links de pago en bloque', () => {
+  let L;
+  const enviados = [];
+  const hoy = () => new Date();
+  before(async () => {
+    L = await import('../../src/lib/rentaServicio.js');
+    S.envioCliente.fn = async (o) => { enviados.push(o); };
+    const [go] = await pg.sql(`SELECT id FROM plan WHERE nombre = 'GO'`);
+    const nueva = async (nombre, rut, base, { correo = `${rut}@qa.cl`, plan = go.id } = {}) => {
+      const id = await crearEmpresa(nombre, rut, { plan, correo });
+      await pg.sql(`INSERT INTO renta_contrato (organizacion_id, empresa_id, anio_tributario, precio_base) VALUES ($1, $2, $3, $4)`, [ORG, id, anio, base]);
+      return id;
+    };
+    ids.b1 = await nueva('BLOQUE UNO SPA', '76313131-1', 50000);
+    ids.b2 = await nueva('BLOQUE DOS SPA', '76323232-2', 120000);
+    ids.bSinCorreo = await nueva('BLOQUE SIN CORREO SPA', '76333334-3', 50000, { correo: '' });
+    ids.bSinLista = await nueva('BLOQUE SIN LISTA SPA', '76343434-4', null);
+  });
+  after(() => { S.envioCliente.fn = null; });
+
+  test('la vista previa: a quién le llega con su precio del mes y a quién no, con el motivo', async () => {
+    const r = await S.destinatariosLinks({
+      organizacionId: ORG, anio, visibles: null,
+      empresaIds: [ids.b1, ids.b2, ids.bSinCorreo, ids.bSinLista, ids.transf, 'no-es-de-aca'],
+    });
+    const de = (id) => r.incluidos.find((i) => i.id === id);
+    assert.equal(de(ids.b1).neto, L.precioRentaDelMes(50000, hoy(), anio));
+    assert.equal(de(ids.b1).total, L.totalConIva(de(ids.b1).neto));
+    assert.equal(de(ids.b1).correo, '76313131-1@qa.cl');
+    assert.equal(de(ids.b2).neto, L.precioRentaDelMes(120000, hoy(), anio));
+    const motivo = (id) => r.excluidos.find((e) => e.id === id)?.motivo;
+    assert.equal(motivo(ids.bSinCorreo), 'No tiene correo en la ficha');
+    assert.match(motivo(ids.bSinLista), /Sin precio de lista/);
+    assert.equal(motivo(ids.transf), 'Ya pagó o está contratada');
+    assert.equal(r.incluidos.length + r.excluidos.length, 5); // el id ajeno no aparece
+  });
+
+  test('envía uno tras otro con el precio del mes, y el avance lo cuenta', async () => {
+    const reg = [];
+    const antes = enviados.length;
+    const p = await S.lanzarLinks({
+      organizacionId: ORG, anio, visibles: null, empresaIds: [ids.b1, ids.b2, ids.bSinCorreo], usuario: user,
+    }, { ...flowFalso(reg), esperar: true, pausaMs: 0 });
+    assert.equal(p.activo, false);
+    assert.equal(p.total, 2);
+    assert.equal(p.hechos, 2);
+    assert.equal(p.enviados.length, 2);
+    assert.equal(p.fallidos.length, 0);
+    assert.deepEqual(reg.map((x) => x.monto).sort((a, b) => a - b),
+      [L.totalConIva(L.precioRentaDelMes(50000, hoy(), anio)), L.totalConIva(L.precioRentaDelMes(120000, hoy(), anio))].sort((a, b) => a - b));
+    assert.equal(enviados.length, antes + 2);
+    assert.ok(enviados.slice(-2).every((m) => /^Contrata ahora tu Operación Renta/.test(m.subject)));
+    assert.equal((await contrato(ids.b1)).estado, 'link_enviado');
+    assert.equal((await contrato(ids.b2)).estado, 'link_enviado');
+    assert.deepEqual(S.progresoLinks(ORG).enviados.length, 2);
+  });
+
+  test('a quien ya tiene el link vigente no se le manda otro', async () => {
+    const r = await S.destinatariosLinks({ organizacionId: ORG, anio, visibles: null, empresaIds: [ids.b1] });
+    assert.equal(r.incluidos.length, 0);
+    assert.equal(r.excluidos[0].motivo, 'Ya tiene un link vigente');
+    await assert.rejects(
+      S.lanzarLinks({ organizacionId: ORG, anio, visibles: null, empresaIds: [ids.b1], usuario: user }, { ...flowFalso(), esperar: true, pausaMs: 0 }),
+      (e) => /Ninguna de las seleccionadas/.test(e.message));
+  });
+
+  test('si Flow falla con uno, sigue con los demás y lo deja anotado', async () => {
+    const id = await crearEmpresa('BLOQUE FALLA SPA', '76353535-5', { correo: 'falla@qa.cl' });
+    await pg.sql(`INSERT INTO renta_contrato (organizacion_id, empresa_id, anio_tributario, precio_base) VALUES ($1, $2, $3, 50000)`, [ORG, id, anio]);
+    const id2 = await crearEmpresa('BLOQUE BIEN SPA', '76363636-6', { correo: 'bien@qa.cl' });
+    await pg.sql(`INSERT INTO renta_contrato (organizacion_id, empresa_id, anio_tributario, precio_base) VALUES ($1, $2, $3, 50000)`, [ORG, id2, anio]);
+    const f = flowFalso();
+    const crear = f.pf.crearEnlace;
+    f.pf.crearEnlace = async (p) => { if (p.empresaId === id) throw new Error('Flow caído'); return crear(p); };
+    const p = await S.lanzarLinks({ organizacionId: ORG, anio, visibles: null, empresaIds: [id, id2], usuario: user }, { ...f, esperar: true, pausaMs: 0 });
+    assert.equal(p.hechos, 2);
+    assert.deepEqual(p.fallidos, [{ razonSocial: 'BLOQUE FALLA SPA', motivo: 'Flow caído' }]);
+    assert.equal(p.enviados[0].razonSocial, 'BLOQUE BIEN SPA');
+    assert.equal((await contrato(id)).estado, 'por_contratar');
+  });
+
+  test('la vista del controlador trae el correo del primero', async () => {
+    const id = await crearEmpresa('BLOQUE VISTA SPA', '76373737-7', { correo: 'vista@qa.cl' });
+    await pg.sql(`INSERT INTO renta_contrato (organizacion_id, empresa_id, anio_tributario, precio_base) VALUES ($1, $2, $3, 70000)`, [ORG, id, anio]);
+    const r = await llamar(CS.vistaLinksBloque, { body: { anio, empresaIds: [id] } });
+    assert.equal(r.statusCode, 200);
+    assert.equal(r.body.incluidos.length, 1);
+    assert.match(r.body.ejemplo.asunto, /^Contrata ahora tu Operación Renta/);
+    assert.match(r.body.ejemplo.cuerpo, /Tarifa según el mes/);
+  });
+});
