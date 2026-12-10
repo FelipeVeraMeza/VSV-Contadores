@@ -13,6 +13,7 @@ export const MAX_SOCIOS = 10;
 // OTROS INGRESOS DE CADA SOCIO · 10-12-2026
 export const TIPOS_INGRESO = ['Sueldo', 'Honorarios', 'Arriendos', 'Pensión', 'Inversiones o dividendos', 'Otro'];
 export const MAX_INGRESOS = 6;
+export const MAX_ARRIENDOS = 6;
 const pesosCL = (n) => `$${Number(n || 0).toLocaleString('es-CL')}`;
 /** El texto para el Excel y el equipo: «Socio 2 (12345678-5): Sueldo $9.600.000, Arriendos $2.400.000». */
 export const detalleIngresos = (socios = []) => socios
@@ -151,11 +152,36 @@ export const validarRenta = (entrada = {}, ficha = {}) => {
   // formulario anterior (sin la pregunta) se acepta como antes y queda sin dato.
   const pagaHonorarios = 'pagaHonorarios' in f ? siNo('pagaHonorarios') : null;
 
+  // VARIOS ARRIENDOS · 10-12-2026: con la lista `arriendos`, cada propiedad
+  // lleva su total, ROL y propietario. Sin la lista (un solo arriendo, como
+  // antes) se lee igual que siempre. `arriendo`, `rolPropiedad` y
+  // `rutPropietario` quedan con el total y lo de cada uno, para el Excel.
   const pagaArriendo = siNo('pagaArriendo');
-  const arriendo = pagaArriendo ? monto('arriendo', f.arriendo) : 0;
-  const rolPropiedad = pagaArriendo ? texto(f.rolPropiedad, 40) : '';
-  if (pagaArriendo && !rolPropiedad) e.rolPropiedad = 'Escribe el ROL. Sale en el contrato o en la contribución.';
-  const rutPropietario = pagaArriendo ? rut('rutPropietario', f.rutPropietario) : null;
+  let arriendos = null;
+  let arriendo = 0;
+  let rolPropiedad = '';
+  let rutPropietario = null;
+  if (Array.isArray(f.arriendos)) {
+    arriendos = [];
+    if (pagaArriendo) {
+      const lista = f.arriendos.slice(0, MAX_ARRIENDOS);
+      if (!lista.length) e.arriendos = 'Agrega al menos un arriendo.';
+      lista.forEach((a, j) => {
+        const n = j + 1;
+        const rol = texto(a?.rol, 40);
+        if (!rol) e[`rolPropiedad${n}`] = 'Escribe el ROL. Sale en el contrato o en la contribución.';
+        arriendos.push({ monto: monto(`arriendo${n}`, a?.monto), rol, rutPropietario: rut(`rutPropietario${n}`, a?.rutPropietario) });
+      });
+      arriendo = arriendos.reduce((t, a) => t + (a.monto || 0), 0);
+      rolPropiedad = arriendos.map((a) => a.rol).filter(Boolean).join('; ');
+      rutPropietario = arriendos.map((a) => a.rutPropietario).filter(Boolean).join('; ') || null;
+    }
+  } else if (pagaArriendo) {
+    arriendo = monto('arriendo', f.arriendo);
+    rolPropiedad = texto(f.rolPropiedad, 40);
+    if (!rolPropiedad) e.rolPropiedad = 'Escribe el ROL. Sale en el contrato o en la contribución.';
+    rutPropietario = rut('rutPropietario', f.rutPropietario);
+  }
 
   const gastosNoFacturados = monto('gastosNoFacturados', f.gastosNoFacturados);
 
@@ -168,7 +194,7 @@ export const validarRenta = (entrada = {}, ficha = {}) => {
     datos: {
       correo: correo || null, rutRepresentante, repEsSocio, cantidadSocios, socios,
       participaOtras, otrosIngresos, detalleOtrosIngresos,
-      trabajadores, remuneraciones, pagaHonorarios, pagaArriendo, arriendo, rolPropiedad, rutPropietario,
+      trabajadores, remuneraciones, pagaHonorarios, pagaArriendo, arriendo, rolPropiedad, rutPropietario, ...(arriendos ? { arriendos } : {}),
       gastosNoFacturados, clavesEnviadas: Object.keys(claves),
     },
     claves,
@@ -309,8 +335,8 @@ export const AYUDA_RENTA = {
   trabajadores: { que: 'Personas con contrato de trabajo en la empresa durante el año, aunque haya sido solo unos meses.', poner: 'Cuántas fueron. No cuentes a quienes te dieron boleta de honorarios: van más abajo. Si no hubo, pon 0.' },
   remuneraciones: { que: 'Lo que la empresa pagó en sueldos durante el año.', poner: 'La suma de los sueldos brutos (el «total haberes» de las liquidaciones).', ejemplo: '1 trabajador de $600.000 al mes → 7.200.000' },
   pagaHonorarios: { que: 'Si la empresa le pagó a alguien que trabajó sin contrato y le dio boleta de honorarios.', poner: 'Sí, si la empresa recibió al menos una boleta de honorarios en el año. No, si no hubo.' },
-  pagaArriendo: { que: 'Si la empresa arrienda la oficina, local o bodega donde funciona.', poner: 'Sí o No. Si es Sí, te pedimos el monto y los datos de la propiedad.' },
-  arriendo: { que: 'Lo que la empresa pagó de arriendo en el año.', poner: 'El total del año.', ejemplo: '$300.000 al mes → 3.600.000' },
+  pagaArriendo: { que: 'Si la empresa arrienda un inmueble (oficina, local o bodega) donde funciona.', poner: 'Sí o No. Si es Sí, te pedimos el monto y los datos de cada propiedad. La oficina virtual NO cuenta: es un servicio, no el arriendo de un inmueble.' },
+  arriendo: { que: 'Lo que la empresa pagó de arriendo por esta propiedad en el año.', poner: 'El total del año. Si arrienda más de una propiedad, agrega cada una con «+ Agregar otro arriendo». No incluyas la oficina virtual.', ejemplo: '$300.000 al mes → 3.600.000' },
   rolPropiedad: { que: 'El número con que el SII identifica la propiedad.', poner: 'Sale en el contrato de arriendo o en el aviso de contribuciones.', ejemplo: '1234-56' },
   rutPropietario: { que: 'El RUT del dueño de la propiedad (a quien le pagas el arriendo).', poner: 'El RUT con dígito verificador.', ejemplo: '12.345.678-5' },
   gastosNoFacturados: { que: 'Gastos de la empresa que pagaste sin recibir factura.', poner: 'El total del año. Si no hubo, pon 0.', ejemplo: 'Compras en la feria o pagos a personas sin boleta' },

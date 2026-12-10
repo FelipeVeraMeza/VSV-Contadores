@@ -680,9 +680,13 @@ export const DetalleExterna = ({ sid, externa, onCerrar }) => {
                         <D label="Trabajadores">{d.trabajadores}</D>
                         <D label="Remuneraciones">{clp(d.remuneraciones)}</D>
                         {d.pagaHonorarios != null && <D label="Pagó boletas de honorarios">{d.pagaHonorarios ? 'Sí' : 'No'}</D>}
-                        <D label="Arriendo">{clp(d.arriendo)}</D>
-                        {d.pagaArriendo && <D label="ROL de la propiedad">{d.rolPropiedad}</D>}
-                        {d.pagaArriendo && <D label="RUT del propietario">{d.rutPropietario && formatRut(d.rutPropietario)}</D>}
+                        <D label="Arriendo">{clp(d.arriendo)}{d.arriendos?.length > 1 ? ` (${d.arriendos.length} propiedades)` : ''}</D>
+                        {d.pagaArriendo && d.arriendos?.length ? d.arriendos.map((a, k) => (
+                            <D key={k} label={d.arriendos.length > 1 ? `Propiedad ${k + 1}` : 'Propiedad'}>{`${clp(a.monto)} · ROL ${a.rol} · ${a.rutPropietario ? formatRut(a.rutPropietario) : '—'}`}</D>
+                        )) : (<>
+                            {d.pagaArriendo && <D label="ROL de la propiedad">{d.rolPropiedad}</D>}
+                            {d.pagaArriendo && <D label="RUT del propietario">{d.rutPropietario && formatRut(d.rutPropietario)}</D>}
+                        </>)}
                         <D label="Gastos no facturados">{clp(d.gastosNoFacturados)}</D>
                     </Seccion>
                 )}

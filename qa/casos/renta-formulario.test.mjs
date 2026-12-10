@@ -43,6 +43,26 @@ describe('Respuestas', () => {
   test('si la ficha no los tiene, pide correo y RUT del representante', () => assert.deepEqual(errores({}, {}), ['correo', 'rutRepresentante']));
   test('«no respondió» no es lo mismo que «No»', () => assert.deepEqual(errores({ pagaArriendo: null }), ['pagaArriendo']));
   test('con arriendo pide monto, ROL y propietario', () => assert.deepEqual(errores({ pagaArriendo: true }), ['arriendo', 'rolPropiedad', 'rutPropietario']));
+  test('varios arriendos: Sí sin ninguno no pasa', () => assert.deepEqual(errores({ pagaArriendo: true, arriendos: [] }), ['arriendos']));
+  test('varios arriendos: cada uno pide monto, ROL y propietario', () => assert.deepEqual(
+    errores({ pagaArriendo: true, arriendos: [{ monto: '1.000', rol: '1-1', rutPropietario: '12345678-5' }, {}] }), ['arriendo2', 'rolPropiedad2', 'rutPropietario2']));
+  test('varios arriendos: se guardan, con el total y lo de cada uno para el Excel', () => {
+    const { errores: e, datos } = validarRenta({ ...BASE, pagaArriendo: true, arriendos: [
+      { monto: '3.600.000', rol: '1234-56', rutPropietario: '12.345.678-5' }, { monto: '1.200.000', rol: '99-1', rutPropietario: '11111111-1' },
+    ] }, FICHA);
+    assert.deepEqual(e, {});
+    assert.equal(datos.arriendo, 4800000);
+    assert.equal(datos.rolPropiedad, '1234-56; 99-1');
+    assert.equal(datos.rutPropietario, '12345678-5; 11111111-1');
+    assert.equal(datos.arriendos.length, 2);
+  });
+  test('varios arriendos: con No no se guarda ninguno', () => {
+    const { datos } = validarRenta({ ...BASE, pagaArriendo: false, arriendos: [{ monto: '5', rol: 'x' }] }, FICHA);
+    assert.equal(datos.arriendo, 0); assert.deepEqual(datos.arriendos, []);
+  });
+  test('ayuda: arriendo2 y rolPropiedad3 encuentran su texto', () => {
+    assert.equal(ayudaRenta('arriendo2'), AYUDA_RENTA.arriendo); assert.equal(ayudaRenta('rolPropiedad3'), AYUDA_RENTA.rolPropiedad);
+  });
   test('con trabajadores pide las remuneraciones', () => assert.deepEqual(errores({ trabajadores: '2' }), ['remuneraciones']));
   test('honorarios: con la pregunta en pantalla hay que responderla', () => assert.deepEqual(errores({ pagaHonorarios: null }), ['pagaHonorarios']));
   test('honorarios: solo Sí o No, sin monto', () => {

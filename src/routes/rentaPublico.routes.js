@@ -9,6 +9,7 @@ import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import {
   buscarEmpresaRenta, enviarFormularioExterna, enviarFormularioRenta, marcarAperturaRenta, pedirCodigoRenta, verificarCodigoRenta,
 } from '../controllers/rentaFormulario.controllers.js';
+import { chatRenta } from '../controllers/rentaChat.controllers.js';
 
 const limite = (max) => rateLimit({
   windowMs: 15 * 60 * 1000, max, standardHeaders: true, legacyHeaders: false,
@@ -25,5 +26,7 @@ router.post('/enviar', limite(20), enviarFormularioRenta);
 router.post('/enviar-externa', limite(10), enviarFormularioExterna);
 router.post('/codigo', limite(10), pedirCodigoRenta);
 router.post('/codigo/verificar', limite(20), verificarCodigoRenta);
+// El asistente del formulario (10-12-2026): 30 preguntas por IP cada 15 minutos.
+router.post('/ayuda', limite(30), chatRenta);
 
 export default router;

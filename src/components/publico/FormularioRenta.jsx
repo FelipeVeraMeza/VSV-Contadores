@@ -10,8 +10,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Info, Loader2 } from 'lucide-react';
 import { API_BASE_URL } from '../../../config.js';
+import ChatRenta from './ChatRenta';
 import { cleanRut, formatRut, validateRut } from '@/lib/rut';
-import { MAX_INGRESOS, MAX_SOCIOS, TIPOS_INGRESO, ayudaRenta, leerMonto, validarRenta } from '@/lib/rentaFormulario';
+import { MAX_ARRIENDOS, MAX_INGRESOS, MAX_SOCIOS, TIPOS_INGRESO, ayudaRenta, leerMonto, validarRenta } from '@/lib/rentaFormulario';
 import { REGIMENES, TIPOS_CONTABILIDAD, claveLegible, leerClaveAcceso, validarExterna } from '@/lib/rentaServicio';
 
 const CAMPO = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-[16px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#199b4d] focus:ring-2 focus:ring-[#199b4d]/20';
@@ -24,7 +25,7 @@ const VACIO = {
   // formato 2 (10-12-2026): los otros ingresos van dentro de cada socio.
   formato: 2, participaOtras: null, trabajadores: '', remuneraciones: '',
   pagaHonorarios: null,
-  pagaArriendo: null, arriendo: '', rolPropiedad: '', rutPropietario: '', gastosNoFacturados: '',
+  pagaArriendo: null, arriendos: [], gastosNoFacturados: '',
   // Solo las externas (RUT que no está en el CRM).
   razonSocial: '', contabilidadSimplePyme: null, fechaInicioActividades: '', tipoContabilidad: '', tieneBalance: null,
   regimenTributario: '', detallePendientes: '',
@@ -41,6 +42,9 @@ const leerBorrador = (rut, anio) => {
   try {
     const b = JSON.parse(localStorage.getItem(llaveBorrador(rut, anio)) || 'null');
     if (!b || typeof b !== 'object' || !Array.isArray(b.socios)) return null;
+    if (!Array.isArray(b.arriendos)) {
+      b.arriendos = b.pagaArriendo ? [{ monto: b.arriendo || '', rol: b.rolPropiedad || '', rutPropietario: b.rutPropietario || '' }] : [];
+    }
     return { ...VACIO, ...sinClaves(b) };
   } catch { return null; }
 };
@@ -303,6 +307,17 @@ export default function FormularioRenta() {
     tocar();
     setF((x) => ({ ...x, socios: x.socios.map((s, n) => (n === i ? { ...s, ingresos: (s.ingresos || []).filter((_, k) => k !== j) } : s)) }));
   };
+  // Varios arriendos: Sí abre el primero; cada uno con su total, ROL y propietario.
+  const ponerPagaArriendo = (v) => {
+    tocar(); limpiar('pagaArriendo'); limpiar('arriendos');
+    setF((x) => ({ ...x, pagaArriendo: v, arriendos: v && !x.arriendos?.length ? [{ monto: '', rol: '', rutPropietario: '' }] : x.arriendos }));
+  };
+  const ponerArriendo = (j, campo, valor) => {
+    tocar(); limpiar(`${{ monto: 'arriendo', rol: 'rolPropiedad', rutPropietario: 'rutPropietario' }[campo]}${j + 1}`);
+    setF((x) => ({ ...x, arriendos: x.arriendos.map((a, k) => (k === j ? { ...a, [campo]: valor } : a)) }));
+  };
+  const agregarArriendo = () => { tocar(); limpiar('arriendos'); setF((x) => ({ ...x, arriendos: [...x.arriendos, { monto: '', rol: '', rutPropietario: '' }] })); };
+  const quitarArriendo = (j) => { tocar(); setF((x) => ({ ...x, arriendos: x.arriendos.filter((_, k) => k !== j) })); };
   const ponerCantidad = (n) => { tocar(); setF((x) => ({ ...x, cantidadSocios: n, socios: Array.from({ length: n }, (_, i) => x.socios[i] || {}) })); };
 
   // Funciones y no componentes: un componente definido acá adentro se volvería a
@@ -555,12 +570,46 @@ export default function FormularioRenta() {
               {texto('trabajadores', 'Trabajadores con contrato', { inputMode: 'numeric', placeholder: '0', maxLength: 5 })}
               {Number(f.trabajadores) > 0 && monto('remuneraciones', 'Total pagado en remuneraciones')}
               {siNo('pagaHonorarios', '¿Pagaste boletas de honorarios?')}
-              {siNo('pagaArriendo', '¿La empresa paga arriendo?')}
-              {f.pagaArriendo && <>
-                {monto('arriendo', 'Total pagado en arriendo')}
-                {texto('rolPropiedad', 'ROL de la propiedad', { placeholder: '1234-56', maxLength: 40 })}
-                {texto('rutPropietario', 'RUT del propietario', { maxLength: 14 })}
-              </>}
+              <Campo id="pagaArriendo-si" label="¿La empresa paga arriendo?" error={errores.pagaArriendo || errores.arriendos}>
+                <div className="flex gap-2">
+                  {[[true, 'Sí'], [false, 'No']].map(([v, t]) => (
+                    <button key={t} id={`pagaArriendo-${v ? 'si' : 'no'}`} type="button" aria-pressed={f.pagaArriendo === v} onClick={() => ponerPagaArriendo(v)}
+                      className={`flex-1 rounded-lg border px-4 py-2.5 text-[15px] ${f.pagaArriendo === v ? 'border-[#199b4d] bg-[#199b4d]/10 font-semibold text-[#158240]' : 'border-slate-300 bg-white text-slate-700'}`}>{t}</button>
+                  ))}
+                </div>
+              </Campo>
+              {f.pagaArriendo && (
+                <div className="space-y-3">
+                  {f.arriendos.map((a, j) => {
+                    const n = j + 1;
+                    return (
+                      <div key={j} role="group" aria-label={`Arriendo ${n}`} className="space-y-3 rounded-xl bg-[#f7f5f0] p-4">
+                        {f.arriendos.length > 1 && <p className="text-[14px] font-semibold">Propiedad {n}</p>}
+                        <Campo id={`arriendo${n}`} label={`Total pagado en ${anioComercial}`} error={errores[`arriendo${n}`]}>
+                          <input id={`arriendo${n}`} value={a.monto || ''} onChange={(e) => ponerArriendo(j, 'monto', conPuntos(e.target.value))}
+                            inputMode="numeric" placeholder="$0" autoComplete="off" className={CAMPO} />
+                        </Campo>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <Campo id={`rolPropiedad${n}`} label="ROL de la propiedad" error={errores[`rolPropiedad${n}`]}>
+                            <input id={`rolPropiedad${n}`} value={a.rol || ''} onChange={(e) => ponerArriendo(j, 'rol', e.target.value)}
+                              placeholder="1234-56" maxLength={40} autoComplete="off" className={CAMPO} />
+                          </Campo>
+                          <Campo id={`rutPropietario${n}`} label="RUT del propietario" error={errores[`rutPropietario${n}`]}>
+                            <input id={`rutPropietario${n}`} value={a.rutPropietario || ''} onChange={(e) => ponerArriendo(j, 'rutPropietario', e.target.value)}
+                              placeholder="12.345.678-5" maxLength={14} autoComplete="off" className={CAMPO} />
+                          </Campo>
+                        </div>
+                        {f.arriendos.length > 1 && (
+                          <button type="button" onClick={() => quitarArriendo(j)} className={ENLACE}>Quitar este arriendo</button>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {f.arriendos.length < MAX_ARRIENDOS && (
+                    <button type="button" onClick={agregarArriendo} className="text-[14px] font-medium text-[#158240] underline underline-offset-2">+ Agregar otro arriendo</button>
+                  )}
+                </div>
+              )}
               {monto('gastosNoFacturados', 'Gastos sin factura', 'Gastos de la empresa que pagaste sin recibir factura. Si no hubo, pon 0.')}
             </Seccion>
 
@@ -568,7 +617,10 @@ export default function FormularioRenta() {
             <button type="submit" disabled={ocupado} className={BOTON}>{ocupado && <Loader2 size={17} className="animate-spin" />} Enviar respuestas</button>
           </form>
         )}
+        {/* Espacio para que el botón del asistente no tape «Enviar respuestas». */}
+        <div className="h-16" aria-hidden />
       </main>
+      <ChatRenta />
     </div>
   );
 }

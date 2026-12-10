@@ -525,9 +525,13 @@ const Respuestas = ({ datos: d, empresa }) => {
             <Dato label="Trabajadores">{d.trabajadores}</Dato>
             <Dato label="Remuneraciones">{clp(d.remuneraciones)}</Dato>
             {d.pagaHonorarios != null && <Dato label="Pagó boletas de honorarios">{d.pagaHonorarios ? 'Sí' : 'No'}</Dato>}
-            <Dato label="Arriendo">{clp(d.arriendo)}</Dato>
-            {d.pagaArriendo && <Dato label="ROL de la propiedad">{d.rolPropiedad}</Dato>}
-            {d.pagaArriendo && <Dato label="RUT del propietario">{formatRut(d.rutPropietario)}</Dato>}
+            <Dato label="Arriendo">{clp(d.arriendo)}{d.arriendos?.length > 1 ? ` (${d.arriendos.length} propiedades)` : ''}</Dato>
+            {d.pagaArriendo && d.arriendos?.length ? d.arriendos.map((a, k) => (
+                <Dato key={k} label={d.arriendos.length > 1 ? `Propiedad ${k + 1}` : 'Propiedad'}>{`${clp(a.monto)} · ROL ${a.rol} · ${a.rutPropietario ? formatRut(a.rutPropietario) : '—'}`}</Dato>
+            )) : (<>
+                {d.pagaArriendo && <Dato label="ROL de la propiedad">{d.rolPropiedad}</Dato>}
+                {d.pagaArriendo && <Dato label="RUT del propietario">{formatRut(d.rutPropietario)}</Dato>}
+            </>)}
             <Dato label="Gastos no facturados">{clp(d.gastosNoFacturados)}</Dato>
         </>
     );
