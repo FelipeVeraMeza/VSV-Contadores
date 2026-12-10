@@ -82,6 +82,7 @@ import { iniciarCierreAutomatico } from './utils/cierreReuniones.js';
 import { iniciarSincronizacionCobros } from './utils/sincronizacionCobros.js';
 import { iniciarResumenDeAvisos } from './utils/resumenDeAvisos.js';
 import { iniciarSincronizacionFlow } from './utils/sincronizacionFlow.js';
+import { iniciarCargoTarjeta } from './utils/cargoTarjetaAutomatico.js';
 import { iniciarInsistenciaRenta } from './utils/insistenciaRenta.js';
 import { iniciarSincronizacionBanco } from './utils/sincronizacionBanco.js';
 import { iniciarAvisoLoteMensual } from './utils/avisoLoteMensual.js';
@@ -472,6 +473,9 @@ if (!SOLO_API) {
     // 38 de los 40 de la bandeja (19-10-2026) venian del boton de la web, que no
     // avisa. Ahora se traen solos cada dia a las 07:00. No aprueba nada.
     iniciarSincronizacionFlow();
+    // Cargo a las tarjetas inscritas el día 3, solo a los impagos (09-12-2026).
+    // Apagado salvo FLOW_CARGO_AUTOMATICO=1; ver utils/cargoTarjetaAutomatico.js.
+    iniciarCargoTarjeta();
     // Renta: si en una semana no envía el formulario, se le insiste por correo
     // (10-12-2026). Apagado salvo RENTA_INSISTIR_AUTOMATICO=1; ver utils/insistenciaRenta.js.
     iniciarInsistenciaRenta();

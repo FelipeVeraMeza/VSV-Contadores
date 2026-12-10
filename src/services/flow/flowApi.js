@@ -128,6 +128,90 @@ export const estadoPorToken = async (token) => normalizarPago(await llamar('GET'
 export const estadoPorOrden = async (commerceOrder) =>
   normalizarPago(await llamar('GET', 'payment/getStatusByCommerceId', { commerceId: commerceOrder }))
 
+// ---------------------------------------------------------------------------
+// TARJETA INSCRITA (Cargo Automático) · 09-12-2026
+// ---------------------------------------------------------------------------
+// Ver docs/plan-flow-cargo-automatico.md. Nombres de parámetros según
+// developers.flow.cl/en/api (sección Customer). ANTES DE PRENDERLO EN
+// PRODUCCIÓN: probar cada llamada con la cuenta real (F0 del plan); hasta el
+// 09-12 no se había hablado nunca con estos servicios.
+//
+//   customer/create            → el cliente en Flow (uno por empresa)
+//   customer/register          → la página de Flow donde el cliente pone su tarjeta
+//   customer/getRegisterStatus → si quedó inscrita, tipo y últimos 4 dígitos
+//   customer/charge            → cargo a la tarjeta inscrita (responde como un pago)
+//   customer/unRegister        → borra la tarjeta
+
+/** El cliente en Flow, con nombres nuestros. Status "1" activo, "0" eliminado. */
+export function normalizarCliente(c = {}) {
+  return {
+    customerId: c.customerId || null,
+    email: c.email || null,
+    activo: String(c.status) === '1',
+    tarjetaTipo: c.creditCardType || null,
+    tarjetaUltimos: c.last4CardDigits ? String(c.last4CardDigits).slice(-4) : null,
+    modo: c.pay_mode || null,
+  }
+}
+
+export async function crearCliente({ nombre, email, externalId }) {
+  const r = await llamar('POST', 'customer/create', {
+    name: String(nombre || 'Cliente').slice(0, 100), email, externalId: String(externalId),
+  })
+  if (!r?.customerId) throw new ErrorFlow('Flow no devolvió el cliente creado.')
+  return normalizarCliente(r)
+}
+
+export const obtenerCliente = async (customerId) => normalizarCliente(await llamar('GET', 'customer/get', { customerId }))
+
+/** Abre la inscripción de la tarjeta: devuelve el enlace de Flow y su token. */
+export async function iniciarInscripcion({ customerId, urlRetorno }) {
+  const r = await llamar('POST', 'customer/register', { customerId, url_return: urlRetorno })
+  if (!r?.url || !r?.token) throw new ErrorFlow('Flow no devolvió la página para inscribir la tarjeta.')
+  return { token: r.token, enlace: `${r.url}?token=${r.token}` }
+}
+
+/** Resultado de la inscripción. status "1" = registrada. */
+export async function estadoInscripcion(token) {
+  const r = await llamar('GET', 'customer/getRegisterStatus', { token })
+  return {
+    inscrita: String(r?.status) === '1',
+    customerId: r?.customerId || null,
+    tarjetaTipo: r?.creditCardType || null,
+    tarjetaUltimos: r?.last4CardDigits ? String(r.last4CardDigits).slice(-4) : null,
+  }
+}
+
+export const borrarTarjeta = async (customerId) => normalizarCliente(await llamar('POST', 'customer/unRegister', { customerId }))
+
+// Códigos de rechazo de Flow (lastError.code), en palabras para el cliente y el equipo.
+export const RECHAZOS = {
+  '-1': 'tarjeta inválida', '-2': 'error de conexión', '-3': 'excede el monto máximo',
+  '-4': 'fecha de vencimiento inválida', '-5': 'problema de autenticación', '-6': 'rechazo del banco',
+  '-7': 'tarjeta bloqueada', '-8': 'tarjeta vencida', '-9': 'transacción no soportada',
+  '-10': 'problema en la transacción', '-11': 'demasiados rechazos seguidos', 999: 'error desconocido',
+}
+
+/**
+ * Cargo a la tarjeta inscrita. Responde como un pago (estado 'pagado',
+ * 'rechazado', ...) más el motivo del rechazo si lo hubo. Si Flow no responde,
+ * lanza: quien llama NO reintenta a ciegas, pregunta por la orden (estadoPorOrden).
+ */
+export async function cobrarTarjeta({ customerId, monto, asunto, commerceOrder }) {
+  const r = await llamar('POST', 'customer/charge', {
+    customerId, commerceOrder, subject: String(asunto).slice(0, 250),
+    amount: Math.round(Number(monto)), currency: 'CLP',
+  })
+  const pago = normalizarPago(r)
+  const e = r?.lastError || null
+  return {
+    ...pago,
+    commerceOrder: pago.commerceOrder || commerceOrder,
+    errorCodigo: e?.code !== undefined && e?.code !== null ? String(e.code) : null,
+    errorMensaje: e ? (RECHAZOS[String(e.code)] || e.message || 'rechazado') : null,
+  }
+}
+
 /** Todos los pagos de un día (AAAA-MM-DD), página por página. */
 export async function pagosDelDia(fecha) {
   const todos = []

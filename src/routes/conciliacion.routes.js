@@ -2,7 +2,9 @@ import { Router } from 'express';
 import {
     verBandeja, sincronizar, aprobar, aprobarEnBloque, vincularYaPagada, deshacer, descartar,
     marcarDeposito, archivarAnteriores, enlaceDeCobro, candidatosDeCobro, pagarCobro,
+    verTarjetas, vistaPreviaTarjetas, enlaceTarjeta, pausarTarjeta, bajaTarjeta, cobrarConTarjeta,
 } from '../controllers/flow.controllers.js';
+import { requireAdmin } from '../middleware/auth.js';
 
 // Pagos por aprobar (Flow y transferencias) y enlaces de pago. Se monta con
 // sesión y módulo Facturación en server.js: quien cobra es quien concilia.
@@ -21,5 +23,15 @@ router.post('/cobros/:cobroId/enlace', enlaceDeCobro);
 // «Marcar pagada» desde el Cobro del Mes, con el medio y el pago que corresponde (23-10-2026).
 router.get('/cobros/:cobroId/candidatos', candidatosDeCobro);
 router.post('/cobros/:cobroId/pagar', pagarCobro);
+
+// Tarjeta inscrita y cargo automático (09-12-2026, services/flow/cargoTarjeta.js).
+// Ver y armar el enlace: el equipo de cobranza. Cobrar a mano, pausar y dar de
+// baja una tarjeta: solo administradores (RQ-52).
+router.get('/tarjetas', verTarjetas);
+router.get('/tarjetas/vista-previa', vistaPreviaTarjetas);
+router.post('/cobros/:cobroId/enlace-tarjeta', enlaceTarjeta);
+router.post('/cobros/:cobroId/cobrar-tarjeta', requireAdmin, cobrarConTarjeta);
+router.post('/tarjetas/:empresaId/pausa', requireAdmin, pausarTarjeta);
+router.post('/tarjetas/:empresaId/baja', requireAdmin, bajaTarjeta);
 
 export default router;

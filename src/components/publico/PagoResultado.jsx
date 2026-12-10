@@ -12,9 +12,34 @@ const ESTADOS = {
   desconocido: { icono: HelpCircle, color: 'text-slate-500', titulo: 'No pudimos confirmar el pago', texto: 'Si ya pagaste, no te preocupes: Flow nos avisa igual. Ante cualquier duda, escríbenos.' },
 };
 
+// «PAGAR CON TARJETA» · 09-12-2026 (services/flow/cargoTarjeta.js): poner la
+// tarjeta es pagar y dejarla guardada para el día 3 de cada mes.
+const tarjeta = (u) => (u ? `tu tarjeta terminada en ${u}` : 'tu tarjeta');
+const ESTADOS_TARJETA = {
+  pagado_y_guardada: { icono: CheckCircle2, color: 'text-emerald-600', titulo: '¡Pago recibido!',
+    texto: (u) => `Gracias. Pagamos la factura con ${tarjeta(u)} y quedó registrada: tus próximas facturas se pagarán solas el día 3 de cada mes, si no las pagas antes. Puedes darla de baja cuando quieras respondiendo nuestro correo.` },
+  tarjeta_inscrita: { icono: CheckCircle2, color: 'text-emerald-600', titulo: 'Tu tarjeta está registrada',
+    texto: (u) => `Tus facturas se pagarán solas con ${tarjeta(u)} el día 3 de cada mes, si no las pagas antes. Para cambiarla o darla de baja, responde nuestro correo.` },
+  guardada_cargo_fallido: { icono: XCircle, color: 'text-amber-600', titulo: 'Tu tarjeta quedó registrada, pero el pago no pasó',
+    texto: (u) => `El banco rechazó el cobro a ${tarjeta(u)}. La factura sigue pendiente: puedes pagarla por transferencia o escribirnos para revisarlo.` },
+  tarjeta_no_inscrita: { icono: XCircle, color: 'text-slate-500', titulo: 'La tarjeta no se registró',
+    texto: () => 'No se cobró nada. Puedes volver a intentarlo con el mismo botón del correo o pagar por transferencia.' },
+  ya_pagada: { icono: CheckCircle2, color: 'text-emerald-600', titulo: 'Esta factura ya está pagada',
+    texto: () => 'No tienes que hacer nada. Si crees que es un error, escríbenos.' },
+  enlace_usado: { icono: CheckCircle2, color: 'text-slate-500', titulo: 'Este enlace ya se usó',
+    texto: () => 'Tu tarjeta ya quedó registrada con este enlace. Ante cualquier duda, escríbenos.' },
+  enlace_vencido: { icono: Clock, color: 'text-slate-500', titulo: 'Este enlace venció',
+    texto: () => 'Escríbenos y te mandamos uno nuevo, o paga por transferencia.' },
+  error: { icono: HelpCircle, color: 'text-slate-500', titulo: 'No pudimos completar el registro',
+    texto: () => 'No se cobró nada que no veas en tu comprobante de Flow. Escríbenos y lo revisamos.' },
+};
+
 export default function PagoResultado() {
   const [params] = useSearchParams();
-  const e = ESTADOS[params.get('estado')] || ESTADOS.desconocido;
+  const conTarjeta = params.get('tarjeta') === '1';
+  const t = conTarjeta ? ESTADOS_TARJETA[params.get('estado')] : null;
+  const e = t ? { ...t, texto: t.texto(String(params.get('ultimos') || '').replace(/\D/g, '').slice(-4)) }
+    : ESTADOS[params.get('estado')] || ESTADOS.desconocido;
   const monto = Number(params.get('monto')) || 0;
   const asunto = params.get('asunto') || '';
   const Icono = e.icono;

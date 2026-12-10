@@ -1,5 +1,5 @@
 import express, { Router } from 'express';
-import { confirmacion, retorno } from '../controllers/flow.controllers.js';
+import { confirmacion, retorno, tarjetaAbrir, tarjetaRetorno } from '../controllers/flow.controllers.js';
 
 // PÚBLICAS: las llaman Flow (aviso de pago) y el navegador del cliente (vuelta
 // del pago). Sin sesión a propósito: ninguno tiene cuenta en el sistema. Son
@@ -14,5 +14,11 @@ router.use(express.urlencoded({ extended: false, limit: '10kb' }));
 router.post('/confirmacion', confirmacion);
 router.post('/retorno', retorno);
 router.get('/retorno', retorno);
+// «Pagar con tarjeta» (09-12-2026): el enlace del correo y la vuelta de Flow
+// después de poner la tarjeta. El token del enlace es de un solo uso y en la
+// base solo está su hash; el resultado se le pregunta a Flow con nuestra firma.
+router.get('/tarjeta/:token', tarjetaAbrir);
+router.post('/tarjeta-retorno', tarjetaRetorno);
+router.get('/tarjeta-retorno', tarjetaRetorno);
 
 export default router;
