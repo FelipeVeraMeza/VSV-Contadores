@@ -16,9 +16,10 @@ import { empresaPermitida, empresasVisibles } from '../utils/scope.js';
 import { organizacionDelSistema } from '../utils/credencialesFacturacion.js';
 import { registrar } from '../utils/bitacora.js';
 import { anioTributarioActual, estadoRenta, taparCorreo, taparRut, validarRenta } from '../lib/rentaFormulario.js';
-import { validarExterna } from '../lib/rentaServicio.js';
+import { correosDe, validarExterna } from '../lib/rentaServicio.js';
 import { hoyChile } from '../lib/hoyChile.js';
-import { externasDelAnio, filasPanel, hashRut } from '../services/renta/servicio.js';
+import { ErrorRenta, clavesAFicha, externasDelAnio, filasPanel, hashRut } from '../services/renta/servicio.js';
+import * as cc from '../services/renta/codigoCorreccion.js';
 
 const fallo = (res, error, mensaje) => {
     // 42P01: la tabla no existe todavía (falta la migración del 04-12-2026).
@@ -100,25 +101,118 @@ export const buscarEmpresaRenta = async (req, res) => {
         const { rows: [ultimo] } = await pool.query(
             `SELECT created_at FROM renta_formulario
               WHERE empresa_id = $1 AND anio_tributario = $2 ORDER BY version DESC LIMIT 1`, [e.id, anio]);
-        // Una apertura por día: recargar la página no llena el historial.
-        await pool.query(
-            `INSERT INTO renta_evento (organizacion_id, empresa_id, anio_tributario, tipo)
-             SELECT $1, $2, $3, 'apertura'
-              WHERE NOT EXISTS (
-                SELECT 1 FROM renta_evento
-                 WHERE empresa_id = $2 AND anio_tributario = $3 AND tipo = 'apertura'
-                   AND (created_at AT TIME ZONE 'America/Santiago')::date = (now() AT TIME ZONE 'America/Santiago')::date)`,
-            [e.organizacion_id, e.id, anio]);
+        // Buscar el RUT ya NO anota «lo abrió» (09-12-2026): lo hace cualquiera
+        // que tenga el RUT, también el equipo probando. Eso lo anota /abrio, cuando
+        // el cliente empieza a escribir.
+        // Tampoco sale el giro ni si hay claves en la ficha: con un RUT basta
+        // para pedir esto, y a quien no es el cliente no le sirve saberlo.
         return res.json({
-            success: true, anio, razonSocial: e.razon_social, giro: e.giro,
+            success: true, anio, razonSocial: e.razon_social,
             correo: taparCorreo(e.email_corporativo),
             rutRepresentante: taparRut(decrypt(e.rut_rep_encrypted)),
-            tieneClaveEmpresa: e.tiene_clave_empresa, tieneClaveRep: e.tiene_clave_rep,
             enviadoAt: ultimo?.created_at || null,
         });
     } catch (error) {
         return fallo(res, error, 'No pudimos buscar tu empresa. Intenta de nuevo.');
     }
+};
+
+/**
+ * El cliente empezó a llenar el formulario (escribió el primer dato). Una vez
+ * por día. Responde lo mismo exista o no el RUT: no sirve para averiguar nada.
+ */
+export const marcarAperturaRenta = async (req, res) => {
+    try {
+        const e = await empresaDelRut(req.body?.rut);
+        if (e) {
+            await pool.query(
+                `INSERT INTO renta_evento (organizacion_id, empresa_id, anio_tributario, tipo)
+                 SELECT $1, $2, $3, 'apertura'
+                  WHERE NOT EXISTS (
+                    SELECT 1 FROM renta_evento
+                     WHERE empresa_id = $2 AND anio_tributario = $3 AND tipo = 'apertura'
+                       AND (created_at AT TIME ZONE 'America/Santiago')::date = (now() AT TIME ZONE 'America/Santiago')::date)`,
+                [e.organizacion_id, e.id, anioTributarioActual()]);
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        return fallo(res, error, 'No se pudo anotar.');
+    }
+};
+
+// ---------------------------------------------------------------------------
+// CORREGIR UN ENVÍO: con un código al correo que ya tenemos · 09-12-2026
+// ---------------------------------------------------------------------------
+/**
+ * A quién va el código y con qué clave se guarda. En una empresa del CRM, a
+ * los correos de su ficha; en una externa, al correo de su PRIMER envío (el de
+ * uno posterior lo pudo escribir cualquiera).
+ */
+const destinoCodigo = async (rut, anio) => {
+    const e = await empresaDelRut(rut);
+    if (e) {
+        const { rows: [u] } = await pool.query(
+            `SELECT 1 FROM renta_formulario WHERE empresa_id = $1 AND anio_tributario = $2 LIMIT 1`, [e.id, anio]);
+        return {
+            clave: cc.claveEmpresa(e.id, anio), correos: correosDe(e.email_corporativo), hayEnvio: Boolean(u),
+            razonSocial: e.razon_social, organizacionId: e.organizacion_id, empresaId: e.id,
+        };
+    }
+    const org = await organizacionDelSistema();
+    const { rows: [x] } = await pool.query(
+        `SELECT datos, razon_social FROM renta_formulario
+          WHERE rut_hash = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid AND anio_tributario = $3 AND empresa_id IS NULL
+          ORDER BY version ASC LIMIT 1`, [hashRut(rut), org, anio]);
+    return {
+        clave: cc.claveExterna(hashRut(rut), anio), correos: correosDe(x?.datos?.correo), hayEnvio: Boolean(x),
+        razonSocial: x?.razon_social || null, organizacionId: org, empresaId: null,
+    };
+};
+
+const SIN_CORREO = 'No tenemos un correo registrado para mandarte el código. Escríbenos por WhatsApp y lo corregimos contigo.';
+
+export const pedirCodigoRenta = async (req, res) => {
+    try {
+        const rut = req.body?.rut;
+        if (typeof rut !== 'string' || !validateRut(rut)) return res.status(400).json({ success: false, message: 'Revisa el RUT: el dígito verificador no calza.' });
+        const anio = anioTributarioActual();
+        const d = await destinoCodigo(rut, anio);
+        if (!d.hayEnvio) return res.status(409).json({ success: false, message: 'Todavía no hay un envío que corregir: completa el formulario.' });
+        if (!d.correos.length) return res.status(409).json({ success: false, sinCorreo: true, message: SIN_CORREO });
+        const g = cc.generar(d.clave);
+        if (g.espera) return res.status(429).json({ success: false, message: `Ya te mandamos un código. Para pedir otro, espera ${g.espera} segundos.` });
+        if (g.bloqueado) return res.status(429).json({ success: false, message: 'Pediste demasiados códigos. Intenta en una hora o escríbenos por WhatsApp.' });
+        try {
+            await cc.mandarCodigo({ correos: d.correos, codigo: g.codigo, razonSocial: d.razonSocial, anio, organizacionId: d.organizacionId, empresaId: d.empresaId });
+        } catch (error) {
+            cc.olvidar(d.clave);
+            console.error('❌ [RENTA] No salió el código para corregir:', error.message);
+            return res.status(502).json({ success: false, message: 'No pudimos mandarte el código. Intenta de nuevo o escríbenos por WhatsApp.' });
+        }
+        return res.json({ success: true, correo: taparCorreo(d.correos.join(', ')) });
+    } catch (error) {
+        return fallo(res, error, 'No pudimos mandarte el código. Intenta de nuevo.');
+    }
+};
+
+/** Revisa el código antes de mostrar el formulario (no lo gasta: lo gasta el envío). */
+export const verificarCodigoRenta = async (req, res) => {
+    try {
+        const rut = req.body?.rut;
+        if (typeof rut !== 'string' || !validateRut(rut)) return res.status(400).json({ success: false, message: 'Revisa el RUT: el dígito verificador no calza.' });
+        const d = await destinoCodigo(rut, anioTributarioActual());
+        const r = cc.revisar(d.clave, req.body?.codigo);
+        if (r !== 'ok') return res.status(403).json({ success: false, codigoInvalido: r, message: cc.MENSAJE_CODIGO[r] });
+        return res.json({ success: true });
+    } catch (error) {
+        return fallo(res, error, 'No pudimos revisar el código. Intenta de nuevo.');
+    }
+};
+
+/** Dentro de la transacción del envío: gasta el código o dice por qué no sirve. */
+const codigoDeCorreccion = (clave, codigo) => {
+    const r = cc.revisar(clave, codigo, { consumir: true });
+    return r === 'ok' ? null : { success: false, codigoInvalido: r, message: cc.MENSAJE_CODIGO[r] };
 };
 
 export const enviarFormularioRenta = async (req, res) => {
@@ -148,6 +242,12 @@ export const enviarFormularioRenta = async (req, res) => {
             if (ultima && req.body?.corregir !== true) {
                 await c.query('ROLLBACK');
                 return res.status(409).json({ success: false, yaEnviado: true, message: 'Este formulario ya fue enviado.' });
+            }
+            // Corregir reemplaza lo que usa el equipo: solo con el código del correo.
+            const sinCodigo = ultima ? codigoDeCorreccion(cc.claveEmpresa(e.id, anio), req.body?.codigo) : null;
+            if (sinCodigo) {
+                await c.query('ROLLBACK');
+                return res.status(403).json(sinCodigo);
             }
             await c.query(
                 `INSERT INTO renta_formulario (organizacion_id, empresa_id, anio_tributario, version, datos, claves_encrypted)
@@ -204,12 +304,19 @@ export const enviarFormularioExterna = async (req, res) => {
                 await c.query('ROLLBACK');
                 return res.status(409).json({ success: false, yaEnviado: true, message: 'Este formulario ya fue enviado.' });
             }
+            const sinCodigo = ultima ? codigoDeCorreccion(cc.claveExterna(hash, anio), req.body?.codigo) : null;
+            if (sinCodigo) {
+                await c.query('ROLLBACK');
+                return res.status(403).json(sinCodigo);
+            }
             // Una descartada que vuelve a escribir vuelve a la lista del equipo.
+            // Solo la de ESTE año (09-12-2026): antes revivían también las de años anteriores.
             if (resuelta) {
                 await c.query(
                     `UPDATE renta_formulario SET alta_estado = 'por_dar_de_alta'
-                      WHERE rut_hash = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid AND empresa_id IS NULL AND alta_estado = 'descartada'`,
-                    [hash, org]);
+                      WHERE rut_hash = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid AND empresa_id IS NULL AND alta_estado = 'descartada'
+                        AND anio_tributario = $3`,
+                    [hash, org, anio]);
             }
             await c.query(
                 `INSERT INTO renta_formulario
@@ -386,5 +493,26 @@ export const clavesFormularioRenta = async (req, res) => {
         return res.json({ success: true, claves: claro ? JSON.parse(claro) : {} });
     } catch (error) {
         return fallo(res, error, 'No se pudieron leer las claves.');
+    }
+};
+
+/**
+ * «Pasar a la ficha» (09-12-2026): las claves de la empresa y del representante
+ * de este envío reemplazan las de la ficha y salen del formulario.
+ */
+export const clavesAFichaRenta = async (req, res) => {
+    try {
+        const f = await formularioPermitido(req);
+        if (!f) return res.status(404).json({ success: false, message: 'Ese formulario no existe.' });
+        const r = await clavesAFicha({ formulario: f, usuario: req.user });
+        // La bitácora dice QUÉ se pasó y de qué empresa; nunca el valor.
+        await registrar(req, {
+            modulo: 'renta', accion: 'claves_a_ficha', entidad: 'empresa', entidadId: f.empresa_id,
+            descripcion: `Pasó a la ficha ${r.descripcion} desde el formulario de renta ${f.anio_tributario}`,
+        });
+        return res.json({ success: true, pasadas: r.pasadas, rutRepresentante: r.rutRepresentante });
+    } catch (error) {
+        if (error instanceof ErrorRenta) return res.status(error.status).json({ success: false, message: error.message });
+        return fallo(res, error, 'No se pudieron pasar las claves a la ficha.');
     }
 };

@@ -7,8 +7,9 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   correoRecordatorio, datosFacturaRenta, estadoServicio, filaExcelExterna, glosaRenta, grupoServicio, leerPrecioNeto,
-  mensajeLinkPago, motivoSinRecordatorio, precioSugerido, totalConIva, validarExterna, REGIMENES, TIPOS_CONTABILIDAD,
+  mensajeLinkPago, motivoSinRecordatorio, precioSugerido, regimenParaFicha, totalConIva, validarExterna, REGIMENES, TIPOS_CONTABILIDAD,
 } from '../../src/lib/rentaServicio.js';
+import * as cc from '../../src/services/renta/codigoCorreccion.js';
 
 describe('Precio: neto + IVA, igual que la factura', () => {
   test('el total es el mismo que calcula el robot (neto + round(neto × 0,19))', () => {
@@ -128,5 +129,61 @@ describe('Externas: el formulario largo', () => {
     assert.equal(f['Clave SII Representante Legal'], 'Falta');
     assert.equal(f['Período / Año Tributario'], '2026 (AT 2027)');
     assert.ok(!JSON.stringify(f).includes('secreta'));
+    assert.equal(f['RUT y Clave SII Socio 1'], '12345678-5 · la del representante');
+  });
+  test('el Excel con un socio 1 que no es el representante', () => {
+    const r = validarExterna({ ...ok, repEsSocio: false, socios: [{ retiros: '0', rut: '11111111-1', clave: 'cs' }] }, '2026-12-04');
+    const f = filaExcelExterna({ anio: 2027, rut: '76.123.456-0', razonSocial: 'NUEVA SPA', version: 1, datos: r.datos, altaEstado: 'por_dar_de_alta' });
+    assert.equal(f['¿Rep. Legal es Socio?'], 'No');
+    assert.equal(f['RUT y Clave SII Socio 1'], '11111111-1 · clave: La envió');
+  });
+  test('el régimen que contestó pasa a la ficha; «No sé» o basura → «Por definir»', () => {
+    assert.equal(regimenParaFicha('Pro Pyme Transparente (14 D N°8)'), 'Pro Pyme Transparente (14 D N°8)');
+    for (const v of ['No sé', '', null, 'inventado']) assert.equal(regimenParaFicha(v), 'Por definir', String(v));
+  });
+});
+
+// 09-12-2026: corregir un envío pide un código al correo de la ficha.
+describe('Código para corregir', () => {
+  test('un código correcto sirve UNA vez', () => {
+    cc._reiniciar();
+    const { codigo } = cc.generar('k1', 0);
+    assert.match(codigo, /^\d{6}$/);
+    assert.equal(cc.revisar('k1', codigo, { ahora: 1 }), 'ok');                     // verificar no lo gasta
+    assert.equal(cc.revisar('k1', codigo, { consumir: true, ahora: 2 }), 'ok');     // el envío sí
+    assert.equal(cc.revisar('k1', codigo, { ahora: 3 }), 'vencido');
+  });
+  test('vence a los 30 minutos', () => {
+    cc._reiniciar();
+    const { codigo } = cc.generar('k2', 0);
+    assert.equal(cc.revisar('k2', codigo, { ahora: cc.VIGENCIA_MS + 1 }), 'vencido');
+  });
+  test('cinco intentos malos lo bloquean, aunque después acierte', () => {
+    cc._reiniciar();
+    const { codigo } = cc.generar('k3', 0);
+    const malo = codigo === '000000' ? '111111' : '000000';
+    for (let i = 0; i < cc.MAX_INTENTOS - 1; i++) assert.equal(cc.revisar('k3', malo, { ahora: 1 }), 'incorrecto');
+    assert.equal(cc.revisar('k3', malo, { ahora: 1 }), 'bloqueado');
+    assert.equal(cc.revisar('k3', codigo, { ahora: 1 }), 'bloqueado');
+  });
+  test('otro código recién al minuto, y máximo cinco por hora', () => {
+    cc._reiniciar();
+    cc.generar('k4', 0);
+    assert.ok(cc.generar('k4', 30_000).espera > 0);
+    for (let i = 1; i < cc.MAX_CODIGOS_HORA; i++) assert.ok(cc.generar('k4', i * 61_000).codigo);
+    assert.equal(cc.generar('k4', cc.MAX_CODIGOS_HORA * 61_000).bloqueado, true);
+    assert.ok(cc.generar('k4', 3600_000 + cc.MAX_CODIGOS_HORA * 61_000).codigo, 'pasada la hora se puede de nuevo');
+  });
+  test('el código de una empresa no sirve para otra', () => {
+    cc._reiniciar();
+    const { codigo } = cc.generar(cc.claveEmpresa('A', 2027), 0);
+    assert.equal(cc.revisar(cc.claveEmpresa('B', 2027), codigo, { ahora: 1 }), 'vencido');
+  });
+  test('el correo lleva el código en el cuerpo, NO en el asunto', () => {
+    const m = cc.correoCodigo({ codigo: '482913', razonSocial: 'ALFA <SPA>', anio: 2027 });
+    assert.ok(m.html.includes('482913'));
+    assert.ok(!m.subject.includes('482913'));
+    assert.ok(m.subject.includes('2026'));
+    assert.ok(m.html.includes('ALFA &lt;SPA&gt;'));
   });
 });

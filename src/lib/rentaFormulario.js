@@ -86,13 +86,16 @@ export const validarRenta = (entrada = {}, ficha = {}) => {
   const sociosOk = Number.isInteger(cantidadSocios) && cantidadSocios >= 1 && cantidadSocios <= MAX_SOCIOS;
   if (!sociosOk) e.cantidadSocios = 'Elige cuántos socios tiene la empresa.';
 
-  // El socio 1 es el representante legal: su RUT y su clave van arriba.
+  // Si el representante legal es socio, es el socio 1: su RUT y su clave van
+  // arriba. Si no lo es (un gerente, 09-12-2026), el socio 1 lleva los suyos.
+  // Sin la respuesta (envíos anteriores) se entiende que sí.
+  const repEsSocio = f.repEsSocio !== false;
   const socios = [];
   const clavesSocios = {};
   for (let i = 1; i <= (sociosOk ? cantidadSocios : 0); i++) {
     const s = (Array.isArray(f.socios) ? f.socios[i - 1] : null) || {};
     const fila = { retiros: monto(`retiros${i}`, s.retiros) };
-    if (i > 1) {
+    if (i > 1 || !repEsSocio) {
       fila.rut = rut(`rutSocio${i}`, s.rut);
       if (clave(s.clave)) clavesSocios[`socio${i}`] = clave(s.clave);
     }
@@ -123,7 +126,7 @@ export const validarRenta = (entrada = {}, ficha = {}) => {
   return {
     errores: e,
     datos: {
-      correo: correo || null, rutRepresentante, cantidadSocios, socios,
+      correo: correo || null, rutRepresentante, repEsSocio, cantidadSocios, socios,
       participaOtras, otrosIngresos, detalleOtrosIngresos,
       trabajadores, remuneraciones, pagaArriendo, arriendo, rolPropiedad, rutPropietario,
       gastosNoFacturados, clavesEnviadas: Object.keys(claves),
@@ -135,7 +138,9 @@ export const validarRenta = (entrada = {}, ficha = {}) => {
 // Cómo se ve cada cliente en el panel.
 export const ESTADO_RENTA = {
   sin_abrir: { label: 'Sin abrir', punto: 'bg-slate-300',   badge: 'bg-white text-slate-500 ring-slate-200' },
-  abierto:   { label: 'Lo abrió',  punto: 'bg-amber-500',   badge: 'bg-amber-50 text-amber-700 ring-amber-200' },
+  // Desde el 09-12-2026 «abierto» = EMPEZÓ a llenarlo (escribió algo). Buscar
+  // el RUT ya no cuenta: lo hace cualquiera, también el equipo probando.
+  abierto:   { label: 'Lo empezó', punto: 'bg-amber-500',  badge: 'bg-amber-50 text-amber-700 ring-amber-200' },
   recibido:  { label: 'Recibido',  punto: 'bg-sky-500',     badge: 'bg-sky-50 text-sky-700 ring-sky-200' },
   revisado:  { label: 'Revisado',  punto: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
 };
@@ -163,7 +168,7 @@ export const grupoRenta = ({ contratoRenta, enCartera, activo }) => {
 };
 
 export const TIPO_EVENTO_RENTA = {
-  apertura: 'Abrió el formulario', envio: 'Envió el formulario', reenvio: 'Lo envió de nuevo',
+  apertura: 'Empezó a llenar el formulario', envio: 'Envió el formulario', reenvio: 'Lo envió de nuevo',
   revisado: 'Revisión', novedad: 'Novedad',
 };
 
@@ -185,6 +190,11 @@ export const mensajeRenta = ({ anio, enlace, razonSocial = null }) => [
 const siNoTexto = (v) => (v ? 'Sí' : 'No');
 const estadoClave = (enviada, enFicha) => (enviada ? 'La envió' : enFicha ? 'En la ficha' : 'Falta');
 
+/** El socio 1: el representante legal (si es socio) o el que se escribió aparte. */
+export const socioUno = (d = {}) => (d.repEsSocio === false
+  ? { rut: d.socios?.[0]?.rut || '', esRepresentante: false }
+  : { rut: d.rutRepresentante || '', esRepresentante: true });
+
 /** Una fila por cliente (su último envío). Las claves NUNCA van: solo si están. */
 export const filaExcelRenta = (r, maxSocios = 4) => {
   const d = r.datos || {};
@@ -200,7 +210,11 @@ export const filaExcelRenta = (r, maxSocios = 4) => {
     'Cantidad de Socios': d.cantidadSocios ?? '',
     'RUT Representante Legal': d.rutRepresentante || '',
     'Clave SII Representante Legal': estadoClave(env.includes('representante'), r.tieneClaveRep),
+    '¿Rep. Legal es Socio?': siNoTexto(d.repEsSocio !== false),
   };
+  const uno = socioUno(d);
+  fila['RUT Socio 1'] = d.socios?.length ? uno.rut : '';
+  fila['Clave SII Socio 1'] = !d.socios?.length ? '' : uno.esRepresentante ? 'La del representante' : estadoClave(env.includes('socio1'), false);
   for (let i = 2; i <= maxSocios; i++) {
     fila[`RUT Socio ${i}`] = socios[i - 1]?.rut || '';
     fila[`Clave SII Socio ${i}`] = socios[i - 1] ? estadoClave(env.includes(`socio${i}`), false) : '';

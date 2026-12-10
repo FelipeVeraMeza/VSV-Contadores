@@ -51,6 +51,20 @@ Archivos: `src/components/publico/FormularioRenta.jsx`, `src/components/Operacio
 - Aplicar la migración (con OK de Felipe), probar en el navegador con datos reales y recién ahí subir.
 - La lista de contratos de Felipe: cruzar por RUT con el respaldo y marcar con `marcarContratada(via 'lista')`.
 
+## Auditoría del 09-12-2026 · arreglos hechos (en local, sin subir)
+
+- **Corregir pide código:** un envío ya hecho solo se corrige con un código de 6 dígitos que llega al correo de la FICHA (en una externa, al de su primer envío). Vale 30 min, 5 intentos, otro recién al minuto y máx. 5 por hora; se guarda en memoria (`src/services/renta/codigoCorreccion.js`), solo su hash. Rutas `POST /api/renta/publico/codigo` y `/codigo/verificar`. Sin correo en la ficha → la corrección la hace el equipo.
+- **La búsqueda por RUT dice menos:** ya no devuelve giro ni si hay claves en la ficha; límite 15 búsquedas / 15 min por IP. La página pide las claves «solo si cambiaron».
+- **«Lo abrió» → «Lo empezó»:** se anota en `POST /publico/abrio` cuando el cliente escribe el primer dato, no al buscar el RUT.
+- **Pasar a la ficha:** botón del equipo (`POST /api/renta/formularios/:id/claves/a-ficha`): clave empresa → `web_password_encrypted`, representante → `sii_password_encrypted` (+ RUT del representante si lo cambió). Las claves pasadas SALEN del formulario (envíos hasta esa versión). Las de socios se quedan.
+- **Alta de externa:** guarda el régimen que contestó y pasa sus claves a la ficha nueva (no a una que ya existía).
+- **Externa descartada que vuelve:** revive solo la de ese año.
+- **Flow paga otro monto:** además de la nota, una tarea alta (una sola por orden).
+- **Representante que no es socio:** pregunta nueva; si no lo es, el socio 1 da RUT y clave (`repEsSocio`, `socioUno`). Excel con «RUT Socio 1».
+- **Borrador:** lo escrito queda en el navegador (sin claves) y se recupera al volver.
+- Pruebas: 122 en verde (64 puras + 58 contra PGlite); consultas nuevas preparadas contra producción; recorrido en navegador 23/23.
+- **No cambiado, a decidir:** el corte de año en septiembre; el módulo solo para administradores (`requireAdmin`); las 4 pestañas viejas sin uso.
+
 ## Cuidado (ya pasó antes)
 
 - Una externa dada de alta como «cliente activo» cae en el Cobro del Mes y en el F29: crearla sin plan mensual y con «no declara F29».

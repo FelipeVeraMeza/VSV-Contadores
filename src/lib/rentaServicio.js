@@ -13,7 +13,7 @@
 //     manda el link;
 //   · recordatorios con un botón, prueba primero; quien envió o pagó sale solo.
 // ============================================================================
-import { leerMonto, validarRenta } from './rentaFormulario.js';
+import { leerMonto, socioUno, validarRenta } from './rentaFormulario.js';
 
 // ---------------------------------------------------------------------------
 // EL PRECIO
@@ -199,6 +199,9 @@ export const REGIMENES = [
 
 const texto = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
+/** El régimen que contestó la externa, para su ficha al darla de alta. «No sé» o nada → «Por definir». */
+export const regimenParaFicha = (r) => (REGIMENES.includes(r) && r !== 'No sé' ? r : 'Por definir');
+
 /** 'AAAA-MM-DD' real, entre 1900 y hoy. */
 const fechaValida = (v, hoy) => {
   const t = texto(v, 10);
@@ -276,7 +279,11 @@ export const filaExcelExterna = (r, maxSocios = 4) => {
     'Cantidad de Socios': d.cantidadSocios ?? '',
     'RUT Representante Legal': d.rutRepresentante || '',
     'Clave SII Representante Legal': estadoClave(env.includes('representante')),
+    '¿Rep. Legal es Socio?': siNoTexto(d.repEsSocio !== false),
   };
+  const uno = socioUno(d);
+  fila['RUT y Clave SII Socio 1'] = !socios.length ? ''
+    : uno.esRepresentante ? `${uno.rut} · la del representante` : `${uno.rut} · clave: ${estadoClave(env.includes('socio1'))}`;
   for (let i = 2; i <= maxSocios; i++) {
     const s = socios[i - 1];
     fila[`RUT y Clave SII Socio ${i}`] = s ? `${s.rut || ''} · clave: ${estadoClave(env.includes(`socio${i}`))}` : '';

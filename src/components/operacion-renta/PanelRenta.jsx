@@ -19,7 +19,7 @@ import { formatRut } from '@/lib/rut';
 import { numeroParaWhatsapp } from '@/lib/whatsapp';
 import { FRONTEND_URL } from '../../../config.js';
 import {
-    agregarNovedadRentaApi, clavesRentaApi, clienteRentaApi, panelRentaApi, respuestasRentaApi, revisadoRentaApi,
+    agregarNovedadRentaApi, clavesAFichaRentaApi, clavesRentaApi, clienteRentaApi, panelRentaApi, respuestasRentaApi, revisadoRentaApi,
 } from '@/services/rentaService';
 import { AgregarEmpresa, BotonRecordatorios, EtiquetaServicio, SeccionServicio, useCuentaServicio } from './ServicioRenta';
 
@@ -249,11 +249,11 @@ export const DashboardRenta = ({ sid, data, anio, onAbrir, onIr, onAbrirExterna 
                             detalle={`Enviado el ${fechaCorta(c.enviadoAt)}${c.version > 1 ? ` · ${c.version} envíos` : ''}`}
                             derecha={diasDesde(c.enviadoAt) > 0 ? `esperando ${haceCuanto(c.enviadoAt).replace('hace ', '')}` : 'hoy'} />
                     ))} />
-                <ListaTrabajo titulo="Lo abrieron y no lo enviaron" total={seguimiento.length}
+                <ListaTrabajo titulo="Lo empezaron y no lo enviaron" total={seguimiento.length}
                     vacio="Nadie quedó a medias." onVerTodas={() => onIr('clientes', { estado: 'abierto' })}
                     filas={seguimiento.slice(0, N).map((c) => (
                         <FilaTrabajo key={c.id} titulo={c.razonSocial} onClick={() => onAbrir(c)}
-                            detalle={`Lo abrió ${haceCuanto(c.abiertoAt)}`}
+                            detalle={`Lo empezó ${haceCuanto(c.abiertoAt)}`}
                             acciones={<BotonIcono titulo="Recordarle por WhatsApp" href={linkWhatsapp(mensajeDe(anio, c), c.telefono)}><MessageCircle size={15} /></BotonIcono>} />
                     ))} />
             </div>
@@ -447,8 +447,8 @@ export const NovedadesRenta = ({ data, anio, onAbrir }) => {
 // FORMULARIO · el link, el mensaje para mandarlo y lo que se pregunta
 // ---------------------------------------------------------------------------
 const PREGUNTAS = [
-    ['Datos de la empresa', 'Correo, RUT del representante legal y claves del SII de la empresa y del representante. Lo que ya está en la ficha aparece confirmado, tapado, y solo se cambia si el cliente lo pide.'],
-    ['Socios', 'Cantidad de socios; RUT, clave del SII y total de retiros de cada uno; participación en otras empresas; otros ingresos con su detalle y monto anual.'],
+    ['Datos de la empresa', 'Correo y RUT del representante legal: lo que ya está en la ficha aparece confirmado, tapado, y solo se cambia si el cliente lo pide. Claves del SII de la empresa y del representante, solo si cambiaron o nunca las dio (la página no dice si la ficha ya las tiene).'],
+    ['Socios', 'Cantidad de socios; si el representante legal es socio (si no, el socio 1 da su RUT y clave); RUT, clave del SII y total de retiros de cada uno; participación en otras empresas; otros ingresos con su detalle y monto anual.'],
     ['Gastos del año', 'Trabajadores y total de remuneraciones; arriendo con ROL y RUT del propietario; gastos sin factura.'],
 ];
 
@@ -483,9 +483,12 @@ export const FormularioEnlace = ({ anio }) => {
                 <ul className="list-disc space-y-1 pl-5 text-[13px] text-slate-600">
                     <li>El cliente entra con el RUT de su empresa; no necesita cuenta.</li>
                     <li>Es un solo link para todos. Si el RUT no está entre nuestros clientes, le aparece el formulario para empresas nuevas y queda en «Externas» para que el equipo la dé de alta.</li>
-                    <li>Se responde una vez por año tributario. Si lo envía de nuevo, queda como otro envío y el anterior se conserva.</li>
+                    <li>Se responde una vez por año tributario. Para corregirlo, el cliente recibe un código en el correo que tenemos en la ficha: con solo el RUT nadie puede cambiar lo enviado. Si la ficha no tiene correo, la corrección se hace con el equipo.</li>
+                    <li>Cada corrección queda como otro envío y el anterior se conserva.</li>
+                    <li>Lo que va escribiendo se guarda en su navegador (sin claves) por si cierra la página.</li>
+                    <li>«Lo empezó» se marca cuando el cliente escribe el primer dato, no al buscar el RUT.</li>
                     <li>Las respuestas no cambian la ficha del cliente: quedan aquí para que el equipo las revise.</li>
-                    <li>Las claves se guardan cifradas. Cada vez que alguien las mira, queda registrado.</li>
+                    <li>Las claves se guardan cifradas y cada vez que alguien las mira queda registrado. Con «Pasar a la ficha» quedan en la ficha del cliente y salen del formulario.</li>
                 </ul>
             </Seccion>
         </div>
@@ -496,7 +499,8 @@ export const FormularioEnlace = ({ anio }) => {
 // DETALLE DE UN CLIENTE (panel lateral)
 // ---------------------------------------------------------------------------
 const Respuestas = ({ datos: d, empresa }) => {
-    const clave = (k, enFicha) => (d.clavesEnviadas.includes(k) ? 'La envió' : enFicha ? 'En la ficha' : <span className="text-red-600">Falta</span>);
+    const clave = (k, enFicha) => (d.clavesEnFicha?.includes(k) ? <span className="text-emerald-700">La envió · pasada a la ficha</span>
+        : d.clavesEnviadas.includes(k) ? 'La envió' : enFicha ? 'En la ficha' : <span className="text-red-600">Falta</span>);
     const cambio = (c) => (d.cambios.includes(c) ? <span className="text-amber-700"> · distinto a la ficha</span> : null);
     return (
         <>
@@ -507,10 +511,11 @@ const Respuestas = ({ datos: d, empresa }) => {
             <Dato label="Clave SII representante">{clave('representante', empresa.tieneClaveRep)}</Dato>
             <p className="pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Socios</p>
             <Dato label="Cantidad de socios">{d.cantidadSocios}</Dato>
+            <Dato label="Representante legal es socio">{d.repEsSocio === false ? <span className="text-amber-700">No: el socio 1 es otra persona</span> : 'Sí (socio 1)'}</Dato>
             {d.socios.map((s, i) => (
                 <React.Fragment key={i}>
-                    {i > 0 && <Dato label={`RUT socio ${i + 1}`}>{formatRut(s.rut)}</Dato>}
-                    {i > 0 && <Dato label={`Clave SII socio ${i + 1}`}>{clave(`socio${i + 1}`, false)}</Dato>}
+                    {(i > 0 || s.rut) && <Dato label={`RUT socio ${i + 1}`}>{formatRut(s.rut)}</Dato>}
+                    {(i > 0 || s.rut) && <Dato label={`Clave SII socio ${i + 1}`}>{clave(`socio${i + 1}`, false)}</Dato>}
                     <Dato label={`Retiros socio ${i + 1}`}>{clp(s.retiros)}</Dato>
                 </React.Fragment>
             ))}
@@ -550,6 +555,19 @@ export const DetalleRenta = ({ sid, cliente, anio, onCerrar }) => {
     };
     const f = data && (data.formularios.find((x) => x.id === elegido) || data.formularios[0]);
     const esUltimo = f && f.id === data.formularios[0].id;
+    // «Pasar a la ficha»: las claves de la empresa o del representante que sigan
+    // en el formulario, o el RUT del representante si el cliente lo cambió.
+    const porPasar = f ? ['empresa', 'representante'].filter((k) => f.datos.clavesEnviadas.includes(k) && !f.datos.clavesEnFicha?.includes(k)) : [];
+    const pasarAFicha = () => {
+        const que = [...porPasar.map((k) => `la clave ${k === 'empresa' ? 'de la empresa' : 'del representante legal'}`),
+            ...(f.datos.cambios?.includes('rutRepresentante') ? ['el RUT del representante legal'] : [])].join(' y ');
+        if (!window.confirm(`Se reemplaza en la ficha de ${cliente.razonSocial}: ${que}.\n\nPruébalas antes en el SII: si están mal, el F29 y los robots dejan de entrar.\n\nDespués de pasarlas, las claves ya no quedan en el formulario.`)) return;
+        hacer('a-ficha', async () => {
+            await clavesAFichaRentaApi(sid, f.id);
+            setClaves(null);
+            toast({ title: 'Listo: quedó en la ficha', description: que });
+        });
+    };
     const mensaje = mensajeDe(anio, cliente);
 
     return (
@@ -574,11 +592,14 @@ export const DetalleRenta = ({ sid, cliente, anio, onCerrar }) => {
                 {f && (
                     <Seccion titulo={`Respuestas · ${fechaHora(f.createdAt)}`} extra={
                         <div className="flex gap-2">
-                            {f.datos.clavesEnviadas.length > 0 && (
+                            {f.datos.clavesEnviadas.some((k) => !f.datos.clavesEnFicha?.includes(k)) && (
                                 <Boton cargando={ocupado === 'claves'} onClick={() => (claves ? setClaves(null)
                                     : hacer('claves', async () => setClaves((await clavesRentaApi(sid, f.id)).claves)))}>
                                     {claves ? 'Ocultar claves' : 'Ver claves'}
                                 </Boton>
+                            )}
+                            {porPasar.length > 0 && (
+                                <Boton cargando={ocupado === 'a-ficha'} onClick={pasarAFicha}>Pasar a la ficha</Boton>
                             )}
                             {esUltimo && (
                                 <Boton primario={!f.revisadoAt} cargando={ocupado === 'revisado'}
@@ -616,7 +637,7 @@ export const DetalleRenta = ({ sid, cliente, anio, onCerrar }) => {
                             <button type="submit" disabled={!novedad.trim() || ocupado === 'novedad'}
                                 className="shrink-0 rounded-lg bg-slate-900 px-3 text-xs font-medium text-white disabled:opacity-50">Agregar</button>
                         </form>
-                        {!data.eventos.length && <p className="text-[13px] text-slate-500">Todavía no abre el formulario.</p>}
+                        {!data.eventos.length && <p className="text-[13px] text-slate-500">Todavía no empieza el formulario.</p>}
                         <ol>
                             {data.eventos.map((ev) => (
                                 <li key={ev.id} className="flex justify-between gap-3 border-b border-slate-100 py-1.5 text-[13px] last:border-0">

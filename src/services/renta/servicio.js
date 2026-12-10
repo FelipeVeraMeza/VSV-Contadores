@@ -26,7 +26,7 @@ import { cleanRut, formatRut } from '../../lib/rut.js';
 import { anioTributarioActual } from '../../lib/rentaFormulario.js';
 import {
   correosDe, datosFacturaRenta, estadoServicio, glosaRenta, grupoServicio, leerPrecioNeto, mensajeLinkPago,
-  motivoSinRecordatorio, precioSugerido, servicioContratado, totalConIva, VIA_CONTRATO,
+  motivoSinRecordatorio, precioSugerido, regimenParaFicha, servicioContratado, totalConIva, VIA_CONTRATO,
 } from '../../lib/rentaServicio.js';
 
 export class ErrorRenta extends Error {
@@ -297,7 +297,20 @@ export async function alConfirmarPagoFlow(pago, deps = {}) {
     const ctx = { organizacionId: k.organizacion_id, empresaId: k.empresa_id, anio: k.anio_tributario };
     const esperado = k.precio_neto ? totalConIva(k.precio_neto) : null;
     if (esperado === null || Math.round(Number(pago.monto)) !== esperado) {
-      await anotarEvento(c, { ...ctx, tipo: 'pago', texto: `Flow informó un pago de ${pesos(pago.monto)} y el link era por ${pesos(esperado)}: revisar antes de facturar.` });
+      // Una nota en el historial se pierde: queda además una TAREA (09-12-2026).
+      // Flow avisa más de una vez y «¿Pagó?» vuelve a preguntar: una sola vez por orden.
+      const texto = `Flow informó un pago de ${pesos(pago.monto)} (orden ${pago.commerce_order || '—'}) y el link era por ${pesos(esperado)}: revisar antes de facturar.`;
+      const { rows: [ya] } = await c.query(
+        `SELECT 1 FROM renta_evento WHERE empresa_id = $1 AND anio_tributario = $2 AND tipo = 'pago' AND texto = $3 LIMIT 1`,
+        [k.empresa_id, k.anio_tributario, texto]);
+      if (!ya) {
+        await anotarEvento(c, { ...ctx, tipo: 'pago', texto });
+        await crearTarea(c, {
+          ...ctx, prioridad: 'alta',
+          titulo: `Operación Renta · ${k.razon_social}: pago de Flow por un monto distinto`,
+          descripcion: `${texto}\n\nLa renta NO quedó pagada y la factura NO se emitió. Revisa el pago en Flow: si corresponde, marca la renta contratada a mano y emite la factura por el monto pagado; si no, devuélvelo.`,
+        });
+      }
       return { k, recien: false, revisar: true };
     }
     const antes = k.estado;
@@ -625,6 +638,102 @@ export async function hizoPrueba({ usuarioId, tipo, anio }) {
 }
 
 // ---------------------------------------------------------------------------
+// LAS CLAVES DEL FORMULARIO → LA FICHA · 09-12-2026
+// ---------------------------------------------------------------------------
+// Antes había que copiarlas a mano y quedaban para siempre en cada envío. Ahora
+// el equipo las pasa con un botón (después de probarlas en el SII) y, al
+// pasarlas, SALEN del formulario: queda una sola copia, la de la ficha.
+// Columnas de la ficha (las mismas que lee el formulario público):
+//   empresa       → empresa_credenciales.web_password_encrypted
+//   representante → empresa_credenciales.sii_password_encrypted (entra con el RUT del representante)
+// Las de los socios no tienen lugar en la ficha: se quedan en el formulario.
+const nombreClave = (t) => (t === 'empresa' ? 'la clave de la empresa' : 'la clave del representante legal');
+
+/** Escribe en la ficha las claves que vengan. Devuelve cuáles pasó. */
+export async function pasarClavesAFicha(c, { empresaId, claves = {}, rutRepresentante = null }) {
+  const web = claves.empresa ? encrypt(String(claves.empresa)) : null;
+  const sii = claves.representante ? encrypt(String(claves.representante)) : null;
+  if ((claves.empresa && !web) || (claves.representante && !sii)) throw new Error('No se pudieron cifrar las claves.');
+  if (web || sii) {
+    await c.query(
+      `INSERT INTO empresa_credenciales (empresa_id, sii_rut_encrypted, sii_email_encrypted, sii_password_encrypted, web_password_encrypted)
+       SELECT e.id, COALESCE(e.rut_encrypted, ''), '', COALESCE($2::text, ''), COALESCE($3::text, '') FROM empresa e WHERE e.id = $1
+       ON CONFLICT (empresa_id) DO UPDATE SET
+          sii_password_encrypted = COALESCE($2::text, empresa_credenciales.sii_password_encrypted),
+          web_password_encrypted = COALESCE($3::text, empresa_credenciales.web_password_encrypted),
+          updated_at = NOW()`,
+      [empresaId, sii, web]);
+  }
+  if (rutRepresentante) {
+    const limpio = cleanRut(rutRepresentante);
+    await c.query(`UPDATE empresa SET rut_rep_encrypted = $2, rut_rep_hash = $3 WHERE id = $1`,
+      [empresaId, encrypt(limpio), generateHash(limpio)]);
+  }
+  return [web && 'empresa', sii && 'representante'].filter(Boolean);
+}
+
+/**
+ * Saca esas claves de los envíos del año (hasta `hastaVersion`: una más nueva
+ * no se toca) y deja anotado en cada uno que quedaron en la ficha.
+ */
+export async function quitarClavesPasadas(c, { empresaId, anio, tipos, usuario, hastaVersion = null }) {
+  const { rows } = await c.query(
+    `SELECT id, claves_encrypted, datos FROM renta_formulario
+      WHERE empresa_id = $1 AND anio_tributario = $2 AND claves_encrypted IS NOT NULL
+        AND ($3::int IS NULL OR version <= $3::int)
+      FOR UPDATE`, [empresaId, anio, hastaVersion]);
+  for (const r of rows) {
+    const claro = decrypt(r.claves_encrypted);
+    if (!claro) throw new Error('No se pudieron descifrar las claves.');
+    const todas = JSON.parse(claro);
+    const quitadas = tipos.filter((t) => t in todas);
+    if (!quitadas.length) continue;
+    for (const t of quitadas) delete todas[t];
+    const resto = Object.keys(todas).length ? encrypt(JSON.stringify(todas)) : null;
+    if (Object.keys(todas).length && !resto) throw new Error('No se pudieron cifrar las claves.');
+    const d = r.datos || {};
+    await c.query(`UPDATE renta_formulario SET claves_encrypted = $2, datos = $3::jsonb WHERE id = $1`, [r.id, resto, JSON.stringify({
+      ...d,
+      clavesEnFicha: [...new Set([...(d.clavesEnFicha || []), ...quitadas])],
+      clavesEnFichaAt: new Date().toISOString(),
+      clavesEnFichaPor: nombre(usuario),
+    })]);
+  }
+}
+
+/**
+ * «Pasar a la ficha» de un envío: sus claves de la empresa y del representante
+ * y, si el cliente cambió el RUT del representante, también ese RUT (con él se
+ * entra al SII). `formulario` ya viene revisado (organización y cartera).
+ */
+export async function clavesAFicha({ formulario, usuario }) {
+  if (!formulario.empresa_id) throw new ErrorRenta('Primero da de alta la empresa en el CRM.', 409);
+  return enTransaccion(async (c) => {
+    const { rows: [f] } = await c.query(`SELECT * FROM renta_formulario WHERE id = $1 FOR UPDATE`, [formulario.id]);
+    const claro = f.claves_encrypted ? decrypt(f.claves_encrypted) : null;
+    if (f.claves_encrypted && !claro) throw new Error('No se pudieron descifrar las claves.');
+    const claves = claro ? JSON.parse(claro) : {};
+    const d = f.datos || {};
+    const rutRep = d.cambios?.includes('rutRepresentante') && d.rutRepresentante && !d.rutRepEnFicha ? d.rutRepresentante : null;
+    if (!claves.empresa && !claves.representante && !rutRep) {
+      throw new ErrorRenta('Este envío no trae claves de la empresa ni del representante para pasar a la ficha.', 409);
+    }
+    const tipos = await pasarClavesAFicha(c, { empresaId: f.empresa_id, claves, rutRepresentante: rutRep });
+    if (tipos.length) {
+      await quitarClavesPasadas(c, { empresaId: f.empresa_id, anio: f.anio_tributario, tipos, usuario, hastaVersion: f.version });
+    }
+    // El RUT del representante se pasa una vez: un segundo clic no tiene nada que hacer.
+    if (rutRep) await c.query(`UPDATE renta_formulario SET datos = datos || '{"rutRepEnFicha": true}'::jsonb WHERE id = $1`, [f.id]);
+    const partes = [...tipos.map(nombreClave), ...(rutRep ? ['el RUT del representante legal'] : [])];
+    await anotarEvento(c, {
+      organizacionId: f.organizacion_id, empresaId: f.empresa_id, anio: f.anio_tributario, tipo: 'novedad', usuario,
+      texto: `Pasó a la ficha del cliente ${partes.join(' y ')} (envío ${f.version}). Las claves ya no quedan en el formulario.`,
+    });
+    return { pasadas: tipos, rutRepresentante: Boolean(rutRep), descripcion: partes.join(' y ') };
+  });
+}
+
+// ---------------------------------------------------------------------------
 // EXTERNAS · el formulario largo y el alta del equipo
 // ---------------------------------------------------------------------------
 export const hashRut = (rut) => generateHash(cleanRut(rut));
@@ -649,12 +758,17 @@ export async function externasDelAnio({ organizacionId, anio, soloPendientes = f
  */
 export async function darDeAltaExterna({ organizacionId, formularioId, usuario }) {
   return enTransaccion(async (c) => {
-    const { rows: [f] } = await c.query(
+    const { rows: [elegido] } = await c.query(
       `SELECT * FROM renta_formulario WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid FOR UPDATE`,
       [formularioId, organizacionId || null]);
-    if (!f || !f.alta_estado) throw new ErrorRenta('Ese formulario no existe.', 404);
-    if (f.alta_estado !== 'por_dar_de_alta' || f.empresa_id) throw new ErrorRenta('Esa externa ya fue resuelta.', 409);
-    await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`renta-ext:${f.rut_hash}`]);
+    if (!elegido || !elegido.alta_estado) throw new ErrorRenta('Ese formulario no existe.', 404);
+    if (elegido.alta_estado !== 'por_dar_de_alta' || elegido.empresa_id) throw new ErrorRenta('Esa externa ya fue resuelta.', 409);
+    await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`renta-ext:${elegido.rut_hash}`]);
+    // La ficha nace con su ÚLTIMO envío (el botón puede venir de uno anterior).
+    const { rows: [f] } = await c.query(
+      `SELECT * FROM renta_formulario WHERE rut_hash = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid AND empresa_id IS NULL
+          AND anio_tributario = $3
+        ORDER BY version DESC LIMIT 1`, [elegido.rut_hash, organizacionId || null, elegido.anio_tributario]);
     const rut = decrypt(f.rut_encrypted);
     if (!rut) throw new Error('No se pudo leer el RUT de la externa.');
     const d = f.datos || {};
@@ -663,21 +777,28 @@ export async function darDeAltaExterna({ organizacionId, formularioId, usuario }
       `SELECT id, razon_social FROM empresa WHERE rut_hash = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid LIMIT 1`,
       [f.rut_hash, organizacionId || null]);
     let empresaId = existe?.id;
+    let clavesPasadas = [];
     if (!empresaId) {
       const rutRep = d.rutRepresentante ? cleanRut(d.rutRepresentante) : null;
       const { rows: [nueva] } = await c.query(
         `INSERT INTO empresa (razon_social, rut_encrypted, rut_hash, giro, regimen_tributario, email_corporativo,
                               rut_rep_encrypted, rut_rep_hash, organizacion_id, activo, en_cartera, es_nuevo)
-         VALUES ($1, $2, $3, 'Por definir', 'Por definir', $4, $5, $6, $7::uuid, true, true, true)
+         VALUES ($1, $2, $3, 'Por definir', $8, $4, $5, $6, $7::uuid, true, true, true)
          RETURNING id`,
         [f.razon_social, encrypt(cleanRut(rut)), f.rut_hash, d.correo || null,
-         rutRep ? encrypt(rutRep) : null, rutRep ? generateHash(rutRep) : null, organizacionId || null]);
+         rutRep ? encrypt(rutRep) : null, rutRep ? generateHash(rutRep) : null, organizacionId || null,
+         // El régimen que contestó (09-12-2026); antes quedaba «Por definir» igual.
+         regimenParaFicha(d.regimenTributario)]);
       empresaId = nueva.id;
       // Sin F29: la ficha tributaria lo dice. Solo a la empresa recién creada:
       // si ya existía (un cliente de verdad), su ficha no se toca.
       await c.query(
         `INSERT INTO empresa_ficha_tributaria (empresa_id, organizacion_id, declara_f29) VALUES ($1, $2::uuid, false)
          ON CONFLICT (empresa_id) DO NOTHING`, [empresaId, organizacionId || null]);
+      // Sus claves del SII pasan a la ficha nueva (09-12-2026): no hay nada que
+      // pisar. A una ficha que ya existía NO: ahí el equipo usa «Pasar a la ficha».
+      const claves = f.claves_encrypted ? JSON.parse(decrypt(f.claves_encrypted) || '{}') : {};
+      clavesPasadas = await pasarClavesAFicha(c, { empresaId, claves });
     }
     // Sus envíos pasan a la ficha, numerados después de los que ya tuviera.
     await c.query(
@@ -687,15 +808,18 @@ export async function darDeAltaExterna({ organizacionId, formularioId, usuario }
                                                WHERE x.empresa_id = $1 AND x.anio_tributario = r.anio_tributario), 0)
         WHERE r.rut_hash = $2 AND r.organizacion_id IS NOT DISTINCT FROM $3::uuid AND r.empresa_id IS NULL`,
       [empresaId, f.rut_hash, organizacionId || null, nombre(usuario)]);
+    if (clavesPasadas.length) {
+      await quitarClavesPasadas(c, { empresaId, anio: f.anio_tributario, tipos: clavesPasadas, usuario });
+    }
     await contratoBloqueado(c, { organizacionId, empresaId, anio: f.anio_tributario });
     const ctx = { organizacionId, empresaId, anio: f.anio_tributario };
     await anotarEvento(c, { ...ctx, tipo: 'envio', texto: 'Envió el formulario de externas (antes de tener ficha)', en: f.created_at });
     await anotarEvento(c, {
       ...ctx, tipo: 'servicio', usuario,
       texto: existe ? `Ya estaba en el CRM como «${existe.razon_social}»: sus respuestas quedaron en esa ficha. Renta por contratar.`
-        : 'Dada de alta en el CRM desde el formulario de externas: sin plan mensual y sin F29. Renta por contratar.',
+        : `Dada de alta en el CRM desde el formulario de externas: sin plan mensual y sin F29. Renta por contratar.${clavesPasadas.length ? ` Claves del SII en la ficha: ${clavesPasadas.map(nombreClave).join(' y ')}.` : ''}`,
     });
-    return { empresaId, yaExistia: Boolean(existe) };
+    return { empresaId, yaExistia: Boolean(existe), clavesPasadas };
   });
 }
 

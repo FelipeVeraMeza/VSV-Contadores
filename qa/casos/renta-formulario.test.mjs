@@ -7,7 +7,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  anioDeLaRenta, anioTributarioActual, estadoRenta, grupoRenta, filaExcelRenta, leerMonto, mensajeRenta, taparCorreo, taparRut, validarRenta,
+  ESTADO_RENTA, anioDeLaRenta, anioTributarioActual, estadoRenta, grupoRenta, filaExcelRenta, leerMonto, mensajeRenta, socioUno, taparCorreo, taparRut, validarRenta,
 } from '../../src/lib/rentaFormulario.js';
 
 const FICHA = { tieneCorreo: true, tieneRutRep: true };
@@ -53,6 +53,32 @@ describe('Respuestas', () => {
   test('basura no lo hace reventar', () => { for (const v of [null, 'x', [], { socios: 'x', cantidadSocios: 1e9 }]) assert.ok(Object.keys(validarRenta(v).errores).length); });
 });
 
+// 09-12-2026: el representante legal no siempre es socio (un gerente).
+describe('Representante legal que no es socio', () => {
+  test('sin decir nada (envíos anteriores) se entiende que es el socio 1: no pide RUT del socio 1', () => {
+    assert.deepEqual(errores({}), []);
+    assert.equal(validarRenta(BASE, FICHA).datos.repEsSocio, true);
+  });
+  test('si NO es socio, el socio 1 lleva su RUT', () => assert.deepEqual(errores({ repEsSocio: false }), ['rutSocio1']));
+  test('…y su clave sale aparte como socio1', () => {
+    const r = validarRenta({ ...BASE, repEsSocio: false, socios: [{ retiros: '0', rut: '11111111-1', clave: 'clave-socio' }] }, FICHA);
+    assert.deepEqual(r.errores, {});
+    assert.equal(r.datos.socios[0].rut, '11111111-1');
+    assert.equal(r.datos.repEsSocio, false);
+    assert.deepEqual(r.claves, { socio1: 'clave-socio' });
+    assert.ok(!JSON.stringify(r.datos).includes('clave-socio'));
+  });
+  test('si es socio, lo que venga en el socio 1 no se guarda (su RUT es el del representante)', () => {
+    const r = validarRenta({ ...BASE, socios: [{ retiros: '0', rut: '11111111-1', clave: 'x' }] }, FICHA);
+    assert.equal(r.datos.socios[0].rut, undefined);
+    assert.deepEqual(r.claves, {});
+  });
+  test('socioUno: el representante, o el socio 1 escrito aparte', () => {
+    assert.deepEqual(socioUno({ rutRepresentante: '12345678-5', socios: [{}] }), { rut: '12345678-5', esRepresentante: true });
+    assert.deepEqual(socioUno({ repEsSocio: false, rutRepresentante: '12345678-5', socios: [{ rut: '11111111-1' }] }), { rut: '11111111-1', esRepresentante: false });
+  });
+});
+
 describe('Excel y mensaje', () => {
   const r = {
     anio: 2027, rut: '76.123.456-0', razonSocial: 'ALFA SPA', version: 2, createdAt: '2026-12-04T15:00:00Z',
@@ -73,6 +99,15 @@ describe('Excel y mensaje', () => {
     assert.equal(f['Clave SII Representante Legal'], 'Falta');
     assert.equal(f['Clave SII Socio 2'], 'La envió');
   });
+  test('el socio 1: el representante, o su propio RUT si el representante no es socio', () => {
+    assert.equal(f['¿Rep. Legal es Socio?'], 'Sí');
+    assert.equal(f['RUT Socio 1'], '12345678-5');
+    assert.equal(f['Clave SII Socio 1'], 'La del representante');
+    const g = filaExcelRenta({ ...r, datos: { ...r.datos, repEsSocio: false, clavesEnviadas: ['socio1'], socios: [{ rut: '22222222-2', retiros: 1 }, r.datos.socios[1]] } });
+    assert.equal(g['¿Rep. Legal es Socio?'], 'No');
+    assert.equal(g['RUT Socio 1'], '22222222-2');
+    assert.equal(g['Clave SII Socio 1'], 'La envió');
+  });
   test('el mensaje lleva el link y el año de los datos', () => {
     const m = mensajeRenta({ anio: 2027, enlace: 'https://x/formulario-renta', razonSocial: 'ALFA SPA' });
     assert.ok(m.includes('https://x/formulario-renta') && m.includes('Operación Renta 2026') && m.includes('diciembre de 2026') && m.includes('ALFA SPA'));
@@ -90,7 +125,8 @@ describe('Internas y externas', () => {
 });
 
 describe('Estado en el panel', () => {
-  test('sin abrir → lo abrió → recibido → revisado', () => {
+  test('«abierto» se muestra como «Lo empezó» (escribió algo; buscar el RUT no cuenta)', () => assert.equal(ESTADO_RENTA.abierto.label, 'Lo empezó'));
+  test('sin abrir → lo empezó → recibido → revisado', () => {
     assert.equal(estadoRenta({ aperturas: 0 }), 'sin_abrir');
     assert.equal(estadoRenta({ aperturas: 1 }), 'abierto');
     assert.equal(estadoRenta({ aperturas: 1, version: 1 }), 'recibido');

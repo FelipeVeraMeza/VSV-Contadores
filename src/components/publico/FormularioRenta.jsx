@@ -2,11 +2,15 @@
 // Pública (simple-pyme.cl/octopus/formulario-renta): el cliente entra con el RUT
 // de su empresa, sin cuenta. Lo que la oficina ya tiene llega tapado y se puede
 // dejar igual. Reglas: src/lib/rentaFormulario.js; servidor: rentaFormulario.controllers.js
-import React, { useEffect, useState } from 'react';
+//
+// 09-12-2026: corregir un envío pide un código que llega al correo que ya
+// tenemos; lo escrito se guarda como borrador en este navegador (sin claves);
+// «lo abrió» se anota cuando el cliente empieza a escribir.
+import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Loader2 } from 'lucide-react';
 import { API_BASE_URL } from '../../../config.js';
-import { formatRut, validateRut } from '@/lib/rut';
+import { cleanRut, formatRut, validateRut } from '@/lib/rut';
 import { MAX_SOCIOS, leerMonto, validarRenta } from '@/lib/rentaFormulario';
 import { REGIMENES, TIPOS_CONTABILIDAD, validarExterna } from '@/lib/rentaServicio';
 
@@ -16,7 +20,7 @@ const TARJETA = 'rounded-2xl border border-[#e8e2d6] bg-white p-5';
 const ENLACE = 'text-[14px] text-slate-600 underline underline-offset-2';
 const FALTAN = 'Faltan datos por completar. Los marcamos en rojo.';
 const VACIO = {
-  correo: '', claveEmpresa: '', rutRepresentante: '', claveRepresentante: '', cantidadSocios: 1, socios: [{}],
+  correo: '', claveEmpresa: '', rutRepresentante: '', claveRepresentante: '', repEsSocio: true, cantidadSocios: 1, socios: [{}],
   participaOtras: null, otrosIngresos: null, detalleOtrosIngresos: '', trabajadores: '', remuneraciones: '',
   pagaArriendo: null, arriendo: '', rolPropiedad: '', rutPropietario: '', gastosNoFacturados: '',
   // Solo las externas (RUT que no está en el CRM).
@@ -24,6 +28,26 @@ const VACIO = {
   regimenTributario: '', detallePendientes: '',
 };
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+
+// EL BORRADOR · en este navegador, por RUT y año. NUNCA las claves: un
+// computador compartido no puede quedar con la clave del SII de nadie.
+const llaveBorrador = (rut, anio) => `renta-borrador:${cleanRut(rut)}:${anio}`;
+const sinClaves = (f) => ({
+  ...f, claveEmpresa: '', claveRepresentante: '', socios: (f.socios || []).map(({ clave: _, ...s }) => s),
+});
+const leerBorrador = (rut, anio) => {
+  try {
+    const b = JSON.parse(localStorage.getItem(llaveBorrador(rut, anio)) || 'null');
+    if (!b || typeof b !== 'object' || !Array.isArray(b.socios)) return null;
+    return { ...VACIO, ...sinClaves(b) };
+  } catch { return null; }
+};
+const guardarBorrador = (rut, anio, f) => {
+  try { localStorage.setItem(llaveBorrador(rut, anio), JSON.stringify(sinClaves(f))); } catch { /* sin almacenamiento: sigue sin borrador */ }
+};
+const borrarBorrador = (rut, anio) => {
+  try { localStorage.removeItem(llaveBorrador(rut, anio)); } catch { /* nada que borrar */ }
+};
 
 const llamar = async (ruta, cuerpo) => {
   let r;
@@ -36,6 +60,7 @@ const llamar = async (ruta, cuerpo) => {
   if (!r.ok) {
     throw Object.assign(new Error(d.message || 'Algo falló. Intenta de nuevo.'), {
       yaEnviado: d.yaEnviado, errores: d.errores, externa: d.externa, anio: d.anio, enviadoAt: d.enviadoAt, esCliente: d.esCliente,
+      codigoInvalido: d.codigoInvalido,
     });
   }
   return d;
@@ -92,6 +117,11 @@ export default function FormularioRenta() {
   const [ocupado, setOcupado] = useState(false);
   const [listo, setListo] = useState(false);
   const [cambiando, setCambiando] = useState({});
+  // Corregir un envío: { correo (tapado), codigo, error } desde que se pidió el código.
+  const [verif, setVerif] = useState(null);
+  const [recuperado, setRecuperado] = useState(false);
+  // ¿Ya escribió algo? Recién ahí se anota «lo empezó» y se guarda el borrador.
+  const tocado = useRef(false);
 
   useEffect(() => {
     const previo = document.title;
@@ -99,19 +129,60 @@ export default function FormularioRenta() {
     return () => { document.title = previo; };
   }, []);
 
+  const abierta = empresa || externa;
+  useEffect(() => {
+    if (abierta && !listo && tocado.current) guardarBorrador(rut, abierta.anio, f);
+  }, [f]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const recuperar = (anio) => {
+    const b = leerBorrador(rut, anio);
+    if (b) { setF(b); setRecuperado(true); }
+  };
+
   const buscar = async (ev) => {
     ev.preventDefault();
     if (!validateRut(rut)) { setAviso('Revisa el RUT: el dígito verificador no calza.'); return; }
     setAviso(''); setOcupado(true);
     try {
-      setEmpresa(await llamar('/empresa', { rut }));
+      const d = await llamar('/empresa', { rut });
+      recuperar(d.anio);
+      setEmpresa(d);
     } catch (e) {
-      if (e.externa) setExterna({ anio: e.anio, enviadoAt: e.enviadoAt });
+      if (e.externa) { recuperar(e.anio); setExterna({ anio: e.anio, enviadoAt: e.enviadoAt }); }
       else setAviso(e.message);
     } finally { setOcupado(false); }
   };
 
-  const otraEmpresa = () => { setEmpresa(null); setExterna(null); setF(VACIO); setErrores({}); setAviso(''); setCorregir(false); setListo(false); setRut(''); setCambiando({}); };
+  const otraEmpresa = () => {
+    setEmpresa(null); setExterna(null); setF(VACIO); setErrores({}); setAviso(''); setCorregir(false); setListo(false); setRut('');
+    setCambiando({}); setVerif(null); setRecuperado(false); tocado.current = false;
+  };
+
+  const empezarDeCero = () => {
+    borrarBorrador(rut, abierta.anio); setF(VACIO); setErrores({}); setCambiando({}); setRecuperado(false);
+  };
+
+  // CORREGIR: el código va al correo que ya tenemos; sin él no se reemplaza nada.
+  const pedirCodigo = async () => {
+    setAviso(''); setOcupado(true);
+    try {
+      const d = await llamar('/codigo', { rut });
+      setVerif({ correo: d.correo, codigo: '', error: '' });
+    } catch (e) { setAviso(e.message); } finally { setOcupado(false); }
+  };
+
+  const verificarCodigo = async (ev) => {
+    ev.preventDefault();
+    if (!/^\d{6}$/.test(verif.codigo)) { setVerif((v) => ({ ...v, error: 'El código tiene 6 números.' })); return; }
+    setOcupado(true);
+    try {
+      await llamar('/codigo/verificar', { rut, codigo: verif.codigo });
+      setVerif((v) => ({ ...v, error: '' }));
+      setCorregir(true);
+    } catch (e) {
+      setVerif((v) => ({ ...v, error: e.message }));
+    } finally { setOcupado(false); }
+  };
 
   const mostrarErrores = (e) => {
     setErrores(e);
@@ -127,11 +198,15 @@ export default function FormularioRenta() {
     if (Object.keys(r.errores).length) { mostrarErrores(r.errores); return; }
     setErrores({}); setAviso(''); setOcupado(true);
     try {
-      await llamar(externa ? '/enviar-externa' : '/enviar', { rut, respuestas: f, corregir });
+      await llamar(externa ? '/enviar-externa' : '/enviar', { rut, respuestas: f, corregir, ...(corregir ? { codigo: verif?.codigo } : {}) });
+      borrarBorrador(rut, abierta.anio);
       setListo(true);
       window.scrollTo(0, 0);
     } catch (e) {
-      if (e.yaEnviado && externa) setExterna({ ...externa, enviadoAt: new Date().toISOString() });
+      if (e.codigoInvalido) {
+        // Se le venció mientras llenaba: lo escrito sigue (también en el borrador).
+        setCorregir(false); setVerif(null); setAviso(e.message); window.scrollTo(0, 0);
+      } else if (e.yaEnviado && externa) setExterna({ ...externa, enviadoAt: new Date().toISOString() });
       else if (e.yaEnviado) setEmpresa({ ...empresa, enviadoAt: new Date().toISOString() });
       else if (e.esCliente) { otraEmpresa(); setAviso(e.message); }
       else if (e.errores) mostrarErrores(e.errores);
@@ -141,12 +216,23 @@ export default function FormularioRenta() {
 
   // Al corregir un campo se le quita el aviso rojo: no espera al próximo envío.
   const limpiar = (campo) => setErrores((e) => { if (!e[campo]) return e; const { [campo]: _, ...resto } = e; return resto; });
-  const poner = (campo, valor) => { limpiar(campo); setF((x) => ({ ...x, [campo]: valor })); };
+  // La primera vez que escribe algo: «lo empezó» (solo clientes del CRM; sin esperar la respuesta).
+  const tocar = () => {
+    if (tocado.current) return;
+    tocado.current = true;
+    if (empresa) {
+      fetch(`${API_BASE_URL}/renta/publico/abrio`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rut }),
+      }).catch(() => {});
+    }
+  };
+  const poner = (campo, valor) => { tocar(); limpiar(campo); setF((x) => ({ ...x, [campo]: valor })); };
   const ponerSocio = (i, campo, valor) => {
+    tocar();
     limpiar(campo === 'rut' ? `rutSocio${i + 1}` : `${campo}${i + 1}`);
     setF((x) => ({ ...x, socios: x.socios.map((s, n) => (n === i ? { ...s, [campo]: valor } : s)) }));
   };
-  const ponerCantidad = (n) => setF((x) => ({ ...x, cantidadSocios: n, socios: Array.from({ length: n }, (_, i) => x.socios[i] || {}) }));
+  const ponerCantidad = (n) => { tocar(); setF((x) => ({ ...x, cantidadSocios: n, socios: Array.from({ length: n }, (_, i) => x.socios[i] || {}) })); };
 
   // Funciones y no componentes: un componente definido acá adentro se volvería a
   // montar con cada tecla y el campo perdería el foco.
@@ -169,7 +255,6 @@ export default function FormularioRenta() {
     </Campo>
   );
 
-  const abierta = empresa || externa;
   const anioComercial = abierta ? abierta.anio - 1 : null;
   const enviadoAt = empresa?.enviadoAt || externa?.enviadoAt || null;
   const opciones = (campo, label, lista) => (
@@ -183,20 +268,16 @@ export default function FormularioRenta() {
   const clave = { type: 'password', autoComplete: 'new-password', maxLength: 100 };
   const sinClave = 'Si no la tienes a mano, déjala en blanco.';
   // [campo, título, lo que ya tenemos (o nada), campo para cambiarlo, campo si falta]
+  // Las claves NO van acá: la página no dice si la ficha las tiene (09-12-2026).
   const datosEmpresa = empresa ? [
     ['correo', 'Correo electrónico', empresa.correo,
       texto('correo', 'Correo electrónico nuevo', { type: 'email', autoFocus: true }),
       texto('correo', 'Correo electrónico', { type: 'email', placeholder: 'nombre@empresa.cl' })],
-    ['claveEmpresa', 'Clave SII de la empresa', empresa.tieneClaveEmpresa && 'Registrada',
-      texto('claveEmpresa', 'Clave SII nueva de la empresa', { ...clave, autoFocus: true }),
-      texto('claveEmpresa', 'Clave SII de la empresa', clave, sinClave)],
     ['rutRepresentante', 'RUT del representante legal', empresa.rutRepresentante,
       texto('rutRepresentante', 'RUT del nuevo representante legal', { maxLength: 14, autoFocus: true }),
       texto('rutRepresentante', 'RUT del representante legal', { maxLength: 14, placeholder: '12.345.678-5' })],
-    ['claveRepresentante', 'Clave SII del representante legal', empresa.tieneClaveRep && 'Registrada',
-      texto('claveRepresentante', 'Clave SII nueva del representante legal', { ...clave, autoFocus: true }),
-      texto('claveRepresentante', 'Clave SII del representante legal', clave, sinClave)],
   ] : [];
+  const repEsSocio = f.repEsSocio !== false;
   const yaTenemos = datosEmpresa.filter((d) => d[2]);
   const faltan = datosEmpresa.filter((d) => !d[2]);
 
@@ -222,7 +303,7 @@ export default function FormularioRenta() {
           <div className={`flex items-start justify-between gap-3 ${TARJETA}`}>
             <div className="min-w-0">
               <p className="text-[17px] font-semibold">{empresa.razonSocial}</p>
-              <p className="text-[14px] text-slate-500">{formatRut(rut)}{empresa.giro ? ` · ${empresa.giro}` : ''}</p>
+              <p className="text-[14px] text-slate-500">{formatRut(rut)}</p>
             </div>
             {!listo && <button type="button" onClick={otraEmpresa} className={`shrink-0 ${ENLACE}`}>No es mi empresa</button>}
           </div>
@@ -256,12 +337,35 @@ export default function FormularioRenta() {
               <h2 className="text-[17px] font-semibold">Este formulario ya fue enviado</h2>
               <p className="mt-1 text-[15px] text-slate-600">Lo recibimos el {fecha(enviadoAt)}. No necesitas hacer nada más.</p>
             </div>
-            <button type="button" onClick={() => setCorregir(true)} className={ENLACE}>Corregir y enviar de nuevo</button>
+            {!verif ? (
+              <div className="space-y-2">
+                <p className="text-[14px] text-slate-600">Para corregirlo te mandamos un código al correo que tenemos registrado.</p>
+                <button type="button" onClick={pedirCodigo} disabled={ocupado} className={`${ENLACE} inline-flex items-center gap-1.5`}>
+                  {ocupado && <Loader2 size={14} className="animate-spin" />} Corregir y enviar de nuevo
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={verificarCodigo} noValidate className="space-y-3">
+                <Campo id="codigo" label="Código de verificación" ayuda={`Te lo mandamos a ${verif.correo}. Revisa también la carpeta de spam.`} error={verif.error}>
+                  <input id="codigo" value={verif.codigo} autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="123456"
+                    onChange={(e) => setVerif((v) => ({ ...v, codigo: e.target.value.replace(/\D/g, ''), error: '' }))} className={CAMPO} />
+                </Campo>
+                <button type="submit" disabled={ocupado} className={BOTON}>{ocupado && <Loader2 size={17} className="animate-spin" />} Seguir</button>
+                <button type="button" onClick={pedirCodigo} disabled={ocupado} className={ENLACE}>Mandar otro código</button>
+              </form>
+            )}
+            {aviso && <p className="text-[14px] text-red-600" role="alert">{aviso}</p>}
           </div>
         )}
 
         {abierta && !listo && (!enviadoAt || corregir) && (
           <form onSubmit={enviar} noValidate className="space-y-5">
+            {recuperado && (
+              <div className="flex items-start justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-[14px] text-sky-900" role="status">
+                <p>Recuperamos lo que habías escrito en este equipo. Las claves no se guardan: escríbelas de nuevo si corresponde.</p>
+                <button type="button" onClick={empezarDeCero} className="shrink-0 text-[14px] underline underline-offset-2">Empezar de cero</button>
+              </div>
+            )}
             <p className="text-[15px] text-slate-600">Responde con los totales de enero a diciembre de {anioComercial}.</p>
 
             {externa && (
@@ -294,6 +398,11 @@ export default function FormularioRenta() {
               ))}
               {faltan.length > 0 && yaTenemos.length > 0 && <p className="pt-2 text-[14px] font-medium text-slate-800">Nos falta</p>}
               {faltan.map(([campo, , , , editor]) => <React.Fragment key={campo}>{editor}</React.Fragment>)}
+              <div className="space-y-4 border-t border-slate-100 pt-4">
+                <p className="text-[14px] text-slate-600">Claves del SII: escríbelas solo si cambiaron o si nunca nos las diste. Si no, déjalas en blanco.</p>
+                {texto('claveEmpresa', 'Clave SII de la empresa', clave)}
+                {texto('claveRepresentante', 'Clave SII del representante legal', clave)}
+              </div>
             </Seccion>}
 
             <Seccion titulo="Socios">
@@ -302,12 +411,13 @@ export default function FormularioRenta() {
                   {Array.from({ length: MAX_SOCIOS }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
                 </select>
               </Campo>
+              {siNo('repEsSocio', '¿El representante legal es socio de la empresa?')}
               {f.socios.map((s, i) => {
                 const n = i + 1;
                 return (
                   <div key={n} role="group" aria-label={`Socio ${n}`} className="space-y-3 rounded-xl bg-[#f7f5f0] p-4">
-                    <p className="text-[14px] font-semibold">Socio {n}{i === 0 ? ' (representante legal)' : ''}</p>
-                    {i > 0 && (
+                    <p className="text-[14px] font-semibold">Socio {n}{i === 0 && repEsSocio ? ' (representante legal)' : ''}</p>
+                    {(i > 0 || !repEsSocio) && (
                       <div className="grid gap-3 sm:grid-cols-2">
                         <Campo id={`rutSocio${n}`} label="RUT" error={errores[`rutSocio${n}`]}>
                           <input id={`rutSocio${n}`} value={s.rut || ''} onChange={(e) => ponerSocio(i, 'rut', e.target.value)} autoComplete="off" maxLength={14} className={CAMPO} />

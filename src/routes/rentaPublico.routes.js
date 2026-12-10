@@ -1,9 +1,14 @@
 // OPERACIÓN RENTA · EL FORMULARIO DEL CLIENTE · 04-12-2026
 // Sin sesión a propósito: el cliente entra con el RUT de su empresa. Con límite
 // por IP para que nadie recorra RUTs ni llene el panel de envíos falsos.
+// 09-12-2026: corregir un envío pide un código que llega al correo que ya
+// tenemos (/codigo); «lo abrió» lo anota /abrio cuando el cliente empieza a
+// escribir, no la búsqueda del RUT.
 import { Router } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
-import { buscarEmpresaRenta, enviarFormularioExterna, enviarFormularioRenta } from '../controllers/rentaFormulario.controllers.js';
+import {
+  buscarEmpresaRenta, enviarFormularioExterna, enviarFormularioRenta, marcarAperturaRenta, pedirCodigoRenta, verificarCodigoRenta,
+} from '../controllers/rentaFormulario.controllers.js';
 
 const limite = (max) => rateLimit({
   windowMs: 15 * 60 * 1000, max, standardHeaders: true, legacyHeaders: false,
@@ -12,9 +17,13 @@ const limite = (max) => rateLimit({
 });
 
 const router = Router();
-router.post('/empresa', limite(30), buscarEmpresaRenta);
+// 15 búsquedas por IP cada 15 minutos (antes 30): un cliente busca una o dos.
+router.post('/empresa', limite(15), buscarEmpresaRenta);
+router.post('/abrio', limite(30), marcarAperturaRenta);
 router.post('/enviar', limite(20), enviarFormularioRenta);
 // Un RUT que no está en el CRM (externa): el mismo link, el formulario largo.
 router.post('/enviar-externa', limite(10), enviarFormularioExterna);
+router.post('/codigo', limite(10), pedirCodigoRenta);
+router.post('/codigo/verificar', limite(20), verificarCodigoRenta);
 
 export default router;

@@ -444,7 +444,7 @@ export const DetalleExterna = ({ sid, externa, onCerrar }) => {
                 {error && <p className="text-[13px] text-red-600">{error.message}</p>}
                 {pendiente && (
                     <div className="rounded-xl border border-[#efe8dd] bg-white px-4 py-3">
-                        <p className="text-[13px] text-slate-700">Al darla de alta queda en el CRM como cliente activo, <strong>sin plan mensual y sin F29</strong> (no entra al Cobro del Mes ni a la cartera del F29), con la renta por contratar.</p>
+                        <p className="text-[13px] text-slate-700">Al darla de alta queda en el CRM como cliente activo, <strong>sin plan mensual y sin F29</strong> (no entra al Cobro del Mes ni a la cartera del F29), con la renta por contratar. Su régimen y sus claves del SII de la empresa y del representante pasan a la ficha nueva (las claves salen del formulario). Si el RUT ya estaba en el CRM, esa ficha no se toca.</p>
                         <div className="mt-2 flex gap-2">
                             <Boton primario cargando={ocupado === 'alta'} onClick={() => hacer('alta', () => altaExternaApi(sid, externa.id), 'Dada de alta en el CRM')}><UserPlus size={13} /> Dar de alta en el CRM</Boton>
                             <Boton peligro onClick={() => setDescartar(true)}>Descartar</Boton>
@@ -474,10 +474,11 @@ export const DetalleExterna = ({ sid, externa, onCerrar }) => {
                         <D label="Clave SII representante">{clave('representante')}</D>
                         <p className="pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Socios</p>
                         <D label="Cantidad de socios">{d.cantidadSocios}</D>
+                        <D label="Representante legal es socio">{d.repEsSocio === false ? <span className="text-amber-700">No: el socio 1 es otra persona</span> : 'Sí (socio 1)'}</D>
                         {(d.socios || []).map((s, i) => (
                             <React.Fragment key={i}>
-                                {i > 0 && <D label={`RUT socio ${i + 1}`}>{s.rut && formatRut(s.rut)}</D>}
-                                {i > 0 && <D label={`Clave SII socio ${i + 1}`}>{clave(`socio${i + 1}`)}</D>}
+                                {(i > 0 || s.rut) && <D label={`RUT socio ${i + 1}`}>{s.rut && formatRut(s.rut)}</D>}
+                                {(i > 0 || s.rut) && <D label={`Clave SII socio ${i + 1}`}>{clave(`socio${i + 1}`)}</D>}
                                 <D label={`Retiros socio ${i + 1}`}>{clp(s.retiros)}</D>
                             </React.Fragment>
                         ))}

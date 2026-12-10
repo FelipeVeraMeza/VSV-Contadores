@@ -21,6 +21,7 @@ export const clienteRentaApi = (sid, empresaId, anio) => leer(fetchWithAuth(`/re
 export const agregarNovedadRentaApi = (sid, empresaId, data) => leer(fetchWithAuth(`/renta/clientes/${empresaId}/novedades`, sid, { method: 'POST', body: data }));
 export const revisadoRentaApi = (sid, id, revisado) => leer(fetchWithAuth(`/renta/formularios/${id}/revisado`, sid, { method: 'POST', body: { revisado } }));
 export const clavesRentaApi = (sid, id) => leer(fetchWithAuth(`/renta/formularios/${id}/claves`, sid, { method: 'POST' }));
+export const clavesAFichaRentaApi = (sid, id) => leer(fetchWithAuth(`/renta/formularios/${id}/claves/a-ficha`, sid, { method: 'POST' }));
 
 export const getAnalisisRentaApi = (sessionId, empresaId) => {
     const params = new URLSearchParams({ empresaId });
