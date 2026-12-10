@@ -16,7 +16,7 @@ import {
 } from '@/components/declaraciones/comunes';
 import {
     ALTA_EXTERNA, ESTADO_SERVICIO, ETAPAS_RENTA, MAX_RECORDATORIOS, TIPO_RECORDATORIO, VIA_CONTRATO, claveLegible, etapaRenta, filaExcelExterna,
-    alzasRenta, leerPrecioNeto, mensajeLinkPago, precioRentaDelMes, proximaAlzaRenta, servicioContratado, tablaPreciosRenta, textoAlzaRenta, totalConIva,
+    alzasRenta, correosDe, leerPrecioNeto, mensajeLinkPago, precioRentaDelMes, proximaAlzaRenta, servicioContratado, tablaPreciosRenta, textoAlzaRenta, totalConIva,
 } from '@/lib/rentaServicio';
 import { anioDeLaRenta } from '@/lib/rentaFormulario';
 import { formatRut } from '@/lib/rut';
@@ -31,7 +31,6 @@ const copiar = async (texto, titulo) => {
     try { await navigator.clipboard.writeText(texto); toast({ title: titulo, duration: 1800 }); } catch { toast({ variant: 'destructive', title: 'No se pudo copiar', description: texto }); }
 };
 const whatsapp = (mensaje, telefono) => `https://wa.me/${numeroParaWhatsapp(telefono || '') || ''}?text=${encodeURIComponent(mensaje)}`;
-const primerCorreo = (c) => String(c || '').split(/[;,\s]+/).find((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)) || '';
 
 const useRefrescar = () => {
     const qc = useQueryClient();
@@ -77,7 +76,8 @@ const TablaPreciosRenta = ({ base, anio }) => {
 const ModalLinkPago = ({ sid, cliente, anio, sugerido, onCerrar }) => {
     const refrescar = useRefrescar();
     const [precio, setPrecio] = useState(sugerido ? Number(sugerido).toLocaleString('es-CL') : '');
-    const [correo, setCorreo] = useState(primerCorreo(cliente.correo));
+    // Todos los correos de la ficha del CRM (hasta 3), separados por «;».
+    const [correo, setCorreo] = useState(correosDe(cliente.correo).join('; '));
     const [enviando, setEnviando] = useState(false);
     const [listo, setListo] = useState(null);
     const neto = leerPrecioNeto(precio);
@@ -123,7 +123,7 @@ const ModalLinkPago = ({ sid, cliente, anio, sugerido, onCerrar }) => {
         <Modal titulo="Enviar link de pago" subtitulo={`${cliente.razonSocial} · Renta ${anioDeLaRenta(anio)}`} onCerrar={onCerrar}
             pie={<>
                 <Boton onClick={onCerrar}>Cancelar</Boton>
-                <Boton primario onClick={crear} disabled={!neto || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)} cargando={enviando}>Crear link</Boton>
+                <Boton primario onClick={crear} disabled={!neto || !correosDe(correo).length} cargando={enviando}>Crear link</Boton>
             </>}>
             <Campo label="Precio neto" ayuda={delMes ? (cliente.precioDeLista ? 'el de la lista para este mes' : 'externo: $100.000 base, al mes de hoy') : sugerido ? 'sugerido: el del año anterior' : 'sin precio anterior'}>
                 <input value={precio} autoFocus inputMode="numeric" placeholder="$0" className={inputCls}
@@ -139,8 +139,8 @@ const ModalLinkPago = ({ sid, cliente, anio, sugerido, onCerrar }) => {
             {alza && neto === delMes && (
                 <p className="text-[12px] text-slate-500">El link vence el {alza.hastaTexto} y el correo le avisa: {textoAlzaRenta(alza)}</p>
             )}
-            <Campo label="Correo del cliente" ayuda="Le llega el link a este correo; Flow le manda ahí el comprobante">
-                <input value={correo} onChange={(e) => setCorreo(e.target.value.trim())} className={inputCls} />
+            <Campo label="Correos del cliente" ayuda="Los de la ficha del CRM (hasta 3, separados por «;»). Le llega a todos; Flow manda el comprobante al primero">
+                <input value={correo} onChange={(e) => setCorreo(e.target.value)} className={inputCls} />
             </Campo>
             <p className="text-[12px] text-slate-500">
                 Un link por cliente: Flow no deja anularlos desde acá. Si después cambias el precio, primero hay que anular el anterior en el panel de Flow.

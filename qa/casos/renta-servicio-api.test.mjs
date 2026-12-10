@@ -1276,3 +1276,18 @@ describe('Links de pago en bloque', () => {
     assert.match(r.body.ejemplo.cuerpo, /Tarifa según el mes/);
   });
 });
+
+describe('El link le llega a todos los correos de la ficha del CRM', () => {
+  const enviados = [];
+  before(() => { S.envioCliente.fn = async (o) => { enviados.push(o); }; });
+  after(() => { S.envioCliente.fn = null; });
+  test('dos correos en la ficha: el correo va a los dos y Flow recibe el primero', async () => {
+    const id = await crearEmpresa('DOS CORREOS SPA', '76383838-8', { correo: 'uno@qa.cl; dos@qa.cl' });
+    const reg = [];
+    const r = await S.linkDePago({ organizacionId: ORG, empresaId: id, anio, precioNeto: 50000, usuario: user }, flowFalso(reg));
+    assert.equal(reg[0].email, 'uno@qa.cl');
+    assert.equal(enviados.at(-1).to, 'uno@qa.cl, dos@qa.cl');
+    assert.equal(r.correo, 'uno@qa.cl, dos@qa.cl');
+    assert.ok((await eventos(id)).some((e) => /para uno@qa\.cl, dos@qa\.cl/.test(e.texto)));
+  });
+});

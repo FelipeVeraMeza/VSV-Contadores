@@ -248,7 +248,10 @@ export async function linkDePago({ organizacionId, empresaId, anio, precioNeto, 
   const alza = base && precioRentaDelMes(base, ahora, anio) === neto ? proximaAlzaRenta(base, ahora, anio) : null;
   const vigenciaSegundos = base ? segundosLinkRenta(base, ahora, anio) : null;
   try {
-    const para = correosDe(correo)[0] || correosDe(emp.email_corporativo)[0];
+    // A TODOS los correos de la ficha del CRM (hasta 3), o a los que escribió el
+    // equipo. Flow solo acepta uno: el primero, que recibe el comprobante.
+    const destinatarios = correosDe(correo).length ? correosDe(correo) : correosDe(emp.email_corporativo);
+    const para = destinatarios[0];
     if (!para) throw new ErrorRenta('La empresa no tiene un correo válido en la ficha: escríbelo para mandar el link.');
 
     // 2 · Un link anterior: ¿sigue vivo? Flow no los anula por la API.
@@ -293,7 +296,7 @@ export async function linkDePago({ organizacionId, empresaId, anio, precioNeto, 
       if (y) {
         await anotarEvento(c, {
           organizacionId, empresaId, anio, tipo: 'servicio', usuario,
-          texto: `Link de pago por ${pesos(neto)} + IVA = ${pesos(total)} para ${para}${r.reutilizado ? ' (el mismo que ya estaba vigente)' : ''}`,
+          texto: `Link de pago por ${pesos(neto)} + IVA = ${pesos(total)} para ${destinatarios.join(', ')}${r.reutilizado ? ' (el mismo que ya estaba vigente)' : ''}`,
         });
       }
       return y;
@@ -302,11 +305,11 @@ export async function linkDePago({ organizacionId, empresaId, anio, precioNeto, 
     // El link le llega por correo (10-12-2026). Si el correo falla, el link
     // igual quedó: se avisa y se puede mandar a mano (copiar / WhatsApp).
     const correoEnviado = deps.sinCorreo === true ? false : await mandarAlCliente({
-      ctx: { organizacionId, empresaId, anio }, correos: [para], que: 'el link de pago',
+      ctx: { organizacionId, empresaId, anio }, correos: destinatarios, que: 'el link de pago',
       ...correoLinkPago({ anio, razonSocial: emp.razon_social, enlace: r.enlace, neto, alza, base, deLista: Boolean(k.precio_base), ahora }),
     });
     return {
-      enlace: r.enlace, neto, total, correo: para, reutilizado: Boolean(r.reutilizado), correoEnviado,
+      enlace: r.enlace, neto, total, correo: destinatarios.join(', '), reutilizado: Boolean(r.reutilizado), correoEnviado,
       mensaje: mensajeLinkPago({ anio, enlace: r.enlace, razonSocial: emp.razon_social, neto, alza }),
     };
   } finally {
@@ -1076,7 +1079,7 @@ export async function destinatariosLinks({ organizacionId, anio, visibles, empre
     if (no) { excluidos.push({ id: c.id, razonSocial: c.razon_social, motivo: no }); continue; }
     const neto = precioRentaDelMes(c.precio_base, fecha, anio);
     incluidos.push({
-      id: c.id, empresaId: c.id, razonSocial: c.razon_social, correo: correosDe(c.correo)[0],
+      id: c.id, empresaId: c.id, razonSocial: c.razon_social, correo: correosDe(c.correo).join(', '),
       neto, total: totalConIva(neto), base: Number(c.precio_base), deLista: Boolean(c.precio_de_lista),
     });
   }
