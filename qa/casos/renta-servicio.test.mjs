@@ -303,3 +303,55 @@ describe('La lista de precios: sube ×1,5 cada mes hasta mayo', async () => {
     assert.ok(!/hasta el/.test(L.correoLinkPago({ anio: 2027, razonSocial: 'ACME SPA', enlace: 'https://flow.qa/x', neto: 50000 }).cuerpo));
   });
 });
+
+describe('El correo de la campaña (texto aprobado por Felipe, 10-12-2026)', async () => {
+  const L = await import('../../src/lib/rentaServicio.js');
+  const correo = (base, deLista, ahora, neto = L.precioRentaDelMes(base, ahora, 2027)) =>
+    L.correoLinkPago({ anio: 2027, razonSocial: 'ACME SPA', enlace: 'https://flow.qa/x', neto, base, deLista, ahora });
+
+  test('el descuento es frente a los $100.000 del externo; sin lista o desde $100.000, no hay', () => {
+    assert.equal(L.descuentoRenta({ precioBase: 50000, deLista: true }), 50);
+    assert.equal(L.descuentoRenta({ precioBase: 70000, deLista: true }), 30);
+    assert.equal(L.descuentoRenta({ precioBase: 80000, deLista: true }), 20);
+    assert.equal(L.descuentoRenta({ precioBase: 100000, deLista: true }), null);
+    assert.equal(L.descuentoRenta({ precioBase: 150000, deLista: true }), null);
+    assert.equal(L.descuentoRenta({ precioBase: 100000, deLista: false }), null);
+  });
+
+  test('diciembre: el texto aprobado, el precio con IVA y la tabla con diciembre marcado', () => {
+    const c = correo(50000, true, '2026-12-10');
+    assert.equal(c.asunto, 'Contrata ahora tu Operación Renta 2027: enero puede no ser el mejor mes');
+    assert.match(c.cuerpo, /Diciembre es el mes en que podemos darte el mejor servicio/);
+    assert.match(c.cuerpo, /Por tu plan contable tienes un 50&nbsp;% de descuento: hasta el 31 de diciembre pagas <strong>\$50\.000 \+ IVA \(\$59\.500 en total\)<\/strong>/);
+    assert.match(c.cuerpo, /Diciembre \(hoy\)/);
+    assert.match(c.cuerpo, /Mayo en adelante/);
+    assert.match(c.cuerpo, /\$379\.688 \+ IVA/);
+    assert.ok(c.cuerpo.includes('https://flow.qa/x'));
+  });
+
+  test('un externo o una lista de $120.000 no ven descuento', () => {
+    assert.ok(!/descuento/.test(correo(100000, false, '2026-12-10').cuerpo));
+    assert.match(correo(120000, true, '2026-12-10').cuerpo, /Hasta el 31 de diciembre pagas <strong>\$120\.000/);
+  });
+
+  test('en febrero cambia el asunto y el texto, y diciembre y enero salen tachados', () => {
+    const c = correo(50000, true, '2027-02-03');
+    assert.equal(c.asunto, 'Contrata ahora tu Operación Renta 2027: marzo puede no ser el mejor mes');
+    assert.ok(!/Diciembre es el mes/.test(c.cuerpo));
+    assert.match(c.cuerpo, /hasta el 28 de febrero pagas <strong>\$112\.500/);
+    assert.match(c.cuerpo, /Febrero \(hoy\)/);
+    assert.equal((c.cuerpo.match(/line-through/g) || []).length, 4); // dic y ene, dos celdas cada uno
+  });
+
+  test('desde mayo no promete «hasta el…»', () => {
+    const c = correo(50000, true, '2027-06-01');
+    assert.equal(c.asunto, 'Contrata ahora tu Operación Renta 2027');
+    assert.ok(!/hasta el/.test(c.cuerpo));
+  });
+
+  test('con un precio distinto al de la lista sale el correo corto de siempre', () => {
+    const c = correo(50000, true, '2026-12-10', 45000);
+    assert.match(c.asunto, /link de pago — ACME SPA/);
+    assert.ok(!/Tarifa según el mes/.test(c.cuerpo));
+  });
+});

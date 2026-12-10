@@ -324,7 +324,61 @@ const botonCorreo = (enlace, texto) => `<p style="margin:20px 0"><a href="${esc(
 <p style="font-size:13px;color:#64748b">Si el botón no funciona, copia este link: ${esc(enlace)}</p>`;
 
 /** 1 · El link de pago, la primera vez. */
-export const correoLinkPago = ({ anio, razonSocial, enlace, neto, alza = null }) => ({
+/**
+ * Descuento del cliente con precio de lista frente al precio del externo
+ * ($100.000): 50.000 → 50 %, 70.000 → 30 %. Sin lista, o desde $100.000: null.
+ */
+export const descuentoRenta = ({ precioBase = null, deLista = false } = {}) => {
+  const b = leerPrecioNeto(precioBase);
+  if (!deLista || !b || b >= PRECIO_BASE_EXTERNA) return null;
+  return Math.round((1 - b / PRECIO_BASE_EXTERNA) * 100);
+};
+
+/**
+ * 1 · El link de pago CON la lista de precios: el texto que aprobó Felipe
+ * (10-12-2026). Va cuando el link lleva el precio de lista del mes; con otro
+ * precio (un descuento a mano) sale el correo corto de siempre.
+ */
+const correoCampanaRenta = ({ anio, enlace, neto, base, deLista, ahora }) => {
+  const k = alzasRenta(ahora, anio);
+  const alza = proximaAlzaRenta(base, ahora, anio);
+  const descuento = descuentoRenta({ precioBase: base, deLista });
+  const siguienteMes = alza ? alza.desdeTexto.replace(/^1 de /, '') : null;
+  const intro = k === 0
+    ? `Diciembre es el mes en que podemos darte el mejor servicio: todavía alcanzamos a tener una reunión de planificación, estimar el impuesto que te tocaría pagar y optimizarlo para que no pagues de más. Hoy aún hay margen de acción; si esperas hasta marzo o abril, algunas de esas opciones dejan de estar disponibles.`
+    : `Mientras antes contrates, mejor servicio podemos darte: alcanzamos a tener una reunión de planificación, estimar el impuesto que te tocaría pagar y optimizarlo para que no pagues de más. Si esperas, algunas de esas opciones dejan de estar disponibles.`;
+  const precio = `<strong>${esc(pesos(neto))} + IVA (${esc(pesos(totalConIva(neto)))} en total)</strong>`;
+  const frase = `${descuento ? `Por tu plan contable tienes un ${descuento}&nbsp;% de descuento: ` : ''}${
+    alza ? `${descuento ? 'h' : 'H'}asta el ${esc(alza.hastaTexto)} pagas ${precio}.` : `${descuento ? 'p' : 'P'}agas ${precio}.`}`;
+  const celda = (hoy, pasado) => `padding:6px 12px;border-bottom:1px solid #e5e7eb;${
+    hoy ? 'font-weight:600;color:#166534;background:#f0fdf4;' : pasado ? 'color:#9ca3af;text-decoration:line-through;' : ''}`;
+  const filas = tablaPreciosRenta(base, anio).map((f) => {
+    const mes = f.k === MESES_DE_ALZA ? 'Mayo en adelante' : f.mes.charAt(0).toUpperCase() + f.mes.slice(1).split(' ')[0];
+    const hoy = f.k === k; const pasado = f.k < k;
+    return `<tr><td style="${celda(hoy, pasado)}">${mes}${hoy ? ' (hoy)' : ''}</td><td style="${celda(hoy, pasado)}text-align:right;white-space:nowrap">${esc(pesos(f.neto))} + IVA</td></tr>`;
+  }).join('\n');
+  return {
+    asunto: siguienteMes
+      ? `Contrata ahora tu Operación Renta ${anio}: ${siguienteMes} puede no ser el mejor mes`
+      : `Contrata ahora tu Operación Renta ${anio}`,
+    cuerpo: envolver(`<p>Hola,</p>
+<p>Contrata hoy tu Operación Renta ${anio}. ${intro}</p>
+<p>${frase} Contrata hoy y coordinamos tu reunión.</p>
+${botonCorreo(enlace, 'Contratar la Operación Renta')}
+<p style="margin-bottom:6px"><strong>Tarifa según el mes en que contrates</strong></p>
+<table style="border-collapse:collapse;width:100%;max-width:360px;font-size:14px">
+${filas}
+</table>
+<p style="margin-top:20px">No esperes más: pulsa el botón y contrata hoy tu Operación Renta ${anio} con Simple Pyme.</p>`),
+  };
+};
+
+export const correoLinkPago = ({ anio, razonSocial, enlace, neto, alza = null, base = null, deLista = false, ahora = new Date() }) => (
+  base && precioRentaDelMes(base, ahora, anio) === neto
+    ? correoCampanaRenta({ anio, enlace, neto, base, deLista, ahora })
+    : correoLinkPagoCorto({ anio, razonSocial, enlace, neto, alza }));
+
+const correoLinkPagoCorto = ({ anio, razonSocial, enlace, neto, alza = null }) => ({
   asunto: `Operación Renta ${anio - 1} · link de pago — ${razonSocial}`,
   cuerpo: envolver(`<p>Hola, ¿cómo estás?</p>
 <p>Te enviamos el link para contratar la Operación Renta ${anio - 1} de <strong>${esc(razonSocial)}</strong>: <strong>${esc(pesos(totalConIva(neto)))}</strong> (${esc(pesos(neto))} + IVA).</p>

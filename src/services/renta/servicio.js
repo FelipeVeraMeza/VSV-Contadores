@@ -303,7 +303,7 @@ export async function linkDePago({ organizacionId, empresaId, anio, precioNeto, 
     // igual quedó: se avisa y se puede mandar a mano (copiar / WhatsApp).
     const correoEnviado = deps.sinCorreo === true ? false : await mandarAlCliente({
       ctx: { organizacionId, empresaId, anio }, correos: [para], que: 'el link de pago',
-      ...correoLinkPago({ anio, razonSocial: emp.razon_social, enlace: r.enlace, neto, alza }),
+      ...correoLinkPago({ anio, razonSocial: emp.razon_social, enlace: r.enlace, neto, alza, base, deLista: Boolean(k.precio_base), ahora }),
     });
     return {
       enlace: r.enlace, neto, total, correo: para, reutilizado: Boolean(r.reutilizado), correoEnviado,

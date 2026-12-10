@@ -1129,10 +1129,13 @@ describe('La lista de precios: interno por lista, externo $100.000', () => {
     if (esperado === null) assert.equal(reg[0].vigenciaSegundos, null);
     else assert.ok(Math.abs(reg[0].vigenciaSegundos - esperado) < 120, `${reg[0].vigenciaSegundos} vs ${esperado}`);
     const alza = L.proximaAlzaRenta(70000, hoy(), anio);
-    if (alza) {
-      assert.match(enviados.at(-1).html, /Este valor es hasta el/);
-      assert.match(r.mensaje, new RegExp(`hasta el ${alza.hastaTexto}`));
-    }
+    // El correo es el de la campaña (texto aprobado por Felipe): tabla de meses y su descuento.
+    const m = enviados.at(-1);
+    assert.match(m.subject, /^Contrata ahora tu Operación Renta/);
+    assert.match(m.html, /Tarifa según el mes en que contrates/);
+    assert.match(m.html, /30&nbsp;% de descuento/); // 70.000 frente a los 100.000 del externo
+    assert.ok(m.html.includes(r.enlace));
+    if (alza) assert.match(r.mensaje, new RegExp(`hasta el ${alza.hastaTexto}`));
     const k = await contrato(ids.listaInterna);
     assert.equal(Number(k.precio_neto), neto);
     assert.equal(Number(k.precio_base), 70000); // la base no se toca
@@ -1152,7 +1155,7 @@ describe('La lista de precios: interno por lista, externo $100.000', () => {
     const r = await S.linkDePago({ organizacionId: ORG, empresaId: ids.internaSinLista, anio, precioNeto: 45000, usuario: user }, flowFalso(reg));
     assert.equal(reg[0].vigenciaSegundos, null); // interno sin lista: la vigencia normal
     assert.ok(!/hasta el/.test(r.mensaje));
-    assert.ok(!/Este valor es hasta el/.test(enviados.at(-1).html));
+    assert.ok(!/Este valor es hasta el|Tarifa según el mes/.test(enviados.at(-1).html));
     assert.equal(enviados.length, antes + 1);
   });
 
