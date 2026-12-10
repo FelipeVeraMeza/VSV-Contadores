@@ -822,8 +822,9 @@ export const previewRecordatoriosController = async (req, res) => {
             ok: true,
             total: destinatarios.length,
             destinatarios,
-            // Aviso de suspensión: el día de corte que dirá el correo (mañana).
-            ...(tipo === 'suspension' ? { fechaSuspension: fechaSuspensionDe(null, hoyChile()) } : {}),
+            // Aviso de suspensión: el día de corte que dirá el correo. Siempre
+            // «último plazo hoy» (10-12-2026).
+            ...(tipo === 'suspension' ? { fechaSuspension: fechaSuspensionDe(req.query.fechaSuspension, hoyChile()) } : {}),
             periodo: destinatarios[0]?.periodo || null,
             // Bruto, como dice la fila y como le llega al cliente en el correo.
             deuda: destinatarios.reduce((a, d) => a + d.montoBruto, 0),
@@ -876,6 +877,8 @@ export const enviarRecordatoriosController = async (req, res) => {
             fechaLimite: fechaLimite || undefined,
             folios: Array.isArray(folios) && folios.length ? folios : null,
             tipo,
+            // Sin fecha válida (o pasada), recordatorio_pago usa hoy.
+            fechaSuspension: tipo === 'suspension' ? (req.body?.fechaSuspension || null) : null,
             // Viaja el usuario porque el envío sigue corriendo DESPUÉS de
             // responder: para entonces ya no existe `req`.
             usuario: req.user || null,

@@ -380,19 +380,27 @@ export const TEXTO_RECORDATORIO = {
 // AVISO DE SUSPENSIÓN · 09-12-2026. Mismo formato que el recordatorio aprobado
 // el 08-12 (detalle, medios de pago, firma). Va SOLO a facturas ya vencidas.
 // Primero se escribió como «el servicio HA SIDO suspendido»; Simple Pyme pidió
-// algo más suave el mismo día: un AVISO PREVIO con plazo, «si no pagan mañana
-// 10, el servicio quedará suspendido». La fecha de corte es `fechaSuspension`
-// (por omisión, mañana).
+// algo más suave el mismo día: un AVISO PREVIO con plazo. Desde el 10-12-2026
+// el plazo es SIEMPRE «último plazo hoy» (el día del envío), en el cuerpo y en
+// el asunto. La fecha de corte es `fechaSuspension` (por omisión, hoy).
 export const TEXTO_SUSPENSION = {
     asunto: 'Aviso de suspensión de servicio',
     inicio: 'Junto con saludar, les recordamos que a la fecha se encuentra vencida y pendiente de pago la siguiente factura correspondiente a nuestros servicios contables:',
     titulo: 'Aviso de suspensión del servicio',
-    aviso: (fecha) => `Si el pago no se registra a más tardar el ${fecha}, conforme a nuestras condiciones de servicio, el servicio contable quedará suspendido temporalmente. Esto implica que no se declararán formularios, no se enviará documentación y no se realizarán reuniones (si su plan las incluye) hasta regularizar el pago.`,
-    evitar: 'Para evitar la suspensión, les pedimos realizar el pago dentro de ese plazo.',
+    // PLAZO HOY · 10-12-2026: «me ayuda a que vence hoy». Si el corte es el
+    // mismo día del envío, el correo lo dice así y no «a más tardar el…».
+    aviso: (fecha, esHoy = false) => `${esHoy ? `Si el pago no se registra hoy, ${fecha}` : `Si el pago no se registra a más tardar el ${fecha}`}, conforme a nuestras condiciones de servicio, el servicio contable quedará suspendido temporalmente. Esto implica que no se declararán formularios, no se enviará documentación y no se realizarán reuniones (si su plan las incluye) hasta regularizar el pago.`,
+    evitar: (esHoy = false) => (esHoy
+        ? 'Para evitar la suspensión, les pedimos realizar el pago durante el día de hoy.'
+        : 'Para evitar la suspensión, les pedimos realizar el pago dentro de ese plazo.'),
 };
 
-// La fecha de corte del aviso: la que se pida ('AAAA-MM-DD') o mañana.
-export const fechaSuspensionDe = (pedida, hoy) => (ES_DIA.test(String(pedida || '')) ? pedida : sumarDias(hoy, 1));
+// La fecha de corte del aviso: SIEMPRE «último plazo hoy», el día del envío
+// (Simple Pyme, 10-12-2026: «tiene que ser último plazo hoy»; el «mañana» del
+// 09-12 quedó descartado). Se acepta otra fecha solo si quien llama la pasa
+// explícita (hasta 30 días, nunca pasada); sin ella, hoy.
+export const fechaSuspensionDe = (pedida, hoy) => (
+    ES_DIA.test(String(pedida || '')) && pedida >= hoy && pedida <= sumarDias(hoy, 30) ? pedida : hoy);
 
 export const TIPOS_AVISO = ['recordatorio', 'suspension'];
 
@@ -417,7 +425,7 @@ export function construirCorreoRecordatorio(razonSocial, {
     anio = String(new Date().getFullYear()),
     // 'recordatorio' (por omisión) o 'suspension' (09-12-2026).
     tipo = 'recordatorio',
-    // Solo para 'suspension': el día de corte, 'AAAA-MM-DD'. Sin él, mañana.
+    // Solo para 'suspension': el día de corte, 'AAAA-MM-DD'. Sin él, hoy.
     fechaSuspension = null,
 } = {}) {
     // SIEMPRE EL MISMO CORREO (08-12-2026): el 1.º, 2.º y 3.º aviso de una
@@ -439,9 +447,20 @@ export function construirCorreoRecordatorio(razonSocial, {
 
     // El asunto lleva el folio: en la bandeja del cliente se distingue de los
     // otros recordatorios sin tener que abrirlo.
+    // El aviso de suspensión lleva su último plazo en el asunto (10-12-2026):
+    // con el mismo asunto que otro correo, Gmail los junta en una conversación
+    // y esconde lo repetido tras «Mostrar texto citado». Así cada aviso tiene
+    // título propio y el cliente ve el plazo sin abrirlo.
+    const hoyAsunto = hoyChile();
+    const corteAsunto = suspension ? fechaSuspensionDe(fechaSuspension, hoyAsunto) : null;
+    const plazoAsunto = corteAsunto
+        ? ` · último plazo ${corteAsunto === hoyAsunto ? 'hoy, ' : ''}${Number(corteAsunto.slice(8, 10))} de ${MESES[Number(corteAsunto.slice(5, 7)) - 1]}`
+        : '';
     const asunto = folio
-        ? `${tono.asunto} – Factura N° ${folio}${mesTexto ? ` (${mesTexto})` : ''}`
-        : `${tono.asunto} – Factura servicio contable`;
+        ? (suspension
+            ? `${tono.asunto} – Factura N° ${folio}${plazoAsunto}`
+            : `${tono.asunto} – Factura N° ${folio}${mesTexto ? ` (${mesTexto})` : ''}`)
+        : `${tono.asunto} – Factura servicio contable${plazoAsunto}`;
 
     // Fecha de vencimiento: SIEMPRE la real de la factura, aunque ya haya
     // pasado. Sin plazo extra ni «venció el…» (Felipe, 08-12-2026: «no, malo»).
@@ -458,9 +477,11 @@ export function construirCorreoRecordatorio(razonSocial, {
 
     // El cierre es el mismo en los tres avisos: solo cambian asunto y entrada.
     // El aviso de suspensión con su fecha de corte, escrita completa.
-    const avisoSuspension = suspension
-        ? tono.aviso(fechaCompleta(fechaSuspensionDe(fechaSuspension, hoyChile())))
-        : null;
+    const hoyAviso = hoyChile();
+    const corteAviso = suspension ? fechaSuspensionDe(fechaSuspension, hoyAviso) : null;
+    const corteEsHoy = corteAviso === hoyAviso;
+    const avisoSuspension = suspension ? tono.aviso(fechaCompleta(corteAviso), corteEsHoy) : null;
+    const evitarSuspension = suspension ? tono.evitar(corteEsHoy) : null;
 
     const cierre = [
         'Una vez realizado el pago, agradecemos enviar el comprobante por este mismo medio para actualizar nuestros registros.',
@@ -476,7 +497,7 @@ export function construirCorreoRecordatorio(razonSocial, {
         tono.inicio,
         '',
         ...(detalle.length ? ['Detalle de facturación', '', ...detalle.map(([k, v]) => `- ${k}: ${v}`), ''] : []),
-        ...(suspension ? [tono.titulo, '', avisoSuspension, '', tono.evitar, ''] : []),
+        ...(suspension ? [tono.titulo, '', avisoSuspension, '', evitarSuspension, ''] : []),
         'Medios de pago',
         '',
         '1. Transferencia bancaria',
@@ -524,7 +545,7 @@ ${detalle.length ? `<p style="${SECCION}"><strong>Detalle de facturación</stron
 ${suspension ? `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;background:#fff8e6;border-left:4px solid #d4a017;border-radius:4px;margin:16px 0 0"><tr><td style="padding:12px 16px">
 <p style="margin:0 0 8px;font-weight:bold;color:#8a6200">${e(tono.titulo)}</p>
 <p style="margin:0 0 8px;color:#2f3a40">${e(avisoSuspension)}</p>
-<p style="margin:0;color:#2f3a40">${e(tono.evitar)}</p>
+<p style="margin:0;color:#2f3a40">${e(evitarSuspension)}</p>
 </td></tr></table>` : ''}
 <p style="${SECCION}"><strong>Medios de pago</strong></p>
 <p style="${SUB}">1. Transferencia bancaria</p>
@@ -571,7 +592,7 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
     if (!TIPOS_AVISO.includes(tipo)) tipo = 'recordatorio';
     const suspension = tipo === 'suspension';
     const nombreAviso = suspension ? 'Aviso de suspensión de servicio' : 'Recordatorio de pago';
-    // Una sola fecha de corte para toda la tanda (por omisión, mañana).
+    // Una sola fecha de corte para toda la tanda (por omisión, hoy).
     const corte = suspension ? fechaSuspensionDe(fechaSuspension, hoyChile()) : null;
     const { destinatarios, excluidos } = await obtenerDestinatariosRecordatorio({
         periodo, soloActivos, folios, tipo,

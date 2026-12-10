@@ -737,9 +737,9 @@ const CorreoMasivo = () => {
 
   // ====================================================
   // ⚠️ AVISO DE SUSPENSIÓN · 09-12-2026
-  // Mismo motor que el recordatorio, otro correo: avisa que si no paga a más
-  // tardar MAÑANA el servicio quedará suspendido (Simple Pyme pidió un aviso
-  // previo, más suave que «el servicio fue suspendido»). SOLO a vencidas (el
+  // Mismo motor que el recordatorio, otro correo: avisa que si no paga HOY
+  // (último plazo, 10-12-2026) el servicio quedará suspendido (Simple Pyme pidió
+  // un aviso previo, más suave que «el servicio fue suspendido»). SOLO a vencidas (el
   // servidor vuelve a filtrar y deja fuera a quien ya pagó, pagó por Flow o
   // transfirió). Siempre pregunta antes: es un correo que no se puede retirar.
   // ====================================================
@@ -761,7 +761,10 @@ const CorreoMasivo = () => {
     if (!folios.length) return;
     preparandoRecordatorio.current = true;
     try {
-      const prev = await apiDTE.previewRecordatorios(folios, 'suspension');
+      // Último plazo: SIEMPRE hoy, en hora de Chile (10-12-2026).
+      const hoyCl = hoyISO();
+      const fechaCorte = hoyCl;
+      const prev = await apiDTE.previewRecordatorios(folios, 'suspension', fechaCorte);
       const prevData = await prev.json();
       if (!prevData.ok) {
         return toast({ variant: 'destructive', title: 'No se pudo calcular', description: prevData.error || 'Error al obtener destinatarios.' });
@@ -780,13 +783,14 @@ const CorreoMasivo = () => {
       const aQuienes = prevData.total <= 15
         ? '\n' + prevData.destinatarios.map(d => `  · ${d.razonSocial} — folio ${d.folio} (${d.correo})`).join('\n') + '\n'
         : '';
-      const corte = prevData.fechaSuspension
-        ? new Date(`${prevData.fechaSuspension}T12:00:00`).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' })
-        : 'mañana';
+      const corteDia = prevData.fechaSuspension || fechaCorte;
+      const corte = new Date(`${corteDia}T12:00:00`).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' });
       const ok = window.confirm(
         `AVISO DE SUSPENSIÓN a ${prevData.total} cliente(s) con la factura VENCIDA:\n${aQuienes}`
         + `\nDeuda cubierta: $${deuda}\n`
-        + `El correo les dice que si no pagan a más tardar el ${corte}, el servicio contable quedará suspendido.\n\n`
+        + (corteDia === hoyCl
+          ? `ÚLTIMO PLAZO HOY: el correo les dice que si no pagan hoy, ${corte}, el servicio contable quedará suspendido.\n\n`
+          : `El correo les dice que si no pagan a más tardar el ${corte}, el servicio contable quedará suspendido.\n\n`)
         + (prevData.totalExcluidos ? `Quedan fuera ${prevData.totalExcluidos}:\n${detalleExcluidos}\n\n` : '')
         + `Este correo SÍ se manda de verdad a los clientes. ¿Continuar?`
       );
@@ -795,7 +799,7 @@ const CorreoMasivo = () => {
       tipoEnvio.current = 'suspension';
       setProgresoRecordatorio({ activo: true, total: prevData.total, actual: 0, enviados: 0, fallidos: 0 });
       setIsEnviandoRecordatorios(true);
-      const res = await apiDTE.enviarRecordatorios(folios, 'suspension');
+      const res = await apiDTE.enviarRecordatorios(folios, 'suspension', corteDia);
       const data = await res.json();
       if (data.ok) {
         toast({ title: 'Avisos de suspensión en camino', description: data.mensaje || `Enviando a ${prevData.total} cliente(s) en segundo plano.`, duration: 9000 });
@@ -1335,19 +1339,19 @@ const CorreoMasivo = () => {
             </Button>
           </div>
 
-          {/* AVISO DE SUSPENSIÓN (09-12-2026): «si no paga mañana, se suspende»,
+          {/* AVISO DE SUSPENSIÓN (09-12-2026): «último plazo hoy, si no se suspende»,
               solo a las VENCIDAS (de lo marcado o, sin selección, del mes que
               se mira). Siempre pregunta antes de enviar. */}
           <div className="flex items-center gap-2.5 rounded-lg border border-red-200 bg-white pl-3 pr-1 py-1">
             <p className="text-[12px] leading-tight whitespace-nowrap">
               <span className="font-semibold text-red-700 inline-flex items-center gap-1.5"><Ban size={13} /> Aviso de suspensión</span>
-              <span className="hidden xl:inline text-slate-500"> · plazo hasta mañana</span>
             </p>
+            <span className="hidden xl:inline text-[12px] text-slate-500 whitespace-nowrap">· último plazo hoy</span>
             <Button
               onClick={enviarServicioSuspendido}
               disabled={ocupado || cuentaRecordatorio !== null || destinoSuspension.folios.length === 0}
               title={destinoSuspension.folios.length
-                ? `Avisa a ${destinoSuspension.folios.length} cliente(s) con la factura VENCIDA que, si no pagan a más tardar mañana, su servicio contable quedará suspendido. Pregunta antes de enviar. No adjunta la factura.`
+                ? `Avisa a ${destinoSuspension.folios.length} cliente(s) con la factura VENCIDA que, si no pagan hoy (último plazo), su servicio contable quedará suspendido. Pregunta antes de enviar. No adjunta la factura.`
                 : 'No hay facturas vencidas impagas en lo que estás mirando o marcaste.'}
               className="h-7 px-3 bg-red-600 hover:bg-red-700 text-white text-[12px] font-semibold rounded-md inline-flex items-center gap-1.5"
             >
