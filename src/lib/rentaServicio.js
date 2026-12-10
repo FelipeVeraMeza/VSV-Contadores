@@ -159,7 +159,7 @@ export const correosDe = (texto) => String(texto || '').split(/[;,\s]+/)
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 /** El correo del recordatorio, en HTML simple. `enlace` es el del formulario o el de pago. */
-export const correoRecordatorio = ({ tipo, anio, razonSocial, enlace, neto = null }) => {
+export const correoRecordatorio = ({ tipo, anio, razonSocial, enlace, neto = null, clave = null }) => {
   const renta = `Operación Renta ${anio - 1}`;
   const boton = (texto) => `<p style="margin:20px 0"><a href="${esc(enlace)}" style="background:#199b4d;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">${esc(texto)}</a></p>
 <p style="font-size:13px;color:#64748b">Si el botón no funciona, copia este link: ${esc(enlace)}</p>`;
@@ -177,6 +177,7 @@ ${boton('Pagar la Operación Renta')}
     cuerpo: `<p>Hola,</p>
 <p>Para preparar la ${esc(renta)} de <strong>${esc(razonSocial)}</strong> necesitamos que completes un formulario con los datos de enero a diciembre de ${anio - 1}. Toma unos 5 minutos.</p>
 ${boton('Completar el formulario')}
+${bloqueClave(clave)}
 <p>Si tienes dudas, responde este correo.</p>`,
   };
 };
@@ -184,6 +185,152 @@ ${boton('Completar el formulario')}
 // Tope por envío: Resend permite 100 correos al día y el día corta a las 20:00
 // de Chile. Un recordatorio no puede comerse el cupo de todo lo demás.
 export const MAX_RECORDATORIOS = 60;
+
+// ---------------------------------------------------------------------------
+// EL FLUJO POR CORREO · 10-12-2026 (pedido de Felipe por WhatsApp)
+// ---------------------------------------------------------------------------
+//   1. Al crear el link de pago, el link le llega al cliente por correo.
+//   2. Al pagar: queda contratada, la factura le llega del SII (la manda el
+//      robot) y le llega OTRO correo con el link del formulario y el de la
+//      reunión. Lo mismo al registrar un pago por transferencia.
+//   3. Si en una semana no envía el formulario, se le insiste: cada 7 días,
+//      como mucho 3 veces. Solo a quien recibió la bienvenida (no a la lista
+//      vieja) y solo con RENTA_INSISTIR_AUTOMATICO=1.
+// Las marcas van al inicio del texto del historial (renta_evento): así se sabe
+// a quién ya se le mandó, sin columnas nuevas.
+export const MARCA_BIENVENIDA = 'Correo de bienvenida';
+
+// LA CLAVE DE ACCESO DEL CLIENTE · 10-12-2026 (pedido de Felipe): al pagar le
+// llega en el correo; el link entra directo y, si se sale, vuelve con su RUT y
+// esta clave. 8 letras y números sin los que se confunden (0/O, 1/I/L).
+export const ALFABETO_CLAVE = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const leerClaveAcceso = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
+export const claveLegible = (c) => { const x = leerClaveAcceso(c); return x.length === 8 ? `${x.slice(0, 4)}-${x.slice(4)}` : x; };
+const bloqueClave = (clave) => (clave
+  ? `<p style="background:#f8fafc;border-radius:8px;padding:10px 14px">Tu clave de acceso: <strong style="font-size:17px;letter-spacing:2px">${esc(claveLegible(clave))}</strong><br><span style="font-size:13px;color:#64748b">El botón entra directo. Si te sales, vuelve a entrar con el RUT de tu empresa y esta clave. Guárdala y no la compartas.</span></p>`
+  : '');
+export const MARCA_INSISTENCIA = 'Insistencia automática';
+export const INSISTENCIA = { dias: 7, maximo: 3, porCorrida: 30 };
+
+const DIA_MS = 24 * 3600_000;
+
+const envolver = (html) => `<div style="font-family:system-ui,-apple-system,'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.6;color:#1f2937;max-width:560px">
+${html}
+<p style="font-size:13px;color:#64748b">Equipo Simple Pyme</p>
+</div>`;
+const botonCorreo = (enlace, texto) => `<p style="margin:20px 0"><a href="${esc(enlace)}" style="background:#199b4d;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">${esc(texto)}</a></p>
+<p style="font-size:13px;color:#64748b">Si el botón no funciona, copia este link: ${esc(enlace)}</p>`;
+
+/** 1 · El link de pago, la primera vez. */
+export const correoLinkPago = ({ anio, razonSocial, enlace, neto }) => ({
+  asunto: `Operación Renta ${anio - 1} · link de pago — ${razonSocial}`,
+  cuerpo: envolver(`<p>Hola, ¿cómo estás?</p>
+<p>Te enviamos el link para contratar la Operación Renta ${anio - 1} de <strong>${esc(razonSocial)}</strong>: <strong>${esc(pesos(totalConIva(neto)))}</strong> (${esc(pesos(neto))} + IVA).</p>
+${botonCorreo(enlace, 'Pagar la Operación Renta')}
+<p>Al pagar te llega la factura al correo y, en otro correo, el formulario para empezar con tu declaración.</p>`),
+});
+
+/**
+ * 2 · Ya pagó: el formulario y la reunión. Sin link de reunión configurado
+ * (RENTA_LINK_REUNION), se le dice que lo vamos a contactar para agendarla.
+ */
+export const correoBienvenida = ({ anio, razonSocial, enlaceFormulario, enlaceReunion = null, facturaAparte = true, clave = null }) => ({
+  asunto: `Operación Renta ${anio - 1} · ¡gracias! El siguiente paso — ${razonSocial}`,
+  cuerpo: envolver(`<p>Hola,</p>
+<p>Recibimos el pago de la Operación Renta ${anio - 1} de <strong>${esc(razonSocial)}</strong>: tu renta ya quedó contratada.${facturaAparte ? ' La factura te llega en un correo aparte.' : ''}</p>
+<p><strong>1. Completa el formulario.</strong> Son los datos de enero a diciembre de ${anio - 1} que necesitamos para preparar la declaración. Toma unos 5 minutos.</p>
+${botonCorreo(enlaceFormulario, 'Completar el formulario')}
+${bloqueClave(clave)}
+<p><strong>2. Agenda la reunión.</strong> ${enlaceReunion
+    ? `Revisamos juntos tu situación y resolvemos las dudas.</p>
+${botonCorreo(enlaceReunion, 'Agendar la reunión')}`
+    : 'Te vamos a escribir para coordinar una reunión y revisar juntos tu situación.</p>'}
+<p>Si tienes dudas, responde este correo.</p>`),
+});
+
+/** 3 · No ha enviado el formulario. `numero` = 1, 2 o 3. */
+export const correoInsistencia = ({ anio, razonSocial, enlace, numero = 1, clave = null }) => ({
+  asunto: `Operación Renta ${anio - 1} · te falta el formulario — ${razonSocial}`,
+  cuerpo: envolver(`<p>Hola,</p>
+<p>${numero > 1 ? 'Te escribimos de nuevo porque todavía' : 'Todavía'} no recibimos el formulario de la Operación Renta ${anio - 1} de <strong>${esc(razonSocial)}</strong>. Sin esos datos no podemos empezar con tu declaración.</p>
+${botonCorreo(enlace, 'Completar el formulario')}
+${bloqueClave(clave)}
+<p>Toma unos 5 minutos. Si lo dejaste a medias, al abrirlo sigue donde quedaste. Si ya lo enviaste, no consideres este mensaje.</p>`),
+});
+
+// ---------------------------------------------------------------------------
+// CON QUÉ PAGÓ · 10-12-2026
+// ---------------------------------------------------------------------------
+// El pago lo registra el equipo, pero queda dicho con qué pagó: el link de Flow,
+// una transferencia (el abono de la cartola, que queda ligado a la factura) u
+// otro medio. Y si la factura salió ahora o ya existía.
+export const MEDIO_PAGO = { flow: 'Flow', transferencia: 'Transferencia', otro: 'Otro medio' };
+
+const sinTildes = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+const PALABRAS_VACIAS = new Set(['SPA', 'LTDA', 'LIMITADA', 'SA', 'EIRL', 'SOCIEDAD', 'COMERCIAL', 'Y', 'DE', 'LA', 'EL', 'LOS', 'LAS', 'E', 'CIA']);
+
+/** ¿La glosa del banco nombra a la empresa? («TRANSFER DE VISION ARTE C» ↔ «VISIÓN ARTE CONSTRUCTORA SPA»). */
+export const glosaNombraA = (glosa, razonSocial) => {
+  const g = sinTildes(glosa).replace(/[^A-Z0-9 ]/g, ' ');
+  const palabras = sinTildes(razonSocial).replace(/[^A-Z0-9 ]/g, ' ').split(/\s+/).filter((p) => p.length >= 3 && !PALABRAS_VACIAS.has(p));
+  return palabras.length > 0 && g.includes(palabras[0]);
+};
+
+/** Del abono al precio neto: solo si el total calza peso a peso con neto + IVA. */
+export const netoDeTotal = (total) => {
+  const t = Math.round(Number(total) || 0);
+  const neto = Math.round(t / 1.19);
+  for (const n of [neto - 1, neto, neto + 1]) if (n > 0 && totalConIva(n) === t) return n;
+  return null;
+};
+
+// ---------------------------------------------------------------------------
+// LAS ETAPAS DE LA DECLARACIÓN · 10-12-2026 (diagrama de Felipe)
+// ---------------------------------------------------------------------------
+// Después del formulario: balance → declaraciones juradas → F22 → pago o
+// devolución → terminada. Cada cambio queda en el historial y, si el equipo
+// quiere, le llega un correo al cliente con cómo va.
+export const ETAPAS_RENTA = [
+  { id: 'balance', label: 'Balance', cliente: 'Estamos preparando el balance de tu empresa con la información del año.' },
+  { id: 'declaraciones', label: 'Declaraciones juradas', cliente: 'Estamos presentando al SII las declaraciones juradas que le corresponden a tu empresa.' },
+  { id: 'f22', label: 'Presentación del F22', cliente: 'Presentamos tu declaración de renta (Formulario 22) al SII.' },
+  { id: 'pago_devolucion', label: 'Pago o devolución', cliente: 'Tu declaración ya tiene resultado: te contamos si corresponde pagar impuestos o recibir una devolución.' },
+  { id: 'terminada', label: 'Terminada', cliente: 'Tu Operación Renta quedó terminada. ¡Gracias por confiar en nosotros!' },
+];
+export const etapaRenta = (id) => ETAPAS_RENTA.find((e) => e.id === id) || null;
+
+/** El correo de una etapa: en qué va, el mensaje del equipo (opcional) y el avance. */
+export const correoEtapa = ({ anio, razonSocial, etapa, mensaje = null }) => {
+  const e = etapaRenta(etapa);
+  const i = ETAPAS_RENTA.indexOf(e);
+  const avance = ETAPAS_RENTA.map((x, j) => `<li style="color:${j <= i ? '#166534' : '#94a3b8'}">${j < i || (j === i && x.id === 'terminada') ? '✔' : j === i ? '➜' : '○'} ${esc(x.label)}</li>`).join('');
+  const nota = String(mensaje || '').trim();
+  return {
+    asunto: `Operación Renta ${anio - 1} · ${e.label} — ${razonSocial}`,
+    cuerpo: envolver(`<p>Hola,</p>
+<p>Te contamos cómo va la Operación Renta ${anio - 1} de <strong>${esc(razonSocial)}</strong>.</p>
+<p><strong>${esc(e.label)}.</strong> ${esc(e.cliente)}</p>
+${nota ? `<p style="white-space:pre-line;background:#f8fafc;border-radius:8px;padding:10px 14px">${esc(nota)}</p>` : ''}
+<ul style="list-style:none;padding:0;margin:16px 0;line-height:1.9">${avance}</ul>
+<p>Si tienes dudas, responde este correo.</p>`),
+  };
+};
+
+/**
+ * ¿Hay que insistirle hoy? null si sí; si no, el motivo.
+ * @param c { servicio, version, correo, bienvenidaAt, ultimoContactoAt, insistencias }
+ *   ultimoContactoAt = el último correo que recibió (bienvenida, recordatorio o insistencia).
+ */
+export const motivoSinInsistir = (c, ahora = new Date()) => {
+  if (!servicioContratado(c.servicio)) return 'No tiene la renta contratada';
+  if (c.version) return 'Ya envió el formulario';
+  if (!c.bienvenidaAt) return 'No recibió el correo de bienvenida';
+  if (!correosDe(c.correo).length) return 'No tiene correo en la ficha';
+  if ((c.insistencias || 0) >= INSISTENCIA.maximo) return `Ya se le insistió ${INSISTENCIA.maximo} veces`;
+  const ultimo = new Date(c.ultimoContactoAt || c.bienvenidaAt).getTime();
+  if (ahora.getTime() - ultimo < INSISTENCIA.dias * DIA_MS) return 'Recibió un correo hace menos de una semana';
+  return null;
+};
 
 // ---------------------------------------------------------------------------
 // EXTERNAS · el formulario largo (RUT que no está en el CRM)

@@ -65,6 +65,18 @@ Archivos: `src/components/publico/FormularioRenta.jsx`, `src/components/Operacio
 - Pruebas: 122 en verde (64 puras + 58 contra PGlite); consultas nuevas preparadas contra producción; recorrido en navegador 23/23.
 - **No cambiado, a decidir:** el corte de año en septiembre; el módulo solo para administradores (`requireAdmin`); las 4 pestañas viejas sin uso.
 
+## El flujo por correo · 10-12-2026 (pedido de Felipe por WhatsApp, en local, sin subir)
+- **Link de pago por correo**: al crear el link, le llega al cliente (`correoLinkPago`). Si el correo falla, el link igual queda y el historial lo dice.
+- **Al pagar por Flow**: contratada + factura (la manda el SII) + **correo de bienvenida** con el link del formulario y el de la reunión (`RENTA_LINK_REUNION`, https; sin él, el correo dice que lo contactamos para agendar). Una sola vez por empresa y año.
+- **«Registrar pago»** (detalle del cliente; lo hace el equipo): medio **transferencia** u **otro** (con nota obligatoria). Para transferencia lista los abonos pendientes de la cuenta de la oficina (120 días, sin renta ligada) que **nombran a la empresa** o calzan con el precio; al elegir uno, el monto, el neto (total/1,19) y la fecha salen del banco. Factura: «Emitirla ahora» (el robot; al salir se concilia sola contra el abono, `pagarConBanco` → `pagosFlow.aprobar` origen banco) o «Ya tiene factura» + folio (debe ser de la empresa, no anulada y del mismo neto; se concilia al tiro). Precio distinto por cliente: `precio_neto` de cada contrato.
+- **Si pagó primero (transferencia)**: no le llega link de pago, solo el correo «Recibimos tu pago» con el formulario y su clave (casilla en el modal, marcada por defecto).
+- **Clave de acceso**: 8 letras y números (sin 0/O/1/I/L), cifrada en `renta_contrato.acceso_encrypted`, se crea al pagar y no vence. El link del correo trae `?rut=…&clave=…` y entra directo; si sale, vuelve con RUT + clave. 10 intentos malos por hora y empresa. Con clave, corregir el formulario no pide el código por correo. Las rentas sin clave (antiguas) siguen entrando solo con RUT. El equipo la ve en el detalle («Copiar su link»).
+- **Etapas** (paso 7 del diagrama): Balance → Declaraciones juradas → Presentación del F22 → Pago o devolución → Terminada. Cambiarla escribe en el historial y, si se marca, le manda al cliente un correo con el avance y un mensaje opcional.
+- **Insistencia**: todos los días 10:00, a quien recibió la bienvenida y no envía el formulario: cada 7 días, máximo 3, máximo 30 por día, con la clave en el correo. **Apagada** salvo `RENTA_INSISTIR_AUTOMATICO=1` (`src/utils/insistenciaRenta.js`).
+- **Migración `2026-12-10_renta_pago_y_etapas.sql` (+ ROLLBACK)**: `medio_pago`, `movimiento_id` (único), `etapa`, `etapa_at`, `acceso_encrypted`. **Aplicarla ANTES de desplegar**: sin ella el panel, el detalle y «Registrar pago» fallan (42703). La bienvenida y las insistencias siguen marcadas en `renta_evento`.
+- Pendiente: el paso 6 (que el contador vea las respuestas) choca con `requireAdmin` en todas las rutas de renta — decidir si se abre a consultores.
+- Pruebas: 152/152 (`renta-servicio-api`, `renta-servicio`, `renta-formulario`) en PGlite con el esquema de producción + migración; 4 mutaciones detectadas; revisión en navegador 22/22 (modal de pago, etapas, clave en el formulario público).
+
 ## Cuidado (ya pasó antes)
 
 - Una externa dada de alta como «cliente activo» cae en el Cobro del Mes y en el F29: crearla sin plan mensual y con «no declara F29».

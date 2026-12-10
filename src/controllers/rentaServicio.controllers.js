@@ -89,6 +89,47 @@ export const linkPagoRenta = accion(async ({ req, empresaId, anio }) => {
     return { ...r, descripcion: `Link de pago de la renta ${anio - 1} por $${r.neto.toLocaleString('es-CL')} neto (${r.correo})` };
 }, { bitacora: 'link_pago', mensaje: 'No se pudo crear el link de pago.' });
 
+// «Registrar pago» (10-12-2026): lo registra el equipo, diciendo con qué pagó
+// (el abono de la cartola u otro medio) y con qué factura (la que sale sola o
+// una que ya existía). Pagó primero: le llega solo «recibimos tu pago» + el formulario.
+export const pagoRenta = accion(async ({ req, empresaId, anio }) => {
+    const b = req.body || {};
+    const r = await renta.registrarPago({
+        organizacionId: org(req), empresaId, anio, precioNeto: b.precioNeto, fecha: b.fecha, medio: b.medio || 'transferencia',
+        movimientoId: b.movimientoId || null, folio: b.folio, nota: b.nota, bienvenida: b.bienvenida !== false, usuario: req.user,
+    });
+    return {
+        aviso: r.aviso || null, bienvenidaEnviada: r.bienvenidaEnviada, facturaPagada: r.facturaPagada,
+        descripcion: `Registró el pago de la renta ${anio - 1}: $${r.neto.toLocaleString('es-CL')} neto (${b.movimientoId ? 'abono de la cartola' : b.medio || 'transferencia'}${b.folio ? `, factura N° ${b.folio}` : ''})`,
+    };
+}, { bitacora: 'registrar_pago', mensaje: 'No se pudo registrar el pago.' });
+
+/** Los abonos de la cartola que pueden ser el pago de esta renta. */
+export const abonosRenta = async (req, res) => {
+    try {
+        const e = await empresaDe(req, res);
+        if (!e) return undefined;
+        return res.json({ success: true, ...(await renta.abonosParaRenta({ organizacionId: org(req), empresaId: e.id, anio: leerAnio(req.query.anio) })) });
+    } catch (error) {
+        return fallo(res, error, 'No se pudieron leer los abonos.');
+    }
+};
+
+// En qué etapa va la declaración; si se pide, el cliente recibe un correo.
+export const etapaRentaCliente = accion(async ({ req, empresaId, anio }) => {
+    const r = await renta.cambiarEtapa({
+        organizacionId: org(req), empresaId, anio, etapa: req.body?.etapa, mensaje: req.body?.mensaje,
+        avisar: req.body?.avisar !== false, usuario: req.user,
+    });
+    return { ...r, descripcion: `Renta ${anio - 1}: etapa «${req.body?.etapa}»${r.avisado ? ' (avisó al cliente)' : ''}` };
+}, { bitacora: 'etapa', mensaje: 'No se pudo cambiar la etapa.' });
+
+// El correo con el formulario y la reunión, a mano (o de nuevo).
+export const bienvenidaRenta = accion(async ({ req, empresaId, anio }) => {
+    const r = await renta.mandarBienvenida({ organizacionId: org(req), empresaId, anio, usuario: req.user, reenviar: true });
+    return { ...r, descripcion: `Mandó el correo de bienvenida de la renta ${anio - 1} (${r.correos.join(', ')})` };
+}, { bitacora: 'bienvenida', mensaje: 'No se pudo mandar el correo.' });
+
 export const revisarPagoRenta = accion(async ({ req, empresaId, anio }) =>
     renta.revisarPago({ organizacionId: org(req), empresaId, anio }), { mensaje: 'No se pudo revisar el pago.' });
 
@@ -144,12 +185,12 @@ export const vistaRecordatorio = async (req, res) => {
             organizacionId: org(req), anio, visibles: await empresasVisibles(req), tipo,
         });
         const ejemplo = incluidos[0]
-            ? correoRecordatorio({ tipo, anio, razonSocial: incluidos[0].razonSocial, enlace: incluidos[0].enlace, neto: incluidos[0].neto })
+            ? correoRecordatorio({ tipo, anio, razonSocial: incluidos[0].razonSocial, enlace: incluidos[0].enlace, neto: incluidos[0].neto, clave: incluidos[0].clave })
             : null;
         const pruebaHecha = await renta.hizoPrueba({ usuarioId: req.user?.usuarioId || null, tipo, anio });
         return res.json({
             success: true, tipo, anio, maximo: MAX_RECORDATORIOS, pruebaHecha,
-            incluidos: incluidos.map(({ enlace, ...i }) => i), excluidos, ejemplo,
+            incluidos: incluidos.map(({ enlace, clave, ...i }) => i), excluidos, ejemplo,
         });
     } catch (error) {
         return fallo(res, error, 'No se pudo armar la lista.');
@@ -183,9 +224,18 @@ export const enviarRecordatorio = async (req, res) => {
                 return res.status(400).json({ success: false, message: `Son ${items.length}: manda como máximo ${MAX_RECORDATORIOS} por vez para no gastar el cupo diario de correos.` });
             }
         }
+        // Recién ahora (envío real, ya validado) nace la clave de quien no tenía:
+        // va en este mismo correo. La vista previa y la prueba no crean claves.
+        if (tipo === 'formulario' && !prueba) {
+            for (const it of items) {
+                if (it.clave) continue;
+                it.clave = await renta.claveAccesoDe(pool, { empresaId: it.empresaId, anio });
+                if (it.clave) it.enlace = `${it.enlace}&clave=${it.clave}`;
+            }
+        }
         const correos = items.map((it) => ({
             id: it.id, empresaId: it.empresaId, razonSocial: it.razonSocial, correos: it.correos,
-            ...correoRecordatorio({ tipo, anio, razonSocial: it.razonSocial, enlace: it.enlace, neto: it.neto }),
+            ...correoRecordatorio({ tipo, anio, razonSocial: it.razonSocial, enlace: it.enlace, neto: it.neto, clave: it.clave }),
         }));
         const estado = await lanzarAvisos({
             req, modulo: 'renta', items: correos, prueba, correoPrueba,

@@ -82,6 +82,7 @@ import { iniciarCierreAutomatico } from './utils/cierreReuniones.js';
 import { iniciarSincronizacionCobros } from './utils/sincronizacionCobros.js';
 import { iniciarResumenDeAvisos } from './utils/resumenDeAvisos.js';
 import { iniciarSincronizacionFlow } from './utils/sincronizacionFlow.js';
+import { iniciarInsistenciaRenta } from './utils/insistenciaRenta.js';
 import { iniciarSincronizacionBanco } from './utils/sincronizacionBanco.js';
 import { iniciarAvisoLoteMensual } from './utils/avisoLoteMensual.js';
 import {
@@ -471,6 +472,9 @@ if (!SOLO_API) {
     // 38 de los 40 de la bandeja (19-10-2026) venian del boton de la web, que no
     // avisa. Ahora se traen solos cada dia a las 07:00. No aprueba nada.
     iniciarSincronizacionFlow();
+    // Renta: si en una semana no envía el formulario, se le insiste por correo
+    // (10-12-2026). Apagado salvo RENTA_INSISTIR_AUTOMATICO=1; ver utils/insistenciaRenta.js.
+    iniciarInsistenciaRenta();
     // La cartola BCI de la oficina llegaba al 29-05-2026: nadie corría el robot.
     // Ahora se descarga sola cada 3 horas, de 08:00 a 23:00 (04-12-2026). Solo en
     // producción salvo BANCO_AUTO=1; ver utils/sincronizacionBanco.js.

@@ -704,3 +704,383 @@ describe('Panel, respuestas y formulario del cliente', () => {
     assert.equal(r.body.contrato.doc_folio, '900002');
   });
 });
+
+// ---------------------------------------------------------------------------
+// EL FLUJO POR CORREO · 10-12-2026: link por correo → paga → factura +
+// bienvenida (formulario + reunión) → si no envía el formulario, insistir.
+describe('El flujo por correo: link, bienvenida, registrar pago e insistencia', () => {
+  let FC;
+  const enviados = [];
+  let falla = false;
+  const depsFactura = (robot) => ({
+    robot,
+    credenciales: () => ({ DTE_RUT: '1', DTE_DV: '9', DTE_PASS: 'x' }),
+    puedeUsarCuenta: async () => true,
+    candado: { claveDeCuenta: () => 'qa', cuentaOcupada: () => false, tomarCuenta() {}, soltarCuenta() {} },
+    aprobar: async () => { throw new Error('una transferencia no se aprueba contra Flow'); },
+  });
+  const atrasar = (empresaId, dias = 8) => pg.sql(
+    `UPDATE renta_evento SET created_at = created_at - make_interval(days => $2) WHERE empresa_id = $1`, [empresaId, dias]);
+  before(async () => {
+    FC = await import('../../src/controllers/rentaFormulario.controllers.js');
+    process.env.RENTA_LINK_REUNION = 'https://agenda.qa/renta';
+    S.envioCliente.fn = async (o) => { if (falla) throw new Error('Resend caído'); enviados.push(o); };
+    ids.flujo = await crearEmpresa('FLUJO LINK SPA', '76151515-2', { correo: 'flujo@qa.cl' });
+    ids.sinCorreo = await crearEmpresa('LINK SIN CORREO SPA', '76161616-1', { correo: 'caido@qa.cl' });
+    ids.transf = await crearEmpresa('TRANSFERENCIA <ARTE> SPA', '76171717-0', { correo: 'arte@qa.cl' });
+    // La oficina misma (su cartola es la que se concilia): se llama como la organización.
+    ids.propia = await crearEmpresa('FIRMA QA', '78555555-4', { correo: 'oficina@qa.cl' });
+  });
+  after(() => { S.envioCliente.fn = null; delete process.env.RENTA_LINK_REUNION; });
+
+  test('el link de pago le llega por correo al cliente y queda en el historial', async () => {
+    const r = await S.linkDePago({ organizacionId: ORG, empresaId: ids.flujo, anio, precioNeto: 50000, usuario: user }, flowFalso());
+    assert.equal(r.correoEnviado, true);
+    const m = enviados.at(-1);
+    assert.equal(m.to, 'flujo@qa.cl');
+    assert.match(m.subject, /link de pago/);
+    assert.ok(m.html.includes(r.enlace));
+    assert.ok(m.html.includes('$59.500'));
+    assert.ok((await eventos(ids.flujo)).some((e) => e.texto === 'Se le mandó el link de pago por correo a flujo@qa.cl'));
+  });
+
+  test('si el correo falla, el link igual queda y el historial lo dice', async () => {
+    falla = true;
+    try {
+      const r = await S.linkDePago({ organizacionId: ORG, empresaId: ids.sinCorreo, anio, precioNeto: 50000, usuario: user }, flowFalso());
+      assert.equal(r.correoEnviado, false);
+      assert.ok(r.enlace);
+      assert.equal((await contrato(ids.sinCorreo)).estado, 'link_enviado');
+      assert.ok((await eventos(ids.sinCorreo)).some((e) => /No se pudo mandar el link de pago por correo: Resend caído/.test(e.texto)));
+    } finally { falla = false; }
+  });
+
+  test('al pagar por Flow le llega la bienvenida con el formulario y la reunión, UNA vez', async () => {
+    const k = await contrato(ids.flujo);
+    await pg.sql(`UPDATE pago_flow SET estado = 'pagado', fecha_pago = now() WHERE id = $1`, [k.pago_flow_id]);
+    const [pago] = await pg.sql(`SELECT * FROM pago_flow WHERE id = $1`, [k.pago_flow_id]);
+    const antes = enviados.length;
+    await S.alConfirmarPagoFlow(pago, { sinFactura: true });
+    assert.equal(enviados.length, antes + 1);
+    const m = enviados.at(-1);
+    assert.match(m.subject, /gracias/);
+    assert.ok(m.html.includes('/formulario-renta?rut=76151515-2'));
+    assert.ok(m.html.includes('https://agenda.qa/renta'));
+    assert.ok((await eventos(ids.flujo)).some((e) => /^Correo de bienvenida: link del formulario y de la reunión a flujo@qa\.cl$/.test(e.texto)));
+    await S.alConfirmarPagoFlow(pago, { sinFactura: true });
+    assert.equal(enviados.length, antes + 1);
+  });
+
+  // «Registrar pago» (10-12-2026): lo registra el equipo, con qué pagó y con qué factura.
+  const movimiento = async ({ abono, glosa, fecha = new Date().toLocaleDateString('sv-SE') }) => (await pg.sql(
+    `INSERT INTO movimientos_bancarios (id, empresa_id, banco, fecha, descripcion, documento, abono, estado)
+     VALUES (gen_random_uuid(), $1, 'BCI', $2::date, $3, '1', $4, 'PENDIENTE') RETURNING id`, [ids.propia, fecha, glosa, abono]))[0].id;
+  const conBanco = (aprobados = []) => ({
+    empresaPropia: async () => ({ id: ids.propia }),
+    aprobar: async (a) => { aprobados.push(a); await pg.sql(`UPDATE movimientos_bancarios SET estado = 'CONCILIADO' WHERE id = $1`, [a.id]); },
+  });
+
+  test('transferencia sin abono: contratada con fecha, ficha en SÍ, factura en cola y bienvenida con clave', async () => {
+    const antes = enviados.length;
+    const r = await S.registrarPago({ organizacionId: ORG, empresaId: ids.transf, anio, precioNeto: '50.000', nota: 'abono del 03-12', usuario: user });
+    assert.equal(r.total, 59500);
+    assert.equal(r.bienvenidaEnviada, true);
+    const k = await contrato(ids.transf);
+    assert.equal(k.estado, 'contratada');
+    assert.equal(k.via, 'manual');
+    assert.equal(k.medio_pago, 'transferencia');
+    assert.equal(k.movimiento_id, null);
+    assert.ok(k.pagado_at);
+    assert.equal(Number(k.precio_neto), 50000);
+    assert.equal(k.doc_estado, 'pendiente');
+    assert.ok(k.acceso_encrypted, 'la renta pagada tiene clave de acceso');
+    assert.equal((await pg.sql(`SELECT contrato_renta FROM empresa WHERE id = $1`, [ids.transf]))[0].contrato_renta, true);
+    const ev = await eventos(ids.transf);
+    assert.ok(ev.some((e) => e.tipo === 'pago' && /Pagó \$59\.500 \(\$50\.000 \+ IVA\) por transferencia \(todavía sin el abono/.test(e.texto)));
+    assert.equal(enviados.length, antes + 1, 'pagó primero: UN correo (recibimos tu pago + formulario), sin link de pago');
+    const m = enviados.at(-1);
+    assert.ok(m.html.includes('TRANSFERENCIA &lt;ARTE&gt; SPA'));
+    assert.match(m.html, /Recibimos el pago/);
+    const clave = crypto.decrypt(k.acceso_encrypted);
+    assert.match(clave, /^[A-HJKMNP-Z2-9]{8}$/);
+    assert.ok(m.html.includes(`/formulario-renta?rut=76171717-0&amp;clave=${clave}`) || m.html.includes(`/formulario-renta?rut=76171717-0&clave=${clave}`));
+    assert.ok(m.html.includes(`${clave.slice(0, 4)}-${clave.slice(4)}`), 'la clave va a la vista en el correo');
+  });
+
+  test('…la factura sale (por cobrar: sin abono no se liga a nada) y no se registra dos veces', async () => {
+    const llamadas = [];
+    const robot = async (datos) => {
+      llamadas.push(datos);
+      const neto = Number(datos.producto.precio);
+      await asegurarCobro(pg.pool, { empresaId: datos.empresa_id, folio: '900777', montoNeto: neto, montoTotal: neto + Math.round(neto * 0.19), tipoDte: 33, organizacionId: datos.organizacion_id });
+      return { ok: true, folio: '900777', correoEnviado: true };
+    };
+    const r = await S.emitirFactura((await contrato(ids.transf)).id, depsFactura(robot));
+    assert.equal(r.ok, true);
+    assert.equal(r.pagada, false);
+    assert.equal(llamadas.length, 1);
+    assert.equal(llamadas[0].producto.precio, '50000');
+    const [cobro] = await pg.sql(`SELECT estado FROM cobro_mensual WHERE folio = '900777'`);
+    assert.notEqual(cobro.estado, 'PAGADA');
+    assert.equal((await contrato(ids.transf)).doc_estado, 'emitido');
+    await assert.rejects(S.registrarPago({ organizacionId: ORG, empresaId: ids.transf, anio, precioNeto: 50000, usuario: user }), (e) => e.status === 409);
+    await assert.rejects(S.cancelar({ organizacionId: ORG, empresaId: ids.transf, anio, usuario: user }), (e) => e.status === 409 && /transferencia/.test(e.message));
+  });
+
+  test('con el abono de la cartola: el monto y la fecha salen del banco y, al salir la factura, el abono queda ligado SOLO', async () => {
+    const id = await crearEmpresa('VISION ARTE QA SPA', '76202020-3', { correo: 'vision@qa.cl' });
+    const mov = await movimiento({ abono: 59500, glosa: 'TRANSFER DE VISION ARTE C', fecha: '2026-12-03' });
+    const aprobados = [];
+    const r = await S.registrarPago({ organizacionId: ORG, empresaId: id, anio, movimientoId: mov, usuario: user }, conBanco(aprobados));
+    assert.equal(r.neto, 50000, 'el neto sale del abono');
+    const k = await contrato(id);
+    assert.equal(k.movimiento_id, mov);
+    assert.equal(new Date(k.pagado_at).toLocaleDateString('sv-SE'), '2026-12-03', 'la fecha es la del abono');
+    assert.ok((await eventos(id)).some((e) => /abono «TRANSFER DE VISION ARTE C» de la cartola/.test(e.texto)));
+    const robot = async (datos) => {
+      await asegurarCobro(pg.pool, { empresaId: datos.empresa_id, folio: '900888', montoNeto: 50000, montoTotal: 59500, tipoDte: 33, organizacionId: datos.organizacion_id });
+      return { ok: true, folio: '900888' };
+    };
+    const f = await S.emitirFactura(k.id, { ...depsFactura(robot), ...conBanco(aprobados) });
+    assert.equal(f.pagada, true);
+    assert.equal(aprobados.length, 1);
+    const [cobro] = await pg.sql(`SELECT id FROM cobro_mensual WHERE folio = '900888'`);
+    assert.deepEqual(aprobados[0].aplicaciones, [{ cobroId: cobro.id, monto: 59500 }]);
+    assert.equal(aprobados[0].origen, 'banco');
+    assert.equal(aprobados[0].id, mov);
+    assert.ok((await eventos(id)).some((e) => /marcada PAGADA con el abono de la cartola/.test(e.texto)));
+  });
+
+  test('el abono: no calza con el precio, ya pagó otra renta, ya está conciliado o no es de la oficina → no', async () => {
+    const id = await crearEmpresa('ABONO MALO SPA', '76212121-2', { correo: 'malo@qa.cl' });
+    const otro = await movimiento({ abono: 40000, glosa: 'TRANSFER DE ABONO MALO' });
+    await assert.rejects(S.registrarPago({ organizacionId: ORG, empresaId: id, anio, movimientoId: otro, precioNeto: 50000, usuario: user }, conBanco()), (e) => e.status === 409 && /no calzan/.test(e.message));
+    const usado = (await contrato((await pg.sql(`SELECT id FROM empresa WHERE razon_social = 'VISION ARTE QA SPA'`))[0].id)).movimiento_id;
+    await pg.sql(`UPDATE movimientos_bancarios SET estado = 'PENDIENTE' WHERE id = $1`, [usado]);
+    await assert.rejects(S.registrarPago({ organizacionId: ORG, empresaId: id, anio, movimientoId: usado, usuario: user }, conBanco()), (e) => e.status === 409 && /VISION ARTE QA SPA/.test(e.message));
+    await pg.sql(`UPDATE movimientos_bancarios SET estado = 'CONCILIADO' WHERE id = $1`, [usado]);
+    const conciliado = await movimiento({ abono: 59500, glosa: 'YA CONCILIADO' });
+    await pg.sql(`UPDATE movimientos_bancarios SET estado = 'CONCILIADO' WHERE id = $1`, [conciliado]);
+    await assert.rejects(S.registrarPago({ organizacionId: ORG, empresaId: id, anio, movimientoId: conciliado, usuario: user }, conBanco()), (e) => e.status === 409 && /conciliado/.test(e.message));
+    const ajeno = await movimiento({ abono: 59500, glosa: 'DE OTRA CUENTA' });
+    await assert.rejects(S.registrarPago({ organizacionId: ORG, empresaId: id, anio, movimientoId: ajeno, usuario: user }, { empresaPropia: async () => ({ id: ids.interna }) }), (e) => e.status === 404);
+    assert.equal((await contrato(id))?.estado ?? 'por_contratar', 'por_contratar');
+  });
+
+  test('con una factura que YA existía: no sale otra, se anota esa y el abono se liga al tiro', async () => {
+    const id = await crearEmpresa('YA FACTURADA SPA', '76232323-0', { correo: 'yafact@qa.cl' });
+    await asegurarCobro(pg.pool, { empresaId: id, folio: '900999', montoNeto: 50000, montoTotal: 59500, tipoDte: 33, organizacionId: ORG });
+    const mov = await movimiento({ abono: 59500, glosa: 'TRANSFER DE YA FACTURADA' });
+    const aprobados = []; const antes = enviados.length;
+    const r = await S.registrarPago({ organizacionId: ORG, empresaId: id, anio, movimientoId: mov, folio: '900999', usuario: user }, conBanco(aprobados));
+    assert.equal(r.facturaPagada, true);
+    const k = await contrato(id);
+    assert.equal(k.doc_estado, 'emitido');
+    assert.equal(k.doc_folio, '900999');
+    assert.equal(aprobados.length, 1);
+    assert.equal(enviados.length, antes + 1);
+    assert.ok(!/factura te llega en un correo aparte/.test(enviados.at(-1).html), 'la factura ya la tenía: no se le anuncia otra');
+    const ev = await eventos(id);
+    assert.ok(ev.some((e) => /Factura: la N° 900999, que ya existía/.test(e.texto)));
+  });
+
+  test('la factura existente tiene que ser de ESA empresa y por ese monto', async () => {
+    const id = await crearEmpresa('FOLIO AJENO SPA', '76242424-K', { correo: 'ajeno@qa.cl' });
+    await assert.rejects(S.registrarPago({ organizacionId: ORG, empresaId: id, anio, precioNeto: 50000, folio: '900999', usuario: user }), (e) => e.status === 404);
+    await asegurarCobro(pg.pool, { empresaId: id, folio: '901000', montoNeto: 30000, montoTotal: 35700, tipoDte: 33, organizacionId: ORG });
+    await assert.rejects(S.registrarPago({ organizacionId: ORG, empresaId: id, anio, precioNeto: 50000, folio: '901000', usuario: user }), (e) => e.status === 409 && /no calzan/.test(e.message));
+  });
+
+  test('otro medio exige la nota; sin precio, fecha futura o ya pagada por Flow, no', async () => {
+    await assert.rejects(S.registrarPago({ organizacionId: ORG, empresaId: ids.sinCorreo, anio, precioNeto: 50000, medio: 'otro', usuario: user }), (e) => /nota/.test(e.message));
+    await assert.rejects(S.registrarPago({ organizacionId: ORG, empresaId: ids.sinCorreo, anio, precioNeto: '', usuario: user }), (e) => e.status === 400);
+    await assert.rejects(S.registrarPago({ organizacionId: ORG, empresaId: ids.sinCorreo, anio, precioNeto: 50000, fecha: '2999-01-01', usuario: user }), (e) => /futura/.test(e.message));
+    await assert.rejects(S.registrarPago({ organizacionId: ORG, empresaId: ids.sinCorreo, anio, precioNeto: 50000, fecha: '2026-02-31x', usuario: user }), (e) => e.status === 400);
+    await assert.rejects(S.registrarPago({ organizacionId: ORG, empresaId: ids.flujo, anio, precioNeto: 50000, usuario: user }), (e) => e.status === 409 && /Flow/.test(e.message));
+  });
+
+  test('los abonos candidatos: primero los que nombran a la empresa; sin los ya usados', async () => {
+    const id = await crearEmpresa('CANDIDATA ABONOS SPA', '76252525-9', { correo: 'cand@qa.cl' });
+    const bueno = await movimiento({ abono: 59500, glosa: 'TRANSFER DE CANDIDATA ABON' });
+    await movimiento({ abono: 12342, glosa: 'TRANSFER DE CANDIDATA ABON' }); // no es neto + IVA de nada
+    await movimiento({ abono: 35700, glosa: 'TRANSFER DE OTRO CLIENTE' }); // ni nombra ni calza
+    const r = await S.abonosParaRenta({ organizacionId: ORG, empresaId: id, anio });
+    assert.equal(r.abonos[0].id, bueno);
+    assert.equal(r.abonos[0].neto, 50000);
+    assert.equal(r.abonos[0].nombra, true);
+    assert.ok(!r.abonos.some((a) => a.abono === 12342));
+    assert.ok(!r.abonos.some((a) => /OTRO CLIENTE/.test(a.descripcion)));
+    const usado = (await contrato((await pg.sql(`SELECT id FROM empresa WHERE razon_social = 'VISION ARTE QA SPA'`))[0].id)).movimiento_id;
+    assert.ok(!r.abonos.some((a) => a.id === usado));
+  });
+
+  test('«Marcar contratada» sola no manda correos ni deja la factura en cola', async () => {
+    const antes = enviados.length;
+    await S.marcarContratada({ organizacionId: ORG, empresaId: ids.sinCorreo, anio, via: 'manual', usuario: user });
+    assert.equal(enviados.length, antes);
+    assert.equal((await contrato(ids.sinCorreo)).doc_estado, 'no_aplica');
+  });
+
+  test('la bienvenida no se repite: si ya salió (botón), registrar el pago no la vuelve a mandar', async () => {
+    const b = await S.mandarBienvenida({ organizacionId: ORG, empresaId: ids.sinCorreo, anio, usuario: user, reenviar: true });
+    assert.equal(b.enviado, true);
+    const antes = enviados.length;
+    await pg.sql(`UPDATE renta_contrato SET estado = 'por_contratar', via = NULL WHERE empresa_id = $1`, [ids.sinCorreo]);
+    const r = await S.registrarPago({ organizacionId: ORG, empresaId: ids.sinCorreo, anio, precioNeto: 50000, usuario: user });
+    assert.equal(r.bienvenidaEnviada, true);
+    assert.equal(enviados.length, antes);
+  });
+
+  test('insistir: nada antes de la semana; después, cada 7 días y como mucho 3 (con la clave)', async () => {
+    const de = (r) => r.enviados.filter((n) => n === 'TRANSFERENCIA <ARTE> SPA').length;
+    assert.equal(de(await S.insistirFormularios({ anio })), 0);
+    for (let i = 1; i <= 3; i++) {
+      await atrasar(ids.transf);
+      const r = await S.insistirFormularios({ anio });
+      assert.equal(de(r), 1, `insistencia ${i}`);
+      assert.equal(de(await S.insistirFormularios({ anio })), 0, `la ${i} no se repite el mismo día`);
+      assert.ok((await eventos(ids.transf)).some((e) => e.tipo === 'recordatorio' && e.texto === `Insistencia automática ${i}/3: completar el formulario a arte@qa.cl`));
+    }
+    await atrasar(ids.transf);
+    assert.equal(de(await S.insistirFormularios({ anio })), 0);
+    const m = enviados.filter((x) => x.to === 'arte@qa.cl').at(-1);
+    assert.match(m.subject, /te falta el formulario/);
+    const clave = crypto.decrypt((await contrato(ids.transf)).acceso_encrypted);
+    assert.ok(m.html.includes(`clave=${clave}`));
+  });
+
+  test('insistir: a quien no recibió la bienvenida (la lista vieja) o ya envió el formulario, nunca', async () => {
+    await atrasar(ids.flujo, 30);
+    await atrasar(ids.interna, 30);
+    await pg.sql(`INSERT INTO renta_formulario (organizacion_id, empresa_id, anio_tributario, version, datos) VALUES ($1, $2, $3, 1, '{}')`, [ORG, ids.flujo, anio]);
+    const r = await S.insistirFormularios({ anio });
+    assert.ok(!r.enviados.includes('FLUJO LINK SPA'));
+    assert.ok(!r.enviados.includes('INTERNA MENSUAL SPA'));
+    assert.ok(!r.enviados.includes('LINK SIN CORREO SPA'));
+  });
+
+  test('el botón «Reenviar formulario» manda de nuevo; sin renta contratada, no', async () => {
+    const r = await llamar(CS.bienvenidaRenta, { params: { empresaId: ids.transf }, body: { anio } });
+    assert.equal(r.statusCode, 200);
+    assert.deepEqual(r.body.correos, ['arte@qa.cl']);
+    assert.ok((await eventos(ids.transf)).some((e) => /^Correo de bienvenida \(reenviado\)/.test(e.texto)));
+    const sinRenta = await crearEmpresa('SIN RENTA SPA', '76191919-9');
+    const no = await llamar(CS.bienvenidaRenta, { params: { empresaId: sinRenta }, body: { anio } });
+    assert.equal(no.statusCode, 409);
+  });
+
+  test('la ruta de pago responde y el detalle trae bienvenida, clave, link y con qué pagó', async () => {
+    const id = await crearEmpresa('RUTA PAGO SPA', '76181818-K', { correo: 'ruta@qa.cl' });
+    const r = await llamar(CS.pagoRenta, { params: { empresaId: id }, body: { anio, precioNeto: 40000, medio: 'otro', nota: 'pagó en efectivo en la oficina', bienvenida: false } });
+    assert.equal(r.statusCode, 200);
+    assert.equal(r.body.bienvenidaEnviada, false);
+    let d = await llamar(FC.clienteRenta, { params: { empresaId: id }, query: { anio } });
+    assert.equal(d.body.contrato.bienvenida_at, null);
+    assert.equal(d.body.contrato.medio_pago, 'otro');
+    assert.ok(!('acceso_encrypted' in d.body.contrato));
+    d = await llamar(FC.clienteRenta, { params: { empresaId: ids.transf }, query: { anio } });
+    assert.ok(d.body.contrato.bienvenida_at);
+    assert.match(d.body.contrato.clave_acceso, /^[A-Z2-9]{8}$/);
+    assert.ok(d.body.contrato.link_cliente.endsWith(`?rut=76171717-0&clave=${d.body.contrato.clave_acceso}`));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// LA CLAVE DE ACCESO DEL CLIENTE · 10-12-2026: pagó → entra con el link del
+// correo; si se sale, vuelve con el RUT y la clave. Sin clave (rentas antiguas), con el RUT.
+describe('La clave de acceso al formulario', () => {
+  let FC; let clave;
+  const respuestas = { cantidadSocios: 1, socios: [{ retiros: '0' }], participaOtras: false, otrosIngresos: false, trabajadores: '0', pagaArriendo: false, gastosNoFacturados: '0', rutRepresentante: '12345678-5' };
+  before(async () => {
+    FC = await import('../../src/controllers/rentaFormulario.controllers.js');
+    S._reiniciarAccesos();
+    clave = crypto.decrypt((await contrato(ids.transf)).acceso_encrypted);
+  });
+
+  test('con clave: sin ella no entra; con ella sí (y da lo mismo el guion o las minúsculas)', async () => {
+    const sin = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76171717-0' }, usuario: null });
+    assert.equal(sin.statusCode, 403);
+    assert.equal(sin.body.pideClave, true);
+    assert.equal(sin.body.razonSocial, undefined, 'sin clave no ve nada de la empresa');
+    const mala = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76171717-0', clave: 'AAAA-AAAA' }, usuario: null });
+    assert.equal(mala.statusCode, 403);
+    assert.equal(mala.body.claveInvalida, true);
+    const ok = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76171717-0', clave: `${clave.slice(0, 4).toLowerCase()}-${clave.slice(4)}` }, usuario: null });
+    assert.equal(ok.statusCode, 200);
+    assert.equal(ok.body.conClave, true);
+  });
+
+  test('sin clave la API tampoco deja enviar ni anotar «lo empezó»', async () => {
+    const r = await llamar(FC.enviarFormularioRenta, { body: { rut: '76171717-0', respuestas }, usuario: null });
+    assert.equal(r.statusCode, 403);
+    const antes = (await eventos(ids.transf)).filter((e) => e.tipo === 'apertura').length;
+    await llamar(FC.marcarAperturaRenta, { body: { rut: '76171717-0' }, usuario: null });
+    assert.equal((await eventos(ids.transf)).filter((e) => e.tipo === 'apertura').length, antes);
+  });
+
+  test('con la clave envía, y CORRIGE sin pedir el código del correo', async () => {
+    const r1 = await llamar(FC.enviarFormularioRenta, { body: { rut: '76171717-0', clave, respuestas }, usuario: null });
+    assert.equal(r1.statusCode, 201);
+    const r2 = await llamar(FC.enviarFormularioRenta, { body: { rut: '76171717-0', clave, corregir: true, respuestas }, usuario: null });
+    assert.equal(r2.statusCode, 201);
+    assert.equal((await pg.sql(`SELECT max(version)::int v FROM renta_formulario WHERE empresa_id = $1`, [ids.transf]))[0].v, 2);
+  });
+
+  test('una renta sin clave (antigua) se sigue abriendo con el RUT', async () => {
+    const r = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76.111.111-6' }, usuario: null });
+    assert.equal(r.statusCode, 200);
+    assert.equal(r.body.conClave, false);
+  });
+
+  test('10 claves equivocadas en una hora: bloqueada, aunque después venga la buena', async () => {
+    for (let i = 0; i < 10; i++) await llamar(FC.buscarEmpresaRenta, { body: { rut: '76171717-0', clave: 'ZZZZ-ZZZZ' }, usuario: null });
+    const r = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76171717-0', clave }, usuario: null });
+    assert.equal(r.statusCode, 403);
+    assert.match(r.body.message, /Demasiados intentos/);
+    S._reiniciarAccesos();
+  });
+
+  test('la vista previa de los recordatorios NO crea claves (no dejaría afuera a nadie)', async () => {
+    const id = await crearEmpresa('SIN CLAVE TODAVIA SPA', '76262626-8', { correo: 'sinclave@qa.cl' });
+    await S.marcarContratada({ organizacionId: ORG, empresaId: id, anio, via: 'lista', usuario: user });
+    await S.destinatariosRecordatorio({ organizacionId: ORG, anio, visibles: null, tipo: 'formulario' });
+    assert.equal((await contrato(id)).acceso_encrypted, null);
+    const r = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76262626-8' }, usuario: null });
+    assert.equal(r.statusCode, 200);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// LAS ETAPAS · 10-12-2026: balance → DJ → F22 → pago/devolución → terminada.
+describe('Las etapas de la declaración', () => {
+  const enviados = [];
+  before(() => { S.envioCliente.fn = async (o) => { enviados.push(o); }; });
+  after(() => { S.envioCliente.fn = null; });
+
+  test('cambia la etapa, queda en el historial y el cliente recibe el aviso con su avance', async () => {
+    const r = await llamar(CS.etapaRentaCliente, { params: { empresaId: ids.transf }, body: { anio, etapa: 'balance', mensaje: 'Nos falta la cartola de marzo.' } });
+    assert.equal(r.statusCode, 200);
+    assert.equal(r.body.avisado, true);
+    assert.equal((await contrato(ids.transf)).etapa, 'balance');
+    const m = enviados.at(-1);
+    assert.match(m.subject, /Balance/);
+    assert.ok(m.html.includes('Nos falta la cartola de marzo.'));
+    assert.ok(m.html.includes('Presentación del F22'));
+    assert.ok((await eventos(ids.transf)).some((e) => e.texto === 'Etapa: Balance · Nos falta la cartola de marzo.'));
+  });
+
+  test('sin avisar: cambia pero no manda correo; la misma etapa dos veces, no', async () => {
+    const antes = enviados.length;
+    const r = await llamar(CS.etapaRentaCliente, { params: { empresaId: ids.transf }, body: { anio, etapa: 'f22', avisar: false } });
+    assert.equal(r.statusCode, 200);
+    assert.equal(enviados.length, antes);
+    const dos = await llamar(CS.etapaRentaCliente, { params: { empresaId: ids.transf }, body: { anio, etapa: 'f22' } });
+    assert.equal(dos.statusCode, 409);
+  });
+
+  test('una etapa inventada o una renta sin contratar, no', async () => {
+    assert.equal((await llamar(CS.etapaRentaCliente, { params: { empresaId: ids.transf }, body: { anio, etapa: 'otra' } })).statusCode, 400);
+    const sinRenta = (await pg.sql(`SELECT id FROM empresa WHERE razon_social = 'SIN RENTA SPA'`))[0].id;
+    assert.equal((await llamar(CS.etapaRentaCliente, { params: { empresaId: sinRenta }, body: { anio, etapa: 'balance' } })).statusCode, 409);
+  });
+});

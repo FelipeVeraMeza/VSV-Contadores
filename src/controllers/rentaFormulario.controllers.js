@@ -16,9 +16,9 @@ import { empresaPermitida, empresasVisibles } from '../utils/scope.js';
 import { organizacionDelSistema } from '../utils/credencialesFacturacion.js';
 import { registrar } from '../utils/bitacora.js';
 import { anioTributarioActual, estadoRenta, taparCorreo, taparRut, validarRenta } from '../lib/rentaFormulario.js';
-import { correosDe, validarExterna } from '../lib/rentaServicio.js';
+import { correosDe, MARCA_BIENVENIDA, validarExterna } from '../lib/rentaServicio.js';
 import { hoyChile } from '../lib/hoyChile.js';
-import { ErrorRenta, clavesAFicha, externasDelAnio, filasPanel, hashRut } from '../services/renta/servicio.js';
+import { ErrorRenta, clavesAFicha, externasDelAnio, filasPanel, hashRut, enlaceFormularioRut, revisarAcceso } from '../services/renta/servicio.js';
 import * as cc from '../services/renta/codigoCorreccion.js';
 
 const fallo = (res, error, mensaje) => {
@@ -66,6 +66,17 @@ const empresaDelRut = async (rut) => {
 
 const NO_ESTA = 'No encontramos una empresa con ese RUT. Revísalo o escríbenos por WhatsApp.';
 
+// LA CLAVE DE ACCESO · 10-12-2026: la renta pagada tiene una clave (va en el
+// correo). Con ella se entra y se corrige sin pedir el código; sin ella, no se
+// abre. Una renta SIN clave (antigua) se abre con el RUT, como antes.
+const MENSAJE_CLAVE = {
+    falta: 'Escribe la clave de acceso que te mandamos por correo (8 letras y números).',
+    incorrecta: 'La clave no calza. Revísala en el correo: son 8 letras y números.',
+    bloqueado: 'Demasiados intentos con una clave equivocada. Intenta en una hora o escríbenos por WhatsApp.',
+};
+const accesoDe = (e, clave) => revisarAcceso({ empresaId: e.id, anio: anioTributarioActual(), clave });
+const sinAcceso = (res, a) => res.status(403).json({ success: false, pideClave: true, claveInvalida: a !== 'falta', message: MENSAJE_CLAVE[a] });
+
 const fichaDe = (e) => ({
     tieneCorreo: Boolean(taparCorreo(e.email_corporativo)),
     tieneRutRep: Boolean(taparRut(decrypt(e.rut_rep_encrypted))),
@@ -97,6 +108,8 @@ export const buscarEmpresaRenta = async (req, res) => {
                 message: 'Ese RUT no está entre nuestros clientes. Si quieres que hagamos tu renta, completa el formulario para empresas nuevas.',
             });
         }
+        const acceso = await accesoDe(e, req.body?.clave);
+        if (acceso !== 'libre' && acceso !== 'ok') return sinAcceso(res, acceso);
         const anio = anioTributarioActual();
         const { rows: [ultimo] } = await pool.query(
             `SELECT created_at FROM renta_formulario
@@ -111,6 +124,8 @@ export const buscarEmpresaRenta = async (req, res) => {
             correo: taparCorreo(e.email_corporativo),
             rutRepresentante: taparRut(decrypt(e.rut_rep_encrypted)),
             enviadoAt: ultimo?.created_at || null,
+            // Entró con su clave: para corregir no se le pide el código del correo.
+            conClave: acceso === 'ok',
         });
     } catch (error) {
         return fallo(res, error, 'No pudimos buscar tu empresa. Intenta de nuevo.');
@@ -124,7 +139,7 @@ export const buscarEmpresaRenta = async (req, res) => {
 export const marcarAperturaRenta = async (req, res) => {
     try {
         const e = await empresaDelRut(req.body?.rut);
-        if (e) {
+        if (e && ['libre', 'ok'].includes(await accesoDe(e, req.body?.clave))) {
             await pool.query(
                 `INSERT INTO renta_evento (organizacion_id, empresa_id, anio_tributario, tipo)
                  SELECT $1, $2, $3, 'apertura'
@@ -219,6 +234,8 @@ export const enviarFormularioRenta = async (req, res) => {
     try {
         const e = await empresaDelRut(req.body?.rut);
         if (!e) return res.status(404).json({ success: false, message: NO_ESTA });
+        const acceso = await accesoDe(e, req.body?.clave);
+        if (acceso !== 'libre' && acceso !== 'ok') return sinAcceso(res, acceso);
         const { errores, datos, claves } = validarRenta(req.body?.respuestas, fichaDe(e));
         if (Object.keys(errores).length) {
             return res.status(400).json({ success: false, message: 'Faltan datos por completar.', errores });
@@ -243,8 +260,9 @@ export const enviarFormularioRenta = async (req, res) => {
                 await c.query('ROLLBACK');
                 return res.status(409).json({ success: false, yaEnviado: true, message: 'Este formulario ya fue enviado.' });
             }
-            // Corregir reemplaza lo que usa el equipo: solo con el código del correo.
-            const sinCodigo = ultima ? codigoDeCorreccion(cc.claveEmpresa(e.id, anio), req.body?.codigo) : null;
+            // Corregir reemplaza lo que usa el equipo: con la clave de acceso, o
+            // (renta sin clave) con el código que se manda al correo.
+            const sinCodigo = ultima && acceso !== 'ok' ? codigoDeCorreccion(cc.claveEmpresa(e.id, anio), req.body?.codigo) : null;
             if (sinCodigo) {
                 await c.query('ROLLBACK');
                 return res.status(403).json(sinCodigo);
@@ -417,18 +435,30 @@ export const clienteRenta = async (req, res) => {
             // El servicio del año (04-12-2026): estado, precio, link y factura.
             pool.query(
                 `SELECT rc.estado, rc.via, rc.precio_neto, rc.nota, rc.link_enviado_at, rc.pagado_at, rc.contratada_at,
+                        rc.medio_pago, rc.etapa, rc.etapa_at, rc.acceso_encrypted, mv.descripcion AS abono_glosa, mv.abono AS abono_monto,
+                        to_char(mv.fecha, 'YYYY-MM-DD') AS abono_fecha, mv.estado AS abono_estado,
                         rc.doc_estado, rc.doc_folio, rc.doc_error, rc.doc_emitido_at, rc.actualizado_por,
                         p.estado AS pago_estado, p.commerce_order, p.email AS pago_correo, p.monto AS pago_monto, p.vence_at,
-                        CASE WHEN p.estado = 'pendiente' AND (p.vence_at IS NULL OR p.vence_at > now()) THEN p.url END AS link_url
+                        CASE WHEN p.estado = 'pendiente' AND (p.vence_at IS NULL OR p.vence_at > now()) THEN p.url END AS link_url,
+                        (SELECT max(ev.created_at) FROM renta_evento ev
+                          WHERE ev.empresa_id = rc.empresa_id AND ev.anio_tributario = rc.anio_tributario
+                            AND ev.tipo = 'servicio' AND ev.texto LIKE $3) AS bienvenida_at
                    FROM renta_contrato rc LEFT JOIN pago_flow p ON p.id = rc.pago_flow_id
-                  WHERE rc.empresa_id = $1 AND rc.anio_tributario = $2`, [empresaId, anio]).catch((e) => {
+                   LEFT JOIN movimientos_bancarios mv ON mv.id = rc.movimiento_id
+                  WHERE rc.empresa_id = $1 AND rc.anio_tributario = $2`, [empresaId, anio, `${MARCA_BIENVENIDA}%`]).catch((e) => {
                 // Sin la migración del servicio el detalle sigue funcionando.
                 if (e.code === '42P01') return { rows: [] };
                 throw e;
             }),
         ]);
         const { rut_encrypted, ...resto } = empresa;
-        return res.json({ success: true, empresa: { ...resto, rut: rutLegible(rut_encrypted) }, formularios, eventos, contrato: contrato || null });
+        let k = null;
+        if (contrato) {
+            const { acceso_encrypted, ...x } = contrato;
+            const clave = acceso_encrypted ? decrypt(acceso_encrypted) : null;
+            k = { ...x, clave_acceso: clave, link_cliente: clave ? enlaceFormularioRut(rutLegible(rut_encrypted), clave) : null };
+        }
+        return res.json({ success: true, empresa: { ...resto, rut: rutLegible(rut_encrypted) }, formularios, eventos, contrato: k });
     } catch (error) {
         return fallo(res, error, 'No se pudo cargar la renta de este cliente.');
     }

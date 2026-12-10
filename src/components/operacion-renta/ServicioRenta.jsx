@@ -15,14 +15,14 @@ import {
     BarraProgreso, Boton, Campo, EtiquetaEstado, Modal, ModalEstado, PanelLateral, Pildoras, Seccion, clp, fechaCorta, fechaHora, inputCls,
 } from '@/components/declaraciones/comunes';
 import {
-    ALTA_EXTERNA, ESTADO_SERVICIO, MAX_RECORDATORIOS, TIPO_RECORDATORIO, VIA_CONTRATO, filaExcelExterna, leerPrecioNeto,
-    mensajeLinkPago, servicioContratado, totalConIva,
+    ALTA_EXTERNA, ESTADO_SERVICIO, ETAPAS_RENTA, MAX_RECORDATORIOS, TIPO_RECORDATORIO, VIA_CONTRATO, claveLegible, etapaRenta, filaExcelExterna,
+    leerPrecioNeto, mensajeLinkPago, servicioContratado, totalConIva,
 } from '@/lib/rentaServicio';
 import { anioDeLaRenta } from '@/lib/rentaFormulario';
 import { formatRut } from '@/lib/rut';
 import { numeroParaWhatsapp } from '@/lib/whatsapp';
 import {
-    altaExternaApi, candidatasRentaApi, clavesRentaApi, descartarExternaApi, enviarRecordatorioApi, externaRentaApi,
+    abonosRentaApi, altaExternaApi, candidatasRentaApi, clavesRentaApi, descartarExternaApi, enviarRecordatorioApi, externaRentaApi,
     progresoRecordatorioApi, respuestasExternasApi, servicioRentaApi, vistaRecordatorioApi,
 } from '@/services/rentaService';
 
@@ -84,7 +84,10 @@ const ModalLinkPago = ({ sid, cliente, anio, sugerido, onCerrar }) => {
                         <Mail size={13} /> Correo
                     </a>
                 </div>
-                <p className="text-[12px] text-slate-500">Cuando pague, la renta queda contratada y la factura sale sola a {listo.correo}.</p>
+                <p className={`text-[12px] ${listo.correoEnviado ? 'text-emerald-700' : 'text-amber-700'}`}>
+                    {listo.correoEnviado ? `Le mandamos el link por correo a ${listo.correo}.` : `No salió el correo a ${listo.correo}: mándale el mensaje por WhatsApp o cópialo.`}
+                </p>
+                <p className="text-[12px] text-slate-500">Cuando pague, la renta queda contratada, la factura sale sola a {listo.correo} y le llega otro correo con el formulario{' '}y la reunión.</p>
             </Modal>
         );
     }
@@ -102,7 +105,7 @@ const ModalLinkPago = ({ sid, cliente, anio, sugerido, onCerrar }) => {
                 {neto ? <>El cliente paga <strong>{clp(totalConIva(neto))}</strong> ({clp(neto)} + IVA). La factura sale por {clp(neto)} neto.</>
                     : <span className="text-slate-500">Desde $1.000 neto.</span>}
             </p>
-            <Campo label="Correo del cliente" ayuda="Flow le manda ahí el comprobante y la factura sale a este correo">
+            <Campo label="Correo del cliente" ayuda="Le llega el link a este correo; Flow le manda ahí el comprobante">
                 <input value={correo} onChange={(e) => setCorreo(e.target.value.trim())} className={inputCls} />
             </Campo>
             <p className="text-[12px] text-slate-500">
@@ -140,6 +143,8 @@ export const SeccionServicio = ({ sid, cliente, contrato, anio }) => {
         } finally { setOcupado(null); }
     };
     const link = contrato?.linkUrl;
+    // Pago registrado por el equipo (transferencia u otro medio): lleva factura y no se cancela.
+    const pagoRegistrado = contrato?.via === 'manual' && Boolean(contrato?.pagadoAt);
     const mensajeLink = link && contrato?.precioNeto
         ? mensajeLinkPago({ anio, enlace: link, razonSocial: cliente.razonSocial, neto: Number(contrato.precioNeto) }) : null;
 
@@ -153,7 +158,29 @@ export const SeccionServicio = ({ sid, cliente, contrato, anio }) => {
                     <p className="text-slate-700">Precio pactado: <strong>{clp(contrato.precioNeto)}</strong> neto ({clp(totalConIva(Number(contrato.precioNeto)))} con IVA)</p>
                 )}
                 {contrato?.via && servicioContratado(estado) && (
-                    <p className="text-slate-600">{VIA_CONTRATO[contrato.via]}{contrato.pagadoAt ? ` · pagó el ${fechaHora(contrato.pagadoAt)}` : contrato.contratadaAt ? ` · ${fechaCorta(contrato.contratadaAt)}` : ''}{contrato.nota ? ` · ${contrato.nota}` : ''}</p>
+                    <p className="text-slate-600">{pagoRegistrado
+                        ? `Pagó ${contrato.medioPago === 'otro' ? 'por otro medio' : 'por transferencia'} el ${fechaCorta(contrato.pagadoAt)}`
+                        : VIA_CONTRATO[contrato.via]}{!pagoRegistrado && contrato.pagadoAt ? ` · pagó el ${fechaHora(contrato.pagadoAt)}` : !pagoRegistrado && contrato.contratadaAt ? ` · ${fechaCorta(contrato.contratadaAt)}` : ''}{contrato.nota ? ` · ${contrato.nota}` : ''}</p>
+                )}
+                {contrato?.abonoGlosa && (
+                    <p className={`rounded-lg px-3 py-2 ${contrato.abonoEstado === 'CONCILIADO' ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>
+                        Abono de la cartola: «{contrato.abonoGlosa}» · {clp(contrato.abonoMonto)} · {fechaCorta(`${contrato.abonoFecha}T12:00:00`)}
+                        <span className="block text-[12px] opacity-80">{contrato.abonoEstado === 'CONCILIADO' ? 'Ligado a la factura en Bancos (conciliado).' : 'Se liga solo a la factura apenas salga.'}</span>
+                    </p>
+                )}
+                {pagoRegistrado && contrato.medioPago === 'transferencia' && !contrato.abonoGlosa && (
+                    <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">Sin el abono de la cartola: ligarlo a mano en Bancos cuando llegue.</p>
+                )}
+                {contrato?.claveAcceso && (
+                    <div className="flex flex-wrap items-center gap-2 text-slate-600">
+                        <span>Clave del cliente: <strong className="tracking-widest text-slate-800">{claveLegible(contrato.claveAcceso)}</strong></span>
+                        <Boton onClick={() => copiar(contrato.linkCliente, 'Link del formulario copiado')}><Copy size={13} /> Copiar su link</Boton>
+                    </div>
+                )}
+                {contrato && servicioContratado(contrato.estado) && (
+                    <p className="text-slate-600">
+                        {contrato.bienvenidaAt ? `Correo con el formulario enviado el ${fechaCorta(contrato.bienvenidaAt)}.` : 'Todavía no se le manda el correo con el formulario.'}
+                    </p>
                 )}
                 {estado === 'link_enviado' && (
                     <div className="rounded-lg bg-amber-50 px-3 py-2">
@@ -182,8 +209,16 @@ export const SeccionServicio = ({ sid, cliente, contrato, anio }) => {
                     {!servicioContratado(estado) && (
                         <Boton primario onClick={() => setModal('link')}><CreditCard size={13} /> {estado === 'link_enviado' ? 'Nuevo link de pago' : 'Enviar link de pago'}</Boton>
                     )}
+                    {estado !== 'pagada' && !pagoRegistrado && (
+                        <Boton onClick={() => setModal('pago')}>Registrar pago</Boton>
+                    )}
                     {!servicioContratado(estado) && <Boton onClick={() => setModal('contratar')}>Marcar contratada</Boton>}
-                    {estado && estado !== 'cancelada' && estado !== 'pagada' && <Boton peligro onClick={() => setModal('cancelar')}>Cancelar renta</Boton>}
+                    {contrato && servicioContratado(contrato.estado) && (
+                        <Boton cargando={ocupado === 'bienvenida'} onClick={() => hacer('bienvenida', 'bienvenida', {}, 'Correo enviado')}>
+                            <Mail size={13} /> {contrato.bienvenidaAt ? 'Reenviar formulario' : 'Mandar formulario por correo'}
+                        </Boton>
+                    )}
+                    {estado && estado !== 'cancelada' && estado !== 'pagada' && !pagoRegistrado && <Boton peligro onClick={() => setModal('cancelar')}>Cancelar renta</Boton>}
                     {((!contrato && !cliente.servicio) || contrato?.estado === 'cancelada') && (
                         <Boton cargando={ocupado === 'agregar'} onClick={() => hacer('agregar', 'agregar', {}, 'Agregada a la renta')}>Agregar a la renta</Boton>
                     )}
@@ -192,15 +227,172 @@ export const SeccionServicio = ({ sid, cliente, contrato, anio }) => {
             {modal === 'link' && <ModalLinkPago sid={sid} cliente={cliente} anio={anio} sugerido={cliente.precioSugerido} onCerrar={() => setModal(null)} />}
             {modal === 'contratar' && (
                 <ModalEstado titulo="Marcar la renta contratada" subtitulo={cliente.razonSocial} pideMotivo textoBoton="Marcar contratada"
-                    nota="Para quien ya la contrató sin pagar el link (transferencia, incluida en su plan…). No emite factura."
+                    nota="Para quien ya la contrató sin pagar (incluida en su plan, la lista…). No emite factura ni manda correos. Si pagó, usa «Registrar pago»."
                     onConfirmar={({ motivo }) => hacer('contratar', 'contratar', { nota: motivo }, 'Renta contratada')} onCerrar={() => setModal(null)} />
             )}
             {modal === 'cancelar' && (
                 <ModalEstado titulo="Cancelar la renta" subtitulo={cliente.razonSocial} pideMotivo textoBoton="Cancelar renta"
                     onConfirmar={({ motivo }) => hacer('cancelar', 'cancelar', { motivo }, 'Renta cancelada')} onCerrar={() => setModal(null)} />
             )}
+            {modal === 'pago' && (
+                <ModalPago sid={sid} cliente={cliente} anio={anio} sugerido={contrato?.precioNeto || cliente.precioSugerido} ocupado={ocupado === 'pago'}
+                    onCerrar={() => setModal(null)}
+                    onConfirmar={(data) => hacer('pago', 'pago', data, data.folio ? 'Pago registrado con su factura' : 'Pago registrado: la factura sale sola')} />
+            )}
             {modal === 'folio' && <ModalFolio onCerrar={() => setModal(null)} onConfirmar={(folio) => hacer('folio', 'folio', { folio }, 'Folio anotado')} />}
+            {contrato && servicioContratado(contrato.estado) && (
+                <Etapas contrato={contrato} cliente={cliente} ocupado={ocupado === 'etapa'}
+                    onCambiar={(data) => hacer('etapa', 'etapa', data, data.avisar ? 'Etapa cambiada y avisada al cliente' : 'Etapa cambiada')} />
+            )}
         </Seccion>
+    );
+};
+
+// ---------------------------------------------------------------------------
+// LAS ETAPAS DE LA DECLARACIÓN · 10-12-2026
+// ---------------------------------------------------------------------------
+const Etapas = ({ contrato, cliente, ocupado, onCambiar }) => {
+    const [elegida, setElegida] = useState(null);
+    const [mensaje, setMensaje] = useState('');
+    const [avisar, setAvisar] = useState(true);
+    const actual = ETAPAS_RENTA.findIndex((e) => e.id === contrato.etapa);
+    const e = etapaRenta(elegida);
+    return (
+        <div className="mt-3 border-t border-slate-100 pt-3 text-[13px]">
+            <p className="mb-2 font-medium text-slate-700">Etapa de la declaración{contrato.etapaAt ? <span className="font-normal text-slate-500"> · desde el {fechaCorta(contrato.etapaAt)}</span> : ''}</p>
+            <ol className="flex flex-wrap gap-1.5">
+                {ETAPAS_RENTA.map((x, i) => (
+                    <li key={x.id}>
+                        <button type="button" disabled={i === actual} onClick={() => { setElegida(x.id); setMensaje(''); setAvisar(true); }}
+                            className={`rounded-full border px-2.5 py-1 text-[12px] ${i === actual ? 'border-emerald-600 bg-emerald-600 text-white'
+                                : i < actual ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>
+                            {i < actual ? '✔ ' : ''}{x.label}
+                        </button>
+                    </li>
+                ))}
+            </ol>
+            {actual < 0 && <p className="mt-1.5 text-[12px] text-slate-500">Sin etapa todavía. Marca «Balance» cuando empiecen.</p>}
+            {e && (
+                <Modal titulo={`Pasar a «${e.label}»`} subtitulo={cliente.razonSocial} onCerrar={() => setElegida(null)}
+                    pie={<>
+                        <Boton onClick={() => setElegida(null)}>Cancelar</Boton>
+                        <Boton primario cargando={ocupado} onClick={async () => { await onCambiar({ etapa: e.id, mensaje, avisar }); setElegida(null); }}>Cambiar etapa</Boton>
+                    </>}>
+                    <label className="flex items-center gap-2 text-[13px] text-slate-700">
+                        <input type="checkbox" checked={avisar} onChange={(ev) => setAvisar(ev.target.checked)} />
+                        Avisarle al cliente por correo
+                    </label>
+                    {avisar && <p className="rounded-lg bg-slate-50 px-3 py-2 text-[13px] text-slate-600">Le llega: «{e.cliente}» y cómo va el resto de las etapas.</p>}
+                    <Campo label="Mensaje para el cliente" ayuda="opcional; queda también en el historial">
+                        <textarea value={mensaje} onChange={(ev) => setMensaje(ev.target.value)} rows={3} maxLength={1500}
+                            placeholder={e.id === 'pago_devolucion' ? 'Ej: te corresponde una devolución de $350.000, llega en mayo.' : 'Ej: nos falta la cartola de marzo.'} className={inputCls} />
+                    </Campo>
+                </Modal>
+            )}
+        </div>
+    );
+};
+
+const hoyIso = () => new Date().toLocaleDateString('sv-SE');
+
+/**
+ * «Registrar pago»: lo registra el equipo y queda dicho CON QUÉ pagó (el abono
+ * de la cartola, otra transferencia u otro medio) y CON QUÉ FACTURA (sale sola o
+ * ya existía). Con abono y factura, el abono se liga solo (conciliado).
+ */
+const ModalPago = ({ sid, cliente, anio, sugerido, ocupado, onConfirmar, onCerrar }) => {
+    const [medio, setMedio] = useState('transferencia');
+    const [abonos, setAbonos] = useState(null);
+    const [abono, setAbono] = useState(null);
+    const [precio, setPrecio] = useState(sugerido ? Number(sugerido).toLocaleString('es-CL') : '');
+    const [fecha, setFecha] = useState(hoyIso());
+    const [factura, setFactura] = useState('emitir');
+    const [folio, setFolio] = useState('');
+    const [nota, setNota] = useState('');
+    const [bienvenida, setBienvenida] = useState(true);
+    useEffect(() => {
+        abonosRentaApi(sid, cliente.id, anio).then((r) => setAbonos(r.abonos || [])).catch(() => setAbonos([]));
+    }, [sid, cliente.id, anio]);
+    const elegido = abonos?.find((a) => a.id === abono) || null;
+    const neto = elegido ? elegido.neto : leerPrecioNeto(precio);
+    const listo = neto && (medio !== 'otro' || nota.trim()) && (factura === 'emitir' || /^\d{1,10}$/.test(folio));
+    const confirmar = () => onConfirmar({
+        medio, movimientoId: elegido?.id || null, precioNeto: neto, fecha: elegido ? null : fecha,
+        folio: factura === 'existente' ? folio : null, nota, bienvenida,
+    });
+    const opcion = (activo, onClick, children) => (
+        <button type="button" onClick={onClick}
+            className={`rounded-lg border px-3 py-1.5 text-[12px] ${activo ? 'border-slate-800 bg-slate-800 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>{children}</button>
+    );
+    return (
+        <Modal titulo="Registrar pago" subtitulo={`${cliente.razonSocial} · Renta ${anioDeLaRenta(anio)}`} onCerrar={onCerrar} ancho="max-w-lg"
+            pie={<>
+                <Boton onClick={onCerrar}>Cancelar</Boton>
+                <Boton primario disabled={!listo} cargando={ocupado} onClick={confirmar}>Registrar pago</Boton>
+            </>}>
+            <Campo label="¿Cómo pagó?">
+                <div className="flex gap-2">
+                    {opcion(medio === 'transferencia', () => setMedio('transferencia'), 'Transferencia')}
+                    {opcion(medio === 'otro', () => { setMedio('otro'); setAbono(null); }, 'Otro medio')}
+                </div>
+            </Campo>
+            {medio === 'transferencia' && (
+                <Campo label="El abono en la cartola" ayuda="Primero los que nombran a la empresa. Al salir la factura, el abono se liga solo.">
+                    {abonos === null ? <p className="text-[12px] text-slate-500">Buscando en la cartola…</p> : (
+                        <ul className="max-h-48 divide-y divide-slate-100 overflow-auto rounded-lg border border-slate-200">
+                            {abonos.map((a) => (
+                                <li key={a.id}>
+                                    <label className={`flex cursor-pointer items-center gap-2 px-3 py-2 text-[12px] ${abono === a.id ? 'bg-emerald-50' : 'hover:bg-slate-50'}`}>
+                                        <input type="radio" name="abono" checked={abono === a.id} onChange={() => setAbono(a.id)} />
+                                        <span className="min-w-0 flex-1">
+                                            <span className="block truncate text-slate-800">{a.descripcion}</span>
+                                            <span className="text-slate-500">{fechaCorta(`${a.fecha}T12:00:00`)}{a.nombra ? ' · nombra a la empresa' : ''}{a.calzaPrecio ? ' · calza con el precio' : ''}</span>
+                                        </span>
+                                        <strong className="text-slate-800">{clp(a.abono)}</strong>
+                                    </label>
+                                </li>
+                            ))}
+                            <li>
+                                <label className={`flex cursor-pointer items-center gap-2 px-3 py-2 text-[12px] ${abono === null ? 'bg-slate-50' : 'hover:bg-slate-50'}`}>
+                                    <input type="radio" name="abono" checked={abono === null} onChange={() => setAbono(null)} />
+                                    <span className="text-slate-600">{abonos.length ? 'No está en la lista (todavía no llega a la cartola)' : 'No hay abonos sin conciliar que calcen: registrar sin abono'}</span>
+                                </label>
+                            </li>
+                        </ul>
+                    )}
+                </Campo>
+            )}
+            {elegido ? (
+                <p className="text-[13px] text-slate-700">Pagó <strong>{clp(elegido.abono)}</strong> = {clp(elegido.neto)} + IVA, el {fechaCorta(`${elegido.fecha}T12:00:00`)}.</p>
+            ) : (
+                <>
+                    <Campo label="Precio neto" ayuda="lo que pagó, sin IVA">
+                        <input value={precio} inputMode="numeric" placeholder="$0" className={inputCls}
+                            onChange={(e) => { const n = e.target.value.replace(/\D/g, ''); setPrecio(n ? Number(n).toLocaleString('es-CL') : ''); }} />
+                    </Campo>
+                    {neto && <p className="text-[13px] text-slate-700">Total pagado: <strong>{clp(totalConIva(neto))}</strong> ({clp(neto)} + IVA).</p>}
+                    <Campo label="Fecha del pago">
+                        <input type="date" value={fecha} max={hoyIso()} onChange={(e) => setFecha(e.target.value)} className={inputCls} />
+                    </Campo>
+                </>
+            )}
+            <Campo label="La factura">
+                <div className="flex flex-wrap gap-2">
+                    {opcion(factura === 'emitir', () => setFactura('emitir'), 'Emitirla ahora (sale sola)')}
+                    {opcion(factura === 'existente', () => setFactura('existente'), 'Ya tiene factura')}
+                </div>
+                {factura === 'existente' && (
+                    <input value={folio} onChange={(e) => setFolio(e.target.value.replace(/\D/g, ''))} placeholder="Folio de la factura" className={`${inputCls} mt-2`} />
+                )}
+            </Campo>
+            <Campo label="Nota" ayuda={medio === 'otro' ? 'obligatoria: cómo pagó' : 'opcional'}>
+                <input value={nota} onChange={(e) => setNota(e.target.value)} placeholder={medio === 'otro' ? 'Ej: efectivo en la oficina' : 'Ej: pagó desde la cuenta personal'} className={inputCls} />
+            </Campo>
+            <label className="flex items-center gap-2 text-[13px] text-slate-700">
+                <input type="checkbox" checked={bienvenida} onChange={(e) => setBienvenida(e.target.checked)} />
+                Mandarle «recibimos tu pago» con el formulario y su clave
+            </label>
+        </Modal>
     );
 };
 

@@ -13,7 +13,7 @@ import {
 } from '../controllers/rentaFormulario.controllers.js';
 import {
     agregarRenta, contratarRenta, cancelarRenta, linkPagoRenta, revisarPagoRenta, reintentarFacturaRenta, anotarFolioRenta,
-    candidatasRenta, vistaRecordatorio, enviarRecordatorio, progresoRecordatorio,
+    pagoRenta, abonosRenta, etapaRentaCliente, bienvenidaRenta, candidatasRenta, vistaRecordatorio, enviarRecordatorio, progresoRecordatorio,
     detalleExterna, altaExterna, descartarExternaRenta, respuestasExternas,
 } from '../controllers/rentaServicio.controllers.js';
 
@@ -47,6 +47,10 @@ router.post('/clientes/:empresaId/servicio/link', uuidValido('empresaId'), linkP
 router.post('/clientes/:empresaId/servicio/revisar-pago', uuidValido('empresaId'), revisarPagoRenta);
 router.post('/clientes/:empresaId/servicio/reintentar-factura', uuidValido('empresaId'), reintentarFacturaRenta);
 router.post('/clientes/:empresaId/servicio/folio', uuidValido('empresaId'), anotarFolioRenta);
+router.post('/clientes/:empresaId/servicio/pago', uuidValido('empresaId'), pagoRenta);
+router.get('/clientes/:empresaId/abonos', uuidValido('empresaId'), abonosRenta);
+router.post('/clientes/:empresaId/servicio/etapa', uuidValido('empresaId'), etapaRentaCliente);
+router.post('/clientes/:empresaId/servicio/bienvenida', uuidValido('empresaId'), bienvenidaRenta);
 
 // Recordatorios: botón del equipo, prueba primero.
 router.get('/recordatorios', vistaRecordatorio);

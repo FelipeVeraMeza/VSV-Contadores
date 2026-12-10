@@ -12,7 +12,7 @@ import { CheckCircle2, Loader2 } from 'lucide-react';
 import { API_BASE_URL } from '../../../config.js';
 import { cleanRut, formatRut, validateRut } from '@/lib/rut';
 import { MAX_SOCIOS, leerMonto, validarRenta } from '@/lib/rentaFormulario';
-import { REGIMENES, TIPOS_CONTABILIDAD, validarExterna } from '@/lib/rentaServicio';
+import { REGIMENES, TIPOS_CONTABILIDAD, claveLegible, leerClaveAcceso, validarExterna } from '@/lib/rentaServicio';
 
 const CAMPO = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-[16px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#199b4d] focus:ring-2 focus:ring-[#199b4d]/20';
 const BOTON = 'inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#199b4d] px-5 py-3 text-[15px] font-semibold text-white hover:bg-[#158240] disabled:opacity-50';
@@ -60,7 +60,7 @@ const llamar = async (ruta, cuerpo) => {
   if (!r.ok) {
     throw Object.assign(new Error(d.message || 'Algo falló. Intenta de nuevo.'), {
       yaEnviado: d.yaEnviado, errores: d.errores, externa: d.externa, anio: d.anio, enviadoAt: d.enviadoAt, esCliente: d.esCliente,
-      codigoInvalido: d.codigoInvalido,
+      codigoInvalido: d.codigoInvalido, pideClave: d.pideClave, claveInvalida: d.claveInvalida,
     });
   }
   return d;
@@ -107,6 +107,10 @@ const Seccion = ({ titulo, children }) => (
 export default function FormularioRenta() {
   const [params] = useSearchParams();
   const [rut, setRut] = useState(() => formatRut(params.get('rut') || ''));
+  // LA CLAVE DE ACCESO (10-12-2026): viene en el link del correo y entra
+  // directo; si se sale, la escribe junto al RUT. Las rentas antiguas no tienen.
+  const [acceso, setAcceso] = useState(() => claveLegible(params.get('clave') || ''));
+  const [pideClave, setPideClave] = useState(false);
   const [empresa, setEmpresa] = useState(null);
   // Un RUT que no está en el CRM: el mismo link muestra el formulario largo.
   const [externa, setExterna] = useState(null);
@@ -140,22 +144,32 @@ export default function FormularioRenta() {
   };
 
   const buscar = async (ev) => {
-    ev.preventDefault();
+    ev?.preventDefault();
     if (!validateRut(rut)) { setAviso('Revisa el RUT: el dígito verificador no calza.'); return; }
     setAviso(''); setOcupado(true);
     try {
-      const d = await llamar('/empresa', { rut });
+      const d = await llamar('/empresa', { rut, clave: leerClaveAcceso(acceso) || undefined });
       recuperar(d.anio);
       setEmpresa(d);
     } catch (e) {
       if (e.externa) { recuperar(e.anio); setExterna({ anio: e.anio, enviadoAt: e.enviadoAt }); }
+      else if (e.pideClave) { setPideClave(true); setAviso(e.message); }
       else setAviso(e.message);
     } finally { setOcupado(false); }
   };
 
+  // Llegó con el link del correo (RUT + clave): entra al tiro, sin escribir nada.
+  const auto = useRef(false);
+  useEffect(() => {
+    if (auto.current) return;
+    auto.current = true;
+    if (validateRut(rut) && leerClaveAcceso(acceso).length === 8) buscar();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const otraEmpresa = () => {
     setEmpresa(null); setExterna(null); setF(VACIO); setErrores({}); setAviso(''); setCorregir(false); setListo(false); setRut('');
     setCambiando({}); setVerif(null); setRecuperado(false); tocado.current = false;
+    setAcceso(''); setPideClave(false);
   };
 
   const empezarDeCero = () => {
@@ -198,7 +212,9 @@ export default function FormularioRenta() {
     if (Object.keys(r.errores).length) { mostrarErrores(r.errores); return; }
     setErrores({}); setAviso(''); setOcupado(true);
     try {
-      await llamar(externa ? '/enviar-externa' : '/enviar', { rut, respuestas: f, corregir, ...(corregir ? { codigo: verif?.codigo } : {}) });
+      await llamar(externa ? '/enviar-externa' : '/enviar', {
+        rut, respuestas: f, corregir, clave: leerClaveAcceso(acceso) || undefined, ...(corregir && verif ? { codigo: verif.codigo } : {}),
+      });
       borrarBorrador(rut, abierta.anio);
       setListo(true);
       window.scrollTo(0, 0);
@@ -206,6 +222,9 @@ export default function FormularioRenta() {
       if (e.codigoInvalido) {
         // Se le venció mientras llenaba: lo escrito sigue (también en el borrador).
         setCorregir(false); setVerif(null); setAviso(e.message); window.scrollTo(0, 0);
+      } else if (e.pideClave) {
+        // La clave dejó de servir (la cambiaron, o se bloqueó): vuelve a pedirla. El borrador queda.
+        setEmpresa(null); setCorregir(false); setPideClave(true); setAviso(e.message); window.scrollTo(0, 0);
       } else if (e.yaEnviado && externa) setExterna({ ...externa, enviadoAt: new Date().toISOString() });
       else if (e.yaEnviado) setEmpresa({ ...empresa, enviadoAt: new Date().toISOString() });
       else if (e.esCliente) { otraEmpresa(); setAviso(e.message); }
@@ -222,7 +241,7 @@ export default function FormularioRenta() {
     tocado.current = true;
     if (empresa) {
       fetch(`${API_BASE_URL}/renta/publico/abrio`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rut }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rut, clave: leerClaveAcceso(acceso) || undefined }),
       }).catch(() => {});
     }
   };
@@ -291,10 +310,16 @@ export default function FormularioRenta() {
 
         {!abierta && (
           <form onSubmit={buscar} noValidate className={`space-y-4 ${TARJETA}`}>
-            <Campo id="rut" label="RUT de la empresa" error={aviso}>
-              <input id="rut" value={rut} onChange={(e) => setRut(e.target.value)} onBlur={() => validateRut(rut) && setRut(formatRut(rut))}
+            <Campo id="rut" label="RUT de la empresa" error={pideClave ? '' : aviso}>
+              <input id="rut" value={rut} onChange={(e) => { setRut(e.target.value); setPideClave(false); }} onBlur={() => validateRut(rut) && setRut(formatRut(rut))}
                 placeholder="76.123.456-7" autoComplete="off" maxLength={14} className={CAMPO} />
             </Campo>
+            {pideClave && (
+              <Campo id="clave" label="Clave de acceso" ayuda="Viene en el correo que te mandamos cuando pagaste: 8 letras y números." error={aviso}>
+                <input id="clave" value={acceso} autoFocus autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={9} placeholder="ABCD-2345"
+                  onChange={(e) => { setAcceso(claveLegible(e.target.value)); setAviso(''); }} className={`${CAMPO} uppercase tracking-widest`} />
+              </Campo>
+            )}
             <button type="submit" disabled={ocupado} className={BOTON}>{ocupado && <Loader2 size={17} className="animate-spin" />} Continuar</button>
           </form>
         )}
@@ -337,7 +362,10 @@ export default function FormularioRenta() {
               <h2 className="text-[17px] font-semibold">Este formulario ya fue enviado</h2>
               <p className="mt-1 text-[15px] text-slate-600">Lo recibimos el {fecha(enviadoAt)}. No necesitas hacer nada más.</p>
             </div>
-            {!verif ? (
+            {empresa?.conClave ? (
+              // Entró con su clave de acceso: corrige directo, sin código.
+              <button type="button" onClick={() => setCorregir(true)} className={`${ENLACE} inline-flex items-center gap-1.5`}>Corregir y enviar de nuevo</button>
+            ) : !verif ? (
               <div className="space-y-2">
                 <p className="text-[14px] text-slate-600">Para corregirlo te mandamos un código al correo que tenemos registrado.</p>
                 <button type="button" onClick={pedirCodigo} disabled={ocupado} className={`${ENLACE} inline-flex items-center gap-1.5`}>

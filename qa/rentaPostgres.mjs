@@ -41,6 +41,8 @@ Object.assign(process.env, {
 const archivo = (ruta) => readFileSync(fileURLToPath(new URL(ruta, import.meta.url)), 'utf8');
 const MIGRACIONES = [
   '../src/DatabaseThings/migrations/2026-12-04_renta_servicio.sql',
+  './fixtures/renta-cartola.sql',
+  '../src/DatabaseThings/migrations/2026-12-10_renta_pago_y_etapas.sql',
 ];
 
 export async function abrirPostgres({ migrar = true, esquema = './fixtures/esquema-renta.sql', migraciones = MIGRACIONES } = {}) {

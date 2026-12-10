@@ -19,13 +19,15 @@
 //   · Una externa nunca se crea sola desde la página pública: el equipo la da
 //     de alta con un botón, sin plan mensual y sin F29.
 // ============================================================================
+import { randomInt, timingSafeEqual } from 'node:crypto';
 import { pool } from '../../database/db.js';
 import { FRONTEND_URL } from '../../../config.js';
 import { decrypt, encrypt, generateHash } from '../../utils/crypto.js';
 import { cleanRut, formatRut } from '../../lib/rut.js';
 import { anioTributarioActual } from '../../lib/rentaFormulario.js';
 import {
-  correosDe, datosFacturaRenta, estadoServicio, glosaRenta, grupoServicio, leerPrecioNeto, mensajeLinkPago,
+  ALFABETO_CLAVE, correoBienvenida, correoEtapa, leerClaveAcceso, correoInsistencia, correoLinkPago, correosDe, etapaRenta, glosaNombraA, netoDeTotal, datosFacturaRenta, estadoServicio, glosaRenta, grupoServicio,
+  INSISTENCIA, leerPrecioNeto, MARCA_BIENVENIDA, MARCA_INSISTENCIA, mensajeLinkPago, motivoSinInsistir,
   motivoSinRecordatorio, precioSugerido, regimenParaFicha, servicioContratado, totalConIva, VIA_CONTRATO,
 } from '../../lib/rentaServicio.js';
 
@@ -55,9 +57,51 @@ export const anotarEvento = (db, { organizacionId, empresaId, anio, tipo, texto 
    VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::timestamptz, now()))`,
   [organizacionId || null, empresaId, anio, tipo, texto, usuario?.usuarioId || null, usuario?.nombre || null, en]);
 
-/** El enlace del formulario con el RUT puesto. Siempre el de producción. */
-export const enlaceFormularioRut = (rut) =>
-  `${FRONTEND_URL}/formulario-renta${rut ? `?rut=${cleanRut(rut)}` : ''}`;
+/** El enlace del formulario con el RUT puesto (y la clave, si la tiene: entra directo). Siempre el de producción. */
+export const enlaceFormularioRut = (rut, clave = null) =>
+  `${FRONTEND_URL}/formulario-renta${rut ? `?rut=${cleanRut(rut)}${clave ? `&clave=${leerClaveAcceso(clave)}` : ''}` : ''}`;
+
+// ---------------------------------------------------------------------------
+// LA CLAVE DE ACCESO DEL CLIENTE · 10-12-2026
+// ---------------------------------------------------------------------------
+// Nace cuando la renta está contratada (al mandarle el formulario) y no cambia:
+// es la «clave infinita» del correo. Cifrada en renta_contrato.acceso_encrypted.
+// Una renta sin clave (las antiguas) se sigue abriendo con el RUT, como antes.
+export const nuevaClaveAcceso = () => Array.from({ length: 8 }, () => ALFABETO_CLAVE[randomInt(ALFABETO_CLAVE.length)]).join('');
+
+/** La clave de esa renta; la crea si está contratada y no tenía. null si no está contratada. */
+export async function claveAccesoDe(db, { empresaId, anio }) {
+  const { rows: [k] } = await db.query(
+    `UPDATE renta_contrato SET acceso_encrypted = COALESCE(acceso_encrypted, $3)
+      WHERE empresa_id = $1 AND anio_tributario = $2 AND estado IN ('pagada', 'contratada')
+      RETURNING acceso_encrypted`, [empresaId, anio, encrypt(nuevaClaveAcceso())]);
+  return k ? decrypt(k.acceso_encrypted) : null;
+}
+
+// Intentos fallidos por empresa: 10 por hora (además del límite por IP de la ruta).
+const fallosAcceso = new Map();
+const HORA_MS = 3600_000;
+export const _reiniciarAccesos = () => fallosAcceso.clear();
+
+/**
+ * ¿Puede entrar? 'libre' (esa renta no tiene clave: entra con el RUT), 'ok',
+ * 'falta', 'incorrecta' o 'bloqueado'.
+ */
+export async function revisarAcceso({ empresaId, anio, clave, ahora = Date.now() }) {
+  const { rows: [k] } = await pool.query(
+    `SELECT acceso_encrypted FROM renta_contrato WHERE empresa_id = $1 AND anio_tributario = $2`, [empresaId, anio]);
+  const guardada = k?.acceso_encrypted ? decrypt(k.acceso_encrypted) : null;
+  if (!guardada) return 'libre';
+  const llave = `${empresaId}:${anio}`;
+  const fallos = (fallosAcceso.get(llave) || []).filter((t) => ahora - t < HORA_MS);
+  if (fallos.length >= 10) return 'bloqueado';
+  const dada = leerClaveAcceso(clave);
+  if (!dada) return 'falta';
+  const a = Buffer.from(dada); const b = Buffer.from(leerClaveAcceso(guardada));
+  if (a.length === b.length && timingSafeEqual(a, b)) { fallosAcceso.delete(llave); return 'ok'; }
+  fallosAcceso.set(llave, [...fallos, ahora]);
+  return 'incorrecta';
+}
 
 const rutLegible = (cifrado) => { const r = cifrado ? decrypt(cifrado) : null; return r ? formatRut(r) : null; };
 
@@ -140,8 +184,8 @@ export async function marcarContratada({ organizacionId, empresaId, anio, via = 
 export async function cancelar({ organizacionId, empresaId, anio, motivo = null, usuario }) {
   return enTransaccion(async (c) => {
     const k = await contratoBloqueado(c, { organizacionId, empresaId, anio });
-    if (k.estado === 'pagada') {
-      throw new ErrorRenta('Ya pagó por Flow: no se cancela desde acá. Si corresponde devolver, anula la factura con una nota de crédito.', 409);
+    if (k.estado === 'pagada' || pagoRegistrado(k)) {
+      throw new ErrorRenta(`Ya pagó${k.estado === 'pagada' ? ' por Flow' : ' por transferencia'}: no se cancela desde acá. Si corresponde devolver, anula la factura con una nota de crédito.`, 409);
     }
     if (k.estado === 'cancelada') return { contrato: k, sinCambios: true };
     const aviso = avisoLink(await linkVivo(c, k));
@@ -248,8 +292,14 @@ export async function linkDePago({ organizacionId, empresaId, anio, precioNeto, 
       return y;
     });
     if (!x) throw new ErrorRenta('La renta quedó contratada mientras se creaba el link: no lo mandes.', 409);
+    // El link le llega por correo (10-12-2026). Si el correo falla, el link
+    // igual quedó: se avisa y se puede mandar a mano (copiar / WhatsApp).
+    const correoEnviado = deps.sinCorreo === true ? false : await mandarAlCliente({
+      ctx: { organizacionId, empresaId, anio }, correos: [para], que: 'el link de pago',
+      ...correoLinkPago({ anio, razonSocial: emp.razon_social, enlace: r.enlace, neto }),
+    });
     return {
-      enlace: r.enlace, neto, total, correo: para, reutilizado: Boolean(r.reutilizado),
+      enlace: r.enlace, neto, total, correo: para, reutilizado: Boolean(r.reutilizado), correoEnviado,
       mensaje: mensajeLinkPago({ anio, enlace: r.enlace, razonSocial: emp.razon_social, neto }),
     };
   } finally {
@@ -334,6 +384,13 @@ export async function alConfirmarPagoFlow(pago, deps = {}) {
     return { k: { ...x, razon_social: k.razon_social }, recien: true };
   });
   if (r?.recien && deps.sinFactura !== true) programarFactura(r.k.id);
+  // El formulario y la reunión, en un correo aparte de la factura (10-12-2026).
+  // La respuesta a Flow (y la página que ve el cliente al pagar) espera esto:
+  // como mucho 5 segundos; si el correo tarda más, sigue saliendo por detrás.
+  if (r?.recien) {
+    const bienvenida = mandarBienvenida({ organizacionId: r.k.organizacion_id, empresaId: r.k.empresa_id, anio: r.k.anio_tributario }).catch(() => {});
+    await Promise.race([bienvenida, new Promise((listo) => { const t = setTimeout(listo, 5000); t.unref?.(); })]);
+  }
   return r?.k || null;
 }
 
@@ -382,9 +439,18 @@ const robotPorDefecto = async (datos, credenciales) => {
   return emitirFacturaPuppeteer(datos, credenciales);
 };
 
+/**
+ * Un pago que registró el equipo (10-12-2026: transferencia u otro medio):
+ * queda «contratada», a mano, CON fecha de pago. Es lo único fuera de Flow que
+ * lleva factura: «Marcar contratada» sola (la lista, incluida en el plan) no.
+ */
+export const pagoRegistrado = (k) => k?.estado === 'contratada' && k?.via === 'manual' && Boolean(k?.pagado_at);
+
+const conQuePago = (k) => (k?.medio_pago === 'otro' ? 'por otro medio' : pagoRegistrado(k) ? 'por transferencia' : 'por Flow');
+
 const textoFactura = (k, rut, neto) => [
   `Razón social: ${k.razon_social}`, `RUT: ${formatRut(rut)}`, `Correo: ${correosDe(k.email_corporativo)[0] || '—'}`,
-  `Monto: ${pesos(neto)} neto + IVA = ${pesos(totalConIva(neto))} (ya pagado por Flow)`,
+  `Monto: ${pesos(neto)} neto + IVA = ${pesos(totalConIva(neto))} (ya pagado ${conQuePago(k)})`,
   `Detalle: ${glosaRenta(k.anio_tributario)}`,
 ].join('\n');
 
@@ -409,9 +475,9 @@ export async function emitirFactura(id, deps = {}) {
     if (!k || k.doc_estado !== 'pendiente') return { omitida: true };
     const titulo = `Operación Renta · ${k.razon_social}: emitir la factura a mano`;
 
-    // SIN PAGO CONFIRMADO DE FLOW, NO HAY FACTURA.
-    if (k.pago_estado !== 'pagado') {
-      await aTareaManual(id, { estado: 'tarea_manual', motivo: 'no hay un pago confirmado en Flow' });
+    // SIN PAGO CONFIRMADO (en Flow, o la transferencia que registró el equipo), NO HAY FACTURA.
+    if (k.pago_estado !== 'pagado' && !pagoRegistrado(k)) {
+      await aTareaManual(id, { estado: 'tarea_manual', motivo: 'no hay un pago confirmado en Flow ni una transferencia registrada' });
       return { ok: false, motivo: 'sin pago' };
     }
     if (k.es_prueba) {
@@ -456,7 +522,7 @@ export async function emitirFactura(id, deps = {}) {
     }
     const folio = String(resultado.folio).trim();
     await registrarFolio(id, folio, { automatica: true, correoEnviado: resultado.correoEnviado });
-    const pagada = await pagarConFlow(id, deps);
+    const pagada = (await pagarConFlow(id, deps)) || (await pagarConBanco(id, deps));
     return { ok: true, folio, pagada };
   } catch (e) {
     console.error(`❌ [RENTA] emitirFactura(${id}):`, e.message);
@@ -520,6 +586,49 @@ export async function pagarConFlow(id, deps = {}) {
   }
 }
 
+/**
+ * Lo mismo con el abono de la cartola que registró el equipo (10-12-2026): el
+ * abono queda ligado a la factura de la renta (conciliado) y la factura PAGADA,
+ * con la misma aprobación de Bancos. Nunca lanza: si no se puede, queda anotado
+ * y se liga a mano en Bancos.
+ */
+export async function pagarConBanco(id, deps = {}) {
+  let k = null;
+  try {
+    ({ rows: [k] } = await pool.query(
+      `SELECT rc.organizacion_id, rc.empresa_id, rc.anio_tributario, rc.movimiento_id, rc.doc_folio,
+              m.estado AS mov_estado, m.abono::float8 AS abono,
+              c.id AS cobro_id, c.estado AS cobro_estado
+         FROM renta_contrato rc
+         JOIN movimientos_bancarios m ON m.id = rc.movimiento_id
+         LEFT JOIN LATERAL (SELECT c.id, c.estado FROM cobro_mensual c WHERE TRIM(c.folio) = TRIM(rc.doc_folio)
+                  AND c.organizacion_id IS NOT DISTINCT FROM rc.organizacion_id ORDER BY c.created_at DESC LIMIT 1) c ON true
+        WHERE rc.id = $1 AND rc.doc_folio IS NOT NULL`, [id]));
+    if (!k) return false;
+    const ctx = { organizacionId: k.organizacion_id, empresaId: k.empresa_id, anio: k.anio_tributario };
+    if (k.mov_estado !== 'PENDIENTE' || !k.cobro_id || k.cobro_estado !== 'PENDIENTE_PAGO') {
+      const por = k.mov_estado !== 'PENDIENTE' ? 'el abono ya estaba conciliado' : !k.cobro_id ? 'la factura no está en el Cobro del Mes' : `la factura está ${String(k.cobro_estado).toLowerCase()}`;
+      await anotarEvento(pool, { ...ctx, tipo: 'factura', texto: `El abono no se ligó solo a la factura N° ${k.doc_folio} (${por}): revisar en Bancos` });
+      return false;
+    }
+    const aprobar = deps.aprobar || (await import('../flow/pagosFlow.js')).aprobar;
+    await aprobar({
+      organizacionId: k.organizacion_id, usuario: { id: null, nombre: 'Sistema · Operación Renta (pago registrado)' },
+      origen: 'banco', id: k.movimiento_id, aplicaciones: [{ cobroId: k.cobro_id, monto: Math.round(k.abono) }],
+      via: 'manual', confianza: 'exacta', nota: `Operación Renta ${k.anio_tributario - 1}: el abono paga la factura N° ${k.doc_folio}.`,
+    });
+    await anotarEvento(pool, { ...ctx, tipo: 'factura', texto: `Factura N° ${k.doc_folio} marcada PAGADA con el abono de la cartola (ligado en Bancos)` });
+    return true;
+  } catch (e) {
+    console.warn(`⚠️ [RENTA] ${id}: el abono no quedó ligado solo:`, e.message);
+    if (k) {
+      await anotarEvento(pool, { organizacionId: k.organizacion_id, empresaId: k.empresa_id, anio: k.anio_tributario, tipo: 'factura',
+        texto: `El abono no se ligó solo a la factura N° ${k.doc_folio}: ${String(e.message).slice(0, 200)}. Ligarlo a mano en Bancos` }).catch(() => {});
+    }
+    return false;
+  }
+}
+
 /** Reintentar una factura que quedó «pendiente» (la cuenta del SII estuvo ocupada). */
 export async function reintentarFactura({ organizacionId, empresaId, anio }) {
   const { rows: [k] } = await pool.query(
@@ -538,12 +647,304 @@ export async function anotarFolio({ organizacionId, empresaId, anio, folio, usua
   const f = String(folio || '').trim();
   if (!/^\d{1,10}$/.test(f)) throw new ErrorRenta('Escribe el número de folio.');
   const { rows: [k] } = await pool.query(
-    `SELECT id, estado, doc_estado FROM renta_contrato WHERE empresa_id = $1 AND anio_tributario = $2 AND organizacion_id IS NOT DISTINCT FROM $3::uuid`,
+    `SELECT id, estado, via, pagado_at, doc_estado FROM renta_contrato WHERE empresa_id = $1 AND anio_tributario = $2 AND organizacion_id IS NOT DISTINCT FROM $3::uuid`,
     [empresaId, anio, organizacionId || null]);
-  if (!k || k.estado !== 'pagada') throw new ErrorRenta('Solo una renta pagada lleva factura.', 409);
+  if (!k || (k.estado !== 'pagada' && !pagoRegistrado(k))) throw new ErrorRenta('Solo una renta pagada lleva factura.', 409);
   if (!['error', 'tarea_manual'].includes(k.doc_estado)) throw new ErrorRenta('Esta factura no está esperando un folio.', 409);
   await registrarFolio(k.id, f, { usuario });
-  return { pagada: await pagarConFlow(k.id, deps) };
+  return { pagada: (await pagarConFlow(k.id, deps)) || (await pagarConBanco(k.id, deps)) };
+}
+
+// ---------------------------------------------------------------------------
+// EL FLUJO POR CORREO · 10-12-2026
+// ---------------------------------------------------------------------------
+// link de pago por correo → paga (Flow o transferencia) → contratada + factura
+// (la manda el SII) + correo de bienvenida (formulario + reunión) → si en una
+// semana no envía el formulario, se insiste (utils/insistenciaRenta.js).
+// Reglas y textos: lib/rentaServicio.js.
+
+/** Para las pruebas: reemplaza el envío real (qa/casos/renta-servicio-api.test.mjs). */
+export const envioCliente = { fn: null };
+
+const enlaceReunion = () => {
+  const u = String(process.env.RENTA_LINK_REUNION || '').trim();
+  return /^https:\/\/\S+$/.test(u) ? u : null;
+};
+
+/**
+ * Le manda un correo al cliente y lo deja en el historial (si salió o por qué
+ * no). Nunca lanza: devuelve true si salió.
+ */
+async function mandarAlCliente({ ctx, correos, asunto, cuerpo, que, historial = null, tipo = 'servicio', usuario = null }) {
+  const para = correosDe(correos.join(' '));
+  try {
+    if (!para.length) throw new Error('no tiene un correo válido en la ficha');
+    const opciones = {
+      to: para.join(', '), subject: asunto, html: cuerpo,
+      tipo: 'sistema', registro: { tipo: 'sistema', organizacionId: ctx.organizacionId || null, empresaId: ctx.empresaId },
+    };
+    if (envioCliente.fn) await envioCliente.fn(opciones);
+    else await (await import('../../utils/mailer.js')).enviarCorreo(opciones);
+    await anotarEvento(pool, { ...ctx, tipo, usuario,
+      texto: `${historial || `Se le mandó ${que} por correo`} a ${para.join(', ')}` }).catch(() => {});
+    return true;
+  } catch (e) {
+    console.warn(`⚠️ [RENTA] No salió ${que} (${ctx.empresaId}):`, e.message);
+    await anotarEvento(pool, { ...ctx, tipo: 'servicio', usuario,
+      texto: `No se pudo mandar ${que} por correo: ${String(e.message).slice(0, 200)}` }).catch(() => {});
+    return false;
+  }
+}
+
+/** ¿Cuándo recibió la bienvenida? null si nunca. */
+async function bienvenidaDe(empresaId, anio) {
+  const { rows: [b] } = await pool.query(
+    `SELECT created_at FROM renta_evento WHERE empresa_id = $1 AND anio_tributario = $2 AND tipo = 'servicio' AND texto LIKE $3
+      ORDER BY created_at DESC LIMIT 1`, [empresaId, anio, `${MARCA_BIENVENIDA}%`]);
+  return b?.created_at || null;
+}
+
+/**
+ * El correo con el link del formulario y el de la reunión. Una sola vez
+ * (salvo `reenviar`, el botón del equipo), y solo con la renta contratada y
+ * sin formulario enviado.
+ */
+export async function mandarBienvenida({ organizacionId, empresaId, anio, usuario = null, reenviar = false, facturaAparte = true }) {
+  const { rows: [x] } = await pool.query(
+    `SELECT e.razon_social, e.rut_encrypted, e.email_corporativo, e.es_prueba, rc.estado,
+            EXISTS (SELECT 1 FROM renta_formulario f WHERE f.empresa_id = e.id AND f.anio_tributario = $2) AS envio_formulario
+       FROM empresa e LEFT JOIN renta_contrato rc ON rc.empresa_id = e.id AND rc.anio_tributario = $2
+      WHERE e.id = $1 AND e.organizacion_id IS NOT DISTINCT FROM $3::uuid`, [empresaId, anio, organizacionId || null]);
+  if (!x) throw new ErrorRenta('Esa empresa no existe.', 404);
+  if (!servicioContratado(x.estado)) throw new ErrorRenta('La renta de esta empresa no está contratada.', 409);
+  if (x.es_prueba) throw new ErrorRenta('Es una empresa de prueba: no se le escribe.', 409);
+  if (x.envio_formulario) throw new ErrorRenta('Ya envió el formulario: no hace falta.', 409);
+  if (!reenviar && await bienvenidaDe(empresaId, anio)) return { enviado: false, yaEnviada: true };
+  const rut = decrypt(x.rut_encrypted);
+  const correos = correosDe(x.email_corporativo);
+  const clave = await claveAccesoDe(pool, { empresaId, anio });
+  const enviado = await mandarAlCliente({
+    ctx: { organizacionId, empresaId, anio }, correos, usuario, que: 'el correo de bienvenida',
+    historial: `${MARCA_BIENVENIDA}${reenviar ? ' (reenviado)' : ''}: link del formulario${enlaceReunion() ? ' y de la reunión' : ''}`,
+    ...correoBienvenida({ anio, razonSocial: x.razon_social, enlaceFormulario: enlaceFormularioRut(rut, clave), enlaceReunion: enlaceReunion(), facturaAparte, clave }),
+  });
+  if (!enviado) throw new ErrorRenta('No salió el correo de bienvenida: revisa el correo de la ficha y el historial.', 502);
+  return { enviado: true, correos };
+}
+
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Abonos de la cartola que pueden ser el pago de la renta de esta empresa:
+ * sin conciliar, de los últimos 120 días, sin otra renta ligada. Primero los
+ * que nombran a la empresa y los que calzan con el precio.
+ */
+export async function abonosParaRenta({ organizacionId, empresaId, anio }) {
+  const { empresaPropia } = await import('../flow/pagosFlow.js');
+  const propia = await empresaPropia(organizacionId);
+  if (!propia) return { abonos: [], sinCartola: true };
+  const { rows: [e] } = await pool.query(
+    `SELECT e.razon_social, rc.precio_neto, ant.precio_neto AS anterior
+       FROM empresa e
+       LEFT JOIN renta_contrato rc ON rc.empresa_id = e.id AND rc.anio_tributario = $2
+       LEFT JOIN LATERAL (SELECT x.precio_neto FROM renta_contrato x WHERE x.empresa_id = e.id AND x.anio_tributario < $2
+                             AND x.precio_neto IS NOT NULL ORDER BY x.anio_tributario DESC LIMIT 1) ant ON true
+      WHERE e.id = $1 AND e.organizacion_id IS NOT DISTINCT FROM $3::uuid`, [empresaId, anio, organizacionId || null]);
+  if (!e) throw new ErrorRenta('Esa empresa no existe.', 404);
+  const { rows } = await pool.query(
+    `SELECT m.id, to_char(m.fecha, 'YYYY-MM-DD') AS fecha, m.abono::float8 AS abono, m.descripcion, m.documento
+       FROM movimientos_bancarios m
+      WHERE m.empresa_id = $1 AND m.estado = 'PENDIENTE' AND m.abono >= 1000
+        AND m.fecha >= CURRENT_DATE - 120
+        AND NOT EXISTS (SELECT 1 FROM renta_contrato rc WHERE rc.movimiento_id = m.id)
+      ORDER BY m.fecha DESC LIMIT 400`, [propia.id]);
+  const precio = Number(e.precio_neto || e.anterior) || null;
+  const abonos = rows.map((m) => ({
+    ...m, neto: netoDeTotal(m.abono),
+    nombra: glosaNombraA(m.descripcion, e.razon_social),
+    calzaPrecio: Boolean(precio) && totalConIva(precio) === Math.round(m.abono),
+  })).filter((m) => m.neto && (m.nombra || m.calzaPrecio))
+    .sort((a, b) => (b.nombra - a.nombra) || (b.calzaPrecio - a.calzaPrecio) || b.fecha.localeCompare(a.fecha))
+    .slice(0, 20);
+  return { abonos };
+}
+
+/**
+ * «Registrar pago» (10-12-2026): lo registra el equipo y queda dicho CON QUÉ
+ * pagó y CON QUÉ FACTURA.
+ *   · medio: 'transferencia' (idealmente con el abono de la cartola: la fecha
+ *     y el monto salen de ahí) u 'otro' (efectivo, cheque…: con nota).
+ *   · folio: si ya tenía una factura emitida, se usa esa; si no, sale sola.
+ * Queda contratada CON fecha de pago y, si hay abono y factura, el abono queda
+ * ligado a la factura (conciliado) y la factura PAGADA. Si se pide, la bienvenida.
+ */
+export async function registrarPago({
+  organizacionId, empresaId, anio, precioNeto = null, fecha = null, medio = 'transferencia', movimientoId = null,
+  folio = null, nota = null, bienvenida = true, usuario,
+}, deps = {}) {
+  if (!['transferencia', 'otro'].includes(medio)) throw new ErrorRenta('Medio de pago desconocido.');
+  if (movimientoId && medio !== 'transferencia') throw new ErrorRenta('Un abono de la cartola es una transferencia.');
+  if (movimientoId && !ES_UUID.test(String(movimientoId))) throw new ErrorRenta('Ese abono no existe.', 404);
+  const f = folio === null || folio === undefined || String(folio).trim() === '' ? null : String(folio).trim();
+  if (f !== null && !/^\d{1,10}$/.test(f)) throw new ErrorRenta('El folio de la factura son solo números.');
+  const texto = String(nota || '').trim().slice(0, 500) || null;
+  if (medio === 'otro' && !texto) throw new ErrorRenta('Cuenta en la nota cómo pagó (efectivo, cheque…).');
+  const hoy = new Date().toLocaleDateString('sv-SE');
+
+  const r = await enTransaccion(async (c) => {
+    const { rows: [emp] } = await c.query(
+      `SELECT es_prueba, rut_encrypted FROM empresa WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`, [empresaId, organizacionId || null]);
+    if (!emp) throw new ErrorRenta('Esa empresa no existe.', 404);
+    if (emp.es_prueba) throw new ErrorRenta('Es una empresa de prueba: no se le factura.', 409);
+    if (!f && !decrypt(emp.rut_encrypted)) throw new ErrorRenta('La empresa no tiene RUT en la ficha: complétalo para que salga la factura.', 409);
+    const k = await contratoBloqueado(c, { organizacionId, empresaId, anio });
+    if (k.estado === 'pagada') throw new ErrorRenta('Ya pagó por Flow: no registres otro pago.', 409);
+    if (pagoRegistrado(k)) throw new ErrorRenta('Esta renta ya tiene un pago registrado.', 409);
+    if (k.doc_estado !== 'no_aplica') throw new ErrorRenta('Esta renta ya tiene una factura en curso.', 409);
+
+    // El abono: la fecha y el monto los dice la cartola.
+    let mov = null;
+    if (movimientoId) {
+      const propia = await (deps.empresaPropia || (await import('../flow/pagosFlow.js')).empresaPropia)(organizacionId, c);
+      ({ rows: [mov] } = await c.query(
+        `SELECT id, estado, abono::float8 AS abono, to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion
+           FROM movimientos_bancarios WHERE id = $1 AND empresa_id = $2 FOR UPDATE`, [movimientoId, propia?.id || null]));
+      if (!mov) throw new ErrorRenta('Ese abono no está en la cartola de la oficina.', 404);
+      if (mov.estado !== 'PENDIENTE') throw new ErrorRenta('Ese abono ya está conciliado o ignorado en Bancos.', 409);
+      const { rows: [otra] } = await c.query(
+        `SELECT e.razon_social FROM renta_contrato rc JOIN empresa e ON e.id = rc.empresa_id WHERE rc.movimiento_id = $1 AND rc.id <> $2`, [mov.id, k.id]);
+      if (otra) throw new ErrorRenta(`Ese abono ya pagó la renta de ${otra.razon_social}.`, 409);
+    }
+
+    // La factura que ya existía: de esta empresa y sin anular.
+    let cobro = null;
+    if (f) {
+      ({ rows: [cobro] } = await c.query(
+        `SELECT id, estado, monto_facturado::float8 AS neto FROM cobro_mensual
+          WHERE TRIM(folio) = $1 AND empresa_id = $2 AND organizacion_id IS NOT DISTINCT FROM $3::uuid
+          ORDER BY created_at DESC LIMIT 1`, [f, empresaId, organizacionId || null]));
+      if (!cobro) throw new ErrorRenta(`La factura N° ${f} no es de esta empresa (o no está en el Cobro del Mes).`, 404);
+      if (['ANULADA', 'ANULADO'].includes(String(cobro.estado).toUpperCase())) throw new ErrorRenta(`La factura N° ${f} está anulada.`, 409);
+    }
+
+    // El precio: el que escribió el equipo; si no, el del abono o la factura.
+    const neto = leerPrecioNeto(precioNeto) || (mov ? netoDeTotal(mov.abono) : null) || (cobro ? leerPrecioNeto(Math.round(cobro.neto)) : null);
+    if (!neto) throw new ErrorRenta('Escribe el precio neto que pagó (desde $1.000).');
+    if (mov && totalConIva(neto) !== Math.round(mov.abono)) {
+      throw new ErrorRenta(`El abono es de ${pesos(mov.abono)} y la renta de ${pesos(neto)} + IVA = ${pesos(totalConIva(neto))}: no calzan.`, 409);
+    }
+    if (cobro && Math.round(cobro.neto) !== neto) {
+      throw new ErrorRenta(`La factura N° ${f} es por ${pesos(cobro.neto)} neto y la renta por ${pesos(neto)}: no calzan.`, 409);
+    }
+    const dia = mov ? mov.fecha : (fecha ? String(fecha) : hoy);
+    if (!FECHA.test(dia) || Number.isNaN(Date.parse(`${dia}T12:00:00`))) throw new ErrorRenta('La fecha del pago no es válida.');
+    if (dia > hoy) throw new ErrorRenta('La fecha del pago no puede ser futura.');
+
+    const aviso = avisoLink(await linkVivo(c, k));
+    const { rows: [x] } = await c.query(
+      `UPDATE renta_contrato SET estado = 'contratada', via = 'manual', medio_pago = $2, movimiento_id = $3, precio_neto = $4,
+              pagado_at = $5::date + time '12:00', contratada_at = COALESCE(contratada_at, now()), nota = COALESCE($6, nota),
+              doc_estado = 'pendiente', actualizado_por = $7, updated_at = now()
+        WHERE id = $1 RETURNING *`, [k.id, medio, mov?.id || null, neto, dia, texto, nombre(usuario)]);
+    await sincronizarFicha(c, empresaId, anio, true);
+    const conQue = medio === 'otro' ? 'por otro medio' : mov ? `por transferencia (abono «${mov.descripcion}» de la cartola)` : 'por transferencia (todavía sin el abono de la cartola)';
+    await anotarEvento(c, {
+      organizacionId, empresaId, anio, tipo: 'pago', usuario,
+      texto: `Pagó ${pesos(totalConIva(neto))} (${pesos(neto)} + IVA) ${conQue} el ${dia.split('-').reverse().join('-')}: renta contratada. ${f ? `Factura: la N° ${f}, que ya existía` : 'La factura sale sola'}${!mov && medio === 'transferencia' ? '; el abono se liga a mano en Bancos' : ''}${texto ? `. ${texto}` : ''}${aviso ? `. ${aviso}` : ''}`,
+    });
+    return { contrato: x, aviso, neto };
+  });
+
+  let pagada = false;
+  if (f) {
+    await registrarFolio(r.contrato.id, f, { usuario });
+    pagada = await pagarConBanco(r.contrato.id, deps);
+  } else {
+    programarFactura(r.contrato.id);
+  }
+  let bienvenidaEnviada = false;
+  if (bienvenida) {
+    // Pagó primero: NO le llega el link de pago, solo «recibimos tu pago» y el
+    // formulario. Si la factura ya la tenía, no se le anuncia otra.
+    bienvenidaEnviada = await mandarBienvenida({ organizacionId, empresaId, anio, facturaAparte: !f })
+      .then((b) => b.enviado || b.yaEnviada).catch(() => false);
+  }
+  const { neto } = r;
+  return { contrato: r.contrato, aviso: r.aviso, neto, total: totalConIva(neto), facturaPagada: pagada, bienvenidaEnviada };
+}
+
+// ---------------------------------------------------------------------------
+// LAS ETAPAS DE LA DECLARACIÓN · 10-12-2026
+// ---------------------------------------------------------------------------
+/** El equipo marca en qué va; si quiere, el cliente recibe un correo. */
+export async function cambiarEtapa({ organizacionId, empresaId, anio, etapa, mensaje = null, avisar = true, usuario }) {
+  const e = etapaRenta(etapa);
+  if (!e) throw new ErrorRenta('Etapa desconocida.');
+  const nota = String(mensaje || '').trim().slice(0, 1500) || null;
+  const x = await enTransaccion(async (c) => {
+    const { rows: [emp] } = await c.query(
+      `SELECT razon_social, email_corporativo, es_prueba FROM empresa WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
+      [empresaId, organizacionId || null]);
+    if (!emp) throw new ErrorRenta('Esa empresa no existe.', 404);
+    const k = await contratoBloqueado(c, { organizacionId, empresaId, anio });
+    if (!servicioContratado(k.estado)) throw new ErrorRenta('La renta de esta empresa no está contratada.', 409);
+    if (k.etapa === etapa) throw new ErrorRenta(`Ya está en «${e.label}».`, 409);
+    await c.query(`UPDATE renta_contrato SET etapa = $2, etapa_at = now(), actualizado_por = $3, updated_at = now() WHERE id = $1`,
+      [k.id, etapa, nombre(usuario)]);
+    await anotarEvento(c, { organizacionId, empresaId, anio, tipo: 'servicio', usuario, texto: `Etapa: ${e.label}${nota ? ` · ${nota}` : ''}` });
+    return emp;
+  });
+  let avisado = false;
+  if (avisar && !x.es_prueba) {
+    avisado = await mandarAlCliente({
+      ctx: { organizacionId, empresaId, anio }, correos: correosDe(x.email_corporativo), usuario,
+      que: `el aviso de la etapa «${e.label}»`, historial: `Aviso al cliente: etapa «${e.label}»`,
+      ...correoEtapa({ anio, razonSocial: x.razon_social, etapa, mensaje: nota }),
+    });
+  }
+  return { etapa, avisado };
+}
+
+/**
+ * La insistencia de la semana: a quien recibió la bienvenida, tiene la renta
+ * contratada y no ha enviado el formulario. Cada 7 días, como mucho 3 veces,
+ * como mucho INSISTENCIA.porCorrida por pasada (el cupo de Resend).
+ */
+export async function insistirFormularios({ anio = anioTributarioActual(), ahora = new Date() } = {}) {
+  const { rows } = await pool.query(
+    `SELECT rc.organizacion_id, rc.empresa_id, rc.estado, e.razon_social, e.rut_encrypted, e.email_corporativo AS correo,
+            b.bienvenida_at, u.ultimo_at, COALESCE(i.n, 0)::int AS insistencias
+       FROM renta_contrato rc
+       JOIN empresa e ON e.id = rc.empresa_id AND e.es_prueba IS NOT TRUE
+       JOIN LATERAL (SELECT max(created_at) AS bienvenida_at FROM renta_evento
+                      WHERE empresa_id = rc.empresa_id AND anio_tributario = rc.anio_tributario
+                        AND tipo = 'servicio' AND texto LIKE $2) b ON b.bienvenida_at IS NOT NULL
+       LEFT JOIN LATERAL (SELECT max(created_at) AS ultimo_at FROM renta_evento
+                      WHERE empresa_id = rc.empresa_id AND anio_tributario = rc.anio_tributario AND tipo = 'recordatorio') u ON true
+       LEFT JOIN LATERAL (SELECT count(*) AS n FROM renta_evento
+                      WHERE empresa_id = rc.empresa_id AND anio_tributario = rc.anio_tributario
+                        AND tipo = 'recordatorio' AND texto LIKE $3) i ON true
+      WHERE rc.anio_tributario = $1 AND rc.estado IN ('pagada', 'contratada')
+        AND NOT EXISTS (SELECT 1 FROM renta_formulario f WHERE f.empresa_id = rc.empresa_id AND f.anio_tributario = rc.anio_tributario)
+      ORDER BY b.bienvenida_at`, [anio, `${MARCA_BIENVENIDA}%`, `${MARCA_INSISTENCIA}%`]);
+  const toca = rows.filter((x) => !motivoSinInsistir({
+    servicio: x.estado, version: null, correo: x.correo, bienvenidaAt: x.bienvenida_at,
+    ultimoContactoAt: [x.bienvenida_at, x.ultimo_at].filter(Boolean).map((d) => new Date(d)).sort((a, b) => b - a)[0],
+    insistencias: x.insistencias,
+  }, ahora)).slice(0, INSISTENCIA.porCorrida);
+  const enviados = []; const fallidos = [];
+  for (const x of toca) {
+    const numero = x.insistencias + 1;
+    const clave = await claveAccesoDe(pool, { empresaId: x.empresa_id, anio });
+    const ok = await mandarAlCliente({
+      ctx: { organizacionId: x.organizacion_id, empresaId: x.empresa_id, anio }, correos: correosDe(x.correo),
+      tipo: 'recordatorio', que: `la insistencia ${numero}/${INSISTENCIA.maximo} del formulario`,
+      historial: `${MARCA_INSISTENCIA} ${numero}/${INSISTENCIA.maximo}: completar el formulario`,
+      ...correoInsistencia({ anio, razonSocial: x.razon_social, enlace: enlaceFormularioRut(decrypt(x.rut_encrypted), clave), numero, clave }),
+    });
+    (ok ? enviados : fallidos).push(x.razon_social);
+  }
+  return { candidatas: rows.length, enviados, fallidos };
 }
 
 // ---------------------------------------------------------------------------
@@ -569,7 +970,7 @@ export async function filasPanel({ organizacionId, anio, visibles }) {
             COALESCE(a.n, 0)::int AS aperturas, a.primera AS abierto_at,
             h.tipo AS ultimo_tipo, h.texto AS ultimo_texto, h.created_at AS ultimo_at,
             rc.estado AS contrato_estado, rc.via, rc.precio_neto, rc.link_enviado_at, rc.pagado_at, rc.contratada_at,
-            rc.doc_estado, rc.doc_folio, rc.doc_error,
+            rc.doc_estado, rc.doc_folio, rc.doc_error, rc.etapa, rc.medio_pago,
             pf.estado AS pago_estado, pf.commerce_order,
             CASE WHEN pf.estado = 'pendiente' AND (pf.vence_at IS NULL OR pf.vence_at > now()) THEN pf.url END AS link_url,
             ant.precio_neto AS precio_anterior
@@ -613,15 +1014,29 @@ export async function filasPanel({ organizacionId, anio, visibles }) {
 // RECORDATORIOS · botón del equipo, prueba primero
 // ---------------------------------------------------------------------------
 /** Quiénes reciben y quiénes no (con el motivo). Lo mismo arma la vista previa y el envío. */
-export async function destinatariosRecordatorio({ organizacionId, anio, visibles, tipo }) {
+/** La clave que ya tiene (sin crearla). */
+async function claveExistente(empresaId, anio) {
+  const { rows: [k] } = await pool.query(
+    `SELECT acceso_encrypted FROM renta_contrato WHERE empresa_id = $1 AND anio_tributario = $2`, [empresaId, anio]);
+  return k?.acceso_encrypted ? decrypt(k.acceso_encrypted) : null;
+}
+
+/**
+ * `crearClave`: solo en el envío real. La vista previa y la prueba NO crean
+ * claves: una clave que el cliente no recibió lo dejaría afuera.
+ */
+export async function destinatariosRecordatorio({ organizacionId, anio, visibles, tipo, crearClave = false }) {
   const filas = await filasPanel({ organizacionId, anio, visibles });
   const incluidos = []; const excluidos = [];
   for (const c of filas) {
     const no = motivoSinRecordatorio(c, tipo);
     if (no) { excluidos.push({ id: c.id, razonSocial: c.razon_social, motivo: no }); continue; }
+    // El del formulario va con la clave del cliente (la crea si no tenía).
+    const clave = tipo !== 'formulario' ? null
+      : crearClave ? await claveAccesoDe(pool, { empresaId: c.id, anio }) : await claveExistente(c.id, anio);
     incluidos.push({
-      id: c.id, empresaId: c.id, razonSocial: c.razon_social, correos: correosDe(c.correo),
-      enlace: tipo === 'pago' ? c.link_url : enlaceFormularioRut(c.rut), neto: c.precio_neto ? Number(c.precio_neto) : null,
+      id: c.id, empresaId: c.id, razonSocial: c.razon_social, correos: correosDe(c.correo), clave,
+      enlace: tipo === 'pago' ? c.link_url : enlaceFormularioRut(c.rut, clave), neto: c.precio_neto ? Number(c.precio_neto) : null,
     });
   }
   return { incluidos, excluidos };

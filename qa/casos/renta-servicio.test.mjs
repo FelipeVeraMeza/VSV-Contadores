@@ -6,6 +6,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  correoBienvenida, correoInsistencia, correoLinkPago, motivoSinInsistir, INSISTENCIA,
   correoRecordatorio, datosFacturaRenta, estadoServicio, filaExcelExterna, glosaRenta, grupoServicio, leerPrecioNeto,
   mensajeLinkPago, motivoSinRecordatorio, precioSugerido, regimenParaFicha, totalConIva, validarExterna, REGIMENES, TIPOS_CONTABILIDAD,
 } from '../../src/lib/rentaServicio.js';
@@ -185,5 +186,39 @@ describe('Código para corregir', () => {
     assert.ok(!m.subject.includes('482913'));
     assert.ok(m.subject.includes('2026'));
     assert.ok(m.html.includes('ALFA &lt;SPA&gt;'));
+  });
+});
+
+describe('El flujo por correo (10-12-2026)', () => {
+  const DIA = 24 * 3600_000;
+  const ahora = new Date('2026-12-20T12:00:00Z');
+  const base = { servicio: 'pagada', version: null, correo: 'a@b.cl', bienvenidaAt: new Date(ahora - 8 * DIA), insistencias: 0 };
+  test('link de pago: total con IVA, el link y el aviso de que viene el formulario', () => {
+    const m = correoLinkPago({ anio: 2027, razonSocial: 'ALFA <SPA>', enlace: 'https://flow.cl/x', neto: 50000 });
+    assert.match(m.asunto, /Operación Renta 2026 · link de pago/);
+    assert.ok(m.cuerpo.includes('$59.500') && m.cuerpo.includes('https://flow.cl/x') && m.cuerpo.includes('ALFA &lt;SPA&gt;'));
+  });
+  test('bienvenida: con link de reunión, dos botones; sin él, se le avisa que lo contactamos', () => {
+    const con = correoBienvenida({ anio: 2027, razonSocial: 'ALFA', enlaceFormulario: 'https://x/formulario-renta?rut=1-9', enlaceReunion: 'https://agenda/x' });
+    assert.ok(con.cuerpo.includes('https://x/formulario-renta?rut=1-9') && con.cuerpo.includes('https://agenda/x'));
+    assert.match(con.cuerpo, /factura te llega en un correo aparte/);
+    const sin = correoBienvenida({ anio: 2027, razonSocial: 'ALFA', enlaceFormulario: 'https://x/f' });
+    assert.match(sin.cuerpo, /Te vamos a escribir para coordinar una reunión/);
+    assert.ok(!sin.cuerpo.includes('Agendar la reunión'));
+  });
+  test('insistencia: la segunda dice «de nuevo»', () => {
+    assert.ok(!correoInsistencia({ anio: 2027, razonSocial: 'A', enlace: 'https://x', numero: 1 }).cuerpo.includes('de nuevo'));
+    assert.ok(correoInsistencia({ anio: 2027, razonSocial: 'A', enlace: 'https://x', numero: 2 }).cuerpo.includes('de nuevo'));
+  });
+  test('a quién se le insiste', () => {
+    assert.equal(motivoSinInsistir(base, ahora), null);
+    assert.match(motivoSinInsistir({ ...base, servicio: 'link_enviado' }, ahora), /no tiene la renta contratada/i);
+    assert.match(motivoSinInsistir({ ...base, version: 1 }, ahora), /Ya envió/);
+    assert.match(motivoSinInsistir({ ...base, bienvenidaAt: null }, ahora), /bienvenida/);
+    assert.match(motivoSinInsistir({ ...base, correo: '' }, ahora), /correo/);
+    assert.match(motivoSinInsistir({ ...base, insistencias: INSISTENCIA.maximo }, ahora), /3 veces/);
+    assert.match(motivoSinInsistir({ ...base, bienvenidaAt: new Date(ahora - 6 * DIA) }, ahora), /menos de una semana/);
+    assert.match(motivoSinInsistir({ ...base, ultimoContactoAt: new Date(ahora - 2 * DIA) }, ahora), /menos de una semana/);
+    assert.equal(motivoSinInsistir({ ...base, bienvenidaAt: new Date(ahora - 7 * DIA) }, ahora), null);
   });
 });
