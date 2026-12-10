@@ -6,7 +6,7 @@ import {
     listarProyectos, crearProyecto, actualizarProyecto, eliminarProyecto, arbolDelProyecto,
     agregarIntegrante, quitarIntegrante,
     metricasDashboard, guardarMeta, resumenInicio,
-    listarNotificaciones, marcarNotificaciones, canalDeAvisos, quienEstaConectado,
+    listarNotificaciones, marcarNotificaciones, canalDeAvisos, quienEstaConectado, avisosContabilizar,
     ordenarSubtareas,
 } from '../controllers/crm.controllers.js';
 import {
@@ -39,6 +39,8 @@ router.get('/notificaciones/stream',
 router.get('/conectados', requireSession, quienEstaConectado);
 
 router.get('/notificaciones', requireSession, listarNotificaciones);
+// «Hay que contabilizar» tras extraer del SII (10-12-2026): el aviso flotante.
+router.get('/notificaciones/contabilizar', requireSession, avisosContabilizar);
 router.patch('/notificaciones/leer', requireSession, marcarNotificaciones);
 router.patch('/notificaciones/:id/leer', requireSession, uuidValido('id'), marcarNotificaciones);
 

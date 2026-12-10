@@ -52,6 +52,8 @@ const POR_PAGINA = 50;
 export const bandejaConfigurada = (_req, res) =>
     res.json({ success: true, configurada: imapConfigurado() });
 
+const ES_UUID_BANDEJA = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export const listarBandeja = async (req, res) => {
     try {
         const org = req.user?.organizacionId || null;
@@ -69,6 +71,11 @@ export const listarBandeja = async (req, res) => {
         if (filtro === 'destacados') cond.push('r.destacado = true');
         if (filtro === 'archivados') cond.push('r.archivado = true');
         if (filtro === 'clientes')   cond.push('r.empresa_id IS NOT NULL');
+        // La empresa elegida arriba (10-12-2026): solo los correos de ese cliente.
+        if (ES_UUID_BANDEJA.test(String(req.query.empresaId || ''))) {
+            args.push(req.query.empresaId);
+            cond.push(`r.empresa_id = $${args.length}::uuid`);
+        }
 
         if (q) {
             args.push(`%${comoTextoLike(q)}%`);
@@ -246,6 +253,11 @@ export const listarEnviados = async (req, res) => {
         if (filtro !== 'pruebas') cond.push('e.es_prueba = false');
         if (filtro === 'pruebas')  cond.push('e.es_prueba = true');
         if (filtro === 'fallidos') cond.push("e.estado NOT IN ('enviado', 'programado')");
+        // La empresa elegida arriba (10-12-2026): solo lo enviado a ese cliente.
+        if (ES_UUID_BANDEJA.test(String(req.query.empresaId || ''))) {
+            args.push(req.query.empresaId);
+            cond.push(`e.empresa_id = $${args.length}::uuid`);
+        }
 
         if (q) {
             args.push(`%${q.replace(/[\\%_]/g, c => '\\' + c)}%`);   // «%» y «_» como texto, no comodín

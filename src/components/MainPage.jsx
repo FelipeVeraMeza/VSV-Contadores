@@ -30,6 +30,7 @@ import ErrorDePantalla from './ui/ErrorDePantalla';
 import GlobalCompanySelector from '@/components/ui/GlobalCompanySelector'; // Importación del nuevo selector
 import AvisoFacturacion from '@/components/ui/AvisoFacturacion';
 import CampanaNotificaciones from '@/components/ui/CampanaNotificaciones';
+import AvisoContabilizar from '@/components/ui/AvisoContabilizar';
 import QuienEstaConectado from '@/components/ui/QuienEstaConectado';
 import { subRRHH } from '@/config/rrhhNav';
 import { MARCA_CLIENTE } from '@/lib/vistaCliente';
@@ -66,6 +67,9 @@ function MainPage() {
 
   // Submódulos del menú de Contabilidad
   const subContabilidad = [
+    // La portada (10-12-2026): qué falta contabilizar y «Contabilizar todo».
+    // `null` en match: /contabilidad sin `?sub=` también abre el dashboard.
+    { id: 'dashboard',      name: 'Dashboard',         icon: LayoutDashboard, match: ['dashboard', null] },
     { id: 'compras',        name: 'Compras',           icon: ShoppingCart },
     { id: 'ventas',         name: 'Ventas',            icon: TrendingUp },
     { id: 'honorarios',     name: 'Honorarios',        icon: UserCheck },
@@ -73,6 +77,9 @@ function MainPage() {
     { id: 'gastos-menores', name: 'Gastos menores',    icon: Receipt },
     { id: 'recaudaciones',  name: 'Recaudaciones',     icon: Wallet },
     { id: 'pagos',          name: 'Pagos',             icon: CreditCard },
+    // Comprobantes hechos a mano —ingreso, egreso o traspaso— (10-12-2026):
+    // lo que no nace de un documento del SII ni de la caja.
+    { id: 'comprobantes',   name: 'Comprobantes',      icon: Book },
     { id: 'centralizacion', name: 'Centralización',    icon: BookCopy },
     { id: 'traspaso',       name: 'Traspaso Apertura', icon: ArrowRightLeft },
     { id: 'reportes',       name: 'Reportería',        icon: FileBarChart },
@@ -482,6 +489,9 @@ function MainPage() {
               )}
               <QuienEstaConectado />
               <CampanaNotificaciones />
+              {/* «Hay que contabilizar» tras extraer del SII (10-12-2026). Es
+                  flotante: se dibuja abajo a la derecha, no en el encabezado. */}
+              <AvisoContabilizar />
               <AvisoFacturacion />
               </>)}
               <div className="hidden md:block text-right mr-2">

@@ -73,9 +73,17 @@ const ModalComenzar = ({ sid, d, esAdmin, problema, onComenzar, onIr, onClave, o
     const anteriores = (d.otrosPendientes || []).filter(x => x.periodo < d.periodo);
     const bloqueaExtraer = problema && problema.origen === 'ficha';
     const puedeExtraer = esAdmin && !bloqueaExtraer;
+    // La tasa de PPM escrita y sin guardar se guarda antes de comenzar.
+    const tasaPendiente = useRef(null);
     const ir = async (modo) => {
         setTrabajando(modo);
-        try { await onComenzar(modo === 'extraer'); } finally { setTrabajando(null); }
+        try {
+            try { await tasaPendiente.current?.(); } catch (e) {
+                toast({ variant: 'destructive', title: 'No se comenzó: falta corregir la tasa de PPM', description: e.message });
+                return;
+            }
+            await onComenzar(modo === 'extraer');
+        } finally { setTrabajando(null); }
     };
     return (
         <Modal titulo={`Comenzar el F29 de ${mesLargo(d.periodo)}`} subtitulo={d.empresa?.razonSocial} onCerrar={onCerrar}
@@ -123,7 +131,7 @@ const ModalComenzar = ({ sid, d, esAdmin, problema, onComenzar, onIr, onClave, o
                 <p className="text-slate-500">El impuesto único sale de Remuneraciones y el remanente, del mes anterior.</p>
             </div>
             {/* La tasa del PPM (17-11-2026): sin ella el PPM sale $0. */}
-            <TasaPpmEnComenzar sid={sid} d={d} onGuardada={onTasa} />
+            <TasaPpmEnComenzar sid={sid} d={d} onGuardada={onTasa} pendienteRef={tasaPendiente} />
             {problema && (
                 <div className="text-[12px] text-red-800 bg-red-50 border border-red-200 rounded-md px-3 py-2 flex items-start gap-2">
                     <AlertCircle size={14} className="shrink-0 mt-0.5" />

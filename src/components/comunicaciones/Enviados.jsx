@@ -21,6 +21,8 @@ import {
     Building2, ChevronLeft, LayoutList, FlaskConical, Mail,
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
+import { useEmpresaDeArriba } from '@/hooks/useEmpresaDeArriba';
+import AvisoEmpresaDeArriba from '@/components/ui/AvisoEmpresaDeArriba';
 import { abrirConstancia } from '@/components/comunicaciones/constancia';
 import { estadoEntrega } from '@/components/comunicaciones/estadoEntrega';
 import CuerpoCorreo from '@/components/comunicaciones/CuerpoCorreo';
@@ -51,6 +53,8 @@ const Enviados = () => {
     const [pagina, setPagina] = useState(0);
     const [busqueda, setBusqueda] = useState('');
     const [filtro, setFiltro] = useState('todos');
+    // La empresa de arriba (10-12-2026): con un cliente elegido, solo lo suyo.
+    const alcanceArriba = useEmpresaDeArriba();
 
     const [abierto, setAbierto] = useState(null);
     const [cargandoUno, setCargandoUno] = useState(false);
@@ -64,7 +68,7 @@ const Enviados = () => {
         const n = ++pedido.current;
         setCargando(true);
         try {
-            const r = await enviadosApi(getSessionId(), { q: busqueda, filtro, pagina: p });
+            const r = await enviadosApi(getSessionId(), { q: busqueda, filtro, pagina: p, empresaId: alcanceArriba.empresaFiltro });
             const d = await r.json();
             if (n !== pedido.current) return;
             if (!d.success) throw new Error(d.message);
@@ -75,7 +79,7 @@ const Enviados = () => {
             if (n !== pedido.current) return;
             toast({ variant: 'destructive', title: 'No se pudo cargar', description: e.message });
         } finally { if (n === pedido.current) setCargando(false); }
-    }, [busqueda, filtro]);
+    }, [busqueda, filtro, alcanceArriba.empresaFiltro]);
 
     // No se pide en cada tecla: se espera a que la persona termine de escribir.
     useEffect(() => {
@@ -144,6 +148,7 @@ const Enviados = () => {
                         <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
                             placeholder="Buscar por cliente, correo, asunto o texto…" className={`${inp} pl-8`} />
                     </div>
+                    <AvisoEmpresaDeArriba alcance={alcanceArriba} />
                 </div>
 
                 <div className="flex border-b border-[#efe8dd] px-1">

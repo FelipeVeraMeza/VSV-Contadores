@@ -16,10 +16,13 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Bell, Check, Loader2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { listarNotificacionesApi, marcarNotificacionesApi } from '@/services/crmService';
+import { listarNotificacionesApi, marcarNotificacionesApi, avisosContabilizarApi } from '@/services/crmService';
 import { avisarTareaAsignada } from '@/components/tareas/avisoTareaAsignada';
 import { API_BASE_URL } from '../../../config.js';
 import { conExito } from '@/services/apiClient';
+import { useAuth } from '@/hooks/useAuth.jsx';
+import { toast } from '@/components/ui/use-toast';
+import { abrirAvisoContabilizar, TIPO_AVISO_CONTABILIZAR, EVENTO_AVISO_CONTABILIZAR } from '@/lib/avisoContabilizar';
 
 // Un "tin" corto generado acá mismo: sin archivo externo que cargar ni que
 // pueda faltar al desplegar.
@@ -47,10 +50,12 @@ const ICONO = {
     tarea_vence: '⏰',
     tarea_en_revision: '👀',
     tarea_completada: '✅',
+    contabilizar_sii: '🧾',
 };
 
 const CampanaNotificaciones = () => {
     const navigate = useNavigate();
+    const { selectedCompany, setSelectedCompany } = useAuth();
     const [abierta, setAbierta] = useState(false);
     const [avisos, setAvisos] = useState([]);
     const [pendientes, setPendientes] = useState(0);
@@ -150,6 +155,10 @@ const CampanaNotificaciones = () => {
                     avisarTareaAsignada(aviso, (id) =>
                         navigate(`/tareas?sub=todas&tarea=${encodeURIComponent(id)}`));
                 }
+                // «Hay que contabilizar» (10-12-2026): lo dibuja el flotante.
+                if (aviso.tipo === TIPO_AVISO_CONTABILIZAR) {
+                    window.dispatchEvent(new CustomEvent(EVENTO_AVISO_CONTABILIZAR, { detail: aviso }));
+                }
             } catch { /* si viene mal formado se ignora */ }
         });
 
@@ -207,6 +216,17 @@ const CampanaNotificaciones = () => {
         // curso aparece arriba y marcada.
         else if (a.entidad === 'reunion') navigate('/comunicaciones?sub=reuniones');
         // Oficina virtual (20-10-2026): el aviso abre esa solicitud en el módulo.
+        // Tras extraer del SII (10-12-2026): la revisión de esa empresa y período.
+        else if (a.entidad === 'contabilizar') {
+            // La campana no trae el nombre de la empresa ni si es la principal:
+            // se piden; si falla, se abre con lo que hay.
+            let completo = a;
+            try {
+                const d = await (await avisosContabilizarApi(getSessionId(), a.id)).json();
+                completo = { ...a, ...((d.avisos || []).find(x => x.id === a.id) || {}) };
+            } catch { /* con lo que hay */ }
+            abrirAvisoContabilizar({ aviso: completo, navigate, selectedCompany, setSelectedCompany, toast });
+        }
         else if (a.entidad === 'ov_solicitud') {
             navigate(a.entidadId
                 ? `/oficina-virtual-admin?sub=solicitudes&sol=${encodeURIComponent(a.entidadId)}`

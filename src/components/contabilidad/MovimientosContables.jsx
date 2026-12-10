@@ -350,7 +350,8 @@ const AsientoRevision = React.memo(({ r, plan = [], getNombre, onCambiarCuenta, 
 });
 AsientoRevision.displayName = 'AsientoRevision';
 
-const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio: anioProp, setMes: setMesProp, setAnio: setAnioProp, tipoInicial, ocultarTabs, rango }) => {
+const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio: anioProp, setMes: setMesProp, setAnio: setAnioProp, tipoInicial, ocultarTabs, rango,
+                                abrirContabilizar, onContabilizarAbierto }) => {
   const { user, selectedCompany } = useAuth();
   const queryClient = useQueryClient();
   const targetId = empresaId || selectedCompany?.id || 'ALL';
@@ -359,6 +360,9 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
   const [isLoading, setIsLoading]           = useState(false);
   const [rawVentas, setRawVentas]           = useState([]);
   const [rawCompras, setRawCompras]         = useState([]);
+  // Si ya volvió la primera carga. Lo usa el «Contabilizar todo» del dashboard:
+  // abrir el panel antes vería todo vacío, o todo pendiente.
+  const [datosListos, setDatosListos]       = useState(false);
   const [honorarios]                        = useState([]);
   const [currentPage, setCurrentPage]       = useState(1);
   const [busqueda, setBusqueda]             = useState('');
@@ -413,6 +417,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
       toast({ variant: 'destructive', title: 'Error', description: 'No se pudo cargar los movimientos.' });
     } finally {
       setIsLoading(false);
+      setDatosListos(true);
     }
   }, [targetId, user?.sessionId]);
 
@@ -457,7 +462,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
   );
 
   // ── Cargar comprobantes guardados ─────────────────────────────
-  const { data: dataComp } = useQuery({
+  const { data: dataComp, isSuccess: compListos } = useQuery({
     queryKey: ['comprobantes', targetId],
     queryFn: async () => {
       const param = (!targetId || targetId === 'ALL') ? 'null' : targetId;
@@ -1428,6 +1433,47 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
       setCancelando(false);
     }
   };
+
+  // ── VENIR DESDE EL DASHBOARD CON «CONTABILIZAR TODO» (10-12-2026) ──
+  //
+  // El dashboard no contabiliza: manda acá con el período y se abre ESTE
+  // panel, en «Un período» con esas fechas, en el primer paso. Así la
+  // revisión de cuentas sigue siendo la misma de siempre.
+  //
+  // Espera a que estén los documentos Y los asientos: sin los asientos, todo
+  // lo ya contabilizado se vería como pendiente y entraría al lote.
+  const pedidoAbiertoRef = useRef(null);
+  React.useEffect(() => {
+    if (!abrirContabilizar?.desde || !abrirContabilizar?.hasta) return;
+    if (!datosListos || !compListos || isContabilizando) return;
+    const k = `${abrirContabilizar.desde}|${abrirContabilizar.hasta}`;
+    if (pedidoAbiertoRef.current === k) return;
+    pedidoAbiertoRef.current = k;
+    setAlcance('rango');
+    setFechaDesde(abrirContabilizar.desde);
+    setFechaHasta(abrirContabilizar.hasta);
+    setPasoPanel('config');
+    setPanelContab(true);
+    // Desde el aviso «hay que contabilizar»: a la revisión apenas esté armada
+    // (ver el efecto de abajo, que pasa por `irARevision` para que las compras
+    // sin cuenta conocida queden fuera, igual que al apretar «Revisar»).
+    // Se guarda el período y no se lee de la prop: `onContabilizarAbierto`
+    // borra el pedido de la URL en este mismo paso.
+    revisionAlAbrirRef.current = abrirContabilizar.revision
+      ? { desde: abrirContabilizar.desde, hasta: abrirContabilizar.hasta } : null;
+    onContabilizarAbierto?.();
+  }, [abrirContabilizar?.desde, abrirContabilizar?.hasta, datosListos, compListos, isContabilizando]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const revisionAlAbrirRef = useRef(null);   // { desde, hasta } mientras espera
+  React.useEffect(() => {
+    const meta = revisionAlAbrirRef.current;
+    if (!meta || !panelContab || !revisionBase) return;
+    // La propuesta tiene que ser la del período del aviso, no la del mes actual
+    // con que arranca el panel: se espera a que el rango ya sea ese.
+    if (rangoAlcance.desde !== meta.desde || rangoAlcance.hasta !== meta.hasta) return;
+    revisionAlAbrirRef.current = null;
+    irARevision();
+  }, [panelContab, revisionBase, rangoAlcance.desde, rangoAlcance.hasta]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Pedir que se detenga. No corta nada de golpe: marca la bandera y el bucle
   // se para en cuanto termine la tanda que ya está en vuelo, que son unos

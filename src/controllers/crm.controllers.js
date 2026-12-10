@@ -1272,6 +1272,38 @@ export const listarNotificaciones = async (req, res) => {
     }
 };
 
+// Los «hay que contabilizar» sin leer de quien pregunta (10-12-2026). Aparte de
+// la lista de la campana porque esa trae los últimos 30, y un aviso de ayer
+// puede quedar enterrado bajo los de tareas. Ver utils/avisoContabilizar.js.
+export const avisosContabilizar = async (req, res) => {
+    try {
+        const uid = req.user?.usuarioId;
+        if (!uid) return res.json({ success: true, avisos: [] });
+        // `?id=` trae ESE aviso aunque ya esté leído: la campana lo marca al
+        // hacer clic, justo antes de pedir sus datos.
+        const id = /^[0-9a-f-]{36}$/i.test(String(req.query.id || '')) ? req.query.id : null;
+        const { rows } = await pool.query(
+            `SELECT n.id, n.titulo, n.descripcion, n.entidad_id AS empresa_id, n.created_at,
+                    e.razon_social, e.es_principal
+               FROM notificacion n
+               LEFT JOIN empresa e ON e.id = n.entidad_id
+              WHERE n.usuario_id = $1 AND n.tipo = 'contabilizar_sii'
+                AND (CASE WHEN $2::uuid IS NULL THEN n.leida_at IS NULL ELSE n.id = $2::uuid END)
+              ORDER BY n.created_at DESC
+              LIMIT 50`, [uid, id]);
+        return res.json({
+            success: true,
+            avisos: rows.map(r => ({
+                id: r.id, titulo: r.titulo, descripcion: r.descripcion, empresaId: r.empresa_id,
+                razonSocial: r.razon_social, esPrincipal: r.es_principal === true, fecha: r.created_at,
+            })),
+        });
+    } catch (error) {
+        console.error('❌ Error leyendo avisos de contabilizar:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudieron leer los avisos.' });
+    }
+};
+
 export const marcarNotificaciones = async (req, res) => {
     try {
         // Sin id se marcan todas: es el "marcar todo como leído" de la campana.

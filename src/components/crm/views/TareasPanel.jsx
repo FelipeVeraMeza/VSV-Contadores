@@ -1,6 +1,7 @@
 import { conExito } from '@/services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useEmpresaDeArriba } from '@/hooks/useEmpresaDeArriba';
 import {
     Plus, Search, Loader2, X, Trash2, Check, Clock, Folder, FolderPlus,
     MessageSquare, ListChecks, ChevronRight, Circle, CircleDot, CheckCircle2,
@@ -106,7 +107,7 @@ const fechaCorta = (d) => d ? new Date(d).toLocaleDateString('es-CL', { day: 'nu
 // ---------------------------------------------------------------
 // Modal: crear tarea
 // ---------------------------------------------------------------
-const CrearTareaModal = ({ onClose, onCreated, proyectos, usuarios, proyectoActual, responsableActual }) => {
+const CrearTareaModal = ({ onClose, onCreated, proyectos, usuarios, proyectoActual, responsableActual, empresaActual }) => {
     const [form, setForm] = useState({
         titulo: '', descripcion: '', prioridad: 'media', venceAt: '',
         // El responsable arranca en el de la vista, igual que el proyecto: creando
@@ -116,7 +117,9 @@ const CrearTareaModal = ({ onClose, onCreated, proyectos, usuarios, proyectoActu
         proyectoId: proyectoActual || '', colaboradores: [],
         // De qué cliente es la tarea. Opcional: una tarea interna no tiene.
         personaId: null, personaNombre: '',
-        empresaId: null, empresaNombre: '',
+        // Arranca en la empresa con la que se está filtrando (10-12-2026): si
+        // no, la tarea nueva nacía sin empresa y desaparecía de la lista.
+        empresaId: empresaActual?.id || null, empresaNombre: empresaActual?.nombre || '',
         // «Quien crea la tarea puede definir quién la ve». Por defecto la ve todo
         // el proyecto; privada la deja solo para responsable, creador y colaboradores.
         visibilidad: 'proyecto',
@@ -1762,11 +1765,27 @@ const TareasPanel = ({ modo = 'todas' }) => {
     // Lo usa el botón «Tareas» de la ficha del cliente, que antes llevaba a la
     // lista COMPLETA aunque dijera «las tareas pendientes con este cliente».
     // Va en la URL, como el proyecto, para que el enlace se pueda compartir.
-    const empresaSel = searchParams.get('empresa') || '';
+    //
+    // LA EMPRESA DE ARRIBA MANDA (10-12-2026). Pedido en la reunión: «arriba se
+    // selecciona una empresa y deberían salir solo las cosas de esa empresa».
+    // Sin `?empresa=` en la URL, la lista queda en la empresa del selector
+    // global. Con «Todas las empresas» arriba no hay filtro. La ✕ del aviso deja
+    // ver todas en esta pantalla sin cambiar el selector (Contabilidad, por
+    // ejemplo, necesita una empresa elegida); al cambiar de empresa arriba
+    // vuelve a filtrar. Con la principal no filtra: es la firma, ve todo
+    // (regla en src/hooks/useEmpresaDeArriba.js).
+    const alcanceArriba = useEmpresaDeArriba();
+    const nombreArriba = alcanceArriba.nombre;
+    const empresaUrl = searchParams.get('empresa') || '';
+    const empresaSel = empresaUrl || alcanceArriba.empresaFiltro || '';
+    const porEmpresaArriba = !empresaUrl && !!empresaSel;
     const quitarFiltroEmpresa = () => {
-        const p = new URLSearchParams(searchParams);
-        p.delete('empresa');
-        setSearchParams(p, { replace: true });
+        if (empresaUrl) {
+            const p = new URLSearchParams(searchParams);
+            p.delete('empresa');
+            setSearchParams(p, { replace: true });
+        }
+        if (alcanceArriba.puedeFiltrar) alcanceArriba.setVerTodas(true);
     };
 
     const [busq, setBusq] = useState('');
@@ -1989,14 +2008,16 @@ const TareasPanel = ({ modo = 'todas' }) => {
         p.delete('proyecto'); p.delete('empresa');
         setSearchParams(p, { replace: true });
     };
-    const hayFiltros = !!(busqAplicada || filtroPrioridad || filtroResponsable || proyectoSel || empresaSel || filtroEstado !== 'activas');
+    // La empresa de arriba no cuenta como filtro puesto: es el contexto de toda
+    // la app, y «Limpiar filtros» no la quita (se quita con su propia ✕).
+    const hayFiltros = !!(busqAplicada || filtroPrioridad || filtroResponsable || proyectoSel || empresaUrl || filtroEstado !== 'activas');
 
     // Cuantos filtros hay puestos, para el numerito del boton. Sin esto,
     // esconder los filtros los haria invisibles: alguien deja el responsable
     // filtrado, cierra el panel, y al dia siguiente cree que faltan tareas.
     // El buscador no cuenta: se ve escrito en su propia caja.
     const filtrosPuestos = [
-        filtroPrioridad, filtroResponsable, proyectoSel, empresaSel,
+        filtroPrioridad, filtroResponsable, proyectoSel, empresaUrl,
         filtroEstado !== 'activas' ? filtroEstado : '',
         conSubtareas ? 'sub' : '', agrupar,
     ].filter(Boolean).length;
@@ -2263,7 +2284,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
 
             {/* Cuántas calzan con el filtro. El total lo cuenta el servidor, así
                 que no miente cuando la lista está paginada. */}
-            {!loading && (total > 0 || hayFiltros) && (
+            {!loading && (total > 0 || hayFiltros || empresaSel || (alcanceArriba.puedeFiltrar && alcanceArriba.verTodas)) && (
                 <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500 -mt-1 flex-shrink-0">
                     <span className="font-bold">
                         {total === 0 ? 'Ninguna tarea calza con el filtro'
@@ -2274,11 +2295,16 @@ const TareasPanel = ({ modo = 'todas' }) => {
                         ninguna pista de que hay un filtro puesto. */}
                     {empresaSel && (
                         <span className="flex items-center gap-1.5 bg-sky-500/10 border border-sky-500/25 text-sky-700 rounded-lg px-2 py-0.5">
-                            <span className="font-bold">Solo las de un cliente</span>
+                            <span className="font-bold">{porEmpresaArriba ? `Solo ${nombreArriba}` : 'Solo las de un cliente'}</span>
                             <button onClick={quitarFiltroEmpresa}
-                                    title="Ver las tareas de todos los clientes"
+                                    title="Ver las tareas de todas las empresas"
                                     className="font-black hover:text-sky-900">✕</button>
                         </span>
+                    )}
+                    {!empresaSel && alcanceArriba.puedeFiltrar && alcanceArriba.verTodas && (
+                        <button onClick={() => alcanceArriba.setVerTodas(false)} className="text-sky-700 hover:text-sky-900">
+                            Ver solo {nombreArriba}
+                        </button>
                     )}
                     {hayFiltros && (
                         <button onClick={limpiarFiltros} className="text-emerald-600 hover:text-emerald-700 font-black uppercase tracking-widest text-[10px]">
@@ -2563,7 +2589,8 @@ const TareasPanel = ({ modo = 'todas' }) => {
             {crear && <CrearTareaModal onClose={cerrarCrear}
                 onCreated={(id) => { cargar(); if (id) setSelId(id); }}
                 proyectos={proyectos} usuarios={usuarios} proyectoActual={proyectoSel}
-                responsableActual={filtroResponsable || (modo === 'mias' ? getUser().id : '')} />}
+                responsableActual={filtroResponsable || (modo === 'mias' ? getUser().id : '')}
+                empresaActual={porEmpresaArriba ? { id: empresaSel, nombre: nombreArriba } : null} />}
         </div>
     );
 };

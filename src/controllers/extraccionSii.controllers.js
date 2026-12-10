@@ -9,6 +9,7 @@ import { credencialesSiiDeEmpresa } from '../utils/credencialesSii.js';
 import { progresoManual, claveProgresoManual, marcarProgresoManual } from '../utils/progresoExtraccionManual.js';
 import { extraerRangoSii, rangoDeMeses, periodoDeIndice } from '../services/extraccionSii.js';
 import { refrescarF29TrasDescarga } from './iva.controllers.js';
+import { avisarQueHayQueContabilizar } from '../utils/avisoContabilizar.js';
 
 const GUARDAR_RESULTADO_MS = 30 * 60 * 1000;
 const sumar = (meses, campo) => meses.reduce((s, m) => s + (m[campo] || 0), 0);
@@ -56,6 +57,17 @@ async function trabajar({ clave, empresaId, credenciales, rango, usuario }) {
             f29 = await refrescarF29TrasDescarga(empresaId, r.meses.map(m => m.periodo).sort(), usuario, resumen);
         }
         resultado = { ...r, ...resumen, f29, pedidos: rango.hasta - rango.desde + 1, desde: periodoDeIndice(rango.desde), hasta: periodoDeIndice(rango.hasta) };
+        // A quien la lanzó: «hay que contabilizar» (10-12-2026). Con los meses
+        // que de verdad se leyeron, no los pedidos.
+        if (resumen.compras + resumen.ventas > 0) {
+            const periodos = r.meses.map(m => m.periodo).filter(Boolean).sort();
+            await avisarQueHayQueContabilizar({
+                usuarioId: usuario.user?.usuarioId, organizacionId: usuario.user?.organizacionId,
+                empresaId, razonSocial: credenciales.razonSocial,
+                desde: periodos[0] || resultado.desde, hasta: periodos[periodos.length - 1] || resultado.hasta,
+                compras: resumen.compras, ventas: resumen.ventas,
+            });
+        }
     } catch (e) {
         console.error('❌ [SII] Se cortó la extracción:', e);
         resultado = { ok: false, error: 'La extracción se cortó por un problema del servidor.', falla: 'otro', avisos: [], meses: [] };

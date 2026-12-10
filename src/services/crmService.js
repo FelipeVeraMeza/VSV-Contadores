@@ -341,6 +341,11 @@ export const listarNotificacionesApi = (sessionId, { desde, limite, pendientes }
 };
 
 // Sin id marca todas como leídas.
+// «Hay que contabilizar» tras extraer del SII (10-12-2026): los sin leer.
+// Con `id`, ese aviso aunque ya esté leído (lo usa la campana).
+export const avisosContabilizarApi = (sessionId, id = null) =>
+  fetchWithAuth(`/crm/notificaciones/contabilizar${id ? `?id=${encodeURIComponent(id)}` : ''}`, sessionId);
+
 export const marcarNotificacionesApi = (sessionId, id = null) =>
   fetchWithAuth(`/crm/notificaciones/${id ? `${id}/leer` : 'leer'}`, sessionId, { method: 'PATCH', body: {} });
 

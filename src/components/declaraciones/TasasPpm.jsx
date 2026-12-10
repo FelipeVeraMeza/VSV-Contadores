@@ -130,25 +130,42 @@ export const ModalTasasPpm = ({ sid, periodo, clientes = [], onGuardado, onCerra
  * El bloque de la tasa en «Comenzar proceso»: la muestra si la hay y, si no,
  * deja escribirla ahí mismo antes de comenzar.
  */
-export const TasaPpmEnComenzar = ({ sid, d, onGuardada }) => {
+export const TasaPpmEnComenzar = ({ sid, d, onGuardada, pendienteRef }) => {
     const [txt, setTxt] = useState('');
     const [guardando, setGuardando] = useState(false);
     const fuente = d.origen?.tasaPpm?.fuente;
     const conocida = fuente === 'ficha' || fuente === 'manual';
     const x = valida(txt);
 
-    const guardar = async () => {
-        if (x === null || Number.isNaN(x)) return;
+    // `silencioso`: lo llama «Comenzar» y no repite el aviso de error; devuelve
+    // si se pudo, y el que llama decide si sigue.
+    const guardar = async ({ silencioso = false } = {}) => {
+        if (x === null || Number.isNaN(x)) return false;
         setGuardando(true);
         try {
             await leerOFallar(guardarTasasPpmApi(sid, d.periodo, [{ empresaId: d.empresaId, tasa: x }]));
             toast({ title: `Tasa de PPM ${tasaTexto(x)} %`, description: 'Quedó en la ficha del cliente.' });
             setTxt('');
             await onGuardada?.();
+            return true;
         } catch (e) {
-            toast({ variant: 'destructive', title: 'No se guardó la tasa', description: e.message });
+            if (!silencioso) toast({ variant: 'destructive', title: 'No se guardó la tasa', description: e.message });
+            throw e;
         } finally { setGuardando(false); }
     };
+
+    // LA TASA ESCRITA Y NO GUARDADA (10-12-2026). En la reunión se escribió
+    // «0.125» y se apretó «Extraer del SII y comenzar» sin pasar por «Guardar
+    // tasa»: la tasa se perdía y el PPM quedaba en $0. Ahora «Comenzar» la
+    // guarda primero. Lo que no es una tasa válida detiene el comienzo, en vez
+    // de comenzar sin ella como si nada.
+    if (pendienteRef) {
+        pendienteRef.current = async () => {
+            if (conocida || x === null) return;
+            if (Number.isNaN(x)) throw new Error(`«${txt}» no es una tasa de PPM válida (entre 0 y 50 %). Corrígela o bórrala.`);
+            await guardar({ silencioso: true });
+        };
+    }
 
     if (conocida) {
         return (
@@ -169,11 +186,11 @@ export const TasaPpmEnComenzar = ({ sid, d, onGuardada }) => {
             </p>
             <div className="flex items-center gap-2 pl-6">
                 <input value={txt} onChange={(e) => setTxt(e.target.value)} inputMode="decimal" placeholder="ej. 0,25"
-                    onKeyDown={(e) => { if (e.key === 'Enter') guardar(); }} aria-label="Tasa de PPM en %"
+                    onKeyDown={(e) => { if (e.key === 'Enter') guardar().catch(() => {}); }} aria-label="Tasa de PPM en %"
                     className={`w-24 h-7 text-right tabular-nums border rounded-md px-2 text-[12px] bg-white focus:outline-none ${
                         Number.isNaN(x) ? 'border-red-500' : 'border-red-200 focus:border-red-400'}`} />
                 <span>%</span>
-                <Boton onClick={guardar} cargando={guardando} disabled={x === null || Number.isNaN(x)} className="h-7">Guardar tasa</Boton>
+                <Boton onClick={() => guardar().catch(() => {})} cargando={guardando} disabled={x === null || Number.isNaN(x)} className="h-7">Guardar tasa</Boton>
             </div>
         </div>
     );

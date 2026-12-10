@@ -16,6 +16,8 @@
 // va a firma en MiGrup. Servidor: src/services/ov/contratosEquipo.js.
 // =====================================================================
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEmpresaDeArriba } from '@/hooks/useEmpresaDeArriba';
+import AvisoEmpresaDeArriba from '@/components/ui/AvisoEmpresaDeArriba';
 import {
   ArrowLeft, Building2, CalendarDays, Check, CheckCircle2, CircleDashed, Download, FilePlus2, FileSignature, Loader2,
   Pencil, RefreshCw, Search, Send, Trash2, AlertTriangle,
@@ -47,8 +49,19 @@ export default function ContratosOv() {
   // Marcar pagado sin Flow (transferencia) es solo de administrador (17-11-2026).
   const esAdmin = user?.rol === 'Administrador';
   const [pestana, setPestana] = useState('renovar');
-  const [lista, setLista] = useState(null);
-  const [venc, setVenc] = useState(null);
+  const [listaToda, setLista] = useState(null);
+  const [vencTodo, setVenc] = useState(null);
+  // LA EMPRESA DE ARRIBA MANDA (10-12-2026): con un cliente elegido arriba,
+  // solo sus contratos y su vencimiento. Ver src/hooks/useEmpresaDeArriba.js.
+  const alcanceArriba = useEmpresaDeArriba();
+  const { empresaFiltro } = alcanceArriba;
+  const lista = useMemo(() => (listaToda && empresaFiltro ? listaToda.filter((c) => c.empresaId === empresaFiltro) : listaToda), [listaToda, empresaFiltro]);
+  const venc = useMemo(() => {
+    if (!vencTodo || !empresaFiltro) return vencTodo;
+    const l = (vencTodo.lista || []).filter((x) => x.empresaId === empresaFiltro);
+    const cuenta = (e) => l.filter((x) => x.estado === e).length;
+    return { ...vencTodo, lista: l, resumen: { vencidos: cuenta('vencido'), porVencer: cuenta('por_vencer'), sinFecha: cuenta('sin_fecha'), total: l.length } };
+  }, [vencTodo, empresaFiltro]);
   // null = la lista; { id } un contrato guardado; { empresa } uno nuevo (con la empresa ya elegida si viene de «Renovar»).
   const [abierto, setAbierto] = useState(null);
   const cargar = useCallback(async () => {
@@ -79,6 +92,7 @@ export default function ContratosOv() {
         </div>
         <button type="button" onClick={() => setAbierto({ empresa: null })} className={BTN.guardar}><FilePlus2 size={14} /> Nuevo contrato o renovación</button>
       </div>
+      <AvisoEmpresaDeArriba alcance={alcanceArriba} />
       {pestana === 'renovar' ? <PorRenovar venc={venc} onRenovar={(x) => (x.renovacionEnCurso ? setAbierto({ id: x.renovacionEnCurso.id }) : setAbierto({ empresa: { id: x.empresaId, razonSocial: x.razonSocial } }))} />
         : (
       <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-[#efe8dd] bg-white">

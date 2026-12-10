@@ -99,9 +99,10 @@ export const eliminarPlantillaCorreoApi = (sessionId, id) =>
 // Bandeja de entrada · lo que contestan los clientes, leído por IMAP
 // ---------------------------------------------------------------------
 /** El listado. `filtro`: todos | no_leidos | destacados | clientes | archivados */
-export const bandejaApi = (sessionId, { q = '', filtro = 'todos', pagina = 0 } = {}) => {
+export const bandejaApi = (sessionId, { q = '', filtro = 'todos', pagina = 0, empresaId = null } = {}) => {
     const p = new URLSearchParams({ filtro, pagina: String(pagina) });
     if (q) p.set('q', q);
+    if (empresaId) p.set('empresaId', empresaId);   // la empresa de arriba (10-12-2026)
     return fetchWithAuth(`/correos/bandeja?${p}`, sessionId);
 };
 
@@ -132,9 +133,10 @@ export const responderRecibidoApi = (sessionId, id, datos) =>
 // Enviados en lista plana · un correo por fila, no agrupados por campaña
 // ---------------------------------------------------------------------
 /** `filtro`: todos | fallidos | pruebas */
-export const enviadosApi = (sessionId, { q = '', filtro = 'todos', pagina = 0 } = {}) => {
+export const enviadosApi = (sessionId, { q = '', filtro = 'todos', pagina = 0, empresaId = null } = {}) => {
     const p = new URLSearchParams({ filtro, pagina: String(pagina) });
     if (q) p.set('q', q);
+    if (empresaId) p.set('empresaId', empresaId);   // la empresa de arriba (10-12-2026)
     return fetchWithAuth(`/correos/enviados?${p}`, sessionId);
 };
 

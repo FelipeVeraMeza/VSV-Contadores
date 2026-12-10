@@ -6,15 +6,18 @@ import { useAuth } from '@/hooks/useAuth';
 
 import MovimientosContables from '@/components/contabilidad/MovimientosContables';
 import AsientosContables from '@/components/contabilidad/AsientosContables';
+import ComprobantesManuales from '@/components/contabilidad/ComprobantesManuales';
 import ReportesHub from '@/components/contabilidad/ReportesHub';
 import GestionCaja from '@/components/contabilidad/GestionCaja';
 import GastosMenoresContador from '@/components/contabilidad/GastosMenoresContador';
+import DashboardContabilidad from '@/components/contabilidad/DashboardContabilidad';
 import CampoFecha from '@/components/ui/CampoFecha';
 import { hoyChile } from '@/lib/hoyChile';
 
 const TITULOS = {
+  dashboard: 'Contabilidad',
   compras: 'Compras', ventas: 'Ventas', honorarios: 'Honorarios', 'gastos-menores': 'Gastos menores',
-  recaudaciones: 'Recaudaciones', pagos: 'Pagos', centralizacion: 'Centralización',
+  recaudaciones: 'Recaudaciones', pagos: 'Pagos', comprobantes: 'Comprobantes', centralizacion: 'Centralización',
   traspaso: 'Traspaso Apertura', reportes: 'Reportería',
 };
 
@@ -82,8 +85,28 @@ const SelectorRango = ({ rango, setRango }) => {
 const Contabilidad = () => {
   const { selectedCompany } = useAuth();
   const empresaId = selectedCompany?.id;
-  const [searchParams] = useSearchParams();
-  const sub = searchParams.get('sub') || 'compras';
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Sin `?sub=` se abre la portada (10-12-2026): lo primero es ver qué falta.
+  const sub = searchParams.get('sub') || 'dashboard';
+
+  // «Contabilizar todo» del dashboard llega como
+  // `?sub=compras&contabilizar=1&desde=…&hasta=…` y abre el panel de
+  // contabilización con ese período. Una vez abierto se quita de la URL: si se
+  // quedara, recargar la página volvería a abrir el panel sin que nadie lo pida.
+  // Lleva la empresa: si arriba ya hay OTRA (se cambió entre medio), no se abre.
+  const pedidoContabilizar = searchParams.get('contabilizar') === '1'
+    && searchParams.get('empresa') === String(empresaId || '')
+    && /^\d{4}-\d{2}-\d{2}$/.test(searchParams.get('desde') || '')
+    && /^\d{4}-\d{2}-\d{2}$/.test(searchParams.get('hasta') || '')
+    // `revision=1` (aviso tras extraer del SII): directo a la lista de asientos
+    // con su número de cuenta, sin pasar por el paso del período.
+    ? { desde: searchParams.get('desde'), hasta: searchParams.get('hasta'), revision: searchParams.get('revision') === '1' }
+    : null;
+  const limpiarPedido = () => setSearchParams(p => {
+    const n = new URLSearchParams(p);
+    n.delete('contabilizar'); n.delete('desde'); n.delete('hasta'); n.delete('empresa'); n.delete('revision');
+    return n;
+  }, { replace: true });
 
   // Rango de fechas GLOBAL — compartido por todos los submódulos
   const [rango, setRango] = useState(rangoPorDefecto);
@@ -136,33 +159,44 @@ const Contabilidad = () => {
     );
   }
 
+  const nombreEmpresa = selectedCompany?.razon_social || selectedCompany?.razonSocial || '';
+
   const renderSub = () => {
     switch (sub) {
-      case 'compras':       return <MovimientosContables empresaId={empresaId} tipoInicial="compras" ocultarTabs rango={rango} />;
+      case 'dashboard':     return <DashboardContabilidad empresaId={empresaId} empresaNombre={nombreEmpresa} rango={rango} />;
+      case 'compras':       return <MovimientosContables empresaId={empresaId} tipoInicial="compras" ocultarTabs rango={rango}
+                                     abrirContabilizar={pedidoContabilizar} onContabilizarAbierto={limpiarPedido} />;
       case 'ventas':        return <MovimientosContables empresaId={empresaId} tipoInicial="ventas" ocultarTabs rango={rango} />;
       case 'honorarios':    return <MovimientosContables empresaId={empresaId} tipoInicial="honorarios" ocultarTabs rango={rango} />;
       case 'gastos-menores':return <GastosMenoresContador empresaId={empresaId} />;
       case 'recaudaciones': return <GestionCaja empresaId={empresaId} rango={rango} tipo="recaudacion" />;
       case 'pagos':         return <GestionCaja empresaId={empresaId} rango={rango} tipo="pago" />;
+      case 'comprobantes':  return <ComprobantesManuales empresaId={empresaId} rango={rango} />;
       case 'centralizacion':return <AsientosContables empresaId={empresaId} rango={rango} />;
       case 'reportes':      return <ReportesHub empresaId={empresaId} rango={rango} />;
       case 'traspaso':      return <EnConstruccion titulo="Traspaso Apertura" />;
-      default:              return <MovimientosContables empresaId={empresaId} tipoInicial="compras" ocultarTabs rango={rango} />;
+      default:              return <DashboardContabilidad empresaId={empresaId} empresaNombre={nombreEmpresa} rango={rango} />;
     }
   };
 
   // Submódulos que usan el rango global
-  const usaRango = ['compras', 'ventas', 'honorarios', 'centralizacion', 'reportes', 'recaudaciones', 'pagos'].includes(sub);
+  const usaRango = ['dashboard', 'compras', 'ventas', 'honorarios', 'comprobantes', 'centralizacion', 'reportes', 'recaudaciones', 'pagos'].includes(sub);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-slate-900 mb-1 tracking-tight">{TITULOS[sub] || 'Contabilidad'}</h1>
+          {/* En el dashboard el título ES la empresa: es un resumen de SUS
+              libros, y «Contabilidad» a secas no dice de quién. */}
+          <h1 className="text-3xl font-bold text-slate-900 mb-1 tracking-tight">
+            {sub === 'dashboard' && nombreEmpresa ? nombreEmpresa : (TITULOS[sub] || 'Contabilidad')}
+          </h1>
           {/* De qué empresa es lo que estás viendo. Acá ya no hay caso «todas»:
               sin empresa la pantalla ni siquiera llega a este punto. */}
           <p className="text-slate-500 text-sm">
-            {selectedCompany?.razon_social || selectedCompany?.razonSocial}
+            {sub === 'dashboard'
+              ? `Contabilidad${selectedCompany?.esPrincipal ? ' · empresa principal (libros propios de la firma)' : ''}`
+              : nombreEmpresa}
           </p>
         </div>
         {usaRango && <SelectorRango rango={rango} setRango={setRango} />}

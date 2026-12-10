@@ -26,6 +26,7 @@ import { decrypt, encrypt, generateHash } from '../utils/crypto.js';
 import { formatRut, cleanRut, validateRut } from '../lib/rut.js';
 import { registrar } from '../utils/bitacora.js';
 import { notificar } from '../utils/notificaciones.js';
+import { avisarQueHayQueContabilizar } from '../utils/avisoContabilizar.js';
 import {
     calcularF29, alertasF29, lineasSii, CAMPOS_ENTRADA_F29, ETIQUETA_CAMPO_F29, resumirDocumentos,
 } from '../lib/f29Calculo.js';
@@ -39,6 +40,7 @@ import {
 } from '../utils/declaracionesComun.js';
 import { correoF29, lanzarAvisos, progresoAvisos } from '../utils/avisosDeclaracion.js';
 import { ejecutarRobotSII } from '../components/contabilidad/scripts/sincronizador_sii.mjs';
+import { sinReintento as sinReintentoSii, explicar as explicarFallaSii } from '../services/extraccionSii.js';
 import { cargarJSONaBD } from '../components/contabilidad/scripts/subir_documentos_db.mjs';
 import { credencialesSiiDeEmpresa } from '../utils/credencialesSii.js';
 import {
@@ -1127,11 +1129,27 @@ export const extraerF29 = async (req, res) => {
                             avanzarSincronizacion('f29', estado.actual, `${nombre}: ya descargado, sin entrar al SII (${estado.actual} de ${estado.total})`);
                         } else {
                             avanzarSincronizacion('f29', estado.actual, `Extrayendo ${nombre} (${estado.actual} de ${estado.total})`);
-                            r = await ejecutarRobotSII({
+                            const robot = () => ejecutarRobotSII({
                                 rutRepresentante: cred.rutRepresentante, clave: cred.clave, rutEmpresa: cred.rutEmpresa,
                                 mesDesde: mes, anioDesde: anio, mesHasta: mes, anioHasta: anio,
+                                // Si otra extracción usa la misma clave del SII, se
+                                // espera el turno en vez de botarle la sesión
+                                // (A&L, 10-12-2026: «#tabCompra»). Ver utils/candadoSii.js.
+                                etiqueta: `la extracción del F29 de ${nombre}`,
+                                onProgreso: (p) => {
+                                    if (p?.etapa === 'espera') avanzarSincronizacion('f29', estado.actual, `${nombre}: ${p.detalle}`);
+                                },
                             });
-                            if (!r.success) throw new Error(r.error || 'El robot no pudo completar la extracción.');
+                            r = await robot();
+                            // UN REINTENTO, como ya hacía «Extraer del SII» de
+                            // Contabilidad: casi siempre es el portal lento o una
+                            // sesión cortada. Una clave mala no mejora reintentando.
+                            if (!r.success && !sinReintentoSii(r.error)) {
+                                avanzarSincronizacion('f29', estado.actual, `${nombre}: el SII se cortó, entrando de nuevo…`);
+                                await new Promise(res => setTimeout(res, 5000));
+                                r = await robot();
+                            }
+                            if (!r.success) throw new Error(explicarFallaSii(r.error || 'El robot no pudo completar la extracción.'));
                             carga = await cargarJSONaBD(d.empresa_id, r.documentos);
                             if (!carga) throw new Error('Se extrajo del SII pero falló la escritura en la base.');
                             await pool.query(`UPDATE f29_declaracion SET extraido_at = now() WHERE id = $1`, [d.id]);
@@ -1145,7 +1163,10 @@ export const extraerF29 = async (req, res) => {
                             if (fresca.estado === 'pendiente') await cli.query(`UPDATE f29_declaracion SET estado = 'datos_listos' WHERE id = $1`, [d.id]);
                             await anotarF29(cli, d.id, reqCopia, {
                                 tipo: 'extraccion', desde: fresca.estado, hasta: fresca.estado === 'pendiente' ? 'datos_listos' : fresca.estado,
-                                detalle: { compras: carga.compras, ventas: carga.ventas, resumenes: carga.resumenes, errores: carga.errores || 0, avisos: r.avisos || [],
+                                // `omitidos`: los que ya estaban guardados. Sin él,
+                                // «compras: 0» se leía como «no trajo nada» (A&L
+                                // nov., 10-12: trajo 2 que ya estaban).
+                                detalle: { compras: carga.compras, ventas: carga.ventas, omitidos: carga.omitidos || 0, resumenes: carga.resumenes, errores: carga.errores || 0, avisos: r.avisos || [],
                                            ...(carga.reutilizado ? { reutilizado: true, descargado_at: carga.descargadoAt } : {}) },
                             });
                             await cli.query('COMMIT');
@@ -1154,6 +1175,15 @@ export const extraerF29 = async (req, res) => {
                             throw e;
                         } finally { cli.release(); }
                         if (fresca.estado === 'pendiente') await reflejarEnEmpresa(d.empresa_id, periodo, 'datos_listos', { ...calc.entrada, ...calc.calc });
+                        // «Hay que contabilizar» a quien la lanzó (10-12-2026),
+                        // solo si entraron documentos nuevos (no al reutilizar).
+                        if (!carga.reutilizado) {
+                            await avisarQueHayQueContabilizar({
+                                usuarioId: reqCopia.user?.usuarioId, organizacionId: reqCopia.user?.organizacionId,
+                                empresaId: d.empresa_id, razonSocial: nombre, desde: periodo, hasta: periodo,
+                                compras: carga.compras, ventas: carga.ventas,
+                            });
+                        }
                         estado.exitos++;
                     } catch (e) {
                         estado.fallidos++;

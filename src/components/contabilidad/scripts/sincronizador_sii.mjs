@@ -7,10 +7,42 @@ import {
 } from '../../../lib/resumenRcv.js';
 import { mapearColumnas, columnasQueFaltan } from '../../../lib/columnasRcv.js';
 import { cerrarSesionSii } from '../../../utils/siiSesion.js';
+import { conCandadoSii } from '../../../utils/candadoSii.js';
 
 // ==========================================
 // FUNCIÓN PRINCIPAL
 // ==========================================
+/**
+ * Puerta de entrada: el robot, pero SOLO cuando nadie más esté usando esa clave
+ * del SII (ver utils/candadoSii.js — dos robots con la misma clave se botan la
+ * sesión). Si está ocupada, espera y lo avisa por `onProgreso` con etapa
+ * 'espera'. Mismos parámetros que el robot, más `etiqueta` (qué es este trabajo,
+ * para decírselo a quien quede esperando).
+ */
+export async function ejecutarRobotSII(opciones = {}) {
+    const { etiqueta, onProgreso } = opciones;
+    const rutLogin = opciones.rutRepresentante || opciones.rut;
+    try {
+        return await conCandadoSii(rutLogin, etiqueta, () => robotSii(opciones), {
+            onEspera: (ocupante, ms) => {
+                if (typeof onProgreso !== 'function') return;
+                const min = Math.floor(ms / 60000);
+                try {
+                    onProgreso({
+                        etapa: 'espera',
+                        detalle: `Esperando a que termine ${ocupante.etiqueta}: usa la misma clave del SII y entrar ahora le cortaría la sesión`
+                            + (min ? ` (${min} min esperando)…` : '…'),
+                    });
+                } catch { /* informativo */ }
+            },
+        });
+    } catch (e) {
+        // La espera se agotó: misma forma de respuesta que cualquier falla del robot.
+        return { success: false, error: e.message, avisos: [] };
+    }
+}
+
+
 /**
  * Extrae compras y ventas del RCV del SII.
  *
@@ -28,7 +60,7 @@ import { cerrarSesionSii } from '../../../utils/siiSesion.js';
  * @param clave             Clave del SII de ese representante
  * @param rutEmpresa        RUT de la empresa a seleccionar una vez dentro
  */
-export async function ejecutarRobotSII({
+async function robotSii({
     rutRepresentante, clave, rutEmpresa,
     mesDesde, anioDesde, mesHasta, anioHasta,
     rut, // alias heredado: antes se llamaba así al único RUT que se enviaba
@@ -189,12 +221,17 @@ export async function ejecutarRobotSII({
             enPeriodo(null, 'Consultando el registro de compras y ventas…');
 
             await matarPopups(page);
+            await esperarFormularioRcv(page, mes, anio);
             await prepararYConsultarRCV(page, anio, mes, rutEmpresa);
             await clickConsultar(page);
 
             // A. COMPRAS
+            // Antes era `page.click('#tabCompra')` tres segundos después de
+            // «Consultar», sin esperar a que el resultado existiera: si el SII
+            // tardaba o había cortado la sesión, moría con «No element found
+            // for selector: #tabCompra» y nadie sabía qué significaba.
             enPeriodo('compras', 'Revisando compras…');
-            await page.click('#tabCompra');
+            await abrirPestanaRcv(page, 'compra', mes, anio);
             await new Promise(r => setTimeout(r, 2000));
             const compras = await mirarPanel(page, 'COMPRAS');
             if (!compras.vacio) {
@@ -205,7 +242,7 @@ export async function ejecutarRobotSII({
 
             // B. VENTAS
             enPeriodo('ventas', 'Revisando ventas…');
-            await page.click('a[ui-sref="venta"]');
+            await abrirPestanaRcv(page, 'venta', mes, anio);
             await new Promise(r => setTimeout(r, 2000));
             const ventas = await mirarPanel(page, 'VENTAS');
             if (!ventas.vacio) {
@@ -219,7 +256,19 @@ export async function ejecutarRobotSII({
         while (anio > _anioDesde || (anio === _anioDesde && mes >= _mesDesde)) {
             const documentosAntes = masterData.length;
             const avisosAntes = avisos.length;
-            await leerMes();
+            try {
+                await leerMes();
+            } catch (e) {
+                // La página del RCV no cargó el resultado pero la sesión sigue
+                // viva: se recarga y se intenta UNA vez más. Si la sesión se
+                // cortó, no sirve recargar (hay que volver a entrar) y se sube.
+                if (!e.reintentable) throw e;
+                console.log(`   🔁 ${mes}/${anio}: ${e.message} Se recarga el registro y se intenta otra vez.`);
+                masterData.length = documentosAntes;
+                avisos.length = avisosAntes;
+                await page.goto('https://www4.sii.cl/consdcvinternetui/', { waitUntil: 'networkidle2' });
+                await leerMes();
+            }
 
             // Si el mes no cuadra con lo que declara el SII, se lee otra vez desde
             // cero: casi siempre es una tabla que no alcanzó a cargar.
@@ -747,6 +796,83 @@ async function clickConsultar(page) {
     });
     await new Promise(r => setTimeout(r, 3000));
 }
+
+// ── ESPERAR AL PORTAL EN VEZ DE CONFIAR EN PAUSAS FIJAS · 10-12-2026 ─────────
+//
+// El registro de compras y ventas es una aplicación Angular: la página «carga»
+// (networkidle2) y recién después dibuja los desplegables, y el resultado de
+// «Consultar» llega varios segundos más tarde. Con pausas fijas, cualquier
+// lentitud del SII —o una sesión cortada— terminaba en un error de Puppeteer en
+// inglés. Ahora se espera lo que hace falta y, si no aparece, se mira la
+// pantalla para decir QUÉ pasó.
+
+const ESPERA_RCV_MS = 30000;
+
+const PESTANAS_RCV = {
+    compra: '#tabCompra, a[ui-sref="compra"]',
+    venta: 'a[ui-sref="venta"], #tabVenta',
+};
+
+/** Qué muestra el portal ahora: ¿se cortó la sesión?, ¿hay un aviso? */
+async function leerPantallaSii(page) {
+    try {
+        return await page.evaluate(() => {
+            const texto = (document.body?.innerText || '').replace(/\s+/g, ' ').trim();
+            const enLogin = /AUT2000|IngresoRutClave/i.test(location.href) || !!document.querySelector('#clave');
+            const sesionCortada = enLogin
+                || /sesi[óo]n (ha )?(expirad|caducad|terminad|finalizad|cerrad)|vuelva a (autenticarse|ingresar)|debe autenticarse/i.test(texto);
+            const alerta = Array.from(document.querySelectorAll('.alert, .alert-danger, .modal-body'))
+                .map(el => (el.innerText || '').replace(/\s+/g, ' ').trim()).find(t => t.length > 5) || null;
+            return { sesionCortada, alerta: alerta ? alerta.slice(0, 160) : null, url: location.href };
+        });
+    } catch {
+        // Si ni siquiera se puede leer la página, la pestaña se cerró o navegó
+        // a medias: se trata como sesión perdida.
+        return { sesionCortada: true, alerta: null, url: null };
+    }
+}
+
+function errorDePortal(pantalla, queFalta, mes, anio) {
+    if (pantalla.sesionCortada) {
+        // No se reintenta dentro del robot: sin sesión hay que volver a entrar.
+        return new Error(`El SII cerró la sesión mientras se consultaba ${mes}/${anio}. `
+            + 'Pasa cuando alguien más entra al SII con la misma clave (otra persona en el portal u otro sistema). '
+            + 'Vuelve a intentar en unos minutos.');
+    }
+    const e = new Error(`El SII no mostró ${queFalta} de ${mes}/${anio} después de ${ESPERA_RCV_MS / 1000} segundos`
+        + (pantalla.alerta ? ` (el portal dice: «${pantalla.alerta}»).` : '.'));
+    e.reintentable = true;
+    return e;
+}
+
+/** Espera a que el formulario del RCV (desplegables y «Consultar») esté dibujado. */
+async function esperarFormularioRcv(page, mes, anio) {
+    const listo = await page.waitForFunction(() => {
+        const hayBoton = Array.from(document.querySelectorAll('button')).some(b => (b.innerText || '').includes('Consultar'));
+        const haySelect = Array.from(document.querySelectorAll('select')).some(s => s.options.length > 0);
+        return hayBoton && haySelect;
+    }, { timeout: ESPERA_RCV_MS }).then(() => true, () => false);
+    if (!listo) throw errorDePortal(await leerPantallaSii(page), 'el formulario del registro de compras y ventas', mes, anio);
+}
+
+/** Espera la pestaña Compra o Venta del resultado y la abre. */
+async function abrirPestanaRcv(page, cual, mes, anio) {
+    const selector = PESTANAS_RCV[cual];
+    const pestana = await page.waitForSelector(selector, { timeout: ESPERA_RCV_MS }).catch(() => null);
+    if (!pestana) {
+        throw errorDePortal(await leerPantallaSii(page), `el resultado (pestaña ${cual === 'compra' ? 'Compras' : 'Ventas'})`, mes, anio);
+    }
+    // Se hace clic en el PRIMER selector de la lista que exista —el que se usó
+    // siempre—; el otro es solo el respaldo por si el SII renombra el id.
+    for (const s of selector.split(', ')) {
+        const el = await page.$(s);
+        if (el) { await el.click(); return; }
+    }
+    await pestana.click();
+}
+
+// Solo para las pruebas (qa/casos/sii-rcv-esperas.test.mjs), con páginas simuladas.
+export const _paraPruebas = { esperarFormularioRcv, abrirPestanaRcv, leerPantallaSii };
 
 /**
  * Mira la pestaña que está a la vista y CUENTA lo que hay, dejándolo en el log.

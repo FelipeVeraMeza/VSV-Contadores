@@ -22,6 +22,8 @@ import CatalogoPanel from './crm/views/CatalogoPanel';
 import CrmDashboard from './crm/views/CrmDashboard';
 
 import { useAuth } from '@/hooks/useAuth';
+import { useEmpresaDeArriba } from '@/hooks/useEmpresaDeArriba';
+import AvisoEmpresaDeArriba from '@/components/ui/AvisoEmpresaDeArriba';
 import { estadoF29 } from '@/lib/f29Periodo';
 
 const cleanStr = (str) => {
@@ -155,7 +157,9 @@ const CRM = () => {
   const empresaEnlace = searchParams.get('empresa');
   useEffect(() => {
     if (!empresaEnlace || !clients.length) return;
-    const c = clients.find((x) => String(x.id) === empresaEnlace);
+    // En la cartera completa y no en `clients`: esa ya viene recortada a la
+    // empresa de arriba, y el enlace puede ser de otra.
+    const c = (dbClients || clients).find((x) => String(x.id) === empresaEnlace);
     if (c) setSelectedClient(c);
     else toast({ title: 'La empresa no está en esta vista', description: 'Puede estar de baja o fuera de la cartera vigente.' });
     setSearchParams({ sub: activeTab }, { replace: true });
@@ -175,9 +179,15 @@ const CRM = () => {
   const [showImportProspectos, setShowImportProspectos] = useState(false);
   const [personasReload, setPersonasReload] = useState(0);
 
+  // LA EMPRESA DE ARRIBA MANDA (10-12-2026): con un cliente elegido arriba, la
+  // cartera del CRM —dashboard, lista, métricas— es solo ese cliente. Con la
+  // principal o «Todas», la cartera completa. Ver src/hooks/useEmpresaDeArriba.js.
+  // Una cuenta de cliente ya recibe solo sus empresas del servidor.
+  const alcanceArriba = useEmpresaDeArriba();
   useEffect(() => {
-    if (dbClients) setClients(dbClients);
-  }, [dbClients]);
+    if (!dbClients) return;
+    setClients(esCliente ? dbClients : dbClients.filter(c => alcanceArriba.enAlcance(c.id)));
+  }, [dbClients, alcanceArriba.empresaFiltro, esCliente]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // NOTA: El selector de empresa vive en el header global (GlobalCompanySelector).
 
@@ -567,6 +577,10 @@ const CRM = () => {
               </button>
           </div>}
         </div>
+      )}
+
+      {!esCliente && ['dashboard', 'list', 'analytics'].includes(activeTab) && (
+        <AvisoEmpresaDeArriba alcance={alcanceArriba} className="mb-2" />
       )}
 
       {activeTab === 'dashboard' && (

@@ -14,6 +14,8 @@ import {
     FileText, CheckCircle2, MoreHorizontal, Play,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
+import { useEmpresaDeArriba } from '@/hooks/useEmpresaDeArriba';
+import AvisoEmpresaDeArriba from '@/components/ui/AvisoEmpresaDeArriba';
 import { toast } from '@/components/ui/use-toast';
 import { ThemedSelect } from '@/components/ui/ThemedSelect';
 import {
@@ -139,6 +141,10 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
     const { user } = useAuth();
     const sid = user?.sessionId;
     const esAdmin = user?.rol === 'Administrador';
+    // LA EMPRESA DE ARRIBA MANDA (10-12-2026): con un cliente elegido arriba, el
+    // mes muestra solo ese cliente —lista, cifras, avisos—. Regla en el hook.
+    const alcance = useEmpresaDeArriba();
+    const { empresaFiltro, nombre: nombreArriba } = alcance;
     const [params, setParams] = useSearchParams();
     const periodo = periodoValido(params.get('periodo')) || periodoQueToca();
     const setPeriodo = (p) => { const n = new URLSearchParams(params); n.set('periodo', p); setParams(n, { replace: true }); };
@@ -247,8 +253,28 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
         return () => { vivo = false; clearTimeout(sondeo.current); };
     }, [consultarProcesos]);
 
-    const declaraciones = datos?.declaraciones || [];
-    const resumen = datos?.resumen || {};
+    const declaraciones = useMemo(() => (datos?.declaraciones || [])
+        .filter(d => !empresaFiltro || d.empresaId === empresaFiltro), [datos, empresaFiltro]);
+    // Las cifras del servidor son de la cartera entera: con una empresa se
+    // recalculan sobre lo que se ve, con la misma regla que el servidor.
+    const resumen = useMemo(() => {
+        if (!empresaFiltro) return datos?.resumen || {};
+        const porEstado = {};
+        let totalPagar = 0, porNotificar = 0;
+        for (const d of declaraciones) {
+            const k = claveCamel(d.estado);
+            porEstado[k] = (porEstado[k] || 0) + 1;
+            if (!['declarado', 'no_declarar'].includes(d.estado)) totalPagar += Number(d.totalPagar) || 0;
+            if (d.estado === 'guardado') porNotificar++;
+        }
+        return { total: declaraciones.length, porEstado, totalPagar, porNotificar, sinGenerar: 0 };
+    }, [datos, declaraciones, empresaFiltro]);
+    const problemasVis = useMemo(() => problemas.filter(p => !empresaFiltro || p.empresaId === empresaFiltro), [problemas, empresaFiltro]);
+    const tasasVis = useMemo(() => {
+        if (!tasasPpm || !empresaFiltro) return tasasPpm;
+        const clientes = (tasasPpm.clientes || []).filter(c => c.empresaId === empresaFiltro);
+        return { ...tasasPpm, clientes, faltan: clientes.filter(c => c.fuente === 'sin_dato').length };
+    }, [tasasPpm, empresaFiltro]);
     const equipo = datos?.equipo || [];
     const porEstado = resumen.porEstado || {};
     const n = (estado) => porEstado[claveCamel(estado)] || 0;
@@ -449,8 +475,8 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
             id: 'generar', texto: `${s(resumen.sinGenerar, 'cliente', 'clientes')} sin declaración de ${nombrePeriodo(periodo)}`,
             detalle: 'Hay que crearla para poder trabajarla.', boton: 'Comenzar el mes', primario: true, cargando: generando, onClick: generar,
         },
-        tasasPpm?.faltan > 0 && {
-            id: 'ppm', urgente: true, texto: `${s(tasasPpm.faltan, 'cliente', 'clientes')} sin tasa de PPM`,
+        tasasVis?.faltan > 0 && {
+            id: 'ppm', urgente: true, texto: `${s(tasasVis.faltan, 'cliente', 'clientes')} sin tasa de PPM`,
             detalle: 'Su PPM sale en $0 hasta cargarla (código 115).', boton: 'Cargar tasas', onClick: () => setModal({ tipo: 'tasasPpm' }),
         },
         faltaUtm && {
@@ -458,10 +484,10 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
             detalle: `Sin ella el remanente no se reajusta.${esAdmin ? '' : ' Pídesela a un administrador.'}`,
             boton: esAdmin ? 'Cargar UTM' : null, onClick: () => setModal({ tipo: 'utm' }),
         },
-        problemas.length > 0 && {
-            id: 'claves', urgente: problemas.some(p => p.tipo === 'clave'),
-            texto: `${s(problemas.length, 'cliente no se puede', 'clientes no se pueden')} extraer del SII`, detalle: resumenProblemas(problemas),
-            lista: <ListaProblemasSii problemas={problemas} esAdmin={esAdmin} onArreglar={setClaveDe} onAbrir={(p) => setAbierto(p.id)} />,
+        problemasVis.length > 0 && {
+            id: 'claves', urgente: problemasVis.some(p => p.tipo === 'clave'),
+            texto: `${s(problemasVis.length, 'cliente no se puede', 'clientes no se pueden')} extraer del SII`, detalle: resumenProblemas(problemasVis),
+            lista: <ListaProblemasSii problemas={problemasVis} esAdmin={esAdmin} onArreglar={setClaveDe} onAbrir={(p) => setAbierto(p.id)} />,
         },
         nDe('atrasados') > 0 && {
             id: 'atrasados', texto: `${s(nDe('atrasados'), 'cliente', 'clientes')} con meses anteriores sin cerrar`,
@@ -539,10 +565,19 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                 <Boton onClick={() => { setCargando(true); cargar(); }} title="Recargar" className="h-9 w-9 !px-0"><RefreshCw size={14} /></Boton>
             </div>
 
+            {/* De qué empresa es lo que se ve. Sin esto, una lista de una fila
+                parece un error. */}
+            <AvisoEmpresaDeArriba alcance={alcance} className="-mt-1" />
+            {empresaFiltro && !cargando && declaraciones.length === 0 && (
+                <p className="text-[13px] text-slate-500 px-1">
+                    {nombreArriba} no tiene declaración de {nombrePeriodo(periodo)}. Puede que no esté en la cartera de F29 (revisa su ficha tributaria).
+                </p>
+            )}
+
             {vista === 'clientes' ? (
                 <VistaMensual meses={matriz?.meses || []} cargando={cargandoMatriz && !matriz}
-                    filas={(matriz?.filas || []).filter(f => responsable === 'todos'
-                        || (f.responsableId || '') === (responsable === 'sin' ? '' : responsable))}
+                    filas={(matriz?.filas || []).filter(f => (!empresaFiltro || f.empresaId === empresaFiltro) && (responsable === 'todos'
+                        || (f.responsableId || '') === (responsable === 'sin' ? '' : responsable)))}
                     estados={ESTADO_F29} cerrados={F29_CERRADO} busqueda={busqueda}
                     nMeses={nMeses} onMeses={setNMeses} onExportar={exportarMatriz}
                     onAbrir={(c) => setAbierto(c.id)} />
@@ -799,7 +834,7 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                     }} />
             )}
             {modal?.tipo === 'tasasPpm' && tasasPpm && (
-                <ModalTasasPpm sid={sid} periodo={periodo} clientes={tasasPpm.clientes || []}
+                <ModalTasasPpm sid={sid} periodo={periodo} clientes={tasasVis.clientes || []}
                     onCerrar={() => setModal(null)}
                     onGuardado={async () => { setModal(null); await Promise.all([cargar(), cargarTasas()]); }} />
             )}

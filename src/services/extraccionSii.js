@@ -8,15 +8,20 @@ import { ejecutarRobotSII } from '../components/contabilidad/scripts/sincronizad
 import { cargarJSONaBD } from '../components/contabilidad/scripts/subir_documentos_db.mjs';
 import { tipoFallaExtraccion } from '../lib/declaraciones.js';
 import { esMaximoSesionesSii } from '../utils/siiSesion.js';
+import { MENSAJE_ESPERA_AGOTADA } from '../utils/candadoSii.js';
 
 const MAX_FALLOS = 3;
 // Esto no mejora reintentando: clave rechazada, demasiadas sesiones abiertas en el
-// SII (cada intento abre otra) o una empresa que ese representante no tiene.
-const sinReintento = (error) => tipoFallaExtraccion(error) === 'clave' || esMaximoSesionesSii(error)
-    || /no muestra a la empresa/i.test(error);
+// SII (cada intento abre otra), una empresa que ese representante no tiene, u
+// otra extracción con la misma clave que no termina (entrar igual la botaría).
+// Se exporta: la extracción del F29 usa el mismo criterio (10-12-2026).
+export const sinReintento = (error) => tipoFallaExtraccion(error) === 'clave' || esMaximoSesionesSii(error)
+    || /no muestra a la empresa/i.test(error) || String(error || '').includes(MENSAJE_ESPERA_AGOTADA);
 // Los errores del navegador vienen en inglés y no le dicen nada a quien los lee.
-const explicar = (error) => (/timeout|net::|detached|target closed|protocol error|execution context|session closed/i.test(error)
-    ? 'El SII dejó de responder. Suele pasar cuando el portal está lento.' : error);
+// «No element found for selector» / «Waiting for selector» son los de Puppeteer
+// cuando la página no tiene lo que se buscaba (el «#tabCompra» del 10-12-2026).
+export const explicar = (error) => (/timeout|net::|detached|target closed|protocol error|execution context|session closed|no element found|waiting for selector/i.test(error)
+    ? 'El SII dejó de responder o no terminó de cargar la página. Suele pasar cuando el portal está lento.' : error);
 
 const indice = (anio, mes) => Number(anio) * 12 + Number(mes) - 1;
 const deIndice = (i) => ({ anio: Math.floor(i / 12), mes: (i % 12) + 1 });
@@ -64,6 +69,7 @@ export async function extraerRangoSii({
             r = await robot({
                 rutRepresentante: credenciales.rutRepresentante, clave: credenciales.clave, rutEmpresa: credenciales.rutEmpresa,
                 mesDesde: d.mes, anioDesde: d.anio, mesHasta: h.mes, anioHasta: h.anio,
+                etiqueta: `la extracción de Contabilidad de ${credenciales.razonSocial || 'otra empresa'}`,
                 onProgreso: (p) => onProgreso({ ...p, totalPeriodos: total, periodosHechos: meses.length, meses }),
                 onMesListo: async ({ mes, anio, documentos }) => {
                     const c = await guardar(empresaId, documentos);

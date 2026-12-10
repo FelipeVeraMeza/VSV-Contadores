@@ -18,6 +18,8 @@ import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { FileBarChart } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { useEmpresaDeArriba } from '@/hooks/useEmpresaDeArriba';
+import AvisoEmpresaDeArriba from '@/components/ui/AvisoEmpresaDeArriba';
 import { Encabezado, Pildoras } from '@/components/declaraciones/comunes';
 import { ESTADO_RENTA, GRUPO_RENTA, anioDeLaRenta, anioTributarioActual } from '@/lib/rentaFormulario';
 import {
@@ -40,13 +42,19 @@ const OperacionRenta = () => {
     const grupo = GRUPO_RENTA[params.get('grupo')] ? params.get('grupo') : null;
     const { data: todo, error } = usePanelRenta(sid, anio);
 
-    // Internas / Externas recorta TODO lo de abajo: indicadores, listas y novedades.
+    // LA EMPRESA DE ARRIBA MANDA (10-12-2026): con un cliente elegido arriba,
+    // solo su renta. Ver src/hooks/useEmpresaDeArriba.js.
+    const alcanceArriba = useEmpresaDeArriba();
+    const { empresaFiltro } = alcanceArriba;
+
+    // Internas / Externas (y la empresa de arriba) recortan TODO lo de abajo:
+    // indicadores, listas y novedades.
     const data = useMemo(() => {
-        if (!todo || !grupo) return todo;
-        const clientes = todo.clientes.filter((c) => c.grupo === grupo);
+        if (!todo || (!grupo && !empresaFiltro)) return todo;
+        const clientes = todo.clientes.filter((c) => (!grupo || c.grupo === grupo) && (!empresaFiltro || c.id === empresaFiltro));
         const ids = new Set(clientes.map((c) => c.id));
         return { ...todo, clientes, novedades: todo.novedades.filter((n) => ids.has(n.empresaId)) };
-    }, [todo, grupo]);
+    }, [todo, grupo, empresaFiltro]);
     const cuentaGrupo = (id) => (todo?.clientes || []).filter((c) => !id || c.grupo === id).length;
     const opcionesGrupo = [
         { id: 'todos', label: 'Todos', n: todo ? cuentaGrupo(null) : undefined },
@@ -91,6 +99,7 @@ const OperacionRenta = () => {
                         {selectorAnio}
                     </div>
                 } />
+            {sub !== 'formulario' && sub !== 'externas' && <AvisoEmpresaDeArriba alcance={alcanceArriba} className="-mt-2" />}
             <div className="flex-1 min-h-0 overflow-y-auto pb-20">
                 <AnimatePresence mode="wait">
                     <motion.div key={sub} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.2 }}>

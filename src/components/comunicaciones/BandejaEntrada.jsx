@@ -18,6 +18,8 @@ import {
     CornerUpLeft, Forward,
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
+import { useEmpresaDeArriba } from '@/hooks/useEmpresaDeArriba';
+import AvisoEmpresaDeArriba from '@/components/ui/AvisoEmpresaDeArriba';
 import CuerpoCorreo from '@/components/comunicaciones/CuerpoCorreo';
 import ResponderCorreo from '@/components/comunicaciones/ResponderCorreo';
 import {
@@ -57,6 +59,8 @@ const iniciales = (n) => {
 const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSinLeer, onResponder }) => {
     const [correos, setCorreos] = useState([]);
     const [cargando, setCargando] = useState(true);
+    // La empresa de arriba (10-12-2026): con un cliente elegido, solo sus correos.
+    const alcanceArriba = useEmpresaDeArriba();
     const [configurada, setConfigurada] = useState(true);
     const [sinLeer, setSinLeer] = useState(0);
     const [hayMas, setHayMas] = useState(false);
@@ -95,7 +99,7 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
         const yo = ++pedidoLista.current;
         setCargando(true);
         try {
-            const r = await bandejaApi(getSessionId(), { q: busqueda, filtro, pagina: p });
+            const r = await bandejaApi(getSessionId(), { q: busqueda, filtro, pagina: p, empresaId: alcanceArriba.empresaFiltro });
             const d = await r.json();
             if (yo !== pedidoLista.current) return;          // llegó tarde: se descarta
             if (!d.success) throw new Error(d.message);
@@ -109,7 +113,7 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
             if (yo !== pedidoLista.current) return;
             toast({ variant: 'destructive', title: 'No se pudo cargar la bandeja', description: e.message });
         } finally { if (yo === pedidoLista.current) setCargando(false); }
-    }, [busqueda, filtro, onSinLeer]);
+    }, [busqueda, filtro, onSinLeer, alcanceArriba.empresaFiltro]);
 
     // Al escribir en el buscador no se pide en cada tecla: se espera a que la
     // persona termine. Sin esto son 20 consultas para escribir «transportes».
@@ -247,6 +251,7 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
                         <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
                             placeholder="Buscar por cliente, asunto o texto…" className={`${inp} pl-8`} />
                     </div>
+                    <AvisoEmpresaDeArriba alcance={alcanceArriba} />
                 </div>
 
                 {/* Pestañas al estilo de un cliente de correo, pero con

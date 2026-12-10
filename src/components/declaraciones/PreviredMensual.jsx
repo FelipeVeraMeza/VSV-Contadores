@@ -19,6 +19,8 @@ import {
     MoreHorizontal, Play, Circle, PauseCircle, FileText,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
+import { useEmpresaDeArriba } from '@/hooks/useEmpresaDeArriba';
+import AvisoEmpresaDeArriba from '@/components/ui/AvisoEmpresaDeArriba';
 import { toast } from '@/components/ui/use-toast';
 import { useEmpresasLista } from '@/hooks/useEmpresasLista';
 import {
@@ -94,6 +96,9 @@ const proximoPaso = (p) => {
 /** `resumen`: solo su columna del Dashboard (con las mismas ventanas para resolver). */
 const PreviredMensual = ({ resumen: soloResumen = false }) => {
     const { user, setSelectedCompany } = useAuth();
+    // LA EMPRESA DE ARRIBA MANDA (10-12-2026): igual que en IVA · F29.
+    const alcance = useEmpresaDeArriba();
+    const { empresaFiltro } = alcance;
     const navigate = useNavigate();
     const sid = user?.sessionId;
     const [params, setParams] = useSearchParams();
@@ -151,8 +156,22 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
         return () => { vivo = false; clearTimeout(sondeo.current); };
     }, [sid, cargar]);
 
-    const planillas = datos?.planillas || [];
-    const resumen = datos?.resumen || {};
+    const planillas = useMemo(() => (datos?.planillas || [])
+        .filter(p => !empresaFiltro || p.empresaId === empresaFiltro), [datos, empresaFiltro]);
+    // Con una empresa, las cifras se recalculan sobre lo que se ve (misma regla
+    // que el servidor).
+    const resumen = useMemo(() => {
+        if (!empresaFiltro) return datos?.resumen || {};
+        const porEstado = {};
+        let totalPagar = 0, trabajadores = 0;
+        for (const p of planillas) {
+            const k = claveCamel(p.estado);
+            porEstado[k] = (porEstado[k] || 0) + 1;
+            trabajadores += Number(p.trabajadores) || 0;
+            if (!['pagada', 'sin_trabajadores'].includes(p.estado)) totalPagar += Number(p.totalPagar) || 0;
+        }
+        return { total: planillas.length, porEstado, totalPagar, trabajadores, sinGenerar: 0 };
+    }, [datos, planillas, empresaFiltro]);
     const porEstado = resumen.porEstado || {};
     const n = (e) => porEstado[claveCamel(e)] || 0;
 
@@ -389,8 +408,10 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
                 <Boton onClick={() => { setCargando(true); cargar(); if (vista === 'clientes') cargarMatriz(); }} title="Recargar" className="h-9 w-9 !px-0"><RefreshCw size={14} /></Boton>
             </div>
 
+            <AvisoEmpresaDeArriba alcance={alcance} className="-mt-1" />
+
             {vista === 'clientes' ? (
-                <VistaMensual meses={matriz?.meses || []} filas={(matriz?.filas || []).filter(f => responsable === 'todos' || (f.responsableId || 'sin') === responsable)} cargando={cargandoMatriz && !matriz}
+                <VistaMensual meses={matriz?.meses || []} filas={(matriz?.filas || []).filter(f => (!empresaFiltro || f.empresaId === empresaFiltro) && (responsable === 'todos' || (f.responsableId || 'sin') === responsable))} cargando={cargandoMatriz && !matriz}
                     estados={ESTADO_PREVIRED} cerrados={PREVIRED_CERRADO} busqueda={busqueda}
                     nMeses={nMeses} onMeses={setNMeses} onExportar={exportarMatriz}
                     onAbrir={(c) => setAbierto(c.id)} />

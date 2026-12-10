@@ -18,7 +18,7 @@
 // moverlo a la base de datos.
 // ============================================================================
 
-// clave (RUT del SII) → { etiqueta, quien, desde }
+// clave (RUT del SII) → { etiqueta, quien, desde, termino? }
 const enUso = new Map();
 
 // Si un robot se cuelga y nunca suelta, el candado no puede quedarse tomado
@@ -28,7 +28,9 @@ const EXPIRA_MS = 20 * 60 * 1000;
 /** Identifica la cuenta del SII a partir de las credenciales resueltas. */
 export const claveDeCuenta = (credenciales) => {
     const rut = String(credenciales?.DTE_RUT || '').replace(/[^0-9kK]/gi, '');
-    const dv = String(credenciales?.DTE_DV || '').replace(/[^0-9kK]/gi, '');
+    // En mayúscula (10-12-2026): la extracción arma la clave desde un RUT
+    // completo y la «k» puede venir en minúscula; tiene que dar la misma cuenta.
+    const dv = String(credenciales?.DTE_DV || '').replace(/[^0-9kK]/gi, '').toUpperCase();
     return rut ? `${rut}-${dv}` : 'sin-cuenta';
 };
 
@@ -67,3 +69,85 @@ export const cuentasEnUso = () =>
     [...enUso.entries()]
         .filter(([, uso]) => !vencido(uso))
         .map(([clave, uso]) => ({ cuenta: clave, ...uso }));
+
+// ============================================================================
+// EXTRACCIONES: ESPERAR EL TURNO EN VEZ DE FALLAR · 10-12-2026
+// ----------------------------------------------------------------------------
+// Pasó con A&L: a las 14:03 se lanzó «Extraer del SII» desde Contabilidad
+// (septiembre a noviembre) y un minuto después la extracción del F29 de
+// noviembre, las dos con la clave del mismo representante. La segunda botó la
+// sesión de la primera y murió con «No element found for selector:
+// #tabCompra». Ninguna de las dos pasaba por este candado.
+//
+// Para las extracciones no conviene el «ocupada, intenta después» de la
+// emisión: quien lanza un F29 masivo no está mirando. Así que esperan su turno
+// —avisando mientras esperan— sobre el MISMO registro de arriba, y por eso
+// también respetan al facturador si usa la misma cuenta.
+// ============================================================================
+
+export const ESPERA_MAXIMA_MS = 20 * 60 * 1000;
+const SONDEO_MS = 15 * 1000;
+// Una extracción de un año pasa de los 20 minutos de EXPIRA_MS: mientras corre
+// se renueva, para que nadie la dé por colgada y entre encima.
+const RENOVAR_MS = 60 * 1000;
+
+export const MENSAJE_ESPERA_AGOTADA = 'Otra extracción con la misma clave del SII lleva demasiado rato';
+
+/** La clave de cuenta a partir de un RUT completo («12.345.678-9»). */
+export const claveDeLogin = (rut) => {
+    const s = String(rut || '').replace(/[^0-9kK]/g, '');
+    return s ? claveDeCuenta({ DTE_RUT: s.slice(0, -1), DTE_DV: s.slice(-1) }) : null;
+};
+
+/** Quién usa la cuenta de ese RUT ahora, o null. */
+export const quienUsaLaClave = (rut) => {
+    const clave = claveDeLogin(rut);
+    return clave ? cuentaOcupada(clave) : null;
+};
+
+/**
+ * Corre `trabajo` cuando la cuenta del SII esté libre.
+ * @param rut       RUT con el que se inicia sesión en el SII
+ * @param etiqueta  qué es este trabajo, para decírselo al que espera
+ * @param onEspera  (ocupante, msEsperados) => void · al empezar a esperar y en cada sondeo
+ */
+export async function conCandadoSii(rut, etiqueta, trabajo, { onEspera, esperaMaximaMs = ESPERA_MAXIMA_MS, sondeoMs = SONDEO_MS } = {}) {
+    const clave = claveDeLogin(rut);
+    // Sin RUT no hay qué proteger: el robot falla solo y dice por qué.
+    if (!clave) return trabajo();
+
+    const inicio = Date.now();
+    let ocupante;
+    while ((ocupante = cuentaOcupada(clave))) {
+        const esperado = Date.now() - inicio;
+        if (esperado >= esperaMaximaMs) {
+            throw new Error(`${MENSAJE_ESPERA_AGOTADA} (${ocupante.etiqueta}, más de ${Math.round(esperaMaximaMs / 60000)} minutos). `
+                + 'No se entró para no botarle la sesión; vuelve a intentar cuando termine.');
+        }
+        try { onEspera?.(ocupante, esperado); } catch { /* avisar es informativo */ }
+        let reloj;
+        await Promise.race([
+            // Los que toman la cuenta con tomarCuenta no traen `termino`: a esos
+            // se los sondea.
+            ocupante.termino || new Promise(() => {}),
+            new Promise(r => { reloj = setTimeout(r, Math.min(sondeoMs, esperaMaximaMs - esperado)); }),
+        ]);
+        clearTimeout(reloj);
+    }
+
+    // Entre la comprobación de arriba y esta línea no hay ningún `await`: nadie
+    // más puede tomar la cuenta en medio.
+    let liberar;
+    const termino = new Promise(r => { liberar = r; });
+    const mio = { etiqueta: etiqueta || 'otra extracción del SII', quien: null, desde: Date.now(), termino };
+    enUso.set(clave, mio);
+    const renovar = setInterval(() => { if (enUso.get(clave) === mio) mio.desde = Date.now(); }, RENOVAR_MS);
+    renovar.unref?.();
+    try {
+        return await trabajo();
+    } finally {
+        clearInterval(renovar);
+        if (enUso.get(clave) === mio) enUso.delete(clave);
+        liberar();
+    }
+}
