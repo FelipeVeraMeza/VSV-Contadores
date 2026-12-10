@@ -8,10 +8,10 @@
 // «lo abrió» se anota cuando el cliente empieza a escribir.
 import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Loader2 } from 'lucide-react';
+import { CheckCircle2, Info, Loader2 } from 'lucide-react';
 import { API_BASE_URL } from '../../../config.js';
 import { cleanRut, formatRut, validateRut } from '@/lib/rut';
-import { MAX_SOCIOS, leerMonto, validarRenta } from '@/lib/rentaFormulario';
+import { MAX_INGRESOS, MAX_SOCIOS, TIPOS_INGRESO, ayudaRenta, leerMonto, validarRenta } from '@/lib/rentaFormulario';
 import { REGIMENES, TIPOS_CONTABILIDAD, claveLegible, leerClaveAcceso, validarExterna } from '@/lib/rentaServicio';
 
 const CAMPO = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-[16px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#199b4d] focus:ring-2 focus:ring-[#199b4d]/20';
@@ -21,7 +21,9 @@ const ENLACE = 'text-[14px] text-slate-600 underline underline-offset-2';
 const FALTAN = 'Faltan datos por completar. Los marcamos en rojo.';
 const VACIO = {
   correo: '', claveEmpresa: '', rutRepresentante: '', claveRepresentante: '', repEsSocio: true, cantidadSocios: 1, socios: [{}],
-  participaOtras: null, otrosIngresos: null, detalleOtrosIngresos: '', trabajadores: '', remuneraciones: '',
+  // formato 2 (10-12-2026): los otros ingresos van dentro de cada socio.
+  formato: 2, participaOtras: null, trabajadores: '', remuneraciones: '',
+  pagaHonorarios: null,
   pagaArriendo: null, arriendo: '', rolPropiedad: '', rutPropietario: '', gastosNoFacturados: '',
   // Solo las externas (RUT que no está en el CRM).
   razonSocial: '', contabilidadSimplePyme: null, fechaInicioActividades: '', tipoContabilidad: '', tieneBalance: null,
@@ -69,14 +71,43 @@ const llamar = async (ruta, cuerpo) => {
 const conPuntos = (v) => { const n = leerMonto(String(v).replace(/\D/g, '')); return n === null ? '' : n.toLocaleString('es-CL'); };
 const fecha = (v) => new Date(v).toLocaleDateString('es-CL', { day: 'numeric', month: 'long', year: 'numeric' });
 
-const Campo = ({ id, label, ayuda, error, children }) => (
-  <div data-error={error ? '' : undefined}>
-    <label htmlFor={id} className="mb-1 block text-[14px] font-medium text-slate-800">{label}</label>
-    {ayuda && <p className="mb-1.5 text-[13px] text-slate-500">{ayuda}</p>}
-    {children}
-    {error && <p className="mt-1 text-[13px] text-red-600" role="alert">{error}</p>}
-  </div>
-);
+// LA BURBUJA DE CADA PREGUNTA · 10-12-2026: el ícono ⓘ, al pasar el cursor (o
+// tocarlo en el celular), abre una burbuja con qué es, qué poner y un ejemplo.
+// El piquito apunta al ícono. Textos: AYUDA_RENTA (lib/rentaFormulario.js).
+const Campo = ({ id, label, ayuda, error, children }) => {
+  const h = ayudaRenta(id);
+  const [encima, setEncima] = useState(false);
+  const [fija, setFija] = useState(false);
+  const icono = useRef(null);
+  const abierta = Boolean(h) && (encima || fija);
+  const piquito = (icono.current?.offsetLeft || 0) + 6;
+  return (
+    <div data-error={error ? '' : undefined} className="relative">
+      <div className="mb-1 flex items-center gap-1.5">
+        <label htmlFor={id} className="text-[14px] font-medium text-slate-800">{label}</label>
+        {h && (
+          <button ref={icono} type="button" aria-label={`Ayuda: ${label}`} aria-expanded={abierta}
+            onMouseEnter={() => setEncima(true)} onMouseLeave={() => setEncima(false)}
+            onClick={() => setFija((v) => !v)} onBlur={() => { setFija(false); setEncima(false); }}
+            className="-m-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-400 hover:text-[#199b4d] focus:text-[#199b4d] focus:outline-none">
+            <Info size={17} aria-hidden />
+          </button>
+        )}
+      </div>
+      {abierta && (
+        <div role="tooltip" className="absolute left-0 right-0 z-30 mt-1 max-w-md rounded-xl border border-[#199b4d]/30 bg-[#f3faf5] p-3 text-[13px] leading-snug text-slate-700 shadow-lg">
+          <span aria-hidden className="absolute -top-[6px] h-3 w-3 rotate-45 border-l border-t border-[#199b4d]/30 bg-[#f3faf5]" style={{ left: piquito }} />
+          <p><span className="font-semibold text-slate-900">Qué es:</span> {h.que}</p>
+          <p className="mt-1.5"><span className="font-semibold text-slate-900">Qué poner:</span> {h.poner}</p>
+          {h.ejemplo && <p className="mt-1.5 text-slate-500">Ejemplo: {h.ejemplo}</p>}
+        </div>
+      )}
+      {ayuda && <p className="mb-1.5 text-[13px] text-slate-500">{ayuda}</p>}
+      {children}
+      {error && <p className="mt-1 text-[13px] text-red-600" role="alert">{error}</p>}
+    </div>
+  );
+};
 
 // Un dato que la oficina ya tiene: se muestra confirmado y solo se edita si el
 // cliente pide cambiarlo. «Dejar como estaba» borra lo escrito.
@@ -250,6 +281,27 @@ export default function FormularioRenta() {
     tocar();
     limpiar(campo === 'rut' ? `rutSocio${i + 1}` : `${campo}${i + 1}`);
     setF((x) => ({ ...x, socios: x.socios.map((s, n) => (n === i ? { ...s, [campo]: valor } : s)) }));
+  };
+  // Otros ingresos del socio i: Sí abre la primera fila; No las deja (no se mandan).
+  const ponerOtrosIngresos = (i, v) => {
+    tocar(); limpiar(`otrosIngresosSocio${i + 1}`); limpiar(`ingresosSocio${i + 1}`);
+    setF((x) => ({ ...x, socios: x.socios.map((s, n) => (n === i
+      ? { ...s, otrosIngresos: v, ingresos: v && !s.ingresos?.length ? [{ tipo: '', monto: '' }] : s.ingresos }
+      : s)) }));
+  };
+  const ponerIngreso = (i, j, campo, valor) => {
+    tocar(); limpiar(`${campo === 'tipo' ? 'tipoIngreso' : 'montoIngreso'}${i + 1}_${j + 1}`);
+    setF((x) => ({ ...x, socios: x.socios.map((s, n) => (n === i
+      ? { ...s, ingresos: (s.ingresos || []).map((g, k) => (k === j ? { ...g, [campo]: valor } : g)) }
+      : s)) }));
+  };
+  const agregarIngreso = (i) => {
+    tocar(); limpiar(`ingresosSocio${i + 1}`);
+    setF((x) => ({ ...x, socios: x.socios.map((s, n) => (n === i ? { ...s, ingresos: [...(s.ingresos || []), { tipo: '', monto: '' }] } : s)) }));
+  };
+  const quitarIngreso = (i, j) => {
+    tocar();
+    setF((x) => ({ ...x, socios: x.socios.map((s, n) => (n === i ? { ...s, ingresos: (s.ingresos || []).filter((_, k) => k !== j) } : s)) }));
   };
   const ponerCantidad = (n) => { tocar(); setF((x) => ({ ...x, cantidadSocios: n, socios: Array.from({ length: n }, (_, i) => x.socios[i] || {}) })); };
 
@@ -459,22 +511,50 @@ export default function FormularioRenta() {
                       <input id={`retiros${n}`} value={s.retiros || ''} onChange={(e) => ponerSocio(i, 'retiros', conPuntos(e.target.value))}
                         inputMode="numeric" placeholder="$0" autoComplete="off" className={CAMPO} />
                     </Campo>
+                    <Campo id={`otrosIngresosSocio${n}-si`} label={`¿Tuvo otros ingresos en ${anioComercial}?`} error={errores[`otrosIngresosSocio${n}`] || errores[`ingresosSocio${n}`]}>
+                      <div className="flex gap-2">
+                        {[[true, 'Sí'], [false, 'No']].map(([v, t]) => (
+                          <button key={t} id={`otrosIngresosSocio${n}-${v ? 'si' : 'no'}`} type="button" aria-pressed={s.otrosIngresos === v} onClick={() => ponerOtrosIngresos(i, v)}
+                            className={`flex-1 rounded-lg border px-4 py-2.5 text-[15px] ${s.otrosIngresos === v ? 'border-[#199b4d] bg-[#199b4d]/10 font-semibold text-[#158240]' : 'border-slate-300 bg-white text-slate-700'}`}>{t}</button>
+                        ))}
+                      </div>
+                    </Campo>
+                    {s.otrosIngresos && (
+                      <div className="space-y-3">
+                        {(s.ingresos || []).map((g, j) => (
+                          <div key={j} role="group" aria-label={`Ingreso ${j + 1} del socio ${n}`} className="rounded-lg border border-slate-200 bg-white p-3">
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <Campo id={`tipoIngreso${n}_${j + 1}`} label="De qué es" error={errores[`tipoIngreso${n}_${j + 1}`]}>
+                                <select id={`tipoIngreso${n}_${j + 1}`} value={g.tipo || ''} onChange={(e) => ponerIngreso(i, j, 'tipo', e.target.value)} className={CAMPO}>
+                                  <option value="">Elige una opción</option>
+                                  {TIPOS_INGRESO.map((t) => <option key={t} value={t}>{t}</option>)}
+                                </select>
+                              </Campo>
+                              <Campo id={`montoIngreso${n}_${j + 1}`} label={`Total en ${anioComercial}`} error={errores[`montoIngreso${n}_${j + 1}`]}>
+                                <input id={`montoIngreso${n}_${j + 1}`} value={g.monto || ''} onChange={(e) => ponerIngreso(i, j, 'monto', conPuntos(e.target.value))}
+                                  inputMode="numeric" placeholder="$0" autoComplete="off" className={CAMPO} />
+                              </Campo>
+                            </div>
+                            {(s.ingresos || []).length > 1 && (
+                              <button type="button" onClick={() => quitarIngreso(i, j)} className={`mt-2 ${ENLACE}`}>Quitar este ingreso</button>
+                            )}
+                          </div>
+                        ))}
+                        {(s.ingresos || []).length < MAX_INGRESOS && (
+                          <button type="button" onClick={() => agregarIngreso(i)} className="text-[14px] font-medium text-[#158240] underline underline-offset-2">+ Agregar otro ingreso</button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
               {siNo('participaOtras', '¿Algún socio participa en otras empresas?')}
-              {siNo('otrosIngresos', '¿Los socios tienen otros ingresos?')}
-              {f.otrosIngresos && (
-                <Campo id="detalleOtrosIngresos" label="¿Qué socio y cuánto recibió en el año?" error={errores.detalleOtrosIngresos}>
-                  <textarea id="detalleOtrosIngresos" rows={3} maxLength={1000} value={f.detalleOtrosIngresos}
-                    onChange={(e) => poner('detalleOtrosIngresos', e.target.value)} placeholder="Ana Soto, sueldo, $9.600.000" className={CAMPO} />
-                </Campo>
-              )}
             </Seccion>
 
             <Seccion titulo="Gastos del año">
-              {texto('trabajadores', 'Cantidad de trabajadores', { inputMode: 'numeric', placeholder: '0', maxLength: 5 })}
+              {texto('trabajadores', 'Trabajadores con contrato', { inputMode: 'numeric', placeholder: '0', maxLength: 5 })}
               {Number(f.trabajadores) > 0 && monto('remuneraciones', 'Total pagado en remuneraciones')}
+              {siNo('pagaHonorarios', '¿Pagaste boletas de honorarios?')}
               {siNo('pagaArriendo', '¿La empresa paga arriendo?')}
               {f.pagaArriendo && <>
                 {monto('arriendo', 'Total pagado en arriendo')}

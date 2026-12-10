@@ -10,6 +10,17 @@ import { hoyChile } from './hoyChile.js';
 
 export const MAX_SOCIOS = 10;
 
+// OTROS INGRESOS DE CADA SOCIO · 10-12-2026
+export const TIPOS_INGRESO = ['Sueldo', 'Honorarios', 'Arriendos', 'Pensión', 'Inversiones o dividendos', 'Otro'];
+export const MAX_INGRESOS = 6;
+const pesosCL = (n) => `$${Number(n || 0).toLocaleString('es-CL')}`;
+/** El texto para el Excel y el equipo: «Socio 2 (12345678-5): Sueldo $9.600.000, Arriendos $2.400.000». */
+export const detalleIngresos = (socios = []) => socios
+  .map((s, k) => (s?.otrosIngresos && s.ingresos?.length
+    ? `Socio ${k + 1}${s.rut ? ` (${s.rut})` : ''}: ${s.ingresos.map((x) => `${x.tipo || 'Sin tipo'} ${pesosCL(x.monto)}`).join(', ')}`
+    : null))
+  .filter(Boolean).join('; ');
+
 // La renta se declara en abril por el año anterior: desde septiembre ya se
 // prepara la siguiente. En octubre de 2026 toca el año tributario 2027.
 export const anioTributarioActual = (hoy = hoyChile()) => {
@@ -103,13 +114,42 @@ export const validarRenta = (entrada = {}, ficha = {}) => {
   }
 
   const participaOtras = siNo('participaOtras');
-  const otrosIngresos = siNo('otrosIngresos');
-  const detalleOtrosIngresos = otrosIngresos ? texto(f.detalleOtrosIngresos, 1000) : '';
-  if (otrosIngresos && !detalleOtrosIngresos) e.detalleOtrosIngresos = 'Indica qué socio y cuánto recibió en el año.';
+  // OTROS INGRESOS · 10-12-2026: cada socio dice si tuvo y cuáles (tipo y
+  // monto del año). El formulario anterior (sin `formato: 2`) mandaba un texto
+  // libre para todos: se sigue aceptando. Con el nuevo, el texto se arma solo.
+  let otrosIngresos;
+  let detalleOtrosIngresos;
+  if (f.formato === 2) {
+    socios.forEach((fila, k) => {
+      const i = k + 1;
+      const s = (Array.isArray(f.socios) ? f.socios[k] : null) || {};
+      fila.ingresos = [];
+      if (typeof s.otrosIngresos !== 'boolean') { e[`otrosIngresosSocio${i}`] = 'Elige una opción.'; fila.otrosIngresos = null; return; }
+      fila.otrosIngresos = s.otrosIngresos;
+      if (!s.otrosIngresos) return;
+      const lista = (Array.isArray(s.ingresos) ? s.ingresos : []).slice(0, MAX_INGRESOS);
+      if (!lista.length) e[`ingresosSocio${i}`] = 'Agrega al menos un ingreso.';
+      lista.forEach((x, j) => {
+        const tipo = TIPOS_INGRESO.includes(x?.tipo) ? x.tipo : null;
+        if (!tipo) e[`tipoIngreso${i}_${j + 1}`] = 'Elige de qué es.';
+        fila.ingresos.push({ tipo, monto: monto(`montoIngreso${i}_${j + 1}`, x?.monto) });
+      });
+    });
+    otrosIngresos = socios.some((x) => x.otrosIngresos === true);
+    detalleOtrosIngresos = detalleIngresos(socios);
+  } else {
+    otrosIngresos = siNo('otrosIngresos');
+    detalleOtrosIngresos = otrosIngresos ? texto(f.detalleOtrosIngresos, 1000) : '';
+    if (otrosIngresos && !detalleOtrosIngresos) e.detalleOtrosIngresos = 'Indica qué socio y cuánto recibió en el año.';
+  }
 
   const trabajadores = leerMonto(f.trabajadores);
   if (trabajadores === null || trabajadores > 10000) e.trabajadores = 'Escribe cuántos trabajadores tuvo. Si no hubo, pon 0.';
   const remuneraciones = trabajadores ? monto('remuneraciones', f.remuneraciones) : 0;
+
+  // HONORARIOS · 10-12-2026: solo Sí o No (sin monto). Un envío del
+  // formulario anterior (sin la pregunta) se acepta como antes y queda sin dato.
+  const pagaHonorarios = 'pagaHonorarios' in f ? siNo('pagaHonorarios') : null;
 
   const pagaArriendo = siNo('pagaArriendo');
   const arriendo = pagaArriendo ? monto('arriendo', f.arriendo) : 0;
@@ -128,7 +168,7 @@ export const validarRenta = (entrada = {}, ficha = {}) => {
     datos: {
       correo: correo || null, rutRepresentante, repEsSocio, cantidadSocios, socios,
       participaOtras, otrosIngresos, detalleOtrosIngresos,
-      trabajadores, remuneraciones, pagaArriendo, arriendo, rolPropiedad, rutPropietario,
+      trabajadores, remuneraciones, pagaHonorarios, pagaArriendo, arriendo, rolPropiedad, rutPropietario,
       gastosNoFacturados, clavesEnviadas: Object.keys(claves),
     },
     claves,
@@ -225,6 +265,7 @@ export const filaExcelRenta = (r, maxSocios = 4) => {
     'Detalle Socio(s) y Monto Otros Ingresos Anual': d.detalleOtrosIngresos || '',
     'Cantidad de Trabajadores': d.trabajadores ?? '',
     'Total Pagado Remuneraciones ($)': d.remuneraciones ?? 0,
+    '¿Pagó Boletas de Honorarios?': d.pagaHonorarios == null ? '' : siNoTexto(d.pagaHonorarios),
     'Total Pagado Arriendo ($)': d.arriendo ?? 0,
     'ROL Propiedad': d.rolPropiedad || '',
     'RUT Propietario': d.rutPropietario || '',
@@ -235,3 +276,44 @@ export const filaExcelRenta = (r, maxSocios = 4) => {
   fila['Revisado'] = r.revisadoAt ? `Sí${r.revisadoPor ? ` · ${r.revisadoPor}` : ''}` : 'No';
   return fila;
 };
+
+// ---------------------------------------------------------------------------
+// LA AYUDA DE CADA PREGUNTA · 10-12-2026
+// ---------------------------------------------------------------------------
+// El «?» al lado de cada pregunta de la página pública: qué es, qué poner y un
+// ejemplo, para que el cliente no se pierda. La llave es el id del campo sin el
+// número del socio (retiros1 → retiros). El equipo corrige los textos ACÁ.
+export const AYUDA_RENTA = {
+  razonSocial: { que: 'El nombre legal de la empresa, tal como aparece en el SII.', poner: 'El nombre completo, con SpA, Ltda. o EIRL al final.', ejemplo: 'Constructora Los Andes SpA' },
+  correo: { que: 'El correo donde te escribimos sobre tu renta.', poner: 'Uno que revises seguido. Puede ser personal o de la empresa.', ejemplo: 'contacto@miempresa.cl' },
+  claveEmpresa: { que: 'La clave con que la empresa entra a sii.cl (no la del banco).', poner: 'La usamos para revisar sus documentos y presentar la declaración. Se guarda cifrada.' },
+  rutRepresentante: { que: 'El RUT de la persona que firma por la empresa ante el SII.', poner: 'Su RUT con dígito verificador.', ejemplo: '12.345.678-5' },
+  claveRepresentante: { que: 'La clave personal del SII del representante legal (la que usa con su propio RUT).', poner: 'Se guarda cifrada y solo la usa el equipo para tu declaración.' },
+  contabilidadSimplePyme: { que: 'Si durante el año Simple Pyme llevó la contabilidad de la empresa.', poner: 'Sí, si somos tus contadores. No, si la llevó otra persona o nadie.' },
+  fechaInicioActividades: { que: 'El día en que la empresa dio inicio de actividades en el SII.', poner: 'Sale en la carpeta tributaria o en Mi SII. Si no la sabes exacta, pon la más cercana.' },
+  tipoContabilidad: { que: 'Cómo se llevan las cuentas de la empresa.', poner: 'Completa: con libros contables y balance. Simplificada: solo compras, ventas, ingresos y gastos. Si no sabes, elige «No sé».' },
+  tieneBalance: { que: 'Si alguien preparó el balance de la empresa al 31 de diciembre.', poner: 'Sí, si tu contador te entregó un balance del año. Si no sabes, marca No.' },
+  regimenTributario: { que: 'Las reglas con que la empresa paga impuestos. Lo eligió al iniciar actividades.', poner: 'Sale en la carpeta tributaria o en Mi SII. El más común en pymes es Pro Pyme Transparente. Si no sabes, elige «No sé» y lo revisamos.' },
+  detallePendientes: { que: 'Deudas, convenios de pago o multas que la empresa tenga con el SII.', poner: 'Qué es y de cuándo. Si no tiene, déjalo en blanco.', ejemplo: 'Convenio de pago del IVA de marzo, 6 cuotas' },
+  cantidadSocios: { que: 'Las personas o empresas dueñas de la empresa (salen en la escritura).', poner: 'Cuántas son. Si eres el único dueño, es 1.' },
+  repEsSocio: { que: 'Si quien firma por la empresa también es dueño.', poner: 'Sí, si es socio. No, si es un gerente o administrador sin participación: ahí te pedimos el RUT de cada socio.' },
+  rutSocio: { que: 'El RUT del socio (persona o empresa).', poner: 'El RUT con dígito verificador.', ejemplo: '12.345.678-5' },
+  claveSocio: { que: 'La clave personal del SII del socio.', poner: 'La necesitamos para su declaración personal. Si no la tienes, déjala en blanco.' },
+  retiros: { que: 'Todo el dinero que el socio sacó de la empresa para él durante el año: transferencias a su cuenta o gastos personales pagados con plata de la empresa.', poner: 'El total del año. No incluye su sueldo si tiene contrato. Si no sacó nada, pon 0.', ejemplo: '$400.000 al mes → 4.800.000' },
+  participaOtras: { que: 'Si algún socio es dueño o accionista de otra empresa.', poner: 'Sí o No. Cambia cómo se calcula su impuesto personal.' },
+  otrosIngresos: { que: 'Plata que los socios ganaron fuera de esta empresa: sueldos, honorarios, arriendos, pensiones o inversiones.', poner: 'Sí o No. Si es Sí, te preguntamos quién y cuánto.' },
+  detalleOtrosIngresos: { que: 'Quién recibió esos otros ingresos y cuánto en el año.', poner: 'El socio, de qué es y el total del año.', ejemplo: 'Ana Soto, sueldo, $9.600.000' },
+  otrosIngresosSocio: { que: 'Plata que este socio ganó fuera de esta empresa durante el año: sueldo, honorarios, arriendos, pensión o inversiones.', poner: 'Sí o No. Si es Sí, agrega cada ingreso con su monto del año.' },
+  tipoIngreso: { que: 'De dónde viene ese ingreso.', poner: 'Sueldo (con contrato), Honorarios (boletas), Arriendos, Pensión, Inversiones o dividendos, u Otro.' },
+  montoIngreso: { que: 'Cuánto recibió el socio por ese ingreso en todo el año.', poner: 'El total bruto del año. Si es un sueldo, el «total haberes» de las liquidaciones sumadas.', ejemplo: '$800.000 al mes → 9.600.000' },
+  trabajadores: { que: 'Personas con contrato de trabajo en la empresa durante el año, aunque haya sido solo unos meses.', poner: 'Cuántas fueron. No cuentes a quienes te dieron boleta de honorarios: van más abajo. Si no hubo, pon 0.' },
+  remuneraciones: { que: 'Lo que la empresa pagó en sueldos durante el año.', poner: 'La suma de los sueldos brutos (el «total haberes» de las liquidaciones).', ejemplo: '1 trabajador de $600.000 al mes → 7.200.000' },
+  pagaHonorarios: { que: 'Si la empresa le pagó a alguien que trabajó sin contrato y le dio boleta de honorarios.', poner: 'Sí, si la empresa recibió al menos una boleta de honorarios en el año. No, si no hubo.' },
+  pagaArriendo: { que: 'Si la empresa arrienda la oficina, local o bodega donde funciona.', poner: 'Sí o No. Si es Sí, te pedimos el monto y los datos de la propiedad.' },
+  arriendo: { que: 'Lo que la empresa pagó de arriendo en el año.', poner: 'El total del año.', ejemplo: '$300.000 al mes → 3.600.000' },
+  rolPropiedad: { que: 'El número con que el SII identifica la propiedad.', poner: 'Sale en el contrato de arriendo o en el aviso de contribuciones.', ejemplo: '1234-56' },
+  rutPropietario: { que: 'El RUT del dueño de la propiedad (a quien le pagas el arriendo).', poner: 'El RUT con dígito verificador.', ejemplo: '12.345.678-5' },
+  gastosNoFacturados: { que: 'Gastos de la empresa que pagaste sin recibir factura.', poner: 'El total del año. Si no hubo, pon 0.', ejemplo: 'Compras en la feria o pagos a personas sin boleta' },
+};
+/** La ayuda de un campo por su id (retiros2 → retiros, repEsSocio-si → repEsSocio). */
+export const ayudaRenta = (id) => AYUDA_RENTA[String(id || '').replace(/-si$/, '').replace(/[\d_]+$/, '')] || null;

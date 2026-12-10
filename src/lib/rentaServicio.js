@@ -442,6 +442,7 @@ export const filaExcelExterna = (r, maxSocios = 4) => {
     'Detalle Pendientes, Convenios o Multas SII': d.detallePendientes || '',
     'Cantidad de Trabajadores': d.trabajadores ?? '',
     'Total Pagado Remuneraciones ($)': d.remuneraciones ?? 0,
+    '¿Pagó Boletas de Honorarios?': d.pagaHonorarios == null ? '' : siNoTexto(d.pagaHonorarios),
     'Total Pagado Arriendo ($)': d.arriendo ?? 0,
     'ROL Propiedad': d.rolPropiedad || '',
     'RUT Propietario': d.rutPropietario || '',

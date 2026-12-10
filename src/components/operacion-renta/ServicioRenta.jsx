@@ -679,6 +679,7 @@ export const DetalleExterna = ({ sid, externa, onCerrar }) => {
                         <p className="pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Gastos del año</p>
                         <D label="Trabajadores">{d.trabajadores}</D>
                         <D label="Remuneraciones">{clp(d.remuneraciones)}</D>
+                        {d.pagaHonorarios != null && <D label="Pagó boletas de honorarios">{d.pagaHonorarios ? 'Sí' : 'No'}</D>}
                         <D label="Arriendo">{clp(d.arriendo)}</D>
                         {d.pagaArriendo && <D label="ROL de la propiedad">{d.rolPropiedad}</D>}
                         {d.pagaArriendo && <D label="RUT del propietario">{d.rutPropietario && formatRut(d.rutPropietario)}</D>}

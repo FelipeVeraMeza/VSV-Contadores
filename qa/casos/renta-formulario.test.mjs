@@ -7,7 +7,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ESTADO_RENTA, anioDeLaRenta, anioTributarioActual, estadoRenta, grupoRenta, filaExcelRenta, leerMonto, mensajeRenta, socioUno, taparCorreo, taparRut, validarRenta,
+  AYUDA_RENTA, ESTADO_RENTA, anioDeLaRenta, ayudaRenta, detalleIngresos, anioTributarioActual, estadoRenta, grupoRenta, filaExcelRenta, leerMonto, mensajeRenta, socioUno, taparCorreo, taparRut, validarRenta,
 } from '../../src/lib/rentaFormulario.js';
 
 const FICHA = { tieneCorreo: true, tieneRutRep: true };
@@ -44,6 +44,48 @@ describe('Respuestas', () => {
   test('«no respondió» no es lo mismo que «No»', () => assert.deepEqual(errores({ pagaArriendo: null }), ['pagaArriendo']));
   test('con arriendo pide monto, ROL y propietario', () => assert.deepEqual(errores({ pagaArriendo: true }), ['arriendo', 'rolPropiedad', 'rutPropietario']));
   test('con trabajadores pide las remuneraciones', () => assert.deepEqual(errores({ trabajadores: '2' }), ['remuneraciones']));
+  test('honorarios: con la pregunta en pantalla hay que responderla', () => assert.deepEqual(errores({ pagaHonorarios: null }), ['pagaHonorarios']));
+  test('honorarios: solo Sí o No, sin monto', () => {
+    const r = validarRenta({ ...BASE, pagaHonorarios: true }, FICHA);
+    assert.deepEqual(r.errores, {}); assert.equal(r.datos.pagaHonorarios, true); assert.equal('honorarios' in r.datos, false);
+  });
+  test('honorarios: el formulario anterior (sin la pregunta) se acepta y queda sin dato', () => {
+    const r = validarRenta(BASE, FICHA);
+    assert.deepEqual(r.errores, {}); assert.equal(r.datos.pagaHonorarios, null);
+  });
+  test('ingresos por socio: cada socio tiene que responder', () => assert.deepEqual(errores({ formato: 2, cantidadSocios: 2, socios: [{ retiros: '0' }, { retiros: '0', rut: '12345678-5' }] }), ['otrosIngresosSocio1', 'otrosIngresosSocio2']));
+  test('ingresos por socio: Sí sin ingresos no pasa', () => assert.deepEqual(errores({ formato: 2, socios: [{ retiros: '0', otrosIngresos: true, ingresos: [] }] }), ['ingresosSocio1']));
+  test('ingresos por socio: cada ingreso lleva tipo y monto', () => assert.deepEqual(errores({ formato: 2, socios: [{ retiros: '0', otrosIngresos: true, ingresos: [{ tipo: '', monto: '' }] }] }), ['montoIngreso1_1', 'tipoIngreso1_1']));
+  test('ingresos por socio: el tipo tiene que ser de la lista', () => assert.deepEqual(errores({ formato: 2, socios: [{ retiros: '0', otrosIngresos: true, ingresos: [{ tipo: 'Lotería', monto: '5' }] }] }), ['tipoIngreso1_1']));
+  test('ingresos por socio: se guardan y el detalle se arma solo', () => {
+    const { errores: e, datos } = validarRenta({ ...BASE, formato: 2, cantidadSocios: 2, socios: [
+      { retiros: '0', otrosIngresos: true, ingresos: [{ tipo: 'Sueldo', monto: '9.600.000' }, { tipo: 'Arriendos', monto: '2.400.000' }] },
+      { retiros: '0', rut: '12345678-5', otrosIngresos: false },
+    ] }, FICHA);
+    assert.deepEqual(e, {});
+    assert.equal(datos.otrosIngresos, true);
+    assert.deepEqual(datos.socios[0].ingresos, [{ tipo: 'Sueldo', monto: 9600000 }, { tipo: 'Arriendos', monto: 2400000 }]);
+    assert.equal(datos.detalleOtrosIngresos, 'Socio 1: Sueldo $9.600.000, Arriendos $2.400.000');
+  });
+  test('ingresos por socio: todos No → sin otros ingresos', () => {
+    const { datos } = validarRenta({ ...BASE, formato: 2, socios: [{ retiros: '0', otrosIngresos: false }] }, FICHA);
+    assert.equal(datos.otrosIngresos, false); assert.equal(datos.detalleOtrosIngresos, '');
+  });
+  test('ingresos por socio: el detalle nombra al socio por su RUT', () => assert.equal(
+    detalleIngresos([{ otrosIngresos: false }, { rut: '12345678-5', otrosIngresos: true, ingresos: [{ tipo: 'Pensión', monto: 3000000 }] }]),
+    'Socio 2 (12345678-5): Pensión $3.000.000'));
+  test('formato anterior: sigue pidiendo el texto libre', () => assert.deepEqual(errores({ otrosIngresos: true }), ['detalleOtrosIngresos']));
+  test('ayuda: los campos de ingresos por socio encuentran su texto', () => {
+    assert.equal(ayudaRenta('otrosIngresosSocio2-si'), AYUDA_RENTA.otrosIngresosSocio);
+    assert.equal(ayudaRenta('montoIngreso2_3'), AYUDA_RENTA.montoIngreso); assert.equal(ayudaRenta('tipoIngreso1_1'), AYUDA_RENTA.tipoIngreso);
+  });
+  test('ayuda: retiros2 y repEsSocio-si encuentran su texto', () => {
+    assert.equal(ayudaRenta('retiros2'), AYUDA_RENTA.retiros); assert.equal(ayudaRenta('repEsSocio-si'), AYUDA_RENTA.repEsSocio);
+    assert.equal(ayudaRenta('noExiste'), null);
+  });
+  test('ayuda: cada texto dice qué es y qué poner', () => {
+    for (const [k, h] of Object.entries(AYUDA_RENTA)) assert.ok(h.que && h.poner, k);
+  });
   test('cada socio lleva su RUT y sus retiros', () => assert.deepEqual(errores({ cantidadSocios: 2 }), ['retiros2', 'rutSocio2']));
   test('las claves salen aparte, nunca en los datos', () => {
     const r = validarRenta({ ...BASE, claveEmpresa: 'secreta' }, FICHA);

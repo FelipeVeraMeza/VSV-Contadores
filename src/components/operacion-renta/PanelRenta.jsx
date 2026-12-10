@@ -524,6 +524,7 @@ const Respuestas = ({ datos: d, empresa }) => {
             <p className="pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Gastos del año</p>
             <Dato label="Trabajadores">{d.trabajadores}</Dato>
             <Dato label="Remuneraciones">{clp(d.remuneraciones)}</Dato>
+            {d.pagaHonorarios != null && <Dato label="Pagó boletas de honorarios">{d.pagaHonorarios ? 'Sí' : 'No'}</Dato>}
             <Dato label="Arriendo">{clp(d.arriendo)}</Dato>
             {d.pagaArriendo && <Dato label="ROL de la propiedad">{d.rolPropiedad}</Dato>}
             {d.pagaArriendo && <Dato label="RUT del propietario">{formatRut(d.rutPropietario)}</Dato>}
