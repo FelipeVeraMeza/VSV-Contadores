@@ -1084,3 +1084,98 @@ describe('Las etapas de la declaración', () => {
     assert.equal((await llamar(CS.etapaRentaCliente, { params: { empresaId: sinRenta }, body: { anio, etapa: 'balance' } })).statusCode, 409);
   });
 });
+
+// ---------------------------------------------------------------------------
+// LA LISTA DE PRECIOS · 10-12-2026: interno = el de la lista por su RUT;
+// externo sin lista = $100.000. Ambos suben ×1,5 por mes hasta mayo.
+describe('La lista de precios: interno por lista, externo $100.000', () => {
+  let L;
+  const enviados = [];
+  const hoy = () => new Date();
+  const fila = async (id) => (await S.filasPanel({ organizacionId: ORG, anio, visibles: null })).find((x) => x.id === id);
+  before(async () => {
+    L = await import('../../src/lib/rentaServicio.js');
+    S.envioCliente.fn = async (o) => { enviados.push(o); };
+    const [go] = await pg.sql(`SELECT id FROM plan WHERE nombre = 'GO'`);
+    ids.listaInterna = await crearEmpresa('INTERNA CON LISTA SPA', '76272727-5', { plan: go.id, correo: 'lista@qa.cl' });
+    ids.internaSinLista = await crearEmpresa('INTERNA SIN LISTA SPA', '76282828-1', { plan: go.id, correo: 'sinlista@qa.cl' });
+    ids.externaPrecio = await crearEmpresa('EXTERNA PRECIO SPA', '76292929-8', { correo: 'externa@qa.cl' });
+    // Como queda la carga de la lista: contrato «por contratar» con su base.
+    await pg.sql(`INSERT INTO renta_contrato (organizacion_id, empresa_id, anio_tributario, precio_base) VALUES ($1, $2, $3, 70000)`, [ORG, ids.listaInterna, anio]);
+    await pg.sql(`INSERT INTO renta_contrato (organizacion_id, empresa_id, anio_tributario) VALUES ($1, $2, $3), ($1, $4, $3)`, [ORG, ids.internaSinLista, anio, ids.externaPrecio]);
+  });
+  after(() => { S.envioCliente.fn = null; });
+
+  test('el panel sugiere el de la lista al mes de hoy; el externo, $100.000 al mes de hoy', async () => {
+    const i = await fila(ids.listaInterna);
+    assert.equal(i.servicio, 'por_contratar');
+    assert.equal(i.precioSugerido, L.precioRentaDelMes(70000, hoy(), anio));
+    assert.equal(i.precio_de_lista, true);
+    const e = await fila(ids.externaPrecio);
+    assert.equal(Number(e.precio_base), 100000);
+    assert.equal(e.precio_de_lista, false);
+    assert.equal(e.precioSugerido, L.precioRentaDelMes(100000, hoy(), anio));
+    // Un interno que no está en la lista no inventa precio (sin año anterior).
+    const s = await fila(ids.internaSinLista);
+    assert.equal(s.precio_base, null);
+    assert.equal(s.precioSugerido, null);
+  });
+
+  test('el link con el precio de la lista vence a fin de mes y el correo avisa el alza', async () => {
+    const reg = [];
+    const neto = L.precioRentaDelMes(70000, hoy(), anio);
+    const r = await S.linkDePago({ organizacionId: ORG, empresaId: ids.listaInterna, anio, precioNeto: neto, usuario: user }, flowFalso(reg));
+    const esperado = L.segundosLinkRenta(70000, hoy(), anio);
+    if (esperado === null) assert.equal(reg[0].vigenciaSegundos, null);
+    else assert.ok(Math.abs(reg[0].vigenciaSegundos - esperado) < 120, `${reg[0].vigenciaSegundos} vs ${esperado}`);
+    const alza = L.proximaAlzaRenta(70000, hoy(), anio);
+    if (alza) {
+      assert.match(enviados.at(-1).html, /Este valor es hasta el/);
+      assert.match(r.mensaje, new RegExp(`hasta el ${alza.hastaTexto}`));
+    }
+    const k = await contrato(ids.listaInterna);
+    assert.equal(Number(k.precio_neto), neto);
+    assert.equal(Number(k.precio_base), 70000); // la base no se toca
+  });
+
+  test('el externo: al mandar el link queda guardada la base de $100.000', async () => {
+    const neto = L.precioRentaDelMes(100000, hoy(), anio);
+    await S.linkDePago({ organizacionId: ORG, empresaId: ids.externaPrecio, anio, precioNeto: neto, usuario: user }, flowFalso());
+    const k = await contrato(ids.externaPrecio);
+    assert.equal(Number(k.precio_base), 100000);
+    assert.equal(Number(k.precio_neto), neto);
+  });
+
+  test('con otro precio (un descuento) el link sale igual, sin el aviso del alza', async () => {
+    const reg = [];
+    const antes = enviados.length;
+    const r = await S.linkDePago({ organizacionId: ORG, empresaId: ids.internaSinLista, anio, precioNeto: 45000, usuario: user }, flowFalso(reg));
+    assert.equal(reg[0].vigenciaSegundos, null); // interno sin lista: la vigencia normal
+    assert.ok(!/hasta el/.test(r.mensaje));
+    assert.ok(!/Este valor es hasta el/.test(enviados.at(-1).html));
+    assert.equal(enviados.length, antes + 1);
+  });
+
+  test('un abono calza con el precio de la lista del mes en que llegó', async () => {
+    const [propia] = await pg.sql(`SELECT id FROM empresa WHERE razon_social = 'FIRMA QA'`);
+    const id = await crearEmpresa('ABONO LISTA SPA', '76303030-4', { correo: 'abono@qa.cl' });
+    await pg.sql(`INSERT INTO renta_contrato (organizacion_id, empresa_id, anio_tributario, precio_base) VALUES ($1, $2, $3, 80000)`, [ORG, id, anio]);
+    const fecha = hoy().toLocaleDateString('sv-SE');
+    const total = L.totalConIva(L.precioRentaDelMes(80000, fecha, anio));
+    const otro = L.totalConIva(Math.round(L.precioRentaDelMes(80000, fecha, anio) * 1.5)); // el del mes siguiente
+    const ins = (abono) => pg.sql(
+      `INSERT INTO movimientos_bancarios (id, empresa_id, banco, fecha, descripcion, documento, abono, estado)
+       VALUES (gen_random_uuid(), $1, 'BCI', $2::date, 'TRANSFER DE ALGUIEN', '1', $3, 'PENDIENTE') RETURNING id`, [propia.id, fecha, abono]);
+    const [{ id: bueno }] = await ins(total);
+    const [{ id: malo }] = await ins(otro);
+    const r = await S.abonosParaRenta({ organizacionId: ORG, empresaId: id, anio });
+    assert.ok(r.abonos.some((a) => a.id === bueno && a.calzaPrecio));
+    assert.ok(!r.abonos.some((a) => a.id === malo));
+  });
+
+  test('el detalle del cliente trae la base', async () => {
+    const FC = await import('../../src/controllers/rentaFormulario.controllers.js');
+    const r = await llamar(FC.clienteRenta, { params: { empresaId: ids.listaInterna }, query: { anio } });
+    assert.equal(Number(r.body.contrato.precio_base), 70000);
+  });
+});

@@ -36,6 +36,102 @@ export const leerPrecioNeto = (v) => {
 export const precioSugerido = (anterior) => leerPrecioNeto(anterior?.precioNeto ?? anterior?.precio_neto ?? null);
 
 // ---------------------------------------------------------------------------
+// LA LISTA DE PRECIOS · 10-12-2026
+// ---------------------------------------------------------------------------
+// Cada cliente tiene un precio BASE (el de diciembre). Mientras más tarde paga,
+// más caro: cada mes vale 1,5 veces el anterior, hasta mayo.
+//   AT 2027 · hasta dic 2026: base · ene ×1,5 · feb ×2,25 · mar ×3,375 ·
+//   abr ×5,0625 · may 2027 en adelante ×7,59375. Redondeo al peso (la lista de
+//   Felipe: $50.000 → $379.688).
+// El mes es el del PAGO (hora Chile). Un link vale el precio del mes en que se
+// creó y vence al terminar ese mes.
+export const ALZA_MENSUAL_RENTA = 1.5;
+export const MESES_DE_ALZA = 5;
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/** 'YYYY-MM-DD' o Date (se lee en hora Chile) → { y, m } con m = 1..12. */
+const anioMes = (fecha = new Date()) => {
+  const s = typeof fecha === 'string' ? fecha : new Date(fecha).toLocaleDateString('sv-SE', { timeZone: 'America/Santiago' });
+  const [y, m] = s.split('-').map(Number);
+  return { y, m };
+};
+
+/** Cuántas alzas lleva el precio en esa fecha: 0 (hasta diciembre) … 5 (mayo en adelante). */
+export const alzasRenta = (fecha, anioTributario) => {
+  const { y, m } = anioMes(fecha);
+  const anio = Number(anioTributario);
+  if (y < anio) return 0;
+  if (y > anio) return MESES_DE_ALZA;
+  return Math.min(m, MESES_DE_ALZA);
+};
+
+/** El precio neto que corresponde pagando en esa fecha. null sin base. */
+export const precioRentaDelMes = (base, fecha, anioTributario) => {
+  const b = leerPrecioNeto(base);
+  return b ? Math.round(b * ALZA_MENSUAL_RENTA ** alzasRenta(fecha, anioTributario)) : null;
+};
+
+/** La tabla completa, para mostrarla: [{ mes: 'diciembre 2026', neto }, …, { mes: 'mayo 2027 en adelante', neto }]. */
+export const tablaPreciosRenta = (base, anioTributario) => {
+  const b = leerPrecioNeto(base);
+  if (!b) return [];
+  const anio = Number(anioTributario);
+  return Array.from({ length: MESES_DE_ALZA + 1 }, (_, k) => ({
+    k,
+    mes: k === 0 ? `diciembre ${anio - 1}` : `${MESES[k - 1]} ${anio}${k === MESES_DE_ALZA ? ' en adelante' : ''}`,
+    neto: Math.round(b * ALZA_MENSUAL_RENTA ** k),
+  }));
+};
+
+/**
+ * Hasta cuándo vale el precio de esa fecha: el último día del mes (o null si
+ * ya no sube más). Con el precio que viene después.
+ */
+export const proximaAlzaRenta = (base, fecha, anioTributario) => {
+  const b = leerPrecioNeto(base);
+  const k = alzasRenta(fecha, anioTributario);
+  if (!b || k >= MESES_DE_ALZA) return null;
+  const { y, m } = anioMes(fecha);
+  // Antes de diciembre el precio base vale hasta el 31 de diciembre.
+  const [yy, mm] = Number(y) < Number(anioTributario) ? [Number(anioTributario) - 1, 12] : [y, m];
+  const ultimo = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+  return {
+    hasta: `${yy}-${String(mm).padStart(2, '0')}-${String(ultimo).padStart(2, '0')}`,
+    hastaTexto: `${ultimo} de ${MESES[mm - 1]}`,
+    desdeTexto: `1 de ${MESES[mm % 12]}`,
+    siguiente: Math.round(b * ALZA_MENSUAL_RENTA ** (k + 1)),
+  };
+};
+
+/**
+ * Cuántos segundos vive el link creado `ahora`: hasta el fin del mes del
+ * precio (medianoche de Chile, con holgura de horario de verano), mínimo un
+ * día. null = sin lista o ya en el último precio: la vigencia normal.
+ */
+export const segundosLinkRenta = (base, ahora, anioTributario) => {
+  const alza = proximaAlzaRenta(base, ahora, anioTributario);
+  if (!alza) return null;
+  const fin = new Date(`${alza.hasta}T23:59:59-04:00`).getTime();
+  return Math.max(86_400, Math.round((fin - new Date(ahora).getTime()) / 1000));
+};
+
+/**
+ * Un externo (sin plan mensual de contabilidad) parte en $100.000 neto, con la
+ * misma alza mensual (pedido de Felipe, 10-12-2026). Si tiene su precio en la
+ * lista, manda la lista.
+ */
+export const PRECIO_BASE_EXTERNA = 100_000;
+export const precioBaseRenta = ({ precioBase = null, clienteMensual = true } = {}) =>
+  leerPrecioNeto(precioBase) ?? (clienteMensual ? null : PRECIO_BASE_EXTERNA);
+
+/**
+ * El precio para el link de hoy: el de la lista si la hay (al mes de hoy); si
+ * no, el pactado de este año o el del año anterior.
+ */
+export const precioRentaSugerido = ({ precioBase = null, precioNeto = null, anterior = null, fecha = new Date(), anioTributario }) =>
+  precioRentaDelMes(precioBase, fecha, anioTributario) ?? precioSugerido({ precioNeto: precioNeto ?? anterior });
+
+// ---------------------------------------------------------------------------
 // EL ESTADO DEL SERVICIO
 // ---------------------------------------------------------------------------
 export const ESTADO_SERVICIO = {
@@ -118,13 +214,19 @@ export const datosFacturaRenta = ({ empresaId, organizacionId, rut, razonSocial,
 // ---------------------------------------------------------------------------
 const pesos = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
 
-export const mensajeLinkPago = ({ anio, enlace, razonSocial, neto }) => [
+/** «Este valor es hasta el 31 de diciembre; desde el 1 de enero sube a $89.250 con IVA.» */
+export const textoAlzaRenta = (alza) => (alza
+  ? `Este valor es hasta el ${alza.hastaTexto}; desde el ${alza.desdeTexto || 'mes siguiente'} sube a ${pesos(totalConIva(alza.siguiente))} (${pesos(alza.siguiente)} + IVA).`
+  : null);
+
+export const mensajeLinkPago = ({ anio, enlace, razonSocial, neto, alza = null }) => [
   'Hola, ¿cómo estás?',
   `Te enviamos el link para contratar la Operación Renta ${anio - 1}${razonSocial ? ` de ${razonSocial}` : ''}: ${pesos(totalConIva(neto))} (${pesos(neto)} + IVA).`,
   enlace,
+  textoAlzaRenta(alza),
   'Al pagar te llega la factura al correo y empezamos con tu declaración.',
   'Equipo Simple Pyme',
-].join('\n\n');
+].filter(Boolean).join('\n\n');
 
 // Los dos recordatorios. Quien ya cumplió sale SOLO de la lista.
 export const TIPO_RECORDATORIO = {
@@ -222,12 +324,12 @@ const botonCorreo = (enlace, texto) => `<p style="margin:20px 0"><a href="${esc(
 <p style="font-size:13px;color:#64748b">Si el botón no funciona, copia este link: ${esc(enlace)}</p>`;
 
 /** 1 · El link de pago, la primera vez. */
-export const correoLinkPago = ({ anio, razonSocial, enlace, neto }) => ({
+export const correoLinkPago = ({ anio, razonSocial, enlace, neto, alza = null }) => ({
   asunto: `Operación Renta ${anio - 1} · link de pago — ${razonSocial}`,
   cuerpo: envolver(`<p>Hola, ¿cómo estás?</p>
 <p>Te enviamos el link para contratar la Operación Renta ${anio - 1} de <strong>${esc(razonSocial)}</strong>: <strong>${esc(pesos(totalConIva(neto)))}</strong> (${esc(pesos(neto))} + IVA).</p>
 ${botonCorreo(enlace, 'Pagar la Operación Renta')}
-<p>Al pagar te llega la factura al correo y, en otro correo, el formulario para empezar con tu declaración.</p>`),
+${alza ? `<p><strong>${esc(textoAlzaRenta(alza))}</strong></p>\n` : ''}<p>Al pagar te llega la factura al correo y, en otro correo, el formulario para empezar con tu declaración.</p>`),
 });
 
 /**

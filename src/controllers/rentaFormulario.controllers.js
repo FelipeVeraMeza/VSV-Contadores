@@ -434,7 +434,7 @@ export const clienteRenta = async (req, res) => {
                   WHERE empresa_id = $1 AND anio_tributario = $2 ORDER BY created_at DESC`, [empresaId, anio]),
             // El servicio del año (04-12-2026): estado, precio, link y factura.
             pool.query(
-                `SELECT rc.estado, rc.via, rc.precio_neto, rc.nota, rc.link_enviado_at, rc.pagado_at, rc.contratada_at,
+                `SELECT rc.estado, rc.via, rc.precio_neto, rc.precio_base, rc.nota, rc.link_enviado_at, rc.pagado_at, rc.contratada_at,
                         rc.medio_pago, rc.etapa, rc.etapa_at, rc.acceso_encrypted, mv.descripcion AS abono_glosa, mv.abono AS abono_monto,
                         to_char(mv.fecha, 'YYYY-MM-DD') AS abono_fecha, mv.estado AS abono_estado,
                         rc.doc_estado, rc.doc_folio, rc.doc_error, rc.doc_emitido_at, rc.actualizado_por,

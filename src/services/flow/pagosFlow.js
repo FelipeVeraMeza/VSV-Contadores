@@ -355,7 +355,7 @@ export class YaPagadoPorFlow extends ErrorPago {
 // ---------------------------------------------------------------------------
 export async function crearEnlace({
   organizacionId, origen, cobroId = null, empresaId = null, personaId = null, conversacionId = null,
-  asunto, monto, email, detalle = null, creadoPor = null, sinVencimiento = false,
+  asunto, monto, email, detalle = null, creadoPor = null, sinVencimiento = false, vigenciaSegundos = null,
 }, { estado = flow.estadoPorOrden } = {}) {
   if (!flow.flowConfigurado()) throw new ErrorPago('Flow no está configurado en este servidor (faltan FLOW_API_KEY y FLOW_SECRET_KEY).', 503)
   const total = Math.round(Number(monto) || 0)
@@ -401,7 +401,8 @@ export async function crearEnlace({
     const orden = nuevaOrden()
     // Sin `timeout` se suponía vigente para siempre; Flow igual los anula
     // (ver decidirReuso). Por eso se revisa antes de reutilizar.
-    const vigencia = sinVencimiento ? null : (VIGENCIA_SEG[origen] || VIGENCIA_SEG.manual)
+    // `vigenciaSegundos`: el de la renta con lista de precios vence al terminar el mes (10-12-2026).
+    const vigencia = sinVencimiento ? null : (Number.isInteger(vigenciaSegundos) && vigenciaSegundos > 0 ? vigenciaSegundos : (VIGENCIA_SEG[origen] || VIGENCIA_SEG.manual))
     const creado = await flow.crearPago({
       commerceOrder: orden, asunto, monto: total, email: correo,
       urlConfirmacion: urlConfirmacion(), urlRetorno: urlRetorno(), vigenciaSegundos: vigencia,

@@ -16,7 +16,7 @@ import {
 } from '@/components/declaraciones/comunes';
 import {
     ALTA_EXTERNA, ESTADO_SERVICIO, ETAPAS_RENTA, MAX_RECORDATORIOS, TIPO_RECORDATORIO, VIA_CONTRATO, claveLegible, etapaRenta, filaExcelExterna,
-    leerPrecioNeto, mensajeLinkPago, servicioContratado, totalConIva,
+    alzasRenta, leerPrecioNeto, mensajeLinkPago, precioRentaDelMes, proximaAlzaRenta, servicioContratado, tablaPreciosRenta, textoAlzaRenta, totalConIva,
 } from '@/lib/rentaServicio';
 import { anioDeLaRenta } from '@/lib/rentaFormulario';
 import { formatRut } from '@/lib/rut';
@@ -47,6 +47,30 @@ export const EtiquetaServicio = ({ estado }) => (estado
     : <span className="text-[12px] text-slate-400">Sin contrato</span>);
 
 // ---------------------------------------------------------------------------
+// LA LISTA DE PRECIOS (10-12-2026): base de diciembre, ×1,5 por mes hasta mayo
+// ---------------------------------------------------------------------------
+const TablaPreciosRenta = ({ base, anio }) => {
+    const filas = tablaPreciosRenta(base, anio);
+    if (!filas.length) return null;
+    const hoy = alzasRenta(new Date(), anio);
+    return (
+        <div>
+            <p className="mb-1 text-[12px] text-slate-500">Lista de precios (neto, según el mes en que paga)</p>
+            <div className="grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-slate-200 bg-slate-200 sm:grid-cols-6">
+                {filas.map((f) => (
+                    <div key={f.k} className={`px-2 py-1.5 ${f.k === hoy ? 'bg-amber-50' : 'bg-white'}`}>
+                        <span className={`block text-[11px] ${f.k === hoy ? 'font-medium text-amber-800' : 'text-slate-500'}`}>
+                            {f.mes.replace(' en adelante', '+')}{f.k === hoy ? ' · hoy' : ''}
+                        </span>
+                        <span className={`block text-[13px] tabular-nums ${f.k < hoy ? 'text-slate-400 line-through' : 'text-slate-800'}`}>{clp(f.neto)}</span>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+};
+
+// ---------------------------------------------------------------------------
 // EL LINK DE PAGO
 // ---------------------------------------------------------------------------
 const ModalLinkPago = ({ sid, cliente, anio, sugerido, onCerrar }) => {
@@ -56,6 +80,9 @@ const ModalLinkPago = ({ sid, cliente, anio, sugerido, onCerrar }) => {
     const [enviando, setEnviando] = useState(false);
     const [listo, setListo] = useState(null);
     const neto = leerPrecioNeto(precio);
+    // Con lista de precios: hasta cuándo vale y cuánto sube después.
+    const delMes = precioRentaDelMes(cliente.precioBase, new Date(), anio);
+    const alza = delMes ? proximaAlzaRenta(cliente.precioBase, new Date(), anio) : null;
     const crear = async () => {
         setEnviando(true);
         try {
@@ -97,7 +124,7 @@ const ModalLinkPago = ({ sid, cliente, anio, sugerido, onCerrar }) => {
                 <Boton onClick={onCerrar}>Cancelar</Boton>
                 <Boton primario onClick={crear} disabled={!neto || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)} cargando={enviando}>Crear link</Boton>
             </>}>
-            <Campo label="Precio neto" ayuda={sugerido ? 'sugerido: el del año anterior' : 'sin precio anterior'}>
+            <Campo label="Precio neto" ayuda={delMes ? (cliente.precioDeLista ? 'el de la lista para este mes' : 'externo: $100.000 base, al mes de hoy') : sugerido ? 'sugerido: el del año anterior' : 'sin precio anterior'}>
                 <input value={precio} autoFocus inputMode="numeric" placeholder="$0" className={inputCls}
                     onChange={(e) => { const n = e.target.value.replace(/\D/g, ''); setPrecio(n ? Number(n).toLocaleString('es-CL') : ''); }} />
             </Campo>
@@ -105,6 +132,12 @@ const ModalLinkPago = ({ sid, cliente, anio, sugerido, onCerrar }) => {
                 {neto ? <>El cliente paga <strong>{clp(totalConIva(neto))}</strong> ({clp(neto)} + IVA). La factura sale por {clp(neto)} neto.</>
                     : <span className="text-slate-500">Desde $1.000 neto.</span>}
             </p>
+            {delMes && neto && neto !== delMes && (
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-900">Ojo: el de la lista para este mes es {clp(delMes)} neto.</p>
+            )}
+            {alza && neto === delMes && (
+                <p className="text-[12px] text-slate-500">El link vence el {alza.hastaTexto} y el correo le avisa: {textoAlzaRenta(alza)}</p>
+            )}
             <Campo label="Correo del cliente" ayuda="Le llega el link a este correo; Flow le manda ahí el comprobante">
                 <input value={correo} onChange={(e) => setCorreo(e.target.value.trim())} className={inputCls} />
             </Campo>
@@ -145,8 +178,14 @@ export const SeccionServicio = ({ sid, cliente, contrato, anio }) => {
     const link = contrato?.linkUrl;
     // Pago registrado por el equipo (transferencia u otro medio): lleva factura y no se cancela.
     const pagoRegistrado = contrato?.via === 'manual' && Boolean(contrato?.pagadoAt);
+    // El aviso del alza, si el link se creó con el precio de lista de ese mes.
+    // La base: la de la lista; un externo sin lista, $100.000 (viene del panel).
+    const base = contrato?.precioBase || cliente.precioBase || null;
+    const alzaLink = base && contrato?.linkEnviadoAt
+        && precioRentaDelMes(base, contrato.linkEnviadoAt, anio) === Number(contrato.precioNeto)
+        ? proximaAlzaRenta(base, contrato.linkEnviadoAt, anio) : null;
     const mensajeLink = link && contrato?.precioNeto
-        ? mensajeLinkPago({ anio, enlace: link, razonSocial: cliente.razonSocial, neto: Number(contrato.precioNeto) }) : null;
+        ? mensajeLinkPago({ anio, enlace: link, razonSocial: cliente.razonSocial, neto: Number(contrato.precioNeto), alza: alzaLink }) : null;
 
     return (
         <Seccion titulo="Servicio de renta" extra={<EtiquetaServicio estado={estado} />}>
@@ -157,6 +196,10 @@ export const SeccionServicio = ({ sid, cliente, contrato, anio }) => {
                 {contrato?.precioNeto && (
                     <p className="text-slate-700">Precio pactado: <strong>{clp(contrato.precioNeto)}</strong> neto ({clp(totalConIva(Number(contrato.precioNeto)))} con IVA)</p>
                 )}
+                {base && !servicioContratado(estado) && <>
+                    {!cliente.precioDeLista && !contrato?.precioBase && <p className="text-[12px] text-slate-500">Externo: parte en $100.000 neto.</p>}
+                    <TablaPreciosRenta base={base} anio={anio} />
+                </>}
                 {contrato?.via && servicioContratado(estado) && (
                     <p className="text-slate-600">{pagoRegistrado
                         ? `Pagó ${contrato.medioPago === 'otro' ? 'por otro medio' : 'por transferencia'} el ${fechaCorta(contrato.pagadoAt)}`

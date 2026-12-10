@@ -222,3 +222,84 @@ describe('El flujo por correo (10-12-2026)', () => {
     assert.equal(motivoSinInsistir({ ...base, bienvenidaAt: new Date(ahora - 7 * DIA) }, ahora), null);
   });
 });
+
+// ---------------------------------------------------------------------------
+// LA LISTA DE PRECIOS · 10-12-2026: base de diciembre, ×1,5 por mes hasta mayo
+// ---------------------------------------------------------------------------
+describe('La lista de precios: sube ×1,5 cada mes hasta mayo', async () => {
+  const L = await import('../../src/lib/rentaServicio.js');
+  // Filas reales de la lista de Felipe (dic, ene, feb, mar, abr, may+).
+  const LISTA = {
+    50000: [50000, 75000, 112500, 168750, 253125, 379688],
+    70000: [70000, 105000, 157500, 236250, 354375, 531563],
+    80000: [80000, 120000, 180000, 270000, 405000, 607500],
+    100000: [100000, 150000, 225000, 337500, 506250, 759375],
+    120000: [120000, 180000, 270000, 405000, 607500, 911250],
+    150000: [150000, 225000, 337500, 506250, 759375, 1139063],
+  };
+  const MESES = ['2026-12-15', '2027-01-15', '2027-02-15', '2027-03-15', '2027-04-15', '2027-05-15'];
+
+  test('da exactamente los valores de la lista, mes por mes', () => {
+    for (const [base, fila] of Object.entries(LISTA)) {
+      assert.deepEqual(MESES.map((f) => L.precioRentaDelMes(Number(base), f, 2027)), fila, `base ${base}`);
+      assert.deepEqual(L.tablaPreciosRenta(Number(base), 2027).map((x) => x.neto), fila);
+    }
+  });
+
+  test('los bordes de cada mes y antes/después de la temporada', () => {
+    assert.equal(L.alzasRenta('2026-03-01', 2027), 0); // meses antes: precio base
+    assert.equal(L.alzasRenta('2026-12-31', 2027), 0);
+    assert.equal(L.alzasRenta('2027-01-01', 2027), 1);
+    assert.equal(L.alzasRenta('2027-04-30', 2027), 4);
+    assert.equal(L.alzasRenta('2027-05-01', 2027), 5);
+    assert.equal(L.alzasRenta('2027-11-20', 2027), 5); // mayo en adelante no sube más
+    assert.equal(L.alzasRenta('2028-02-01', 2027), 5);
+    // Una fecha-hora se lee en hora de Chile: 1 de enero 01:00 en Chile (04:00 UTC) ya es enero.
+    assert.equal(L.alzasRenta(new Date('2027-01-01T04:00:00Z'), 2027), 1);
+    assert.equal(L.alzasRenta(new Date('2027-01-01T02:00:00Z'), 2027), 0); // 31-12 23:00 en Chile
+  });
+
+  test('sin base o con una base inválida, no inventa precio', () => {
+    assert.equal(L.precioRentaDelMes(null, '2026-12-10', 2027), null);
+    assert.equal(L.precioRentaDelMes(0, '2026-12-10', 2027), null);
+    assert.equal(L.precioRentaDelMes('abc', '2026-12-10', 2027), null);
+    assert.deepEqual(L.tablaPreciosRenta(null, 2027), []);
+    assert.equal(L.proximaAlzaRenta(null, '2026-12-10', 2027), null);
+    assert.equal(L.segundosLinkRenta(null, '2026-12-10', 2027), null);
+  });
+
+  test('hasta cuándo vale y cuánto sube después', () => {
+    assert.deepEqual(L.proximaAlzaRenta(50000, '2026-12-10', 2027),
+      { hasta: '2026-12-31', hastaTexto: '31 de diciembre', desdeTexto: '1 de enero', siguiente: 75000 });
+    assert.deepEqual(L.proximaAlzaRenta(50000, '2027-02-03', 2027),
+      { hasta: '2027-02-28', hastaTexto: '28 de febrero', desdeTexto: '1 de marzo', siguiente: 168750 });
+    assert.equal(L.proximaAlzaRenta(50000, '2026-10-01', 2027).hasta, '2026-12-31'); // antes de diciembre
+    assert.equal(L.proximaAlzaRenta(50000, '2027-05-02', 2027), null); // ya no sube
+  });
+
+  test('el link vive hasta el fin del mes, mínimo un día', () => {
+    const s = L.segundosLinkRenta(50000, new Date('2026-12-10T15:00:00Z'), 2027);
+    assert.ok(s > 21 * 86400 && s < 22 * 86400, String(s));
+    assert.equal(L.segundosLinkRenta(50000, new Date('2027-01-01T02:30:00Z'), 2027), 86400); // 31-12 23:30 en Chile
+    assert.equal(L.segundosLinkRenta(50000, new Date('2027-06-01T15:00:00Z'), 2027), null); // vigencia normal
+  });
+
+  test('el sugerido: la lista manda; sin lista, el pactado o el del año anterior', () => {
+    assert.equal(L.precioRentaSugerido({ precioBase: 50000, precioNeto: 99000, fecha: '2027-01-10', anioTributario: 2027 }), 75000);
+    assert.equal(L.precioRentaSugerido({ precioNeto: 99000, anterior: 40000, anioTributario: 2027 }), 99000);
+    assert.equal(L.precioRentaSugerido({ anterior: 40000, anioTributario: 2027 }), 40000);
+    assert.equal(L.precioRentaSugerido({ anioTributario: 2027 }), null);
+  });
+
+  test('el correo y el mensaje del link avisan el alza; sin lista, igual que antes', () => {
+    const alza = L.proximaAlzaRenta(50000, '2026-12-10', 2027);
+    const c = L.correoLinkPago({ anio: 2027, razonSocial: 'ACME SPA', enlace: 'https://flow.qa/x', neto: 50000, alza });
+    assert.match(c.cuerpo, /Este valor es hasta el 31 de diciembre; desde el 1 de enero sube a \$89\.250 \(\$75\.000 \+ IVA\)/);
+    const m = L.mensajeLinkPago({ anio: 2027, razonSocial: 'ACME SPA', enlace: 'https://flow.qa/x', neto: 50000, alza });
+    assert.match(m, /hasta el 31 de diciembre/);
+    const sin = L.mensajeLinkPago({ anio: 2027, razonSocial: 'ACME SPA', enlace: 'https://flow.qa/x', neto: 50000 });
+    assert.ok(!/hasta el/.test(sin));
+    assert.ok(!/null|undefined/.test(sin));
+    assert.ok(!/hasta el/.test(L.correoLinkPago({ anio: 2027, razonSocial: 'ACME SPA', enlace: 'https://flow.qa/x', neto: 50000 }).cuerpo));
+  });
+});

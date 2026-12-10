@@ -28,7 +28,7 @@ import { anioTributarioActual } from '../../lib/rentaFormulario.js';
 import {
   ALFABETO_CLAVE, correoBienvenida, correoEtapa, leerClaveAcceso, correoInsistencia, correoLinkPago, correosDe, etapaRenta, glosaNombraA, netoDeTotal, datosFacturaRenta, estadoServicio, glosaRenta, grupoServicio,
   INSISTENCIA, leerPrecioNeto, MARCA_BIENVENIDA, MARCA_INSISTENCIA, mensajeLinkPago, motivoSinInsistir,
-  motivoSinRecordatorio, precioSugerido, regimenParaFicha, servicioContratado, totalConIva, VIA_CONTRATO,
+  motivoSinRecordatorio, precioBaseRenta, precioRentaDelMes, precioRentaSugerido, proximaAlzaRenta, regimenParaFicha, segundosLinkRenta, servicioContratado, totalConIva, VIA_CONTRATO,
 } from '../../lib/rentaServicio.js';
 
 export class ErrorRenta extends Error {
@@ -223,8 +223,8 @@ export async function linkDePago({ organizacionId, empresaId, anio, precioNeto, 
   // 1 · Reservar: un segundo clic (o un compañero a la vez) no crea otro link.
   const prep = await enTransaccion(async (c) => {
     const { rows: [emp] } = await c.query(
-      `SELECT id, razon_social, email_corporativo, es_prueba FROM empresa
-        WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`, [empresaId, organizacionId || null]);
+      `SELECT e.id, e.razon_social, e.email_corporativo, e.es_prueba, ${SQL_CLIENTE_MENSUAL} AS cliente_mensual FROM empresa e
+        WHERE e.id = $1 AND e.organizacion_id IS NOT DISTINCT FROM $2::uuid`, [empresaId, organizacionId || null]);
     if (!emp) throw new ErrorRenta('Esa empresa no existe.', 404);
     if (emp.es_prueba) throw new ErrorRenta('Es una empresa de prueba: no se le cobra.', 409);
     const k = await contratoBloqueado(c, { organizacionId, empresaId, anio });
@@ -240,6 +240,13 @@ export async function linkDePago({ organizacionId, empresaId, anio, precioNeto, 
   });
 
   const { emp, k, previo } = prep;
+  // La lista de precios (10-12-2026): el link vence al terminar el mes y, si
+  // es el precio de lista del mes, el correo avisa cuánto sube después.
+  // Un externo sin precio de lista parte en $100.000 (precioBaseRenta).
+  const ahora = new Date();
+  const base = precioBaseRenta({ precioBase: k.precio_base, clienteMensual: emp.cliente_mensual });
+  const alza = base && precioRentaDelMes(base, ahora, anio) === neto ? proximaAlzaRenta(base, ahora, anio) : null;
+  const vigenciaSegundos = base ? segundosLinkRenta(base, ahora, anio) : null;
   try {
     const para = correosDe(correo)[0] || correosDe(emp.email_corporativo)[0];
     if (!para) throw new ErrorRenta('La empresa no tiene un correo válido en la ficha: escríbelo para mandar el link.');
@@ -270,7 +277,7 @@ export async function linkDePago({ organizacionId, empresaId, anio, precioNeto, 
       r = await pf.crearEnlace({
         organizacionId, origen: 'renta', empresaId, monto: total, email: para,
         asunto: `Operación Renta ${anio - 1} · ${emp.razon_social}`,
-        detalle: { rentaContrato: k.id, anio }, creadoPor: usuario?.usuarioId || null,
+        detalle: { rentaContrato: k.id, anio }, creadoPor: usuario?.usuarioId || null, vigenciaSegundos,
       });
     } catch (e) {
       if (e?.yaPagado) throw new ErrorRenta('Ese cliente ya pagó el link: la renta quedará pagada al confirmarse el pago.', 409);
@@ -280,9 +287,9 @@ export async function linkDePago({ organizacionId, empresaId, anio, precioNeto, 
     const x = await enTransaccion(async (c) => {
       const { rows: [y] } = await c.query(
         `UPDATE renta_contrato SET estado = 'link_enviado', precio_neto = $2, pago_flow_id = $3, link_enviado_at = now(),
-                link_creando_at = NULL, actualizado_por = $4, updated_at = now()
+                link_creando_at = NULL, actualizado_por = $4, updated_at = now(), precio_base = COALESCE(precio_base, $5)
           WHERE id = $1 AND estado NOT IN ('pagada', 'contratada') RETURNING *`,
-        [k.id, neto, r.pago.id, nombre(usuario)]);
+        [k.id, neto, r.pago.id, nombre(usuario), base]);
       if (y) {
         await anotarEvento(c, {
           organizacionId, empresaId, anio, tipo: 'servicio', usuario,
@@ -296,11 +303,11 @@ export async function linkDePago({ organizacionId, empresaId, anio, precioNeto, 
     // igual quedó: se avisa y se puede mandar a mano (copiar / WhatsApp).
     const correoEnviado = deps.sinCorreo === true ? false : await mandarAlCliente({
       ctx: { organizacionId, empresaId, anio }, correos: [para], que: 'el link de pago',
-      ...correoLinkPago({ anio, razonSocial: emp.razon_social, enlace: r.enlace, neto }),
+      ...correoLinkPago({ anio, razonSocial: emp.razon_social, enlace: r.enlace, neto, alza }),
     });
     return {
       enlace: r.enlace, neto, total, correo: para, reutilizado: Boolean(r.reutilizado), correoEnviado,
-      mensaje: mensajeLinkPago({ anio, enlace: r.enlace, razonSocial: emp.razon_social, neto }),
+      mensaje: mensajeLinkPago({ anio, enlace: r.enlace, razonSocial: emp.razon_social, neto, alza }),
     };
   } finally {
     await pool.query(`UPDATE renta_contrato SET link_creando_at = NULL WHERE id = $1 AND link_creando_at IS NOT NULL`, [k.id]).catch(() => {});
@@ -744,7 +751,7 @@ export async function abonosParaRenta({ organizacionId, empresaId, anio }) {
   const propia = await empresaPropia(organizacionId);
   if (!propia) return { abonos: [], sinCartola: true };
   const { rows: [e] } = await pool.query(
-    `SELECT e.razon_social, rc.precio_neto, ant.precio_neto AS anterior
+    `SELECT e.razon_social, rc.precio_neto, rc.precio_base, ant.precio_neto AS anterior, ${SQL_CLIENTE_MENSUAL} AS cliente_mensual
        FROM empresa e
        LEFT JOIN renta_contrato rc ON rc.empresa_id = e.id AND rc.anio_tributario = $2
        LEFT JOIN LATERAL (SELECT x.precio_neto FROM renta_contrato x WHERE x.empresa_id = e.id AND x.anio_tributario < $2
@@ -758,11 +765,15 @@ export async function abonosParaRenta({ organizacionId, empresaId, anio }) {
         AND m.fecha >= CURRENT_DATE - 120
         AND NOT EXISTS (SELECT 1 FROM renta_contrato rc WHERE rc.movimiento_id = m.id)
       ORDER BY m.fecha DESC LIMIT 400`, [propia.id]);
-  const precio = Number(e.precio_neto || e.anterior) || null;
+  const base = precioBaseRenta({ precioBase: e.precio_base, clienteMensual: e.cliente_mensual });
+  const precio = Number(e.precio_neto || (base ? null : e.anterior)) || null;
+  // Con lista de precios, el abono calza con el precio del mes en que llegó.
+  const calza = (m) => [precio, precioRentaDelMes(base, m.fecha, anio)]
+    .some((p) => p && totalConIva(p) === Math.round(m.abono));
   const abonos = rows.map((m) => ({
     ...m, neto: netoDeTotal(m.abono),
     nombra: glosaNombraA(m.descripcion, e.razon_social),
-    calzaPrecio: Boolean(precio) && totalConIva(precio) === Math.round(m.abono),
+    calzaPrecio: calza(m),
   })).filter((m) => m.neto && (m.nombra || m.calzaPrecio))
     .sort((a, b) => (b.nombra - a.nombra) || (b.calzaPrecio - a.calzaPrecio) || b.fecha.localeCompare(a.fecha))
     .slice(0, 20);
@@ -969,7 +980,7 @@ export async function filasPanel({ organizacionId, anio, visibles }) {
             f.version, f.created_at AS enviado_at, f.revisado_at, f.revisado_por,
             COALESCE(a.n, 0)::int AS aperturas, a.primera AS abierto_at,
             h.tipo AS ultimo_tipo, h.texto AS ultimo_texto, h.created_at AS ultimo_at,
-            rc.estado AS contrato_estado, rc.via, rc.precio_neto, rc.link_enviado_at, rc.pagado_at, rc.contratada_at,
+            rc.estado AS contrato_estado, rc.via, rc.precio_neto, rc.precio_base, rc.link_enviado_at, rc.pagado_at, rc.contratada_at,
             rc.doc_estado, rc.doc_folio, rc.doc_error, rc.etapa, rc.medio_pago,
             pf.estado AS pago_estado, pf.commerce_order,
             CASE WHEN pf.estado = 'pendiente' AND (pf.vence_at IS NULL OR pf.vence_at > now()) THEN pf.url END AS link_url,
@@ -998,14 +1009,16 @@ export async function filasPanel({ organizacionId, anio, visibles }) {
            OR (rc.id IS NULL AND e.contrato_renta IS TRUE)
            OR f.version IS NOT NULL OR a.n > 0 )
       ORDER BY e.razon_social`, [organizacionId || null, anio, visibles]);
-  return rows.map(({ rut_encrypted, contrato_renta, cliente_mensual, contrato_estado, precio_anterior, ...c }) => {
+  return rows.map(({ rut_encrypted, contrato_renta, cliente_mensual, contrato_estado, precio_anterior, precio_base, ...c }) => {
+    const base = precioBaseRenta({ precioBase: precio_base, clienteMensual: cliente_mensual });
     const servicio = estadoServicio({ estado: contrato_estado === 'cancelada' ? null : contrato_estado, contratoRentaFicha: contrato_renta === true && !contrato_estado });
     return {
-      ...c, rut: rutLegible(rut_encrypted), clienteMensual: cliente_mensual, servicio,
+      ...c, precio_base: base, precio_de_lista: Boolean(precio_base), rut: rutLegible(rut_encrypted), clienteMensual: cliente_mensual, servicio,
       grupo: grupoServicio({ estado: servicio, clienteMensual: cliente_mensual }),
       linkVigente: Boolean(c.link_url),
-      // El de este año si ya se mandó un link; si no, el pactado del año anterior.
-      precioSugerido: precioSugerido({ precioNeto: c.precio_neto ?? precio_anterior }),
+      // El de la lista al mes de hoy; sin lista, el de este año si ya se mandó
+      // un link y si no, el pactado del año anterior.
+      precioSugerido: precioRentaSugerido({ precioBase: base, precioNeto: c.precio_neto, anterior: precio_anterior, anioTributario: anio }),
     };
   });
 }
