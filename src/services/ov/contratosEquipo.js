@@ -137,10 +137,10 @@ export async function prepararDesdeEmpresa(organizacionId, empresaId, { hoy = ho
   // El plan que tiene hoy, con su vencimiento (exacto o estimado, ver arriba).
   const actuales = await planesOvConVencimiento(pool, organizacionId, { empresaId: e.id, hoy });
   const actual = actuales.filter((x) => x.vence).sort((a, b) => b.vence.localeCompare(a.vence))[0] || actuales[0] || null;
-  // La renovación empieza el día después del vencimiento, y nunca antes de hoy:
-  // el contrato no cubre fechas pasadas (cláusula 7ª, «sin cobertura retroactiva»).
+  // La renovación empieza el día después del vencimiento, aunque ya haya pasado
+  // (renovación atrasada, 10-12-2026), salvo que venciera hace más de un año.
   const vence = actual?.vence || finAnterior;
-  const inicio = vence && sumarDias(vence, 1) > hoy ? sumarDias(vence, 1) : hoy;
+  const inicio = vence && sumarDias(vence, 1) >= sumarDias(hoy, -366) ? sumarDias(vence, 1) : hoy;
   return {
     empresa: { id: e.id, razonSocial: e.razon_social, rut: rutParaMostrar(decrypt(e.rut_encrypted)), giroCrm: e.giro || null },
     datos,
@@ -302,7 +302,12 @@ export function validarContrato(entrada = {}, { hoy = hoyChile() } = {}) {
   if (plan && precioNeto === plan.neto) precioNeto = null;   // el de lista no es «pactado»
   const inicio = String(entrada.inicio || '');
   if (!ES_DIA.test(inicio) || Number.isNaN(Date.parse(`${inicio}T12:00:00Z`))) errores.inicio = 'Elige la fecha de inicio.';
-  else if (inicio < hoy) errores.inicio = 'El inicio no puede ser anterior a hoy: el contrato no cubre fechas pasadas (cláusula 7ª).';
+  // RENOVACIÓN ATRASADA (10-12-2026, Matías): el cliente siguió usando la
+  // dirección después de vencer y renueva tarde; la renovación parte el día
+  // después del vencimiento, aunque ya pasó, para que no quede un hueco. Solo la
+  // renovación, y hasta un año atrás. Un contrato nuevo sigue partiendo desde hoy.
+  else if (inicio < hoy && motivo !== 'renovacion') errores.inicio = 'El inicio de un contrato nuevo no puede ser anterior a hoy. Si el cliente ya tenía oficina, márcalo como «Renovación».';
+  else if (inicio < sumarDias(hoy, -366)) errores.inicio = 'Una renovación no puede partir hace más de un año.';
   else if (inicio > sumarDias(hoy, 366)) errores.inicio = 'El inicio no puede ser en más de un año.';
   const acuerdos = String(entrada.acuerdos ?? '').replace(/\r/g, '').trim();
   if (acuerdos.length > MAX_ACUERDOS) errores.acuerdos = `Los acuerdos especiales no pueden pasar de ${MAX_ACUERDOS} caracteres.`;

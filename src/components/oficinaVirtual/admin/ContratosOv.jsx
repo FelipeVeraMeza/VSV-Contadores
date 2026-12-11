@@ -260,8 +260,9 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
 
   const empezarCorreccion = () => {
     setCorrigiendo(true); setErrores({}); setAnuladoEnMigrup(false); setPedirMigrup(null);
-    // El contrato no cubre fechas pasadas (cláusula 7ª): el corregido parte hoy.
-    if (inicio < hoy) { setInicio(hoy); setCambios(true); }
+    // Un contrato nuevo no parte en el pasado: el corregido parte hoy. Una
+    // renovación atrasada sí puede (10-12-2026), así que conserva su inicio.
+    if (inicio < hoy && motivo !== 'renovacion') { setInicio(hoy); setCambios(true); }
   };
   const dejarCorreccion = () => { setCorrigiendo(false); setConfirmarAnular(null); setErrores({}); aplicarGuardado(guardado); };
 

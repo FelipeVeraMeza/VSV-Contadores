@@ -79,12 +79,18 @@ describe('Lo que manda el editor se valida', async () => {
   test('Q11 C · sin motivo ni plazo', () => { const e = errores({ ...ENTRADA, motivo: 'otro', meses: 24 }); assert.ok(e.motivo); assert.ok(e.meses); });
   test('Q12 C · un precio de $500 no', () => assert.ok(errores({ ...ENTRADA, precioNeto: 500 }).precioNeto));
   test('Q13 P · el precio de lista no queda como «pactado»', () => assert.equal(validarContrato({ ...ENTRADA, precioNeto: '105.000' }, { hoy }).precioNeto, null));
-  test('Q14 C · un inicio de hace 3 meses no', () => assert.ok(errores({ ...ENTRADA, inicio: sumarDias(hoy, -90) }).inicio));
+  test('Q14 C · un contrato nuevo de hace 3 meses no', () => assert.ok(errores({ ...ENTRADA, motivo: 'nuevo', inicio: sumarDias(hoy, -90) }).inicio));
   test('Q15 C · los datos del cliente se revisan como en la landing (RUT malo)', () => assert.ok(errores({ ...ENTRADA, datos: { ...ENTRADA.datos, rutEmpresa: `${rutPrueba(77990999).slice(0, -1)}${rutPrueba(77990999).endsWith('1') ? '2' : '1'}` } }).rutEmpresa));
   test('Q16 C · acuerdos de más de 4000 caracteres no', () => assert.ok(errores({ ...ENTRADA, acuerdos: 'x'.repeat(4001) }).acuerdos));
-  // Cláusula 7ª: «sin cobertura retroactiva del período intermedio».
-  test('Q17 C · ni siquiera ayer: el contrato no cubre fechas pasadas', () => assert.match(errores({ ...ENTRADA, inicio: sumarDias(hoy, -1) }).inicio || '', /fechas pasadas/));
+  test('Q17 C · un contrato nuevo, ni siquiera ayer', () => assert.match(errores({ ...ENTRADA, motivo: 'nuevo', inicio: sumarDias(hoy, -1) }).inicio || '', /contrato nuevo/));
   test('Q18 P · hoy sí', () => assert.equal(validarContrato({ ...ENTRADA, inicio: hoy }, { hoy }).inicio, hoy));
+  // Renovación atrasada (10-12-2026): parte el día después del vencimiento, aunque ya pasó.
+  test('Q18b P · una renovación que parte hace 36 días sí, y el fin se cuenta desde ese inicio', () => {
+    const inicio = sumarDias(hoy, -36);
+    const x = validarContrato({ ...ENTRADA, meses: 12, inicio }, { hoy });
+    assert.equal(x.inicio, inicio); assert.equal(x.fin, finDeVigencia(inicio, 12));
+  });
+  test('Q18c C · una renovación de hace más de un año no', () => assert.match(errores({ ...ENTRADA, inicio: sumarDias(hoy, -400) }).inicio || '', /más de un año/));
 });
 
 // ---------------------------------------------------------------------------
