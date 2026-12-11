@@ -9,7 +9,7 @@
 // ============================================================================
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Copy, CreditCard, Download, Mail, MessageCircle, Plus, Search, UserPlus } from 'lucide-react';
+import { Bell, Copy, CreditCard, Download, Eye, Mail, MessageCircle, Plus, Search, UserPlus } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import {
     BarraProgreso, Boton, Campo, EtiquetaEstado, Modal, ModalEstado, PanelLateral, Pildoras, Seccion, clp, fechaCorta, fechaHora, inputCls,
@@ -22,7 +22,7 @@ import { anioDeLaRenta } from '@/lib/rentaFormulario';
 import { formatRut } from '@/lib/rut';
 import { numeroParaWhatsapp } from '@/lib/whatsapp';
 import {
-    abonosRentaApi, altaExternaApi, candidatasRentaApi, clavesRentaApi, descartarExternaApi, enviarRecordatorioApi, externaRentaApi,
+    abonosRentaApi, altaExternaApi, candidatasRentaApi, clavesRentaApi, correosRentaApi, descartarExternaApi, enviarRecordatorioApi, externaRentaApi,
     enviarLinksBloqueApi, progresoLinksBloqueApi, progresoRecordatorioApi, respuestasExternasApi, servicioRentaApi, vistaLinksBloqueApi,
     vistaRecordatorioApi,
 } from '@/services/rentaService';
@@ -150,6 +150,93 @@ const ModalLinkPago = ({ sid, cliente, anio, sugerido, onCerrar }) => {
 };
 
 // ---------------------------------------------------------------------------
+// «VER CORREOS» · 11-12-2026
+// ---------------------------------------------------------------------------
+// «Cuando se marca que pagó y se hace la factura, que le llegue el correo con
+// la clave… y un botón para ver la información» (Felipe). El correo salía, pero
+// por Resend: no queda en «Enviados» de Gmail y la pantalla no decía nada.
+// Acá se ve cada correo de la renta tal cual le llegó al cliente.
+
+/** El aviso después de «Registrar pago»: si salió el correo con la clave y a quién. */
+const avisoDelPago = (data, r) => {
+    const base = data.folio ? 'Pago registrado con su factura' : 'Pago registrado: la factura sale sola';
+    if (!data.bienvenida) return base;
+    if (r.bienvenidaEnviada) {
+        return { title: base, description: `Le llegó «recibimos tu pago» con su clave${r.bienvenidaCorreos?.length ? ` a ${r.bienvenidaCorreos.join(', ')}` : ''}.`, duration: 6000 };
+    }
+    return {
+        variant: 'destructive', duration: 12000, title: `${base}, pero el correo con la clave NO salió`,
+        description: `${r.bienvenidaError || 'Revisa el correo de la ficha del CRM.'} Corrígelo y usa «Enviar clave por correo».`,
+    };
+};
+
+const ESTADO_CORREO = {
+    enviado: ['Enviado', 'bg-emerald-50 text-emerald-700'],
+    fallido: ['No salió', 'bg-red-50 text-red-700'],
+    rebotado: ['Rebotó', 'bg-red-50 text-red-700'],
+    omitido: ['Omitido', 'bg-slate-100 text-slate-600'],
+    pendiente: ['Pendiente', 'bg-slate-100 text-slate-600'],
+    programado: ['Programado', 'bg-slate-100 text-slate-600'],
+};
+
+const ModalCorreos = ({ sid, cliente, anio, onCerrar }) => {
+    const { data, isLoading, error } = useQuery({
+        queryKey: ['renta-correos', cliente.id, anio],
+        queryFn: () => correosRentaApi(sid, cliente.id, anio),
+        staleTime: 0,
+    });
+    const correos = data?.correos || [];
+    const [elegido, setElegido] = useState(null);
+    const visto = correos.find((c) => c.id === elegido) || correos[0] || null;
+    return (
+        <Modal titulo="Correos de la renta" subtitulo={`${cliente.razonSocial} · lo que le llegó al cliente, tal cual`} onCerrar={onCerrar} ancho="max-w-4xl"
+            pie={<Boton onClick={onCerrar}>Cerrar</Boton>}>
+            {isLoading && <p className="text-[13px] text-slate-500">Cargando…</p>}
+            {error && <p className="text-[13px] text-red-700">{error.message}</p>}
+            {!isLoading && !error && !correos.length && (
+                <p className="text-[13px] text-slate-600">Todavía no se le ha mandado ningún correo de la renta.</p>
+            )}
+            {correos.length > 0 && (
+                <div className="grid gap-3 md:grid-cols-[260px_1fr]">
+                    <div className="max-h-[60vh] space-y-1 overflow-y-auto">
+                        {correos.map((c) => {
+                            const [txt, cls] = ESTADO_CORREO[c.estado] || [c.estado, 'bg-slate-100 text-slate-600'];
+                            return (
+                                <button key={c.id} type="button" onClick={() => setElegido(c.id)}
+                                    className={`w-full rounded-lg border px-3 py-2 text-left text-[12px] ${visto?.id === c.id ? 'border-[#199b4d] bg-emerald-50/40' : 'border-[#efe8dd] hover:bg-slate-50'}`}>
+                                    <span className="flex items-center justify-between gap-2 text-slate-500">
+                                        {fechaHora(c.fecha)}<span className={`rounded px-1.5 py-0.5 text-[10px] ${cls}`}>{txt}</span>
+                                    </span>
+                                    <span className="mt-0.5 block font-medium text-slate-800">{c.asunto}</span>
+                                    <span className="block truncate text-slate-500">{c.para}</span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                    {visto && (
+                        <div className="min-w-0 space-y-2">
+                            <div className="text-[12px] text-slate-600">
+                                <p><strong className="text-slate-800">{visto.asunto}</strong></p>
+                                <p>Para: {visto.para} · {fechaHora(visto.fecha)}</p>
+                                {visto.motivo && <p className="text-red-700">{visto.motivo}</p>}
+                                {visto.reconstruido && (
+                                    <p className="mt-1 rounded bg-amber-50 px-2 py-1 text-amber-900">
+                                        Rearmado con la misma plantilla y su clave: este correo no se guarda tal cual porque lleva la clave del cliente.
+                                    </p>
+                                )}
+                            </div>
+                            {visto.html
+                                ? <iframe title="Correo" sandbox="" srcDoc={visto.html} className="h-[55vh] w-full rounded-lg border border-[#efe8dd] bg-white" />
+                                : <p className="text-[13px] text-slate-500">No quedó guardado el cuerpo de este correo.</p>}
+                        </div>
+                    )}
+                </div>
+            )}
+        </Modal>
+    );
+};
+
+// ---------------------------------------------------------------------------
 // EL SERVICIO EN EL DETALLE DE UN CLIENTE
 // ---------------------------------------------------------------------------
 const TEXTO_FACTURA = {
@@ -168,8 +255,11 @@ export const SeccionServicio = ({ sid, cliente, contrato, anio }) => {
         setOcupado(que);
         try {
             const r = await servicioRentaApi(sid, cliente.id, accion, { anio, ...data });
+            // `ok` puede ser una función: el aviso depende de la respuesta (p. ej. si salió el correo).
+            const listo = typeof ok === 'function' ? ok(r) : ok;
             if (r.aviso) toast({ title: 'Atención', description: r.aviso, duration: 9000 });
-            else if (ok) toast({ title: ok, duration: 2000 });
+            else if (listo && typeof listo === 'object') toast(listo);
+            else if (listo) toast({ title: listo, duration: 2000 });
             await refrescar();
             setModal(null);
         } catch (e) {
@@ -258,10 +348,12 @@ export const SeccionServicio = ({ sid, cliente, contrato, anio }) => {
                     )}
                     {!servicioContratado(estado) && <Boton onClick={() => setModal('contratar')}>Marcar contratada</Boton>}
                     {contrato && servicioContratado(contrato.estado) && (
-                        <Boton cargando={ocupado === 'bienvenida'} onClick={() => hacer('bienvenida', 'bienvenida', {}, 'Correo enviado')}>
-                            <Mail size={13} /> {contrato.bienvenidaAt ? 'Reenviar formulario' : 'Mandar formulario por correo'}
+                        <Boton cargando={ocupado === 'bienvenida'}
+                            onClick={() => hacer('bienvenida', 'bienvenida', {}, (r) => ({ title: 'Correo enviado', description: `Le llegó la clave y el formulario a ${(r.correos || []).join(', ')}.`, duration: 5000 }))}>
+                            <Mail size={13} /> {contrato.bienvenidaAt ? 'Reenviar clave por correo' : 'Enviar clave por correo'}
                         </Boton>
                     )}
+                    {contrato && <Boton onClick={() => setModal('correos')}><Eye size={13} /> Ver correos</Boton>}
                     {estado && estado !== 'cancelada' && estado !== 'pagada' && !pagoRegistrado && <Boton peligro onClick={() => setModal('cancelar')}>Cancelar renta</Boton>}
                     {((!contrato && !cliente.servicio) || contrato?.estado === 'cancelada') && (
                         <Boton cargando={ocupado === 'agregar'} onClick={() => hacer('agregar', 'agregar', {}, 'Agregada a la renta')}>Agregar a la renta</Boton>
@@ -281,8 +373,9 @@ export const SeccionServicio = ({ sid, cliente, contrato, anio }) => {
             {modal === 'pago' && (
                 <ModalPago sid={sid} cliente={cliente} anio={anio} sugerido={contrato?.precioNeto || cliente.precioSugerido} ocupado={ocupado === 'pago'}
                     onCerrar={() => setModal(null)}
-                    onConfirmar={(data) => hacer('pago', 'pago', data, data.folio ? 'Pago registrado con su factura' : 'Pago registrado: la factura sale sola')} />
+                    onConfirmar={(data) => hacer('pago', 'pago', data, (r) => avisoDelPago(data, r))} />
             )}
+            {modal === 'correos' && <ModalCorreos sid={sid} cliente={cliente} anio={anio} onCerrar={() => setModal(null)} />}
             {modal === 'folio' && <ModalFolio onCerrar={() => setModal(null)} onConfirmar={(folio) => hacer('folio', 'folio', { folio }, 'Folio anotado')} />}
             {contrato && servicioContratado(contrato.estado) && (
                 <Etapas contrato={contrato} cliente={cliente} ocupado={ocupado === 'etapa'}

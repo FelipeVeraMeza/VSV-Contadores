@@ -14,6 +14,8 @@ export const vistaLinksBloqueApi = (sid, anio, empresaIds) => post('/renta/links
 export const enviarLinksBloqueApi = (sid, anio, empresaIds) => post('/renta/links', sid, { anio, empresaIds });
 export const progresoLinksBloqueApi = (sid) => leer(fetchWithAuth('/renta/links/progreso', sid));
 export const abonosRentaApi = (sid, empresaId, anio) => leer(fetchWithAuth(`/renta/clientes/${empresaId}/abonos?anio=${anio}`, sid));
+// «Ver correos» de la renta de un cliente (11-12-2026).
+export const correosRentaApi = (sid, empresaId, anio) => leer(fetchWithAuth(`/renta/clientes/${empresaId}/correos?anio=${anio}`, sid));
 export const candidatasRentaApi = (sid, q, anio) => leer(fetchWithAuth(`/renta/candidatas?anio=${anio}&q=${encodeURIComponent(q)}`, sid));
 export const vistaRecordatorioApi = (sid, tipo, anio) => leer(fetchWithAuth(`/renta/recordatorios?tipo=${tipo}&anio=${anio}`, sid));
 export const enviarRecordatorioApi = (sid, data) => post('/renta/recordatorios', sid, data);

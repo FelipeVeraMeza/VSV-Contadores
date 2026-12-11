@@ -13,7 +13,7 @@ import {
 } from '../controllers/rentaFormulario.controllers.js';
 import {
     agregarRenta, contratarRenta, cancelarRenta, linkPagoRenta, revisarPagoRenta, reintentarFacturaRenta, anotarFolioRenta,
-    pagoRenta, abonosRenta, etapaRentaCliente, bienvenidaRenta, candidatasRenta, vistaRecordatorio, enviarRecordatorio, progresoRecordatorio,
+    pagoRenta, abonosRenta, correosRenta, etapaRentaCliente, bienvenidaRenta, candidatasRenta, vistaRecordatorio, enviarRecordatorio, progresoRecordatorio,
     detalleExterna, altaExterna, descartarExternaRenta, respuestasExternas, vistaLinksBloque, enviarLinksBloque, progresoLinksBloque,
 } from '../controllers/rentaServicio.controllers.js';
 
@@ -49,6 +49,7 @@ router.post('/clientes/:empresaId/servicio/reintentar-factura', uuidValido('empr
 router.post('/clientes/:empresaId/servicio/folio', uuidValido('empresaId'), anotarFolioRenta);
 router.post('/clientes/:empresaId/servicio/pago', uuidValido('empresaId'), pagoRenta);
 router.get('/clientes/:empresaId/abonos', uuidValido('empresaId'), abonosRenta);
+router.get('/clientes/:empresaId/correos', uuidValido('empresaId'), correosRenta);
 router.post('/clientes/:empresaId/servicio/etapa', uuidValido('empresaId'), etapaRentaCliente);
 router.post('/clientes/:empresaId/servicio/bienvenida', uuidValido('empresaId'), bienvenidaRenta);
 

@@ -785,6 +785,9 @@ describe('El flujo por correo: link, bienvenida, registrar pago e insistencia', 
     const r = await S.registrarPago({ organizacionId: ORG, empresaId: ids.transf, anio, precioNeto: '50.000', nota: 'abono del 03-12', usuario: user });
     assert.equal(r.total, 59500);
     assert.equal(r.bienvenidaEnviada, true);
+    // La pantalla dice a quién le llegó la clave (11-12-2026).
+    assert.ok(Array.isArray(r.bienvenidaCorreos) && r.bienvenidaCorreos.length > 0, 'devuelve a qué correos salió');
+    assert.equal(r.bienvenidaError, null);
     const k = await contrato(ids.transf);
     assert.equal(k.estado, 'contratada');
     assert.equal(k.via, 'manual');

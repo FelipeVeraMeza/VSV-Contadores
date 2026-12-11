@@ -99,7 +99,8 @@ export const pagoRenta = accion(async ({ req, empresaId, anio }) => {
         movimientoId: b.movimientoId || null, folio: b.folio, nota: b.nota, bienvenida: b.bienvenida !== false, usuario: req.user,
     });
     return {
-        aviso: r.aviso || null, bienvenidaEnviada: r.bienvenidaEnviada, facturaPagada: r.facturaPagada,
+        aviso: r.aviso || null, bienvenidaEnviada: r.bienvenidaEnviada, bienvenidaCorreos: r.bienvenidaCorreos,
+        bienvenidaError: r.bienvenidaError, facturaPagada: r.facturaPagada,
         descripcion: `Registró el pago de la renta ${anio - 1}: $${r.neto.toLocaleString('es-CL')} neto (${b.movimientoId ? 'abono de la cartola' : b.medio || 'transferencia'}${b.folio ? `, factura N° ${b.folio}` : ''})`,
     };
 }, { bitacora: 'registrar_pago', mensaje: 'No se pudo registrar el pago.' });
@@ -112,6 +113,17 @@ export const abonosRenta = async (req, res) => {
         return res.json({ success: true, ...(await renta.abonosParaRenta({ organizacionId: org(req), empresaId: e.id, anio: leerAnio(req.query.anio) })) });
     } catch (error) {
         return fallo(res, error, 'No se pudieron leer los abonos.');
+    }
+};
+
+/** «Ver correos»: lo que le llegó al cliente de la renta, tal cual salió (11-12-2026). */
+export const correosRenta = async (req, res) => {
+    try {
+        const e = await empresaDe(req, res);
+        if (!e) return undefined;
+        return res.json({ success: true, ...(await renta.correosDeRenta({ organizacionId: org(req), empresaId: e.id, anio: leerAnio(req.query.anio) })) });
+    } catch (error) {
+        return fallo(res, error, 'No se pudieron leer los correos.');
     }
 };
 

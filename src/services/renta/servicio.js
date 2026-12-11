@@ -742,6 +742,60 @@ export async function mandarBienvenida({ organizacionId, empresaId, anio, usuari
   return { enviado: true, correos };
 }
 
+/**
+ * «Ver correos» (11-12-2026): lo que le llegó al cliente de la renta, tal cual
+ * salió (el cuerpo guardado en correo_envio, con la clave y los links), con
+ * fecha, a quién y si salió. «Le mandé la clave y no veo nada»: el correo sale
+ * por Resend, no por Gmail, así que no queda en «Enviados» de nadie; acá sí.
+ * Entra la factura de la renta (mismo folio) aunque el robot no anote la empresa.
+ */
+//
+// El cuerpo de la bienvenida NO se guarda en correo_envio (lleva la clave y
+// «Enviados» lo abre cualquier administrador: ver registrarSalida en
+// mensajes_facturador_masivo.mjs). Se rearma aquí con la misma plantilla y la
+// clave de la renta, y la pantalla dice que es una reconstrucción.
+export async function correosDeRenta({ organizacionId, empresaId, anio }) {
+  const { rows: [x] } = await pool.query(
+    `SELECT e.email_corporativo, e.razon_social, e.rut_encrypted, rc.doc_folio, rc.acceso_encrypted,
+            EXISTS (SELECT 1 FROM renta_evento ev WHERE ev.empresa_id = e.id AND ev.anio_tributario = $2
+                     AND ev.tipo = 'pago' AND ev.texto LIKE '%que ya existía%') AS factura_existia
+       FROM empresa e LEFT JOIN renta_contrato rc ON rc.empresa_id = e.id AND rc.anio_tributario = $2
+      WHERE e.id = $1 AND e.organizacion_id IS NOT DISTINCT FROM $3::uuid`, [empresaId, anio, organizacionId || null]);
+  if (!x) throw new ErrorRenta('Esa empresa no existe.', 404);
+  const folio = x.doc_folio ? String(x.doc_folio).trim() : null;
+  const { rows } = await pool.query(
+    `SELECT id, created_at, destinatario, asunto_final, cuerpo_final, estado, motivo
+       FROM correo_envio
+      WHERE COALESCE(es_prueba, false) = false
+        AND created_at >= now() - interval '400 days'
+        AND (empresa_id = $1 OR ($2::text IS NOT NULL AND TRIM(folio) = $2 AND lower(destinatario) = ANY($3::text[])))
+        AND (asunto_final ILIKE '%renta%' OR ($2::text IS NOT NULL AND TRIM(folio) = $2))
+      ORDER BY created_at DESC LIMIT 30`, [empresaId, folio, correosDe(x.email_corporativo)]);
+  // La bienvenida se reconoce por su asunto (el de correoBienvenida para este año).
+  const asuntoBienvenida = correoBienvenida({ anio, razonSocial: x.razon_social, enlaceFormulario: '' }).asunto;
+  let bienvenidaHtml;
+  const rearmarBienvenida = () => {
+    if (bienvenidaHtml === undefined) {
+      const clave = x.acceso_encrypted ? decrypt(x.acceso_encrypted) : null;
+      bienvenidaHtml = correoBienvenida({
+        anio, razonSocial: x.razon_social, enlaceFormulario: enlaceFormularioRut(decrypt(x.rut_encrypted), clave),
+        enlaceReunion: enlaceReunion(), facturaAparte: !x.factura_existia, clave,
+      }).cuerpo;
+    }
+    return bienvenidaHtml;
+  };
+  return {
+    correos: rows.map((r) => {
+      const rearmado = !r.cuerpo_final && r.asunto_final === asuntoBienvenida;
+      return {
+        id: r.id, fecha: r.created_at, para: r.destinatario, asunto: r.asunto_final || '(sin asunto)',
+        html: r.cuerpo_final || (rearmado ? rearmarBienvenida() : null), reconstruido: rearmado,
+        estado: r.estado, motivo: r.motivo || null,
+      };
+    }),
+  };
+}
+
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
@@ -877,14 +931,20 @@ export async function registrarPago({
     programarFactura(r.contrato.id);
   }
   let bienvenidaEnviada = false;
+  let bienvenidaCorreos = [];
+  let bienvenidaError = null;
   if (bienvenida) {
     // Pagó primero: NO le llega el link de pago, solo «recibimos tu pago» y el
     // formulario. Si la factura ya la tenía, no se le anuncia otra.
-    bienvenidaEnviada = await mandarBienvenida({ organizacionId, empresaId, anio, facturaAparte: !f })
-      .then((b) => b.enviado || b.yaEnviada).catch(() => false);
+    // La pantalla dice si salió y a quién (11-12-2026): antes no decía nada.
+    const b = await mandarBienvenida({ organizacionId, empresaId, anio, facturaAparte: !f, usuario })
+      .catch((e) => ({ error: e.message }));
+    bienvenidaEnviada = Boolean(b.enviado || b.yaEnviada);
+    bienvenidaCorreos = b.correos || [];
+    bienvenidaError = b.error || null;
   }
   const { neto } = r;
-  return { contrato: r.contrato, aviso: r.aviso, neto, total: totalConIva(neto), facturaPagada: pagada, bienvenidaEnviada };
+  return { contrato: r.contrato, aviso: r.aviso, neto, total: totalConIva(neto), facturaPagada: pagada, bienvenidaEnviada, bienvenidaCorreos, bienvenidaError };
 }
 
 // ---------------------------------------------------------------------------
