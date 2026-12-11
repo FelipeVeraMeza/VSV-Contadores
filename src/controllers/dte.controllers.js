@@ -6,7 +6,7 @@ import { crear_cliente } from '../controllers/clientes.controllers.js';
 // 🤖 IMPORTACIÓN DE ROBOTS PUPPETEER
 // ==========================================
 // Robots para Factura Electrónica (DTE 33)
-import { emitirFacturaPuppeteer, estadoFacturaManual } from '../components/facturacion/scripts/factura_manual.mjs';
+import { emitirFacturaPuppeteer, estadoFacturaManual, cancelacionManual } from '../components/facturacion/scripts/factura_manual.mjs';
 import { emitirLotePuppeteer, estadoRobot, detenerRobot } from '../components/facturacion/scripts/factura_masiva.mjs';
 import { reenviarCorreoIndividual, reenviarCorreosMasivo } from '../components/facturacion/scripts/revisar para envios/mensajes_facturador_masivo.mjs';
 import { obtenerDestinatariosRecordatorio, enviarRecordatoriosPago, estadoRecordatorio, fechaSuspensionDe } from '../components/facturacion/scripts/revisar para envios/recordatorio_pago.mjs';
@@ -132,6 +132,22 @@ export const detenerLoteController = (req, res) => {
     detenerRobot();
     return res.json({ ok: true, message: 'Orden de detención enviada (DTE 33).' });
 };
+// CANCELAR LA FACTURA INDIVIDUAL · 11-12-2026 (ver cancelacionManual en
+// factura_manual.mjs). Solo antes de «Firmar y enviar»: desde ahí la factura
+// puede existir en el SII y el robot tiene que terminar de guardarla.
+let manualEnCurso = false;
+export const cancelarManualController = (req, res) => {
+    if (!manualEnCurso || !robotEsMio('manual33', req)) {
+        return res.status(409).json({ ok: false, message: 'No hay una factura de tu organización emitiéndose.' });
+    }
+    if (estadoFacturaManual.enviado) {
+        return res.status(409).json({ ok: false, message: 'Ya no se puede cancelar: el robot envió la factura al SII y está terminando de guardarla.' });
+    }
+    cancelacionManual.pedida = true;
+    estadoFacturaManual.cancelando = true;
+    return res.json({ ok: true, message: 'Cancelando: el robot se detiene antes de firmar.' });
+};
+
 export const detenerLoteExentaController = (req, res) => {
     if (!robotEsMio('lote34', req)) return res.status(409).json({ ok: false, message: 'No hay un lote de tu organización en curso.' });
     detenerRobotExenta();
@@ -339,6 +355,9 @@ export const emitirManualController = async (req, res) => {
         const sii = await tomarSiiPara(req, res, 'factura afecta (33)');
         if (!sii) return;
         duenoRobot.manual33 = orgDe(req);
+        manualEnCurso = true;
+        cancelacionManual.pedida = false;
+        Object.assign(estadoFacturaManual, { cancelando: false, enviado: false });
 
         console.log("🤖 Iniciando Robot para FACTURA AFECTA (33)...");
         try {
@@ -362,6 +381,8 @@ export const emitirManualController = async (req, res) => {
                 break;
             } catch (e) {
                 ultimoError = e;
+                // Cancelada a pedido: no es un fallo y no se reintenta.
+                if (e.cancelada) break;
                 fallos.push(`Intento ${intento}${e.paso ? ` (${e.paso})` : ''}: ${mensajeSeguro(e)}`);
                 if (e.enviadoAlSii || intento === INTENTOS_EMISION) break;
                 console.log(`🔁 Factura 33: falló el intento ${intento}/${INTENTOS_EMISION} (${e.message}). Reintentando en ${ESPERA_REINTENTO_MS / 1000}s...`);
@@ -370,8 +391,23 @@ export const emitirManualController = async (req, res) => {
                     paso: `Falló el intento ${intento}: se reintenta solo en ${ESPERA_REINTENTO_MS / 1000} s`,
                     fallosPrevios: [...fallos],
                 });
-                await new Promise(r => setTimeout(r, ESPERA_REINTENTO_MS));
+                // La espera se corta si cancelan mientras tanto.
+                const hasta = Date.now() + ESPERA_REINTENTO_MS;
+                while (Date.now() < hasta && !cancelacionManual.pedida) await new Promise(r => setTimeout(r, 300));
+                if (cancelacionManual.pedida) {
+                    ultimoError = Object.assign(new Error('Cancelaste la emisión antes de firmar: la factura NO se emitió.'), { cancelada: true });
+                    break;
+                }
             }
+        }
+        if (ultimoError?.cancelada) {
+            await registrar(req, {
+                modulo: 'facturacion', accion: 'emitir_factura', entidad: 'documento', entidadId: null,
+                descripcion: `Factura afecta (33) a ${datosFactura.rutReceptor} · cancelada por el usuario antes de firmar`,
+                resultado: 'error',
+                detalle: { tipoDte: 33, rutReceptor: datosFactura.rutReceptor, empresaId, cancelada: true, fallos },
+            }).catch(() => {});
+            return res.status(409).json({ ok: false, cancelada: true, error: ultimoError.message, enviadoAlSii: false });
         }
         if (ultimoError) {
             await registrar(req, {
@@ -430,6 +466,9 @@ export const emitirManualController = async (req, res) => {
         }
         return res.status(200).json(result);
         } finally {
+            manualEnCurso = false;
+            cancelacionManual.pedida = false;
+            estadoFacturaManual.cancelando = false;
             soltarCuenta(sii.clave);
         }
 

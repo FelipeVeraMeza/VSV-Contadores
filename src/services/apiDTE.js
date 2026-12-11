@@ -122,6 +122,7 @@ export async function enviarDteABackend(dteJson) {
 
 // Avance de la factura INDIVIDUAL, para que la pantalla diga en qué paso va.
 export const getProgresoManual   = ()        => dteFetch('/progreso-manual');
+export const cancelarManual      = ()        => dteFetch('/cancelar-manual', { method: 'POST' });
 
 // Descargar el PDF de un folio. El servidor lo va a buscar al SII en el momento;
 // no hay copia guardada, así que esto tarda entre 30 y 90 segundos.

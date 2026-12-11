@@ -11,6 +11,8 @@ import { BASE_APP, rutaSinBase } from '@/lib/rutaApp';
 // de la app es el CRM, como en Vercel.
 const landingEnLaRaiz = () => esDominioOficinaVirtual() && !BASE_APP;
 import ErrorDePantalla from '@/components/ui/ErrorDePantalla';
+// La factura que se está emitiendo, visible en cualquier página (11-12-2026).
+import BarraEmisionEnCurso from '@/components/facturacion/BarraEmisionEnCurso';
 
 const LoginPage = lazy(() => import('../components/autenticacion/LoginPage.jsx'));
 const RegisterPage = lazy(() => import('../components/autenticacion/RegisterPage'));
@@ -184,6 +186,7 @@ function App() {
       </Suspense>
       </ErrorDePantalla>
       <Toaster />
+      <BarraEmisionEnCurso />
     </>
   );
 }

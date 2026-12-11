@@ -60,12 +60,35 @@ const limpiarYTipar = async (page, selector, texto) => {
 // que no dice en que va ni si sigue viva. Ahora nombra el paso actual.
 // ============================================================================
 export const estadoFacturaManual = {
-    activo: false, paso: '', numero: 0, total: 12,
+    activo: false, enviado: false, paso: '', numero: 0, total: 12,
     avisoCorreo: null, avisoCobro: null, rutaPdf: null, nombrePdf: null,
     folio: null, error: null, iniciado: null,
 };
 
+// ============================================================================
+// CANCELAR LA FACTURA INDIVIDUAL · 11-12-2026
+// ----------------------------------------------------------------------------
+// Matías pidió un botón de cancelar. Solo vale ANTES de que el robot apriete
+// «Firmar y enviar» (`enviado`): desde ese clic la factura puede existir en el
+// SII, y cortar ahí dejaría un documento emitido sin folio ni cobro en la base.
+//
+// El robot no se puede interrumpir a media espera de Puppeteer, así que mira el
+// pedido en cada cambio de paso y justo antes de firmar. Puede tardar unos
+// segundos en hacer caso; la pantalla lo dice.
+// ============================================================================
+export const cancelacionManual = { pedida: false };
+
+const revisarCancelacion = () => {
+    if (!cancelacionManual.pedida) return;
+    const e = new Error('Cancelaste la emisión antes de firmar: la factura NO se emitió.');
+    e.cancelada = true;
+    throw e;
+};
+
 const paso = (n, texto) => {
+    // Hasta el paso 7 (firmar) se puede cancelar; del 8 en adelante la factura
+    // ya se envió y hay que dejar que el robot termine de guardarla.
+    if (n <= 7) revisarCancelacion();
     estadoFacturaManual.numero = n;
     estadoFacturaManual.paso = texto;
     console.log(`   [${n}/12] ${texto}`);
@@ -93,7 +116,7 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
     try {
         await client.connect();
         console.log("🔌 Búnker PostgreSQL conectado para facturación.");
-        Object.assign(estadoFacturaManual, { activo: true, numero: 0, paso: 'Preparando…', folio: null, error: null, avisoCorreo: null, avisoCobro: null, rutaPdf: null, nombrePdf: null, iniciado: Date.now() });
+        Object.assign(estadoFacturaManual, { activo: true, enviado: false, numero: 0, paso: 'Preparando…', folio: null, error: null, avisoCorreo: null, avisoCobro: null, rutaPdf: null, nombrePdf: null, iniciado: Date.now() });
         paso(1, 'Iniciando el robot');
         console.log('>>> Iniciando Robot de Facturación Inteligente...');
 
@@ -143,6 +166,8 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
                 if (browser) {
                     await browser.close().catch(() => {});
                 }
+                // Cancelar no es «el SII está lento»: se sale sin reintentar.
+                if (error.cancelada) throw error;
                 if (intentosNavegacion < 3) {
                     console.log("⏳ Esperando 5 segundos antes de reintentar con una ventana limpia...");
                     await delay(5000);
@@ -448,7 +473,10 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
         await page.focus('#myPass');
         await page.type('#myPass', credSii.SII_PFX_PASS, { delay: 50 });
         await delay(500);
+        // Última oportunidad de cancelar: después de esta línea se aprieta enviar.
+        revisarCancelacion();
         enviadoAlSii = true;
+        estadoFacturaManual.enviado = true;
         await Promise.all([
             page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 60000 }).catch(() => {}),
             page.evaluate(() => {

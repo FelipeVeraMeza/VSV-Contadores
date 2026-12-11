@@ -22,7 +22,7 @@ import {
     emitirNotaController, // <-- NUEVO CONTROLADOR INTEGRADO
     // Avance y «Detener» de los robots: solo para la organización que los lanzó.
     progresoLoteController, progresoLoteExentaController, progresoManualController,
-    detenerLoteController, detenerLoteExentaController,
+    detenerLoteController, detenerLoteExentaController, cancelarManualController,
     soloLaDuenaDeLaCuenta,
 } from "../controllers/dte.controllers.js";
 
@@ -76,6 +76,8 @@ dteRoutes.get('/progreso-masivo', progresoLoteController);
 // Avance de la factura INDIVIDUAL. Emitir una tarda entre 30 y 90 segundos y
 // hasta ahora la pantalla no podia decir en que paso iba.
 dteRoutes.get('/progreso-manual', progresoManualController);
+// Cancelar la factura individual: solo antes de que el robot firme.
+dteRoutes.post('/cancelar-manual', cancelarManualController);
 
 // ============================================================================
 // DESCARGAR EL PDF DE UN FOLIO  ·  se va a buscar al SII en el momento

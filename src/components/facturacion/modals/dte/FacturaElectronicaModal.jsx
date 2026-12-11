@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { cleanRut } from "@/lib/rut.js";
 import { campoMonto, soloDigitos } from "@/components/facturacion/utils/montos.js";
-import BotonDescargarFolio from "./BotonDescargarFolio.jsx";
+
 import * as XLSX from "xlsx";
 
 // CONTEXTO Y SERVICIOS
@@ -30,11 +30,11 @@ import { getCrmDataApi } from "@/services/crmService.js";
 import * as apiDTE from "@/services/apiDTE.js";
 import { mesPagoSugerido } from "@/lib/vencimiento";
 import { hoyChile } from "@/lib/hoyChile";
-import { falloDeConexion, leerRespuestaEmision } from "@/lib/falloEmision";
+import { emitirEnSegundoPlano, hayEmisionEnCurso } from "@/lib/emisionEnSegundoPlano";
 import { confirmarSiYaEmitida } from "./confirmarDuplicado";
 import SelectorMesPago from "@/components/facturacion/SelectorMesPago";
 import SelectorPlanFactura, { OTRO_CONCEPTO } from './SelectorPlanFactura';
-import { decidirPlan, textoDecision, precioSugerido, planesQueCuentan } from '@/lib/planDeFactura';
+import { decidirPlan, precioSugerido, planesQueCuentan } from '@/lib/planDeFactura';
 import { catalogoApi } from '@/services/crmService';
 
 // --- CONFIGURACIONES ---
@@ -221,21 +221,15 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
   // pagada apenas se emite (fecha y medio), sin ir después al Cobro del Mes.
   const hoyLocal = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
   const [yaPagada, setYaPagada] = useState({ activo: false, medio: 'transferencia', fecha: hoyLocal() });
-  const [resultadoPago, setResultadoPago] = useState(null);
+  // Mientras se revisa si ya tiene factura del mes (antes de entregar la
+  // emisión a la barra de abajo, ver emisionEnSegundoPlano.js).
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isFinished, setIsFinished] = useState(false);
-  const [folioGenerado, setFolioGenerado] = useState(null);
-  // Avance en vivo de la factura individual. El robot va marcando en qué paso
-  // está; sin esto la pantalla solo mostraba un girito y parecía colgada.
-  const [avanceManual, setAvanceManual] = useState({ numero: 0, total: 11, paso: '' });
-  const [segundosEmitiendo, setSegundosEmitiendo] = useState(0);
 
   // PLAN / CONCEPTO DESDE EL CATÁLOGO · 23-10-2026 (ver SelectorPlanFactura).
   const [planesCatalogo, setPlanesCatalogo] = useState([]);
   const [planId, setPlanId] = useState(null);          // id del catálogo, OTRO_CONCEPTO o null
   const [planAccion, setPlanAccion] = useState(null);  // adicional | cambiar | puntual
   const [conceptoLibre, setConceptoLibre] = useState('');
-  const [resultadoPlan, setResultadoPlan] = useState(null);
 
   const [allClientes, setAllClientes] = useState([]); 
   const [searchTerm, setSearchTerm] = useState("");
@@ -347,11 +341,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
   // CARGA INICIAL
   useEffect(() => {
     if (!isOpen) return;
-    setIsFinished(false);
-    setFolioGenerado(null);
     setYaPagada({ activo: false, medio: 'transferencia', fecha: hoyLocal() });
-    setResultadoPago(null);
-    setResultadoPlan(null);
     setPlanId(null); setPlanAccion(null); setConceptoLibre('');
     setEmpresaEncontrada(null); 
     setSearchTerm("");
@@ -843,28 +833,6 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
   };
 
 
-  // Mientras se emite UNA factura, se le pregunta al servidor en qué paso va.
-  // El robot tarda entre 30 y 90 segundos; sin esto la pantalla se veía quieta
-  // y no había forma de saber si seguía viva o se había caído.
-  useEffect(() => {
-    if (!isSubmitting || activeTab !== TABS.UNICA) {
-      setSegundosEmitiendo(0);
-      return;
-    }
-    const arranque = Date.now();
-    const reloj = setInterval(() => {
-      setSegundosEmitiendo(Math.round((Date.now() - arranque) / 1000));
-    }, 1000);
-    const consulta = setInterval(async () => {
-      try {
-        const r = await apiDTE.getProgresoManual();
-        const d = await r.json();
-        if (d && typeof d.numero === 'number') setAvanceManual(d);
-      } catch { /* si no responde, se queda en el último paso conocido */ }
-    }, 1500);
-    return () => { clearInterval(reloj); clearInterval(consulta); };
-  }, [isSubmitting, activeTab]);
-
   const handleSubmitUnica = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     if (!empresaEfectiva) return toast({ variant: "destructive", title: "Falta Cliente", description: "Busca o registra una empresa." });
@@ -879,6 +847,10 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
       return toast({ variant: "destructive", title: "Falta el plan", description: decision.error });
     }
     const planElegido = libre ? null : planesCatalogo.find((x) => x.id === planId);
+    // Una a la vez: el robot del SII no admite dos con la misma cuenta.
+    if (hayEmisionEnCurso()) {
+      return toast({ variant: "destructive", title: "Ya hay una factura emitiéndose", description: "Espera a que termine (la ves abajo a la derecha) o cancélala." });
+    }
 
     setIsSubmitting(true);
     try {
@@ -911,15 +883,15 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
       // ¿Ya tiene factura de este mes? Se pregunta antes de abrir el SII.
       if (!(await confirmarSiYaEmitida(user?.sessionId, empresaEfectiva.id, periodoServicio))) return;
 
-      // «Error SII» a secas no decía nada (27-10-2026): ver src/lib/falloEmision.js.
-      let res;
-      try { res = await apiDTE.emitirManual(payload); } catch { throw falloDeConexion(); }
-      const data = await leerRespuestaEmision(res);
-
-      setFolioGenerado(data.folio);
-      setResultadoPago(yaPagada.activo ? { pagada: data.pagada === true, aviso: data.avisoPago || null } : null);
-      setResultadoPlan(data.plan || data.avisoPlan ? { ...(data.plan || {}), aviso: data.avisoPlan || data.plan?.aviso || null } : null);
-      setIsFinished(true);
+      // EN SEGUNDO PLANO · 11-12-2026: el cuadro se cierra y la barra de abajo
+      // a la derecha muestra el avance, el botón Cancelar y el folio al final.
+      // Antes el cuadro quedaba tapado hasta minuto y medio.
+      const lanzada = emitirEnSegundoPlano({ payload, etiqueta: razonSocialSegura, conPago: yaPagada.activo });
+      if (!lanzada) {
+        return toast({ variant: "destructive", title: "Ya hay una factura emitiéndose", description: "Espera a que termine o cancélala." });
+      }
+      setIsOpen(false);
+      toast({ title: "Emitiendo la factura", description: "Puedes seguir trabajando: el avance se ve abajo a la derecha.", duration: 5000 });
     } catch (err) {
       toast({ variant: "destructive", title: "No se pudo emitir la factura", description: err.message, duration: 30000 });
     } finally {
@@ -933,88 +905,6 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
           activeTab === TABS.MASIVA ? 'max-w-[95vw] lg:max-w-[1250px]' : 'sm:max-w-[800px]'
       }`}>
         
-        {(isSubmitting || isFinished) && activeTab === TABS.UNICA && (
-          <div className="absolute inset-0 z-[100] flex flex-col items-center justify-center bg-black/95 backdrop-blur-md">
-            {!isFinished ? (
-              <div className="flex flex-col items-center gap-6 text-center px-4">
-                <div className="relative">
-                  <Loader2 className="h-20 w-20 animate-spin text-blue-500" />
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <Building2 size={24} className="text-slate-700 animate-pulse" />
-                  </div>
-                </div>
-                {/* Antes acá solo había un girito y un cartel rojo que decía
-                    "SISTEMA BLOQUEADO". Eso no dice en qué va ni si sigue viva,
-                    y emitir tarda entre 30 y 90 segundos: parecía colgada. */}
-                <div className="w-full max-w-md">
-                  <h3 className="text-2xl font-black uppercase italic tracking-widest text-white mb-1 text-center">
-                    Emitiendo la factura
-                  </h3>
-                  <p className="text-slate-400 text-xs text-center mb-5">
-                    Es <b className="text-white">una sola factura</b>
-                    {razonSocialSegura && razonSocialSegura !== '---' ? <> · {razonSocialSegura}</> : null}
-                  </p>
-
-                  <div className="bg-white/10 rounded-xl px-4 py-3 border border-white/15">
-                    <div className="flex items-baseline justify-between mb-2">
-                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                        Paso {avanceManual.numero || 1} de {avanceManual.total || 11}
-                      </span>
-                      <span className="text-[10px] font-mono text-slate-400 tabular-nums">
-                        {segundosEmitiendo}s
-                      </span>
-                    </div>
-                    <div className="h-1.5 bg-white/15 rounded-full overflow-hidden mb-3">
-                      <div className="h-full bg-blue-500 rounded-full transition-all duration-500"
-                           style={{ width: `${Math.round(((avanceManual.numero || 1) / (avanceManual.total || 11)) * 100)}%` }} />
-                    </div>
-                    <p className="text-sm text-white font-bold text-center min-h-[1.4em]">
-                      {avanceManual.paso || 'Preparando…'}
-                    </p>
-                    {/* Reintento automático: qué falló y que se está intentando de nuevo solo. */}
-                    {avanceManual.fallosPrevios?.length > 0 && (
-                      <div className="mt-3 rounded-lg bg-amber-500/15 border border-amber-400/30 px-3 py-2 text-[11px] text-amber-100 leading-relaxed">
-                        <b>Reintentando automáticamente · intento {avanceManual.intento} de {avanceManual.intentos}.</b>
-                        {avanceManual.fallosPrevios.map((f, i) => <div key={i} className="mt-1 opacity-90">{f}</div>)}
-                      </div>
-                    )}
-                  </div>
-
-                  <p className="text-slate-500 text-[11px] text-center mt-4 leading-relaxed">
-                    El robot está trabajando en el portal del SII. Puede tardar
-                    hasta minuto y medio si el SII está lento.
-                    <br />No cierres esta ventana.
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-col items-center gap-6 text-center p-8">
-                <CheckCircle2 className="h-24 w-24 text-emerald-500" />
-                <div>
-                  <h3 className="text-3xl font-black uppercase italic tracking-tighter mb-1">¡Proceso Finalizado!</h3>
-                  <p className="font-mono text-xl text-emerald-600 font-bold">Folio N° {folioGenerado}</p>
-                  {resultadoPlan && (resultadoPlan.plan && ['asignar', 'adicional', 'cambiar'].includes(resultadoPlan.accion)
-                    ? <p className="mt-2 text-sm text-emerald-400">{textoDecision(resultadoPlan.accion, { planNuevo: resultadoPlan.plan, planActual: 'su plan' })}</p>
-                    : null)}
-                  {resultadoPlan?.aviso && <p className="mt-2 text-sm text-amber-300">{resultadoPlan.aviso}</p>}
-                  {resultadoPago && (resultadoPago.pagada
-                    ? <p className="mt-2 text-sm text-emerald-400">Quedó marcada como pagada en el Cobro del Mes.</p>
-                    : <p className="mt-2 text-sm text-amber-300">{resultadoPago.aviso || 'No quedó marcada como pagada: márcala en Cobro del Mes.'}</p>)}
-                </div>
-                {/* Descargar va PRIMERO: es lo que se quiere hacer estando acá.
-                    «Volver al CRM» cierra el cuadro y, con él, la última
-                    oportunidad de bajar el documento sin ir a buscarlo al SII. */}
-                <div className="w-full mt-4 space-y-2">
-                  <BotonDescargarFolio folio={folioGenerado} tipo={33} />
-                  <Button onClick={() => setIsOpen(false)} className="bg-emerald-600 hover:bg-emerald-700 w-full rounded-xl font-black uppercase tracking-widest h-14">
-                    Volver al CRM
-                  </Button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
         <div className="py-6 px-8 flex flex-col h-full overflow-hidden">
           
           <div className="flex-shrink-0">
