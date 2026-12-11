@@ -11,6 +11,17 @@ export const falloDeConexion = () => new Error(`Se cortó la conexión con el se
 
 /** El texto del error a partir de la respuesta (`data` puede ser null si no era JSON). */
 export const textoFalloEmision = (status, data) => {
+  // 401 = la sesión no venía o ya no sirve. En /api/dte lo responde
+  // `requireSession` ANTES del controlador, así que el robot nunca partió y el
+  // documento no se emitió: no hay nada que revisar en el SII. El caso típico
+  // (11-12-2026, Matías): se cerró la sesión en otra pestaña, eso borra el
+  // almacenamiento del navegador y esta pantalla, que seguía abierta, mandó la
+  // petición sin sesión. Antes caía en el texto de abajo, que hablaba de un
+  // reinicio a media emisión y asustaba sin motivo.
+  if (status === 401) {
+    return 'Tu sesión se cerró (por ejemplo, al cerrar sesión en otra pestaña) y el servidor rechazó la petición '
+      + 'antes de llegar al SII: la factura NO se emitió. Recarga la página (F5), vuelve a entrar y emítela de nuevo.';
+  }
   if (!data?.error) {
     return `El servidor no respondió bien (HTTP ${status}${data?.message ? `: ${data.message}` : ''}). `
       + `Puede haberse reiniciado a media emisión. ${REVISAR}`;
