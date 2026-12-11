@@ -452,6 +452,18 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
         let intentosFirma = 0, cajaVisible = false;
         while (intentosFirma < 3 && !cajaVisible) {
             try {
+                // ¿Ya está en la página de firma? (11-12-2026, OV-2026-2555) El
+                // clic en «Firmar» sí había llevado a esa página, pero el cuadro
+                // de la clave tardó más de 4 s; las vueltas siguientes buscaban
+                // el botón de la página ANTERIOR, que ya no existe, y se rendían.
+                // Si el cuadro ya está en la página, solo se le da más tiempo.
+                const enPaginaDeFirma = await page.evaluate(() => !!document.querySelector('#myPass')
+                    || /FIRMA DE DOCUMENTO TRIBUTARIO/i.test(document.body?.innerText || '')).catch(() => false);
+                if (enPaginaDeFirma) {
+                    await page.waitForSelector('#myPass', { visible: true, timeout: 15000 });
+                    cajaVisible = true;
+                    break;
+                }
                 const estadoBoton = await page.evaluate(() => {
                     const btn = document.querySelector('input[name="btnSign"]');
                     if (!btn) return 'no-existe';
@@ -460,7 +472,7 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
                     return 'apretado';
                 });
                 if (estadoBoton === 'apretado') {
-                    await page.waitForSelector('#myPass', { visible: true, timeout: 4000 });
+                    await page.waitForSelector('#myPass', { visible: true, timeout: 10000 });
                     cajaVisible = true;
                     break;
                 }

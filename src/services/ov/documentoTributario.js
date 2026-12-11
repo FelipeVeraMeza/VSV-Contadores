@@ -70,6 +70,9 @@ export function datosParaRobot(s, datos, organizacionId, empresaId = null) {
     telefonoEmisor: '56978278733',
     ciudadReceptor: 'Santiago',
     contactoReceptor: datos.repCorreo,
+    // El giro que el cliente declaró al contratar: el robot lo usa si el SII
+    // no trae ninguno (11-12-2026, ver factura_manual.mjs).
+    giroReceptor: datos.giro || '',
     producto: {
       nombre: plan.plan,
       cantidad: '1',
