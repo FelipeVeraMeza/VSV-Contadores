@@ -5,7 +5,7 @@
 // con los anexos sale solo.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Loader2, Download, Upload, Send, UserPlus, XCircle, RotateCcw, Mail, ExternalLink } from 'lucide-react';
+import { Loader2, Download, Upload, Send, UserPlus, XCircle, RotateCcw, Mail, ExternalLink, Search } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
 import { ovAdmin, descargarBlob } from '@/services/ovApi';
@@ -75,6 +75,15 @@ export default function DetalleSolicitudOv({ id, onCerrar, onCambio }) {
 
   const acciones = s ? [
     s.estado === 'aceptada' && aceptado && <button key="bajar" className={BTN.secundario} onClick={() => descargar(aceptado)}><Download size={13} /> Contrato aceptado</button>,
+    // «Revisar en MiGrup» (11-12-2026): cuando el envío falló. Busca primero y
+    // solo reenvía si el contrato NO está: MiGrup a veces da error y lo crea igual.
+    s.estado === 'aceptada' && s.migrupEstado === 'error' && <button key="revisarMigrup" disabled={!!ocupado} className={BTN.primario}
+      title="Busca el contrato en MiGrup: si ya está, lo liga sin reenviar; si no está, lo vuelve a enviar"
+      onClick={() => window.confirm('Se buscará el contrato en MiGrup.\n\n• Si ya está, queda ligado al expediente y NO se reenvía.\n• Si no está, se vuelve a enviar: Matías lo firma con su certificado y al cliente le llega el correo de MiGrup.\n\n¿Seguir?')
+        && hacer('revisarMigrup', () => ovAdmin.revisarMigrup(sid, id), (r) => (r.encontrado
+          ? `Estaba en MiGrup («${r.estado || '?'}»): quedó ligado, no se reenvió`
+          : r.reenviado ? 'No estaba en MiGrup: se volvió a enviar' : `No estaba en MiGrup y el reenvío falló: ${r.motivo || 'revisa el historial'}`))}>
+      {ocupado === 'revisarMigrup' ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />} Revisar en MiGrup</button>,
     s.estado === 'aceptada' && <button key="migrup" disabled={!!ocupado} className={BTN.secundario} onClick={() => hacer('migrup', () => ovAdmin.migrupEnviado(sid, id), () => 'Marcada como enviada a MiGrup')}>{ocupado === 'migrup' ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Marcar enviado a MiGrup</button>,
     ['aceptada', 'en_firma'].includes(s.estado) && <button key="firmado" disabled={!!ocupado} className={BTN.primario} onClick={() => archivo.current?.click()}>{ocupado === 'firmado' ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />} Subir PDF firmado</button>,
     ['firmada', 'entregada', 'error'].includes(s.estado) && <button key="correo" disabled={!!ocupado} className={BTN.secundario} onClick={() => hacer('correo', () => ovAdmin.reenviarCorreo(sid, id), (r) => r.solicitud?.correoResultado || 'Correo reenviado')}>{ocupado === 'correo' ? <Loader2 size={13} className="animate-spin" /> : <Mail size={13} />} Reenviar correo final</button>,

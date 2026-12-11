@@ -56,6 +56,18 @@ export const reintentarFactura = accion('reintentar_factura', async (req) => {
   const { reintentarFactura: reintentar } = await import('../services/ov/documentoTributario.js');
   return reintentar(org(req), req.params.id, usuario(req), { revisadoSii: req.body?.revisadoSii === true });
 }, () => 'reintento de la factura (revisó el SII)');
+// «Revisar en MiGrup» (11-12-2026): busca el contrato; si está lo liga, si no
+// lo vuelve a enviar. Nunca reenvía algo que ya está (ver firmaMigrup.js).
+export const revisarMigrup = async (req, res) => {
+  try {
+    const { revisarEnMigrup } = await import('../services/ov/firmaMigrup.js');
+    const r = await revisarEnMigrup(org(req), req.params.id, usuario(req));
+    await bitacora(req, 'migrup_revisar', null, r.encontrado
+      ? `revisado en MiGrup: estaba («${r.estado || '?'}»), ligado sin reenviar`
+      : `revisado en MiGrup: no estaba; reenvío ${r.reenviado ? 'hecho' : `fallido (${r.motivo || '?'})`}`);
+    return res.json({ success: true, ...r });
+  } catch (e) { return responderError(res, e, 'revisar en MiGrup'); }
+};
 export const darDeAlta = accion('alta_crm', (req) => adm.darDeAlta(org(req), req.params.id, usuario(req)), () => 'dado de alta en el CRM');
 
 export const reenviarEnlace = async (req, res) => {

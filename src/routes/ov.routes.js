@@ -15,6 +15,8 @@ router.get('/solicitudes', c.listar);
 router.get('/solicitudes/:id', c.detalle);
 router.post('/solicitudes/:id/interna', c.marcarInterna);
 router.post('/solicitudes/:id/migrup-enviado', c.migrupEnviado);
+// Busca el contrato en MiGrup; si está lo liga, si no lo reenvía (11-12-2026).
+router.post('/solicitudes/:id/migrup-revisar', c.revisarMigrup);
 router.post('/solicitudes/:id/firmado', pdf, c.firmado);
 router.post('/solicitudes/:id/reenviar-correo', c.reenviarCorreo);
 router.post('/solicitudes/:id/reenviar-enlace', c.reenviarEnlace);

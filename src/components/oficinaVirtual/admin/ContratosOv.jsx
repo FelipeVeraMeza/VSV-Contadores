@@ -33,6 +33,7 @@ import { buscarComuna, COMUNAS } from '@/lib/comunasChile';
 import { hoyChile } from '@/lib/hoyChile';
 import { SelectorGiros } from '@/components/oficinaVirtual/publico/FormularioDatosOv';
 import { EstadoOv, fechaCorta, fechaHora, Vacio } from './comunesOv';
+import DetalleSolicitudOv from './DetalleSolicitudOv';
 
 const MAX_ACUERDOS = 4000;
 const DATOS_VACIOS = {
@@ -64,6 +65,10 @@ export default function ContratosOv() {
   }, [vencTodo, empresaFiltro]);
   // null = la lista; { id } un contrato guardado; { empresa } uno nuevo (con la empresa ya elegida si viene de «Renovar»).
   const [abierto, setAbierto] = useState(null);
+  // EL EXPEDIENTE DE UN CONTRATO DEL EQUIPO · 11-12-2026. Solicitudes muestra
+  // solo la venta web, así que un contrato del equipo con la firma o la factura
+  // fallida (OV-2026-2509) no tenía dónde verse ni cómo reintentarse.
+  const [expediente, setExpediente] = useState(null);
   const cargar = useCallback(async () => {
     try { setLista((await ovAdmin.contratos(sid)).contratos); }
     catch (e) { toast({ variant: 'destructive', title: 'No se pudieron cargar los contratos', description: e.message }); setLista([]); }
@@ -101,7 +106,7 @@ export default function ContratosOv() {
             : (
               <table className="w-full text-[13px]">
                 <thead className="sticky top-0 bg-[#faf7f2] text-left text-[12px] text-slate-500">
-                  <tr>{['Código', 'Empresa', 'Tipo', 'Plan y valor', 'Vigencia', 'Estado', 'Avance', 'Preparado'].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr>
+                  <tr>{['Código', 'Empresa', 'Tipo', 'Plan y valor', 'Vigencia', 'Estado', 'Avance', 'Preparado', ''].map((h, i) => <th key={i} className="px-3 py-2 font-medium">{h}</th>)}</tr>
                 </thead>
                 <tbody>
                   {lista.map((c) => (
@@ -114,6 +119,15 @@ export default function ContratosOv() {
                       <td className="px-3 py-2.5">{c.editable ? <span className="inline-flex items-center gap-1.5 text-[12px] text-slate-600"><span className="h-2 w-2 rounded-full bg-slate-300" />Borrador</span> : <EstadoOv estado={c.estado} />}</td>
                       <td className="px-3 py-2.5"><Avance pagado={c.pagado} firmado={c.firmado} entregado={c.entregado} borrador={c.editable} /></td>
                       <td className="px-3 py-2.5 text-[12px] text-slate-500">{c.preparadoPor || '—'}<br />{fechaHora(c.creado)}</td>
+                      <td className="px-3 py-2.5 text-right">
+                        {!c.editable && (
+                          <button type="button" onClick={(e) => { e.stopPropagation(); setExpediente(c.id); }}
+                            title="Historial, firma en MiGrup, factura y sus acciones"
+                            className={c.migrup === 'error' ? BTN.primario : BTN.secundario}>
+                            {c.migrup === 'error' && <AlertTriangle size={13} />} Expediente
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -121,6 +135,7 @@ export default function ContratosOv() {
             )}
       </div>
         )}
+      {expediente && <DetalleSolicitudOv id={expediente} onCerrar={() => setExpediente(null)} onCambio={cargar} />}
     </div>
   );
 }

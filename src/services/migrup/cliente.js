@@ -236,7 +236,12 @@ export async function abrirSesionMigrup() {
         const texto = await res.text();
         return { status: res.status, texto };
       }, { url: `${API}${ruta}`, cuerpo, token });
-      if (r.status < 200 || r.status >= 300) throw new ErrorMigrup(`MiGrup respondió ${r.status} en ${ruta}.`);
+      // Con lo que contestó MiGrup (11-12-2026): tres envíos seguidos quedaron
+      // en «MiGrup respondió 500» a secas y no había cómo saber por qué.
+      if (r.status < 200 || r.status >= 300) {
+        const dijo = String(r.texto || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+        throw new ErrorMigrup(`MiGrup respondió ${r.status} en ${ruta}.${dijo ? ` Dijo: «${dijo}»` : ''}`);
+      }
       try { return JSON.parse(r.texto); } catch { throw new ErrorMigrup(`MiGrup no respondió JSON en ${ruta}.`); }
     };
     return { cliente: clienteMigrup({ llamar }), cerrar: () => browser.close().catch(() => {}) };

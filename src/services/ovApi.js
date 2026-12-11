@@ -74,6 +74,7 @@ export const ovAdmin = {
   },
   detalle: (sid, id) => priv(sid, `/solicitudes/${id}`),
   migrupEnviado: (sid, id) => priv(sid, `/solicitudes/${id}/migrup-enviado`, { method: 'POST' }),
+  revisarMigrup: (sid, id) => priv(sid, `/solicitudes/${id}/migrup-revisar`, { method: 'POST' }),
   subirFirmado: (sid, id, archivo) => subirPdf(sid, `/solicitudes/${id}/firmado`, archivo),
   reenviarCorreo: (sid, id) => priv(sid, `/solicitudes/${id}/reenviar-correo`, { method: 'POST' }),
   reenviarEnlace: (sid, id) => priv(sid, `/solicitudes/${id}/reenviar-enlace`, { method: 'POST' }),

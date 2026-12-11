@@ -116,6 +116,17 @@ async function aTareaManual(id, motivo, { aviso }) {
   });
 }
 
+// El nombre con que el contrato va (y se busca) en MiGrup. SOLO EL CÓDIGO, como
+// siempre funcionó: el 03-12-2026 el primer envío con el cliente en el nombre
+// recibió un 500. MIGRUP_NOMBRE_CLIENTE=1 lo vuelve a encender para una prueba.
+// Un contrato corregido lleva su versión («OV-2026-0594-2.pdf»): el id se busca
+// por el nombre, y con el mismo tomaría el documento ya anulado.
+const nombreEnMigrup = (s, version) => (Number(version) > 1
+  ? nombreDocumento(`${s.codigo}-${version}`)
+  : process.env.MIGRUP_NOMBRE_CLIENTE === '1'
+    ? nombreDocumento(s.codigo, nombreDelClienteFila(s), { persona: s.tipo_cliente === 'persona' })
+    : nombreDocumento(s.codigo));
+
 const NADA_SALIO = 'No se envió nada: sigue la tarea manual.';
 const REVISAR_MIGRUP = 'Revisa en MiGrup si alcanzó a salir ANTES de enviarlo a mano: Matías pudo haber firmado.';
 
@@ -209,15 +220,7 @@ export async function enviarAFirma(id, deps = {}) {
       datos = {
         pdf,
         firmas,
-        // SOLO EL CÓDIGO, como siempre funcionó. El 03-12-2026 el primer envío con
-        // el cliente en el nombre («PROFESIONAL 2021.pdf») recibió un 500 de MiGrup;
-        // no está probado que sea la causa. MIGRUP_NOMBRE_CLIENTE=1 lo vuelve a
-        // encender, para una prueba controlada.
-        // Un contrato corregido lleva su versión («OV-2026-0594-2.pdf»): el id se
-        // busca por el nombre, y con el mismo tomaría el documento ya anulado.
-        nombre: Number(doc.version) > 1 ? nombreDocumento(`${tomada.codigo}-${doc.version}`) : process.env.MIGRUP_NOMBRE_CLIENTE === '1'
-          ? nombreDocumento(tomada.codigo, nombreDelClienteFila(tomada), { persona: tomada.tipo_cliente === 'persona' })
-          : nombreDocumento(tomada.codigo),
+        nombre: nombreEnMigrup(tomada, doc.version),
         contacto: {
           ...separarNombre(tomada.rep_nombre),
           ...rutParaMigrup(decrypt(tomada.rep_rut_enc)),
@@ -252,6 +255,19 @@ export async function enviarAFirma(id, deps = {}) {
       });
     } catch (e) {
       error = e;
+      // MiGrup a veces responde 500 Y CREA EL DOCUMENTO IGUAL (11-12-2026:
+      // OV-2026-2509 quedó «Finalizado» y OV-2026-2555 «Por Firmar Otros», los
+      // dos con «MiGrup respondió 500»). Si ya se había apretado enviar, se busca
+      // por su nombre —que es único por código y versión— antes de rendirse.
+      if (saliendo && sesion?.cliente?.buscarDocumento) {
+        try {
+          const hallado = await sesion.cliente.buscarDocumento(datos.nombre);
+          if (hallado?.id) {
+            resultado = { id: hallado.id, pese: String(e.message || '').slice(0, 200) };
+            error = null;
+          }
+        } catch { /* si no se puede buscar, sigue la tarea manual de siempre */ }
+      }
     } finally {
       await sesion?.cerrar?.();
     }
@@ -302,6 +318,7 @@ export async function enviarAFirma(id, deps = {}) {
         campos: { ...sello, migrup_estado: 'enviado', migrup_enviado_at: new Date() },
       });
       if (resultado?.resumen) await anotar(c, y, `Respuesta de MiGrup: ${resultado.resumen}`);
+      if (resultado?.pese) await anotar(c, y, `MiGrup respondió con error (${resultado.pese}), pero el documento sí quedó en la cuenta: se siguió normal.`);
       await tareaEsperandoFirma(c, x);
       return { y };
     });
@@ -431,6 +448,79 @@ async function fueraDeMiGrup(fila, doc) {
 }
 
 /** Revisa en MiGrup los contratos en firma. Nunca lanza. */
+// ============================================================================
+// «REVISAR EN MIGRUP» · 11-12-2026
+// ----------------------------------------------------------------------------
+// Felipe pidió un botón de volver a enviar. Reenviar a ciegas duplica: MiGrup
+// a veces responde 500 y crea el documento igual (OV-2026-2509 y 2555), y un
+// segundo envío es otro contrato firmado con el certificado de Matías y otro
+// correo al cliente. Por eso el botón PRIMERO busca el contrato en MiGrup por
+// su nombre: si está, lo liga al expediente (queda «en firma» y el barrido ve
+// cuando el cliente firma); solo si no está, lo vuelve a enviar.
+// ============================================================================
+export async function revisarEnMigrup(organizacionId, id, usuario, deps = {}) {
+  const candado = deps.candado || CANDADO;
+  const cred = (deps.credenciales || credencialesMigrup)();
+  const clave = claveCandado(cred);
+  const actor = usuario?.nombre || 'Equipo';
+
+  const { rows: [s] } = await pool.query(
+    'SELECT * FROM ov_solicitud WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid', [id, organizacionId || null]);
+  if (!s) throw new ErrorOv('No existe esa solicitud.', 404);
+  if (s.estado !== 'aceptada' || s.migrup_estado !== 'error') {
+    throw new ErrorOv('Solo se revisa un contrato aceptado cuyo envío a MiGrup falló.', 409);
+  }
+  if (simular(s, deps)) throw new ErrorOv('Es una solicitud de prueba: no se busca en MiGrup.', 409);
+  const { rows: [doc] } = await pool.query(
+    `SELECT version FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'aceptado' ORDER BY version DESC LIMIT 1`, [id]);
+  if (!doc) throw new ErrorOv('No está el contrato aceptado.', 409);
+  if (!cred?.run || !cred?.clave) throw new ErrorOv('Faltan MIGRUP_RUN o MIGRUP_CLAVE en el servidor.', 409);
+  const nombre = nombreEnMigrup(s, doc.version);
+
+  // 1 · Buscarlo, con la cuenta tomada para no cruzarse con el robot.
+  if (candado.cuentaOcupada(clave) || candado.tomarCuenta(clave, `revisar ${s.codigo}`, 'Oficina virtual') === false) {
+    throw new ErrorOv('La cuenta de MiGrup está ocupada en otro envío. Prueba de nuevo en un minuto.', 409);
+  }
+  let hallado = null;
+  let sesion = null;
+  try {
+    sesion = await (deps.abrirSesion || abrirSesionPorDefecto)();
+    await sesion.cliente.entrar({ run: cred.run, clave: cred.clave });
+    hallado = await sesion.cliente.buscarDocumento(nombre);
+  } catch (e) {
+    throw new ErrorOv(`No se pudo buscar en MiGrup: ${String(e.message || e).slice(0, 200)}. No se envió nada.`, 502);
+  } finally {
+    await sesion?.cerrar?.();
+    candado.soltarCuenta(clave);
+  }
+
+  // 2 · Está: se liga, sin reenviar.
+  if (hallado?.id) {
+    await enTransaccion(async (c) => {
+      const { rows: [x] } = await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [id]);
+      if (x.estado !== 'aceptada' || x.migrup_estado !== 'error') throw new ErrorOv('El expediente cambió mientras se revisaba. Recarga.', 409);
+      await transicionar(c, x, 'en_firma', {
+        actor, usuarioId: usuario?.usuarioId || null,
+        detalle: `Revisado en MiGrup: el contrato ${nombre} SÍ estaba (estado «${hallado.estado || '?'}»). Se ligó sin reenviar · documento ${hallado.id}`,
+        campos: { migrup_id: hallado.id, migrup_estado: 'enviado', migrup_enviado_at: new Date(), migrup_error: null },
+      });
+      await tareaEsperandoFirma(c, x);
+    });
+    return { encontrado: true, estado: hallado.estado || null, nombre };
+  }
+
+  // 3 · No está: recién ahí se vuelve a enviar.
+  await enTransaccion(async (c) => {
+    const { rows: [x] } = await c.query(
+      `UPDATE ov_solicitud SET migrup_estado = 'pendiente', migrup_error = NULL
+        WHERE id = $1 AND estado = 'aceptada' AND migrup_estado = 'error' RETURNING *`, [id]);
+    if (!x) throw new ErrorOv('El expediente cambió mientras se revisaba. Recarga.', 409);
+    await anotar(c, x, `Revisado en MiGrup: el contrato ${nombre} NO estaba. Se vuelve a enviar (pedido por ${actor}).`);
+  });
+  const r = await enviarAFirma(id, { ...deps, activo: true });
+  return { encontrado: false, reenviado: r.ok === true, motivo: r.motivo || null, nombre };
+}
+
 export async function barridoFirmados(deps = {}) {
   if (!activo(deps)) return { omitida: true };
   const ahora = (deps.ahora || Date.now)();
