@@ -373,17 +373,17 @@ const correoCampanaRenta = ({ anio, enlace, neto, base, deLista, ahora }) => {
   }).join('\n');
   return {
     asunto: siguienteMes
-      ? `Contrata ahora tu Operación Renta ${anio}: ${siguienteMes} puede no ser el mejor mes`
-      : `Contrata ahora tu Operación Renta ${anio}`,
+      ? `Contrata ahora tu Operación Renta ${anio - 1}: ${siguienteMes} puede no ser el mejor mes`
+      : `Contrata ahora tu Operación Renta ${anio - 1}`,
     cuerpo: envolver(`<p>Hola,</p>
-<p>Contrata hoy tu Operación Renta ${anio}. ${intro}</p>
+<p>Contrata hoy tu Operación Renta ${anio - 1}. ${intro}</p>
 <p>${frase} Contrata hoy y coordinamos tu reunión.</p>
 ${botonCorreo(enlace, 'Contratar la Operación Renta')}
 <p style="margin-bottom:6px"><strong>Tarifa según el mes en que contrates</strong></p>
 <table style="border-collapse:collapse;width:100%;max-width:360px;font-size:14px">
 ${filas}
 </table>
-<p style="margin-top:20px">No esperes más: pulsa el botón y contrata hoy tu Operación Renta ${anio} con Simple Pyme.</p>`),
+<p style="margin-top:20px">No esperes más: pulsa el botón y contrata hoy tu Operación Renta ${anio - 1} con Simple Pyme.</p>`),
   };
 };
 

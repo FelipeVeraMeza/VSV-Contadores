@@ -13,7 +13,7 @@ const TEMAS = [
   { id: 'inicio', prueba: /inicio de actividades|iniciar actividades|formaliz|crear (una |mi )?empresa|constituir|sociedad|spa\b/i,
     texto: (n, quien) => `Hola${n}, te escribe ${quien} de Simple Pyme. Hace un tiempo nos consultaste por formalizar tu negocio. ¿Lo sigues pensando? Si quieres, te explico en 5 minutos los pasos y lo que cuesta, sin compromiso.` },
   { id: 'renta', prueba: /renta|declaraci[oó]n anual|operaci[oó]n renta|f22/i,
-    texto: (n, quien) => `Hola${n}, te escribe ${quien} de Simple Pyme. Nos consultaste por la declaración de renta. Estamos armando la agenda de la Operación Renta 2027: ¿te reservo un cupo?` },
+    texto: (n, quien) => `Hola${n}, te escribe ${quien} de Simple Pyme. Nos consultaste por la declaración de renta. Estamos armando la agenda de la Operación Renta 2026: ¿te reservo un cupo?` },
   { id: 'oficina', prueba: /oficina virtual|domicilio tributario|direcci[oó]n comercial/i,
     texto: (n, quien) => `Hola${n}, te escribe ${quien} de Simple Pyme. Vimos que te interesó la oficina virtual. ¿Te ayudo a terminar la contratación? Se hace en el día.` },
   { id: 'contabilidad', prueba: /contab|contador|f29|iva|libro|boleta|factur|remunerac|sueldo/i,

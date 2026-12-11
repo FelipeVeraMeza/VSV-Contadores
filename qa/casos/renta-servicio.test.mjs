@@ -320,7 +320,7 @@ describe('El correo de la campaña (texto aprobado por Felipe, 10-12-2026)', asy
 
   test('diciembre: el texto aprobado, el precio con IVA y la tabla con diciembre marcado', () => {
     const c = correo(50000, true, '2026-12-10');
-    assert.equal(c.asunto, 'Contrata ahora tu Operación Renta 2027: enero puede no ser el mejor mes');
+    assert.equal(c.asunto, 'Contrata ahora tu Operación Renta 2026: enero puede no ser el mejor mes');
     assert.match(c.cuerpo, /Diciembre es el mes en que podemos darte el mejor servicio/);
     assert.match(c.cuerpo, /Por tu plan contable tienes un 50&nbsp;% de descuento: hasta el 31 de diciembre pagas <strong>\$50\.000 \+ IVA \(\$59\.500 en total\)<\/strong>/);
     assert.match(c.cuerpo, /Diciembre \(hoy\)/);
@@ -336,7 +336,7 @@ describe('El correo de la campaña (texto aprobado por Felipe, 10-12-2026)', asy
 
   test('en febrero cambia el asunto y el texto, y diciembre y enero salen tachados', () => {
     const c = correo(50000, true, '2027-02-03');
-    assert.equal(c.asunto, 'Contrata ahora tu Operación Renta 2027: marzo puede no ser el mejor mes');
+    assert.equal(c.asunto, 'Contrata ahora tu Operación Renta 2026: marzo puede no ser el mejor mes');
     assert.ok(!/Diciembre es el mes/.test(c.cuerpo));
     assert.match(c.cuerpo, /hasta el 28 de febrero pagas <strong>\$112\.500/);
     assert.match(c.cuerpo, /Febrero \(hoy\)/);
@@ -345,7 +345,7 @@ describe('El correo de la campaña (texto aprobado por Felipe, 10-12-2026)', asy
 
   test('desde mayo no promete «hasta el…»', () => {
     const c = correo(50000, true, '2027-06-01');
-    assert.equal(c.asunto, 'Contrata ahora tu Operación Renta 2027');
+    assert.equal(c.asunto, 'Contrata ahora tu Operación Renta 2026');
     assert.ok(!/hasta el/.test(c.cuerpo));
   });
 
