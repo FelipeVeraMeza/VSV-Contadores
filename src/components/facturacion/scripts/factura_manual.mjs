@@ -102,6 +102,10 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
     // en el SII aunque el robot no alcance a leer el folio, y reintentar la
     // duplicaría. El controlador solo reintenta solo si esto sigue en false.
     let enviadoAlSii = false;
+    // Lo último que dijo el SII en una ventana emergente. El robot las acepta
+    // solas para que no lo bloqueen, y así se perdía el motivo: el 11-12 el SII
+    // avisaba que faltaba el giro y el error solo decía «no está el botón».
+    let ultimoAvisoSii = null;
 
     // 1. INICIAMOS LA CONEXIÓN A LA BASE DE DATOS
     client = new Client({
@@ -147,7 +151,11 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
                 page = await browser.newPage();
                 // 🔔 Aceptamos automáticamente las alertas/confirmaciones del SII para que NO
                 // bloqueen los clics (esos diálogos colgaban el "Input.dispatchMouseEvent").
-                page.on('dialog', async d => { try { await d.accept(); } catch (e) {} });
+                page.on('dialog', async d => {
+                    ultimoAvisoSii = d.message();
+                    console.log(`💬 El SII avisó: ${ultimoAvisoSii}`);
+                    try { await d.accept(); } catch (e) {}
+                });
                 // Aumentamos un poco el timeout general para darle respiro
                 page.setDefaultNavigationTimeout(60000);
 
@@ -287,6 +295,34 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
         if (datos.rutSolicita && datos.dvSolicita) {
             await limpiarYTipar(page, 'input[name="EFXP_RUT_SOLICITA"]', datos.rutSolicita);
             await limpiarYTipar(page, 'input[name="EFXP_DV_SOLICITA"]', datos.dvSolicita);
+        }
+
+        // EL GIRO DEL RECEPTOR · 11-12-2026
+        // El SII completa el giro solo con el que tiene registrado del cliente.
+        // Si no tiene ninguno (CONSTRUMETALICAS JWH SPA), el campo queda vacío,
+        // «Validar y visualizar» no avanza y el botón de firma nunca aparece:
+        // 6 intentos fallidos esa mañana con un error que no decía por qué.
+        // Se usa el de la ficha del CRM; si tampoco está, se para acá, ANTES de
+        // firmar, y sin reintentar (reintentar no lo arregla).
+        const giroEnSii = await page.$eval('input[name="EFXP_GIRO_RECEP"]', el => el.value.trim()).catch(() => null);
+        if (giroEnSii === '') {
+            const sinGiro = (g) => !g || /^sin registro$/i.test(g);
+            let giro = String(datos.giroReceptor || '').trim();
+            if (sinGiro(giro) && /^[0-9a-f-]{36}$/i.test(String(datos.empresa_id || ''))) {
+                const { rows } = await client.query('SELECT giro FROM empresa WHERE id = $1', [datos.empresa_id]);
+                giro = String(rows[0]?.giro || '').trim();
+            }
+            if (sinGiro(giro)) {
+                const e = new Error(
+                    `El SII no tiene registrado el giro de ${datos.razonSocial || 'este cliente'}` +
+                    (ultimoAvisoSii ? ` (el SII avisó: «${ultimoAvisoSii}»)` : '') +
+                    ' y la ficha del CRM tampoco lo tiene. ' +
+                    'Sin giro el SII no deja firmar la factura. Escríbelo en CRM › ficha de la empresa › Giro y vuelve a emitir. No se emitió nada.');
+                e.sinReintento = true;
+                throw e;
+            }
+            console.log(`🏷️  El SII no trajo giro del receptor: se usa el de la ficha del CRM («${giro}»).`);
+            await limpiarYTipar(page, 'input[name="EFXP_GIRO_RECEP"]', giro.slice(0, 40));
         }
 
         // =======================================================================
@@ -462,6 +498,7 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
                 'El SII no abrió el cuadro para la clave del certificado. ' +
                 (diag
                     ? `El botón de firma ${diag.boton}. ` +
+                      (ultimoAvisoSii ? `El SII avisó: «${ultimoAvisoSii}». ` : '') +
                       (diag.avisos ? `El SII decía: "${diag.avisos}". ` : '') +
                       `La página mostraba: "${diag.extracto}".`
                     : 'Además, no se pudo leer la página para saber por qué.') +

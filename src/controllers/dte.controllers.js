@@ -384,7 +384,8 @@ export const emitirManualController = async (req, res) => {
                 // Cancelada a pedido: no es un fallo y no se reintenta.
                 if (e.cancelada) break;
                 fallos.push(`Intento ${intento}${e.paso ? ` (${e.paso})` : ''}: ${mensajeSeguro(e)}`);
-                if (e.enviadoAlSii || intento === INTENTOS_EMISION) break;
+                // `sinReintento`: un dato que falta (el giro); otro intento no lo arregla.
+                if (e.enviadoAlSii || e.sinReintento || intento === INTENTOS_EMISION) break;
                 console.log(`🔁 Factura 33: falló el intento ${intento}/${INTENTOS_EMISION} (${e.message}). Reintentando en ${ESPERA_REINTENTO_MS / 1000}s...`);
                 Object.assign(estadoFacturaManual, {
                     activo: true, numero: 0,
