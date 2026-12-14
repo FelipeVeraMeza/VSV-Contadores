@@ -128,7 +128,13 @@ const Avance = ({ avance, onCerrar }) => {
 
 const Resultado = ({ r, onIniciar, onOtro, onCerrar }) => {
   const meses = r.meses || [];
-  const nuevos = [r.compras ? plural(r.compras, 'compra nueva', 'compras nuevas') : null, r.ventas ? plural(r.ventas, 'venta nueva', 'ventas nuevas') : null].filter(Boolean);
+  const nuevos = [
+    r.compras ? plural(r.compras, 'compra nueva', 'compras nuevas') : null,
+    r.ventas ? plural(r.ventas, 'venta nueva', 'ventas nuevas') : null,
+    // Boletas de honorarios recibidas (14-12-2026): las lee el mismo botón.
+    r.honorarios?.nuevas ? plural(r.honorarios.nuevas, 'boleta de honorarios nueva', 'boletas de honorarios nuevas') : null,
+  ].filter(Boolean);
+  const listaNuevos = nuevos.length > 1 ? `${nuevos.slice(0, -1).join(', ')} y ${nuevos[nuevos.length - 1]}` : nuevos[0];
   const avisos = [...(r.avisos || []), ...(r.errores ? [`${plural(r.errores, 'documento no se pudo', 'documentos no se pudieron')} guardar.`] : [])];
   // El robot va del mes más nuevo al más antiguo: lo que falta es lo de más atrás.
   const faltaHasta = !r.ok && r.desde ? periodo(indice(r.hasta) - meses.length) : null;
@@ -142,7 +148,7 @@ const Resultado = ({ r, onIniciar, onOtro, onCerrar }) => {
         <div className="min-w-0 space-y-1 text-[13px] text-slate-600">
           <p className="text-base font-medium text-slate-900">{titulo}</p>
           {meses.length > 0 && (
-            <p>{nuevos.length ? `${nuevos.join(' y ')}.` : 'No había documentos nuevos.'}{r.omitidos ? ` Otros ${num(r.omitidos)} ya estaban.` : ''}</p>
+            <p>{nuevos.length ? `${listaNuevos}.` : 'No había documentos nuevos.'}{r.omitidos ? ` Otros ${num(r.omitidos)} ya estaban.` : ''}</p>
           )}
           {r.error && <p>{r.error}</p>}
           {r.falla === 'clave' && <p>Corrige la clave del SII en la ficha del cliente y vuelve a intentar.</p>}

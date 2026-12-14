@@ -601,6 +601,48 @@ export const crearHonorario = conContexto('crear honorario', async (req, res, ct
     return res.status(201).json({ ok: true, ...r, ...m, tasa });
 });
 
+// Las boletas que trae del SII «Extraer del SII» llegan sin asiento (14-12-2026).
+// Esto les crea el mismo asiento de devengo que el alta manual, una por una y
+// cada una en su transacción: si una falla, las demás quedan contabilizadas.
+// `ids` acota a ciertas boletas; sin `ids`, todas las pendientes de desde–hasta.
+export const contabilizarHonorarios = conContexto('contabilizar honorarios', async (req, res, ctx) => {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((x) => ES_UUID.test(String(x))) : null;
+    if (ids && !ids.length) throw new ErrorHttp(400, 'No hay boletas que contabilizar.');
+    const desde = req.body?.desde || ctx.desde;
+    const hasta = req.body?.hasta || ctx.hasta;
+    if (!esFechaValida(desde) || !esFechaValida(hasta)) throw new ErrorHttp(400, 'Las fechas deben ser AAAA-MM-DD.');
+    const { rows } = await pool.query(
+        `SELECT id, tipo, folio, rut_prestador, nombre_prestador, fecha, monto_bruto, monto_retencion, monto_liquido
+           FROM honorario_recibido
+          WHERE empresa_id = $1 AND comprobante_id IS NULL AND NOT anulada
+            AND ($2::uuid[] IS NULL OR id = ANY($2::uuid[]))
+            AND ($2::uuid[] IS NOT NULL OR fecha BETWEEN $3::date AND $4::date)
+          ORDER BY fecha, folio
+          LIMIT 1000`,
+        [ctx.empId, ids, desde, hasta]);
+    let hechas = 0;
+    const fallidas = [];
+    for (const f of rows) {
+        const h = {
+            tipo: f.tipo, folio: f.folio, rut: f.rut_prestador, nombre: f.nombre_prestador, fecha: dia(f.fecha),
+            bruto: f.monto_bruto, retencion: f.monto_retencion, liquido: f.monto_liquido,
+        };
+        try {
+            await enTransaccion(async (client) => {
+                const a = await asientoDevengo(client, req, ctx, h);
+                // Solo si sigue pendiente: dos clics seguidos no le crean dos asientos.
+                const { rowCount } = await client.query(
+                    'UPDATE honorario_recibido SET comprobante_id = $1 WHERE id = $2 AND comprobante_id IS NULL', [a.id, f.id]);
+                if (!rowCount) throw new Error('Otra persona ya la contabilizó.');
+            });
+            hechas += 1;
+        } catch (e) {
+            fallidas.push({ folio: f.folio, nombre: f.nombre_prestador, error: e.message });
+        }
+    }
+    return res.json({ ok: true, hechas, fallidas });
+});
+
 export const editarHonorario = conContexto('editar honorario', async (req, res, ctx) => {
     const fila = await delAlcance('honorario_recibido', req.params.id, ctx);
     const h = {

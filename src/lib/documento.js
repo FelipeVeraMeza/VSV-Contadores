@@ -85,6 +85,49 @@ export const claveDeDocumento = (doc, clase) =>
     );
 
 // ---------------------------------------------------------------------------
+// EL MES DE UN DOCUMENTO ES EL MES SII · 14-12-2026
+// ---------------------------------------------------------------------------
+// Compras y Ventas filtraban por fecha de emisión y no cuadraban con el
+// Registro de Compras y Ventas. Caso ENTRE PLANCHAS, noviembre: el SII dice
+// 94 compras y la pantalla mostraba 91, porque 10 facturas emitidas a fines de
+// noviembre el SII las registra en diciembre y 13 de octubre caen en noviembre.
+// En ventas, el resumen de boletas del mes viene fechado el último día del mes
+// (31-12) y «Este mes» (hasta hoy) lo dejaba fuera.
+//
+// El período de un documento es el que le da el SII (`periodo_tributario`).
+// Si no lo tiene (documentos viejos o el libro consolidado), es su mes de emisión.
+export const mesSii = (doc) => {
+    const p = campo(doc, 'periodo_tributario', 'periodoTributario');
+    if (p) return String(p).slice(0, 7);
+    const f = campo(doc, 'fecha_emision', 'fechaEmision');
+    return f ? String(f).slice(0, 7) : null;
+};
+
+const hoyIso = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const ultimoDiaDe = (iso) => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)), 0).getDate();
+
+// ¿El rango son meses completos? Parte el día 1 y termina el último día de un
+// mes, o llega hasta hoy (es el caso de «Este mes»).
+export const esRangoDeMeses = (desde, hasta) =>
+    !!desde && !!hasta && desde.slice(8, 10) === '01' &&
+    (Number(hasta.slice(8, 10)) === ultimoDiaDe(hasta) || hasta >= hoyIso());
+
+// ¿El documento entra en el rango? Si el rango son meses completos, manda el
+// mes SII. Si son días sueltos (buscar algo puntual), la fecha de emisión.
+export const documentoEnRango = (doc, desde, hasta) => {
+    if (!desde || !hasta) return false;
+    if (esRangoDeMeses(desde, hasta)) {
+        const m = mesSii(doc);
+        return !!m && m >= desde.slice(0, 7) && m <= hasta.slice(0, 7);
+    }
+    const f = String(campo(doc, 'fecha_emision', 'fechaEmision') || '').slice(0, 10);
+    return !!f && f >= desde && f <= hasta;
+};
+
+// ---------------------------------------------------------------------------
 // SOLO LAS CUENTAS DONDE SE PUEDE IMPUTAR
 // ---------------------------------------------------------------------------
 // El plan de cuentas es un árbol y solo las hojas reciben movimientos. La tabla

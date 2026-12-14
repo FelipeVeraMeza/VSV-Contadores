@@ -35,6 +35,11 @@ export function calcularPorcentaje(p) {
         const dentroDelMes = p.modulo === 'ventas' ? 0.55 : p.modulo === 'compras' ? 0.15 : 0;
         return Math.min(90, Math.round(5 + 85 * ((hechos + dentroDelMes) / total)));
     }
+    // Boletas de honorarios (14-12-2026): después del RCV, entre 90 y 94.
+    if (p.etapa === 'honorarios') {
+        const total = Math.max(1, Number(p.totalPeriodos) || 1);
+        return Math.min(94, 90 + Math.round(4 * ((Number(p.periodosHechos) || 0) / total)));
+    }
     return PORCENTAJE_FIJO[p.etapa] ?? 0;
 }
 

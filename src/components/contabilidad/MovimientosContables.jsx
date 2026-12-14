@@ -27,6 +27,7 @@ import {
   TIPO_DTE_CORTO as TIPO_DTE_MAP, CUENTAS_NOMBRE, CUENTAS, soloImputables,
   generarLineasAsiento, construirGlosa, calcularMontos,
   claveDeDocumento, claveDeComprobante, esNota, esNotaCredito,
+  mesSii, documentoEnRango,
 } from '@/lib/documento';
 // La cuenta de gasto de cada compra con su semáforo (17-11-2026).
 import {
@@ -541,13 +542,12 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
 
   const periodo = `${periodoAplicado.anio}-${periodoAplicado.mes}`;
   // Se filtra por el período APLICADO (al presionar "Buscar"), no por el seleccionado en vivo.
+  // Por mes SII, no por emisión: así cuadra con el RCV (ver mesSii en lib/documento).
   const dentroPeriodo = (d) => {
-    if (!d.fecha_emision) return false;
     if (periodoAplicado.desde && periodoAplicado.hasta) {
-      const f = String(d.fecha_emision).slice(0, 10);
-      return f >= periodoAplicado.desde && f <= periodoAplicado.hasta;
+      return documentoEnRango(d, periodoAplicado.desde, periodoAplicado.hasta);
     }
-    return d.fecha_emision.startsWith(periodo);
+    return mesSii(d) === periodo;
   };
   const ventas  = useMemo(() => rawVentas.filter(dentroPeriodo),  [rawVentas, periodoAplicado]); // eslint-disable-line react-hooks/exhaustive-deps
   const compras = useMemo(() => rawCompras.filter(dentroPeriodo), [rawCompras, periodoAplicado]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -595,11 +595,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
   const { libroVentas, libroCompras, libroPeriodo } = useMemo(() => {
     // El rango aplicado (al presionar "Buscar") prevalece sobre el período interno del modal
     if (periodoAplicado.desde && periodoAplicado.hasta) {
-      const filtro = d => {
-        if (!d.fecha_emision) return false;
-        const f = String(d.fecha_emision).slice(0, 10);
-        return f >= periodoAplicado.desde && f <= periodoAplicado.hasta;
-      };
+      const filtro = d => documentoEnRango(d, periodoAplicado.desde, periodoAplicado.hasta);
       return { libroVentas: rawVentas.filter(filtro), libroCompras: rawCompras.filter(filtro), libroPeriodo: `${periodoAplicado.desde} A ${periodoAplicado.hasta}` };
     }
     const mesNum = parseInt(mes);
@@ -612,21 +608,21 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
         filtro = d => d.fecha_emision?.startsWith(`${anio}-${mes}-${diaLibro}`);
         label = `${diaLibro}/${mes}/${anio}`;
         break;
+      // Mensual, trimestral y anual van por mes SII, como el RCV. El diario es
+      // por fecha de emisión: el SII no tiene «día tributario».
       case 'trimestral':
         filtro = d => {
-          if (!d.fecha_emision) return false;
-          const dMes = d.fecha_emision.substring(5, 7);
-          const dAnio = d.fecha_emision.substring(0, 4);
-          return dAnio === anio && dMes >= mesInicioTrim && dMes <= mesFinTrim;
+          const m = mesSii(d);
+          return !!m && m >= `${anio}-${mesInicioTrim}` && m <= `${anio}-${mesFinTrim}`;
         };
         label = `T${trimestre} ${anio}`;
         break;
       case 'anual':
-        filtro = d => d.fecha_emision?.startsWith(anio);
+        filtro = d => !!mesSii(d)?.startsWith(anio);
         label = `AÑO ${anio}`;
         break;
       default:
-        filtro = d => d.fecha_emision?.startsWith(`${anio}-${mes}`);
+        filtro = d => mesSii(d) === `${anio}-${mes}`;
         label = `${mes}/${anio}`;
     }
     return { libroVentas: rawVentas.filter(filtro), libroCompras: rawCompras.filter(filtro), libroPeriodo: label };
@@ -1219,10 +1215,8 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
   const docsDelAlcance = useMemo(() => {
     const { desde, hasta, invertido } = rangoAlcance;
     if (!desde || !hasta || invertido) return { ventas: [], compras: [] };
-    const dentro = (d) => {
-      const f = String(d.fecha_emision || '').slice(0, 10);
-      return !!f && f >= desde && f <= hasta;
-    };
+    // Meses completos → por mes SII, igual que la lista; días sueltos → por emisión.
+    const dentro = (d) => documentoEnRango(d, desde, hasta);
     return {
       ventas: rawVentas.filter(d => dentro(d) && !comprobanteDe(d, 'ventas')),
       compras: rawCompras.filter(d => dentro(d) && !comprobanteDe(d, 'compras')),

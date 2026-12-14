@@ -26,6 +26,8 @@ const escribir = (sessionId, ruta, empresaId, metodo, body = {}) =>
 
 export const crearHonorarioApi   = (s, emp, data) => escribir(s, 'honorarios', emp, 'POST', data);
 export const editarHonorarioApi  = (s, emp, id, data) => escribir(s, `honorarios/${id}`, emp, 'PATCH', data);
+// Las que trajo «Extraer del SII», sin asiento (14-12-2026). { desde, hasta } o { ids }.
+export const contabilizarHonorariosApi = (s, emp, data) => escribir(s, 'honorarios/contabilizar', emp, 'POST', data);
 export const crearActivoApi      = (s, emp, data) => escribir(s, 'activos', emp, 'POST', data);
 export const bajaActivoApi       = (s, emp, id, data) => escribir(s, `activos/${id}/baja`, emp, 'PATCH', data);
 export const eliminarActivoApi   = (s, emp, id) => escribir(s, `activos/${id}`, emp, 'DELETE');

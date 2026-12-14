@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import {
     dashboard, libroDocumentos, cuentasPorCobrarPagar, libroHonorarios, libroActivos, libroInventario,
-    libroRetiros, libroRemuneraciones, crearHonorario, editarHonorario, crearActivo, darDeBajaActivo,
+    libroRetiros, libroRemuneraciones, crearHonorario, editarHonorario, contabilizarHonorarios, crearActivo, darDeBajaActivo,
     eliminarActivo, crearProducto, crearMovimientoInventario, eliminarMovimientoInventario, crearRetiro, eliminarRetiro,
 } from '../controllers/reporteria.controllers.js';
 import { requireSession } from '../middleware/auth.js';
@@ -21,6 +21,7 @@ router.get('/remuneraciones', libroRemuneraciones);
 
 router.get('/honorarios', libroHonorarios);
 router.post('/honorarios', crearHonorario);
+router.post('/honorarios/contabilizar', contabilizarHonorarios); // las que trajo el SII, sin asiento
 router.patch('/honorarios/:id', editarHonorario);         // pagar / anular
 
 router.get('/activos', libroActivos);

@@ -5,6 +5,7 @@ import { Hammer, Building2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 
 import MovimientosContables from '@/components/contabilidad/MovimientosContables';
+import HonorariosRecibidos from '@/components/contabilidad/HonorariosRecibidos';
 import AsientosContables from '@/components/contabilidad/AsientosContables';
 import ComprobantesManuales from '@/components/contabilidad/ComprobantesManuales';
 import ReportesHub from '@/components/contabilidad/ReportesHub';
@@ -167,7 +168,8 @@ const Contabilidad = () => {
       case 'compras':       return <MovimientosContables empresaId={empresaId} tipoInicial="compras" ocultarTabs rango={rango}
                                      abrirContabilizar={pedidoContabilizar} onContabilizarAbierto={limpiarPedido} />;
       case 'ventas':        return <MovimientosContables empresaId={empresaId} tipoInicial="ventas" ocultarTabs rango={rango} />;
-      case 'honorarios':    return <MovimientosContables empresaId={empresaId} tipoInicial="honorarios" ocultarTabs rango={rango} />;
+      // Su propia pantalla: boletas de honorarios recibidas del SII (14-12-2026).
+      case 'honorarios':    return <HonorariosRecibidos empresaId={empresaId} empresaNombre={nombreEmpresa} rango={rango} />;
       case 'gastos-menores':return <GastosMenoresContador empresaId={empresaId} />;
       case 'recaudaciones': return <GestionCaja empresaId={empresaId} rango={rango} tipo="recaudacion" />;
       case 'pagos':         return <GestionCaja empresaId={empresaId} rango={rango} tipo="pago" />;
