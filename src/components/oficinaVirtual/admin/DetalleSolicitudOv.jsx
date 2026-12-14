@@ -29,6 +29,8 @@ export default function DetalleSolicitudOv({ id, onCerrar, onCambio }) {
   const [ocupado, setOcupado] = useState('');
   const [rechazando, setRechazando] = useState(false);
   const [motivo, setMotivo] = useState('');
+  // Un contrato del equipo enviado se CORRIGE; rechazarlo es solo si el cliente desiste (11-12-2026).
+  const [desiste, setDesiste] = useState(false);
   const [revisado, setRevisado] = useState(false);
   const archivo = useRef(null);
 
@@ -72,6 +74,7 @@ export default function DetalleSolicitudOv({ id, onCerrar, onCambio }) {
     .then((b) => descargarBlob(b, nombreArchivoContrato({ codigo: s?.codigo, cliente: nombreDelCliente(s || {}), etapa: doc.tipo })))
     .catch((e) => toast({ variant: 'destructive', title: 'No se pudo descargar', description: e.message }));
   const aceptado = d?.documentos?.find((x) => x.tipo === 'aceptado');
+  const contratoEnviado = Boolean(s && s.origen === 'equipo' && ['aceptada', 'en_firma'].includes(s.estado) && !s.firmadoAt);
 
   const acciones = s ? [
     s.estado === 'aceptada' && aceptado && <button key="bajar" className={BTN.secundario} onClick={() => descargar(aceptado)}><Download size={13} /> Contrato aceptado</button>,
@@ -102,10 +105,20 @@ export default function DetalleSolicitudOv({ id, onCerrar, onCambio }) {
     <PanelLateral abierto titulo={s ? `${s.codigo} · ${s.razonSocial || s.correo}` : 'Solicitud'} subtitulo={s ? ETIQUETA_ESTADO[s.estado] : ''} onCerrar={onCerrar} cargando={!d}
       pie={rechazando ? (
         <div className="flex w-full flex-col gap-2">
+          {contratoEnviado && (
+            <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[12.5px] text-amber-950">
+              <p><strong>¿Quieres cambiar algo del contrato?</strong> No lo rechaces: ábrelo en Oficina Virtual → Contratos y usa «Corregir contrato». Es el mismo contrato, conserva el pago y no se emite otra factura.</p>
+              <label className="flex items-start gap-2">
+                <input type="checkbox" checked={desiste} onChange={(e) => setDesiste(e.target.checked)} className="mt-0.5 h-4 w-4 accent-rose-600" />
+                <span>El cliente <strong>desiste</strong>: ya no quiere la oficina.{s?.pagadoAt ? ' Queda la tarea de devolverle el pago' : ''}{s?.docEstado === 'emitido' ? ` y de anular la factura N° ${s.docFolio}` : ''}{s?.pagadoAt ? '.' : ''}</span>
+              </label>
+            </div>
+          )}
           <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={2} placeholder="Motivo del rechazo (queda en el historial)" className={`${inputCls} h-auto py-1.5`} />
           <div className="flex justify-end gap-2">
-            <button className={BTN.secundario} onClick={() => { setRechazando(false); setMotivo(''); }}>Cancelar</button>
-            <button className={BTN.peligroLleno} disabled={motivo.trim().length < 5 || !!ocupado} onClick={async () => { const r = await hacer('rech', () => ovAdmin.rechazar(sid, id, motivo.trim()), () => 'Solicitud rechazada'); if (r) { setRechazando(false); setMotivo(''); } }}>Rechazar solicitud</button>
+            <button className={BTN.secundario} onClick={() => { setRechazando(false); setMotivo(''); setDesiste(false); }}>Cancelar</button>
+            <button className={BTN.peligroLleno} disabled={motivo.trim().length < 5 || !!ocupado || (contratoEnviado && !desiste)}
+              onClick={async () => { const r = await hacer('rech', () => ovAdmin.rechazar(sid, id, motivo.trim(), { desiste: contratoEnviado && desiste }), () => 'Solicitud rechazada'); if (r) { setRechazando(false); setMotivo(''); setDesiste(false); } }}>Rechazar solicitud</button>
           </div>
         </div>
       ) : acciones?.length ? <div className="flex flex-wrap gap-2">{acciones}</div> : null}>

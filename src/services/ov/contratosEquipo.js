@@ -32,7 +32,7 @@ import {
 } from './solicitudes.js';
 import { errorDePagoManual } from '../../lib/pagoDeCobro.js';
 import { generarContratoPdf } from './contratoPdf.js';
-import { facturaAnulada } from './documentoTributario.js';
+import { facturaAnulada, anularFactura } from './documentoTributario.js';
 import { crearTarea, avisarEquipo } from './avisos.js';
 import * as correos from './correos.js';
 import * as pf from '../flow/pagosFlow.js';
@@ -50,6 +50,35 @@ const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const ES_DIA = /^\d{4}-\d{2}-\d{2}$/;
 const exigirUuid = (id, que = 'Identificador') => { if (!ES_UUID.test(String(id || ''))) throw new ErrorOv(`${que} inválido.`, 400); };
 const quien = (u) => ({ actor: u?.nombre || 'Equipo', usuarioId: u?.usuarioId || null });
+
+// ---------------------------------------------------------------------------
+// UN CONTRATO VIVO POR EMPRESA (11-12-2026). Matías rechazó el OV-2026-2021 de
+// Isidora Torres (enviado, pagado y con la factura 1830) para cambiarle el
+// objeto, e hizo otro: el sistema registró un segundo pago, salió a emitir una
+// segunda factura y creó la tarea de devolverle la plata. Ya había pasado con
+// OCARANZA (1726 y 1727). Mientras el cliente no firma, el contrato se
+// CORRIGE: mismo código, mismo pago y misma factura. Hacer otro queda cerrado.
+// ---------------------------------------------------------------------------
+const VIVOS = ['aceptada', 'en_firma'];
+export async function contratoVivoDeEmpresa(c, organizacionId, { empresaId = null, rutHash = null, excluirId = null, prueba = false }) {
+  if (!empresaId && !rutHash) return null;
+  const { rows: [v] } = await c.query(
+    `SELECT id, codigo, estado, origen, doc_folio FROM ov_solicitud
+      WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND estado = ANY($2::text[]) AND firmado_at IS NULL
+        AND ($3::uuid IS NULL OR id <> $3::uuid)
+        AND ((codigo LIKE 'PRUEBA-%') = $6)
+        AND (($4::uuid IS NOT NULL AND empresa_id = $4::uuid) OR ($5::text IS NOT NULL AND rut_empresa_hash = $5::text))
+      ORDER BY created_at DESC LIMIT 1`,
+    [organizacionId, VIVOS, excluirId, empresaId, rutHash, prueba]);
+  return v || null;
+}
+const mensajeContratoVivo = (v) => (v.origen === 'equipo'
+  ? `Esta empresa ya tiene el contrato ${v.codigo} enviado y sin firmar${v.doc_folio ? ` (factura N° ${v.doc_folio})` : ''}. No hagas otro: ábrelo en Contratos y usa «Corregir contrato». Es el mismo contrato y no se emite otra factura.`
+  : `Esta empresa ya tiene la solicitud ${v.codigo} de la página web, pagada o por pagar y sin firmar. Revísala en Solicitudes antes de hacer un contrato nuevo.`);
+async function exigirSinOtroContrato(c, organizacionId, datos) {
+  const v = await contratoVivoDeEmpresa(c, organizacionId, datos);
+  if (v) throw new ErrorOv(mensajeContratoVivo(v), 409, { contratoVivo: { id: v.id, codigo: v.codigo, origen: v.origen } });
+}
 
 // ---------------------------------------------------------------------------
 // Elegir la empresa
@@ -141,7 +170,10 @@ export async function prepararDesdeEmpresa(organizacionId, empresaId, { hoy = ho
   // (renovación atrasada, 10-12-2026), salvo que venciera hace más de un año.
   const vence = actual?.vence || finAnterior;
   const inicio = vence && sumarDias(vence, 1) >= sumarDias(hoy, -366) ? sumarDias(vence, 1) : hoy;
+  // Si ya tiene uno enviado y sin firmar, se avisa antes de escribir nada (11-12-2026).
+  const vivo = await contratoVivoDeEmpresa(pool, organizacionId, { empresaId: e.id, rutHash: e.rut_hash || null, prueba: modoPrueba() });
   return {
+    contratoVivo: vivo ? { id: vivo.id, codigo: vivo.codigo, origen: vivo.origen, folio: vivo.doc_folio || null, mensaje: mensajeContratoVivo(vivo) } : null,
     empresa: { id: e.id, razonSocial: e.razon_social, rut: rutParaMostrar(decrypt(e.rut_encrypted)), giroCrm: e.giro || null },
     datos,
     origenDatos: previo ? `su contrato ${ultimo.codigo}` : 'la ficha del CRM',
@@ -377,6 +409,7 @@ export async function guardarContrato(organizacionId, entrada = {}, usuario, { h
       if (!EDITABLES.includes(s.estado)) throw new ErrorOv(corregible(s) ? 'Este contrato ya se envió: usa «Corregir contrato».' : 'Este contrato ya no se puede editar.', 409);
       s = await actualizar(c, s.id, campos);
     } else {
+      await exigirSinOtroContrato(c, organizacionId, { empresaId: emp.id, rutHash: generateHash(cleanRut(String(x.datos.rutEmpresa || ''))), prueba });
       const t = nuevoToken();
       if (!t.enc) throw new ErrorOv('El servidor no tiene configurado el cifrado (ENCRYPTION_KEY).', 503);
       const { rows: [nuevo] } = await c.query(
@@ -541,6 +574,8 @@ export async function enviarContrato(organizacionId, id, usuario, deps = {}) {
   const r = await enTransaccion(async (c) => {
     let s = await deLaOrganizacion(c, organizacionId, id, { bloquear: true });
     if (s.estado !== 'borrador_generado') throw new ErrorOv(EDITABLES.includes(s.estado) ? 'Guarda el contrato antes de enviarlo.' : 'Este contrato ya se envió.', 409);
+    // Un borrador viejo de la misma empresa no puede salir al lado de otro vivo.
+    await exigirSinOtroContrato(c, organizacionId, { empresaId: s.empresa_id, rutHash: s.rut_empresa_hash, excluirId: s.id, prueba: esPruebaCodigo(s) });
     // El contrato lleva la fecha del día en que se envía.
     if (dia(s.fecha_contrato) !== hoy) {
       const d = datosDe(s);
@@ -645,9 +680,22 @@ const exigirCorregible = (s) => {
  * anulado desde el mismo panel (documentoTributario.js · anularFactura). Lo que
  * el cliente pagó por Flow no cambia nunca: es plata que entró por ese monto.
  */
+const QUE_CAMBIA = { precioNeto: 'el precio', meses: 'el plazo', rutEmpresa: 'el RUT', categoriaSii: 'el tipo de cliente' };
+/** Lo que cambia respecto de lo pagado/facturado: precio, plazo, RUT o tipo de cliente. */
+function cambiosALaFactura(s, x) {
+  const errores = {};
+  const factura = s.doc_folio ? `la factura N° ${s.doc_folio}` : 'el pago';
+  if (Math.round(Number(s.monto)) !== x.plan.total) errores.precioNeto = `Ya está pagado por ${pesos(s.monto)}: el precio tiene que seguir igual a ${factura}.`;
+  if ((Number(s.plan_meses) || 12) !== x.meses) errores.meses = `Ya está pagado: el plazo tiene que seguir igual a ${factura}.`;
+  if (s.rut_empresa_hash !== generateHash(x.datos.rutEmpresa)) errores.rutEmpresa = `Ya está pagado: el RUT tiene que seguir igual a ${factura}.`;
+  if (s.tipo_cliente !== x.datos.tipoCliente || (s.categoria_sii || null) !== (x.datos.categoriaSii || null)) errores.categoriaSii = `Ya está pagado: el tipo de cliente tiene que seguir igual a ${factura}.`;
+  return errores;
+}
+/** Pagado, con su factura emitida y vigente: lo que hay que anular para cambiar lo facturado. */
+const conFacturaVigente = (s) => Boolean(s.pagado_at) && s.doc_estado === 'emitido' && Boolean(s.doc_folio) && !facturaAnulada(s);
+
 async function exigirIgualALaFactura(c, s, x) {
   if (!s.pagado_at) return;
-  const errores = {};
   if (facturaAnulada(s)) {
     if (Math.round(Number(s.monto)) !== x.plan.total && !(await pagoManualDe(c, s.id))) {
       const m = `El cliente ya pagó ${pesos(s.monto)} por Flow: el precio total tiene que seguir igual.`;
@@ -655,11 +703,7 @@ async function exigirIgualALaFactura(c, s, x) {
     }
     return;
   }
-  const factura = s.doc_folio ? `la factura N° ${s.doc_folio}` : 'el pago';
-  if (Math.round(Number(s.monto)) !== x.plan.total) errores.precioNeto = `Ya está pagado por ${pesos(s.monto)}: el precio tiene que seguir igual a ${factura}.`;
-  if ((Number(s.plan_meses) || 12) !== x.meses) errores.meses = `Ya está pagado: el plazo tiene que seguir igual a ${factura}.`;
-  if (s.rut_empresa_hash !== generateHash(x.datos.rutEmpresa)) errores.rutEmpresa = `Ya está pagado: el RUT tiene que seguir igual a ${factura}.`;
-  if (s.tipo_cliente !== x.datos.tipoCliente || (s.categoria_sii || null) !== (x.datos.categoriaSii || null)) errores.categoriaSii = `Ya está pagado: el tipo de cliente tiene que seguir igual a ${factura}.`;
+  const errores = cambiosALaFactura(s, x);
   if (Object.keys(errores).length) throw new ErrorOv(`${Object.values(errores)[0]}${s.doc_folio ? ' Para cambiarlo, anula primero la factura.' : ''}`, 409, { errores });
 }
 
@@ -667,12 +711,40 @@ export async function corregirContrato(organizacionId, entrada = {}, usuario, de
   exigirUuid(entrada.id, 'Contrato');
   const hoy = deps.hoy || hoyChile();
   const prueba = deps.modoPrueba ?? modoPrueba();
-  const previo = await deLaOrganizacion(pool, organizacionId, entrada.id);
+  let previo = await deLaOrganizacion(pool, organizacionId, entrada.id);
   exigirCorregible(previo);
   if (prueba && !esPruebaCodigo(previo)) throw new ErrorOv('El modo prueba está encendido: no se corrigen contratos reales.', 409);
   const x = validarContrato(entrada, { hoy });
-  await exigirIgualALaFactura(pool, previo, x);
+
+  // CAMBIA LO FACTURADO (11-12-2026): «se puede modificar el contrato, pero si
+  // cambia el monto se debe hacer una nota de crédito y volver a realizar»
+  // (Felipe). Antes eran dos pasos (anular aparte y después guardar) y no se
+  // encontraba: se terminaba rechazando y haciendo otro contrato. Ahora, con la
+  // confirmación del administrador, el mismo «Guardar y reenviar» emite la nota
+  // de crédito y la factura nueva. Todo lo que puede fallar se revisa ANTES de
+  // la nota, que no se deshace.
+  const cambios = conFacturaVigente(previo) ? cambiosALaFactura(previo, x) : {};
+  const anular = Object.keys(cambios).length > 0;
+  if (anular) {
+    if (entrada.anularFactura !== true) {
+      throw new ErrorOv(`Cambiaste algo que está en la factura N° ${previo.doc_folio} (${Object.keys(cambios).map((k) => QUE_CAMBIA[k]).join(', ')}). Para guardarlo se anula con una nota de crédito y se emite una nueva: confírmalo.`, 409,
+        { errores: cambios, anularFactura: { folio: previo.doc_folio } });
+    }
+    if (usuario?.rol !== 'Administrador') throw new ErrorOv('Solo un administrador puede anular la factura para cambiar el precio, el plazo o el RUT.', 403);
+    if (Math.round(Number(previo.monto)) !== x.plan.total && !(await pagoManualDe(pool, previo.id))) {
+      const m = `El cliente ya pagó ${pesos(previo.monto)} por Flow: el precio total tiene que seguir igual.`;
+      throw new ErrorOv(m, 409, { errores: { precioNeto: m } });
+    }
+    if (previo.rut_empresa_hash !== generateHash(x.datos.rutEmpresa)) await empresaDelContrato(pool, organizacionId, previo.empresa_id, x.datos.rutEmpresa);
+  } else {
+    await exigirIgualALaFactura(pool, previo, x);
+  }
   await (deps.revisarMigrup || ((s, o) => import('./firmaMigrup.js').then((m) => m.exigirSinContratoVivo(s, o))))(previo, { anulado: entrada.anuladoEnMigrup === true });
+  if (anular) {
+    await (deps.anularFactura || anularFactura)(organizacionId, previo.id, usuario, { revisadoSii: entrada.revisadoSii === true, ...(deps.nota || {}) });
+    previo = await deLaOrganizacion(pool, organizacionId, entrada.id);
+    await exigirIgualALaFactura(pool, previo, x);
+  }
 
   const r = await enTransaccion(async (c) => {
     let s = await deLaOrganizacion(c, organizacionId, entrada.id, { bloquear: true });

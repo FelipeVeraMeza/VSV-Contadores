@@ -49,7 +49,7 @@ export const marcarInterna = accion('embudo_interna', (req) => adm.marcarInterna
 export const migrupEnviado = accion('migrup_enviado', (req) => adm.migrupEnviado(org(req), req.params.id, usuario(req)), () => 'enviado a firma en MiGrup');
 export const firmado = accion('subir_firmado', (req) => adm.subirFirmado(org(req), req.params.id, { pdf: req.body }, usuario(req)), (s) => `PDF firmado subido; correo final: ${s?.correo_resultado || '—'}`);
 export const reenviarCorreo = accion('reenviar_correo', (req) => adm.enviarCorreoFinal(org(req), req.params.id, usuario(req)), (s) => `correo final reenviado: ${s?.correo_resultado || '—'}`);
-export const rechazar = accion('rechazar', (req) => adm.rechazar(org(req), req.params.id, req.body?.motivo, usuario(req)), (_s, req) => `rechazada: ${String(req.body?.motivo || '').slice(0, 120)}`);
+export const rechazar = accion('rechazar', (req) => adm.rechazar(org(req), req.params.id, req.body?.motivo, usuario(req), { desiste: req.body?.desiste === true }), (_s, req) => `rechazada: ${String(req.body?.motivo || '').slice(0, 120)}`);
 export const devolucionHecha = accion('devolucion_hecha', (req) => adm.devolucionHecha(org(req), req.params.id, usuario(req)), () => 'devolución hecha');
 // Reintentar la factura que falló, con el visto bueno de quien revisó el SII (22-10-2026).
 export const reintentarFactura = accion('reintentar_factura', async (req) => {

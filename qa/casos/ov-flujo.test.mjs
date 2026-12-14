@@ -21,7 +21,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import {
   abrirTransaccion, orgVyO, flowDeMentira, flowConfirma, robotDeMentira, rutLibres,
-  CANDADO_LIBRE, CANDADO_OCUPADO, CREDENCIALES, DATOS_EMPRESA, DATOS_PERSONA, RUT_EMPRESA,
+  CANDADO_LIBRE, CANDADO_OCUPADO, CREDENCIALES, DATOS_EMPRESA, DATOS_PERSONA, RUT_EMPRESA, rutPrueba,
 } from '../ovArnes.mjs';
 import * as sol from '../../src/services/ov/solicitudes.js';
 import * as adm from '../../src/services/ov/admin.js';
@@ -58,6 +58,11 @@ async function pagada(correo) {
   return r.token;
 }
 const robotDeps = (extra = {}) => ({ credenciales: CREDENCIALES, puedeUsarCuenta: async () => true, candado: CANDADO_LIBRE, ...extra });
+// UNA FACTURA POR OFICINA Y PERÍODO (11-12-2026): con el RUT de F33, que ya
+// quedó facturado, el robot (bien) no emite otra. Cada caso que llega a emitir
+// usa su propio cliente (77.993.0xx: libres en el CRM al 11-12-2026).
+let rutN = 0;
+const otraEmpresa = (extra = {}) => ({ ...DATOS_EMPRESA, rutEmpresa: rutPrueba(77993000 + ++rutN), ...extra });
 
 before(async () => {
   tx = await abrirTransaccion();
@@ -339,14 +344,19 @@ describe('Factura como en el Facturador (22-10-2026)', () => {
     return fila(r.token);
   }
   test('F36b P · si la empresa ya está en el Búnker, se le factura por su RUT (no como EXTERNO)', async () => {
-    const s = await aceptadaCon('qa-busca-rut@ejemplo.invalid');   // misma empresa que F33: ya existe
+    // Una empresa que ya está en el Búnker (antes era la de F33; desde el 11-12
+    // esa ya tiene su factura y el candado no emite otra por el mismo período).
+    const datos = otraEmpresa();
+    const { generateHash, encrypt } = await import('../../src/utils/crypto.js');
+    await q(`INSERT INTO empresa (razon_social, rut_hash, rut_encrypted, organizacion_id) VALUES ('BUNKER QA SPA', $1, $2, $3)`, [generateHash(datos.rutEmpresa), encrypt(datos.rutEmpresa), org]);
+    const s = await aceptadaCon('qa-busca-rut@ejemplo.invalid', datos);
     const r = robotDeMentira(q);
     await emitirDocumento(s.id, robotDeps({ robot: r.robot }));
     const { rows: [e] } = await q(`SELECT id FROM empresa WHERE rut_hash = $1 AND organizacion_id = $2`, [s.rut_empresa_hash, org]);
     assert.equal(r.llamadas[0].datos.empresa_id, e.id);
   });
   test('F36c C · sin pago confirmado en Flow NO se emite factura (y no se abre el robot)', async () => {
-    const s = await aceptadaCon('qa-sinpagoflow@ejemplo.invalid');
+    const s = await aceptadaCon('qa-sinpagoflow@ejemplo.invalid', otraEmpresa());
     await q(`UPDATE pago_flow SET estado = 'pendiente' WHERE id = $1`, [s.pago_flow_id]);
     const r = robotDeMentira(q);
     const res = await emitirDocumento(s.id, robotDeps({ robot: r.robot }));
@@ -395,7 +405,7 @@ describe('Factura: lo que puede salir mal', () => {
     return t;
   }
   test('F37 C · el robot falla: queda «error» y una tarea para revisar el SII; NO se reintenta solo', async () => {
-    const t = await aceptada('qa-robot@ejemplo.invalid');
+    const t = await aceptada('qa-robot@ejemplo.invalid', otraEmpresa());
     const s = await fila(t);
     const r = robotDeMentira(q, { falla: 'El SII no respondió' });
     const res = await emitirDocumento(s.id, robotDeps({ robot: r.robot }));
@@ -407,14 +417,14 @@ describe('Factura: lo que puede salir mal', () => {
     assert.equal(otra.llamadas.length, 0);
   });
   test('F38 P · la cuenta del SII ocupada: queda pendiente para el barrido, sin abrir el robot', async () => {
-    const t = await aceptada('qa-ocupada@ejemplo.invalid');
+    const t = await aceptada('qa-ocupada@ejemplo.invalid', otraEmpresa());
     const s = await fila(t);
     const r = robotDeMentira(q);
     const res = await emitirDocumento(s.id, robotDeps({ robot: r.robot, candado: CANDADO_OCUPADO }));
     assert.equal(res.reintentar, true); assert.equal(r.llamadas.length, 0); assert.equal((await fila(t)).doc_estado, 'pendiente');
   });
   test('F39 C · sin la cuenta del SII del sistema: tarea «emitir a mano»', async () => {
-    const t = await aceptada('qa-sincuenta@ejemplo.invalid');
+    const t = await aceptada('qa-sincuenta@ejemplo.invalid', otraEmpresa());
     const s = await fila(t);
     const res = await emitirDocumento(s.id, robotDeps({ robot: robotDeMentira(q).robot, puedeUsarCuenta: async () => false }));
     assert.equal(res.ok, false);
@@ -484,7 +494,7 @@ describe('Devolución (RF-12)', () => {
   });
   test('F50 P · con factura emitida: la tarea de nota de crédito', async () => {
     const t = await pagada('qa-devnc@ejemplo.invalid');
-    const v = await sol.guardarDatos(t, DATOS_EMPRESA, { hoy });
+    const v = await sol.guardarDatos(t, otraEmpresa(), { hoy });
     await sol.aceptar(t, { sha256: v.borrador.sha256 }, { hoy, emitir: async () => {} });
     const s = await fila(t);
     await emitirDocumento(s.id, robotDeps({ robot: robotDeMentira(q).robot }));

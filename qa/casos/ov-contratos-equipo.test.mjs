@@ -224,10 +224,13 @@ describe('Una renovación de punta a punta (firma antes que el pago)', () => {
 });
 
 describe('Pago antes que la firma, y descartar', () => {
-  let empresa; let ct;
+  let empresa; let libre; let ct;
   before(async () => {
     if (!hayColumna) return;
     ({ rows: [empresa] } = await q(`INSERT INTO empresa (razon_social, organizacion_id) VALUES ('NUEVO QA SPA', $1) RETURNING id`, [org]));
+    // Otra empresa (otro RUT): desde el 11-12-2026 una empresa con un contrato
+    // enviado y sin firmar (el de Q41) no puede tener otro.
+    ({ rows: [libre] } = await q(`INSERT INTO empresa (razon_social, organizacion_id) VALUES ('LIBRE QA SPA', $1) RETURNING id`, [org]));
   });
   test('Q40 P · contrato nuevo, pagado primero: al firmar sale todo', { skip: sinMigracion() }, async () => {
     ct = await ce.guardarContrato(org, {
@@ -256,8 +259,8 @@ describe('Pago antes que la firma, y descartar', () => {
   });
   test('Q42 P · un borrador sin enviar se descarta', { skip: sinMigracion() }, async () => {
     const b = await ce.guardarContrato(org, {
-      empresaId: empresa.id, motivo: 'nuevo', meses: 60, inicio: hoy,
-      datos: { ...BASE, razonSocial: 'NUEVO QA SPA', rutEmpresa: rutPrueba(77990777), actividades: [{ codigo: '620200' }] },
+      empresaId: libre.id, motivo: 'nuevo', meses: 60, inicio: hoy,
+      datos: { ...BASE, razonSocial: 'LIBRE QA SPA', rutEmpresa: rutPrueba(77990778), actividades: [{ codigo: '620200' }] },
     }, EQUIPO, { hoy });
     await ce.descartarContrato(org, b.id);
     assert.equal(await fila(b.id), undefined);
@@ -269,8 +272,8 @@ describe('Pago antes que la firma, y descartar', () => {
   });
   test('Q45 P · «Enviar a MiGrup» manda el contrato a MiGrup (no solo el correo)', { skip: sinMigracion() }, async () => {
     const b = await ce.guardarContrato(org, {
-      empresaId: empresa.id, motivo: 'nuevo', meses: 12, inicio: hoy,
-      datos: { ...BASE, razonSocial: 'NUEVO QA SPA', rutEmpresa: rutPrueba(77990777), actividades: [{ codigo: '620200' }] },
+      empresaId: libre.id, motivo: 'nuevo', meses: 12, inicio: hoy,
+      datos: { ...BASE, razonSocial: 'LIBRE QA SPA', rutEmpresa: rutPrueba(77990778), actividades: [{ codigo: '620200' }] },
     }, EQUIPO, { hoy });
     const aMigrup = [];
     await ce.enviarContrato(org, b.id, EQUIPO, { ...DEPS(), firmar: async (id) => { aMigrup.push(id); return { ok: true }; } });
@@ -626,10 +629,12 @@ describe('Corregir un contrato enviado y sin firmar', () => {
     assert.equal(r.urlPago, null);
     assert.equal((await q('SELECT estado FROM tarea WHERE id = $1', [a.tarea_id])).rows[0].estado, 'cancelada');
   });
-  test('Q91 C · facturado: el precio, el plazo y el RUT no cambian sin anular la factura', { skip: sinMigracion() }, async () => {
+  // 11-12-2026: ya no dice «anula primero»: pide confirmar la nota de crédito en el mismo guardado.
+  test('Q91 C · facturado: el precio, el plazo y el RUT no cambian sin confirmar la nota de crédito', { skip: sinMigracion() }, async () => {
     const k = await enviado({ pago: true });
+    const folio = (await fila(k.id)).doc_folio;
     for (const c of [k.entrada({ precioNeto: 90000 }), k.entrada({ meses: 36 }), k.entrada({}, { rutEmpresa: rutPrueba(77991999) })]) {
-      await assert.rejects(ce.corregirContrato(org, c, EQUIPO, deps()), (e) => e.status === 409 && /anula primero la factura/.test(e.message));
+      await assert.rejects(ce.corregirContrato(org, c, EQUIPO, deps()), (e) => e.status === 409 && e.extra.anularFactura?.folio === folio && /nota de crédito/.test(e.message));
     }
     assert.equal(await aceptados(k.id), 1);
   });
@@ -733,5 +738,98 @@ describe('Corregir un contrato enviado y sin firmar', () => {
       abrirSesion: async () => ({ cerrar: async () => {}, cliente: { entrar: async () => {}, contactoDe: async () => ({ contactoId: 1 }), enviarAFirma: async (x) => { nombre = x.nombre; return { id: 'm2' }; } } }),
     });
     const s = await fila(k.id); assert.equal(nombre, `${s.codigo}-2.pdf`); assert.equal(s.migrup_id, 'm2'); assert.equal(s.estado, 'en_firma');
+  });
+
+  // -------------------------------------------------------------------------
+  // 11-12-2026 · «se puede modificar el contrato, pero si cambia el monto se debe
+  // hacer una nota de crédito y volver a realizar» (Felipe), y el caso Isidora
+  // Torres: rechazar + hacer otro = segundo pago, segunda factura y devolución.
+  // -------------------------------------------------------------------------
+  const conNota = (extra = {}) => deps({ nota: depsNota(), ...extra });
+  test('Q102 P · cambiar el precio en un paso: nota de crédito, factura nueva y el mismo contrato', { skip: sinMigracion() }, async () => {
+    const k = await enviado({ pago: true });
+    const vieja = (await fila(k.id)).doc_folio; notas.length = 0; emitidos.length = 0;
+    // Sin administrador no se anula nada.
+    await assert.rejects(ce.corregirContrato(org, { ...k.entrada({ precioNeto: 90000 }), anularFactura: true }, EQUIPO, conNota()), (e) => e.status === 403);
+    assert.equal(notas.length, 0); assert.equal((await fila(k.id)).doc_folio, vieja);
+    await ce.corregirContrato(org, { ...k.entrada({ precioNeto: 90000 }), anularFactura: true }, ADMIN, conNota()); await tic();
+    assert.equal(notas.length, 1); assert.equal(notas[0].referencia.folio, vieja);
+    assert.deepEqual(emitidos, [k.id]);
+    let s = await fila(k.id);
+    assert.equal(s.doc_estado, 'pendiente'); assert.equal(Number(s.monto), 107100); assert.equal(await aceptados(k.id), 2);
+    await doc.emitirDocumento(k.id, ROBOT());
+    s = await fila(k.id);
+    assert.equal(s.doc_estado, 'emitido'); assert.notEqual(s.doc_folio, vieja);
+    assert.equal((await cobro(s.doc_folio)).estado, 'PAGADA');
+  });
+  test('Q103 C · pagado por Flow y cambia el total: se frena ANTES de la nota de crédito', { skip: sinMigracion() }, async () => {
+    const k = await enviado();
+    const pago = await flowConfirma(q, (await fila(k.id)).pago_flow_id, 'pagado');
+    await sol.enTransaccion(async (c) => sol.marcarPagadoEquipo(c, (await c.query('SELECT * FROM ov_solicitud WHERE id = $1', [k.id])).rows[0], pago));
+    await doc.emitirDocumento(k.id, ROBOT());
+    notas.length = 0;
+    await assert.rejects(ce.corregirContrato(org, { ...k.entrada({ precioNeto: 90000 }), anularFactura: true }, ADMIN, conNota()), (e) => /por Flow/.test(e.message));
+    assert.equal(notas.length, 0); assert.equal((await fila(k.id)).doc_estado, 'emitido');
+  });
+  test('Q104 C · el contrato sigue por firmar en MiGrup: se frena ANTES de la nota de crédito', { skip: sinMigracion() }, async () => {
+    const k = await enviado({ pago: true });
+    await q(`UPDATE ov_solicitud SET estado = 'en_firma', migrup_estado = 'enviado', migrup_id = 'm1' WHERE id = $1`, [k.id]);
+    notas.length = 0;
+    await assert.rejects(ce.corregirContrato(org, { ...k.entrada({ precioNeto: 90000 }), anularFactura: true }, ADMIN,
+      conNota({ revisarMigrup: (s, o) => firma.exigirSinContratoVivo(s, { ...o, ...migrup([{ id: 'm1', nombre: 'a.pdf', estadoId: 3 }]) }) })), (e) => e.extra.anularEnMigrup === true);
+    assert.equal(notas.length, 0); assert.equal((await fila(k.id)).doc_estado, 'emitido');
+  });
+  test('Q105 C · la empresa ya tiene uno enviado y sin firmar: no se hace otro, se avisa al elegirla', { skip: sinMigracion() }, async () => {
+    const k = await enviado({ pago: true });
+    const s = await fila(k.id);
+    const p = await ce.prepararDesdeEmpresa(org, s.empresa_id, { hoy });
+    assert.equal(p.contratoVivo?.codigo, s.codigo); assert.match(p.contratoVivo.mensaje, /Corregir contrato/);
+    const { id: _sinId, ...nuevo } = k.entrada();
+    await assert.rejects(ce.guardarContrato(org, nuevo, EQUIPO, { hoy }), (e) => e.status === 409 && e.extra.contratoVivo?.codigo === s.codigo);
+  });
+  test('Q106 C · un borrador viejo no sale si la empresa ya tiene otro enviado', { skip: sinMigracion() }, async () => {
+    const rut = rutPrueba(77991400);
+    const { generateHash, encrypt } = await import('../../src/utils/crypto.js');
+    const { rows: [emp] } = await q(`INSERT INTO empresa (razon_social, rut_hash, rut_encrypted, organizacion_id) VALUES ('DOBLE QA SPA', $1, $2, $3) RETURNING id`, [generateHash(rut), encrypt(rut), org]);
+    const entrada = { empresaId: emp.id, motivo: 'nuevo', meses: 12, inicio: hoy, datos: { ...BASE, razonSocial: 'DOBLE QA SPA', rutEmpresa: rut, actividades: [{ codigo: '620200' }] } };
+    const a = await ce.guardarContrato(org, entrada, EQUIPO, { hoy });
+    const b = await ce.guardarContrato(org, entrada, EQUIPO, { hoy });   // dos borradores: todavía no sale ninguno
+    await ce.enviarContrato(org, a.id, ADMIN, deps());
+    await assert.rejects(ce.enviarContrato(org, b.id, ADMIN, deps()), (e) => e.status === 409 && e.extra.contratoVivo?.codigo === a.codigo);
+    assert.equal((await fila(b.id)).estado, 'borrador_generado');
+  });
+  test('Q107 C · rechazar un contrato del equipo enviado: solo si el cliente desiste', { skip: sinMigracion() }, async () => {
+    const k = await enviado({ pago: true });
+    const s = await fila(k.id);
+    await assert.rejects(adm.rechazar(org, k.id, 'modificar objeto', ADMIN), (e) => e.status === 409 && e.extra.usarCorregir === true);
+    assert.equal((await fila(k.id)).estado, 'aceptada');
+    const { rows: antes } = await q(`SELECT id FROM tarea WHERE titulo LIKE $1`, [`Devolver%${s.codigo}%`]);
+    assert.equal(antes.length, 0, 'sin rechazo no hay devolución');
+    assert.equal((await adm.rechazar(org, k.id, 'El cliente ya no quiere la oficina', ADMIN, { desiste: true })).estado, 'rechazada');
+    assert.equal((await q(`SELECT id FROM tarea WHERE titulo LIKE $1`, [`Devolver%${s.codigo}%`])).rows.length, 1);
+  });
+  test('Q108 P · el caso Isidora: el contrato que reemplaza a uno facturado NO factura de nuevo; una renovación sí', { skip: sinMigracion() }, async () => {
+    const k = await enviado({ pago: true });
+    const viejo = await fila(k.id); assert.equal(viejo.doc_estado, 'emitido');
+    await adm.rechazar(org, k.id, 'modificar objeto', ADMIN, { desiste: true });
+    const { id: _sinId, ...nuevo } = k.entrada({}, { giro: 'Consultoría de gestión' });
+    const ct = await ce.guardarContrato(org, nuevo, EQUIPO, { hoy });
+    await ce.enviarContrato(org, ct.id, ADMIN, deps({ pago: { yaPagado: true, fecha: hoy } })); await tic();
+    let llamadas = 0; const r = ROBOT(); const contar = { ...r, robot: async (...a) => { llamadas += 1; return r.robot(...a); } };
+    const res = await doc.emitirDocumento(ct.id, contar);
+    assert.equal(res.duplicada, true); assert.equal(llamadas, 0, 'el robot del SII ni se abre');
+    let s = await fila(ct.id);
+    assert.equal(s.doc_estado, 'tarea_manual'); assert.equal(s.doc_folio, null); assert.match(s.doc_error, new RegExp(`${doc.POSIBLE_DUPLICADA}.*${viejo.doc_folio}`));
+    assert.equal((await q(`SELECT id FROM tarea WHERE titulo LIKE $1`, [`%${s.codigo}: posible factura duplicada%`])).rows.length, 1);
+    // Reintentar tampoco la saca.
+    let reintento;
+    await doc.reintentarFactura(org, ct.id, ADMIN, { revisadoSii: true, emitir: (sid) => { reintento = doc.emitirDocumento(sid, contar); return reintento; } });
+    await tic(); assert.equal((await reintento).duplicada, true);
+    assert.equal(llamadas, 0);
+    // Una renovación (parte el día después del vencimiento) sí factura.
+    await q(`UPDATE ov_solicitud SET inicio_vigencia = fin_vigencia + 1, fin_vigencia = fin_vigencia + 366, doc_estado = 'pendiente', doc_error = NULL WHERE id = $1`, [ct.id]);
+    const r2 = await doc.emitirDocumento(ct.id, contar);
+    s = await fila(ct.id);
+    assert.equal(r2.ok, true); assert.equal(llamadas, 1); assert.equal(s.doc_estado, 'emitido'); assert.notEqual(s.doc_folio, viejo.doc_folio);
   });
 });

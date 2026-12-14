@@ -79,7 +79,7 @@ export const ovAdmin = {
   reenviarCorreo: (sid, id) => priv(sid, `/solicitudes/${id}/reenviar-correo`, { method: 'POST' }),
   reenviarEnlace: (sid, id) => priv(sid, `/solicitudes/${id}/reenviar-enlace`, { method: 'POST' }),
   invitar: (sid, id) => priv(sid, `/solicitudes/${id}/invitar`, { method: 'POST' }),
-  rechazar: (sid, id, motivo) => priv(sid, `/solicitudes/${id}/rechazar`, { method: 'POST', body: { motivo } }),
+  rechazar: (sid, id, motivo, { desiste = false } = {}) => priv(sid, `/solicitudes/${id}/rechazar`, { method: 'POST', body: { motivo, desiste } }),
   devolucionHecha: (sid, id) => priv(sid, `/solicitudes/${id}/devolucion-hecha`, { method: 'POST' }),
   darDeAlta: (sid, id) => priv(sid, `/solicitudes/${id}/dar-de-alta`, { method: 'POST' }),
   reintentarFactura: (sid, id) => priv(sid, `/solicitudes/${id}/reintentar-factura`, { method: 'POST', body: { revisadoSii: true } }),

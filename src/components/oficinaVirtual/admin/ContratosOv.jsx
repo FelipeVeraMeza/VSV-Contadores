@@ -260,10 +260,16 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
   const [corrigiendo, setCorrigiendo] = useState(false);
   const [anuladoEnMigrup, setAnuladoEnMigrup] = useState(false);
   const [pedirMigrup, setPedirMigrup] = useState(null);       // el motivo, si hay que confirmar a mano
-  const [confirmarAnular, setConfirmarAnular] = useState(null); // null | 'si' | 'revisar'
+  // Cambiar lo facturado = nota de crédito + factura nueva en el mismo guardado (11-12-2026).
+  const [confirmarNC, setConfirmarNC] = useState(false);
+  const [pedirRevisarSii, setPedirRevisarSii] = useState(false);
+  const [revisadoSii, setRevisadoSii] = useState(false);
   const editable = !guardado || guardado.editable || corrigiendo;
-  // Pagado con factura vigente: precio, plazo y RUT son los de la factura.
+  // Pagado con factura vigente: precio, plazo y RUT son los de la factura. Un
+  // administrador puede cambiarlos: al guardar se anula con nota de crédito.
   const fijoPorFactura = corrigiendo && Boolean(guardado?.pagado) && !guardado?.facturaAnulada;
+  const conFactura = fijoPorFactura && Boolean(guardado?.docFolio);
+  const bloqueadoPorFactura = fijoPorFactura && !(conFactura && esAdmin);
 
   const aplicarGuardado = (c) => {
     setGuardado(c);
@@ -279,11 +285,13 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
     // renovación atrasada sí puede (10-12-2026), así que conserva su inicio.
     if (inicio < hoy && motivo !== 'renovacion') { setInicio(hoy); setCambios(true); }
   };
-  const dejarCorreccion = () => { setCorrigiendo(false); setConfirmarAnular(null); setErrores({}); aplicarGuardado(guardado); };
+  const limpiarNC = () => { setConfirmarNC(false); setPedirRevisarSii(false); setRevisadoSii(false); };
+  const dejarCorreccion = () => { setCorrigiendo(false); limpiarNC(); setErrores({}); aplicarGuardado(guardado); };
 
   useEffect(() => {
     if (!id) return;
     let vivo = true;
+    setContexto(null);
     (async () => {
       try {
         const { contrato } = await ovAdmin.contrato(sid, id);
@@ -319,6 +327,17 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
   const precioNum = Math.round(Number(String(precio).replace(/[^\d]/g, ''))) || null;
   const plan = conPrecioPactado(planLista, precioNum);
   const fin = /^\d{4}-\d{2}-\d{2}$/.test(inicio) ? finDeVigencia(inicio, meses) : '';
+  // Lo que cambió respecto de la factura vigente (lo mismo que revisa el servidor).
+  const soloRut = (r) => String(r || '').replace(/[^0-9kK]/g, '').toUpperCase();
+  const cambiosFactura = conFactura ? [
+    plan.total !== Number(guardado.monto) && 'el precio',
+    meses !== guardado.meses && 'el plazo',
+    soloRut(datos.rutEmpresa) !== soloRut(guardado.datos?.rutEmpresa) && 'el RUT',
+    (datos.tipoCliente !== guardado.datos?.tipoCliente || (datos.categoriaSii || null) !== (guardado.datos?.categoriaSii || null)) && 'el tipo de cliente',
+  ].filter(Boolean) : [];
+  const cambiaFactura = cambiosFactura.length > 0;
+  // La empresa ya tiene un contrato enviado y sin firmar: se corrige ese (11-12-2026).
+  const otroVivo = !guardado && Boolean(contexto?.contratoVivo);
   const entradaVista = useMemo(() => {
     const comuna = buscarComuna(datos.repComuna);
     return {
@@ -375,29 +394,25 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
   };
 
   const guardarCorreccion = async () => {
-    setOcupado('corregir');
+    const folioAnterior = guardado.docFolio;
+    const conNota = cambiaFactura && confirmarNC;
+    setOcupado(conNota ? 'anular' : 'corregir');
     try {
-      const r = await ovAdmin.corregirContrato(sid, guardado.id, { ...cuerpo(), anuladoEnMigrup });
-      setCorrigiendo(false); setErrores({}); aplicarGuardado(r.contrato);
-      toast({ title: 'Contrato corregido y reenviado', description: r.avisos?.length ? r.avisos.join(' ') : `${r.contrato.datos?.repCorreo || 'El cliente'} recibió el contrato nuevo, que reemplaza al anterior.` });
+      const r = await ovAdmin.corregirContrato(sid, guardado.id, { ...cuerpo(), anuladoEnMigrup, anularFactura: conNota, revisadoSii });
+      setCorrigiendo(false); setErrores({}); limpiarNC(); aplicarGuardado(r.contrato);
+      const quien = `${r.contrato.datos?.repCorreo || 'El cliente'} recibió el contrato nuevo, que reemplaza al anterior.`;
+      toast({
+        title: conNota ? `Factura N° ${folioAnterior} anulada y contrato reenviado` : 'Contrato corregido y reenviado',
+        description: [conNota ? 'La factura nueva se está emitiendo, ya pagada.' : null, r.avisos?.length ? r.avisos.join(' ') : quien].filter(Boolean).join(' '),
+      });
     } catch (e) {
       setErrores(e.datos?.errores || {});
       if (e.datos?.confirmarMigrup) setPedirMigrup(e.message);
+      if (e.datos?.revisarSii) { setPedirRevisarSii(true); setRevisadoSii(false); }
+      // Si la nota alcanzó a salir y lo que falló fue después, el contrato ya
+      // tiene la factura anulada: se recarga para que la pantalla lo muestre.
+      if (conNota) ovAdmin.contrato(sid, guardado.id).then(({ contrato }) => setGuardado(contrato)).catch(() => {});
       toast({ variant: 'destructive', title: 'No se reenvió el contrato', description: e.message });
-    } finally { setOcupado(null); }
-  };
-
-  // Solo actualiza el estado: lo que se estaba escribiendo se conserva.
-  const anularFactura = async () => {
-    const revisadoSii = confirmarAnular === 'revisar';
-    setOcupado('anular');
-    try {
-      const r = await ovAdmin.anularFacturaContrato(sid, guardado.id, { revisadoSii });
-      setGuardado(r.contrato); setConfirmarAnular(null); setErrores({});
-      toast({ title: `Factura N° ${r.folio} anulada`, description: 'Ya puedes cambiar los datos. La factura nueva sale al guardar y reenviar.' });
-    } catch (e) {
-      setConfirmarAnular(e.datos?.revisarSii ? 'revisar' : null);
-      toast({ variant: 'destructive', title: 'No se anuló la factura', description: e.message });
     } finally { setOcupado(null); }
   };
 
@@ -477,18 +492,22 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
           {corrigiendo ? (
             <>
               <button type="button" onClick={dejarCorreccion} disabled={Boolean(ocupado)} className={BTN.secundario}>Cancelar</button>
-              <button type="button" onClick={guardarCorreccion} disabled={Boolean(ocupado) || faltan.length > 0 || Boolean(pedirMigrup && !anuladoEnMigrup)} className={BTN.guardar}
-                title={faltan.length ? 'Completa los datos que faltan' : 'Reemplaza el contrato anterior y se lo manda al cliente para firmar'}>
-                {ocupado === 'corregir' ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} {ocupado === 'corregir' ? 'Revisando MiGrup…' : 'Guardar y reenviar'}
+              <button type="button" onClick={guardarCorreccion}
+                disabled={Boolean(ocupado) || faltan.length > 0 || Boolean(pedirMigrup && !anuladoEnMigrup) || (cambiaFactura && (!esAdmin || !confirmarNC)) || (pedirRevisarSii && !revisadoSii)}
+                className={cambiaFactura ? BTN.peligroLleno : BTN.guardar}
+                title={faltan.length ? 'Completa los datos que faltan' : cambiaFactura ? `Anula la factura N° ${guardado?.docFolio} con nota de crédito, emite la nueva y reenvía el contrato` : 'Reemplaza el contrato anterior y se lo manda al cliente para firmar'}>
+                {['corregir', 'anular'].includes(ocupado) ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}{' '}
+                {ocupado === 'anular' ? 'Anulando en el SII y reenviando…' : ocupado === 'corregir' ? 'Revisando MiGrup…' : cambiaFactura ? 'Anular factura y reenviar' : 'Guardar y reenviar'}
               </button>
             </>
           ) : editable ? (
             <>
               {guardado && <button type="button" onClick={descartar} disabled={Boolean(ocupado)} className={BTN.peligro}><Trash2 size={13} /> Descartar</button>}
-              <button type="button" onClick={guardar} disabled={Boolean(ocupado) || !empresa} className={BTN.secundario}>
+              <button type="button" onClick={guardar} disabled={Boolean(ocupado) || !empresa || otroVivo} className={BTN.secundario}
+                title={otroVivo ? `Ya tiene el ${contexto.contratoVivo.codigo} sin firmar: corrígelo en vez de hacer otro` : undefined}>
                 {ocupado === 'guardar' ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Guardar borrador
               </button>
-              <button type="button" onClick={() => setConfirmarEnvio(true)} disabled={Boolean(ocupado) || !empresa || faltan.length > 0} className={BTN.guardar}
+              <button type="button" onClick={() => setConfirmarEnvio(true)} disabled={Boolean(ocupado) || !empresa || faltan.length > 0 || otroVivo} className={BTN.guardar}
                 title={faltan.length ? 'Completa los datos que faltan para poder enviar' : 'Sube el contrato a MiGrup para firmar y le manda al cliente el contrato con el enlace de pago'}>
                 {ocupado === 'enviar' ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Enviar a MiGrup
               </button>
@@ -549,8 +568,20 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
         {/* DERECHA · el formulario */}
         <div className="min-w-0 space-y-3 pb-6 lg:min-h-0 lg:overflow-auto lg:pr-1">
           {corrigiendo && (
-            <AvisoCorreccion c={guardado} esAdmin={esAdmin} ocupado={ocupado} confirmar={confirmarAnular} onConfirmar={setConfirmarAnular} onAnular={anularFactura}
+            <AvisoCorreccion c={guardado} esAdmin={esAdmin} cambios={cambiosFactura} total={plan.total}
+              confirmarNC={confirmarNC} onConfirmarNC={setConfirmarNC} pedirRevisarSii={pedirRevisarSii} revisadoSii={revisadoSii} onRevisadoSii={setRevisadoSii}
               pedirMigrup={pedirMigrup} anulado={anuladoEnMigrup} onAnulado={setAnuladoEnMigrup} />
+          )}
+          {!guardado && contexto?.contratoVivo && (
+            <section className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-[13px] text-rose-900">
+              <h3 className="font-semibold">No hagas otro contrato</h3>
+              <p>{contexto.contratoVivo.mensaje}</p>
+              {contexto.contratoVivo.origen === 'equipo' && (
+                <button type="button" onClick={() => onGuardado(contexto.contratoVivo.id)} className={BTN.guardar}>
+                  <Pencil size={13} /> Abrir {contexto.contratoVivo.codigo} para corregirlo
+                </button>
+              )}
+            </section>
           )}
           {guardado && !editable && <EstadoEnvio c={guardado} esAdmin={esAdmin} ocupado={ocupado === 'pago'} onRegistrarPago={registrarPago} hoy={hoy} />}
 
@@ -582,7 +613,7 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
               </div>
               <div className="grid grid-cols-3 gap-2">
                 {PLANES_OV.map((p) => (
-                  <button key={p.id} type="button" disabled={fijoPorFactura} onClick={() => { marcar(setMeses)(p.meses); setPrecio(''); }}
+                  <button key={p.id} type="button" disabled={bloqueadoPorFactura} onClick={() => { marcar(setMeses)(p.meses); setPrecio(''); }}
                     className={`rounded-lg border px-2 py-2 text-left disabled:cursor-not-allowed disabled:opacity-60 ${meses === p.meses ? 'border-emerald-500 bg-emerald-50' : 'border-[#e5ddd0] hover:bg-slate-50'}`}>
                     <span className="block text-[13px] font-semibold text-slate-800">{p.nombre}</span>
                     <span className="block text-[12px] text-slate-500">{pesos(p.neto)} + IVA</span>
@@ -591,7 +622,7 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <Campo etiqueta="Precio neto pactado" ayuda={`Vacío = el de lista (${pesos(planLista.neto)})`} error={errores.precioNeto}>
-                  <input inputMode="numeric" value={precio} disabled={fijoPorFactura} onChange={marcar(setPrecio)} placeholder={String(planLista.neto)} className={inputCls} />
+                  <input inputMode="numeric" value={precio} disabled={bloqueadoPorFactura} onChange={marcar(setPrecio)} placeholder={String(planLista.neto)} className={inputCls} />
                 </Campo>
                 <Campo etiqueta="Inicio de vigencia" error={errores.inicio}>
                   <input type="date" value={inicio} onChange={marcar(setInicio)} className={inputCls} />
@@ -621,13 +652,13 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
             <fieldset disabled={!editable} className="space-y-2.5">
               <div className="flex gap-2" data-campo="tipoCliente">
                 {[['empresa', 'Empresa'], ['persona', 'Persona natural']].map(([v, t]) => (
-                  <button key={v} type="button" disabled={fijoPorFactura} onClick={() => cambiar('tipoCliente')(v)}
+                  <button key={v} type="button" disabled={bloqueadoPorFactura} onClick={() => cambiar('tipoCliente')(v)}
                     className={`flex-1 disabled:cursor-not-allowed disabled:opacity-60 rounded-lg border px-3 py-1.5 text-[13px] ${datos.tipoCliente === v ? 'border-emerald-500 bg-emerald-50 font-medium text-emerald-800' : 'border-[#e5ddd0] text-slate-600 hover:bg-slate-50'}`}>{t}</button>
                 ))}
               </div>
               {datos.tipoCliente === 'persona' && (
                 <Campo etiqueta="Inicio de actividades" error={errores.categoriaSii}>
-                  <select value={datos.categoriaSii || ''} disabled={fijoPorFactura} onChange={cambiar('categoriaSii')} className={inputCls}>
+                  <select value={datos.categoriaSii || ''} disabled={bloqueadoPorFactura} onChange={cambiar('categoriaSii')} className={inputCls}>
                     <option value="">Elegir…</option>
                     <option value="primera">Primera categoría (factura)</option>
                     <option value="segunda">Segunda categoría (boleta)</option>
@@ -638,7 +669,7 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
               {datos.tipoCliente !== 'persona' && (
                 <div className="grid grid-cols-[1fr_140px] gap-2">
                   <Campo campo="razonSocial" falta={falta('razonSocial')} etiqueta="Razón social" error={errores.razonSocial}><input value={datos.razonSocial} onChange={cambiar('razonSocial')} className={inputCls} /></Campo>
-                  <Campo campo="rutEmpresa" falta={falta('rutEmpresa')} etiqueta="RUT empresa" error={errores.rutEmpresa}><input value={datos.rutEmpresa} disabled={fijoPorFactura} onChange={cambiar('rutEmpresa')} placeholder="76.123.456-7" className={inputCls} /></Campo>
+                  <Campo campo="rutEmpresa" falta={falta('rutEmpresa')} etiqueta="RUT empresa" error={errores.rutEmpresa}><input value={datos.rutEmpresa} disabled={bloqueadoPorFactura} onChange={cambiar('rutEmpresa')} placeholder="76.123.456-7" className={inputCls} /></Campo>
                 </div>
               )}
               <div className="grid grid-cols-[1fr_140px] gap-2">
@@ -753,34 +784,45 @@ function BuscadorEmpresa({ sid, elegida, onElegir, cargando }) {
 }
 
 /** Qué pasa con la factura y con MiGrup al corregir un contrato enviado. */
-function AvisoCorreccion({ c, esAdmin, ocupado, confirmar, onConfirmar, onAnular, pedirMigrup, anulado, onAnulado }) {
-  const anulando = ocupado === 'anular';
+// 11-12-2026: cambiar el precio, el plazo o el RUT ya no es «anular aparte y
+// después guardar»: el mismo «Anular factura y reenviar» emite la nota de
+// crédito y la factura nueva, con una casilla de confirmación.
+function AvisoCorreccion({ c, esAdmin, cambios = [], total, confirmarNC, onConfirmarNC, pedirRevisarSii, revisadoSii, onRevisadoSii, pedirMigrup, anulado, onAnulado }) {
+  const cambiaMonto = Math.round(Number(total)) !== Math.round(Number(c.monto));
   return (
     <section className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-[13px] text-amber-950">
       <div>
         <h3 className="font-semibold">La factura</h3>
         {!c.pagado ? <p>Todavía no está pagado: no hay factura que cuidar.</p>
           : c.facturaAnulada ? <p>La anterior está anulada. La nueva sale sola al guardar y reenviar, ya pagada.</p>
-            : c.docFolio ? (
-              <>
-                <p>Si corriges dirección, nombre, correo, fechas o acuerdos, la factura N° {c.docFolio} queda igual y no se emite otra. Para cambiar el <strong>precio, el plazo o el RUT</strong>, anúlala primero.</p>
-                {!confirmar ? (
-                  <button type="button" onClick={() => onConfirmar('si')} disabled={!esAdmin || Boolean(ocupado)} className={`${BTN.secundario} mt-2`}
-                    title={esAdmin ? undefined : 'Solo un administrador puede anular una factura'}>Anular factura N° {c.docFolio}</button>
-                ) : (
-                  <div className="mt-2 rounded-lg border border-rose-200 bg-white p-3 text-slate-700">
-                    <p>{confirmar === 'revisar'
-                      ? <>El intento anterior quedó a medias. Continúa solo si revisaste en el SII que la nota de crédito <strong>no salió</strong>.</>
-                      : <>Se emite una <strong>nota de crédito en el SII</strong> por la factura N° {c.docFolio}. No se puede deshacer y tarda un par de minutos.</>}</p>
-                    <div className="mt-2 flex justify-end gap-2">
-                      <button type="button" onClick={() => onConfirmar(null)} disabled={anulando} className={BTN.secundario}>Volver</button>
-                      <button type="button" onClick={onAnular} disabled={Boolean(ocupado)} className={BTN.peligro}>
-                        {anulando && <Loader2 size={13} className="animate-spin" />} {anulando ? 'Anulando en el SII…' : confirmar === 'revisar' ? 'Revisé: no salió, anular' : 'Sí, anular'}
-                      </button>
-                    </div>
-                  </div>
+            : c.docFolio && cambios.length ? (
+              <div className="mt-1 space-y-2 rounded-lg border border-rose-200 bg-white p-3 text-slate-700">
+                <p>
+                  Cambiaste <strong>{cambios.join(', ')}</strong>, que está en la factura N° {c.docFolio}. Al guardar se emite una <strong>nota de crédito</strong> que la anula
+                  y sale una <strong>factura nueva por {pesos(total)}</strong>, ya pagada. La nota de crédito no se puede deshacer.
+                </p>
+                {cambiaMonto && c.pagoMedio === 'transferencia' && (
+                  <p className="text-amber-800">El cliente transfirió {pesos(c.monto)}: {Number(total) > Number(c.monto) ? 'cóbrale' : 'devuélvele'} la diferencia de {pesos(Math.abs(Number(total) - Number(c.monto)))}.</p>
                 )}
-              </>
+                {cambiaMonto && c.pagoMedio === 'flow' && <p className="text-rose-700">Pagó {pesos(c.monto)} por Flow: el total tiene que seguir igual.</p>}
+                {!esAdmin ? <p className="text-rose-700">Solo un administrador puede anular una factura.</p> : (
+                  <label className="flex items-start gap-2">
+                    <input type="checkbox" checked={confirmarNC} onChange={(e) => onConfirmarNC(e.target.checked)} className="mt-0.5 h-4 w-4 accent-rose-600" />
+                    Sí: anular la factura N° {c.docFolio} con nota de crédito y emitir la nueva.
+                  </label>
+                )}
+                {pedirRevisarSii && (
+                  <label className="flex items-start gap-2 text-rose-800">
+                    <input type="checkbox" checked={revisadoSii} onChange={(e) => onRevisadoSii(e.target.checked)} className="mt-0.5 h-4 w-4 accent-rose-600" />
+                    El intento anterior quedó a medias. Revisé en el SII: la nota de crédito de la factura N° {c.docFolio} no salió.
+                  </label>
+                )}
+              </div>
+            ) : c.docFolio ? (
+              <p>
+                Si corriges datos, giro, dirección, fechas o acuerdos, la factura N° {c.docFolio} queda igual y no se emite otra.
+                Si cambias el <strong>precio, el plazo o el RUT</strong>{esAdmin ? '' : ' (solo un administrador)'}, al guardar se anula con una nota de crédito y sale la factura nueva.
+              </p>
             ) : <p>Ya está pagado: el precio, el plazo y el RUT no se pueden cambiar hasta que salga la factura.</p>}
       </div>
       {(c.estado === 'en_firma' || pedirMigrup) && (

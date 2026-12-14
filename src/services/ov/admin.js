@@ -231,13 +231,23 @@ export async function enviarCorreoFinal(organizacionId, id, usuario, deps = {}) 
   });
 }
 
-export async function rechazar(organizacionId, id, motivo, usuario) {
+// RECHAZAR NO ES CORREGIR (11-12-2026). El OV-2026-2021 se rechazó «para
+// modificar objeto» y se hizo otro: el rechazo creó la tarea de devolver el
+// pago (el sistema entiende que el cliente desistió) y el contrato nuevo salió
+// a facturar de nuevo. Un contrato del equipo enviado y sin firmar solo se
+// rechaza si el cliente DESISTE; para cambiar algo está «Corregir contrato».
+export const MENSAJE_USAR_CORREGIR = 'Para cambiar datos, giro, precio o plazo usa «Corregir contrato» en Oficina Virtual → Contratos: es el mismo contrato, conserva el pago y no se emite otra factura. Rechaza solo si el cliente ya no quiere el servicio.';
+
+export async function rechazar(organizacionId, id, motivo, usuario, { desiste = false } = {}) {
   exigirUuid(id);
   const m = String(motivo || '').trim().slice(0, 500);
   if (m.length < 5) throw new ErrorOv('Escribe el motivo del rechazo.');
   return enTransaccion(async (c) => {
     const s = await bloquearPorId(c, id, organizacionId);
     if (!s) throw new ErrorOv('No existe esa solicitud.', 404);
+    if (esDelEquipo(s) && ['aceptada', 'en_firma'].includes(s.estado) && !s.firmado_at && desiste !== true) {
+      throw new ErrorOv(MENSAJE_USAR_CORREGIR, 409, { usarCorregir: true });
+    }
     const pagada = Boolean(s.pagado_at);
     const x = await transicionar(c, s, 'rechazada', { ...quien(usuario), detalle: `Rechazada: ${m}`, campos: { rechazo_motivo: m } });
     if (pagada) {

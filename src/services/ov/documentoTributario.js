@@ -39,6 +39,27 @@ import { crearTarea, avisarEquipo } from './avisos.js';
 export const MINUTOS_EMITIENDO = 20;
 const ESTADOS_SIN_FACTURA = ['devolucion_solicitada', 'devuelta', 'rechazada'];
 
+// UNA FACTURA POR OFICINA Y PERÍODO (11-12-2026). La regla de arriba cuida un
+// expediente; esta cuida al CLIENTE: si otro expediente suyo ya tiene una
+// factura vigente (emitida y no anulada) por una vigencia que se cruza, el
+// robot no sale. Isidora Torres (OV-2026-2021 → 2648) y OCARANZA (1726 y 1727)
+// recibieron o casi reciben dos facturas por la misma oficina. Una renovación
+// parte el día después del vencimiento: no se cruza y factura normal.
+export const POSIBLE_DUPLICADA = 'Posible factura duplicada';
+export async function facturaDelMismoPeriodo(c, s) {
+  const inicio = dia(s.inicio_vigencia); const fin = dia(s.fin_vigencia);
+  if (!inicio || !fin || (!s.empresa_id && !s.rut_empresa_hash)) return null;
+  const { rows: [o] } = await c.query(
+    `SELECT codigo, doc_folio FROM ov_solicitud
+      WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND id <> $2::uuid
+        AND doc_estado = 'emitido' AND doc_folio IS NOT NULL AND codigo NOT LIKE 'PRUEBA-%'
+        AND (($3::uuid IS NOT NULL AND empresa_id = $3::uuid) OR ($4::text IS NOT NULL AND rut_empresa_hash = $4::text))
+        AND inicio_vigencia <= $6::date AND fin_vigencia >= $5::date
+      ORDER BY doc_emitido_at DESC NULLS LAST LIMIT 1`,
+    [s.organizacion_id, s.id, s.empresa_id || null, s.rut_empresa_hash || null, inicio, fin]);
+  return o || null;
+}
+
 /**
  * Lo que recibe el robot: EXACTAMENTE lo que manda «Facturación → Emitir DTE →
  * Factura Única» (FacturaElectronicaModal.jsx · handleSubmitUnica), para que la
@@ -136,9 +157,25 @@ export async function emitirDocumento(id, deps = {}) {
         await actualizar(c, x.id, { doc_estado: 'tarea_manual', doc_error: 'La solicitud no siguió: no se emite factura.' });
         return null;
       }
+      const otra = await facturaDelMismoPeriodo(c, x);
+      if (otra) {
+        const motivo = `${otra.codigo} ya tiene la factura N° ${otra.doc_folio} para este cliente, con una vigencia que se cruza con esta`;
+        const y = await actualizar(c, x.id, { doc_estado: 'tarea_manual', doc_error: `${POSIBLE_DUPLICADA}: ${motivo}.` });
+        await anotar(c, y, `Factura no emitida: ${motivo}. Una oficina se factura una vez por período.`);
+        await crearTarea(c, {
+          organizacionId: x.organizacion_id, prioridad: 'alta',
+          titulo: `Oficina virtual ${x.codigo}: posible factura duplicada (no se emitió)`,
+          descripcion: `${motivo}.\n\nSi ${x.codigo} reemplaza a ${otra.codigo}, la factura es la N° ${otra.doc_folio}: no emitas otra. Lo correcto era «Corregir contrato» sobre ${otra.codigo}.\nSi de verdad corresponde una segunda factura (otro servicio u otro período), anula primero la que sobra o emítela a mano y anota el folio.`,
+        });
+        return { duplicada: y, motivo };
+      }
       return x;
     });
     if (!s) return { omitida: true };
+    if (s.duplicada) {
+      await avisarEquipo(s.duplicada.organizacion_id, { titulo: `Oficina virtual ${s.duplicada.codigo}: no se emitió una factura duplicada`, descripcion: s.motivo, solicitudId: s.duplicada.id, prioridad: 'alta' });
+      return { ok: false, motivo: s.motivo, duplicada: true };
+    }
     if (s.simulada) return simularFactura(s.simulada, s.folio, deps);
     const datos = datosDe(s);
 
