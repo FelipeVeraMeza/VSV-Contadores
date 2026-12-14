@@ -67,7 +67,7 @@ export async function extraerRangoSii({
         let r;
         try {
             r = await robot({
-                rutRepresentante: credenciales.rutRepresentante, clave: credenciales.clave, rutEmpresa: credenciales.rutEmpresa,
+                rutLogin: credenciales.rutLogin, clave: credenciales.clave, rutEmpresa: credenciales.rutEmpresa,
                 mesDesde: d.mes, anioDesde: d.anio, mesHasta: h.mes, anioHasta: h.anio,
                 etiqueta: `la extracción de Contabilidad de ${credenciales.razonSocial || 'otra empresa'}`,
                 onProgreso: (p) => onProgreso({ ...p, totalPeriodos: total, periodosHechos: meses.length, meses }),

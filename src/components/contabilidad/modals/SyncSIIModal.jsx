@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { AlertTriangle, ArrowRight, Check, CheckCircle2, Loader2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { toast } from '@/components/ui/use-toast';
+import { tipoFallaExtraccion } from '@/lib/declaraciones';
+import { guardarClaveSiiApi, leerOFallar } from '@/services/declaracionesService';
 
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const indice = (periodo) => { const [a, m] = periodo.split('-').map(Number); return a * 12 + m - 1; };
@@ -126,7 +129,56 @@ const Avance = ({ avance, onCerrar }) => {
   );
 };
 
-const Resultado = ({ r, onIniciar, onOtro, onCerrar }) => {
+// CLAVE RECHAZADA (14-12-2026): «si la clave es errónea, una alerta que diga
+// que no es correcta y que se cambie». Se cambia aquí mismo y queda en la ficha
+// del CRM («Clave SII · Empresa»), que es con la que entra el robot.
+const ClaveNueva = ({ falla, sid, empresaId, esAdmin, alGuardar }) => {
+  const [clave, setClave] = useState('');
+  const [ver, setVer] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const mala = falla === 'clave';
+  const guardar = async () => {
+    if (!clave.trim() || guardando) return;
+    setGuardando(true);
+    try {
+      await leerOFallar(guardarClaveSiiApi(sid, empresaId, { clave }));
+      toast({ title: 'Clave guardada', description: 'Quedó en la ficha del cliente como «Clave SII · Empresa».' });
+      alGuardar();
+    } catch (e) {
+      toast({ variant: 'destructive', title: 'No se guardó la clave', description: e.message });
+    } finally { setGuardando(false); }
+  };
+  return (
+    <div role="alert" className="space-y-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3">
+      <p className="text-[13px] font-medium text-red-800">
+        {mala ? 'La clave del SII de la empresa no es correcta. Hay que cambiarla.' : 'La empresa no tiene su clave del SII guardada.'}
+      </p>
+      {esAdmin ? (
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <input type={ver ? 'text' : 'password'} value={clave} autoFocus autoComplete="new-password" maxLength={100}
+              aria-label="Clave SII de la empresa" placeholder={mala ? 'Clave SII · Empresa nueva' : 'Clave SII · Empresa'}
+              onChange={e => setClave(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') guardar(); }}
+              className="h-10 w-full rounded-lg border border-[#e6dccb] bg-white px-3 pr-9 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none" />
+            <button type="button" tabIndex={-1} onClick={() => setVer(v => !v)} aria-label={ver ? 'Ocultar clave' : 'Ver clave'}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
+              {ver ? <EyeOff size={15} /> : <Eye size={15} />}
+            </button>
+          </div>
+          <Button onClick={guardar} disabled={!clave.trim() || guardando}
+            className="h-10 shrink-0 rounded-lg bg-emerald-700 px-4 text-sm font-medium text-white hover:bg-emerald-800">
+            {guardando ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Guardar y extraer de nuevo'}
+          </Button>
+        </div>
+      ) : (
+        <p className="text-[13px] text-red-800">Pídele a un administrador que la cambie en la ficha del cliente.</p>
+      )}
+      <p className="text-xs text-slate-500">Se entra al SII con el RUT de la empresa y esta clave. Reemplaza la de la ficha del cliente en el CRM.</p>
+    </div>
+  );
+};
+
+const Resultado = ({ r, onIniciar, onOtro, onCerrar, sid, empresaId, esAdmin }) => {
   const meses = r.meses || [];
   const nuevos = [
     r.compras ? plural(r.compras, 'compra nueva', 'compras nuevas') : null,
@@ -138,6 +190,8 @@ const Resultado = ({ r, onIniciar, onOtro, onCerrar }) => {
   const avisos = [...(r.avisos || []), ...(r.errores ? [`${plural(r.errores, 'documento no se pudo', 'documentos no se pudieron')} guardar.`] : [])];
   // El robot va del mes más nuevo al más antiguo: lo que falta es lo de más atrás.
   const faltaHasta = !r.ok && r.desde ? periodo(indice(r.hasta) - meses.length) : null;
+  // Si falla al empezar (sin clave guardada) el servidor no manda `falla`.
+  const falla = r.ok ? null : (r.falla || tipoFallaExtraccion(r.error));
   const titulo = r.ok ? (avisos.length ? 'Terminó, con algo que revisar' : 'Todo quedó guardado')
     : meses.length ? `Se guardaron ${meses.length} de ${r.pedidos} meses` : 'No se pudo extraer';
   const Icono = r.ok && !avisos.length ? CheckCircle2 : AlertTriangle;
@@ -151,9 +205,12 @@ const Resultado = ({ r, onIniciar, onOtro, onCerrar }) => {
             <p>{nuevos.length ? `${listaNuevos}.` : 'No había documentos nuevos.'}{r.omitidos ? ` Otros ${num(r.omitidos)} ya estaban.` : ''}</p>
           )}
           {r.error && <p>{r.error}</p>}
-          {r.falla === 'clave' && <p>Corrige la clave del SII en la ficha del cliente y vuelve a intentar.</p>}
         </div>
       </div>
+      {['clave', 'sin_clave'].includes(falla) && (
+        <ClaveNueva falla={falla} sid={sid} empresaId={empresaId} esAdmin={esAdmin}
+          alGuardar={() => (r.desde ? onIniciar(r.desde, r.hasta) : onOtro())} />
+      )}
       {meses.length > 0 && r.desde && <Calendario desde={r.desde} hasta={r.hasta} meses={meses} terminado />}
       {avisos.length > 0 && (
         <ul className="max-h-32 list-disc space-y-1 overflow-y-auto rounded-lg bg-amber-50 py-3 pl-8 pr-4 text-[13px] text-amber-900">
@@ -162,16 +219,16 @@ const Resultado = ({ r, onIniciar, onOtro, onCerrar }) => {
       )}
       <div className="flex justify-end gap-2 pt-1">
         <Button variant="outline" onClick={onOtro} className="h-11 rounded-lg border-[#e6dccb] bg-white px-5 text-sm text-slate-700">Elegir otros meses</Button>
-        <Button onClick={faltaHasta && r.falla !== 'clave' ? () => onIniciar(r.desde, faltaHasta) : onCerrar}
+        <Button onClick={faltaHasta && falla !== 'clave' ? () => onIniciar(r.desde, faltaHasta) : onCerrar}
           className="h-11 rounded-lg bg-emerald-700 px-6 text-sm font-medium text-white hover:bg-emerald-800">
-          {faltaHasta && r.falla !== 'clave' ? 'Seguir con lo que falta' : 'Listo'}
+          {faltaHasta && falla !== 'clave' ? 'Seguir con lo que falta' : 'Listo'}
         </Button>
       </div>
     </>
   );
 };
 
-const SyncSIIModal = ({ isOpen, setIsOpen, extraccion, empresaNombre }) => {
+const SyncSIIModal = ({ isOpen, setIsOpen, extraccion, empresaNombre, empresaId, sid, esAdmin }) => {
   const { enCurso, avance, resultado, iniciar, limpiar } = extraccion;
   const hoy = useMemo(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }, []);
   const cerrar = () => { setIsOpen(false); limpiar(); };
@@ -192,7 +249,7 @@ const SyncSIIModal = ({ isOpen, setIsOpen, extraccion, empresaNombre }) => {
             </DialogDescription>
           </div>
           {enCurso ? <Avance avance={avance} onCerrar={cerrar} />
-            : resultado ? <Resultado r={resultado} onIniciar={alIniciar} onOtro={limpiar} onCerrar={cerrar} />
+            : resultado ? <Resultado r={resultado} onIniciar={alIniciar} onOtro={limpiar} onCerrar={cerrar} sid={sid} empresaId={empresaId} esAdmin={esAdmin} />
               : <Elegir onIniciar={alIniciar} hoy={hoy} />}
         </div>
       </DialogContent>

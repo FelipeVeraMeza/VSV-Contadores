@@ -43,6 +43,7 @@ import { ejecutarRobotSII } from '../components/contabilidad/scripts/sincronizad
 import { sinReintento as sinReintentoSii, explicar as explicarFallaSii } from '../services/extraccionSii.js';
 import { cargarJSONaBD } from '../components/contabilidad/scripts/subir_documentos_db.mjs';
 import { credencialesSiiDeEmpresa } from '../utils/credencialesSii.js';
+import { leerPropuestaF29Sii } from '../services/propuestaF29Sii.js';
 import {
     estadoSincronizacion, comenzarSincronizacion, avanzarSincronizacion, terminarSincronizacion,
 } from '../utils/estadoSincronizacion.js';
@@ -191,6 +192,18 @@ export const listarF29 = async (req, res) => {
                     f.correos_aviso, f.canal_aviso,
                     (SELECT max(ev.created_at) FROM f29_evento ev WHERE ev.declaracion_id = d.id) AS ultimo_evento,
                     EXISTS (SELECT 1 FROM f29_evento ev WHERE ev.declaracion_id = d.id AND ev.tipo = 'inicio') AS iniciado,
+                    -- PPM ACUMULADO DEL AÑO (14-12-2026): enero hasta este mes,
+                    -- el que se imputa en la Operación Renta.
+                    (SELECT COALESCE(sum(a.ppm), 0) FROM f29_declaracion a
+                      WHERE a.empresa_id = d.empresa_id AND a.vigente
+                        AND a.periodo >= date_trunc('year', d.periodo)::date
+                        AND a.periodo <= d.periodo) AS ppm_acumulado,
+                    -- Cuántos meses entran en esa suma: el sistema tiene F29 desde
+                    -- sep-2026, y un acumulado de 3 meses no es el del año.
+                    (SELECT count(*)::int FROM f29_declaracion a
+                      WHERE a.empresa_id = d.empresa_id AND a.vigente
+                        AND a.periodo >= date_trunc('year', d.periodo)::date
+                        AND a.periodo <= d.periodo) AS ppm_meses,
                     -- MESES ANTERIORES SIN CERRAR (22-10-2026): «ver si tiene algo
                     -- pendiente» sin abrir mes por mes. Hasta 24 meses atrás.
                     ARRAY(SELECT to_char(p.periodo, 'YYYY-MM') FROM f29_declaracion p
@@ -369,7 +382,101 @@ const leerDetalle = async (req, d) => {
         historial: historial.map(h => ({ ...h, periodo: periodoDeFila(h) })),
         anterior: anterior ? { ...anterior, periodo: periodoDeFila(anterior) } : null,
         lineas: lineasSii(d),
+        ...propuestaDeEventos(eventos),
     };
+};
+
+// LA PROPUESTA DEL SII (14-12-2026) vive en el historial: cada lectura es un
+// evento 'propuesta_sii' con lo leído en `detalle`. La última que salió bien
+// se muestra junto a nuestro cálculo; si el intento más nuevo falló, también.
+const propuestaDeEventos = (eventos = []) => {
+    const lecturas = eventos.filter(e => e.tipo === 'propuesta_sii');
+    const buena = lecturas.find(e => !e.detalle?.error);
+    const ultima = lecturas[0];
+    const conQuien = (e) => ({ fecha: e.created_at, usuario: e.usuario_nombre });
+    return {
+        propuesta_sii: buena ? { ...buena.detalle, ...conQuien(buena), mensaje: buena.detalle?.mensaje || buena.motivo || null } : null,
+        propuesta_sii_falla: ultima && ultima.detalle?.error
+            ? { motivo: ultima.motivo, falla: ultima.detalle.falla || 'otro', ...conQuien(ultima) } : null,
+    };
+};
+
+// Lecturas en curso, por declaración. En memoria: si el servidor se reinicia,
+// la pantalla deja de ver «en curso» y se puede lanzar de nuevo.
+const lecturasPropuesta = new Map();
+const GUARDAR_LECTURA_MS = 10 * 60 * 1000;
+
+/**
+ * POST /api/iva/:id/propuesta-sii · entra a «Declarar y Pagar F29» con el RUT
+ * de la empresa y lee la propuesta del período. NUNCA envía la declaración
+ * (ver src/services/propuestaF29Sii.js). Responde al tiro; el avance se
+ * consulta en GET …/propuesta-sii/progreso.
+ */
+export const leerPropuestaSiiF29 = async (req, res) => {
+    try {
+        const d = await filaPermitida(req, 'f29_declaracion', req.params.id);
+        if (!d) return res.status(404).json({ success: false, message: 'Esa declaración no existe.' });
+        if (lecturasPropuesta.get(d.id)?.activo) return res.json({ success: true, iniciado: true, yaEnCurso: true });
+        let cred;
+        try {
+            cred = await credencialesSiiDeEmpresa(d.empresa_id, req.user?.organizacionId);
+        } catch (e) {
+            return res.status(400).json({ success: false, message: e.message, falla: tipoFallaExtraccion(e.message) });
+        }
+        const periodo = periodoDeFila(d);
+        const [anio, mes] = periodo.split('-').map(Number);
+        const estado = { activo: true, detalle: 'Entrando al SII…', inicio: new Date().toISOString() };
+        lecturasPropuesta.set(d.id, estado);
+        const reqCopia = { user: { ...req.user } };
+
+        (async () => {
+            const r = await leerPropuestaF29Sii({
+                rutLogin: cred.rutLogin, clave: cred.clave, rutEmpresa: cred.rutEmpresa, mes, anio,
+                etiqueta: `la propuesta F29 de ${cred.razonSocial}`,
+                onProgreso: (t) => { estado.detalle = t; },
+            });
+            if (r.ok) {
+                await anotarF29(null, d.id, reqCopia, {
+                    tipo: 'propuesta_sii',
+                    motivo: r.yaDeclarado || r.guardada ? r.mensaje : null,
+                    detalle: r.yaDeclarado ? { yaDeclarado: true, mensaje: r.mensaje }
+                        : r.guardada ? { guardada: true, opciones: r.opciones || [], mensaje: r.mensaje }
+                        : { ...r.propuesta, periodo },
+                });
+                estado.yaDeclarado = Boolean(r.yaDeclarado);
+                estado.guardada = Boolean(r.guardada);
+                estado.total = r.propuesta?.total ?? null;
+                estado.guardadoSii = r.propuesta?.guardadoSii || null;
+            } else {
+                const falla = tipoFallaExtraccion(r.error);
+                await anotarF29(null, d.id, reqCopia, { tipo: 'propuesta_sii', motivo: r.error, detalle: { error: true, falla } });
+                Object.assign(estado, { error: r.error, falla });
+            }
+        })().catch((e) => {
+            console.error('❌ [IVA] La lectura de la propuesta se cortó:', e);
+            Object.assign(estado, { error: 'La lectura se cortó por un problema del servidor.', falla: 'otro' });
+        }).finally(() => {
+            estado.activo = false;
+            estado.fin = new Date().toISOString();
+            setTimeout(() => { if (lecturasPropuesta.get(d.id) === estado) lecturasPropuesta.delete(d.id); }, GUARDAR_LECTURA_MS).unref?.();
+        });
+
+        await registrar(req, {
+            modulo: 'iva', accion: 'propuesta_sii', entidad: 'f29_declaracion', entidadId: d.id,
+            descripcion: `Inició el F29 en el SII de ${cred.razonSocial} (${nombrePeriodo(periodo)}): propuesta y «Guardar Formulario», sin enviar`,
+        });
+        return res.json({ success: true, iniciado: true });
+    } catch (error) {
+        console.error('❌ [IVA] Error lanzando la lectura de la propuesta:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudo leer la propuesta del SII.' });
+    }
+};
+
+export const progresoPropuestaSiiF29 = async (req, res) => {
+    const d = await filaPermitida(req, 'f29_declaracion', req.params.id).catch(() => null);
+    if (!d) return res.status(404).json({ success: false, message: 'Esa declaración no existe.' });
+    const e = lecturasPropuesta.get(d.id);
+    return res.json({ success: true, activo: Boolean(e?.activo), ...(e || {}) });
 };
 
 export const detalleF29 = async (req, res) => {
@@ -1130,7 +1237,7 @@ export const extraerF29 = async (req, res) => {
                         } else {
                             avanzarSincronizacion('f29', estado.actual, `Extrayendo ${nombre} (${estado.actual} de ${estado.total})`);
                             const robot = () => ejecutarRobotSII({
-                                rutRepresentante: cred.rutRepresentante, clave: cred.clave, rutEmpresa: cred.rutEmpresa,
+                                rutLogin: cred.rutLogin, clave: cred.clave, rutEmpresa: cred.rutEmpresa,
                                 mesDesde: mes, anioDesde: anio, mesHasta: mes, anioHasta: anio,
                                 // Si otra extracción usa la misma clave del SII, se
                                 // espera el turno en vez de botarle la sesión
@@ -1225,11 +1332,12 @@ export const problemasExtraccionF29 = async (req, res) => {
         if (!periodo) return res.status(400).json({ success: false, message: 'Período inválido (YYYY-MM).' });
         const s = await alcance(req, 'd', 2);
         // Además de la última extracción, lo que se sabe SIN entrar al SII: si
-        // falta la clave o un RUT, la extracción va a fallar igual. Al 16-11-2026
-        // eran 28 sin clave y 29 sin RUT del representante de 108.
+        // falta la clave o el RUT, la extracción va a fallar igual. Desde el
+        // 14-12-2026 se entra con el RUT de la empresa y su «Clave SII · Empresa»
+        // (web_password_encrypted): el RUT del representante ya no hace falta.
         const { rows } = await pool.query(
             `SELECT d.id, d.empresa_id, d.estado, e.razon_social,
-                    e.rut_encrypted, e.rut_rep_encrypted, ec.sii_password_encrypted,
+                    e.rut_encrypted, ec.web_password_encrypted,
                     ev.motivo, ev.detalle, ev.created_at, ev.usuario_nombre
                FROM f29_declaracion d
                JOIN empresa e ON e.id = d.empresa_id
@@ -1247,14 +1355,13 @@ export const problemasExtraccionF29 = async (req, res) => {
         for (const r of rows) {
             const faltan = [];
             if (!lleno(r.rut_encrypted)) faltan.push('el RUT de la empresa');
-            if (!lleno(r.rut_rep_encrypted)) faltan.push('el RUT del representante legal');
-            const sinClave = !lleno(r.sii_password_encrypted);
+            const sinClave = !lleno(r.web_password_encrypted);
             const base = { id: r.id, empresaId: r.empresa_id, razonSocial: r.razon_social, estado: r.estado };
             if (sinClave || faltan.length) {
                 problemas.push({ ...base, origen: 'ficha',
                     tipo: sinClave ? 'sin_clave' : 'datos',
-                    motivo: `Falta ${[...faltan, ...(sinClave ? ['la clave del SII'] : [])].join(' y ')}.`,
-                    faltaRut: faltan.length > 0 });
+                    motivo: `Falta ${[...faltan, ...(sinClave ? ['la clave del SII de la empresa'] : [])].join(' y ')}.`,
+                    faltaRut: false });
                 continue;
             }
             if (r.detalle?.error === true) {
@@ -1270,18 +1377,18 @@ export const problemasExtraccionF29 = async (req, res) => {
 };
 
 // LA CLAVE NUEVA DEL SII, desde el mismo aviso de «clave rechazada» (16-11-2026).
-// Antes había que ir a la ficha del cliente, buscar el campo y volver. Solo la
-// clave del SII: el RUT del representante y el de la empresa siguen en la
-// ficha. Misma tabla y misma forma de guardar que la ficha (clientes.controllers).
+// Antes había que ir a la ficha del cliente, buscar el campo y volver. Desde el
+// 14-12-2026 es la «Clave SII · Empresa» (web_password_encrypted), con la que el
+// robot entra: queda cambiada en la ficha del CRM, que lee la misma columna.
+// Misma tabla y misma forma de guardar que la ficha (clientes.controllers).
 export const guardarClaveSiiF29 = async (req, res) => {
     try {
         const empresaId = req.params.empresaId;
         if (!await empresaPermitida(req, empresaId)) {
             return res.status(404).json({ success: false, message: 'Esa empresa no existe.' });
         }
-        // Las dos cosas que suele faltar para entrar al SII: la clave y el RUT del
-        // representante legal (con él se hace el login). Se puede mandar una o
-        // las dos; lo que no viene no se toca.
+        // La «Clave SII · Empresa». El RUT del representante se sigue aceptando
+        // (pantallas viejas), pero ya no hace falta para entrar al SII.
         const clave = typeof req.body?.clave === 'string' ? req.body.clave.trim() : '';
         const rutRep = typeof req.body?.rutRepresentante === 'string' ? req.body.rutRepresentante.trim() : '';
         if (!clave && !rutRep) return res.status(400).json({ success: false, message: 'Escribe la clave del SII.' });
@@ -1298,10 +1405,10 @@ export const guardarClaveSiiF29 = async (req, res) => {
                 await cli.query(
                     `INSERT INTO empresa_credenciales
                         (empresa_id, sii_rut_encrypted, sii_email_encrypted, sii_password_encrypted, web_password_encrypted)
-                     SELECT e.id, COALESCE(e.rut_encrypted, ''), '', $2, ''
+                     SELECT e.id, COALESCE(e.rut_encrypted, ''), '', '', $2
                        FROM empresa e WHERE e.id = $1
                      ON CONFLICT (empresa_id) DO UPDATE SET
-                        sii_password_encrypted = $2, updated_at = NOW()`,
+                        web_password_encrypted = $2, updated_at = NOW()`,
                     [empresaId, cifrada]);
             }
             if (rutRep) {
@@ -1317,7 +1424,7 @@ export const guardarClaveSiiF29 = async (req, res) => {
             throw e;
         } finally { cli.release(); }
         const { rows: [e] } = await pool.query(`SELECT razon_social FROM empresa WHERE id = $1`, [empresaId]);
-        const que = [clave && 'la clave del SII', rutRep && 'el RUT del representante'].filter(Boolean).join(' y ');
+        const que = [clave && 'la clave del SII de la empresa', rutRep && 'el RUT del representante'].filter(Boolean).join(' y ');
         // La bitácora dice QUIÉN cambió qué y de qué empresa; nunca el valor.
         await registrar(req, {
             modulo: 'iva', accion: 'cambiar_clave_sii', entidad: 'empresa', entidadId: empresaId,
@@ -1359,7 +1466,8 @@ export const guardarFicha = async (req, res) => {
             tasa_ppm: b.tasaPpm === undefined ? prev?.tasa_ppm ?? null : (b.tasaPpm === '' || b.tasaPpm === null ? null : aTasa(b.tasaPpm)),
             tasa_ppm_origen: b.tasaPpmOrigen === undefined ? prev?.tasa_ppm_origen ?? null : (['sii', 'cliente'].includes(b.tasaPpmOrigen) ? b.tasaPpmOrigen : null),
             tasa_ppm_desde: b.tasaPpmDesde === undefined ? prev?.tasa_ppm_desde ?? null : (/^\d{4}-\d{2}(-\d{2})?$/.test(String(b.tasaPpmDesde || '')) ? `${String(b.tasaPpmDesde).slice(0, 7)}-01` : null),
-            dia_vencimiento_f29: [12, 20].includes(Number(b.diaVencimientoF29)) ? Number(b.diaVencimientoF29) : (prev?.dia_vencimiento_f29 ?? 20),
+            // El F29 vence siempre el 20 (14-12-2026); ya no se acepta el 12.
+            dia_vencimiento_f29: 20,
             posterga_iva: bool(b.postergaIva, prev?.posterga_iva ?? false),
             recibe_honorarios: bool(b.recibeHonorarios, prev?.recibe_honorarios ?? false),
             declara_previred: bool(b.declaraPrevired, prev?.declara_previred ?? false),

@@ -21,7 +21,7 @@ import { conCandadoSii } from '../../../utils/candadoSii.js';
  */
 export async function ejecutarRobotSII(opciones = {}) {
     const { etiqueta, onProgreso } = opciones;
-    const rutLogin = opciones.rutRepresentante || opciones.rut;
+    const rutLogin = opciones.rutLogin || opciones.rutRepresentante || opciones.rut;
     try {
         return await conCandadoSii(rutLogin, etiqueta, () => robotSii(opciones), {
             onEspera: (ocupante, ms) => {
@@ -46,22 +46,20 @@ export async function ejecutarRobotSII(opciones = {}) {
 /**
  * Extrae compras y ventas del RCV del SII.
  *
- * FLUJO REAL DEL PORTAL (importante):
- *   1. Se entra con el RUT del REPRESENTANTE LEGAL y SU clave del SII.
- *   2. Ya dentro, se SELECCIONA la empresa cuya información se quiere ver, entre
- *      las que ese representante tiene asociadas.
- *   3. Recién ahí se consulta el registro de compras y ventas.
+ * FLUJO DEL PORTAL (desde el 14-12-2026):
+ *   1. Se entra con el RUT DE LA EMPRESA y SU clave del SII («Clave SII ·
+ *      Empresa» en la ficha). Así declara el equipo el IVA a mano.
+ *   2. Si se entró con otro RUT (el de un representante, como se hacía antes),
+ *      se SELECCIONA la empresa; con el de la propia empresa no hace falta.
+ *   3. Se consulta el registro de compras y ventas.
  *
- * Antes esta función entraba con el RUT de la empresa y saltaba directo al RCV,
- * omitiendo el paso 2. Eso solo funciona si la empresa tiene clave tributaria
- * propia; con el flujo del representante no servía.
- *
- * @param rutRepresentante  RUT con el que se inicia sesión (el del representante)
- * @param clave             Clave del SII de ese representante
- * @param rutEmpresa        RUT de la empresa a seleccionar una vez dentro
+ * @param rutLogin          RUT con el que se inicia sesión (hoy, el de la empresa)
+ * @param clave             Clave del SII de ese RUT
+ * @param rutEmpresa        RUT de la empresa cuya información se consulta
+ * @param rutRepresentante  alias heredado de `rutLogin`
  */
 async function robotSii({
-    rutRepresentante, clave, rutEmpresa,
+    rutLogin: rutLoginPedido, rutRepresentante, clave, rutEmpresa,
     mesDesde, anioDesde, mesHasta, anioHasta,
     rut, // alias heredado: antes se llamaba así al único RUT que se enviaba
     // AVANCE (01-12-2026). Antes el robot solo hablaba por la consola del
@@ -73,9 +71,12 @@ async function robotSii({
     // anteriores ya están en la base. Si esto lanza, la extracción se detiene.
     onMesListo,
 }) {
-    const rutLogin = rutRepresentante || rut;
-    if (!rutLogin) throw new Error('Falta el RUT del representante legal para iniciar sesión en el SII.');
-    if (!clave)    throw new Error('Falta la clave del SII del representante legal.');
+    const rutLogin = rutLoginPedido || rutRepresentante || rut;
+    if (!rutLogin) throw new Error('Falta el RUT con el que se entra al SII.');
+    if (!clave)    throw new Error('Falta la clave del SII.');
+    const soloDigitos = (v) => String(v || '').replace(/[^0-9kK]/gi, '').toUpperCase();
+    // Entró la propia empresa: no hay otra empresa que seleccionar.
+    const entraLaEmpresa = !rutEmpresa || soloDigitos(rutEmpresa) === soloDigitos(rutLogin);
 
     // Defaults: si no se pasa rango, usa el mes actual
     const now = new Date();
@@ -85,50 +86,9 @@ async function robotSii({
     const _anioDesde = parseInt(anioDesde) || _anioHasta;
 
     console.log(`\n🚀 Iniciando Robot SII | Rango: ${_mesDesde}/${_anioDesde} → ${_mesHasta}/${_anioHasta}`);
-    console.log(`   Representante: ${rutLogin}${rutEmpresa ? ` | Empresa a seleccionar: ${rutEmpresa}` : ' | (sin empresa que seleccionar)'}`);
+    console.log(`   Entra con: ${rutLogin}${entraLaEmpresa ? ' (la empresa)' : ` | Empresa a seleccionar: ${rutEmpresa}`}`);
 
-    // ⚠️ EN EL SERVIDOR ESTO NO ES OPCIONAL.
-    //
-    // Railway corre el proceso como root, y Chrome se niega a arrancar como root
-    // si no se le pasa `--no-sandbox`: muere con «Running as root without
-    // --no-sandbox is not supported» y el usuario ve «ERROR EN EL ROBOT» sin
-    // ninguna pista de qué pasó. Reportado el 27-08-2026 al extraer de
-    // ASOCIACIÓN SEMBRANDO UN SUEÑO.
-    //
-    // Y con el sandbox arreglado seguiría fallando por lo otro: en producción no
-    // hay pantalla donde dibujar una ventana, así que allá va oculto SIEMPRE, sin
-    // depender de que alguien se acuerde de poner SII_HEADLESS. Es exactamente lo
-    // que ya hacían los orquestadores de `sii_core` —esta copia se quedó atrás—.
-    //
-    // En el computador de uno se mantiene el comportamiento de antes: ventana
-    // visible para poder seguir al robot en el portal. Dos variables opcionales:
-    //
-    //   SII_SLOWMO=250   → frena cada acción 250 ms, para alcanzar a leer las
-    //                      pantallas. Sirve sobre todo para ver el paso de
-    //                      selección de empresa. Sin la variable, va a full.
-    //   SII_HEADLESS=1   → lo corre oculto (para cuando ya no haga falta mirar).
-    //
-    // No se pregunta solo por NODE_ENV: si en el despliegue no está puesta esa
-    // variable, la ventana se intentaría abrir igual y el robot moriría por lo
-    // otro («Missing X server or $DISPLAY»). Un Linux sin DISPLAY no tiene dónde
-    // dibujar una ventana, y eso es cierto lo diga o no una variable de entorno.
-    const sinPantalla = process.platform === 'linux' && !process.env.DISPLAY;
-    const enServidor = process.env.NODE_ENV === 'production' || sinPantalla;
-    const slowMo = parseInt(process.env.SII_SLOWMO) || 0;
-    const browser = await puppeteer.launch({
-        headless: enServidor ? true : process.env.SII_HEADLESS === '1',
-        slowMo,
-        defaultViewport: null,
-        args: [
-            '--no-sandbox',
-            '--disable-setuid-sandbox',
-            // El /dev/shm de un contenedor es de 64 MB y a Chrome no le alcanza:
-            // sin esto se cae solo en medio de la extracción.
-            '--disable-dev-shm-usage',
-            '--start-maximized',
-        ],
-    });
-    if (slowMo) console.log(`🐢 Modo lento: ${slowMo} ms por acción.`);
+    const browser = await lanzarNavegadorSii();
 
     const page = await browser.newPage();
     page.setDefaultNavigationTimeout(60000);
@@ -153,60 +113,14 @@ async function robotSii({
 
     try {
         avisar({ etapa: 'login', detalle: 'Entrando al portal del SII…' });
-        // 1. LOGIN con el RUT del representante legal
-        await page.goto('https://zeusr.sii.cl/AUT2000/InicioAutenticacion/IngresoRutClave.html?https://www4.sii.cl/consdcvinternetui/', { waitUntil: 'networkidle2' });
-        // El formulario del SII usa '#rutcntr' en unas pantallas y '#rut' en otras.
-        await page.waitForSelector('#rutcntr, #rut', { timeout: 30000 });
-        const campoRut = (await page.$('#rutcntr')) ? '#rutcntr' : '#rut';
-        await page.type(campoRut, rutLogin.replace(/[^0-9kK]/gi, ''));
-        await page.type('#clave', clave);
-        await Promise.all([page.click('#bt_ingresar'), page.waitForNavigation({ waitUntil: 'networkidle2' })]);
+        // 1. LOGIN con el RUT de la empresa (o el que se haya pedido)
+        await entrarAlSii(page, { rutLogin, clave, entraLaEmpresa, destino: 'https://www4.sii.cl/consdcvinternetui/' });
 
-        // ¿Entró de verdad? Se LEE la pantalla que el SII muestra después del login.
-        //
-        // No alcanza con mirar si sigue el campo '#clave': cuando la clave es
-        // incorrecta el SII navega a una PÁGINA DE ERROR (solo el mensaje y un botón
-        // "Aceptar"), sin formulario. Antes eso pasaba el chequeo y el robot seguía
-        // hasta fallar más adelante con "no había ningún <select>", que hacía pensar
-        // en un problema de selección de empresa cuando en realidad la clave
-        // estaba mala.
-        //
-        // Se devuelve el TEXTO LITERAL del portal en vez de una interpretación:
-        // así cualquier mensaje del SII llega al usuario tal cual, incluidos los que
-        // no anticipamos (clave bloqueada, RUT sin representación vigente, etc.).
-        await new Promise(r => setTimeout(r, 1500));
-        const pantalla = await page.evaluate(() => {
-            const texto = (document.body.innerText || '').trim();
-
-            // Señales de que el ingreso NO se completó.
-            const hayFormulario = !!document.querySelector('#clave');
-            const codigoError = texto.match(/El c[óo]digo de este mensaje es\s+([\d.]+)/i);
-            const fraseError = /no es correcta|no es v[áa]lido|bloquead|no se encuentra|no est[áa] autorizado|debe ingresar/i.test(texto);
-
-            if (!hayFormulario && !codigoError && !fraseError) return null; // entró bien
-
-            // La primera línea con contenido real es el mensaje del SII.
-            const mensaje = texto
-                .split('\n')
-                .map(l => l.trim())
-                .find(l => l.length > 30 && !/^ingresar a mi sii$/i.test(l));
-
-            return { mensaje: mensaje || null, codigo: codigoError ? codigoError[1] : null, hayFormulario };
-        });
-
-        if (pantalla) {
-            const partes = [];
-            if (pantalla.mensaje) partes.push(`El SII respondió: "${pantalla.mensaje}"`);
-            else if (pantalla.hayFormulario) partes.push('El SII no completó el ingreso (quedó en la pantalla de login).');
-            else partes.push('El SII no permitió el ingreso.');
-            if (pantalla.codigo) partes.push(`(código ${pantalla.codigo})`);
-            partes.push(`RUT usado: ${rutLogin} — es el del representante legal, no el de la empresa.`);
-            throw new Error(partes.join(' '));
+        // 2. SELECCIÓN DE EMPRESA: solo si se entró con otro RUT.
+        if (!entraLaEmpresa) {
+            avisar({ etapa: 'empresa', detalle: 'Seleccionando la empresa en el SII…' });
+            await seleccionarEmpresa(page, rutEmpresa);
         }
-
-        // 2. SELECCIÓN DE EMPRESA
-        avisar({ etapa: 'empresa', detalle: 'Seleccionando la empresa en el SII…' });
-        await seleccionarEmpresa(page, rutEmpresa);
 
         // 3. Registro de Compras y Ventas de la empresa seleccionada
         await page.goto('https://www4.sii.cl/consdcvinternetui/', { waitUntil: 'networkidle2' });
@@ -313,6 +227,117 @@ async function robotSii({
         catch (e) { console.log(`⚠️ No se pudo cerrar la sesión del SII por la vía normal: ${e.message}`); }
 
         await cerrarNavegador(browser, 'SYNC-SII');
+    }
+}
+
+// ==========================================
+// NAVEGADOR Y LOGIN COMPARTIDOS (14-12-2026)
+// ----------------------------------------------------------------------------
+// Los usa también el robot de la propuesta F29 (src/services/propuestaF29Sii.js):
+// así los dos entran igual y reconocen igual una clave rechazada.
+// ==========================================
+export async function lanzarNavegadorSii() {
+    // ⚠️ EN EL SERVIDOR ESTO NO ES OPCIONAL.
+    //
+    // Railway corre el proceso como root, y Chrome se niega a arrancar como root
+    // si no se le pasa `--no-sandbox`: muere con «Running as root without
+    // --no-sandbox is not supported» y el usuario ve «ERROR EN EL ROBOT» sin
+    // ninguna pista de qué pasó. Reportado el 27-08-2026 al extraer de
+    // ASOCIACIÓN SEMBRANDO UN SUEÑO.
+    //
+    // Y con el sandbox arreglado seguiría fallando por lo otro: en producción no
+    // hay pantalla donde dibujar una ventana, así que allá va oculto SIEMPRE, sin
+    // depender de que alguien se acuerde de poner SII_HEADLESS. Es exactamente lo
+    // que ya hacían los orquestadores de `sii_core` —esta copia se quedó atrás—.
+    //
+    // En el computador de uno se mantiene el comportamiento de antes: ventana
+    // visible para poder seguir al robot en el portal. Dos variables opcionales:
+    //
+    //   SII_SLOWMO=250   → frena cada acción 250 ms, para alcanzar a leer las
+    //                      pantallas. Sirve sobre todo para ver el paso de
+    //                      selección de empresa. Sin la variable, va a full.
+    //   SII_HEADLESS=1   → lo corre oculto (para cuando ya no haga falta mirar).
+    //
+    // No se pregunta solo por NODE_ENV: si en el despliegue no está puesta esa
+    // variable, la ventana se intentaría abrir igual y el robot moriría por lo
+    // otro («Missing X server or $DISPLAY»). Un Linux sin DISPLAY no tiene dónde
+    // dibujar una ventana, y eso es cierto lo diga o no una variable de entorno.
+    const sinPantalla = process.platform === 'linux' && !process.env.DISPLAY;
+    const enServidor = process.env.NODE_ENV === 'production' || sinPantalla;
+    const slowMo = parseInt(process.env.SII_SLOWMO) || 0;
+    const browser = await puppeteer.launch({
+        headless: enServidor ? true : process.env.SII_HEADLESS === '1',
+        slowMo,
+        defaultViewport: null,
+        args: [
+            '--no-sandbox',
+            '--disable-setuid-sandbox',
+            // El /dev/shm de un contenedor es de 64 MB y a Chrome no le alcanza:
+            // sin esto se cae solo en medio de la extracción.
+            '--disable-dev-shm-usage',
+            '--start-maximized',
+        ],
+    });
+    if (slowMo) console.log(`🐢 Modo lento: ${slowMo} ms por acción.`);
+    return browser;
+}
+
+/**
+ * Entra al SII y, si el portal no deja, lanza un Error con el TEXTO del SII
+ * («El SII respondió: …»), que tipoFallaExtraccion reconoce como clave rechazada.
+ * `destino`: la página a la que el SII lleva después del ingreso.
+ */
+export async function entrarAlSii(page, { rutLogin, clave, entraLaEmpresa = true, destino }) {
+    await page.goto(`https://zeusr.sii.cl/AUT2000/InicioAutenticacion/IngresoRutClave.html?${destino}`, { waitUntil: 'networkidle2' });
+    // El formulario del SII usa '#rutcntr' en unas pantallas y '#rut' en otras.
+    await page.waitForSelector('#rutcntr, #rut', { timeout: 30000 });
+    const campoRut = (await page.$('#rutcntr')) ? '#rutcntr' : '#rut';
+    await page.type(campoRut, rutLogin.replace(/[^0-9kK]/gi, ''));
+    await page.type('#clave', clave);
+    await Promise.all([page.click('#bt_ingresar'), page.waitForNavigation({ waitUntil: 'networkidle2' })]);
+
+    // ¿Entró de verdad? Se LEE la pantalla que el SII muestra después del login.
+    //
+    // No alcanza con mirar si sigue el campo '#clave': cuando la clave es
+    // incorrecta el SII navega a una PÁGINA DE ERROR (solo el mensaje y un botón
+    // "Aceptar"), sin formulario. Antes eso pasaba el chequeo y el robot seguía
+    // hasta fallar más adelante con "no había ningún <select>", que hacía pensar
+    // en un problema de selección de empresa cuando en realidad la clave
+    // estaba mala.
+    //
+    // Se devuelve el TEXTO LITERAL del portal en vez de una interpretación:
+    // así cualquier mensaje del SII llega al usuario tal cual, incluidos los que
+    // no anticipamos (clave bloqueada, RUT sin representación vigente, etc.).
+    await new Promise(r => setTimeout(r, 1500));
+    const pantalla = await page.evaluate(() => {
+        const texto = (document.body.innerText || '').trim();
+
+        // Señales de que el ingreso NO se completó.
+        const hayFormulario = !!document.querySelector('#clave');
+        const codigoError = texto.match(/El c[óo]digo de este mensaje es\s+([\d.]+)/i);
+        const fraseError = /no es correcta|no es v[áa]lido|bloquead|no se encuentra|no est[áa] autorizado|debe ingresar/i.test(texto);
+
+        if (!hayFormulario && !codigoError && !fraseError) return null; // entró bien
+
+        // La primera línea con contenido real es el mensaje del SII.
+        const mensaje = texto
+            .split('\n')
+            .map(l => l.trim())
+            .find(l => l.length > 30 && !/^ingresar a mi sii$/i.test(l));
+
+        return { mensaje: mensaje || null, codigo: codigoError ? codigoError[1] : null, hayFormulario };
+    });
+
+    if (pantalla) {
+        const partes = [];
+        if (pantalla.mensaje) partes.push(`El SII respondió: "${pantalla.mensaje}"`);
+        else if (pantalla.hayFormulario) partes.push('El SII no completó el ingreso (quedó en la pantalla de login).');
+        else partes.push('El SII no permitió el ingreso.');
+        if (pantalla.codigo) partes.push(`(código ${pantalla.codigo})`);
+        partes.push(entraLaEmpresa
+            ? `RUT usado: ${rutLogin}, el de la empresa, con su «Clave SII · Empresa».`
+            : `RUT usado: ${rutLogin}.`);
+        throw new Error(partes.join(' '));
     }
 }
 
@@ -779,7 +804,7 @@ async function prepararYConsultarRCV(page, anio, mes, rutEmpresa) {
     // documentos ajenos con la etiqueta equivocada.
     const soloRut = (v) => String(v || '').replace(/[^0-9kK]/gi, '');
     if (rutEmpresa && soloRut(elegido).length > 6 && !soloRut(elegido).includes(soloRut(rutEmpresa).slice(0, -1))) {
-        throw new Error(`El SII no muestra a la empresa ${rutEmpresa} en la cuenta de este representante legal (quedó en ${elegido}).`);
+        throw new Error(`El SII no muestra a la empresa ${rutEmpresa} en la cuenta con la que se entró (quedó en ${elegido}).`);
     }
     if (puesto.mes !== undefined && (Number(puesto.mes) !== Number(mes) || Number(puesto.anio) !== Number(anio))) {
         throw new Error(`El SII no dejó elegir el período ${mes}/${anio}.`);

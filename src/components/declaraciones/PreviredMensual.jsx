@@ -26,7 +26,11 @@ import { useEmpresasLista } from '@/hooks/useEmpresasLista';
 import {
     DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
-import { ESTADO_PREVIRED, PREVIRED_CERRADO, periodoQueToca, periodoValido, nombrePeriodo, diasHasta } from '@/lib/declaraciones';
+import { ESTADO_PREVIRED, PREVIRED_CERRADO, periodoQueToca, periodoValido, nombrePeriodo, diasHasta, sumarMesesPeriodo } from '@/lib/declaraciones';
+import {
+    useColumnas, MenuColumnas, CeldaMonto, TituloCifra, sumar, formato, Buscador, calzaBusqueda, franja,
+    AvisoSeleccionarTodas, compararMeses, Variacion,
+} from './tablaCifras';
 import {
     listarPreviredApi, generarPreviredApi, crearPlanillaApi, avisarPreviredApi, progresoAvisosPreviredApi, leerOFallar,
     comenzarPreviredApi, mesesPreviredApi, estadoMasivoPreviredApi,
@@ -42,6 +46,28 @@ import { ThemedSelect } from '@/components/ui/ThemedSelect';
 import { ResumenMes, vistaYFiltro, porResponsable } from './ResumenMes';
 import DetallePrevired from './DetallePrevired';
 
+// LAS CIFRAS DE LA PLANILLA EN COLUMNAS (14-12-2026), igual que el F29: lo que
+// se paga a cada institución, más la renta imponible y la asignación familiar.
+// AFP incluye el SIS (lo paga el empleador, pero va en la misma cotización).
+const tot = (k) => (p) => p.totales?.[k];
+export const MONTOS_PREVIRED = [
+    { campo: 'trabajadores', label: 'Trab.', corto: 'Trabajadores', conteo: true, ayuda: 'Trabajadores en la planilla' },
+    { campo: 'rentaImponible', label: 'Renta imponible', ayuda: 'Suma de la renta imponible de los trabajadores' },
+    { campo: 'afp', label: 'AFP', valor: tot('afp'), ayuda: 'Cotización obligatoria de AFP más el SIS' },
+    { campo: 'salud', label: 'Salud', valor: tot('salud'), ayuda: 'Fonasa o isapre' },
+    { campo: 'afc', label: 'Cesantía', corto: 'Seguro de cesantía', valor: tot('afc'), ayuda: 'Seguro de cesantía: aporte del trabajador y del empleador' },
+    { campo: 'mutual', label: 'Mutual / ISL', valor: tot('mutual'), ayuda: 'Seguro de accidentes del trabajo' },
+    { campo: 'ccaf', label: 'CCAF', valor: tot('ccaf'), ayuda: 'Caja de compensación' },
+    { campo: 'ips', label: 'IPS', valor: tot('ips'), ayuda: 'Instituto de Previsión Social (ex INP)' },
+    { campo: 'asignacionFamiliar', label: 'Asig. familiar', corto: 'Asignación familiar', ayuda: 'Asignación familiar pagada a los trabajadores' },
+];
+const TOTAL = { campo: 'totalPagar', label: 'Total a pagar' };
+const COL_POR_CAMPO = Object.fromEntries([TOTAL, ...MONTOS_PREVIRED].map(c => [c.campo, c]));
+const tieneCifras = (p) => p.estado !== 'sin_trabajadores' && Number(p.trabajadores) > 0 && p.estado !== 'pendiente';
+const liqSinAprobar = (p) => Number(p.liqVigentes) > 0 && (Number(p.liqAprobadas) || 0) < Number(p.liqVigentes);
+
+// Los filtros por estado usan `estados`; los demás, `prueba` (14-12-2026: se
+// sumaron errores, clave, liquidaciones y movimientos de personal).
 const FILTROS = [
     { id: 'todos', label: 'Todas' },
     { id: 'preparar', label: 'Por preparar', estados: ['pendiente', 'datos_listos'] },
@@ -52,7 +78,12 @@ const FILTROS = [
     { id: 'vencida', label: 'Vencidas', estados: ['vencida'] },
     { id: 'pagada', label: 'Pagadas', estados: ['pagada'] },
     { id: 'sin_trabajadores', label: 'Sin trabajadores', estados: ['sin_trabajadores'] },
-    { id: 'atrasados', label: 'Con meses sin cerrar' },
+    { id: 'atrasados', label: 'Con meses sin cerrar', prueba: p => (p.periodosPendientes || []).length > 0 },
+    // Solo antes de cargarla: después, un error viejo ya no frena nada.
+    { id: 'errores', label: 'Con errores', prueba: p => Number(p.errores) > 0 && !yaPaso(p, 'cargada') },
+    { id: 'liquidaciones', label: 'Liquidaciones sin aprobar', prueba: liqSinAprobar },
+    { id: 'sin_clave', label: 'Sin clave de Previred', prueba: p => !p.tieneClave && !PREVIRED_CERRADO.has(p.estado) },
+    { id: 'movimientos', label: 'Con movimientos de personal', prueba: p => Number(p.movimientos) > 0 },
 ];
 
 const ORDEN = { pendiente: 0, sin_trabajadores: 0, datos_listos: 1, validada: 2, cargada: 3, notificada: 4, dnp: 4, vencida: 4, pagada: 5 };
@@ -108,8 +139,9 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
 
     const [datos, setDatos] = useState(null);
     const [cargando, setCargando] = useState(true);
-    const { vista, filtro, responsable, ir, setVista, setFiltro, setResponsable } = vistaYFiltro(params, setParams, FILTROS, 'previred');
-    const [busqueda, setBusqueda] = useState('');
+    const { vista, filtro, responsable, orden, busqueda, ir, setVista, setFiltro, setResponsable, setOrden, setBusqueda } = vistaYFiltro(params, setParams, FILTROS, 'previred');
+    const [columnas, ocultas, alternarColumna, todasLasColumnas] = useColumnas('previred_columnas_ocultas', MONTOS_PREVIRED);
+    const [actualizado, setActualizado] = useState(null);
     const [seleccion, setSeleccion] = useState(() => new Set());
     const [abierto, setAbierto] = useState(null);
     const [generando, setGenerando] = useState(false);
@@ -118,18 +150,27 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
     const [pagina, setPagina] = useState(1);
     const [porPagina, setPorPagina] = useRecordado('previred_por_pagina', 50);
     const [nMeses, setNMeses] = useRecordado('previred_vista_meses', 6);
-    const [orden, setOrden] = useState(null);
     const [matriz, setMatriz] = useState(null);
     const [cargandoMatriz, setCargandoMatriz] = useState(false);
     const [comenzando, setComenzando] = useState(null);
 
     const cargar = useCallback(async () => {
         if (!sid) return;
-        try { setDatos(await leerOFallar(listarPreviredApi(sid, periodo))); }
+        try { setDatos(await leerOFallar(listarPreviredApi(sid, periodo))); setActualizado(new Date()); }
         catch (e) { toast({ variant: 'destructive', title: 'No se pudo cargar el mes', description: e.message }); }
         finally { setCargando(false); }
     }, [sid, periodo]);
     useEffect(() => { setCargando(true); setSeleccion(new Set()); setPagina(1); cargar(); }, [cargar]);
+
+    // El mes anterior, solo en el Dashboard: para la variación de cada cifra.
+    const periodoAnterior = sumarMesesPeriodo(periodo, -1);
+    const [anterior, setAnterior] = useState(null);
+    useEffect(() => {
+        if (!soloResumen || !sid) return;
+        let vivo = true;
+        leerOFallar(listarPreviredApi(sid, periodoAnterior)).then(d => { if (vivo) setAnterior(d); }).catch(() => { if (vivo) setAnterior(null); });
+        return () => { vivo = false; };
+    }, [soloResumen, sid, periodoAnterior]);
 
     const cargarMatriz = useCallback(async () => {
         if (!sid) return;
@@ -177,17 +218,17 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
 
     const filtradas = useMemo(() => {
         const f = FILTROS.find(x => x.id === filtro);
-        const q = busqueda.trim().toLowerCase();
         return planillas.filter(p => {
             if (f?.estados && !f.estados.includes(p.estado)) return false;
-            if (filtro === 'atrasados' && !(p.periodosPendientes || []).length) return false;
+            if (f?.prueba && !f.prueba(p)) return false;
             if (responsable !== 'todos' && (p.responsableId || 'sin') !== responsable) return false;
-            if (q && !`${p.razonSocial} ${p.rut || ''} ${p.responsableNombre || ''}`.toLowerCase().includes(q)) return false;
+            if (!calzaBusqueda(busqueda, { texto: `${p.razonSocial} ${p.rut || ''} ${p.responsableNombre || ''}`, rut: p.rut })) return false;
             return true;
         });
     }, [planillas, filtro, busqueda, responsable]);
     const ordenadas = useMemo(() => ordenar(filtradas, orden, (p, c) => (
-        c === 'totalPagar' ? Number(p.totalPagar) : c === 'liq' ? (Number(p.liqAprobadas) || 0) - (Number(p.liqVigentes) || 0) : p[c])), [filtradas, orden]);
+        COL_POR_CAMPO[c] ? (Number(COL_POR_CAMPO[c].valor ? COL_POR_CAMPO[c].valor(p) : p[c]) || 0)
+            : c === 'liq' ? (Number(p.liqAprobadas) || 0) - (Number(p.liqVigentes) || 0) : p[c])), [filtradas, orden]);
     useEffect(() => { setPagina(1); }, [filtro, busqueda, responsable, porPagina]);
     const visibles = ordenadas.slice((pagina - 1) * porPagina, pagina * porPagina);
 
@@ -314,11 +355,14 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
     const exportar = () => descargarCsv(
         `previred_resumen_${periodo}.csv`,
         ['Empresa', 'RUT', 'Estado', 'Vence', 'Trabajadores', 'Liquidaciones aprobadas', 'Cargada en Previred', 'Cliente notificado',
-         'DNP', 'Meses sin cerrar', 'AFP', 'Salud', 'Cesantía', 'Mutual', 'Total', 'Errores', 'Responsable'],
-        filtradas.map(p => [p.razonSocial, p.rut, ESTADO_PREVIRED[p.estado]?.label, p.vencimiento, p.trabajadores,
+         'DNP', 'Meses sin cerrar', 'Renta imponible', 'AFP (con SIS)', 'SIS', 'Salud', 'Cesantía', 'Mutual / ISL', 'CCAF', 'IPS',
+         'Asignación familiar', 'Cargas', 'Movimientos de personal', 'Total', 'Errores', 'Advertencias', 'Clave Previred', 'Responsable'],
+        ordenadas.map(p => [p.razonSocial, p.rut, ESTADO_PREVIRED[p.estado]?.label, p.vencimiento, p.trabajadores,
             `${p.liqAprobadas || 0}/${p.liqVigentes || 0}`, yaPaso(p, 'cargada') ? 'Sí' : 'No', p.notificadaAt ? 'Sí' : 'No',
             (p.estado === 'dnp' || p.tuvoDnp) ? 'Sí' : 'No', (p.periodosPendientes || []).join(' '),
-            p.totales?.afp || 0, p.totales?.salud || 0, p.totales?.afc || 0, p.totales?.mutual || 0, p.totalPagar, p.errores, p.responsableNombre || ''])
+            p.rentaImponible || 0, p.totales?.afp || 0, p.sis || 0, p.totales?.salud || 0, p.totales?.afc || 0, p.totales?.mutual || 0,
+            p.totales?.ccaf || 0, p.totales?.ips || 0, p.asignacionFamiliar || 0, p.cargas || 0, p.movimientos || 0,
+            p.totalPagar, p.errores, p.advertencias, p.tieneClave ? 'Sí' : 'No', p.responsableNombre || ''])
     );
 
     const conPlanilla = new Set(planillas.map(p => p.empresaId));
@@ -328,7 +372,7 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
 
     // EL RESUMEN · cómo va el mes y lo que hay que resolver (04-12-2026).
     const cuantos = (f) => (f.id === 'todos' ? planillas.length
-        : f.id === 'atrasados' ? planillas.filter(p => (p.periodosPendientes || []).length).length
+        : f.prueba ? planillas.filter(f.prueba).length
             : (f.estados || []).reduce((s, e) => s + n(e), 0));
     const nDe = (id) => cuantos(FILTROS.find(f => f.id === id));
     const s = (x, uno, varios) => `${x} ${x === 1 ? uno : varios}`;
@@ -338,6 +382,20 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
         resumen.sinGenerar > 0 && {
             id: 'generar', texto: `${s(resumen.sinGenerar, 'cliente', 'clientes')} con trabajadores sin planilla de ${nombrePeriodo(periodo)}`,
             detalle: 'Hay que crearla para poder trabajarla.', boton: 'Comenzar el mes', primario: true, cargando: generando, onClick: generar,
+        },
+        // 14-12-2026: lo que traba una planilla antes de cargarla, cada uno con
+        // su lista ya filtrada.
+        nDe('errores') > 0 && {
+            id: 'errores', urgente: true, texto: `${s(nDe('errores'), 'planilla', 'planillas')} con errores`,
+            detalle: 'Previred las rechaza hasta corregirlos.', boton: 'Ver lista', onClick: () => ir({ filtro: 'errores' }),
+        },
+        nDe('liquidaciones') > 0 && {
+            id: 'liquidaciones', texto: `${s(nDe('liquidaciones'), 'cliente', 'clientes')} con liquidaciones sin aprobar`,
+            detalle: 'La planilla sale de las liquidaciones aprobadas en Remuneraciones.', boton: 'Ver lista', onClick: () => ir({ filtro: 'liquidaciones' }),
+        },
+        nDe('sin_clave') > 0 && {
+            id: 'sin_clave', texto: `${s(nDe('sin_clave'), 'cliente', 'clientes')} sin clave de Previred`,
+            detalle: 'Sin ella hay que pedirle al cliente que cargue la planilla.', boton: 'Ver lista', onClick: () => ir({ filtro: 'sin_clave' }),
         },
         nDe('atrasados') > 0 && {
             id: 'atrasados', texto: `${s(nDe('atrasados'), 'cliente', 'clientes')} con meses anteriores sin cerrar`,
@@ -360,6 +418,28 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
     ].map(([id, tono, ayuda]) => ({ id, tono, ayuda, label: FILTROS.find(f => f.id === id).label, n: nDe(id), onClick: () => ir({ filtro: id }) }));
     const conTrabajadores = planillas.filter(p => p.estado !== 'sin_trabajadores');
 
+    // LAS CIFRAS DEL MES EN EL DASHBOARD (14-12-2026): lo mismo que el F29 —
+    // sumas de las planillas con cifras, variación contra el mes anterior con
+    // los mismos clientes, clic para ver la lista ordenada y descarga en CSV.
+    const anteriores = (anterior?.planillas || []).filter(p => !empresaFiltro || p.empresaId === empresaFiltro);
+    const conCifras = conTrabajadores.filter(tieneCifras);
+    const mesAnterior = nombrePeriodo(periodoAnterior);
+    const filasCifras = [...MONTOS_PREVIRED.filter(m => m.campo !== 'trabajadores'), TOTAL]
+        .map(m => ({ m, total: sumar(m, conCifras), cmp: compararMeses(m, conCifras, anteriores, tieneCifras) }));
+    const movimientos = conCifras.reduce((t, p) => t + (Number(p.movimientos) || 0), 0);
+    const montosDelMes = {
+        titulo: 'Cifras del mes',
+        extra: `${conCifras.length} de ${conTrabajadores.length} con cifras`,
+        onDescargar: () => descargarCsv(`previred_cifras_${periodo}.csv`,
+            ['Cifra', `Total ${nombrePeriodo(periodo)}`, 'Clientes comparados', `Los mismos en ${mesAnterior}`, `Los mismos en ${nombrePeriodo(periodo)}`],
+            filasCifras.map(({ m, total, cmp }) => [m.corto || m.label, total, cmp.clientes, cmp.antes, cmp.ahora])),
+        items: filasCifras.map(({ m, total, cmp }) => ({
+            label: m.corto || m.label, ayuda: m.ayuda, fuerte: m === TOTAL,
+            onClick: () => ir({ orden: `${m.campo}.desc` }),
+            valor: <>{formato(m, total)}<Variacion {...cmp} mes={mesAnterior} /></>,
+        })),
+    };
+
     return (
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className={`flex flex-col gap-2.5 ${soloResumen ? '' : 'h-full min-h-0'}`}>
             {!soloResumen && <Encabezado icono={Users} titulo="Previred"
@@ -374,22 +454,20 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
 
             {soloResumen ? (
                 <ResumenMes icono={Users} titulo="Previred" onAbrir={() => ir()} cargando={cargando} pendientes={pendientes} etapas={etapas}
+                    actualizado={actualizado} montos={montosDelMes}
                     avance={{ cerradas: n('pagada'), total: conTrabajadores.length, palabra: 'pagadas' }}
                     datos={[
-                        vence && { label: 'Vence', valor: fechaCorta(vence), alerta: diasVence < 0,
+                        vence && { label: 'Vence', valor: fechaCorta(vence), alerta: diasVence < 0, aviso: diasVence >= 0 && diasVence <= 3,
                             nota: diasVence < 0 ? `hace ${-diasVence} d` : diasVence === 0 ? 'hoy' : `en ${diasVence} d` },
-                        { label: 'Trabajadores', valor: resumen.trabajadores || 0 },
-                        { label: 'Por pagar entre todos', valor: clp(resumen.totalPagar) },
+                        { label: 'Trabajadores', valor: resumen.trabajadores || 0,
+                            nota: movimientos > 0 ? `${movimientos} con mov.` : null },
+                        { label: 'Por pagar', valor: clp(resumen.totalPagar) },
                     ].filter(Boolean)}
                     responsables={porResponsable(conTrabajadores, p => p.estado === 'pagada')}
                     onResponsable={(id) => ir({ responsable: id })} />
             ) : (<>
             <div className="flex flex-col md:flex-row md:items-center gap-2 flex-shrink-0 flex-wrap">
-                <div className="relative flex-1 min-w-[200px]">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                    <input placeholder="Buscar empresa, RUT o responsable…" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
-                        className="w-full h-9 pl-9 pr-3 bg-white border border-[#efe8dd] rounded-lg text-[13px] text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-400" />
-                </div>
+                <Buscador valor={busqueda} onChange={setBusqueda} />
                 {vista === 'mes' && (
                     <div className="w-full md:w-56">
                         <ThemedSelect value={filtro} onChange={setFiltro}
@@ -404,6 +482,7 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
                         className="h-9 bg-white border-[#efe8dd] text-[13px] text-slate-700 rounded-lg" />
                 </div>
                 <Boton onClick={() => setModal({ tipo: 'nueva' })} title="Para un cliente que lleva los sueldos fuera del sistema" className="h-9"><Plus size={14} /> Agregar cliente</Boton>
+                {vista === 'mes' && <MenuColumnas columnas={MONTOS_PREVIRED} ocultas={ocultas} onAlternar={alternarColumna} onTodas={todasLasColumnas} />}
                 <Boton onClick={exportar} title="Descargar la lista filtrada en CSV (abre en Excel)" className="h-9 w-9 !px-0"><Download size={14} /></Boton>
                 <Boton onClick={() => { setCargando(true); cargar(); if (vista === 'clientes') cargarMatriz(); }} title="Recargar" className="h-9 w-9 !px-0"><RefreshCw size={14} /></Boton>
             </div>
@@ -419,6 +498,8 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
                 {elegidas.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2 bg-slate-900 text-white rounded-xl px-4 py-2.5 shadow-sm flex-shrink-0">
                         <span className="text-[13px] mr-1"><span className="font-semibold tabular-nums">{elegidas.length}</span> seleccionada{elegidas.length === 1 ? '' : 's'}</span>
+                        <AvisoSeleccionarTodas marcadasPagina={todasMarcadas} totalFiltradas={filtradas.length} elegidas={elegidas.length}
+                            onTodas={() => setSeleccion(new Set(filtradas.map(p => p.id)))} />
                         {elegidas.some(p => p.estado === 'pendiente') && (
                             <button onClick={() => comenzarVarias(elegidas)} disabled={!!comenzando}
                                 className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white text-slate-900 hover:bg-slate-100 font-medium disabled:opacity-60">
@@ -440,24 +521,31 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
 
                 <div className="flex-1 min-h-0 flex flex-col rounded-xl border border-[#efe8dd] bg-white shadow-sm overflow-hidden">
                     {cargando ? (
-                        <FilasCargando columnas={8} />
+                        <FilasCargando columnas={10} />
                     ) : (
                         <>
                             <div className="flex-1 min-h-0 overflow-auto">
-                                <table className="w-full min-w-[1020px] text-left border-collapse">
-                                    <thead className="bg-slate-50 sticky top-0 z-10">
+                                <table className="w-full text-left border-collapse" style={{ minWidth: 1020 + columnas.length * 105 }}>
+                                    <thead className="bg-slate-50 sticky top-0 z-20">
                                         <tr className="border-b border-[#efe8dd] text-[12px] text-slate-500">
-                                            <th className="pl-4 pr-2 py-2.5 w-10">
+                                            {/* Casilla y cliente fijos a la izquierda, como en el F29. */}
+                                            <th className="pl-4 pr-2 py-2.5 w-10 sticky left-0 z-10 bg-slate-50">
                                                 <input type="checkbox" checked={todasMarcadas} onChange={alternarTodas} disabled={!visibles.length}
                                                     className="h-4 w-4 accent-slate-900 align-middle" aria-label="Seleccionar todas" />
                                             </th>
-                                            <ColumnaOrden campo="razonSocial" orden={orden} onOrden={setOrden}>Cliente / Empresa</ColumnaOrden>
-                                            <th className="px-3 py-2.5 font-medium whitespace-nowrap">Liquidaciones</th>
+                                            <ColumnaOrden campo="razonSocial" orden={orden} onOrden={setOrden}
+                                                className="sticky left-10 z-10 bg-slate-50 min-w-[240px] border-r border-[#efe8dd]">Cliente / Empresa</ColumnaOrden>
+                                            <ColumnaOrden campo="liq" orden={orden} onOrden={setOrden} className="whitespace-nowrap">Liquidaciones</ColumnaOrden>
                                             <th className="px-3 py-2.5 font-medium whitespace-nowrap">Carga Previred</th>
                                             <th className="px-3 py-2.5 font-medium whitespace-nowrap">Aviso al cliente</th>
                                             <th className="px-3 py-2.5 font-medium whitespace-nowrap">Estado y pago</th>
-                                            <ColumnaOrden campo="totalPagar" orden={orden} onOrden={setOrden} className="text-right whitespace-nowrap">Monto</ColumnaOrden>
-                                            <th className="pl-3 pr-4 py-2.5 font-medium text-right">Acciones</th>
+                                            {columnas.map(m => (
+                                                <ColumnaOrden key={m.campo} campo={m.campo} orden={orden} onOrden={setOrden} derecha className="text-right whitespace-nowrap">
+                                                    <TituloCifra col={m} />
+                                                </ColumnaOrden>
+                                            ))}
+                                            <ColumnaOrden campo="totalPagar" orden={orden} onOrden={setOrden} derecha className="text-right whitespace-nowrap">{TOTAL.label}</ColumnaOrden>
+                                            <th className="pl-3 pr-4 py-2.5 font-medium text-right sticky right-0 z-10 bg-slate-50 border-l border-[#efe8dd]">Acciones</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -467,20 +555,22 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
                                             const cerrada = PREVIRED_CERRADO.has(p.estado);
                                             const faltan = diasHasta(p.vencimiento);
                                             const dnp = p.estado === 'dnp' || p.tuvoDnp;
+                                            const sinCifras = !tieneCifras(p);
                                             return (
                                                 <tr key={p.id} onClick={() => setAbierto(p.id)}
-                                                    className={`border-b border-[#f5f0e8] last:border-0 hover:bg-slate-50/70 transition-colors cursor-pointer ${seleccion.has(p.id) ? 'bg-slate-50' : ''}`}>
-                                                    <td className="pl-4 pr-2 py-3" onClick={(e) => e.stopPropagation()}>
+                                                    className={`group border-b border-[#f5f0e8] last:border-0 cursor-pointer ${seleccion.has(p.id) ? 'bg-slate-50' : 'bg-white hover:bg-slate-50'}`}>
+                                                    <td className={`pl-4 pr-2 py-3 sticky left-0 z-[1] bg-inherit ${franja(cerrada || dnp, faltan)}`} onClick={(e) => e.stopPropagation()}>
                                                         <input type="checkbox" checked={seleccion.has(p.id)} onChange={() => alternar(p.id)}
                                                             className="h-4 w-4 accent-slate-900 align-middle" aria-label={`Seleccionar ${p.razonSocial}`} />
                                                     </td>
-                                                    <td className="px-3 py-3 max-w-[320px]">
+                                                    <td className="px-3 py-3 max-w-[300px] sticky left-10 z-[1] bg-inherit border-r border-[#f5f0e8]">
                                                         <span className="flex items-center gap-1.5 min-w-0">
                                                             <span className="text-[13px] font-medium text-slate-900 truncate" title={p.razonSocial}>{p.razonSocial}</span>
                                                             {!p.tieneClave && <span title="Sin clave de Previred registrada" className="shrink-0 inline-flex"><KeyRound size={13} className="text-amber-500" /></span>}
                                                         </span>
                                                         <span className="block text-[12px] text-slate-500 tabular-nums truncate">
-                                                            {p.rut || 'Sin RUT'} · {p.trabajadores} trab.{p.responsableNombre ? ` · ${String(p.responsableNombre).split(' ')[0]}` : ''}
+                                                            {p.rut || 'Sin RUT'}{p.responsableNombre ? ` · ${String(p.responsableNombre).split(' ')[0]}` : ''}
+                                                            {Number(p.movimientos) > 0 && <span className="text-slate-400"> · {p.movimientos} con movimiento</span>}
                                                             {(p.periodosPendientes || []).length > 0 && (
                                                                 <> · <MesesPendientes periodos={p.periodosPendientes} onClick={() => setVista('clientes')} /></>
                                                             )}
@@ -498,6 +588,10 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
                                                             : Number(p.errores) > 0
                                                                 ? <Paso falta={`${p.errores} error${Number(p.errores) === 1 ? '' : 'es'}`} alerta />
                                                                 : <Paso falta={p.estado === 'validada' ? 'Lista para cargar' : 'Pendiente'} />}
+                                                        {/* Las advertencias no frenan la carga, pero conviene mirarlas. */}
+                                                        {!yaPaso(p, 'cargada') && !Number(p.errores) && Number(p.advertencias) > 0 && (
+                                                            <span className="block text-[11px] text-amber-700">{p.advertencias} advertencia{Number(p.advertencias) === 1 ? '' : 's'}</span>
+                                                        )}
                                                     </td>
                                                     <td className="px-3 py-3">
                                                         {p.notificadaAt ? <Paso ok texto={`Avisado ${fechaCorta(String(p.notificadaAt).slice(0, 10))}`} /> : <Paso falta="No avisado" />}
@@ -512,8 +606,13 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
                                                                     : `Vence ${fechaCorta(p.vencimiento)}${!cerrada && faltan !== null ? (faltan < 0 ? ` · hace ${-faltan} d` : faltan === 0 ? ' · hoy' : ` · en ${faltan} d`) : ''}`}
                                                         </span>
                                                     </td>
-                                                    <td className="px-3 py-3 text-right text-[14px] font-semibold tabular-nums text-slate-900 whitespace-nowrap">{p.estado === 'pendiente' && !Number(p.totalPagar) ? <span className="font-normal text-slate-400">—</span> : clp(p.totalPagar)}</td>
-                                                    <td className="pl-3 pr-4 py-3" onClick={(e) => e.stopPropagation()}>
+                                                    {columnas.map(m => (
+                                                        <td key={m.campo} className="px-3 py-3 text-right text-[13px] tabular-nums text-slate-700 whitespace-nowrap">
+                                                            <CeldaMonto col={m} fila={p} sinCifras={sinCifras} />
+                                                        </td>
+                                                    ))}
+                                                    <td className="px-3 py-3 text-right text-[14px] font-semibold tabular-nums text-slate-900 whitespace-nowrap">{sinCifras && !Number(p.totalPagar) ? <span className="font-normal text-slate-300">—</span> : clp(p.totalPagar)}</td>
+                                                    <td className="pl-3 pr-4 py-3 sticky right-0 z-[1] bg-inherit border-l border-[#f5f0e8]" onClick={(e) => e.stopPropagation()}>
                                                         <div className="flex items-center justify-end gap-1.5">
                                                             <button onClick={() => ejecutarPaso(p)} disabled={comenzando === p.id}
                                                                 className={`h-8 px-3 rounded-lg text-[12px] font-medium whitespace-nowrap transition-colors disabled:opacity-60 ${
@@ -552,6 +651,23 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
                                             );
                                         })}
                                     </tbody>
+                                    {/* Totales al pie: suma de TODO lo filtrado, no solo esta página. */}
+                                    {filtradas.length > 0 && (
+                                        <tfoot className="sticky bottom-0 z-20">
+                                            <tr className="bg-slate-50 border-t border-[#efe8dd] text-[13px] tabular-nums">
+                                                <td className="sticky left-0 z-10 bg-slate-50" />
+                                                <td className="px-3 py-2.5 sticky left-10 z-10 bg-slate-50 border-r border-[#efe8dd] text-[12px] text-slate-600 whitespace-nowrap">
+                                                    Total de {filtradas.length} {filtradas.length === 1 ? 'cliente' : 'clientes'}{filtradas.length > visibles.length ? ' (todas las páginas)' : ''}
+                                                </td>
+                                                <td colSpan={4} />
+                                                {columnas.map(m => (
+                                                    <td key={m.campo} className="px-3 py-2.5 text-right font-semibold text-slate-900 whitespace-nowrap">{formato(m, sumar(m, filtradas))}</td>
+                                                ))}
+                                                <td className="px-3 py-2.5 text-right font-semibold text-slate-900 whitespace-nowrap">{clp(sumar(TOTAL, filtradas))}</td>
+                                                <td className="sticky right-0 z-10 bg-slate-50 border-l border-[#efe8dd]" />
+                                            </tr>
+                                        </tfoot>
+                                    )}
                                 </table>
                                 {!planillas.length && (
                                     <Vacio icono={Users} titulo={`No hay planillas de ${nombrePeriodo(periodo)}.`}
@@ -562,7 +678,7 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
                                 )}
                                 {planillas.length > 0 && !filtradas.length && (
                                     <Vacio icono={Search} titulo="Nada con estos filtros." texto="Prueba con otro estado o búsqueda.">
-                                        <Boton onClick={() => { ir(); setBusqueda(''); }} className="h-9 px-4">Limpiar filtros</Boton>
+                                        <Boton onClick={() => ir({ q: '' })} className="h-9 px-4">Limpiar filtros</Boton>
                                     </Vacio>
                                 )}
                             </div>

@@ -1,21 +1,20 @@
 // ============================================================================
-// Credenciales para extraer del SII
+// Credenciales para entrar al SII por un cliente
 // ----------------------------------------------------------------------------
-// Regla del negocio: al portal del SII se entra con el RUT del REPRESENTANTE
-// LEGAL y su clave del SII; ya dentro se selecciona la empresa cuya información
-// se quiere ver. Así que para extraer hace falta:
+// REGLA DESDE EL 14-12-2026 (Felipe): al SII se entra con el RUT DE LA EMPRESA y
+// SU clave («Clave SII · Empresa» en la ficha del CRM), no con la del
+// representante legal. Así lo hace el equipo a mano para declarar el IVA: se
+// selecciona la empresa (ej. MR. PASTA) y se entra con su propio RUT.
 //
-//   1. RUT del representante legal   (empresa.rut_rep_encrypted)   → usuario del login
-//   2. Clave del SII                 (empresa_credenciales.sii_password_encrypted)
-//   3. RUT de la empresa             (empresa.rut_encrypted)       → la que se selecciona
+//   1. RUT de la empresa            (empresa.rut_encrypted)                      → usuario del login
+//   2. Clave SII · Empresa          (empresa_credenciales.web_password_encrypted) → clave del login
 //
-// La clave web (empresa_credenciales.web_password_encrypted) se guarda para otros
-// trámites del portal, pero la extracción del RCV no la usa: se avisa si falta,
-// sin bloquear.
+// Antes se entraba con el RUT del representante (empresa.rut_rep_encrypted) y
+// la «Clave SII · Representante» (empresa_credenciales.sii_password_encrypted),
+// y ya dentro se seleccionaba la empresa. Esas dos se siguen guardando (las usa
+// Operación Renta), pero el robot ya no las necesita.
 //
-// Todo se lee y descifra ACÁ, en el servidor. Antes el frontend enviaba el RUT y
-// la clave en el cuerpo del POST, así que la clave del SII de cada cliente
-// viajaba al navegador.
+// Todo se lee y descifra ACÁ, en el servidor: la clave nunca viaja al navegador.
 // ============================================================================
 import { pool } from '../database/db.js';
 import { decrypt } from './crypto.js';
@@ -51,13 +50,15 @@ export const credencialesSiiDeEmpresa = async (empresaId, organizacionId = null)
     const razonSocial = fila.razon_social || 'la empresa';
     const rutEmpresa       = lleno(fila.rut_encrypted);
     const rutRepresentante = lleno(fila.rut_rep_encrypted);
-    const clave            = lleno(fila.sii_password_encrypted);
-    const claveWeb         = lleno(fila.web_password_encrypted);
+    // «Clave SII · Empresa» en la ficha. La columna se llama `web_password` por
+    // historia; es la clave del SII de la empresa.
+    const clave            = lleno(fila.web_password_encrypted);
 
+    // «la clave del SII de la empresa»: tipoFallaExtraccion (src/lib/declaraciones.js)
+    // reconoce «la clave del SII» para decir «Sin clave» y ofrecer colocarla.
     const faltan = [];
-    if (!rutEmpresa)       faltan.push('el RUT de la empresa');
-    if (!rutRepresentante) faltan.push('el RUT del representante legal');
-    if (!clave)            faltan.push('la clave del SII');
+    if (!rutEmpresa) faltan.push('el RUT de la empresa');
+    if (!clave)      faltan.push('la clave del SII de la empresa');
 
     if (faltan.length) {
         const lista = faltan.length === 1
@@ -69,9 +70,7 @@ export const credencialesSiiDeEmpresa = async (empresaId, organizacionId = null)
         );
     }
 
-    if (!claveWeb) {
-        console.warn(`⚠️  ${razonSocial} no tiene clave web guardada. La extracción del RCV no la necesita, pero otros trámites del portal sí.`);
-    }
-
-    return { rutEmpresa, rutRepresentante, clave, claveWeb, razonSocial, nombreRep: fila.nombre_rep || null };
+    // `rutLogin` es con el que se entra; `rutEmpresa`, la que se consulta: hoy
+    // son el mismo RUT.
+    return { rutLogin: rutEmpresa, rutEmpresa, rutRepresentante, clave, razonSocial, nombreRep: fila.nombre_rep || null };
 };

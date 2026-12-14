@@ -7,11 +7,11 @@
 // mientras se escribe con la misma función que usa el servidor
 // (src/lib/f29Calculo.js), así lo que se ve es lo que se guarda.
 // =====================================================================
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, RefreshCw, Copy, Check, AlertCircle, DownloadCloud, Send, CheckCheck, Play } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, RefreshCw, Check, AlertCircle, DownloadCloud, Send, CheckCheck, Play } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
-import { calcularF29, lineasSii, ETIQUETA_CAMPO_F29 } from '@/lib/f29Calculo';
+import { calcularF29, ETIQUETA_CAMPO_F29 } from '@/lib/f29Calculo';
 import { ESTADO_F29, nombrePeriodo, diasHasta, esRetrocesoF29, FALLA_EXTRACCION } from '@/lib/declaraciones';
 import {
     detalleF29Api, recalcularF29Api, editarF29Api, estadoF29Api, guardarFichaApi, vistaAvisoF29Api,
@@ -23,6 +23,7 @@ import {
 } from './comunes';
 import { ModalClaveSii } from './ClavesSii';
 import { TasaPpmEnComenzar } from './TasasPpm';
+import { PropuestaSii } from './PropuestaSii';
 
 const FUENTE = {
     sii: { t: 'SII', c: 'text-sky-700 bg-sky-50 border-sky-200' },
@@ -163,6 +164,8 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
     // La pregunta de «Comenzar proceso» y la ventana de la clave del SII.
     const [preguntaComenzar, setPreguntaComenzar] = useState(pedirComenzar);
     const [claveAbierta, setClaveAbierta] = useState(false);
+    // La clave rechazada al leer la propuesta del SII (14-12-2026).
+    const [clavePropuesta, setClavePropuesta] = useState(null);
 
     const cargar = useCallback(async () => {
         try {
@@ -516,6 +519,7 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                             <span className="flex-1">
                                 {alDia ? 'Contabilidad del mes al día: todos los documentos tienen su asiento.' : <>
                                     Contabilidad del mes: {parte(c, 'compras')}{c.documentos && v.documentos ? ' y ' : ''}{parte(v, 'ventas')} contabilizadas.
+                                    {' '}No hace falta para declarar el IVA: el F29 sale de las compras y ventas del SII.
                                     {' '}Se contabilizan en Contabilidad → Movimientos, con la cuenta de cada proveedor.
                                 </>}
                             </span>
@@ -661,19 +665,12 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                 )}
 
                 {pestana === 'sii' && (
-                    <Seccion titulo="Para copiar al SII" extra={<span className="text-[11px] text-slate-400">Clic en una línea para copiar el monto</span>}>
-                        <div className="divide-y divide-[#f5f0e8]">
-                            {lineasSii(completa).map(l => (
-                                <button key={l.codigo} onClick={() => copiar(l.codigo, l.esTasa ? String(l.valor).replace('.', ',') : l.valor)}
-                                    className={`w-full flex items-center gap-3 py-2 text-left hover:bg-slate-50 rounded-lg px-2 ${l.total ? 'font-semibold' : ''}`}>
-                                    <span className="w-12 text-[11px] text-slate-400 tabular-nums">[{l.codigo}]</span>
-                                    <span className="flex-1 text-[13px] text-slate-700">{l.glosa}</span>
-                                    <span className="text-[13px] tabular-nums text-slate-900">{l.esTasa ? `${String(l.valor).replace('.', ',')} %` : clp(l.valor)}</span>
-                                    {copiado === l.codigo ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} className="text-slate-300" />}
-                                </button>
-                            ))}
-                        </div>
-                    </Seccion>
+                    // Con la propuesta del SII al lado (14-12-2026): ver PropuestaSii.jsx.
+                    <PropuestaSii sid={sid} d={d} completa={completa} esAdmin={esAdmin}
+                        copiar={copiar} copiado={copiado} onLeida={cargar}
+                        onClave={(motivo, tipo = 'clave') => setClavePropuesta({
+                            id: d.id, empresaId: d.empresaId, razonSocial: d.empresa?.razonSocial, tipo, motivo, faltaRut: false,
+                        })} />
                 )}
 
                 {pestana === 'ficha' && (
@@ -714,6 +711,11 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                         setPreguntaComenzar(false);
                         if (reextraer) await extraer(); else onCambio?.();
                     }} />
+            )}
+            {clavePropuesta && (
+                <ModalClaveSii sid={sid} problema={clavePropuesta} puedeReextraer={false}
+                    onCerrar={() => setClavePropuesta(null)}
+                    onGuardado={() => { setClavePropuesta(null); cargar(); }} />
             )}
         </PanelLateral>
     );

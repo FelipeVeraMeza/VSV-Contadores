@@ -276,6 +276,11 @@ export const listarPrevired = async (req, res) => {
                         AND (t.fecha_termino IS NULL OR t.fecha_termino >= p.periodo))::int AS liq_vigentes,
                     (SELECT count(*) FROM rem_liquidacion l WHERE l.empresa_id = p.empresa_id AND l.periodo = p.periodo
                         AND l.estado IN ('aprobada', 'pagada'))::int AS liq_aprobadas,
+                    -- LAS CIFRAS DE LA PLANILLA (14-12-2026): lo que no queda en
+                    -- «totales» (que es lo que se paga por institución) se suma de
+                    -- las líneas: renta imponible, SIS, asignación familiar y
+                    -- movimientos de personal.
+                    lin.renta_imponible, lin.sis, lin.asignacion_familiar, lin.cargas, lin.movimientos,
                     EXISTS (SELECT 1 FROM previred_evento ev WHERE ev.planilla_id = p.id AND ev.estado_hasta = 'dnp') AS tuvo_dnp,
                     EXISTS (SELECT 1 FROM previred_evento ev WHERE ev.planilla_id = p.id AND ev.tipo = 'inicio') AS iniciado,
                     ARRAY(SELECT to_char(q.periodo, 'YYYY-MM') FROM previred_planilla q
@@ -288,6 +293,13 @@ export const listarPrevired = async (req, res) => {
                LEFT JOIN usuario u ON u.id = p.responsable_id
                LEFT JOIN empresa_ficha_tributaria f ON f.empresa_id = p.empresa_id
                LEFT JOIN empresa_credenciales c ON c.empresa_id = p.empresa_id
+               LEFT JOIN LATERAL (
+                    SELECT COALESCE(sum(l.renta_imponible), 0) AS renta_imponible,
+                           COALESCE(sum(l.sis), 0) AS sis,
+                           COALESCE(sum(l.asignacion_familiar), 0) AS asignacion_familiar,
+                           COALESCE(sum(l.cargas), 0)::int AS cargas,
+                           count(*) FILTER (WHERE l.movimiento <> '0')::int AS movimientos
+                      FROM previred_linea l WHERE l.planilla_id = p.id) lin ON true
               WHERE p.periodo = $1::date AND ${s.sql}
               ORDER BY e.razon_social`,
             [fechaPeriodo(periodo), ...s.params]);

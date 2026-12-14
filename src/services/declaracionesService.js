@@ -19,6 +19,8 @@ export const progresoAvisosF29Api = (sid) => fetchWithAuth('/iva/avisar/progreso
 export const extraerF29Api = (sid, ids, forzar = false) => fetchWithAuth('/iva/extraer', sid, { method: 'POST', body: { ids, forzar } });
 export const progresoExtraccionF29Api = (sid) => fetchWithAuth('/iva/extraer/progreso', sid);
 export const problemasExtraccionF29Api = (sid, periodo) => fetchWithAuth(`/iva/extraer/problemas?periodo=${periodo}`, sid);
+export const leerPropuestaSiiApi = (sid, id) => fetchWithAuth(`/iva/${id}/propuesta-sii`, sid, { method: 'POST' });
+export const progresoPropuestaSiiApi = (sid, id) => fetchWithAuth(`/iva/${id}/propuesta-sii/progreso`, sid);
 export const guardarClaveSiiApi = (sid, empresaId, datos) => fetchWithAuth(`/iva/clave-sii/${empresaId}`, sid, { method: 'PUT', body: datos });
 export const tasasPpmApi = (sid, periodo) => fetchWithAuth(`/iva/ppm?periodo=${periodo}`, sid);
 export const guardarTasasPpmApi = (sid, periodo, tasas) => fetchWithAuth('/iva/ppm', sid, { method: 'PUT', body: { periodo, tasas } });

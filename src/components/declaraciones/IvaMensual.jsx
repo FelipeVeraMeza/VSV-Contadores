@@ -21,7 +21,11 @@ import { ThemedSelect } from '@/components/ui/ThemedSelect';
 import {
     DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
-import { ESTADO_F29, periodoQueToca, periodoValido, nombrePeriodo, diasHasta } from '@/lib/declaraciones';
+import { ESTADO_F29, periodoQueToca, periodoValido, nombrePeriodo, diasHasta, sumarMesesPeriodo } from '@/lib/declaraciones';
+import {
+    useColumnas, MenuColumnas, CeldaMonto, TituloCifra, sumar, formato, Buscador, calzaBusqueda, franja,
+    AvisoSeleccionarTodas, compararMeses, Variacion,
+} from './tablaCifras';
 import {
     listarF29Api, generarF29Api, estadoMasivoF29Api, avisarF29Api, progresoAvisosF29Api,
     extraerF29Api, progresoExtraccionF29Api, vistaAvisoF29Api, leerIndicadoresApi, guardarIndicadoresApi, leerOFallar,
@@ -67,6 +71,8 @@ const ModalUtm = ({ indicadores, onGuardar, onCerrar }) => {
     );
 };
 
+// Los filtros por estado usan `estados`; los demás, `prueba` (14-12-2026: se
+// sumaron remanente, impuesto, sin movimiento y sin tasa de PPM).
 const FILTROS = [
     { id: 'todos', label: 'Todas' },
     { id: 'preparar', label: 'Por preparar', estados: ['pendiente', 'datos_listos'] },
@@ -74,8 +80,12 @@ const FILTROS = [
     { id: 'notificado', label: 'Esperando pago', estados: ['notificado'] },
     { id: 'vencido', label: 'Vencidas', estados: ['vencido'] },
     { id: 'declarado', label: 'Declaradas', estados: ['declarado'] },
-    { id: 'alertas', label: 'Con alertas' },
-    { id: 'atrasados', label: 'Con meses sin cerrar' },
+    { id: 'alertas', label: 'Con alertas', prueba: d => (d.alertas || []).length > 0 },
+    { id: 'atrasados', label: 'Con meses sin cerrar', prueba: d => (d.periodosPendientes || []).length > 0 },
+    { id: 'impuesto', label: 'Con impuesto a pagar', prueba: d => Number(d.totalPagar) > 0 },
+    { id: 'remanente', label: 'Con remanente (más compras)', prueba: d => Number(d.remanenteSiguiente) > 0 },
+    { id: 'sin_movimiento', label: 'Sin movimiento', prueba: d => Boolean(d.sinMovimiento) },
+    { id: 'sin_tasa', label: 'Sin tasa de PPM', prueba: d => d.estado !== 'no_declarar' && !(Number(d.tasaPpm) > 0) },
     { id: 'no_declarar', label: 'No declarar', estados: ['no_declarar'] },
 ];
 const aptaParaAviso = (d, tipo) => (tipo === 'disponible'
@@ -108,33 +118,34 @@ const textoPlazo = (d) => {
     return null;
 };
 
-// Qué compone el monto: solo lo que tiene valor.
-const Conceptos = ({ d }) => {
-    const items = [];
-    if (Number(d.ivaPagar) > 0) items.push(['IVA', d.ivaPagar]);
-    if (Number(d.ppm) > 0) items.push(['PPM', d.ppm]);
-    if (Number(d.retencionHonorarios) > 0) items.push(['Ret.', d.retencionHonorarios]);
-    if (Number(d.impuestoUnico) > 0) items.push(['Imp. único', d.impuestoUnico]);
-    const remanente = Number(d.remanenteSiguiente) > 0;
-    if (!items.length && !remanente) {
-        return <span className="text-[12px] text-slate-400">{d.estado === 'pendiente' ? '—' : 'Sin movimiento'}</span>;
-    }
-    return (
-        <div className="flex flex-wrap gap-1">
-            {items.map(([t, v]) => (
-                <span key={t} className="inline-flex items-center gap-1 rounded-md bg-slate-50 border border-slate-200 px-1.5 py-0.5 text-[11px] text-slate-600 whitespace-nowrap">
-                    {t} <span className="tabular-nums text-slate-800">{clp(v)}</span>
-                </span>
-            ))}
-            {remanente && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-[11px] text-sky-700 whitespace-nowrap"
-                    title="Crédito a favor que pasa al mes siguiente">
-                    Remanente <span className="tabular-nums">{clp(d.remanenteSiguiente)}</span>
-                </span>
-            )}
-        </div>
-    );
-};
+// LAS CIFRAS DEL F29 EN COLUMNAS (14-12-2026), en el orden de la planilla de
+// trabajo del equipo: honorarios, impuesto único, compras, ventas… Antes iban
+// como etiquetas sueltas en una columna «Conceptos» y no se podían comparar ni
+// ordenar entre clientes. Las mismas columnas se suman en el Dashboard.
+// `corto`: cómo se llama en el Dashboard, donde hay espacio para decirlo entero.
+export const MONTOS_F29 = [
+    { campo: 'retencionHonorarios', label: 'Honorarios', ayuda: 'Retención de boletas de honorarios (código 151)' },
+    { campo: 'impuestoUnico', label: 'Imp. único', corto: 'Impuesto único', ayuda: 'Impuesto único de segunda categoría de los trabajadores (código 48)' },
+    { campo: 'comprasExentas', label: 'Compras exentas' },
+    { campo: 'comprasNetas', label: 'Compras netas' },
+    { campo: 'ventasExentas', label: 'Ventas exentas' },
+    { campo: 'ventasNetas', label: 'Ventas netas' },
+    { campo: 'remanenteSiguiente', label: 'Remanente', tono: 'text-sky-700',
+        ayuda: 'Hubo más IVA de compras que de ventas: el crédito a favor pasa al mes siguiente (código 77)' },
+    { campo: 'ppm', label: 'PPM', corto: 'PPM del mes', ayuda: 'Pago provisional mensual (código 62)' },
+    { campo: 'ppmAcumulado', label: 'PPM del año', corto: 'PPM acumulado del año',
+        ayuda: 'PPM de enero a este mes, con los F29 que hay en el sistema',
+        tituloCelda: (d) => (d.ppmMeses ? `Suma de ${d.ppmMeses} ${Number(d.ppmMeses) === 1 ? 'mes' : 'meses'}` : undefined) },
+];
+const IMPUESTO = { campo: 'totalPagar', label: 'Impuesto a pagar' };
+const CAMPOS_NUMERICOS = new Set([IMPUESTO.campo, ...MONTOS_F29.map(m => m.campo)]);
+/** ¿Ya tiene cifras? Una pendiente sin extraer suma 0 y haría creer que el mes vino flojo. */
+const tieneCifras = (d) => d.estado !== 'no_declarar' && (d.estado !== 'pendiente' || Boolean(d.extraidoAt));
+
+/** De qué se compone el impuesto a pagar, para el globo de la celda. */
+const desgloseImpuesto = (d) => [
+    ['IVA', d.ivaPagar], ['PPM', d.ppm], ['Retención honorarios', d.retencionHonorarios], ['Impuesto único', d.impuestoUnico],
+].filter(([, v]) => Number(v) > 0).map(([t, v]) => `${t}: ${clp(v)}`).join('\n') || undefined;
 
 /** `resumen`: solo su columna del Dashboard (con las mismas ventanas para resolver). */
 const IvaMensual = ({ resumen: soloResumen = false }) => {
@@ -151,8 +162,9 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
 
     const [datos, setDatos] = useState(null);
     const [cargando, setCargando] = useState(true);
-    const { vista, filtro, responsable, ir, setVista, setFiltro, setResponsable } = vistaYFiltro(params, setParams, FILTROS, 'iva');
-    const [busqueda, setBusqueda] = useState('');
+    const { vista, filtro, responsable, orden, busqueda, ir, setVista, setFiltro, setResponsable, setOrden, setBusqueda } = vistaYFiltro(params, setParams, FILTROS, 'iva');
+    const [columnas, ocultas, alternarColumna, todasLasColumnas] = useColumnas('f29_columnas_ocultas', MONTOS_F29);
+    const [actualizado, setActualizado] = useState(null);
     const [seleccion, setSeleccion] = useState(() => new Set());
     const [abierto, setAbierto] = useState(null);
     const [generando, setGenerando] = useState(false);
@@ -162,8 +174,6 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
     const [pagina, setPagina] = useState(1);
     // 6 · cuántos meses muestra la vista por cliente (recordado).
     const [nMeses, setNMeses] = useRecordado('f29_vista_meses', 6);
-    // 5 · orden de la tabla
-    const [orden, setOrden] = useState(null);
     const [matriz, setMatriz] = useState(null);
     const [cargandoMatriz, setCargandoMatriz] = useState(false);
     const [comenzando, setComenzando] = useState(null);
@@ -179,11 +189,23 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
         if (!sid) return;
         try {
             setDatos(await leerOFallar(listarF29Api(sid, periodo)));
+            setActualizado(new Date());
         } catch (e) {
             toast({ variant: 'destructive', title: 'No se pudo cargar el mes', description: e.message });
         } finally { setCargando(false); }
     }, [sid, periodo]);
     useEffect(() => { setCargando(true); setSeleccion(new Set()); setPagina(1); cargar(); }, [cargar]);
+
+    // EL MES ANTERIOR, solo en el Dashboard: para decir si cada cifra subió o
+    // bajó. Si falla, el Dashboard sigue igual, sin la comparación.
+    const periodoAnterior = sumarMesesPeriodo(periodo, -1);
+    const [anterior, setAnterior] = useState(null);
+    useEffect(() => {
+        if (!soloResumen || !sid) return;
+        let vivo = true;
+        leerOFallar(listarF29Api(sid, periodoAnterior)).then(d => { if (vivo) setAnterior(d); }).catch(() => { if (vivo) setAnterior(null); });
+        return () => { vivo = false; };
+    }, [soloResumen, sid, periodoAnterior]);
 
     const cargarProblemas = useCallback(async () => {
         if (!sid) return;
@@ -225,6 +247,25 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
 
     // Avance de los procesos en segundo plano: al entrar y cada 3 s mientras corren.
     const sondeo = useRef(null);
+    const extraccionAntes = useRef(null);
+    // CLAVE RECHAZADA AL TERMINAR (14-12-2026): «si sale clave errónea, una
+    // alerta que diga que la clave no es correcta y que se cambie». Si es una
+    // sola, se abre de inmediato la ventana para colocar la nueva; lo que se
+    // guarda ahí es la «Clave SII · Empresa» de la ficha del CRM.
+    const alertarClavesMalas = useCallback((ex) => {
+        const malas = (ex?.errores || []).filter(e => e.tipo === 'clave');
+        if (!malas.length) return;
+        toast({
+            variant: 'destructive',
+            title: malas.length === 1 ? `La clave del SII de ${malas[0].razonSocial} no es correcta`
+                : `${malas.length} clientes con la clave del SII incorrecta`,
+            description: 'El SII la rechazó. Coloca la clave nueva: queda guardada en la ficha del cliente (CRM).',
+        });
+        if (malas.length === 1 && esAdmin) {
+            const m = malas[0];
+            setClaveDe({ id: m.id, empresaId: m.empresaId, razonSocial: m.razonSocial, tipo: 'clave', motivo: m.motivo, faltaRut: false });
+        }
+    }, [esAdmin]);
     const consultarProcesos = useCallback(async () => {
         if (!sid) return false;
         try {
@@ -234,15 +275,15 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
             ]);
             const ex = a?.progreso || null;
             const av = b?.progreso || null;
-            setExtraccion(prev => {
-                if (prev?.activo && ex && !ex.activo) { cargar(); cargarProblemas(); }
-                else if (ex && prev && (ex.fallidos || 0) !== (prev.fallidos || 0)) cargarProblemas();
-                return ex;
-            });
+            const prev = extraccionAntes.current;
+            extraccionAntes.current = ex;
+            if (prev?.activo && ex && !ex.activo) { cargar(); cargarProblemas(); alertarClavesMalas(ex); }
+            else if (ex && prev && (ex.fallidos || 0) !== (prev.fallidos || 0)) cargarProblemas();
+            setExtraccion(ex);
             setAvisos(prev => { if (prev?.activo && av && !av.activo) cargar(); return av; });
             return (ex?.activo || av?.activo);
         } catch { return false; }
-    }, [sid, cargar, cargarProblemas]);
+    }, [sid, cargar, cargarProblemas, alertarClavesMalas]);
     useEffect(() => {
         let vivo = true;
         const tic = async () => {
@@ -269,6 +310,39 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
         }
         return { total: declaraciones.length, porEstado, totalPagar, porNotificar, sinGenerar: 0 };
     }, [datos, declaraciones, empresaFiltro]);
+    // LAS CIFRAS DEL MES EN EL DASHBOARD (14-12-2026): las columnas de la lista,
+    // sumadas. Solo cuentan las que ya tienen cifras: una pendiente suma 0 y
+    // haría creer que el mes vino flojo.
+    // 14-12-2026: cada cifra dice cuánto cambió contra el mes anterior (con los
+    // mismos clientes), se toca para ver la lista ordenada por ella y el
+    // cuadro se descarga en CSV.
+    const anteriores = useMemo(() => (anterior?.declaraciones || [])
+        .filter(d => !empresaFiltro || d.empresaId === empresaFiltro), [anterior, empresaFiltro]);
+    const montosDelMes = useMemo(() => {
+        const vigentes = declaraciones.filter(d => d.estado !== 'no_declarar');
+        const conCifras = vigentes.filter(tieneCifras);
+        const conRemanente = conCifras.filter(d => Number(d.remanenteSiguiente) > 0).length;
+        const meses = Math.max(0, ...conCifras.map(d => Number(d.ppmMeses) || 0));
+        const nota = (t) => <span className="ml-1.5 text-[12px] font-normal text-slate-500">{t}</span>;
+        const mesAnterior = nombrePeriodo(periodoAnterior);
+        const filas = MONTOS_F29.map(m => ({ m, total: sumar(m, conCifras), cmp: compararMeses(m, conCifras, anteriores, tieneCifras) }));
+        return {
+            titulo: 'Cifras del mes',
+            extra: `${conCifras.length} de ${vigentes.length} con cifras`,
+            onDescargar: () => descargarCsv(`f29_cifras_${periodo}.csv`,
+                ['Cifra', `Total ${nombrePeriodo(periodo)}`, 'Clientes comparados', `Los mismos en ${mesAnterior}`, `Los mismos en ${nombrePeriodo(periodo)}`],
+                filas.map(({ m, total, cmp }) => [m.corto || m.label, total, cmp.clientes, cmp.antes, cmp.ahora])),
+            items: filas.map(({ m, total, cmp }) => ({
+                label: m.corto || m.label,
+                ayuda: m.ayuda,
+                onClick: () => ir({ orden: `${m.campo}.desc` }),
+                valor: <>{formato(m, total)}
+                    {m.campo === 'remanenteSiguiente' && conRemanente > 0 && nota(`${conRemanente} ${conRemanente === 1 ? 'cliente' : 'clientes'}`)}
+                    {m.campo === 'ppmAcumulado' && meses > 0 && meses < 12 && nota(`${meses} ${meses === 1 ? 'mes' : 'meses'}`)}
+                    {m.campo !== 'ppmAcumulado' && <Variacion {...cmp} mes={mesAnterior} />}</>,
+            })),
+        };
+    }, [declaraciones, anteriores, periodo, periodoAnterior]); // eslint-disable-line react-hooks/exhaustive-deps
     const problemasVis = useMemo(() => problemas.filter(p => !empresaFiltro || p.empresaId === empresaFiltro), [problemas, empresaFiltro]);
     const tasasVis = useMemo(() => {
         if (!tasasPpm || !empresaFiltro) return tasasPpm;
@@ -281,18 +355,16 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
 
     const filtradas = useMemo(() => {
         const f = FILTROS.find(x => x.id === filtro);
-        const q = busqueda.trim().toLowerCase();
         return declaraciones.filter(d => {
             if (f?.estados && !f.estados.includes(d.estado)) return false;
-            if (filtro === 'alertas' && !(d.alertas || []).length) return false;
-            if (filtro === 'atrasados' && !(d.periodosPendientes || []).length) return false;
+            if (f?.prueba && !f.prueba(d)) return false;
             if (responsable !== 'todos' && (d.responsableId || '') !== (responsable === 'sin' ? '' : responsable)) return false;
-            if (q && !`${d.razonSocial} ${d.rut || ''} ${d.responsableNombre || ''}`.toLowerCase().includes(q)) return false;
+            if (!calzaBusqueda(busqueda, { texto: `${d.razonSocial} ${d.rut || ''} ${d.responsableNombre || ''}`, rut: d.rut })) return false;
             return true;
         });
     }, [declaraciones, filtro, busqueda, responsable]);
     const ordenadas = useMemo(() => ordenar(filtradas, orden, (d, c) => (
-        c === 'totalPagar' ? Number(d.totalPagar) : c === 'pendientes' ? (d.periodosPendientes || []).length : d[c])), [filtradas, orden]);
+        CAMPOS_NUMERICOS.has(c) ? Number(d[c]) || 0 : c === 'pendientes' ? (d.periodosPendientes || []).length : d[c])), [filtradas, orden]);
     useEffect(() => { setPagina(1); }, [filtro, busqueda, responsable, porPagina]);
     const visibles = ordenadas.slice((pagina - 1) * porPagina, pagina * porPagina);
 
@@ -441,12 +513,14 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
 
     const exportar = () => descargarCsv(
         `f29_${periodo}.csv`,
-        ['Empresa', 'RUT', 'Estado', 'Vence', 'Ventas netas', 'Ventas exentas', 'Compras netas', 'Compras exentas',
-         'DTE emitidos', 'DTE recibidos', 'IVA a pagar', 'Remanente siguiente', 'Tasa PPM', 'PPM', 'Retención honorarios',
+        ['Empresa', 'RUT', 'Estado', 'Vence', 'Sin movimiento', 'Ventas netas', 'Ventas exentas', 'Compras netas', 'Compras exentas',
+         'DTE emitidos', 'DTE recibidos', 'Débito fiscal', 'Crédito fiscal', 'IVA a pagar', 'Remanente siguiente', 'Tasa PPM', 'PPM',
+         'PPM acumulado del año', 'Meses del acumulado', 'Retención honorarios',
          'Impuesto único', 'Total a pagar', 'Responsable', 'Correos', 'Meses anteriores sin cerrar'],
-        filtradas.map(d => [d.razonSocial, d.rut, ESTADO_F29[d.estado]?.label, d.vencimiento, d.ventasNetas, d.ventasExentas,
-            d.comprasNetas, d.comprasExentas, d.dteEmitidos, d.dteRecibidos, d.ivaPagar, d.remanenteSiguiente,
-            String(d.tasaPpm).replace('.', ','), d.ppm, d.retencionHonorarios, d.impuestoUnico, d.totalPagar,
+        ordenadas.map(d => [d.razonSocial, d.rut, ESTADO_F29[d.estado]?.label, d.vencimiento, d.sinMovimiento ? 'Sí' : 'No',
+            d.ventasNetas, d.ventasExentas, d.comprasNetas, d.comprasExentas, d.dteEmitidos, d.dteRecibidos,
+            d.debitoFiscal, d.creditoFiscal, d.ivaPagar, d.remanenteSiguiente,
+            String(d.tasaPpm).replace('.', ','), d.ppm, d.ppmAcumulado, d.ppmMeses, d.retencionHonorarios, d.impuestoUnico, d.totalPagar,
             d.responsableNombre || '', (d.correos || []).join(' '), (d.periodosPendientes || []).join(' ')])
     );
 
@@ -463,9 +537,8 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
 
     // EL RESUMEN · cómo va el mes y lo que hay que resolver antes de trabajarlo.
     const cuantos = (f) => (f.id === 'todos' ? declaraciones.length
-        : f.id === 'alertas' ? declaraciones.filter(d => (d.alertas || []).length).length
-            : f.id === 'atrasados' ? declaraciones.filter(d => (d.periodosPendientes || []).length).length
-                : (f.estados || []).reduce((s, e) => s + n(e), 0));
+        : f.prueba ? declaraciones.filter(f.prueba).length
+            : (f.estados || []).reduce((s, e) => s + n(e), 0));
     const nDe = (id) => cuantos(FILTROS.find(f => f.id === id));
     const s = (x, uno, varios) => `${x} ${x === 1 ? uno : varios}`;
     const vence = declaraciones.filter(d => !F29_CERRADO.has(d.estado) && d.vencimiento).map(d => d.vencimiento).sort()[0];
@@ -528,22 +601,20 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
 
             {soloResumen ? (
                 <ResumenMes icono={FileText} titulo="IVA · F29" onAbrir={() => ir()} cargando={cargando} pendientes={pendientes} etapas={etapas}
+                    actualizado={actualizado}
                     avance={{ cerradas: n('declarado'), total: declaraciones.length - n('no_declarar'), palabra: 'declaradas' }}
                     datos={[
-                        vence && { label: 'Vence', valor: fechaCorta(vence), alerta: diasVence < 0,
+                        vence && { label: 'Vence', valor: fechaCorta(vence), alerta: diasVence < 0, aviso: diasVence >= 0 && diasVence <= 3,
                             nota: diasVence < 0 ? `hace ${-diasVence} d` : diasVence === 0 ? 'hoy' : `en ${diasVence} d` },
-                        { label: 'Por pagar entre todos', valor: clp(resumen.totalPagar) },
+                        { label: 'Por pagar', valor: clp(resumen.totalPagar) },
                     ].filter(Boolean)}
+                    montos={montosDelMes}
                     responsables={porResponsable(declaraciones.filter(d => d.estado !== 'no_declarar'), d => d.estado === 'declarado')}
                     onResponsable={(id) => ir({ responsable: id })} />
             ) : (<>
             {/* Una sola fila: buscar, dos filtros y las acciones. */}
             <div className="flex flex-col md:flex-row md:items-center gap-2 flex-shrink-0 flex-wrap">
-                <div className="relative flex-1 min-w-[200px]">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                    <input placeholder="Buscar empresa, RUT o responsable…" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
-                        className="w-full h-9 pl-9 pr-3 bg-white border border-[#efe8dd] rounded-lg text-[13px] text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-400" />
-                </div>
+                <Buscador valor={busqueda} onChange={setBusqueda} />
                 {vista === 'mes' && (
                     <div className="w-full md:w-56">
                         <ThemedSelect value={filtro} onChange={setFiltro}
@@ -561,6 +632,7 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                         <DownloadCloud size={14} /> Extraer todas
                     </Boton>
                 )}
+                {vista === 'mes' && <MenuColumnas columnas={MONTOS_F29} ocultas={ocultas} onAlternar={alternarColumna} onTodas={todasLasColumnas} />}
                 <Boton onClick={exportar} title="Descargar la lista filtrada en CSV (abre en Excel)" className="h-9 w-9 !px-0"><Download size={14} /></Boton>
                 <Boton onClick={() => { setCargando(true); cargar(); }} title="Recargar" className="h-9 w-9 !px-0"><RefreshCw size={14} /></Boton>
             </div>
@@ -586,6 +658,8 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
             {elegidas.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2 bg-slate-900 text-white rounded-xl px-4 py-2.5 shadow-sm flex-shrink-0">
                     <span className="text-[13px] mr-1"><span className="font-semibold tabular-nums">{elegidas.length}</span> seleccionada{elegidas.length === 1 ? '' : 's'}</span>
+                    <AvisoSeleccionarTodas marcadasPagina={todasMarcadas} totalFiltradas={filtradas.length} elegidas={elegidas.length}
+                        onTodas={() => setSeleccion(new Set(filtradas.map(d => d.id)))} />
                     {esAdmin && (
                         <button onClick={() => extraer(elegidas)} disabled={procesoActivo}
                             className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40">
@@ -624,24 +698,33 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
 
             <div className="flex-1 min-h-0 flex flex-col rounded-xl border border-[#efe8dd] bg-white shadow-sm overflow-hidden">
                 {cargando ? (
-                    <FilasCargando columnas={8} />
+                    <FilasCargando columnas={10} />
                 ) : (
                     <>
                         <div className="flex-1 min-h-0 overflow-auto">
-                            <table className="w-full min-w-[980px] text-left border-collapse">
-                                <thead className="bg-slate-50 sticky top-0 z-10">
+                            <table className="w-full text-left border-collapse" style={{ minWidth: 900 + columnas.length * 110 }}>
+                                <thead className="bg-slate-50 sticky top-0 z-20">
                                     <tr className="border-b border-[#efe8dd] text-[12px] text-slate-500">
-                                        <th className="pl-4 pr-2 py-2.5 w-10">
+                                        {/* Casilla y cliente quedan fijos a la izquierda: con
+                                            las cifras la tabla es ancha y sin el nombre a la
+                                            vista no se sabe de quién es cada número. */}
+                                        <th className="pl-4 pr-2 py-2.5 w-10 sticky left-0 z-10 bg-slate-50">
                                             <input type="checkbox" checked={todasMarcadas} onChange={alternarTodas} disabled={!visibles.length}
                                                 className="h-4 w-4 accent-slate-900 align-middle" aria-label="Seleccionar todas" />
                                         </th>
-                                        <ColumnaOrden campo="razonSocial" orden={orden} onOrden={setOrden}>Cliente / Empresa</ColumnaOrden>
+                                        <ColumnaOrden campo="razonSocial" orden={orden} onOrden={setOrden}
+                                            className="sticky left-10 z-10 bg-slate-50 min-w-[240px] border-r border-[#efe8dd]">Cliente / Empresa</ColumnaOrden>
                                         <th className="px-3 py-2.5 font-medium">Responsable</th>
-                                        <th className="px-3 py-2.5 font-medium min-w-[190px]">Conceptos</th>
+                                        {columnas.map(m => (
+                                            <ColumnaOrden key={m.campo} campo={m.campo} orden={orden} onOrden={setOrden} derecha
+                                                className="text-right whitespace-nowrap">
+                                                <TituloCifra col={m} />
+                                            </ColumnaOrden>
+                                        ))}
+                                        <ColumnaOrden campo="totalPagar" orden={orden} onOrden={setOrden} derecha className="text-right whitespace-nowrap">{IMPUESTO.label}</ColumnaOrden>
                                         <th className="px-3 py-2.5 font-medium">Estado</th>
-                                        <ColumnaOrden campo="vencimiento" orden={orden} onOrden={setOrden}>Vencimiento</ColumnaOrden>
-                                        <ColumnaOrden campo="totalPagar" orden={orden} onOrden={setOrden} className="text-right whitespace-nowrap">Monto a pagar</ColumnaOrden>
-                                        <th className="pl-3 pr-4 py-2.5 font-medium text-right">Acciones</th>
+                                        <ColumnaOrden campo="vencimiento" orden={orden} onOrden={setOrden}>Vence</ColumnaOrden>
+                                        <th className="pl-3 pr-4 py-2.5 font-medium text-right sticky right-0 z-10 bg-slate-50 border-l border-[#efe8dd]">Acciones</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -652,14 +735,15 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                                         const paso = proximoPaso(d);
                                         const puedeExtraer = esAdmin && ['pendiente', 'datos_listos', 'guardado'].includes(d.estado);
                                         const avisable = aptaParaAviso(d, 'disponible') ? 'disponible' : aptaParaAviso(d, 'declarado') ? 'declarado' : null;
+                                        const sinCifras = !tieneCifras(d);
                                         return (
                                             <tr key={d.id} onClick={() => setAbierto(d.id)}
-                                                className={`border-b border-[#f5f0e8] last:border-0 hover:bg-slate-50/70 transition-colors cursor-pointer ${seleccion.has(d.id) ? 'bg-slate-50' : ''}`}>
-                                                <td className="pl-4 pr-2 py-3" onClick={(e) => e.stopPropagation()}>
+                                                className={`group border-b border-[#f5f0e8] last:border-0 cursor-pointer ${seleccion.has(d.id) ? 'bg-slate-50' : 'bg-white hover:bg-slate-50'}`}>
+                                                <td className={`pl-4 pr-2 py-3 sticky left-0 z-[1] bg-inherit ${franja(F29_CERRADO.has(d.estado), diasHasta(d.vencimiento))}`} onClick={(e) => e.stopPropagation()}>
                                                     <input type="checkbox" checked={seleccion.has(d.id)} onChange={() => alternar(d.id)}
                                                         className="h-4 w-4 accent-slate-900 align-middle" aria-label={`Seleccionar ${d.razonSocial}`} />
                                                 </td>
-                                                <td className="px-3 py-3 max-w-[320px]">
+                                                <td className="px-3 py-3 max-w-[300px] sticky left-10 z-[1] bg-inherit border-r border-[#f5f0e8]">
                                                     <span className="flex items-center gap-1.5 min-w-0">
                                                         <span className="text-[13px] font-medium text-slate-900 truncate" title={d.razonSocial}>{d.razonSocial}</span>
                                                         {alertas.length > 0 && (
@@ -670,6 +754,7 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                                                     </span>
                                                     <span className="block text-[12px] text-slate-500 tabular-nums">
                                                         {d.rut || 'Sin RUT'}
+                                                        {d.sinMovimiento && <span className="text-slate-400"> · sin movimiento</span>}
                                                         {d.moroso && <span className="text-amber-700"> · honorarios impagos</span>}
                                                         {(d.periodosPendientes || []).length > 0 && (
                                                             <> · <MesesPendientes periodos={d.periodosPendientes} onClick={() => setVista('clientes')} /></>
@@ -677,16 +762,21 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                                                     </span>
                                                 </td>
                                                 <td className="px-3 py-3 max-w-[150px]"><Persona nombre={d.responsableNombre} corto /></td>
-                                                <td className="px-3 py-3"><Conceptos d={d} /></td>
-                                                <td className="px-3 py-3"><EtiquetaEstado info={ESTADO_F29[d.estado]} /></td>
+                                                {columnas.map(m => (
+                                                    <td key={m.campo} className="px-3 py-3 text-right text-[13px] tabular-nums text-slate-700 whitespace-nowrap">
+                                                        <CeldaMonto col={m} fila={d} sinCifras={sinCifras} />
+                                                    </td>
+                                                ))}
+                                                <td className="px-3 py-3 text-right text-[14px] font-semibold tabular-nums text-slate-900 whitespace-nowrap" title={desgloseImpuesto(d)}>
+                                                    {sinCifras && !Number(d.totalPagar) ? <span className="font-normal text-slate-300">—</span> : clp(d.totalPagar)}
+                                                    {Number(d.ivaPagar) > 0 && <span className="block text-[11px] font-normal text-slate-500">IVA {clp(d.ivaPagar)}</span>}
+                                                </td>
+                                                <td className="px-3 py-3 whitespace-nowrap"><EtiquetaEstado info={ESTADO_F29[d.estado]} /></td>
                                                 <td className="px-3 py-3 whitespace-nowrap">
                                                     <span className="block text-[13px] text-slate-700">{fechaCorta(d.vencimiento)}</span>
                                                     {plazo && <span className={`block text-[11px] ${plazo.c}`}>{plazo.t}</span>}
                                                 </td>
-                                                <td className="px-3 py-3 text-right text-[14px] font-semibold tabular-nums text-slate-900 whitespace-nowrap">
-                                                    {d.estado === 'pendiente' && !Number(d.totalPagar) ? <span className="font-normal text-slate-400">—</span> : clp(d.totalPagar)}
-                                                </td>
-                                                <td className="pl-3 pr-4 py-3" onClick={(e) => e.stopPropagation()}>
+                                                <td className="pl-3 pr-4 py-3 sticky right-0 z-[1] bg-inherit border-l border-[#f5f0e8]" onClick={(e) => e.stopPropagation()}>
                                                     <div className="flex items-center justify-end gap-1.5">
                                                         <button onClick={() => ejecutarPaso(d)} disabled={comenzando === d.id}
                                                             className={`h-8 px-3 disabled:opacity-60 rounded-lg text-[12px] font-medium whitespace-nowrap transition-colors ${
@@ -730,6 +820,27 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                                         );
                                     })}
                                 </tbody>
+                                {/* TOTALES AL PIE (14-12-2026): como la última fila de la
+                                    planilla. Suma TODO lo filtrado, no solo esta página. */}
+                                {filtradas.length > 0 && (
+                                    <tfoot className="sticky bottom-0 z-20">
+                                        <tr className="bg-slate-50 border-t border-[#efe8dd] text-[13px] tabular-nums">
+                                            <td className="sticky left-0 z-10 bg-slate-50" />
+                                            <td className="px-3 py-2.5 sticky left-10 z-10 bg-slate-50 border-r border-[#efe8dd] text-[12px] text-slate-600 whitespace-nowrap">
+                                                Total de {filtradas.length} {filtradas.length === 1 ? 'cliente' : 'clientes'}{filtradas.length > visibles.length ? ' (todas las páginas)' : ''}
+                                            </td>
+                                            <td />
+                                            {columnas.map(m => (
+                                                <td key={m.campo} className="px-3 py-2.5 text-right font-semibold text-slate-900 whitespace-nowrap">
+                                                    {m.campo === 'ppmAcumulado' ? <span className="font-normal text-slate-400">—</span> : formato(m, sumar(m, filtradas))}
+                                                </td>
+                                            ))}
+                                            <td className="px-3 py-2.5 text-right font-semibold text-slate-900 whitespace-nowrap">{clp(sumar(IMPUESTO, filtradas))}</td>
+                                            <td colSpan={2} />
+                                            <td className="sticky right-0 z-10 bg-slate-50 border-l border-[#efe8dd]" />
+                                        </tr>
+                                    </tfoot>
+                                )}
                             </table>
                             {!declaraciones.length && (
                                 <Vacio icono={FileText} titulo={`No hay declaraciones de ${nombrePeriodo(periodo)}.`}
@@ -741,7 +852,7 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                             )}
                             {declaraciones.length > 0 && !filtradas.length && (
                                 <Vacio icono={Search} titulo="Nada con estos filtros." texto="Prueba con otro estado, responsable o búsqueda.">
-                                    <Boton onClick={() => { ir(); setBusqueda(''); }} className="h-9 px-4">Limpiar filtros</Boton>
+                                    <Boton onClick={() => ir({ q: '' })} className="h-9 px-4">Limpiar filtros</Boton>
                                 </Vacio>
                             )}
                         </div>
@@ -801,7 +912,7 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                         </p>
                         {saltadas > 0 && (
                             <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-                                Se saltan <strong>{saltadas}</strong> que no tienen la clave del SII o el RUT del representante:
+                                Se saltan <strong>{saltadas}</strong> que no tienen la clave del SII de la empresa:
                                 fallarían igual. Están en el Dashboard, en «Por resolver», con el botón para completarlas.
                             </p>
                         )}

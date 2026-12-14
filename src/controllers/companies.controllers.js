@@ -85,7 +85,7 @@ export const listCompaniesLista = async (req, res) => {
         // y lleva su propio libro de compras y ventas. Sin esta excepción el
         // administrador perdía acceso a la contabilidad de su propia oficina.
         const { rows } = await pool.query(
-            `SELECT DISTINCT e.id, e.razon_social, e.es_principal, e.en_cartera, e.activo
+            `SELECT DISTINCT e.id, e.razon_social, e.rut_encrypted, e.es_principal, e.en_cartera, e.activo
              FROM empresa e
              ${auditaJoin}
              WHERE e.organizacion_id IS NOT DISTINCT FROM $1::uuid
@@ -101,6 +101,8 @@ export const listCompaniesLista = async (req, res) => {
             empresas: rows.map(e => ({
                 id: e.id,
                 razonSocial: e.razon_social,
+                // El selector del header busca también por RUT (14-12-2026).
+                rut: decrypt(e.rut_encrypted) || null,
                 esPrincipal: e.es_principal === true,
                 enCartera: e.en_cartera !== false,
                 activo: e.activo !== false,

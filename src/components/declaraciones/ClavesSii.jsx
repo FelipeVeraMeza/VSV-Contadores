@@ -7,8 +7,9 @@
 //   · ListaProblemasSii: los clientes que no se pueden extraer y por qué
 //     (clave rechazada, sin clave, faltan RUT, otro), con el botón para
 //     arreglar cada uno. Se abre desde «Por resolver», en el Dashboard.
-//   · ModalClaveSii: la clave nueva (y el RUT del representante si falta)
-//     sin ir a la ficha del cliente; con «Guardar y extraer de nuevo».
+//   · ModalClaveSii: la «Clave SII · Empresa» nueva sin ir a la ficha del
+//     cliente; con «Guardar y extraer de nuevo». Desde el 14-12-2026 el robot
+//     entra con el RUT de la empresa y esa clave, no con la del representante.
 // La clasificación vive en src/lib/declaraciones.js (tipoFallaExtraccion).
 // =====================================================================
 import React, { useState } from 'react';
@@ -24,7 +25,7 @@ const agrupar = (problemas) => ORDEN.map(t => [t, problemas.filter(p => p.tipo =
 /** «Sin clave 34 · Faltan datos 5» */
 export const resumenProblemas = (problemas) => agrupar(problemas).map(([t, l]) => `${FALLA_EXTRACCION[t].corto} ${l.length}`).join(' · ');
 
-/** Ventana para colocar la clave del SII (y el RUT del representante si falta). */
+/** Ventana para colocar la clave del SII de la empresa (la misma de la ficha del CRM). */
 export const ModalClaveSii = ({ sid, problema, puedeReextraer = true, onGuardado, onCerrar }) => {
     const [clave, setClave] = useState('');
     const [rutRep, setRutRep] = useState('');
@@ -48,8 +49,8 @@ export const ModalClaveSii = ({ sid, problema, puedeReextraer = true, onGuardado
         } finally { setGuardando(null); }
     };
 
-    const titulo = problema.tipo === 'clave' ? 'Colocar nueva clave del SII'
-        : problema.tipo === 'datos' ? 'Completar RUT del representante' : 'Colocar clave del SII';
+    const titulo = problema.tipo === 'clave' ? 'La clave del SII no es correcta'
+        : problema.tipo === 'datos' ? 'Completar RUT del representante' : 'Colocar clave del SII de la empresa';
 
     return (
         <Modal titulo={titulo} subtitulo={problema.razonSocial} onCerrar={onCerrar}
@@ -68,7 +69,7 @@ export const ModalClaveSii = ({ sid, problema, puedeReextraer = true, onGuardado
                 </p>
             )}
             {pideClave && (
-                <Campo label="Clave del SII" ayuda="la del representante legal">
+                <Campo label={problema.tipo === 'clave' ? 'Clave SII · Empresa nueva' : 'Clave SII · Empresa'} ayuda="con el RUT de la empresa se entra al SII">
                     <div className="relative">
                         <input type={ver ? 'text' : 'password'} value={clave} autoFocus autoComplete="new-password"
                             onChange={(e) => setClave(e.target.value)} maxLength={100}
@@ -89,7 +90,7 @@ export const ModalClaveSii = ({ sid, problema, puedeReextraer = true, onGuardado
                 </Campo>
             )}
             <p className="text-[11px] text-slate-500">
-                Se guarda cifrada en la ficha del cliente, la misma que usan los demás robots del SII.
+                Reemplaza la «Clave SII · Empresa» de la ficha del cliente en el CRM (se guarda cifrada).
                 Queda anotado quién la cambió, nunca la clave.
             </p>
         </Modal>

@@ -318,6 +318,7 @@ export const Historial = ({ eventos = [], etiquetaEstado }) => {
         creacion: 'Creada', estado: 'Cambio de estado', ajuste: 'Ajuste', recalculo: 'Recálculo', extraccion: 'Extracción del SII',
         aviso: 'Aviso al cliente', crm: 'Cambio desde el CRM', sistema: 'Revisión automática', liquidaciones: 'Carga de liquidaciones',
         lineas: 'Trabajadores agregados', validacion: 'Validación', archivo: 'Archivo generado',
+        propuesta_sii: 'Propuesta del SII leída',
     };
     return (
         <ol className="space-y-2.5">
@@ -395,11 +396,11 @@ export const FichaTributaria = ({ ficha, onGuardar, modulo = 'iva' }) => {
                         </Campo>
                     </div>
                     <div className="grid grid-cols-3 gap-3">
+                        {/* El F29 vence SIEMPRE el 20 (14-12-2026): todos los clientes
+                            facturan electrónico. Si cae fin de semana o feriado, pasa
+                            al siguiente día hábil. Ya no se ofrece el 12. */}
                         <Campo label="Vence el día">
-                            <select value={f.diaVencimientoF29} onChange={set('diaVencimientoF29')} className={inputCls}>
-                                <option value={20}>20 · factura electrónica</option>
-                                <option value={12}>12 · sin factura electrónica</option>
-                            </select>
+                            <div className={`${inputCls} bg-slate-50 text-slate-600`}>20 de cada mes</div>
                         </Campo>
                         <div className="col-span-2 flex flex-col justify-end gap-1.5 pb-1">
                             <Check k="declaraF29">Declara F29 todos los meses</Check>
@@ -730,8 +731,8 @@ export const ColumnaOrden = ({ campo, orden, onOrden, children, className = '', 
     return (
         <th className={`px-3 py-2.5 font-medium ${className}`}>
             <button onClick={() => onOrden(activo && orden.dir === 'desc' ? null : { campo, dir: activo ? 'desc' : 'asc' })}
-                className={`inline-flex items-center gap-1 hover:text-slate-900 ${activo ? 'text-slate-900' : ''} ${derecha ? 'flex-row-reverse' : ''}`}>
-                {children}<Icono size={13} className={activo ? '' : 'text-slate-300'} />
+                className={`inline-flex items-center gap-1 align-middle leading-[18px] hover:text-slate-900 ${activo ? 'text-slate-900' : ''} ${derecha ? 'flex-row-reverse' : ''}`}>
+                {children}<Icono size={13} className={`shrink-0 ${activo ? '' : 'text-slate-300'}`} />
             </button>
         </th>
     );

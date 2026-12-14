@@ -8,6 +8,7 @@ import {
     vistaAvisoF29, avisarF29, progresoAvisosF29, extraerF29, progresoExtraccionF29,
     leerFicha, guardarFicha, leerIndicadores, guardarIndicadores, comenzarF29, mesesF29,
     problemasExtraccionF29, guardarClaveSiiF29, tasasPpmF29, guardarTasasPpmF29,
+    leerPropuestaSiiF29, progresoPropuestaSiiF29,
 } from '../controllers/iva.controllers.js';
 
 const router = Router();
@@ -37,6 +38,10 @@ router.put('/indicadores', requireAdmin, guardarIndicadores);
 router.get('/ficha/:empresaId', uuidValido('empresaId'), leerFicha);
 router.put('/ficha/:empresaId', uuidValido('empresaId'), guardarFicha);
 
+// La propuesta F29 del SII (14-12-2026): entra con la clave del cliente, como
+// extraer, así que solo administradores. Solo LEE: nunca envía la declaración.
+router.post('/:id/propuesta-sii', requireAdmin, uuidValido('id'), leerPropuestaSiiF29);
+router.get('/:id/propuesta-sii/progreso', uuidValido('id'), progresoPropuestaSiiF29);
 router.get('/:id', uuidValido('id'), detalleF29);
 router.patch('/:id', uuidValido('id'), editarF29);
 router.post('/:id/recalcular', uuidValido('id'), recalcularF29);

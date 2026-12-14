@@ -13,7 +13,7 @@ after(() => pool.end());
 
 const HOY = new Date(2026, 11, 4);
 const anio2026 = rangoDeMeses({ mesDesde: '01', anioDesde: '2026', mesHasta: '12', anioHasta: '2026' }, HOY);
-const credenciales = { rutRepresentante: '1-9', clave: 'x', rutEmpresa: '2-7' };
+const credenciales = { rutLogin: '2-7', clave: 'x', rutEmpresa: '2-7' };
 
 /** Robot que recorre los meses como el real y se cae en los que se le digan. */
 const robotFalso = (caidas = {}) => {

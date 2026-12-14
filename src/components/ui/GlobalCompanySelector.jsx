@@ -28,6 +28,8 @@ const GlobalCompanySelector = () => {
     const opciones = useMemo(() => (empresas || []).map(e => ({
         id: e.id,
         nombre: e.razonSocial,
+        // RUT sin puntos ni guion, solo para buscar; no se muestra.
+        rut: String(e.rut || porId.get(e.id)?.rut || '').toLowerCase().replace(/[^0-9k]/g, ''),
         esPrincipal: e.esPrincipal,
         empresa: {
             ...(porId.get(e.id) || {}),
@@ -38,8 +40,17 @@ const GlobalCompanySelector = () => {
         },
     })), [empresas, porId]);
 
+    // Busca por nombre o por RUT (14-12-2026), pero la lista muestra siempre el
+    // nombre. El RUT se compara sin puntos ni guion: «76.123.456-7», «761234567»
+    // y «76123456» encuentran la misma empresa.
     const q = search.trim().toLowerCase();
-    const filtered = q ? opciones.filter(o => o.nombre.toLowerCase().includes(q)) : opciones;
+    // Solo se busca por RUT si lo escrito parece un RUT: «Inversiones 2020» no
+    // debe traer las empresas cuyo RUT contiene 2020.
+    const qRut = /^[0-9.\-\sk]+$/.test(q) ? q.replace(/[^0-9k]/g, '') : '';
+    const filtered = q
+        ? opciones.filter(o => o.nombre.toLowerCase().includes(q)
+            || (qRut.length >= 3 && o.rut.includes(qRut)))
+        : opciones;
 
     // CAMBIAR DE EMPRESA AVISA (10-09-2026).
     //
@@ -156,7 +167,7 @@ const GlobalCompanySelector = () => {
                         <div className="p-2">
                             <input
                                 autoFocus
-                                placeholder="Buscar empresa..."
+                                placeholder="Buscar por nombre o RUT..."
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
                                 className="w-full bg-white border border-[#e5ddd0] rounded-lg p-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#199b4d]"
