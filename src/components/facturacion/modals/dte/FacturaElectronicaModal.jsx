@@ -36,6 +36,7 @@ import SelectorMesPago from "@/components/facturacion/SelectorMesPago";
 import SelectorPlanFactura, { OTRO_CONCEPTO } from './SelectorPlanFactura';
 import { decidirPlan, precioSugerido, planesQueCuentan } from '@/lib/planDeFactura';
 import { catalogoApi } from '@/services/crmService';
+import AbonoDeLaCartola, { totalConIva } from './AbonoDeLaCartola';
 
 // --- CONFIGURACIONES ---
 const DOC_CONFIG = {
@@ -220,7 +221,9 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
   // «EL CLIENTE YA PAGÓ» · 22-10-2026. Con la casilla marcada, la factura queda
   // pagada apenas se emite (fecha y medio), sin ir después al Cobro del Mes.
   const hoyLocal = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
-  const [yaPagada, setYaPagada] = useState({ activo: false, medio: 'transferencia', fecha: hoyLocal() });
+  // EL ABONO DE LA CARTOLA · 11-12-2026: con transferencia se puede elegir el
+  // abono con que pagó; al emitir queda además conciliada (AbonoDeLaCartola.jsx).
+  const [yaPagada, setYaPagada] = useState({ activo: false, medio: 'transferencia', fecha: hoyLocal(), abono: null, aceptarDiferencia: false });
   // Mientras se revisa si ya tiene factura del mes (antes de entregar la
   // emisión a la barra de abajo, ver emisionEnSegundoPlano.js).
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -274,6 +277,13 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
     setItem((prev) => ({ ...prev, name: plan.nombre, precio: sugerido ? String(sugerido) : prev.precio }));
   };
   const razonSocialSegura = empresaEfectiva?.razon_social || empresaEfectiva?.razonSocial || (searchTerm.length > 0 ? 'Buscando...' : '---');
+  // El abono elegido es de ESTA empresa y ESTE monto: si cambia uno de los dos,
+  // se suelta y hay que volver a elegirlo (11-12-2026).
+  const netoFactura = Number(String(item.precio || '').replace(/[^0-9]/g, '')) || 0;
+  useEffect(() => {
+    setYaPagada((p) => ((p.abono || p.aceptarDiferencia) ? { ...p, abono: null, aceptarDiferencia: false } : p));
+    // Todos los clientes externos tienen id 'EXTERNO': el RUT los distingue.
+  }, [netoFactura, empresaEfectiva?.id, item.rutFacturar]);
 
   // ====================================================
   // 🔥 LÓGICA DE PAGINACIÓN DE LA TABLA
@@ -341,7 +351,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
   // CARGA INICIAL
   useEffect(() => {
     if (!isOpen) return;
-    setYaPagada({ activo: false, medio: 'transferencia', fecha: hoyLocal() });
+    setYaPagada({ activo: false, medio: 'transferencia', fecha: hoyLocal(), abono: null, aceptarDiferencia: false });
     setPlanId(null); setPlanAccion(null); setConceptoLibre('');
     setEmpresaEncontrada(null); 
     setSearchTerm("");
@@ -847,6 +857,12 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
       return toast({ variant: "destructive", title: "Falta el plan", description: decision.error });
     }
     const planElegido = libre ? null : planesCatalogo.find((x) => x.id === planId);
+    // Un abono que no calza con el total se confirma ANTES de emitir (el
+    // servidor también lo revisa y, si falta, la factura no sale).
+    const abonoElegido = yaPagada.activo && yaPagada.medio === 'transferencia' ? yaPagada.abono : null;
+    if (abonoElegido && Math.abs(Math.round(abonoElegido.monto) - totalConIva(netoFactura)) > 1 && !yaPagada.aceptarDiferencia) {
+      return toast({ variant: "destructive", title: "Confirma el abono", description: "El abono no calza con el total de la factura: marca la confirmación o elige otro." });
+    }
     // Una a la vez: el robot del SII no admite dos con la misma cuenta.
     if (hayEmisionEnCurso()) {
       return toast({ variant: "destructive", title: "Ya hay una factura emitiéndose", description: "Espera a que termine (la ves abajo a la derecha) o cancélala." });
@@ -877,7 +893,10 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
           precio: String(item.precio).replace(/[^0-9]/g, ''),
           descripcion: item.descripcionProducto
         },
-        pagoPrevio: yaPagada.activo ? { medio: yaPagada.medio, fecha: yaPagada.fecha } : null,
+        pagoPrevio: yaPagada.activo ? {
+          medio: yaPagada.medio, fecha: yaPagada.fecha,
+          movimientoId: abonoElegido?.id || null, aceptarDiferencia: !!abonoElegido && yaPagada.aceptarDiferencia === true,
+        } : null,
       };
 
       // ¿Ya tiene factura de este mes? Se pregunta antes de abrir el SII.
@@ -1060,7 +1079,11 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                           <div className="mt-3 grid gap-3 sm:grid-cols-2">
                             <div className="space-y-1">
                               <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Medio de pago</Label>
-                              <select value={yaPagada.medio} onChange={(e) => setYaPagada((p) => ({ ...p, medio: e.target.value }))}
+                              <select value={yaPagada.medio} onChange={(e) => {
+                                const medio = e.target.value;
+                                // Un abono de la cartola solo paga por transferencia.
+                                setYaPagada((p) => (medio === 'transferencia' ? { ...p, medio } : { ...p, medio, abono: null, aceptarDiferencia: false }));
+                              }}
                                 className="h-10 w-full rounded-xl border border-[#efe8dd] bg-white px-3 text-sm text-slate-800 outline-none focus:border-emerald-400">
                                 <option value="transferencia">Transferencia</option>
                                 <option value="tarjeta">Tarjeta (Flow, Webpay)</option>
@@ -1071,10 +1094,24 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                             </div>
                             <div className="space-y-1">
                               <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Fecha del pago</Label>
-                              <input type="date" value={yaPagada.fecha} max={hoyLocal()} onChange={(e) => setYaPagada((p) => ({ ...p, fecha: e.target.value }))}
-                                className="h-10 w-full rounded-xl border border-[#efe8dd] bg-white px-3 text-sm text-slate-800 outline-none focus:border-emerald-400" />
+                              <input type="date" value={yaPagada.fecha} max={hoyLocal()} disabled={!!yaPagada.abono}
+                                onChange={(e) => setYaPagada((p) => ({ ...p, fecha: e.target.value }))}
+                                className="h-10 w-full rounded-xl border border-[#efe8dd] bg-white px-3 text-sm text-slate-800 outline-none focus:border-emerald-400 disabled:bg-slate-50 disabled:text-slate-500" />
+                              {yaPagada.abono && <p className="ml-1 text-[11px] text-slate-500">La fecha la pone el abono de la cartola.</p>}
                             </div>
                           </div>
+                        )}
+                        {yaPagada.activo && yaPagada.medio === 'transferencia' && (
+                          <AbonoDeLaCartola
+                            sessionId={user?.sessionId}
+                            empresaId={empresaEfectiva?.id || ''}
+                            neto={netoFactura}
+                            razonSocial={empresaEfectiva?.razon_social || empresaEfectiva?.razonSocial || ''}
+                            elegido={yaPagada.abono}
+                            onElegir={(a) => setYaPagada((p) => ({ ...p, abono: a || null, aceptarDiferencia: false, fecha: a?.fecha || p.fecha }))}
+                            aceptarDiferencia={yaPagada.aceptarDiferencia}
+                            onAceptarDiferencia={(v) => setYaPagada((p) => ({ ...p, aceptarDiferencia: v }))}
+                          />
                         )}
                       </div>
                     </div>

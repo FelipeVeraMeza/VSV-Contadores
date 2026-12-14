@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Check, Search, AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
+import { X, Search, AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { hoyChile, sumarDias } from '@/lib/hoyChile';
 import SelectorFecha from '@/components/ui/SelectorFecha';
 import { candidatosDeCobroApi, pagarCobroApi, sincronizarFlowApi } from '@/services/conciliacionService';
 import { registrarAbonoApi } from '@/services/cobrosService';
 import { sincronizarCuentaApi } from '@/services/bancoService';
-import { MEDIOS_PAGO, NOMBRE_MEDIO, MEDIO_CON_VINCULO, coincideBusqueda, facturasQueCubre, repartirPago, decidirPagoManual, textoPagoDoble } from '@/lib/pagoDeCobro';
+import { MEDIOS_PAGO, NOMBRE_MEDIO, MEDIO_CON_VINCULO, coincideBusqueda, facturasQueCubre, repartirPago, decidirPagoManual } from '@/lib/pagoDeCobro';
+import FilaPago, { clp, fechaCorta } from './FilaPago';
 
 // «MARCAR PAGADA» CON EL MEDIO DE PAGO · 23-10-2026
 // Flow → se elige el pago de Flow (el sistema sugiere «¿es este?»).
@@ -25,8 +26,6 @@ import { MEDIOS_PAGO, NOMBRE_MEDIO, MEDIO_CON_VINCULO, coincideBusqueda, factura
 // Antes, un pago de las 10:03 no aparecía hasta la pasada del día siguiente.
 const DIAS_FLOW_AHORA = 3;
 
-const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
-const fechaCorta = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('-') : '');
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const mesCorto = (p) => (p && /^\d{4}-\d{2}/.test(p) ? `${MESES[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}` : p || '');
 // Una cartola con más de esto sin movimientos nuevos se avisa como atrasada.
@@ -69,43 +68,8 @@ const FacturasDelPago = ({ monto, facturas, abierta, elegidas, onAlternar }) => 
   );
 };
 
-const FilaPago = ({ c, elegido, onElegir }) => (
-  <button type="button" onClick={() => onElegir(c)}
-    className={`w-full text-left px-3 py-2 border-b border-slate-100 last:border-0 flex items-start gap-2.5 hover:bg-slate-50 ${elegido ? 'bg-emerald-50/70' : ''}`}>
-    <span className={`mt-0.5 h-3.5 w-3.5 rounded-full border shrink-0 flex items-center justify-center ${elegido ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300'}`}>
-      {elegido && <Check size={9} className="text-white" />}
-    </span>
-    <span className="min-w-0 flex-1">
-      <span className="flex items-baseline justify-between gap-2">
-        <span className="text-[12px] text-slate-800 truncate">
-          {c.pagadorNombre || c.pagador || c.detalle || 'Sin datos de quién pagó'}
-        </span>
-        <span className="text-[12px] font-medium text-slate-900 tabular-nums shrink-0">{clp(c.monto)}</span>
-      </span>
-      <span className="block text-[11px] text-slate-500 truncate">
-        {fechaCorta(c.fecha)}
-        {c.orden ? ` · orden ${c.orden}` : ''}
-        {c.pagadorNombre && c.pagador ? ` · ${c.pagador}` : ''}
-        {c.empresasPagador?.length ? ` · ${c.empresasPagador.slice(0, 2).join(', ')}` : ''}
-      </span>
-      {c.razones?.length > 0 && (
-        <span className={`block text-[11px] truncate ${c.propuesto || c.puntos >= 90 ? 'text-emerald-700' : 'text-slate-400'}`}>
-          {c.razones.join(' · ')}
-        </span>
-      )}
-      {c.posibleDoble && (
-        <span className="block text-[11px] text-amber-700 whitespace-normal" title={textoPagoDoble(c.posibleDoble)}>
-          <AlertTriangle size={10} className="inline -mt-0.5 mr-1" />{textoPagoDoble(c.posibleDoble)}
-        </span>
-      )}
-      {c.otraFactura && (
-        <span className="block text-[11px] text-amber-700 truncate">
-          El sistema lo asocia a la factura {c.otraFactura.folio || 's/folio'} de {c.otraFactura.empresa}
-        </span>
-      )}
-    </span>
-  </button>
-);
+// FilaPago, clp y fechaCorta viven en ./FilaPago.jsx (11-12-2026): los usa
+// también «El cliente ya pagó» de la factura única.
 
 const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
   const [medio, setMedio] = useState('');

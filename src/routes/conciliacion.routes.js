@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import {
     verBandeja, sincronizar, aprobar, aprobarEnBloque, vincularYaPagada, deshacer, descartar,
-    marcarDeposito, archivarAnteriores, enlaceDeCobro, candidatosDeCobro, pagarCobro,
+    marcarDeposito, archivarAnteriores, enlaceDeCobro, candidatosDeCobro, pagarCobro, abonosParaEmitir,
     verTarjetas, vistaPreviaTarjetas, enlaceTarjeta, pausarTarjeta, bajaTarjeta, cobrarConTarjeta,
 } from '../controllers/flow.controllers.js';
 import { requireAdmin } from '../middleware/auth.js';
@@ -23,6 +23,8 @@ router.post('/cobros/:cobroId/enlace', enlaceDeCobro);
 // «Marcar pagada» desde el Cobro del Mes, con el medio y el pago que corresponde (23-10-2026).
 router.get('/cobros/:cobroId/candidatos', candidatosDeCobro);
 router.post('/cobros/:cobroId/pagar', pagarCobro);
+// «El cliente ya pagó» al emitir: el abono de la cartola con que pagó (11-12-2026).
+router.get('/abonos-para-emitir', abonosParaEmitir);
 
 // Tarjeta inscrita y cargo automático (09-12-2026, services/flow/cargoTarjeta.js).
 // Ver y armar el enlace: el equipo de cobranza. Cobrar a mano, pausar y dar de

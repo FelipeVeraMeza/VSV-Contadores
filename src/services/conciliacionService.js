@@ -36,5 +36,14 @@ export const enlacePagoCobroApi = (sessionId, cobroId) =>
 export const candidatosDeCobroApi = (sessionId, cobroId) =>
   fetchWithAuth(`/conciliacion/cobros/${cobroId}/candidatos`, sessionId);
 
+// «El cliente ya pagó» al emitir la factura única: el abono de la cartola · 11-12-2026.
+export const abonosParaEmitirApi = (sessionId, { empresaId, neto, razonSocial } = {}) => {
+  const q = new URLSearchParams();
+  if (empresaId) q.set('empresaId', empresaId);
+  q.set('neto', String(neto || ''));
+  if (razonSocial) q.set('razonSocial', String(razonSocial).slice(0, 150));
+  return fetchWithAuth(`/conciliacion/abonos-para-emitir?${q.toString()}`, sessionId);
+};
+
 export const pagarCobroApi = (sessionId, cobroId, datos) =>
   fetchWithAuth(`/conciliacion/cobros/${cobroId}/pagar`, sessionId, { method: 'POST', body: datos });

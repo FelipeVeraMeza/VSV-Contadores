@@ -123,9 +123,15 @@ export default function BarraEmisionEnCurso() {
                   <p className="mt-1 text-xs text-emerald-700">{textoDecision(e.resultado.plan.accion, { planNuevo: e.resultado.plan.plan, planActual: 'su plan' })}</p>
                 )}
                 {e.resultado?.plan?.aviso && <p className="mt-1 text-xs text-amber-700">{e.resultado.plan.aviso}</p>}
-                {e.resultado?.pago && (e.resultado.pago.pagada
-                  ? <p className="mt-1 text-xs text-emerald-700">Quedó marcada como pagada en el Cobro del Mes.</p>
-                  : <p className="mt-1 text-xs text-amber-700">{e.resultado.pago.aviso || 'No quedó marcada como pagada: márcala en Cobro del Mes.'}</p>)}
+                {/* 11-12-2026: con el abono de la cartola queda además conciliada. Un aviso
+                    (pagada sin conciliar, pago parcial) se muestra en ámbar aunque esté pagada. */}
+                {e.resultado?.pago && (e.resultado.pago.aviso
+                  ? <p className="mt-1 text-xs text-amber-700">{e.resultado.pago.aviso}</p>
+                  : e.resultado.pago.pagada && e.resultado.pago.conciliada
+                    ? <p className="mt-1 text-xs text-emerald-700">Quedó pagada y conciliada con el abono de la cartola.</p>
+                    : e.resultado.pago.pagada
+                      ? <p className="mt-1 text-xs text-emerald-700">Quedó marcada como pagada en el Cobro del Mes.</p>
+                      : <p className="mt-1 text-xs text-amber-700">No quedó marcada como pagada: márcala en Cobro del Mes.</p>)}
                 <div className="mt-3"><BotonDescargarFolio folio={e.resultado?.folio} tipo={33} /></div>
               </>
             )}

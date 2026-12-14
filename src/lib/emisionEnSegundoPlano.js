@@ -72,7 +72,8 @@ export function emitirEnSegundoPlano({ payload, etiqueta, conPago }) {
           fase: 'lista',
           resultado: {
             folio: data.folio,
-            pago: conPago ? { pagada: data.pagada === true, aviso: data.avisoPago || null } : null,
+            // `conciliada` (11-12-2026): quedó ligada al abono de la cartola.
+            pago: conPago ? { pagada: data.pagada === true, conciliada: data.conciliada === true, aviso: data.avisoPago || null } : null,
             plan: data.plan || data.avisoPlan ? { ...(data.plan || {}), aviso: data.avisoPlan || data.plan?.aviso || null } : null,
           },
         });

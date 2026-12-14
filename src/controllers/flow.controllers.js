@@ -8,6 +8,7 @@ import { registrar } from '../utils/bitacora.js'
 import { estadoSincronizacionFlow, anotarPasada } from '../utils/sincronizacionFlow.js'
 import { avisarPagoAlCliente } from '../utils/avisoPagoCliente.js'
 import { hoyChile } from '../lib/hoyChile.js'
+import { abonoEnEmision } from '../utils/abonosEnEmision.js'
 
 const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const usuarioDe = (req) => ({ id: req.user?.usuarioId || null, nombre: req.user?.nombre || null })
@@ -334,6 +335,27 @@ export const candidatosDeCobro = async (req, res) => {
     const r = await pf.candidatosDeCobro({ organizacionId: org(req), cobroId: req.params.cobroId })
     return res.json({ success: true, ...r })
   } catch (e) { return responderError(res, e, 'candidatos de cobro') }
+}
+
+// «El cliente ya pagó» en Facturación › Factura Única · 11-12-2026: los abonos
+// sin conciliar de la cartola de la oficina que pueden ser el pago de la
+// factura que se va a emitir. Vive en /api/conciliacion (sesión + módulo
+// Facturación): el rol Cliente no entra y nunca ve la cartola.
+export const abonosParaEmitir = async (req, res) => {
+  try {
+    const q = req.query || {}
+    const empresaId = String(q.empresaId || '').trim()
+    if (empresaId && empresaId !== 'EXTERNO' && !ES_UUID.test(empresaId)) throw new pf.ErrorPago('Empresa inválida.')
+    const neto = Number(String(q.neto || '').replace(/[^0-9]/g, ''))
+    if (!Number.isInteger(neto) || neto < 1 || neto > 9_999_999_999) throw new pf.ErrorPago('Escribe el valor neto de la factura.')
+    const razonSocial = String(q.razonSocial || '').trim().slice(0, 150) || null
+    const r = await pf.candidatosAntesDeEmitir({
+      organizacionId: org(req), empresaId: empresaId && empresaId !== 'EXTERNO' ? empresaId : null, razonSocial, neto,
+    })
+    // Uno que se está usando en otra emisión en este momento se muestra, pero avisado.
+    const marcar = (c) => (c ? { ...c, enUso: abonoEnEmision(c.id) } : null)
+    return res.json({ success: true, ...r, candidatos: r.candidatos.map(marcar), sugerido: marcar(r.sugerido) })
+  } catch (e) { return responderError(res, e, 'abonos para emitir') }
 }
 
 export const pagarCobro = async (req, res) => {

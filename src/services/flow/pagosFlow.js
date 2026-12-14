@@ -1033,18 +1033,60 @@ async function cobroParaPagar(c, organizacionId, cobroId, { bloquear = false } =
 export async function candidatosDeCobro({ organizacionId, cobroId }) {
   const cobro = await cobroParaPagar(pool, organizacionId, cobroId)
   if (!cobro) throw new ErrorPago('No existe esa factura.', 404)
+  const { ordenados, sugerido: mejor, cobros, cartola, cartolaHasta, cartolaSinFecha, cuentaBanco } = await puntuarCandidatos(organizacionId, cobro)
+  return {
+    cobro,
+    // Para repartir un pago entre varias facturas de la empresa (04-11-2026).
+    facturasEmpresa: cobros
+      .filter((c) => c.empresaId === cobro.empresaId)
+      .sort((a, b) => String(a.periodo).localeCompare(String(b.periodo)) || String(a.emision).localeCompare(String(b.emision)))
+      .map(({ id, folio, periodo, emision, vence, saldo }) => ({ id, folio, periodo, emision, vence, saldo: Math.round(saldo) })),
+    sugerido: mejor,
+    candidatos: ordenados.slice(0, 200).map(paraLaPantalla),
+    cartola,
+    cartolaHasta,
+    cartolaSinFecha,
+    cuentaBanco,
+  }
+}
+
+// `otraFactura` viaja solo con folio y empresa: la fila completa no hace falta.
+const paraLaPantalla = ({ otraFactura, ...x }) => ({
+  ...x, otraFactura: otraFactura ? { folio: otraFactura.folio, empresa: otraFactura.empresa } : null,
+})
+
+// ---------------------------------------------------------------------------
+// EL PUNTAJE, SEPARADO DEL COBRO · 11-12-2026
+// ---------------------------------------------------------------------------
+// Antes vivía dentro de candidatosDeCobro y necesitaba un cobro de la base. La
+// factura única con «El cliente ya pagó» (abono de la cartola) busca el abono
+// ANTES de que exista la factura: no hay id, folio ni fecha de emisión, solo la
+// empresa y el total. Por eso el puntaje recibe un cobro «de papel»:
+//   cobro = { id|null, empresaId|null, empresa, folio|null, emision|null, saldo }
+//   · sin emisión: no se compara con la fecha de la factura (puntajePago ya se
+//     salta ese bloque) y no hay ventana de cartola que revisar.
+//   · sin id: nada sale «propuesto»; `otraFactura` sigue avisando si el motor
+//     cree que el abono es de otra factura pendiente.
+//   · origenes: sin 'flow' no se consulta Flow (el abono es una transferencia).
+//   · excluirReservados: saca los abonos que ya tienen dueño aunque sigan
+//     PENDIENTE (ligados a medias, la renta que lo registró, o un depósito de Flow).
+async function puntuarCandidatos(organizacionId, cobro, { origenes = ['flow', 'banco'], excluirReservados = false } = {}) {
+  const conFlow = origenes.includes('flow')
+  const conBanco = origenes.includes('banco')
   const [cobros, correos, yaPagadas, nombres, empresas, propia] = await Promise.all([
     cobrosPendientes(organizacionId), correosPorEmpresa(organizacionId), cobrosYaPagados(organizacionId),
-    nombresPorCorreo(organizacionId), nombresDeEmpresas(organizacionId), empresaPropia(organizacionId),
+    conFlow ? nombresPorCorreo(organizacionId) : new Map(), nombresDeEmpresas(organizacionId), empresaPropia(organizacionId),
   ])
   const datos = { cobros, correos, yaPagadas }
   const desde = new Date(Date.now() - DIAS_CANDIDATOS * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Santiago' })
 
-  const { rows: flowRows } = await pool.query(
-    `SELECT ${FILA} FROM pago_flow
-      WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND estado = 'pagado' AND revision = 'por_revisar'
-        AND COALESCE(fecha_pago, created_at) >= $2::date
-      ORDER BY fecha_pago DESC NULLS LAST LIMIT 300`, [organizacionId || null, desde])
+  const { rows: flowRows } = conFlow
+    ? await pool.query(
+      `SELECT ${FILA} FROM pago_flow
+        WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND estado = 'pagado' AND revision = 'por_revisar'
+          AND COALESCE(fecha_pago, created_at) >= $2::date
+        ORDER BY fecha_pago DESC NULLS LAST LIMIT 300`, [organizacionId || null, desde])
+    : { rows: [] }
   const gemelos = flowRows.length ? await gemelosFlow(organizacionId, desde) : new Map()
   let bancoRows = []
   // HASTA DÓNDE LLEGA LA CARTOLA · 10-11-2026. «Solo muestra los depósitos de
@@ -1088,11 +1130,16 @@ export async function candidatosDeCobro({ organizacionId, cobroId }) {
         ultimaSincronizacion: c.ultima_sincronizacion, ultimoResultado: c.ultimo_resultado,
       }
     }
-    ;({ rows: bancoRows } = await pool.query(
-      `SELECT id, to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion, documento, abono::float8 AS abono
-         FROM movimientos_bancarios
-        WHERE empresa_id = $1 AND abono > 0 AND estado = 'PENDIENTE' AND fecha >= $2::date
-        ORDER BY fecha DESC LIMIT 300`, [propia.id, desde]))
+    if (conBanco) {
+      ;({ rows: bancoRows } = await pool.query(
+        `SELECT m.id, to_char(m.fecha, 'YYYY-MM-DD') AS fecha, m.descripcion, m.documento, m.abono::float8 AS abono
+           FROM movimientos_bancarios m
+          WHERE m.empresa_id = $1 AND m.abono > 0 AND m.estado = 'PENDIENTE' AND m.fecha >= $2::date
+          ${excluirReservados ? `AND NOT EXISTS (SELECT 1 FROM conciliacion_pago cp WHERE cp.movimiento_id = m.id)
+            AND NOT EXISTS (SELECT 1 FROM renta_contrato rc WHERE rc.movimiento_id = m.id)
+            AND NOT EXISTS (SELECT 1 FROM pago_flow p WHERE p.deposito_movimiento_id = m.id)` : ''}
+          ORDER BY m.fecha DESC LIMIT 300`, [propia.id, desde]))
+    }
   }
 
   const quienes = bancoRows.length ? await datosDePagadores(organizacionId) : {}
@@ -1133,16 +1180,10 @@ export async function candidatosDeCobro({ organizacionId, cobroId }) {
   const mejorFlow = sugerido(ordenados.filter((x) => x.origen === 'flow'))
   const mejorBanco = sugerido(ordenados.filter((x) => x.origen === 'banco'))
   return {
-    cobro,
-    // Para repartir un pago entre varias facturas de la empresa (04-11-2026).
-    facturasEmpresa: cobros
-      .filter((c) => c.empresaId === cobro.empresaId)
-      .sort((a, b) => String(a.periodo).localeCompare(String(b.periodo)) || String(a.emision).localeCompare(String(b.emision)))
-      .map(({ id, folio, periodo, emision, vence, saldo }) => ({ id, folio, periodo, emision, vence, saldo: Math.round(saldo) })),
+    ordenados,
     sugerido: { flow: mejorFlow, banco: mejorBanco },
-    candidatos: ordenados.slice(0, 200).map(({ otraFactura, ...x }) => ({
-      ...x, otraFactura: otraFactura ? { folio: otraFactura.folio, empresa: otraFactura.empresa } : null,
-    })),
+    cobros,
+    yaPagadas,
     cartola: !!propia,
     cartolaHasta,
     cartolaSinFecha,
@@ -1151,6 +1192,122 @@ export async function candidatosDeCobro({ organizacionId, cobroId }) {
 }
 
 const porIdDe = (cobros, yaPagadas) => new Map([...cobros, ...yaPagadas].map((c) => [c.id, c]))
+
+// ---------------------------------------------------------------------------
+// EL ABONO DE LA CARTOLA, ANTES DE EMITIR · 11-12-2026
+// ---------------------------------------------------------------------------
+// Facturación › Factura Única › «El cliente ya pagó» con transferencia: el
+// cliente ya transfirió y el equipo ve el abono en la cartola de la oficina.
+// Antes la factura quedaba PAGADA sin conciliar y había que ir a Bancos a
+// ligar el abono a mano. Ahora se elige el abono al emitir y, apenas sale el
+// folio, se liga con `pagarCobro` (lo mismo que el Cobro del Mes): PAGADA con
+// la fecha del abono, conciliacion_pago, movimiento CONCILIADO, pagador
+// aprendido y asiento. Aquí, solo la lista y la revisión de antes de emitir.
+const ES_UUID_PAGO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+// ¿LA GLOSA NOMBRA A LA EMPRESA? · 11-12-2026 (QA). glosaNombraA (la de la renta)
+// busca la primera palabra como subcadena y daba falsos positivos: «INVERSIONES
+// BETA» ~ «INVERSIONES ALFA», «RED» ~ «CREDITO», «MAR» ~ «MARIA». Aquí la pista
+// suma puntos, así que es más estricta: palabras COMPLETAS, sin las genéricas, y
+// al menos una distintiva de 4 letras o más.
+const PALABRAS_GENERICAS = new Set([
+  'INVERSIONES', 'INVERSION', 'SERVICIOS', 'SERVICIO', 'ASESORIAS', 'ASESORIA', 'COMERCIAL', 'COMERCIALIZADORA', 'SOCIEDAD',
+  'EMPRESA', 'EMPRESAS', 'CONSTRUCTORA', 'INMOBILIARIA', 'TRANSPORTES', 'CONSULTORES', 'CONSULTORIA', 'INGENIERIA',
+  'IMPORTADORA', 'EXPORTADORA', 'DISTRIBUIDORA', 'GRUPO', 'CHILE', 'COMPANIA', 'SPA', 'LTDA', 'LIMITADA', 'EIRL', 'CIA',
+  'TRANSF', 'TRANSFERENCIA', 'ABONO', 'PAGO', 'CUENTA', 'DESDE', 'PARA', 'Y', 'E', 'DE', 'DEL', 'LA', 'LAS', 'EL', 'LOS', 'SA',
+])
+const palabrasDe = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+  .replace(/[^A-Z0-9 ]/g, ' ').split(/\s+/).filter(Boolean)
+export const glosaNombraEmpresa = (glosa, razonSocial) => {
+  const enGlosa = new Set(palabrasDe(glosa))
+  return palabrasDe(razonSocial).some((p) => p.length >= 4 && !PALABRAS_GENERICAS.has(p) && enGlosa.has(p))
+}
+
+/**
+ * Los abonos sin conciliar que pueden ser el pago de una factura que todavía
+ * no existe. Solo la cartola (una transferencia), sin los que ya tienen dueño.
+ * @returns {{ total, candidatos, sugerido, cartola, cartolaHasta }}
+ */
+export async function candidatosAntesDeEmitir({ organizacionId, empresaId = null, razonSocial = null, neto }) {
+  let idEmpresa = null
+  let nombre = String(razonSocial || '').trim().slice(0, 150) || null
+  if (empresaId && empresaId !== 'EXTERNO' && empresaId !== 'SIN_ID') {
+    if (!ES_UUID_PAGO.test(String(empresaId))) throw new ErrorPago('Esa empresa no es de tu organización.', 404)
+    const { rows: [e] } = await pool.query(
+      'SELECT id, razon_social FROM empresa WHERE id = $1::uuid AND organizacion_id IS NOT DISTINCT FROM $2::uuid',
+      [empresaId, organizacionId || null])
+    if (!e) throw new ErrorPago('Esa empresa no es de tu organización.', 404)
+    idEmpresa = e.id
+    nombre = e.razon_social || nombre
+  }
+  const total = montosDeCobro({ montoEsperado: neto, tipoDte: 33 }).bruto
+  const cobro = { id: null, empresaId: idEmpresa, empresa: nombre, folio: null, emision: null, saldo: total }
+  const r = await puntuarCandidatos(organizacionId, cobro, { origenes: ['banco'], excluirReservados: true })
+  let ordenados = r.ordenados
+  let mejor = r.sugerido.banco
+  // Un cliente nuevo (o que nunca pagó por transferencia) no tiene pagador
+  // aprendido: si la glosa lo nombra, cuenta como pista fuerte.
+  if (nombre) {
+    let cambio = false
+    ordenados = ordenados.map((c) => {
+      if (c.razones.some((t) => t.startsWith('El pagador es de') || t.startsWith('El correo'))) return c
+      if (!glosaNombraEmpresa(c.detalle, nombre)) return c
+      cambio = true
+      return { ...c, puntos: c.puntos + 50, razones: [`La glosa nombra a ${nombre}`, ...c.razones] }
+    })
+    if (cambio) {
+      ordenados = ordenarCandidatos(ordenados)
+      mejor = sugerido(ordenados)
+    }
+  }
+  const limpio = (c) => (c ? paraLaPantalla(c) : null)
+  return {
+    total,
+    candidatos: ordenados.slice(0, 100).map(paraLaPantalla),
+    sugerido: limpio(mejor),
+    cartola: r.cartola,
+    cartolaHasta: r.cartolaHasta,
+  }
+}
+
+/**
+ * Revisa, ANTES de abrir el SII, que el abono elegido pueda pagar la factura.
+ * Solo lectura: la reserva de verdad es el FOR UPDATE de `aprobar` al ligarlo.
+ * Si el monto no calza con el total con IVA, hay que confirmarlo
+ * (`aceptarDiferencia`), igual que en el Cobro del Mes.
+ * @returns {{ id, fecha, abono, total, descripcion, sobra, falta }}
+ */
+export async function revisarAbonoParaEmitir({ organizacionId, movimientoId, total, aceptarDiferencia = false }, cliente = pool) {
+  if (!ES_UUID_PAGO.test(String(movimientoId || ''))) throw new ErrorPago('Ese abono no es válido.')
+  const propia = await empresaPropia(organizacionId, cliente)
+  if (!propia) throw new ErrorPago('No se encontró la cuenta de la oficina: emite sin elegir abono.', 404)
+  const { rows: [m] } = await cliente.query(
+    `SELECT m.id, m.estado, m.abono::float8 AS abono, to_char(m.fecha, 'YYYY-MM-DD') AS fecha, m.descripcion, m.cuenta_id,
+            EXISTS (SELECT 1 FROM conciliacion_pago cp WHERE cp.movimiento_id = m.id) AS ya_ligado,
+            EXISTS (SELECT 1 FROM pago_flow p WHERE p.deposito_movimiento_id = m.id) AS deposito_flow,
+            (SELECT e.razon_social FROM renta_contrato rc JOIN empresa e ON e.id = rc.empresa_id WHERE rc.movimiento_id = m.id LIMIT 1) AS renta_de
+       FROM movimientos_bancarios m
+      WHERE m.id = $1::uuid AND m.empresa_id = $2`, [movimientoId, propia.id])
+  if (!m) throw new ErrorPago('Ese abono no está en la cartola de la oficina.', 404)
+  if (!(m.abono > 0)) throw new ErrorPago('Solo un abono puede pagar una factura.')
+  if (m.estado !== 'PENDIENTE' || m.ya_ligado) throw new ErrorPago('Ese abono ya está conciliado (o ignorado) en Bancos: elige otro o desmárcalo.', 409)
+  if (m.renta_de) throw new ErrorPago(`Ese abono ya pagó la Operación Renta de ${m.renta_de}.`, 409)
+  if (m.deposito_flow) throw new ErrorPago('Ese abono es un depósito de Flow, no la transferencia de un cliente.', 409)
+  await exigirMesAbierto(cliente, m.cuenta_id, m.fecha)
+  const abono = Math.round(m.abono)
+  const t = Math.round(Number(total) || 0)
+  const sobra = abono - t > 1 ? abono - t : 0
+  const falta = t - abono > 1 ? t - abono : 0
+  if ((sobra || falta) && !aceptarDiferencia) {
+    const e = new ErrorPago(falta
+      ? `El abono es de ${pesos(abono)} y la factura suma ${pesos(t)} con IVA: quedaría como pago parcial y la factura seguiría pendiente por ${pesos(falta)}. Si es este abono, marca la confirmación y emite de nuevo.`
+      : `El abono es de ${pesos(abono)} y la factura suma ${pesos(t)} con IVA: sobran ${pesos(sobra)}, que quedan como saldo a favor del cliente. Si es este abono, marca la confirmación y emite de nuevo.`, 409)
+    e.diferencia = { abono, total: t }
+    throw e
+  }
+  // `total`: contra qué se revisó; pagarAlEmitir lo compara con lo que dejó el robot.
+  return { id: m.id, fecha: m.fecha, abono, total: t, descripcion: m.descripcion, sobra, falta }
+}
 
 /**
  * Marca pagada (o abona) una factura desde el Cobro del Mes.
@@ -1163,6 +1320,8 @@ const porIdDe = (cobros, yaPagadas) => new Map([...cobros, ...yaPagadas].map((c)
 export async function pagarCobro({
   organizacionId, usuario, cobroId, medio, pago = null, fecha = null, pagadoPor = null, nota = null, aceptarDiferencia = false,
   otrasFacturas = [],
+  // Desde dónde se ligó, para la nota del abono (11-12-2026: también al emitir).
+  desde = 'el Cobro del Mes',
 }) {
   const textoNota = String(nota || '').trim().slice(0, 500) || null
   const quien = String(pagadoPor || '').trim().slice(0, 150) || null
@@ -1206,7 +1365,7 @@ export async function pagarCobro({
     }
     const r = await aprobar({
       organizacionId, usuario, origen: pago.origen, id: pago.id, aplicaciones,
-      via: 'manual', nota: ['Ligado desde el Cobro del Mes', textoNota].filter(Boolean).join(' · '),
+      via: 'manual', nota: [`Ligado desde ${desde}`, textoNota].filter(Boolean).join(' · '),
     })
     const pagadas = r.aplicado.filter((a) => a.pagada).map((a) => a.cobroId)
     if (pagadas.length) {

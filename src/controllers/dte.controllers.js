@@ -28,6 +28,10 @@ import { emitirNotaCDPuppeteer } from '../components/facturacion/scripts/nota_cr
 import { sincronizarAnulaciones } from './cobros.controllers.js';
 import { validarPlanAntesDeEmitir, aplicarPlanDeFactura, empresaPorRut, ErrorPlan } from '../services/planDeFactura.js';
 import { generateHash } from '../utils/crypto.js';
+import * as pf from '../services/flow/pagosFlow.js';
+import { ErrorTesoreria } from '../services/bancos/comun.js';
+import { montosDeCobro, saldoDeCobro } from '../lib/montosCobro.js';
+import { tomarAbono, soltarAbono } from '../utils/abonosEnEmision.js';
 
 // ==========================================
 // 🚀 CONTROLADORES DTE 33 (FACTURA ELECTRÓNICA)
@@ -237,7 +241,11 @@ const tomarSiiPara = async (req, res, etiqueta) => {
 // ============================================================================
 export const MEDIOS_PAGO = ['transferencia', 'efectivo', 'cheque', 'tarjeta', 'otro'];
 
-/** Valida lo que manda la pantalla. Devuelve { medio, fecha } o lanza con el motivo. */
+/**
+ * Valida lo que manda la pantalla. Devuelve { medio, fecha } o lanza con el motivo.
+ * Con el abono de la cartola (11-12-2026) agrega { movimientoId, aceptarDiferencia }.
+ * Sin abono la respuesta queda igual que antes.
+ */
 export function leerPagoPrevio(p, hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' })) {
     if (!p) return null;
     const medio = String(p.medio || '').toLowerCase();
@@ -245,7 +253,10 @@ export function leerPagoPrevio(p, hoy = new Date().toLocaleDateString('en-CA', {
     const fecha = String(p.fecha || '');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || Number.isNaN(new Date(`${fecha}T12:00:00Z`).getTime())) throw new Error('La fecha del pago no es válida.');
     if (fecha > hoy) throw new Error('La fecha del pago no puede ser futura.');
-    return { medio, fecha };
+    if (p.movimientoId === undefined || p.movimientoId === null || p.movimientoId === '') return { medio, fecha };
+    if (!ES_UUID.test(String(p.movimientoId))) throw new Error('Ese abono no es válido.');
+    if (medio !== 'transferencia') throw new Error('Un abono de la cartola es una transferencia.');
+    return { medio, fecha, movimientoId: String(p.movimientoId), aceptarDiferencia: p.aceptarDiferencia === true };
 }
 
 export async function marcarPagadaAlEmitir(req, { folio, organizacionId, pago }, cliente = pool) {
@@ -259,6 +270,9 @@ export async function marcarPagadaAlEmitir(req, { folio, organizacionId, pago },
           WHERE TRIM(c.folio) = $1
             AND c.organizacion_id IS NOT DISTINCT FROM $2::uuid
             AND c.estado IN ('PENDIENTE_PAGO', 'POR_EMITIR')
+            -- 11-12-2026: el folio 33 y el 34 son series distintas en el SII y
+            -- pueden repetirse. Esto solo se llama tras emitir una 33.
+            AND COALESCE(c.tipo_dte::text, '33') = '33'
           RETURNING c.id, c.folio, c.periodo, COALESCE(c.monto_facturado, c.monto_esperado) AS monto,
                     (SELECT razon_social FROM empresa e WHERE e.id = c.empresa_id) AS razon_social`,
         [String(folio).trim(), organizacionId || null, pago.fecha, pago.medio, req.user?.usuarioId || null, req.user?.nombre || null]);
@@ -273,6 +287,162 @@ export async function marcarPagadaAlEmitir(req, { folio, organizacionId, pago },
     });
     return { pagada: true, cobroId: c.id };
 }
+
+// ============================================================================
+// PAGADA Y CONCILIADA CON EL ABONO DE LA CARTOLA · 11-12-2026
+// ----------------------------------------------------------------------------
+// Con «El cliente ya pagó» + transferencia la pantalla puede mandar el abono de
+// la cartola con que pagó (`pago.movimientoId`). Antes la factura quedaba
+// PAGADA sin conciliar y el abono seguía suelto en «Pagos por aprobar»: había
+// que ir a Bancos a ligarlo a mano. Ahora, apenas el SII devuelve el folio, se
+// liga con `pagarCobro` (src/services/flow/pagosFlow.js), lo mismo que hace el
+// Cobro del Mes: PAGADA con la fecha del abono, conciliacion_pago, movimiento
+// CONCILIADO, pagador aprendido y asiento. Nada de conciliación nueva.
+//
+// La factura ya existe ante el SII: si el abono no se puede ligar (otro lo
+// concilió mientras el robot emitía, el total del SII no calza, no está el
+// cobro), se cae a lo de siempre (marcarPagadaAlEmitir) y se avisa. Dos
+// excepciones (QA del 11-12-2026): un pago PARCIAL que no se pudo ligar queda
+// pendiente (marcarla pagada borraba la deuda), y si el abono YA se ligó y
+// falla algo después, nunca se cae a marcarla: se responde lo que quedó.
+// ============================================================================
+const pesosCl = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
+const diaCl = (iso) => String(iso || '').slice(0, 10).split('-').reverse().join('-');
+
+/** Lo que debe el cobro (con IVA, menos lo abonado) y su estado, leído de la base. */
+async function saldoDelCobro(cobroId) {
+    const { rows: [s] } = await pool.query(
+        `SELECT cm.estado, cm.monto_esperado, cm.monto_facturado, cm.monto_anulado, cm.tipo_dte::text AS tipo_dte,
+                COALESCE((SELECT SUM(x.monto) FROM cobro_abono x WHERE x.cobro_id = cm.id), 0) AS abonado
+           FROM cobro_mensual cm WHERE cm.id = $1::uuid`, [cobroId]);
+    if (!s) return null;
+    return {
+        estado: s.estado,
+        ...saldoDeCobro({
+            estado: s.estado, montoEsperado: Number(s.monto_esperado) || 0,
+            montoFacturado: s.monto_facturado === null ? null : Number(s.monto_facturado),
+            montoAnulado: Number(s.monto_anulado) || 0, tipoDte: s.tipo_dte, montoPagado: Number(s.abonado) || 0,
+        }),
+    };
+}
+
+/**
+ * `pago.abono` es lo que devolvió revisarAbonoParaEmitir antes de abrir el SII
+ * ({ abono, total, falta, sobra }): con eso se sabe si era un pago parcial.
+ * @returns {{ pagada: boolean, conciliada: boolean, cobroId?: string, motivo?: string }}
+ */
+export async function pagarAlEmitir(req, { folio, organizacionId, pago }, deps = {}) {
+    const marcar = deps.marcarPagadaAlEmitir || marcarPagadaAlEmitir;
+    if (!pago?.movimientoId) return { ...(await marcar(req, { folio, organizacionId, pago })), conciliada: false };
+    const f = String(folio).trim();
+    const revisado = pago.abono || null;
+    const montoAbono = revisado ? Math.round(Number(revisado.abono) || 0) : null;
+    let porQue = null;
+    let cobroId = null;
+    let saldo = null;
+    try {
+        const { rows: [cm] } = await pool.query(
+            `SELECT id FROM cobro_mensual
+              WHERE TRIM(folio) = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid AND estado = 'PENDIENTE_PAGO'
+                AND COALESCE(tipo_dte::text, '33') = '33'
+              ORDER BY created_at DESC LIMIT 1`, [f, organizacionId || null]);
+        if (!cm) {
+            porQue = 'no se encontró su cobro pendiente';
+        } else {
+            cobroId = cm.id;
+            saldo = await saldoDelCobro(cm.id);
+            // La diferencia se confirmó contra el total de la pantalla. Si el
+            // cobro que dejó el robot debe otra cosa, no se acepta a ciegas.
+            const totalRevisado = revisado && Number.isFinite(Number(revisado.total)) ? Math.round(Number(revisado.total)) : null;
+            if (pago.aceptarDiferencia === true && totalRevisado !== null && saldo && Math.abs(Math.round(saldo.falta) - totalRevisado) > 1) {
+                porQue = `la factura quedó por ${pesosCl(saldo.falta)} y el abono se confirmó contra ${pesosCl(totalRevisado)}`;
+            } else {
+                const r = await (deps.pagarCobro || pf.pagarCobro)({
+                    organizacionId, usuario: { id: req.user?.usuarioId || null, nombre: req.user?.nombre || null }, cobroId: cm.id,
+                    medio: 'transferencia', pago: { origen: 'banco', id: pago.movimientoId }, aceptarDiferencia: pago.aceptarDiferencia === true,
+                    nota: 'Marcada pagada al emitir', desde: 'Facturación, al emitir',
+                });
+                // YA ESTÁ LIGADO (aprobar confirmó): desde aquí nunca se cae a
+                // marcarPagadaAlEmitir, o la respuesta contradiría la base.
+                return await despuesDeLigar(req, { f, cobroId: cm.id, pago, r });
+            }
+        }
+    } catch (e) {
+        console.error(`❌ No se pudo conciliar el abono al emitir la factura ${f}:`, e.message);
+        // El aviso sale en la barra, después de emitir: ahí no se pregunta nada.
+        porQue = e?.diferencia
+            ? 'el monto del abono no calza con lo que quedó debiendo la factura'
+            : mensajeSeguro(e).replace(/\s*¿Confirmas\?\s*$/, '').replace(/\.$/, '');
+    }
+    // NO SE PUDO LIGAR. Si era un pago parcial (lo dijo la revisión, o el abono
+    // no alcanza para lo que debe el cobro), marcarla PAGADA borraría la deuda:
+    // queda pendiente y se avisa para registrar el abono a mano.
+    const parcial = montoAbono !== null
+        && (Number(revisado.falta) > 0 || (saldo && montoAbono < Math.round(saldo.falta) - 1));
+    if (parcial) {
+        return {
+            pagada: false, conciliada: false, ...(cobroId ? { cobroId } : {}),
+            motivo: `La factura N° ${f} se emitió, pero el abono de ${pesosCl(montoAbono)} no se pudo ligar (${porQue}): registra el pago parcial en Cobro del Mes.`,
+        };
+    }
+    // Lo de siempre: PAGADA sin conciliar, con el aviso de por qué.
+    const m = await marcar(req, { folio, organizacionId, pago });
+    if (!m.pagada) return { ...m, conciliada: false };
+    return {
+        pagada: true, conciliada: false, cobroId: m.cobroId,
+        motivo: `La factura N° ${f} quedó pagada, pero el abono no se pudo conciliar (${porQue}). Revisa el abono en Cobro del Mes › Marcar pagada.`,
+    };
+}
+
+/** Con el abono ya ligado: bitácora y respuesta. Si algo falla, se lee lo que quedó. */
+async function despuesDeLigar(req, { f, cobroId, pago, r }) {
+    try {
+        const a = (r.aplicado || []).find((x) => x.cobroId === cobroId) || r.aplicado?.[0] || {};
+        const { rows: [mov] } = await pool.query(
+            `SELECT descripcion, to_char(fecha, 'YYYY-MM-DD') AS fecha FROM movimientos_bancarios WHERE id = $1::uuid`, [pago.movimientoId]);
+        const delAbono = `el abono «${mov?.descripcion || 'de la cartola'}» del ${diaCl(mov?.fecha)}`;
+        if (a.pagada) {
+            await registrar(req, {
+                modulo: 'cobros', accion: 'cambiar_estado', entidad: 'cobro', entidadId: cobroId,
+                descripcion: `Cobro PENDIENTE_PAGO → PAGADA al emitir · factura ${f} de ${r.empresa || '(empresa desconocida)'}`
+                    + ` · ${pesosCl(a.monto)} · transferencia conciliada con ${delAbono}`,
+                detalle: { estado: 'PAGADA', estadoAnterior: 'PENDIENTE_PAGO', folio: f, razonSocial: r.empresa, monto: a.monto, medio: 'transferencia',
+                    fechaPago: mov?.fecha || null, movimientoId: pago.movimientoId, sobra: r.sobra || 0, alEmitir: true, conciliada: true },
+            });
+            return { pagada: true, conciliada: true, cobroId };
+        }
+        // Pago parcial confirmado en la pantalla: el abono queda ligado y la
+        // factura sigue pendiente por lo que falta.
+        const falta = (await saldoDelCobro(cobroId))?.falta || 0;
+        await registrar(req, {
+            modulo: 'cobros', accion: 'registrar_pago', entidad: 'cobro', entidadId: cobroId,
+            descripcion: `Abonó la factura ${f} de ${r.empresa || '(empresa desconocida)'} al emitir · ${pesosCl(a.monto)} · transferencia conciliada con ${delAbono} · faltan ${pesosCl(falta)}`,
+            detalle: { folio: f, monto: a.monto, falta, movimientoId: pago.movimientoId, alEmitir: true, conciliada: true, parcial: true },
+        });
+        return {
+            pagada: false, conciliada: true, cobroId,
+            motivo: `La factura N° ${f} se emitió y el abono de ${pesosCl(a.monto)} quedó ligado como pago parcial: faltan ${pesosCl(falta)}. Sigue pendiente en Cobro del Mes.`,
+        };
+    } catch (e) {
+        console.error(`❌ El abono quedó ligado a la factura ${f}, pero falló lo de después:`, e.message);
+        let pagada = null;
+        try { pagada = (await saldoDelCobro(cobroId))?.estado === 'PAGADA'; } catch { /* se asume lo que dijo aprobar */ }
+        if (pagada === null) {
+            try { pagada = Array.isArray(r?.aplicado) ? r.aplicado.some((x) => x.pagada) : true; } catch { pagada = true; }
+        }
+        return {
+            pagada, conciliada: true, cobroId,
+            motivo: `La factura N° ${f} quedó conciliada con el abono de la cartola; revisa el detalle en Cobro del Mes.`,
+        };
+    }
+}
+
+// LOS ROBOTS DE LA EMISIÓN, REEMPLAZABLES · 11-12-2026
+// Las pruebas del controlador cambian `factura33` por un espía: así nunca abren
+// el SII real (qa/casos/factura-ya-pagada-abono.test.mjs).
+export const robotsEmision = { factura33: (...a) => emitirFacturaPuppeteer(...a) };
+// Lo mismo para la revisión del abono: las pruebas simulan una caída de la base.
+export const pasosAbono = { revisar: (...a) => pf.revisarAbonoParaEmitir(...a) };
 
 // Factura individual: cuántas veces se intenta antes de rendirse y cuánto se
 // espera entre una y otra (el SII suele recuperarse en segundos).
@@ -352,8 +522,38 @@ export const emitirManualController = async (req, res) => {
             throw e;
         }
 
-        const sii = await tomarSiiPara(req, res, 'factura afecta (33)');
-        if (!sii) return;
+        // EL ABONO DE LA CARTOLA (11-12-2026): se revisa ANTES de abrir el SII.
+        // Si ya está conciliado, es de la renta o de Flow, o el monto no calza
+        // y no se confirmó, la factura NO se emite y la pantalla lo dice.
+        // Después se reserva en memoria, sin await entre revisar y tomar, para
+        // que otra emisión simultánea no use el mismo abono.
+        let abonoTomado = null;
+        if (pagoPrevio?.movimientoId) {
+            const neto = Number(String(datosFactura.producto?.precio || '').replace(/[^0-9]/g, ''));
+            try {
+                // `pagoPrevio.abono` viaja a pagarAlEmitir: dice si era un pago parcial.
+                pagoPrevio.abono = await pasosAbono.revisar({
+                    organizacionId: orgDe(req), movimientoId: pagoPrevio.movimientoId,
+                    total: montosDeCobro({ montoEsperado: neto, tipoDte: 33 }).bruto, aceptarDiferencia: pagoPrevio.aceptarDiferencia,
+                });
+            } catch (e) {
+                if (e instanceof pf.ErrorPago || e instanceof ErrorTesoreria) {
+                    return res.status(e.status || 400).json({ ok: false, error: `La factura NO se emitió: ${e.message}`, diferencia: e.diferencia || null });
+                }
+                // La base no respondió: no se sabe si el abono sirve, así que no se emite.
+                console.error('❌ No se pudo revisar el abono antes de emitir:', e.message);
+                return res.status(503).json({ ok: false, error: `La factura NO se emitió: no se pudo revisar el abono (${mensajeSeguro(e)}). Intenta de nuevo.` });
+            }
+            if (!tomarAbono(pagoPrevio.movimientoId)) {
+                return res.status(409).json({ ok: false, error: 'La factura NO se emitió: ese abono ya se está usando en otra factura que se está emitiendo ahora.' });
+            }
+            abonoTomado = pagoPrevio.movimientoId;
+        }
+
+        let sii;
+        try { sii = await tomarSiiPara(req, res, 'factura afecta (33)'); }
+        catch (e) { if (abonoTomado) soltarAbono(abonoTomado); throw e; }
+        if (!sii) { if (abonoTomado) soltarAbono(abonoTomado); return; }
         duenoRobot.manual33 = orgDe(req);
         manualEnCurso = true;
         cancelacionManual.pedida = false;
@@ -376,7 +576,7 @@ export const emitirManualController = async (req, res) => {
             try {
                 // La organización del usuario viaja al robot: si crea un cliente externo,
                 // la empresa nueva debe quedar en la misma organización o el CRM no la mostrará.
-                result = await emitirFacturaPuppeteer({ ...datosFactura, organizacion_id: req.user?.organizacionId || null }, sii.credenciales);
+                result = await robotsEmision.factura33({ ...datosFactura, organizacion_id: req.user?.organizacionId || null }, sii.credenciales);
                 ultimoError = null;
                 break;
             } catch (e) {
@@ -436,10 +636,12 @@ export const emitirManualController = async (req, res) => {
         if (pagoPrevio && result?.ok !== false && result?.folio) {
             // La factura ya está emitida ante el SII: si esto falla, no se
             // deshace nada; se avisa para marcarla a mano.
+            // Con abono de la cartola (11-12-2026) queda además conciliada.
             try {
-                const p = await marcarPagadaAlEmitir(req, { folio: result.folio, organizacionId: orgDe(req), pago: pagoPrevio });
+                const p = await pagarAlEmitir(req, { folio: result.folio, organizacionId: orgDe(req), pago: pagoPrevio });
                 result.pagada = p.pagada;
-                if (!p.pagada) result.avisoPago = p.motivo;
+                result.conciliada = p.conciliada === true;
+                if (p.motivo) result.avisoPago = p.motivo;
             } catch (e) {
                 console.error('❌ No se pudo marcar pagada al emitir:', e.message);
                 result.pagada = false;
@@ -471,6 +673,7 @@ export const emitirManualController = async (req, res) => {
             cancelacionManual.pedida = false;
             estadoFacturaManual.cancelando = false;
             soltarCuenta(sii.clave);
+            if (abonoTomado) soltarAbono(abonoTomado);
         }
 
     } catch(error) {
