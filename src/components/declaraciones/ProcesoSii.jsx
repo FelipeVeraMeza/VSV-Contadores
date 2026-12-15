@@ -4,12 +4,13 @@
 // Todo en uno: extraer del SII, generar el F29 y dejarlo guardado en el SII
 // (y «Guardado» en la app). La confirmación y el avance por empresa. El
 // trabajo lo hace el servidor (POST /api/iva/procesar): 4 empresas a la vez,
-// cada una con su clave; nunca se envía una declaración.
+// cada una con su clave; nunca se envía una declaración. Si el servidor no
+// puede abrir más navegadores, baja solo y lo avisa arriba (15-12-2026).
 // ============================================================================
 import React from 'react';
 import { Play, Loader2, CheckCircle2, AlertCircle, Clock, X } from 'lucide-react';
 import { Modal, Boton } from './comunes';
-import { nombrePeriodo } from '@/lib/declaraciones';
+import { nombrePeriodo, resumirFallaNavegador } from '@/lib/declaraciones';
 
 const clp = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-CL');
 
@@ -70,7 +71,11 @@ const ETAPA = {
 };
 
 const resultado = (f) => {
-    if (f.etapa === 'error') return { texto: `${f.paso === 'sii' ? 'En el SII' : 'Al extraer'}: ${f.motivo || 'falló'}`, tono: 'text-red-700' };
+    // «Servidor» no es el SII: el navegador del robot no pudo abrir (15-12-2026).
+    if (f.etapa === 'error') return {
+        texto: `${f.tipo === 'servidor' ? 'Servidor' : f.paso === 'sii' ? 'En el SII' : 'Al extraer'}: ${resumirFallaNavegador(f.motivo) || 'falló'}`,
+        tono: f.tipo === 'servidor' ? 'text-amber-800' : 'text-red-700',
+    };
     if (f.etapa !== 'listo') return { texto: f.detalle || '', tono: 'text-slate-500' };
     if (f.yaDeclarado) return { texto: f.motivo, tono: 'text-slate-600' };
     if (f.declaradoSinMovimiento) return { texto: f.motivo, tono: 'text-emerald-700' };
@@ -82,7 +87,8 @@ const resultado = (f) => {
 
 export const PanelProcesoSii = ({ progreso, onAbrir, onCerrar }) => {
     if (!progreso) return null;
-    const { filas = [], total = 0, terminadas = 0, fallidas = 0, guardadas = 0, activo, paralelo, modo } = progreso;
+    const { filas = [], total = 0, terminadas = 0, fallidas = 0, guardadas = 0, activo, paralelo, modo, avisoParalelo } = progreso;
+    const delServidor = filas.filter(f => f.etapa === 'error' && f.tipo === 'servidor').length;
     const nombreModo = modo === 'solo_f29' ? 'Solo F29 en el SII' : 'Flujo completo';
     const pct = total ? Math.round((terminadas / total) * 100) : 0;
     const orden = { sii: 0, extrayendo: 1, error: 2, listo: 3, en_cola: 4 };
@@ -96,11 +102,18 @@ export const PanelProcesoSii = ({ progreso, onAbrir, onCerrar }) => {
                         : `${nombreModo} terminado · ${total - fallidas} listas`}
                 </span>
                 <span className="text-[12px] text-emerald-700 tabular-nums">{guardadas} guardadas</span>
-                {fallidas > 0 && <span className="text-[12px] text-red-700 tabular-nums">{fallidas} con error</span>}
+                {fallidas > 0 && (
+                    <span className="text-[12px] text-red-700 tabular-nums" title={delServidor ? `${delServidor} porque el servidor no pudo abrir el navegador: no son errores del SII, se pueden volver a lanzar` : undefined}>
+                        {fallidas} con error{delServidor ? ` (${delServidor} del servidor)` : ''}
+                    </span>
+                )}
                 {!activo && onCerrar && (
                     <button type="button" onClick={onCerrar} title="Ocultar" className="text-slate-400 hover:text-slate-700"><X size={14} /></button>
                 )}
             </div>
+            {avisoParalelo && (
+                <p className="px-4 py-1 text-[12px] text-amber-800 bg-amber-50 border-b border-amber-100">{avisoParalelo}</p>
+            )}
             <div className="h-1 bg-slate-100"><div className="h-1 bg-slate-800 transition-all" style={{ width: `${pct}%` }} /></div>
             <ul className="max-h-64 overflow-y-auto divide-y divide-[#f5f0e8]">
                 {vista.map(f => {

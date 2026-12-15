@@ -19,7 +19,7 @@ import { FALLA_EXTRACCION } from '@/lib/declaraciones';
 import { guardarClaveSiiApi, leerOFallar } from '@/services/declaracionesService';
 import { Modal, Campo, inputCls, Boton } from './comunes';
 
-const ORDEN = ['clave', 'sin_clave', 'datos', 'otro'];
+const ORDEN = ['clave', 'sin_clave', 'datos', 'servidor', 'otro'];
 const agrupar = (problemas) => ORDEN.map(t => [t, problemas.filter(p => p.tipo === t)]).filter(([, l]) => l.length);
 
 /** «Sin clave 34 · Faltan datos 5» */

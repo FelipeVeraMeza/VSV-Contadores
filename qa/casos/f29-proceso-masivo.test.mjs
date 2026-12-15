@@ -17,7 +17,9 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { pool, cerrar, alTerminar, sesionDe } from '../arnes.mjs';
-import { enParalelo } from '../../src/lib/enParalelo.js';
+import { enParalelo, crearCupo } from '../../src/lib/enParalelo.js';
+import { tipoFallaExtraccion, resumirFallaNavegador, SIN_RECURSOS_NAVEGADOR, FALLA_EXTRACCION } from '../../src/lib/declaraciones.js';
+import { explicar as explicarFallaSii } from '../../src/services/extraccionSii.js';
 import { procesarLoteF29, paraleloF29, marcarGuardadoPorRobot, motivoSinInformacion, soloCredencialesF29, debeReintentarPropuesta, aplicarEstadoF29, marcarDeclaradoSinMovimiento, recalcularDeclaracion } from '../../src/controllers/iva.controllers.js';
 
 after(cerrar);
@@ -206,13 +208,182 @@ describe('Proceso masivo (pasos falsos)', () => {
         assert.equal(estado.guardadas, 1);
     });
 
-    test('cuántas a la vez: 10 por defecto, F29_PARALELO entre 1 y 10', () => {
+    test('cuántas a la vez: 4 por defecto (10 ahogó a Railway, 15-12-2026), F29_PARALELO entre 1 y 10', () => {
         const antes = process.env.F29_PARALELO;
-        delete process.env.F29_PARALELO; assert.equal(paraleloF29(), 10);
+        delete process.env.F29_PARALELO; assert.equal(paraleloF29(), 4);
         process.env.F29_PARALELO = '2'; assert.equal(paraleloF29(), 2);
         process.env.F29_PARALELO = '20'; assert.equal(paraleloF29(), 10);
-        process.env.F29_PARALELO = 'x'; assert.equal(paraleloF29(), 10);
+        process.env.F29_PARALELO = 'x'; assert.equal(paraleloF29(), 4);
         if (antes === undefined) delete process.env.F29_PARALELO; else process.env.F29_PARALELO = antes;
+    });
+});
+
+// ---------------------------------------------------------------------------
+// EL SERVIDOR NO PUDO ABRIR EL NAVEGADOR · 15-12-2026
+// Con 10 a la vez, Chrome murió al arrancar en Railway (textos reales del panel
+// de noviembre): 55 F29 con error sin haber entrado al SII.
+// ---------------------------------------------------------------------------
+const EAGAIN = 'Failed to launch the browser process: spawn /root/.cache/puppeteer/chrome/linux-148.0.7778.97/chrome-linux64/chrome EAGAIN stderr: TROUBLESHOOTING: https://pptr.dev/troubleshooting';
+const PTHREAD = 'Failed to launch the browser process: Code: null stderr: [1856:1856:1215/185143.191946:ERROR:base/threading/platform_thread_posix.cc:162] pthread_create: Resource temporarily unavailable (11) [1856:1856:1215/185143.192088:FATAL:content/browser/scheduler/browser_task_executor.cc:305] Failed to start BrowserThread:IO Received signal 6 #0 0x556eb6890593 (/root/.cache/puppeteer/chrome/linux-148.0.7778.97/chrome-linux64/chrome+0x6404592) r8: 00000b180040967c [end of stack trace] TROUBLESHOOTING: https://pptr.dev/troubleshooting';
+const FORK = 'Failed to launch the browser process: Code: null stderr: [5204:5204:1215/185316.666604:ERROR:third_party/crashpad/crashpad/util/posix/spawn_subprocess.cc:145] fork: Resource temporarily unavailable (11) TROUBLESHOOTING: https://pptr.dev/troubleshooting';
+
+describe('Falla del servidor: el error en una línea y su propio tipo', () => {
+    test('los tres textos reales se leen como «servidor» y quedan en una frase', () => {
+        for (const t of [EAGAIN, PTHREAD, FORK]) {
+            assert.equal(tipoFallaExtraccion(t), 'servidor');
+            assert.equal(resumirFallaNavegador(t), SIN_RECURSOS_NAVEGADOR);
+            assert.equal(tipoFallaExtraccion(resumirFallaNavegador(t)), 'servidor', 'la frase sigue siendo «servidor»');
+        }
+        assert.ok(FALLA_EXTRACCION.servidor.corto);
+    });
+    test('lo que rodea al bloque se conserva (el aviso de la extracción, «NO la vuelvas a enviar»)', () => {
+        const doble = `${PTHREAD} (No se pudo extraer (${EAGAIN}); se entró igual al SII con las cifras que ya tenía la app.)`;
+        assert.equal(resumirFallaNavegador(doble),
+            `${SIN_RECURSOS_NAVEGADOR} (No se pudo extraer (${SIN_RECURSOS_NAVEGADOR}); se entró igual al SII con las cifras que ya tenía la app.)`);
+        const envio = 'Se apretó «Enviar» (sin movimiento) y después falló: socket hang up. NO la vuelvas a enviar: revisa en el SII «Consulta de Estado» si quedó presentada.';
+        assert.equal(resumirFallaNavegador(envio), envio);
+        assert.equal(resumirFallaNavegador(null), null);
+    });
+    test('un Chrome que no abre por otra razón no se confunde con falta de recursos', () => {
+        const otro = 'Failed to launch the browser process! /usr/bin/chrome: error while loading shared libraries: libnss3.so TROUBLESHOOTING: https://pptr.dev/troubleshooting';
+        assert.equal(resumirFallaNavegador(otro), 'El navegador del robot no pudo abrir.');
+        assert.equal(tipoFallaExtraccion(otro), 'otro');
+    });
+    test('las de siempre no cambian de grupo', () => {
+        assert.equal(tipoFallaExtraccion('El SII respondió: "La Clave Tributaria ingresada no es correcta"'), 'clave');
+        assert.equal(tipoFallaExtraccion('No se puede extraer de BAGI SpA: falta la clave del SII de la empresa.'), 'sin_clave');
+        assert.equal(tipoFallaExtraccion('El SII no mostró la propuesta del período.'), 'otro');
+    });
+    test('la extracción explica la falla de Chrome en una línea, no como «el SII está lento»', () => {
+        assert.equal(explicarFallaSii(EAGAIN), SIN_RECURSOS_NAVEGADOR);
+        assert.match(explicarFallaSii('Navigation timeout of 30000 ms exceeded'), /El SII dejó de responder/);
+    });
+});
+
+describe('crearCupo', () => {
+    test('respeta el límite y, al bajar, las que vienen esperan', async () => {
+        const cupo = crearCupo(3);
+        await cupo.tomar(); await cupo.tomar(); await cupo.tomar();
+        let entro = false;
+        const cuarta = cupo.tomar().then(() => { entro = true; });
+        await pausa(5);
+        assert.equal(entro, false, 'con 3 ocupados la cuarta espera');
+        assert.equal(cupo.bajar(), true);
+        assert.equal(cupo.limite, 2);
+        cupo.soltar(); await pausa(5);
+        assert.equal(entro, false, 'bajó a 2: con 2 ocupados todavía no entra');
+        cupo.soltar(); await cuarta;
+        assert.equal(entro, true);
+        assert.equal(cupo.enUso, 2);
+    });
+    test('nunca baja del piso y no baja dos veces seguidas dentro de la pausa', () => {
+        let t = 0;
+        const cupo = crearCupo(4, { pausaBajarMs: 60000, ahora: () => t });
+        assert.equal(cupo.bajar(), true);
+        assert.equal(cupo.bajar(), false, '4 fallas juntas bajan uno, no tres');
+        t = 60000; assert.equal(cupo.bajar(), true);
+        t = 120000; assert.equal(cupo.bajar(), true);
+        t = 180000; assert.equal(cupo.bajar(), false, 'piso 1');
+        assert.equal(cupo.limite, 1);
+    });
+});
+
+describe('Proceso masivo: sin recursos para abrir el navegador, la empresa vuelve a la cola', () => {
+    const decls = ['A', 'B', 'C', 'D'].map((e, i) => ({ id: `s${i}`, empresa_id: `emp-${e}`, estado: 'pendiente' }));
+    const estadoNuevo = (lista = decls) => ({ total: lista.length, terminadas: 0, fallidas: 0, guardadas: 0,
+        filas: lista.map(d => ({ id: d.id, empresaId: d.empresa_id, razonSocial: d.empresa_id, etapa: 'en_cola' })) });
+    const leerFila = async (id) => decls.find(d => d.id === id);
+    const rapido = { esperaSinRecursosMs: 5, pausaBajarMs: 0, marcarGuardado: async () => 'guardado' };
+
+    test('falla al extraer y al entrar al F29: se reintenta, baja el cupo y termina guardada, sin contar error', async () => {
+        const intentos = {};
+        const extraer = async (d) => {
+            intentos[d.id] = (intentos[d.id] || 0) + 1;
+            // s0: la extracción no abre Chrome la primera vez (lo que da explicar()).
+            if (d.id === 's0' && intentos[d.id] === 1) return { ok: false, nombre: 'A', motivo: SIN_RECURSOS_NAVEGADOR, tipo: 'servidor' };
+            return { ok: true, nombre: d.empresa_id, cred: { empresa: d.empresa_id } };
+        };
+        const enSii = {};
+        const propuesta = async (fila, _r, _c, lectura) => {
+            enSii[fila.id] = (enSii[fila.id] || 0) + 1;
+            // s1: el robot del F29 no abre Chrome la primera vez (texto crudo de Puppeteer).
+            if (fila.id === 's1' && enSii[fila.id] === 1) { lectura.error = EAGAIN; lectura.falla = 'otro'; return; }
+            lectura.total = 100; lectura.guardadoSii = { guardado: true };
+        };
+        const vistos = [];
+        const estado = estadoNuevo();
+        await procesarLoteF29(decls, { user: {} }, estado, { ...rapido, extraer, propuesta, leerFila, paralelo: 4,
+            alAvanzar: (e) => vistos.push(...e.filas.filter(f => f.etapa === 'en_cola' && /servidor no pudo abrir/.test(f.detalle || '')).map(f => f.id)) });
+        const f = Object.fromEntries(estado.filas.map(x => [x.id, x]));
+        assert.deepEqual(Object.values(f).map(x => x.etapa), ['listo', 'listo', 'listo', 'listo']);
+        assert.equal(estado.fallidas, 0, 'la falla del servidor no cuenta como error');
+        assert.equal(estado.terminadas, 4, 'cada empresa se cuenta una sola vez');
+        assert.equal(estado.guardadas, 4);
+        assert.equal(intentos.s0, 2);
+        assert.equal(enSii.s0, 1, 's0 no entró al SII hasta que la extracción abrió');
+        assert.equal(enSii.s1, 2);
+        assert.equal(intentos.s1, 2, 'la vuelta a la cola repite la empresa completa');
+        assert.equal(estado.reintentosServidor, 2);
+        assert.ok(estado.paralelo < 4, `el cupo bajó (quedó en ${estado.paralelo})`);
+        assert.match(estado.avisoParalelo, /bajó a \d a la vez/);
+        assert.ok(vistos.includes('s0') && vistos.includes('s1'), 'el panel la muestra en cola con el motivo');
+    });
+
+    test('sin más intentos: error «servidor» en una línea, con cuántas veces se intentó', async () => {
+        const uno = decls.slice(0, 1);
+        const estado = estadoNuevo(uno);
+        let veces = 0;
+        await procesarLoteF29(uno, { user: {} }, estado, { ...rapido, intentosSinRecursos: 3, leerFila, paralelo: 2,
+            extraer: async () => ({ ok: true, cred: {} }),
+            propuesta: async (_f, _r, _c, lectura) => { veces++; lectura.error = PTHREAD; lectura.falla = 'servidor'; } });
+        const f = estado.filas[0];
+        assert.equal(veces, 3);
+        assert.deepEqual([f.etapa, f.paso, f.tipo], ['error', 'sii', 'servidor']);
+        assert.equal(f.motivo, `${SIN_RECURSOS_NAVEGADOR} Se intentó 3 veces.`);
+        assert.doesNotMatch(f.motivo, /stderr|pthread|TROUBLESHOOTING/);
+        assert.equal(estado.fallidas, 1);
+    });
+
+    test('si se apretó «Enviar» nunca se reintenta, aunque el texto hable de recursos', async () => {
+        const uno = decls.slice(0, 1);
+        const estado = estadoNuevo(uno);
+        let veces = 0;
+        await procesarLoteF29(uno, { user: {} }, estado, { ...rapido, leerFila, paralelo: 1,
+            extraer: async () => ({ ok: true, cred: {} }),
+            propuesta: async (_f, _r, _c, lectura) => {
+                veces++;
+                lectura.error = 'Se apretó «Enviar» (sin movimiento) y después falló: Resource temporarily unavailable. NO la vuelvas a enviar: revisa en el SII «Consulta de Estado» si quedó presentada.';
+                lectura.falla = 'servidor';
+            } });
+        assert.equal(veces, 1);
+        assert.equal(estado.filas[0].etapa, 'error');
+        assert.match(estado.filas[0].motivo, /NO la vuelvas a enviar/);
+    });
+
+    test('si un paso lanza por falta de recursos, también vuelve a la cola', async () => {
+        const uno = decls.slice(0, 1);
+        const estado = estadoNuevo(uno);
+        let veces = 0;
+        await procesarLoteF29(uno, { user: {} }, estado, { ...rapido, leerFila, paralelo: 1,
+            extraer: async () => { veces++; if (veces === 1) throw new Error(FORK); return { ok: true, cred: {} }; },
+            propuesta: async (_f, _r, _c, lectura) => { lectura.guardadoSii = { guardado: true }; } });
+        assert.equal(veces, 2);
+        assert.equal(estado.filas[0].etapa, 'listo');
+        assert.equal(estado.fallidas, 0);
+    });
+
+    test('las otras fallas no se reintentan: clave mala y SII caído quedan como antes', async () => {
+        const dos = decls.slice(0, 2);
+        const estado = estadoNuevo(dos);
+        let entradas = 0;
+        await procesarLoteF29(dos, { user: {} }, estado, { ...rapido, leerFila, paralelo: 2,
+            extraer: async (d) => (d.id === 's0'
+                ? { ok: false, motivo: 'El SII respondió: la clave no es correcta.', tipo: 'clave' }
+                : { ok: true, cred: {} }),
+            propuesta: async (_f, _r, _c, lectura) => { entradas++; lectura.error = 'El SII no mostró la propuesta del período.'; lectura.falla = 'otro'; } });
+        assert.equal(entradas, 1);
+        assert.deepEqual(estado.filas.map(f => [f.etapa, f.tipo]), [['error', 'clave'], ['error', 'otro']]);
+        assert.equal(estado.reintentosServidor, undefined);
     });
 });
 

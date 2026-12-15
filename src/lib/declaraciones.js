@@ -115,17 +115,45 @@ export const PREVIRED_CERRADO = new Set(['pagada', 'sin_trabajadores']);
 //   otro      → el portal se cayó, cambió, no apareció la empresa, etc.
 // Se clasifica por el TEXTO del motivo, así sirve también para los eventos
 // anotados antes de esta fecha.
+//   servidor  → (15-12-2026) el servidor no tuvo recursos para abrir el
+//               navegador del robot: no es el SII ni la clave. Con 10 a la vez
+//               en Railway, Chrome murió al arrancar («spawn … EAGAIN»,
+//               «pthread_create: Resource temporarily unavailable»): 55 F29 de
+//               noviembre marcados con error sin haber entrado al SII.
+export const SIN_RECURSOS_NAVEGADOR = 'El servidor no tuvo recursos para abrir el navegador del robot (demasiados a la vez). No se entró al SII.';
+const MARCA_SIN_RECURSOS = /no tuvo recursos para abrir el navegador|EAGAIN|Resource temporarily unavailable|pthread_create|Cannot allocate memory|ENOMEM/i;
+export const esFallaServidor = (motivo) => MARCA_SIN_RECURSOS.test(String(motivo || ''));
+
 export const tipoFallaExtraccion = (motivo) => {
     const t = String(motivo || '');
     if (/No se puede extraer de/i.test(t)) return /la clave del SII/i.test(t) ? 'sin_clave' : 'datos';
     if (/El SII respondi[óo]|no complet[óo] el ingreso|no permiti[óo] el ingreso/i.test(t)) return 'clave';
+    if (esFallaServidor(t)) return 'servidor';
     return 'otro';
+};
+
+/**
+ * El error del navegador en una línea (15-12-2026). Puppeteer devuelve al no
+ * poder abrir Chrome todo su stderr y una traza de 15 líneas: el panel quedaba
+ * ilegible. Se cambia cada bloque «Failed to launch the browser process …
+ * TROUBLESHOOTING: <url>» por una frase; el resto del texto queda igual (no se
+ * recorta: un aviso como «NO la vuelvas a enviar» nunca se pierde).
+ */
+export const resumirFallaNavegador = (texto) => {
+    if (texto == null) return texto;
+    return String(texto)
+        .replace(/Failed to launch the browser process[\s\S]*?(?:TROUBLESHOOTING:\s*https?:\/\/[^\s();]+|$)/g,
+            (bloque) => (esFallaServidor(bloque) ? SIN_RECURSOS_NAVEGADOR : 'El navegador del robot no pudo abrir.'))
+        .replace(/\s*stderr:[\s\S]*?TROUBLESHOOTING:\s*https?:\/\/[^\s();]+/g, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
 };
 
 export const FALLA_EXTRACCION = {
     clave: { t: 'Clave rechazada por el SII', corto: 'Clave rechazada', boton: 'Colocar nueva clave' },
     sin_clave: { t: 'Sin clave del SII guardada', corto: 'Sin clave', boton: 'Colocar clave' },
     datos: { t: 'Faltan RUT en la ficha', corto: 'Faltan datos', boton: null },
+    servidor: { t: 'El servidor no pudo abrir el navegador', corto: 'Servidor', boton: null },
     otro: { t: 'Otro error del SII', corto: 'Error', boton: null },
 };
 

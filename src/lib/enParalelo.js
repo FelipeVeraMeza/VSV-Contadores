@@ -31,3 +31,46 @@ export async function enParalelo(items, n, fn) {
     await Promise.all(Array.from({ length: lista.length ? cuantos : 0 }, trabajador));
     return salida;
 }
+
+// ============================================================================
+// CUPO QUE SE PUEDE ACHICAR · 15-12-2026
+// ----------------------------------------------------------------------------
+// Con 10 empresas a la vez, el contenedor de Railway se quedó sin recursos y
+// Chrome murió al arrancar («spawn … EAGAIN»): 55 F29 con error sin haber
+// entrado al SII. El flujo masivo toma un cupo antes de cada empresa y, si el
+// navegador no pudo abrir, lo achica (`bajar`): las que vienen esperan a que
+// haya espacio. Las que ya corren siguen; el cupo nunca baja de `minimo`.
+// ============================================================================
+
+/**
+ * @param {number} limite  cuántas a la vez al comienzo (mínimo 1)
+ * @param {{ minimo?: number, pausaBajarMs?: number, ahora?: () => number }} op
+ *   `pausaBajarMs`: entre dos bajadas, para que 4 fallas juntas no lo dejen en 1.
+ */
+export function crearCupo(limite, { minimo = 1, pausaBajarMs = 0, ahora = () => Date.now() } = {}) {
+    let lim = Math.max(1, Math.floor(Number(limite)) || 1);
+    const piso = Math.max(1, Math.min(lim, Math.floor(Number(minimo)) || 1));
+    let enUso = 0;
+    let ultimaBajada = -Infinity;
+    const espera = [];
+    const despertar = () => {
+        while (espera.length && enUso < lim) { enUso++; espera.shift()(); }
+    };
+    return {
+        get limite() { return lim; },
+        get enUso() { return enUso; },
+        /** Espera hasta que haya espacio y lo ocupa. */
+        tomar() {
+            if (enUso < lim && !espera.length) { enUso++; return Promise.resolve(); }
+            return new Promise(ok => espera.push(ok));
+        },
+        soltar() { enUso = Math.max(0, enUso - 1); despertar(); },
+        /** Uno menos a la vez. true si bajó; false si ya estaba en el piso o bajó hace poco. */
+        bajar() {
+            if (lim <= piso || ahora() - ultimaBajada < pausaBajarMs) return false;
+            lim--;
+            ultimaBajada = ahora();
+            return true;
+        },
+    };
+}

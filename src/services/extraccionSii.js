@@ -6,7 +6,7 @@
 // ============================================================================
 import { ejecutarRobotSII } from '../components/contabilidad/scripts/sincronizador_sii.mjs';
 import { cargarJSONaBD } from '../components/contabilidad/scripts/subir_documentos_db.mjs';
-import { tipoFallaExtraccion } from '../lib/declaraciones.js';
+import { tipoFallaExtraccion, resumirFallaNavegador } from '../lib/declaraciones.js';
 import { esMaximoSesionesSii } from '../utils/siiSesion.js';
 import { MENSAJE_ESPERA_AGOTADA } from '../utils/candadoSii.js';
 
@@ -20,8 +20,12 @@ export const sinReintento = (error) => tipoFallaExtraccion(error) === 'clave' ||
 // Los errores del navegador vienen en inglés y no le dicen nada a quien los lee.
 // «No element found for selector» / «Waiting for selector» son los de Puppeteer
 // cuando la página no tiene lo que se buscaba (el «#tabCompra» del 10-12-2026).
-export const explicar = (error) => (/timeout|net::|detached|target closed|protocol error|execution context|session closed|no element found|waiting for selector/i.test(error)
-    ? 'El SII dejó de responder o no terminó de cargar la página. Suele pasar cuando el portal está lento.' : error);
+// Un Chrome que no pudo abrir por falta de recursos del servidor (15-12-2026)
+// no es el SII: se dice en una línea, sin el stderr de Puppeteer.
+export const explicar = (error) => (/Failed to launch the browser process/i.test(error)
+    ? resumirFallaNavegador(error)
+    : /timeout|net::|detached|target closed|protocol error|execution context|session closed|no element found|waiting for selector/i.test(error)
+        ? 'El SII dejó de responder o no terminó de cargar la página. Suele pasar cuando el portal está lento.' : error);
 
 const indice = (anio, mes) => Number(anio) * 12 + Number(mes) - 1;
 const deIndice = (i) => ({ anio: Math.floor(i / 12), mes: (i % 12) + 1 });

@@ -34,6 +34,7 @@ import {
 import {
     puedeIrF29, esRetrocesoF29, ESTADO_EMPRESA_DE_F29, ESTADO_F29, vencimientoDelPeriodo,
     sumarMesesPeriodo, nombrePeriodo, ESTADOS_F29, ESTADO_F29_DE_EMPRESA, tipoFallaExtraccion,
+    resumirFallaNavegador,
 } from '../lib/declaraciones.js';
 import {
     leerPeriodo, fechaPeriodo, feriados, indicadoresDe, tasaRetencionDe, alcance, filaPermitida,
@@ -48,7 +49,7 @@ import { leerPropuestaF29Sii } from '../services/propuestaF29Sii.js';
 import { ejecutarRobotBheRecibidas } from '../sii_core/sii_boleta_honorarios/bheRecibidas.mjs';
 import { guardarHonorariosSii } from '../services/honorariosSii.js';
 import { compararConPropuesta, compararComprasVentas } from '../lib/propuestaF29.js';
-import { enParalelo } from '../lib/enParalelo.js';
+import { enParalelo, crearCupo } from '../lib/enParalelo.js';
 import {
     estadoSincronizacion, comenzarSincronizacion, avanzarSincronizacion, terminarSincronizacion,
 } from '../utils/estadoSincronizacion.js';
@@ -579,11 +580,17 @@ const correrPropuestaF29 = async (d, reqCopia, cred, estado) => {
     } catch (e) {
         console.warn('⚠️ [IVA] Se compara con el cálculo guardado:', e.message);
     }
-    const leer = () => leerPropuestaF29Sii({
+    const leerUna = () => leerPropuestaF29Sii({
         rutLogin: cred.rutLogin, clave: cred.clave, rutEmpresa: cred.rutEmpresa, mes, anio, sistema,
         etiqueta: `la propuesta F29 de ${cred.razonSocial}`,
         onProgreso: (t) => { estado.detalle = t; },
     });
+    // El error del navegador en una línea (15-12-2026): sin el stderr de
+    // Puppeteer, que llenaba el panel y la base.
+    const leer = async () => {
+        const x = await leerUna();
+        return x && !x.ok && x.error ? { ...x, error: resumirFallaNavegador(x.error) } : x;
+    };
     let r = await leer();
     // Una falla pasajera del SII (página en blanco, «Cargando...» sin fin) se
     // reintenta UNA vez, con sesión nueva, como haría una persona (HM y
@@ -1743,13 +1750,14 @@ export const extraerF29 = async (req, res) => {
 //   1. extraerUnaF29 (compras y ventas si faltan, honorarios SIEMPRE, recálculo);
 //   2. si eso salió bien, correrPropuestaF29: lo mismo que «Iniciar» (PPM,
 //      propuesta, «Guardar y declarar más tarde»). NUNCA envía.
-// Hasta F29_PARALELO empresas a la vez (10 si no se dice; tope 10, pedido de
-// Felipe 15-12-2026: con 4 una tanda de 159 se hacía larga). Cada empresa
+// Hasta F29_PARALELO empresas a la vez (4 si no se dice; tope 10). El 15-12-2026
+// se probó 10 por defecto y el contenedor de Railway se quedó sin recursos para
+// abrir tantos Chrome (55 F29 con error sin entrar al SII): Felipe lo dejó en 4. Cada empresa
 // entra con SU clave y escribe solo en SU declaración: nada se comparte entre
 // pantallas. Dos empresas con la misma clave de ingreso se esperan (candadoSii).
 // ---------------------------------------------------------------------------
 const procesos = new Map(); // org → estado del proceso masivo
-export const paraleloF29 = () => Math.min(10, Math.max(1, parseInt(process.env.F29_PARALELO, 10) || 10));
+export const paraleloF29 = () => Math.min(10, Math.max(1, parseInt(process.env.F29_PARALELO, 10) || 4));
 // Lo que todavía se puede iniciar: lo avisado, declarado o vencido ya no.
 const ESTADOS_INICIABLES = ['pendiente', 'datos_listos', 'guardado'];
 
@@ -1802,15 +1810,38 @@ export const marcarGuardadoPorRobot = async (id, req) => {
     return d.estado;
 };
 
+// CUANDO EL SERVIDOR NO PUEDE ABRIR EL NAVEGADOR · 15-12-2026
+// Con 10 a la vez, Chrome murió al arrancar en Railway («spawn … EAGAIN»,
+// «pthread_create: Resource temporarily unavailable») y 55 F29 de noviembre
+// quedaron con error sin haber entrado al SII. Ahora esa empresa vuelve a la
+// cola (espera ESPERA_SIN_RECURSOS_MS, hasta INTENTOS_SIN_RECURSOS veces) y el
+// cupo baja de a uno, como mucho una vez por PAUSA_BAJAR_MS. Solo se reintenta
+// cuando el navegador NO abrió: nunca después de «Enviar».
+const ESPERA_SIN_RECURSOS_MS = 30000;
+const INTENTOS_SIN_RECURSOS = 3;
+const PAUSA_BAJAR_MS = 60000;
+const REENCOLAR = Symbol('reencolar');
+const SE_ENVIO = /Se apret[óo] «Enviar»/;
+const esSinRecursos = (texto, tipo) => !SE_ENVIO.test(String(texto || ''))
+    && (tipo === 'servidor' || tipoFallaExtraccion(texto) === 'servidor');
+
 export const procesarLoteF29 = async (decls, reqCopia, estado, {
     extraer = extraerUnaF29, propuesta = correrPropuestaF29, leerFila = async (id) => (await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [id])).rows[0],
     paralelo = paraleloF29(), alAvanzar = () => {}, marcarGuardado = marcarGuardadoPorRobot,
     credencialesParaSeguir = (d, req) => soloCredencialesF29(d, req),
+    esperaSinRecursosMs = ESPERA_SIN_RECURSOS_MS, intentosSinRecursos = INTENTOS_SIN_RECURSOS, pausaBajarMs = PAUSA_BAJAR_MS,
 } = {}) => {
     const filas = new Map(estado.filas.map(f => [f.id, f]));
-    await enParalelo(decls, paralelo, async (d) => {
-        const fila = filas.get(d.id);
+    const cupo = crearCupo(paralelo, { pausaBajarMs });
+    estado.paralelo = cupo.limite;
+
+    const unaEmpresa = async (d, fila, intento) => {
+        const puedeReencolar = intento < intentosSinRecursos;
         const fin = (etapa, extra = {}) => {
+            // Sin más intentos por falta de recursos: se dice cuántos fueron.
+            if (etapa === 'error' && extra.tipo === 'servidor' && intento > 1) {
+                extra = { ...extra, motivo: `${extra.motivo} Se intentó ${intento} veces.` };
+            }
             Object.assign(fila, { etapa, ...extra, fin: new Date().toISOString() });
             estado.terminadas++;
             if (etapa === 'error') estado.fallidas++;
@@ -1823,6 +1854,13 @@ export const procesarLoteF29 = async (decls, reqCopia, estado, {
             let ex = await extraer(d, reqCopia, { honorariosSiempre: true, avisar: (t, nombre) => { fila.detalle = t; if (nombre) fila.razonSocial = nombre; } });
             if (ex.nombre) fila.razonSocial = ex.nombre;
             fila.reutilizada = Boolean(ex.reutilizada);
+            // El navegador no abrió por falta de recursos: no se entró al SII.
+            // A la cola, o error «servidor» si ya no quedan intentos (entrar al
+            // F29 también necesita un navegador).
+            if (!ex.ok && esSinRecursos(ex.motivo, ex.tipo)) {
+                if (puedeReencolar) return REENCOLAR;
+                return fin('error', { paso: 'extraer', motivo: resumirFallaNavegador(ex.motivo), tipo: 'servidor' });
+            }
             // La extracción falló por el SII (no por la clave): igual se entra a
             // «Declarar y Pagar F29» con lo que hay (Felipe, 15-12-2026: «al tener
             // 0 igual debe guardar»; SEMBRANDO UN SUEÑO 11-2026). Es seguro: si
@@ -1832,11 +1870,11 @@ export const procesarLoteF29 = async (decls, reqCopia, estado, {
             if (!ex.ok && !['clave', 'sin_clave', 'datos'].includes(ex.tipo)) {
                 const solo = await credencialesParaSeguir(d, reqCopia);
                 if (solo.ok) {
-                    avisoExtraccion = `No se pudo extraer (${ex.motivo}); se entró igual al SII con las cifras que ya tenía la app.`;
+                    avisoExtraccion = `No se pudo extraer (${resumirFallaNavegador(ex.motivo)}); se entró igual al SII con las cifras que ya tenía la app.`;
                     ex = { ...solo, nombre: ex.nombre || solo.nombre };
                 }
             }
-            if (!ex.ok) return fin('error', { paso: 'extraer', motivo: ex.motivo, tipo: ex.tipo || null });
+            if (!ex.ok) return fin('error', { paso: 'extraer', motivo: resumirFallaNavegador(ex.motivo), tipo: ex.tipo || null });
 
             fila.etapa = 'sii';
             fila.detalle = 'Entrando a «Declarar y Pagar F29»…';
@@ -1854,7 +1892,14 @@ export const procesarLoteF29 = async (decls, reqCopia, estado, {
                 lectura.fin = new Date().toISOString();
                 setTimeout(() => { if (lecturasPropuesta.get(d.id) === lectura) lecturasPropuesta.delete(d.id); }, GUARDAR_LECTURA_MS).unref?.();
             }
-            if (lectura.error) return fin('error', { paso: 'sii', motivo: avisoExtraccion ? `${lectura.error} (${avisoExtraccion})` : lectura.error, tipo: lectura.falla || null });
+            if (lectura.error) {
+                const motivo = resumirFallaNavegador(lectura.error);
+                if (esSinRecursos(motivo, lectura.falla)) {
+                    if (puedeReencolar) return REENCOLAR;
+                    return fin('error', { paso: 'sii', motivo, tipo: 'servidor' });
+                }
+                return fin('error', { paso: 'sii', motivo: avisoExtraccion ? `${motivo} (${avisoExtraccion})` : motivo, tipo: lectura.falla || null });
+            }
             const g = lectura.guardadoSii;
             const sm = lectura.sinMovimiento || null;
             let estadoApp = lectura.estadoApp || null, avisoApp = lectura.avisoApp || null;
@@ -1881,8 +1926,31 @@ export const procesarLoteF29 = async (decls, reqCopia, estado, {
                 detalle: null,
             });
         } catch (e) {
-            console.error(`❌ [IVA] Proceso masivo, ${fila.razonSocial}:`, e.message);
-            return fin('error', { paso: fila.etapa === 'sii' ? 'sii' : 'extraer', motivo: e.message });
+            console.error(`❌ [IVA] Proceso masivo, ${fila.razonSocial}:`, String(e.message).slice(0, 300));
+            if (esSinRecursos(e.message) && puedeReencolar) return REENCOLAR;
+            return fin('error', { paso: fila.etapa === 'sii' ? 'sii' : 'extraer', motivo: resumirFallaNavegador(e.message), tipo: tipoFallaExtraccion(e.message) });
+        }
+    };
+
+    await enParalelo(decls, paralelo, async (d) => {
+        const fila = filas.get(d.id);
+        for (let intento = 1; ; intento++) {
+            await cupo.tomar();
+            let r;
+            try { r = await unaEmpresa(d, fila, intento); } finally { cupo.soltar(); }
+            if (r !== REENCOLAR) return r;
+            estado.reintentosServidor = (estado.reintentosServidor || 0) + 1;
+            if (cupo.bajar()) {
+                estado.paralelo = cupo.limite;
+                estado.avisoParalelo = `El servidor no pudo abrir más navegadores: bajó a ${cupo.limite} a la vez.`;
+                console.warn(`⚠️ [IVA] Proceso masivo: sin recursos para abrir el navegador, baja a ${cupo.limite} a la vez.`);
+            }
+            Object.assign(fila, {
+                etapa: 'en_cola',
+                detalle: `El servidor no pudo abrir el navegador: se reintenta en ${Math.round(esperaSinRecursosMs / 1000)} s (intento ${intento + 1} de ${intentosSinRecursos}).`,
+            });
+            alAvanzar(estado);
+            await new Promise(ok => setTimeout(ok, esperaSinRecursosMs));
         }
     });
     return estado;
