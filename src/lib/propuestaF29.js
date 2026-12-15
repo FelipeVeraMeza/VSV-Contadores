@@ -166,8 +166,8 @@ export const motivoParaNoGuardar = (sistema, propuesta) => {
  * Lo que muestra el SII contra el F29 del sistema:
  *   750 «Acogido a Suspensión PPM»  debe venir SIN marcar (el robot no la toca)
  *   30  pérdida Art. 90             debe venir vacía
- *   563 base imponible              ↔ ventas netas + exentas (hasta $100: el
- *                                     SII saca el neto boleta a boleta)
+ *   563 base imponible              ↔ ventas netas + exentas (redondeo: medio
+ *                                     peso por documento, mínimo $100)
  *   115 tasa                        ↔ la de la FICHA o la escrita a mano. Si el
  *                                     sistema no tiene tasa propia (o la sacó de
  *                                     una propuesta anterior del SII), no hay
@@ -177,6 +177,13 @@ export const motivoParaNoGuardar = (sistema, propuesta) => {
  * 'sii', 'sin_dato'). Devuelve { ok, motivos: [texto], sii: lo leído }.
  */
 export const TOLERANCIA_BASE_PPM = 100;
+/**
+ * Cuánto puede diferir la base (563) por redondeo: el SII saca el neto de CADA
+ * documento, así que con muchos documentos se suman medios pesos. MR. PASTA
+ * 11-2026: 6.099 documentos (5.645 comprobantes, 439 boletas), sistema
+ * 51.927.596 contra SII 51.927.479 (+117). Mínimo $100; medio peso por documento.
+ */
+export const toleranciaBasePpm = (documentos) => Math.max(TOLERANCIA_BASE_PPM, Math.ceil((Number(documentos) || 0) / 2));
 const FUENTES_TASA_PROPIA = new Set(['ficha', 'manual']);
 const tasaTxt = (t) => `${String(t).replace('.', ',')} %`;
 
@@ -188,9 +195,10 @@ export const revisarPpm = (sistema, codigos = {}) => {
     if (sii.suspension) motivos.push('el SII marca «Acogido a Suspensión PPM» (750) y el sistema no');
     if (sii.perdida) motivos.push(`el SII trae pérdida Art. 90 (30) por ${pesos(sii.perdida)}`);
     const base = Math.round(Number(sistema.base_ppm) || 0);
+    const tolBase = toleranciaBasePpm(sistema.dte_emitidos);
     if (sii.base === null) motivos.push('el SII no muestra la base imponible (563)');
-    else if (Math.abs(base - sii.base) > TOLERANCIA_BASE_PPM) {
-        motivos.push(`la base imponible no coincide (sistema ${pesos(base)}, SII ${pesos(sii.base)})`);
+    else if (Math.abs(base - sii.base) > tolBase) {
+        motivos.push(`la base imponible no coincide (sistema ${pesos(base)}, SII ${pesos(sii.base)}; hasta ${pesos(tolBase)} sería redondeo)`);
     }
     const tasa = Number(sistema.tasa_ppm) || 0;
     const tasaPropia = FUENTES_TASA_PROPIA.has(sistema.tasa_ppm_fuente);

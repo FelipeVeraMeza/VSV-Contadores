@@ -371,12 +371,17 @@ describe('Propuesta F29 · funciones puras', () => {
         const ventana = (o = {}) => ({ 750: { valor: null, marcado: false }, 30: { valor: null }, 563: { valor: 3068863 }, 115: { valor: 0.125 }, 62: { valor: 3836 }, ...o });
         assert.deepEqual(revisarPpm(HM, ventana()).motivos, []);
         assert.equal(revisarPpm({ ...HM, base_ppm: 3068863 - 80 }, ventana()).ok, true, 'hasta $100 en la base es redondeo boleta a boleta');
-        assert.match(revisarPpm({ ...HM, base_ppm: 3000000 }, ventana()).motivos[0], /la base imponible no coincide \(sistema \$3\.000\.000, SII \$3\.068\.863\)/);
+        assert.match(revisarPpm({ ...HM, base_ppm: 3000000 }, ventana()).motivos[0], /la base imponible no coincide \(sistema \$3\.000\.000, SII \$3\.068\.863; hasta \$100 sería redondeo\)/);
         assert.match(revisarPpm({ ...HM, tasa_ppm_fuente: 'manual' }, ventana()).motivos.join(), /^$/, 'la tasa escrita a mano sí es propia');
         assert.match(revisarPpm(HM, ventana({ 62: { valor: 3900 } })).motivos[0], /el PPM no coincide \(sistema \$3\.836, SII \$3\.900\)/);
         assert.match(revisarPpm(HM, ventana({ 30: { valor: 1500000 } })).motivos[0], /pérdida Art\. 90 \(30\) por \$1\.500\.000/);
         assert.equal(revisarPpm(null, ventana()).ok, false);
         assert.equal(revisarPpm(HM, ventana({ 115: { valor: null } })).ok, false, 'sin tasa del SII no hay qué aceptar');
+        // MR. PASTA 11-2026 (en vivo, 15-12-2026): 6.099 documentos, base +117 por redondeo.
+        const mrPasta = { base_ppm: 51927596, tasa_ppm: 0.125, ppm: 64909, tasa_ppm_fuente: 'ficha', dte_emitidos: 6099 };
+        const ventanaMp = ventana({ 563: { valor: 51927479 }, 62: { valor: 64909 } });
+        assert.deepEqual(revisarPpm(mrPasta, ventanaMp).motivos, [], 'con 6.099 documentos, $117 es redondeo');
+        assert.match(revisarPpm({ ...mrPasta, dte_emitidos: 3 }, ventanaMp).motivos[0], /hasta \$100 sería redondeo/, 'con 3 documentos no');
         assert.ok(esVentanaPpm('Asistente Pago Provisional Mensual(PPM)'));
         assert.ok(esVentanaPpm('Otra', { 563: {}, 115: {} }));
         assert.ok(!esVentanaPpm('Boletas de Honorarios', {}));

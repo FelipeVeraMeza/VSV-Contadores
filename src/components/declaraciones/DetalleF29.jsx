@@ -24,7 +24,7 @@ import {
 import { ModalClaveSii } from './ClavesSii';
 import { TasaPpmEnComenzar } from './TasasPpm';
 import { PropuestaSii } from './PropuestaSii';
-import { TOLERANCIA_RCV } from '@/lib/propuestaF29';
+import { TOLERANCIA_RCV, toleranciaBasePpm } from '@/lib/propuestaF29';
 
 // De dónde salió cada cifra: texto chico y gris; solo «a mano» y «sin dato»
 // llaman la atención (15-12-2026: antes era una etiqueta de color en cada fila).
@@ -497,8 +497,9 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
             ? { t: 'Remanente para el mes siguiente', valor: calc.remanente_siguiente, cod: '77', signo: '=', res: true }
             : { t: 'IVA a pagar', valor: calc.iva_pagar, cod: '89', signo: '=', res: true },
         { seccion: 'PPM' },
-        // El SII saca el neto de cada boleta por separado: hasta $100 es redondeo.
-        { t: 'Base imponible (ventas netas + exentas)', valor: calc.base_ppm, cod: '563', tol: 100 },
+        // El SII saca el neto de cada documento por separado: medio peso por
+        // documento (mínimo $100) es redondeo.
+        { t: 'Base imponible (ventas netas + exentas)', valor: calc.base_ppm, cod: '563', tol: toleranciaBasePpm(entrada.dte_emitidos) },
         { k: 'tasa_ppm', t: 'Tasa PPM (%)', cod: '115', tasa: true, signo: '×', placeholder: sinTasa ? 'Falta' : undefined },
         { t: 'PPM a pagar', valor: calc.ppm, cod: '62', signo: '=', res: true },
         { seccion: 'Retenciones' },
