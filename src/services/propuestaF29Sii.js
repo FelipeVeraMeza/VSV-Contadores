@@ -38,7 +38,7 @@ import { lanzarNavegadorSii, entrarAlSii } from '../components/contabilidad/scri
 import { cerrarNavegador } from '../components/facturacion/scripts/cerrarNavegador.mjs';
 import { cerrarSesionSii } from '../utils/siiSesion.js';
 import { conCandadoSii } from '../utils/candadoSii.js';
-import { BOTON_PROHIBIDO, leerLineasPropuesta, totalDelMensaje, leerAsistentes } from '../lib/propuestaF29.js';
+import { BOTON_PROHIBIDO, leerLineasPropuesta, totalDelMensaje, leerAsistentes, motivoParaNoGuardar } from '../lib/propuestaF29.js';
 
 export const URL_PROPUESTA_F29 = 'https://www4.sii.cl/propuestaf29ui/internet/';
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
@@ -521,7 +521,7 @@ export async function guardarFormulario(page, { permitirGuardar = () => {}, avis
  * { propuesta: { mensaje, total, codigos, asistentes, guardadoSii } }.
  * `guardar: false` se detiene después de leer (sin «Guardar Formulario»).
  */
-export async function recorrerPropuesta(page, { mes, anio, avisar = () => {}, foto = async () => {}, permitirFlujo = () => {}, permitirGuardar = () => {}, guardar = true, rutEmpresa = null }) {
+export async function recorrerPropuesta(page, { mes, anio, avisar = () => {}, foto = async () => {}, permitirFlujo = () => {}, permitirGuardar = () => {}, guardar = true, rutEmpresa = null, sistema = null }) {
     avisar('Eligiendo el período…');
     // Al recargar una página pegada en «Cargando la aplicación», el SII vuelve
     // al COMIENZO: «selecciona el periodo a declarar» (prueba en vivo
@@ -606,7 +606,11 @@ export async function recorrerPropuesta(page, { mes, anio, avisar = () => {}, fo
     if (rutEmpresa && p.rut && soloDigitos(p.rut) !== soloDigitos(rutEmpresa)) {
         throw new Error(`El SII mostró la propuesta de otro RUT (${p.rut}).`);
     }
-    const guardadoSii = guardar ? await guardarFormulario(page, { permitirGuardar, avisar, foto }) : null;
+    // Ventas, compras y honorarios deben coincidir con el SII antes de guardar.
+    const freno = guardar ? motivoParaNoGuardar(sistema, p) : null;
+    const guardadoSii = !guardar ? null
+        : freno ? { guardado: false, bloqueado: true, noCuadran: freno.noCuadran, mensaje: freno.mensaje }
+            : await guardarFormulario(page, { permitirGuardar, avisar, foto });
     if (guardadoSii) avisar(guardadoSii.guardado ? 'Formulario guardado en el SII (no se envió).' : guardadoSii.mensaje);
     return { propuesta: { ...p, asistentes, habiaGuardada, guardadoSii } };
 }
@@ -618,7 +622,7 @@ export async function recorrerPropuesta(page, { mes, anio, avisar = () => {}, fo
 /**
  * @returns {{ ok, yaDeclarado?, mensaje?, propuesta?, error? }}  Nunca lanza por el portal.
  */
-export async function leerPropuestaF29Sii({ rutLogin, clave, rutEmpresa, mes, anio, etiqueta, onProgreso = () => {} }) {
+export async function leerPropuestaF29Sii({ rutLogin, clave, rutEmpresa, mes, anio, etiqueta, sistema = null, onProgreso = () => {} }) {
     const avisar = (detalle) => { try { onProgreso(detalle); } catch { /* informativo */ } };
     try {
         return await conCandadoSii(rutLogin, etiqueta || 'la propuesta F29', () => robot(),
@@ -691,7 +695,7 @@ export async function leerPropuestaF29Sii({ rutLogin, clave, rutEmpresa, mes, an
             await entrarAlSii(page, { rutLogin, clave, entraLaEmpresa, destino: URL_PROPUESTA_F29 });
             if (!page.url().includes('propuestaf29ui')) await page.goto(URL_PROPUESTA_F29, { waitUntil: 'networkidle2' });
             await foto('1-inicio');
-            const r = await recorrerPropuesta(page, { mes, anio, avisar, foto, permitirFlujo, permitirGuardar, rutEmpresa });
+            const r = await recorrerPropuesta(page, { mes, anio, avisar, foto, permitirFlujo, permitirGuardar, rutEmpresa, sistema });
             if (r.yaDeclarado) return { ok: true, yaDeclarado: true, mensaje: r.mensaje };
             if (r.guardada) return { ok: true, guardada: true, mensaje: r.mensaje, opciones: r.opciones };
             return { ok: true, propuesta: r.propuesta };

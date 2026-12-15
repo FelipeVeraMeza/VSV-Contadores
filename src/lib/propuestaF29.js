@@ -136,6 +136,29 @@ export const compararComprasVentas = (d = {}, propuesta = null) => {
     };
 };
 
+const pesos = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-CL');
+const NOMBRE_FILA = { ventas: 'las ventas', compras: 'las compras', honorarios: 'los honorarios' };
+
+/**
+ * Decisión de Felipe (14-12-2026): si ventas, compras u honorarios no
+ * coinciden con el SII, el robot NO guarda el formulario. También frena si el
+ * SII no trae el total de una fila donde nosotros sí tenemos movimiento.
+ * Devuelve null si se puede guardar, o { mensaje, noCuadran }.
+ */
+export const motivoParaNoGuardar = (sistema, propuesta) => {
+    if (!sistema) return null;
+    const { filas } = compararComprasVentas(sistema, propuesta);
+    const malas = filas.filter(f => f.cuadra === false || (f.sii === null && f.nuestro !== 0));
+    if (!malas.length) return null;
+    const detalle = malas.map(f => f.sii === null
+        ? `${NOMBRE_FILA[f.clave]} (sistema ${pesos(f.nuestro)}, el SII no trae el total)`
+        : `${NOMBRE_FILA[f.clave]} (sistema ${pesos(f.nuestro)}, SII ${pesos(f.sii)}, diferencia ${f.diferencia > 0 ? '+' : '−'}${pesos(Math.abs(f.diferencia))})`);
+    return {
+        noCuadran: malas.map(f => f.clave),
+        mensaje: `no coinciden ${detalle.join('; ')}. Corrige los datos y vuelve a apretar «Iniciar».`,
+    };
+};
+
 // Botones que el robot NUNCA aprieta: enviar la declaración, guardarla en el
 // SII o ir a pagar. Leer la propuesta no necesita ninguno.
 // Palabras completas: «Confirmar que no debo complementar» contiene «firmar» y

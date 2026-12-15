@@ -544,8 +544,17 @@ export const leerPropuestaSiiF29 = async (req, res) => {
 
         (async () => {
             const t0 = Date.now();
+            // Nuestras cifras al día (compras y ventas del RCV, boletas de
+            // honorarios): si no coinciden con el SII el robot no guarda.
+            let sistema = d;
+            try {
+                const fresco = await recalcularDeclaracion(d, reqCopia);
+                sistema = { ...d, ...fresco.entrada, ...fresco.calc };
+            } catch (e) {
+                console.warn('⚠️ [IVA] Se compara con el cálculo guardado:', e.message);
+            }
             const r = await leerPropuestaF29Sii({
-                rutLogin: cred.rutLogin, clave: cred.clave, rutEmpresa: cred.rutEmpresa, mes, anio,
+                rutLogin: cred.rutLogin, clave: cred.clave, rutEmpresa: cred.rutEmpresa, mes, anio, sistema,
                 etiqueta: `la propuesta F29 de ${cred.razonSocial}`,
                 onProgreso: (t) => { estado.detalle = t; },
             });

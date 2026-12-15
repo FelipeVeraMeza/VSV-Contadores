@@ -61,7 +61,7 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
                         if (p.guardadoSii?.guardado) {
                             toast({ title: 'Formulario guardado en el SII (sin enviar)', description: total || undefined });
                         } else {
-                            toast({ variant: 'destructive', title: 'Propuesta leída, pero el formulario no se guardó', description: `${p.guardadoSii?.mensaje || ''} ${total}`.trim() });
+                            toast({ variant: 'destructive', title: p.guardadoSii?.bloqueado ? 'No se guardó en el SII: no coincide con nuestros datos' : 'Propuesta leída, pero el formulario no se guardó', description: `${p.guardadoSii?.mensaje || ''} ${total}`.trim() });
                         }
                     }
                     onLeida?.();

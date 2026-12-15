@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { recorrerPropuesta, clicPorTexto } from '../../src/services/propuestaF29Sii.js';
 import { calcularF29, extrasDeOrigen } from '../../src/lib/f29Calculo.js';
-import { montoSii, leerLineasPropuesta, totalDelMensaje, compararConPropuesta, compararComprasVentas } from '../../src/lib/propuestaF29.js';
+import { montoSii, leerLineasPropuesta, totalDelMensaje, compararConPropuesta, compararComprasVentas, motivoParaNoGuardar } from '../../src/lib/propuestaF29.js';
 
 const pagina = ({ yaDeclarado = false, guardada = false, vuelveAlPeriodo = false } = {}) => `<!DOCTYPE html><html><body>
 <div id="p1">
@@ -237,6 +237,28 @@ describe('Robot de la propuesta F29 (copia local del SII)', () => {
         await page.close();
     });
 
+    test('si ventas, compras u honorarios no coinciden, lee pero NO guarda', async () => {
+        const page = await abrir();
+        const sistema = { debito_fiscal: 583084, credito_compras: 500000, retencion_honorarios: 0 };
+        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema });
+        assert.equal(r.propuesta.codigos['511'].valor, 574725, 'la propuesta igual se lee');
+        assert.equal(r.propuesta.guardadoSii.guardado, false);
+        assert.equal(r.propuesta.guardadoSii.bloqueado, true);
+        assert.deepEqual(r.propuesta.guardadoSii.noCuadran, ['compras']);
+        assert.match(r.propuesta.guardadoSii.mensaje, /no coinciden las compras \(sistema \$500\.000, SII \$574\.725, diferencia −\$74\.725\)/);
+        assert.equal(await page.evaluate(() => window.__guardada || false), false, 'no apretó «Guardar Formulario»');
+        await page.close();
+    });
+
+    test('si todo coincide con el SII, guarda', async () => {
+        const page = await abrir();
+        const sistema = { debito_fiscal: 583084, credito_compras: 574725, retencion_honorarios: 0 };
+        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema });
+        assert.equal(r.propuesta.guardadoSii.guardado, true);
+        assert.equal(await page.evaluate(() => window.__guardada || false), true);
+        await page.close();
+    });
+
     test('si la propuesta es de otro RUT, no guarda', async () => {
         const page = await abrir();
         await assert.rejects(recorrerPropuesta(page, { mes: 11, anio: 2026, rutEmpresa: '78109295-9' }), /otro RUT/);
@@ -318,6 +340,14 @@ describe('Propuesta F29 · funciones puras', () => {
         const sin511 = compararComprasVentas({ debito_fiscal: 0, credito_compras: 1783476 }, { codigos: { 520: { valor: 1790162 }, 528: { valor: 6686 } } });
         assert.equal(sin511.filas[1].sii, 1783476, 'sin 511: facturas − NC');
         assert.equal(sin511.sinDato, true);
+        assert.equal(motivoParaNoGuardar(null, propuesta), null, 'sin datos nuestros no frena (pruebas)');
+        assert.equal(motivoParaNoGuardar({ debito_fiscal: 3984319, credito_compras: 1783476, retencion_honorarios: 827440 }, propuesta), null);
+        const freno = motivoParaNoGuardar({ debito_fiscal: 3984319, credito_compras: 1783476, retencion_honorarios: 0 }, propuesta);
+        assert.deepEqual(freno.noCuadran, ['honorarios']);
+        assert.match(freno.mensaje, /^no coinciden los honorarios \(sistema \$0, SII \$827\.440, diferencia −\$827\.440\)/);
+        const sinVentasSii = motivoParaNoGuardar({ debito_fiscal: 1000, credito_compras: 0 }, { codigos: { 511: { valor: 0 } } });
+        assert.deepEqual(sinVentasSii.noCuadran, ['ventas'], 'tenemos ventas y el SII no trae el total');
+        assert.equal(motivoParaNoGuardar({ debito_fiscal: 0, credito_compras: 0 }, { codigos: { 511: { valor: 0 } } }), null, 'sin movimiento no frena');
     });
     test('con lo del SII, nuestro F29 da lo mismo que la propuesta (Entre Planchas 11-2026)', () => {
         const entrada = { ventas_netas: 20970085, ventas_exentas: 0, debito_fiscal: 3984319, credito_compras: 1783476,
