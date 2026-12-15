@@ -176,6 +176,22 @@ const opcionesGuardada = (page) => page.evaluate(() => [...document.querySelecto
 const lineasDePantalla = (page) => page.evaluate(() => (document.body?.innerText || '')
     .split('\n').map(l => l.trim()).filter(l => l.length > 25).slice(0, 4).join(' · '));
 
+// Lo que el SII DICE en una pantalla que el robot no reconoce, sin el
+// encabezado (última visita, título, razón social, enlace al RCV): con solo las
+// 4 primeras líneas el mensaje real quedaba fuera (AGUA YA 11-2026, 15-12-2026).
+const ENCABEZADO = /^(u|ú)ltima visita|^declaraci[oó]n de formulario 29|^ver registro de compras|^mi sii$|^cerrar sesi[oó]n$|^men[uú]/i;
+const textoDePantalla = (page, rutEmpresa = null) => page.evaluate((enc, rut) => {
+    const re = new RegExp(enc, 'i');
+    const lineas = (document.body?.innerText || '').split('\n').map(l => l.trim()).filter(Boolean)
+        .filter(l => !re.test(l))
+        // La razón social (línea en mayúsculas con E.I.R.L. / SPA / LTDA) tampoco dice nada.
+        .filter(l => !(/^[^a-z]*$/.test(l) && /(spa|e\.?i\.?r\.?l|ltda|limitada)\.?$/i.test(l)));
+    const botones = [...document.querySelectorAll('button, a.btn, [role=button]')]
+        .filter(e => e.getBoundingClientRect().width > 0).map(e => (e.innerText || '').trim()).filter(t => t && t.length < 60);
+    const texto = lineas.join(' · ').slice(0, 500);
+    return `${texto || 'pantalla vacía'}${botones.length ? ` · Botones: ${[...new Set(botones)].slice(0, 8).join(' | ')}` : ''}`;
+}, ENCABEZADO.source, rutEmpresa).catch(() => 'no se pudo leer la pantalla');
+
 // La pantalla del comienzo: «Para comenzar, selecciona el periodo a declarar».
 // Solo cuenta si se ven los dos selectores (Mes y Año): el texto solo, sin
 // cargar, no es la pantalla.
@@ -621,7 +637,7 @@ export async function recorrerPropuesta(page, { mes, anio, avisar = () => {}, fo
         avisar('El SII volvió a pedir el período (la página se recargó): se elige de nuevo…');
     }
     if (tras === YA_DECLARADO) return { yaDeclarado: true, mensaje: await lineasDePantalla(page) };
-    if (!tras) throw new Error(`El SII no mostró la propuesta del período. Pantalla: ${await lineasDePantalla(page)}`);
+    if (!tras) throw new Error(`El SII no mostró la propuesta del período. El SII dice: ${await textoDePantalla(page)}`);
 
     let asistentes = [];
     if (tras.source.startsWith('asistente')) {
@@ -658,7 +674,7 @@ export async function recorrerPropuesta(page, { mes, anio, avisar = () => {}, fo
 
     avisar('Leyendo la propuesta…');
     if (!await esperarTexto(page, [/propuesta de declaraci[oó]n|ver detalle propuesta/i])) {
-        throw new Error(`El SII no generó la propuesta. Pantalla: ${await lineasDePantalla(page)}`);
+        throw new Error(`El SII no generó la propuesta. El SII dice: ${await textoDePantalla(page)}`);
     }
     await pausa(1500);
     await cerrarAvisos(page);
@@ -779,6 +795,18 @@ export async function leerPropuestaF29Sii({ rutLogin, clave, rutEmpresa, mes, an
             return { ok: true, propuesta: r.propuesta };
         } catch (e) {
             await foto('error');
+            // Sin modo depuración igual queda la pantalla del error: es la única
+            // forma de ver después qué mostró el SII.
+            if (!carpeta) {
+                try {
+                    const dir = path.join(os.tmpdir(), 'propuesta-f29-fallas');
+                    fs.mkdirSync(dir, { recursive: true });
+                    const base = path.join(dir, `${String(rutEmpresa || rutLogin).replace(/[^0-9kK]/gi, '')}-${anio}${String(mes).padStart(2, '0')}-${Date.now()}`);
+                    fs.writeFileSync(`${base}.html`, await page.content());
+                    await page.screenshot({ path: `${base}.png`, fullPage: true });
+                    console.error(`🗂️  [Propuesta F29] Pantalla del error en ${base}.png`);
+                } catch { /* la captura no debe tapar el error */ }
+            }
             console.error('❌ [Propuesta F29]', e.message);
             return { ok: false, error: e.message };
         } finally {

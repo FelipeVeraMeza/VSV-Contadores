@@ -11,7 +11,7 @@ import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
     Search, RefreshCw, Download, Send, DownloadCloud, CheckCheck, AlertCircle,
-    FileText, CheckCircle2, MoreHorizontal, Play, ChevronRight,
+    FileText, CheckCircle2, MoreHorizontal, Play, ChevronRight, X,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { useEmpresaDeArriba } from '@/hooks/useEmpresaDeArriba';
@@ -74,13 +74,17 @@ const ModalUtm = ({ indicadores, onGuardar, onCerrar }) => {
 
 // Los filtros por estado usan `estados`; los demás, `prueba` (14-12-2026: se
 // sumaron remanente, impuesto, sin movimiento y sin tasa de PPM).
+// 15-12-2026: los de estado van como PESTAÑAS sobre la tabla (`pestana`) y los
+// demás en «Más filtros», que se combina con la pestaña (parámetro `cond`).
 const FILTROS = [
-    { id: 'todos', label: 'Todas' },
+    { id: 'todos', label: 'Todas', pestana: true },
+    { id: 'comenzar', label: 'Por comenzar', estados: ['pendiente'], pestana: true },
+    { id: 'revisar', label: 'Por revisar', estados: ['datos_listos'], pestana: true },
     { id: 'preparar', label: 'Por preparar', estados: ['pendiente', 'datos_listos'] },
-    { id: 'guardado', label: 'Por avisar', estados: ['guardado'] },
-    { id: 'notificado', label: 'Esperando pago', estados: ['notificado'] },
-    { id: 'vencido', label: 'Vencidas', estados: ['vencido'] },
-    { id: 'declarado', label: 'Declaradas', estados: ['declarado'] },
+    { id: 'guardado', label: 'Guardadas', estados: ['guardado'], pestana: true },
+    { id: 'notificado', label: 'Esperando pago', estados: ['notificado'], pestana: true },
+    { id: 'vencido', label: 'Vencidas', estados: ['vencido'], pestana: true },
+    { id: 'declarado', label: 'Declaradas', estados: ['declarado'], pestana: true },
     { id: 'alertas', label: 'Con alertas', prueba: d => (d.alertas || []).length > 0 },
     { id: 'atrasados', label: 'Con meses sin cerrar', prueba: d => (d.periodosPendientes || []).length > 0 },
     { id: 'impuesto', label: 'Con impuesto a pagar', prueba: d => Number(d.totalPagar) > 0 },
@@ -139,6 +143,8 @@ export const MONTOS_F29 = [
         tituloCelda: (d) => (d.ppmMeses ? `Suma de ${d.ppmMeses} ${Number(d.ppmMeses) === 1 ? 'mes' : 'meses'}` : undefined) },
 ];
 const IMPUESTO = { campo: 'totalPagar', label: 'Impuesto a pagar' };
+// Ancho fijo de la columna de acciones: el impuesto se pega a su izquierda.
+const ANCHO_ACCIONES = 168;
 const CAMPOS_NUMERICOS = new Set([IMPUESTO.campo, ...MONTOS_F29.map(m => m.campo)]);
 /**
  * CON UNA EMPRESA ARRIBA (14-12-2026): su F29 del mes en una tarjeta. Estado,
@@ -430,19 +436,40 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
     const porEstado = resumen.porEstado || {};
     const n = (estado) => porEstado[claveCamel(estado)] || 0;
 
-    const filtradas = useMemo(() => {
-        const f = FILTROS.find(x => x.id === filtro);
+    // Pestaña de estado + «Más filtros». Un enlace viejo con ?filtro=alertas (el
+    // Dashboard) cuenta como «Más filtros» con la pestaña «Todas».
+    const filtroSel = FILTROS.find(x => x.id === filtro);
+    const condParam = params.get('cond');
+    const esPestana = (f) => Boolean(f && (f.pestana || f.id === 'preparar'));
+    const cond = FILTROS.some(x => x.id === condParam && !esPestana(x)) ? condParam
+        : (filtroSel && !esPestana(filtroSel) ? filtroSel.id : '');
+    const pestana = esPestana(filtroSel) ? filtro : 'todos';
+    const setCond = (c) => {
+        const nx = new URLSearchParams(params);
+        if (c) nx.set('cond', c); else nx.delete('cond');
+        if (filtroSel && !esPestana(filtroSel)) nx.delete('filtro');
+        setParams(nx, { replace: true });
+    };
+    // Lo que deja el responsable, la búsqueda y «Más filtros»: sobre esto se
+    // cuentan las pestañas, así el número dice cuántas hay de verdad a la vista.
+    const base = useMemo(() => {
+        const c = FILTROS.find(x => x.id === cond);
         return declaraciones.filter(d => {
-            if (f?.estados && !f.estados.includes(d.estado)) return false;
-            if (f?.prueba && !f.prueba(d)) return false;
+            if (c?.prueba && !c.prueba(d)) return false;
+            if (c?.estados && !c.estados.includes(d.estado)) return false;
             if (responsable !== 'todos' && (d.responsableId || '') !== (responsable === 'sin' ? '' : responsable)) return false;
             if (!calzaBusqueda(busqueda, { texto: `${d.razonSocial} ${d.rut || ''} ${d.responsableNombre || ''}`, rut: d.rut })) return false;
             return true;
         });
-    }, [declaraciones, filtro, busqueda, responsable]);
+    }, [declaraciones, cond, busqueda, responsable]);
+    const filtradas = useMemo(() => {
+        const f = FILTROS.find(x => x.id === pestana);
+        return f?.estados ? base.filter(d => f.estados.includes(d.estado)) : base;
+    }, [base, pestana]);
+    const enPestana = (f) => (f.estados ? base.filter(d => f.estados.includes(d.estado)).length : base.length);
     const ordenadas = useMemo(() => ordenar(filtradas, orden, (d, c) => (
         CAMPOS_NUMERICOS.has(c) ? Number(d[c]) || 0 : c === 'pendientes' ? (d.periodosPendientes || []).length : d[c])), [filtradas, orden]);
-    useEffect(() => { setPagina(1); }, [filtro, busqueda, responsable, porPagina]);
+    useEffect(() => { setPagina(1); }, [filtro, cond, busqueda, responsable, porPagina]);
     const visibles = ordenadas.slice((pagina - 1) * porPagina, pagina * porPagina);
 
     const elegidas = filtradas.filter(d => seleccion.has(d.id));
@@ -719,9 +746,10 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                 <Buscador valor={busqueda} onChange={setBusqueda} />
                 {vista === 'mes' && (
                     <div className="w-full md:w-56">
-                        <ThemedSelect value={filtro} onChange={setFiltro}
-                            options={FILTROS.map(f => ({ value: f.id, label: `${f.label} (${cuantos(f)})` }))}
-                            className="h-9 bg-white border-[#efe8dd] text-[13px] text-slate-700 rounded-lg" />
+                        <ThemedSelect value={cond || 'ninguno'} onChange={(v) => setCond(v === 'ninguno' ? '' : v)}
+                            options={[{ value: 'ninguno', label: 'Más filtros…' },
+                                ...FILTROS.filter(f => !f.pestana && f.id !== 'preparar').map(f => ({ value: f.id, label: `${f.label} (${cuantos(f)})` }))]}
+                            className={`h-9 border-[#efe8dd] text-[13px] rounded-lg ${cond ? 'bg-slate-900 text-white' : 'bg-white text-slate-700'}`} />
                     </div>
                 )}
                 <div className="w-full md:w-56">
@@ -746,6 +774,34 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                 <p className="text-[13px] text-slate-500 px-1">
                     {nombreArriba} no tiene declaración de {nombrePeriodo(periodo)}. Puede que no esté en la cartera de F29 (revisa su ficha tributaria).
                 </p>
+            )}
+
+            {vista === 'mes' && declaraciones.length > 0 && (
+                // PESTAÑAS DE ESTADO (15-12-2026): el camino del F29 de izquierda a
+                // derecha, con cuántas hay en cada paso (con los filtros de arriba).
+                <div className="flex items-center gap-1 flex-shrink-0 overflow-x-auto -mb-0.5" role="tablist" aria-label="Estado del F29">
+                    {[...FILTROS.filter(f => f.pestana), ...(pestana === 'preparar' ? [FILTROS.find(f => f.id === 'preparar')] : [])]
+                        .filter(f => f.id !== 'vencido' || enPestana(f) > 0 || pestana === 'vencido')
+                        .map(f => {
+                            const activa = pestana === f.id;
+                            const cant = enPestana(f);
+                            return (
+                                <button key={f.id} type="button" role="tab" aria-selected={activa} onClick={() => setFiltro(f.id)}
+                                    className={`h-8 px-3 rounded-lg text-[13px] whitespace-nowrap inline-flex items-center gap-1.5 transition-colors ${
+                                        activa ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-white hover:text-slate-900'}`}>
+                                    {f.id === 'vencido' && <span className="h-1.5 w-1.5 rounded-full bg-red-500" aria-hidden="true" />}
+                                    {f.label}
+                                    <span className={`text-[12px] tabular-nums ${activa ? 'text-white/70' : cant ? 'text-slate-400' : 'text-slate-300'}`}>{cant}</span>
+                                </button>
+                            );
+                        })}
+                    {cond && (
+                        <button type="button" onClick={() => setCond('')} title="Quitar este filtro"
+                            className="ml-1 h-7 px-2.5 rounded-full bg-slate-100 text-[12px] text-slate-700 hover:bg-slate-200 inline-flex items-center gap-1 whitespace-nowrap">
+                            {FILTROS.find(f => f.id === cond)?.label} <X size={12} />
+                        </button>
+                    )}
+                </div>
             )}
 
             {vista === 'clientes' ? (
@@ -828,16 +884,21 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                                         <ColumnaOrden campo="razonSocial" orden={orden} onOrden={setOrden}
                                             className="sticky left-10 z-10 bg-slate-50 min-w-[240px] border-r border-[#efe8dd]">Cliente / Empresa</ColumnaOrden>
                                         <th className="px-3 py-2.5 font-medium">Responsable</th>
+                                        {/* Estado y vencimiento junto al nombre (15-12-2026): antes
+                                            quedaban al final y había que correr la tabla para verlos. */}
+                                        <th className="px-3 py-2.5 font-medium">Estado</th>
+                                        <ColumnaOrden campo="vencimiento" orden={orden} onOrden={setOrden}>Vence</ColumnaOrden>
                                         {columnas.map(m => (
                                             <ColumnaOrden key={m.campo} campo={m.campo} orden={orden} onOrden={setOrden} derecha
                                                 className="text-right whitespace-nowrap">
                                                 <TituloCifra col={m} />
                                             </ColumnaOrden>
                                         ))}
-                                        <ColumnaOrden campo="totalPagar" orden={orden} onOrden={setOrden} derecha className="text-right whitespace-nowrap">{IMPUESTO.label}</ColumnaOrden>
-                                        <th className="px-3 py-2.5 font-medium">Estado</th>
-                                        <ColumnaOrden campo="vencimiento" orden={orden} onOrden={setOrden}>Vence</ColumnaOrden>
-                                        <th className="pl-3 pr-4 py-2.5 font-medium text-right sticky right-0 z-10 bg-slate-50 border-l border-[#efe8dd]">Acciones</th>
+                                        {/* El impuesto queda fijo a la derecha, junto a las acciones:
+                                            es la cifra que se mira siempre. */}
+                                        <ColumnaOrden campo="totalPagar" orden={orden} onOrden={setOrden} derecha
+                                            className="text-right whitespace-nowrap sticky z-10 bg-slate-50 border-l border-[#efe8dd]" style={{ right: ANCHO_ACCIONES }}>{IMPUESTO.label}</ColumnaOrden>
+                                        <th className="pl-3 pr-4 py-2.5 font-medium text-right sticky right-0 z-10 bg-slate-50" style={{ width: ANCHO_ACCIONES, minWidth: ANCHO_ACCIONES }}>Acciones</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -875,21 +936,22 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                                                     </span>
                                                 </td>
                                                 <td className="px-3 py-3 max-w-[150px]"><Persona nombre={d.responsableNombre} corto /></td>
-                                                {columnas.map(m => (
-                                                    <td key={m.campo} className="px-3 py-3 text-right text-[13px] tabular-nums text-slate-700 whitespace-nowrap">
-                                                        <CeldaMonto col={m} fila={d} sinCifras={sinCifras} />
-                                                    </td>
-                                                ))}
-                                                <td className="px-3 py-3 text-right text-[14px] font-semibold tabular-nums text-slate-900 whitespace-nowrap" title={desgloseImpuesto(d)}>
-                                                    {sinCifras && !Number(d.totalPagar) ? <span className="font-normal text-slate-300">—</span> : clp(d.totalPagar)}
-                                                    {Number(d.ivaPagar) > 0 && <span className="block text-[11px] font-normal text-slate-500">IVA {clp(d.ivaPagar)}</span>}
-                                                </td>
                                                 <td className="px-3 py-3 whitespace-nowrap"><EtiquetaEstado info={ESTADO_F29[d.estado]} /></td>
                                                 <td className="px-3 py-3 whitespace-nowrap">
                                                     <span className="block text-[13px] text-slate-700">{fechaCorta(d.vencimiento)}</span>
                                                     {plazo && <span className={`block text-[11px] ${plazo.c}`}>{plazo.t}</span>}
                                                 </td>
-                                                <td className="pl-3 pr-4 py-3 sticky right-0 z-[1] bg-inherit border-l border-[#f5f0e8]" onClick={(e) => e.stopPropagation()}>
+                                                {columnas.map(m => (
+                                                    <td key={m.campo} className="px-3 py-3 text-right text-[13px] tabular-nums text-slate-700 whitespace-nowrap">
+                                                        <CeldaMonto col={m} fila={d} sinCifras={sinCifras} />
+                                                    </td>
+                                                ))}
+                                                <td className="px-3 py-3 text-right text-[14px] font-semibold tabular-nums text-slate-900 whitespace-nowrap sticky z-[1] bg-inherit border-l border-[#f5f0e8]"
+                                                    style={{ right: ANCHO_ACCIONES }} title={desgloseImpuesto(d)}>
+                                                    {sinCifras && !Number(d.totalPagar) ? <span className="font-normal text-slate-300">—</span> : clp(d.totalPagar)}
+                                                    {Number(d.ivaPagar) > 0 && <span className="block text-[11px] font-normal text-slate-500">IVA {clp(d.ivaPagar)}</span>}
+                                                </td>
+                                                <td className="pl-3 pr-4 py-3 sticky right-0 z-[1] bg-inherit" style={{ width: ANCHO_ACCIONES, minWidth: ANCHO_ACCIONES }} onClick={(e) => e.stopPropagation()}>
                                                     <div className="flex items-center justify-end gap-1.5">
                                                         <button onClick={() => ejecutarPaso(d)} disabled={comenzando === d.id}
                                                             className={`h-8 px-3 disabled:opacity-60 rounded-lg text-[12px] font-medium whitespace-nowrap transition-colors ${
@@ -943,14 +1005,15 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                                                 Total de {filtradas.length} {filtradas.length === 1 ? 'cliente' : 'clientes'}{filtradas.length > visibles.length ? ' (todas las páginas)' : ''}
                                             </td>
                                             <td />
+                                            <td colSpan={2} />
                                             {columnas.map(m => (
                                                 <td key={m.campo} className="px-3 py-2.5 text-right font-semibold text-slate-900 whitespace-nowrap">
                                                     {m.campo === 'ppmAcumulado' ? <span className="font-normal text-slate-400">—</span> : formato(m, sumar(m, filtradas))}
                                                 </td>
                                             ))}
-                                            <td className="px-3 py-2.5 text-right font-semibold text-slate-900 whitespace-nowrap">{clp(sumar(IMPUESTO, filtradas))}</td>
-                                            <td colSpan={2} />
-                                            <td className="sticky right-0 z-10 bg-slate-50 border-l border-[#efe8dd]" />
+                                            <td className="px-3 py-2.5 text-right font-semibold text-slate-900 whitespace-nowrap sticky z-10 bg-slate-50 border-l border-[#efe8dd]"
+                                                style={{ right: ANCHO_ACCIONES }}>{clp(sumar(IMPUESTO, filtradas))}</td>
+                                            <td className="sticky right-0 z-10 bg-slate-50" />
                                         </tr>
                                     </tfoot>
                                 )}

@@ -372,7 +372,21 @@ async function escanearTablaResumen(page, masterData, anio, mes, tipo, avisos = 
     // de abajo no entra nunca y no se guarda un solo documento.
     let abiertos = 0;
     for (let i = 0; i < filas.length; i++) {
-        const currentFilas = await page.$$('table tbody tr');
+        // Tras «Volver» el SII a veces tarda en dibujar de nuevo el resumen: la
+        // fila i todavía no existe y el robot se caía con «Cannot read
+        // properties of undefined (reading '$')» (ANGHELLS 11-2026, 15-12-2026).
+        // Se espera hasta 20 s; si no vuelve, se dice y no se inventa nada.
+        let currentFilas = await page.$$('table tbody tr');
+        for (let espera = 0; espera < 20 && !currentFilas[i]; espera++) {
+            await new Promise(r => setTimeout(r, 1000));
+            currentFilas = await page.$$('table tbody tr');
+        }
+        if (!currentFilas[i]) {
+            const aviso = `${tipo} ${mes}/${anio}: el SII no volvió a mostrar el resumen (fila ${i + 1} de ${filas.length}); no se pudieron abrir los documentos que siguen.`;
+            console.log(`   ❌ ${aviso}`);
+            avisos.push(aviso);
+            break;
+        }
         const link = await currentFilas[i].$('a');
 
         if (link) {

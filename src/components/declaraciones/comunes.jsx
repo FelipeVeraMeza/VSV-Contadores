@@ -725,11 +725,11 @@ export const SelectorVista = ({ valor, onChange, nMeses = 6 }) => (
 // =====================================================================
 
 /** Encabezado de columna que ordena al hacer clic (asc → desc → sin orden). */
-export const ColumnaOrden = ({ campo, orden, onOrden, children, className = '', derecha = false }) => {
+export const ColumnaOrden = ({ campo, orden, onOrden, children, className = '', derecha = false, style }) => {
     const activo = orden?.campo === campo;
     const Icono = !activo ? ChevronsUpDown : orden.dir === 'asc' ? ChevronUp : ChevronDown;
     return (
-        <th className={`px-3 py-2.5 font-medium ${className}`}>
+        <th className={`px-3 py-2.5 font-medium ${className}`} style={style}>
             <button onClick={() => onOrden(activo && orden.dir === 'desc' ? null : { campo, dir: activo ? 'desc' : 'asc' })}
                 className={`inline-flex items-center gap-1 align-middle leading-[18px] hover:text-slate-900 ${activo ? 'text-slate-900' : ''} ${derecha ? 'flex-row-reverse' : ''}`}>
                 {children}<Icono size={13} className={`shrink-0 ${activo ? '' : 'text-slate-300'}`} />
