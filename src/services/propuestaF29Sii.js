@@ -38,7 +38,7 @@ import { lanzarNavegadorSii, entrarAlSii } from '../components/contabilidad/scri
 import { cerrarNavegador } from '../components/facturacion/scripts/cerrarNavegador.mjs';
 import { cerrarSesionSii } from '../utils/siiSesion.js';
 import { conCandadoSii } from '../utils/candadoSii.js';
-import { BOTON_PROHIBIDO, leerLineasPropuesta, totalDelMensaje, leerAsistentes, motivoParaNoGuardar } from '../lib/propuestaF29.js';
+import { BOTON_PROHIBIDO, leerLineasPropuesta, totalDelMensaje, leerAsistentes, motivoParaNoGuardar, revisarPpm, esVentanaPpm } from '../lib/propuestaF29.js';
 
 export const URL_PROPUESTA_F29 = 'https://www4.sii.cl/propuestaf29ui/internet/';
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
@@ -256,18 +256,21 @@ const leerAsistenteAbierto = (page, enModal) => page.evaluate((sel) => {
         });
     const filas = [...raiz.querySelectorAll('tr')].map(tr => [...tr.children].map(td => {
         const inp = td.querySelector('input:not([type=checkbox]):not([type=radio]):not([type=hidden])');
-        return { texto: limpio(td.textContent), valor: inp ? limpio(inp.value) : null };
+        const caja = td.querySelector('input[type=checkbox]');
+        return { texto: limpio(td.textContent), valor: inp ? limpio(inp.value) : null, ...(caja ? { marcado: caja.checked } : {}) };
     }));
     return { texto: limpio(raiz.innerText).slice(0, 2500), campos, filas };
 }, enModal ? MODAL : null).then(({ filas, ...r }) => ({ ...r, codigos: leerLineasPropuesta(filas) }));
 
 /**
  * Entra a cada asistente por su nombre (el «+» solo despliega una ayuda), lee lo
- * que muestra y vuelve a la lista. Ventana dentro de la página (PPM): se acepta
- * lo que propone el SII. Página (Honorarios): se sale con Volver. Ventana nueva
- * (Boletas de Ventas): se lee y se cierra, sin «Ingresa/Reemplaza» ni «Elimina».
+ * que muestra y vuelve a la lista. Ventana dentro de la página (PPM): se lee,
+ * se compara con el sistema (revisarPpm) y SOLO si es correcta se acepta; si no,
+ * se sale con Cancelar (Felipe, 15-12-2026). Página (Honorarios): se sale con
+ * Volver. Ventana nueva (Boletas de Ventas): se lee y se cierra, sin
+ * «Ingresa/Reemplaza» ni «Elimina».
  */
-export async function entrarAAsistentes(page, asistentes, { avisar = () => {}, foto = async () => {}, permitirFlujo = () => {} } = {}) {
+export async function entrarAAsistentes(page, asistentes, { avisar = () => {}, foto = async () => {}, permitirFlujo = () => {}, sistema = null } = {}) {
     const leidos = [];
     for (const [i, a] of asistentes.entries()) {
         avisar(`Entrando al asistente ${i + 1} de ${asistentes.length}: ${a.nombre}…`);
@@ -310,10 +313,18 @@ export async function entrarAAsistentes(page, asistentes, { avisar = () => {}, f
                 leidos.push(fila);
                 let salio = null;
                 if (enModal) {
-                    // La ventana del asistente se ACEPTA con lo que propone el SII
-                    // («Aceptar PPMO Neto Determinado», Felipe 14-12-2026). Si no
-                    // tiene «Aceptar…» o no se cierra, se sale con Cancelar.
-                    const aceptar = await page.evaluate((sel) => {
+                    // El PPM se ACEPTA («Aceptar PPMO Neto Determinado») solo si
+                    // lo que muestra coincide con el sistema; si no, Cancelar
+                    // (Felipe, 15-12-2026). Si no tiene «Aceptar…» o no se
+                    // cierra, también se sale con Cancelar.
+                    const esPpm = esVentanaPpm(a.nombre, contenido.codigos);
+                    if (esPpm) {
+                        fila.revisionPpm = revisarPpm(sistema, contenido.codigos);
+                        avisar(fila.revisionPpm.ok
+                            ? `«${a.nombre}»: coincide con el sistema, se acepta.`
+                            : `«${a.nombre}»: NO se acepta: ${fila.revisionPpm.motivos.join('; ')}.`);
+                    }
+                    const aceptar = esPpm && !fila.revisionPpm.ok ? null : await page.evaluate((sel) => {
                         const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.disabled; };
                         const raiz = [...document.querySelectorAll(sel)].filter(vis).pop();
                         const b = raiz && [...raiz.querySelectorAll('button, input[type=button]')]
@@ -547,6 +558,19 @@ export async function guardarFormulario(page, { permitirGuardar = () => {}, avis
     }
 }
 
+/** RCV y honorarios (motivoParaNoGuardar) más el PPM no aceptado, en un solo mensaje. */
+const frenoParaGuardar = (sistema, propuesta, asistentes) => {
+    const rcv = motivoParaNoGuardar(sistema, propuesta);
+    const ppm = asistentes.find(a => a.revisionPpm && !a.revisionPpm.ok)?.revisionPpm;
+    if (!rcv && !ppm) return null;
+    const textoPpm = ppm ? `el PPM no se aceptó: ${ppm.motivos.join('; ')}` : '';
+    return {
+        noCuadran: [...(rcv?.noCuadran || []), ...(ppm ? ['ppm'] : [])],
+        mensaje: rcv ? rcv.mensaje.replace(/\. Corrige/, `${ppm ? `; ${textoPpm}` : ''}. Corrige`)
+            : `${textoPpm}. Corrige los datos y vuelve a apretar «Iniciar».`,
+    };
+};
+
 /**
  * Pasos 2 a 6 sobre una página que ya está en «Declarar y Pagar F29».
  * Devuelve { yaDeclarado, mensaje }, { guardada, opciones, mensaje } o
@@ -595,7 +619,7 @@ export async function recorrerPropuesta(page, { mes, anio, avisar = () => {}, fo
         asistentes = await leerAsistentesDePagina(page);
         // «Cuántos salen y cuáles» (Felipe, 14-12-2026).
         avisar(`Asistentes de cálculo (${asistentes.length}): ${asistentes.map(a => `${a.nombre} ${a.realizado ? '✓ Realizado' : '✗ No realizado'}`).join(' · ') || 'ninguno'}`);
-        asistentes = await entrarAAsistentes(page, asistentes, { avisar, foto, permitirFlujo });
+        asistentes = await entrarAAsistentes(page, asistentes, { avisar, foto, permitirFlujo, sistema });
         if (!await clicYEsperar(page, ['Continuar'])) throw new Error('No se encontró el botón «Continuar».');
 
         // Ventana «IMPORTANTE»: marcar la confirmación y «no debo complementar».
@@ -638,8 +662,9 @@ export async function recorrerPropuesta(page, { mes, anio, avisar = () => {}, fo
     if (rutEmpresa && p.rut && soloDigitos(p.rut) !== soloDigitos(rutEmpresa)) {
         throw new Error(`El SII mostró la propuesta de otro RUT (${p.rut}).`);
     }
-    // Ventas, compras y honorarios deben coincidir con el SII antes de guardar.
-    const freno = guardar ? motivoParaNoGuardar(sistema, p) : null;
+    // Ventas, compras y honorarios deben coincidir con el SII antes de guardar,
+    // y el PPM tiene que haberse aceptado (15-12-2026).
+    const freno = guardar ? frenoParaGuardar(sistema, p, asistentes) : null;
     const guardadoSii = !guardar ? null
         : freno ? { guardado: false, bloqueado: true, noCuadran: freno.noCuadran, mensaje: freno.mensaje }
             : await guardarFormulario(page, { permitirGuardar, avisar, foto });

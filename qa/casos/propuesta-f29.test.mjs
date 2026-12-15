@@ -17,9 +17,14 @@ import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { recorrerPropuesta, clicPorTexto, bajarEstatico, ESTATICO_SII } from '../../src/services/propuestaF29Sii.js';
 import { calcularF29, extrasDeOrigen } from '../../src/lib/f29Calculo.js';
-import { montoSii, leerLineasPropuesta, totalDelMensaje, compararConPropuesta, compararComprasVentas, motivoParaNoGuardar } from '../../src/lib/propuestaF29.js';
+import { montoSii, leerLineasPropuesta, totalDelMensaje, compararConPropuesta, compararComprasVentas, motivoParaNoGuardar, revisarPpm, esVentanaPpm } from '../../src/lib/propuestaF29.js';
 
-const pagina = ({ yaDeclarado = false, guardada = false, vuelveAlPeriodo = false } = {}) => `<!DOCTYPE html><html><body>
+// HM SPA 11-2026 en el sistema, con la tasa cargada en la ficha: coincide con
+// la propuesta y con la ventana del PPM (captura de Felipe, 15-12-2026).
+const HM = { debito_fiscal: 583084, credito_compras: 574725, retencion_honorarios: 0,
+    base_ppm: 3068863, tasa_ppm: 0.125, ppm: 3836, tasa_ppm_fuente: 'ficha' };
+
+const pagina = ({ yaDeclarado = false, guardada = false, vuelveAlPeriodo = false, suspension = false, tasa = '0.125' } = {}) => `<!DOCTYPE html><html><body>
 <div id="p1">
   <p>Para comenzar, selecciona el periodo a declarar:</p>
   <label>Mes</label><select id="mes">${['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
@@ -50,7 +55,16 @@ const pagina = ({ yaDeclarado = false, guardada = false, vuelveAlPeriodo = false
 </div>
 <div id="mPpm" class="modal-dialog" style="display:none">
   <h4>Asistente Pago Provisional Mensual (PPM)</h4>
-  <table><tr><td>1ra Categoría Art. 84 a)</td><td>563</td><td><input value="20970100"></td><td>115</td><td><input value="0.125"></td><td>62</td><td><input value="26213"></td></tr></table>
+  <p>Ingresa la información relacionada al Pago Provisorio Mensual para el período <b>11-2026</b>:</p>
+  <table>
+    <tr><th></th><th colspan="2">Acogido a Suspensión PPM (Arts. 1°bis leyes 19.400 y 19.606)</th><th colspan="2">Monto Pérdida Art. 90</th><th colspan="2">Base Imponible</th>
+        <th colspan="2">Tasa</th><th colspan="2">Crédito/Tope Suspensión Zona Extrema</th><th colspan="2">PPM Neto Determinado</th></tr>
+    <tr><td>1ra Categoría Art. 84 a) y 14 D N° 3 letra (k) y 8 letra (a) numeral (viii)</td>
+        <td>750</td><td><input type="checkbox" ${suspension ? 'checked' : ''}></td><td>30</td><td><input value=""></td>
+        <td>563</td><td><input value="3068863" disabled></td><td>115</td><td><input value="${tasa}" disabled></td>
+        <td>68</td><td><input value=""></td><td>62</td><td><input value="3836" disabled></td></tr>
+    <tr><td>Otros Ingresos Base Imponible</td><td><input value=""></td></tr>
+  </table>
   <button id="cerrarPpm">Cancelar</button><button disabled>Deshacer</button><button id="aceptarPpm">Aceptar PPMO Neto Determinado</button>
 </div>
 <div id="pHon" style="display:none">
@@ -108,7 +122,7 @@ const pagina = ({ yaDeclarado = false, guardada = false, vuelveAlPeriodo = false
   };
   document.getElementById('declaraTu').onclick = (e) => { e.preventDefault(); ver('pg', false); ver('p2', true); };
   document.getElementById('aPpm').onclick = (e) => { e.preventDefault(); ver('mPpm', true); };
-  document.getElementById('cerrarPpm').onclick = () => ver('mPpm', false);
+  document.getElementById('cerrarPpm').onclick = () => { window.__canceloPpm = true; ver('mPpm', false); };
   document.getElementById('aceptarPpm').onclick = () => { window.__aceptoPpm = true; ver('mPpm', false); };
   // «Guardar Formulario» como un diálogo GWT: primero pregunta, después avisa.
   const dialogo = (txt, pregunta) => {
@@ -165,7 +179,7 @@ const abrir = async (opciones) => {
 describe('Robot de la propuesta F29 (copia local del SII)', () => {
     test('lee el total, las líneas y los asistentes, acepta el PPM, guarda y no envía', async () => {
         const page = await abrir();
-        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026 });
+        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema: HM });
         assert.equal(await page.evaluate(() => window.__periodo), 'Noviembre 2026');
         assert.equal(await page.evaluate(() => window.__sinCheck || false), false, 'marcó la confirmación antes de seguir');
         const p = r.propuesta;
@@ -185,7 +199,10 @@ describe('Robot de la propuesta F29 (copia local del SII)', () => {
         ]);
         const [ppm, bol, hon] = p.asistentes;
         assert.equal(ppm.enVentana, true);
-        assert.deepEqual([ppm.codigos['563'].valor, ppm.codigos['115'].valor, ppm.codigos['62'].valor], [20970100, 0.125, 26213], 'la tasa queda 0,125, no 125');
+        assert.deepEqual([ppm.codigos['563'].valor, ppm.codigos['115'].valor, ppm.codigos['62'].valor], [3068863, 0.125, 3836], 'la tasa queda 0,125, no 125');
+        assert.equal(ppm.codigos['750'].marcado, false, 'leyó la casilla de suspensión sin marcar');
+        assert.equal(ppm.revisionPpm.ok, true, 'base, tasa y PPM coinciden con el sistema');
+        assert.equal(await page.evaluate(() => window.__canceloPpm || false), false);
         assert.equal(bol.enVentanaNueva, true, 'vio la ventana nueva');
         assert.match(bol.texto, /RESUMEN EN REGISTRO DE VENTA/);
         assert.match(hon.texto, /Retención del período: 45\.000/);
@@ -239,7 +256,7 @@ describe('Robot de la propuesta F29 (copia local del SII)', () => {
 
     test('si ventas, compras u honorarios no coinciden, lee pero NO guarda', async () => {
         const page = await abrir();
-        const sistema = { debito_fiscal: 583084, credito_compras: 500000, retencion_honorarios: 0 };
+        const sistema = { ...HM, credito_compras: 500000 };
         const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema });
         assert.equal(r.propuesta.codigos['511'].valor, 574725, 'la propuesta igual se lee');
         assert.equal(r.propuesta.guardadoSii.guardado, false);
@@ -252,10 +269,76 @@ describe('Robot de la propuesta F29 (copia local del SII)', () => {
 
     test('si todo coincide con el SII, guarda', async () => {
         const page = await abrir();
-        const sistema = { debito_fiscal: 583084, credito_compras: 574725, retencion_honorarios: 0 };
-        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema });
+        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema: HM });
         assert.equal(r.propuesta.guardadoSii.guardado, true);
         assert.equal(await page.evaluate(() => window.__guardada || false), true);
+        await page.close();
+    });
+
+    // ── La ventana del PPM se acepta solo si es correcta (Felipe, 15-12-2026) ──
+    const sinAceptarPpm = async (page) => ({
+        acepto: await page.evaluate(() => window.__aceptoPpm || false),
+        cancelo: await page.evaluate(() => window.__canceloPpm || false),
+        guardo: await page.evaluate(() => window.__guardada || false),
+        envio: await page.evaluate(() => window.__enviada || false),
+    });
+
+    test('PPM · HM hoy (sin tasa propia): lee la ventana, Cancela, no guarda y dice la tasa del SII', async () => {
+        const page = await abrir();
+        const sistema = { ...HM, tasa_ppm: 0, ppm: 0, tasa_ppm_fuente: 'sin_dato' };
+        const avisos = [];
+        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema, avisar: (t) => avisos.push(t) });
+        assert.deepEqual(await sinAceptarPpm(page), { acepto: false, cancelo: true, guardo: false, envio: false });
+        const ppm = r.propuesta.asistentes[0];
+        assert.equal(ppm.aceptado, undefined);
+        assert.equal(ppm.revisionPpm.ok, false);
+        assert.equal(r.propuesta.total, 3836, 'la propuesta igual se lee');
+        assert.equal(r.propuesta.guardadoSii.bloqueado, true);
+        assert.deepEqual(r.propuesta.guardadoSii.noCuadran, ['ppm']);
+        assert.match(r.propuesta.guardadoSii.mensaje, /^el PPM no se aceptó: el sistema no tiene la tasa de PPM para confirmarla \(el SII propone 0,125 %\)/);
+        assert.match(r.propuesta.guardadoSii.mensaje, /vuelve a apretar «Iniciar»\.$/);
+        assert.ok(avisos.some(t => /NO se acepta/.test(t)));
+        await page.close();
+    });
+
+    test('PPM · la tasa vino de una propuesta anterior del SII: no cuenta como confirmada', async () => {
+        const page = await abrir();
+        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema: { ...HM, tasa_ppm_fuente: 'sii' } });
+        assert.deepEqual(await sinAceptarPpm(page), { acepto: false, cancelo: true, guardo: false, envio: false });
+        assert.deepEqual(r.propuesta.guardadoSii.noCuadran, ['ppm']);
+        await page.close();
+    });
+
+    test('PPM · la tasa de la ficha es otra: Cancela y lo explica', async () => {
+        const page = await abrir();
+        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema: { ...HM, tasa_ppm: 0.25, ppm: 7672 } });
+        assert.deepEqual(await sinAceptarPpm(page), { acepto: false, cancelo: true, guardo: false, envio: false });
+        assert.match(r.propuesta.guardadoSii.mensaje, /la tasa no coincide \(sistema 0,25 %, SII 0,125 %\)/);
+        await page.close();
+    });
+
+    test('PPM · el SII trae la suspensión (750) marcada: no la acepta', async () => {
+        const page = await abrir({ suspension: true });
+        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema: HM });
+        assert.deepEqual(await sinAceptarPpm(page), { acepto: false, cancelo: true, guardo: false, envio: false });
+        assert.equal(r.propuesta.asistentes[0].codigos['750'].marcado, true);
+        assert.match(r.propuesta.guardadoSii.mensaje, /Acogido a Suspensión PPM» \(750\)/);
+        await page.close();
+    });
+
+    test('PPM · compras y PPM mal a la vez: un solo mensaje con los dos', async () => {
+        const page = await abrir();
+        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema: { ...HM, credito_compras: 500000, tasa_ppm_fuente: 'sin_dato' } });
+        assert.deepEqual(r.propuesta.guardadoSii.noCuadran, ['compras', 'ppm']);
+        assert.match(r.propuesta.guardadoSii.mensaje, /^no coinciden las compras .*; el PPM no se aceptó: .*\. Corrige los datos y vuelve a apretar «Iniciar»\.$/);
+        await page.close();
+    });
+
+    test('PPM · sin cálculo del sistema (solo leer) no acepta a ciegas', async () => {
+        const page = await abrir();
+        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, guardar: false });
+        assert.deepEqual(await sinAceptarPpm(page), { acepto: false, cancelo: true, guardo: false, envio: false });
+        assert.equal(r.propuesta.total, 3836);
         await page.close();
     });
 
@@ -284,6 +367,21 @@ describe('Robot de la propuesta F29 (copia local del SII)', () => {
 });
 
 describe('Propuesta F29 · funciones puras', () => {
+    test('revisarPpm: lo que se compara y con qué tolerancia', () => {
+        const ventana = (o = {}) => ({ 750: { valor: null, marcado: false }, 30: { valor: null }, 563: { valor: 3068863 }, 115: { valor: 0.125 }, 62: { valor: 3836 }, ...o });
+        assert.deepEqual(revisarPpm(HM, ventana()).motivos, []);
+        assert.equal(revisarPpm({ ...HM, base_ppm: 3068863 - 80 }, ventana()).ok, true, 'hasta $100 en la base es redondeo boleta a boleta');
+        assert.match(revisarPpm({ ...HM, base_ppm: 3000000 }, ventana()).motivos[0], /la base imponible no coincide \(sistema \$3\.000\.000, SII \$3\.068\.863\)/);
+        assert.match(revisarPpm({ ...HM, tasa_ppm_fuente: 'manual' }, ventana()).motivos.join(), /^$/, 'la tasa escrita a mano sí es propia');
+        assert.match(revisarPpm(HM, ventana({ 62: { valor: 3900 } })).motivos[0], /el PPM no coincide \(sistema \$3\.836, SII \$3\.900\)/);
+        assert.match(revisarPpm(HM, ventana({ 30: { valor: 1500000 } })).motivos[0], /pérdida Art\. 90 \(30\) por \$1\.500\.000/);
+        assert.equal(revisarPpm(null, ventana()).ok, false);
+        assert.equal(revisarPpm(HM, ventana({ 115: { valor: null } })).ok, false, 'sin tasa del SII no hay qué aceptar');
+        assert.ok(esVentanaPpm('Asistente Pago Provisional Mensual(PPM)'));
+        assert.ok(esVentanaPpm('Otra', { 563: {}, 115: {} }));
+        assert.ok(!esVentanaPpm('Boletas de Honorarios', {}));
+    });
+
     test('los scripts de zeus.sii.cl se bajan con reintentos si se corta la conexión (MR. PASTA, en vivo)', async () => {
         const url = 'https://zeus.sii.cl/admin/responsive_barranav.js';
         assert.ok(ESTATICO_SII.test(url));

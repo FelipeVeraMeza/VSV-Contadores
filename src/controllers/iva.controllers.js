@@ -14,7 +14,8 @@
 //   · impuesto único: las liquidaciones aprobadas de Remuneraciones;
 //   · remanente: el que dejó la declaración del mes anterior;
 //   · tasa de PPM: la ficha tributaria del cliente;
-//   · honorarios: a mano (el robot de boletas recibidas es Fase 2).
+//   · honorarios: las boletas recibidas del SII (honorario_recibido). Desde el
+//     15-12-2026 «Extraer del SII» del F29 también las trae, mes a mes.
 // Todo se puede ajustar a mano; el ajuste pide motivo y queda en el historial.
 //
 // SU MUNDO: cada consulta va acotada a la organización del usuario y, si entra
@@ -44,6 +45,8 @@ import { sinReintento as sinReintentoSii, explicar as explicarFallaSii } from '.
 import { cargarJSONaBD } from '../components/contabilidad/scripts/subir_documentos_db.mjs';
 import { credencialesSiiDeEmpresa } from '../utils/credencialesSii.js';
 import { leerPropuestaF29Sii } from '../services/propuestaF29Sii.js';
+import { ejecutarRobotBheRecibidas } from '../sii_core/sii_boleta_honorarios/bheRecibidas.mjs';
+import { guardarHonorariosSii } from '../services/honorariosSii.js';
 import { compararConPropuesta, compararComprasVentas } from '../lib/propuestaF29.js';
 import {
     estadoSincronizacion, comenzarSincronizacion, avanzarSincronizacion, terminarSincronizacion,
@@ -556,10 +559,12 @@ export const leerPropuestaSiiF29 = async (req, res) => {
             const t0 = Date.now();
             // Nuestras cifras al día (compras y ventas del RCV, boletas de
             // honorarios): si no coinciden con el SII el robot no guarda.
-            let sistema = d;
+            // La ventana del PPM se acepta solo si coincide (15-12-2026): el robot
+            // necesita saber si la tasa es nuestra (ficha / a mano) o vino del SII.
+            let sistema = { ...d, tasa_ppm_fuente: d.origen?.tasa_ppm?.fuente || null };
             try {
                 const fresco = await recalcularDeclaracion(d, reqCopia);
-                sistema = { ...d, ...fresco.entrada, ...fresco.calc };
+                sistema = { ...d, ...fresco.entrada, ...fresco.calc, tasa_ppm_fuente: fresco.origen?.tasa_ppm?.fuente || null };
             } catch (e) {
                 console.warn('⚠️ [IVA] Se compara con el cálculo guardado:', e.message);
             }
@@ -1426,6 +1431,34 @@ export const refrescarF29TrasDescarga = async (empresaId, periodos = [], req = n
     return tocadas;
 };
 
+/**
+ * BOLETAS DE HONORARIOS DEL MES, AL EXTRAER EL F29 (15-12-2026)
+ * Sin ellas el 151 sale $0 y, si el cliente recibió boletas, el robot de la
+ * propuesta no guarda (MR. PASTA 11-2026: SII $7.198, sistema $0). Antes solo
+ * las traía «Extraer del SII» de Contabilidad. Nunca lanza: si falla, es un
+ * aviso y la extracción del RCV sigue valiendo.
+ */
+const traerHonorariosDelMes = async (empresaId, cred, mes, anio, etiqueta) => {
+    const out = { leidas: 0, nuevas: 0, avisos: [] };
+    try {
+        const r = await ejecutarRobotBheRecibidas({
+            rutLogin: cred.rutLogin, clave: cred.clave, rutEmpresa: cred.rutEmpresa, meses: [{ anio, mes }], etiqueta,
+            onMesListo: async ({ boletas }) => {
+                const g = await guardarHonorariosSii(empresaId, boletas);
+                out.leidas += boletas.length;
+                out.nuevas += g.nuevas;
+                if (g.anuladasContabilizadas.length) {
+                    out.avisos.push(`El SII anuló boletas de honorarios ya contabilizadas: ${g.anuladasContabilizadas.join(', ')}. Revisa sus asientos.`);
+                }
+            },
+        });
+        if (!r.success) out.avisos.push(`No se pudieron leer las boletas de honorarios: ${r.error}`);
+    } catch (e) {
+        out.avisos.push(`No se pudieron guardar las boletas de honorarios: ${e.message}`);
+    }
+    return out;
+};
+
 export const extraerF29 = async (req, res) => {
     try {
         const { ids } = req.body || {};
@@ -1504,6 +1537,11 @@ export const extraerF29 = async (req, res) => {
                             carga = await cargarJSONaBD(d.empresa_id, r.documentos);
                             if (!carga) throw new Error('Se extrajo del SII pero falló la escritura en la base.');
                             await pool.query(`UPDATE f29_declaracion SET extraido_at = now() WHERE id = $1`, [d.id]);
+                            // Las boletas de honorarios del mismo mes, antes de recalcular.
+                            avanzarSincronizacion('f29', estado.actual, `${nombre}: boletas de honorarios (${estado.actual} de ${estado.total})`);
+                            const hon = await traerHonorariosDelMes(d.empresa_id, cred, mes, anio, `las boletas de honorarios de ${nombre}`);
+                            carga.honorarios = hon.leidas;
+                            r.avisos = [...(r.avisos || []), ...hon.avisos];
                         }
                         const { rows: [fresca] } = await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [d.id]);
                         const calc = await recalcularDeclaracion(fresca, reqCopia);
@@ -1517,7 +1555,7 @@ export const extraerF29 = async (req, res) => {
                                 // `omitidos`: los que ya estaban guardados. Sin él,
                                 // «compras: 0» se leía como «no trajo nada» (A&L
                                 // nov., 10-12: trajo 2 que ya estaban).
-                                detalle: { compras: carga.compras, ventas: carga.ventas, omitidos: carga.omitidos || 0, resumenes: carga.resumenes, errores: carga.errores || 0, avisos: r.avisos || [],
+                                detalle: { compras: carga.compras, ventas: carga.ventas, honorarios: carga.honorarios ?? null, omitidos: carga.omitidos || 0, resumenes: carga.resumenes, errores: carga.errores || 0, avisos: r.avisos || [],
                                            ...(carga.reutilizado ? { reutilizado: true, descargado_at: carga.descargadoAt } : {}) },
                             });
                             await cli.query('COMMIT');

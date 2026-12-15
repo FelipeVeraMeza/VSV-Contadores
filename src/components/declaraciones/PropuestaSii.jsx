@@ -12,7 +12,7 @@ import { Copy, Check, Play, Loader2 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { compararConPropuesta, compararComprasVentas, TOLERANCIA_RCV } from '@/lib/propuestaF29';
 import { FALLA_EXTRACCION } from '@/lib/declaraciones';
-import { leerPropuestaSiiApi, progresoPropuestaSiiApi, leerOFallar } from '@/services/declaracionesService';
+import { leerPropuestaSiiApi, progresoPropuestaSiiApi, guardarTasasPpmApi, leerOFallar } from '@/services/declaracionesService';
 import { clp, Seccion, Boton } from './comunes';
 
 const fechaHora = (v) => (v ? new Date(v).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
@@ -99,6 +99,21 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
     const otras = conSii ? Object.entries(propuesta.codigos || {}).filter(([c]) => !nuestros.has(c)) : [];
     const sinHacer = (conSii && propuesta.asistentes || []).filter(a => !a.realizado);
     const rcv = conSii ? compararComprasVentas(completa, propuesta) : null;
+    // LA VENTANA DEL PPM (15-12-2026): el robot la acepta solo si coincide.
+    const ppmSii = conSii ? (propuesta.asistentes || []).find(a => a.revisionPpm)?.revisionPpm : null;
+    const tasaSinConfirmar = ppmSii && !ppmSii.ok && ppmSii.sii?.tasa != null
+        && (ppmSii.motivos || []).some(m => /no tiene la tasa/.test(m));
+    const [usandoTasa, setUsandoTasa] = useState(false);
+    const usarTasaSii = async () => {
+        setUsandoTasa(true);
+        try {
+            await leerOFallar(guardarTasasPpmApi(sid, d.periodo, [{ empresaId: d.empresaId, tasa: ppmSii.sii.tasa }]));
+            toast({ title: `Tasa ${String(ppmSii.sii.tasa).replace('.', ',')} % guardada en la ficha`, description: 'Vuelve a apretar «Iniciar»: ahora el robot puede confirmar el PPM.' });
+            onLeida?.();
+        } catch (e) {
+            toast({ variant: 'destructive', title: 'No se pudo guardar la tasa', description: e.message });
+        } finally { setUsandoTasa(false); }
+    };
 
     return (
         <Seccion titulo="Para copiar al SII" extra={
@@ -106,7 +121,7 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
                 <span className="text-[11px] text-slate-400">Clic en una línea para copiar el monto</span>
                 {esAdmin && (leyendo !== null
                     ? <span className="inline-flex items-center gap-1.5 text-[12px] text-slate-600"><Loader2 size={13} className="animate-spin" /> {leyendo}</span>
-                    : <Boton primario onClick={leer} title="Entra al SII con el RUT y la clave de la empresa, acepta los asistentes, confirma, lee la propuesta y guarda el formulario. Nunca lo envía.">
+                    : <Boton primario onClick={leer} title="Entra al SII con el RUT y la clave de la empresa, revisa el PPM y lo acepta solo si coincide, confirma, lee la propuesta y guarda el formulario si todo coincide. Nunca lo envía.">
                         <Play size={13} /> Iniciar
                     </Boton>)}
             </span>
@@ -147,6 +162,36 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
                     </Franja>
                 )}
             </div>
+            {ppmSii && (
+                <div className="mb-3 rounded-lg border border-[#efe8dd]">
+                    <div className="flex items-center gap-3 px-3 py-1.5 border-b border-[#f5f0e8] text-[12px]">
+                        <span className="flex-1 font-medium text-slate-800">PPM contra el SII</span>
+                        <span className={ppmSii.ok ? 'text-emerald-700' : 'text-red-700 font-medium'}>
+                            {ppmSii.ok ? 'Coincide: el robot lo aceptó' : 'No se aceptó (Cancelar)'}
+                        </span>
+                    </div>
+                    {[['Base imponible', '563', completa.base_ppm, ppmSii.sii?.base, clp],
+                        ['Tasa', '115', completa.tasa_ppm, ppmSii.sii?.tasa, (v) => `${String(v).replace('.', ',')} %`],
+                        ['PPM neto determinado', '62', completa.ppm, ppmSii.sii?.ppm, clp]].map(([t, cod, nuestro, sii, fmt]) => (
+                        <div key={cod} className="flex items-center gap-3 px-3 py-1 text-[12px] border-b border-[#f5f0e8]">
+                            <span className="flex-1 text-slate-700">{t} <span className="text-slate-400">[{cod}]</span></span>
+                            <span className="w-28 text-right tabular-nums text-slate-900">{fmt(nuestro ?? 0)}</span>
+                            <span className="w-28 text-right tabular-nums text-slate-500">{sii == null ? '—' : fmt(sii)}</span>
+                        </div>
+                    ))}
+                    {!ppmSii.ok && (
+                        <div className="flex items-start gap-3 px-3 py-1.5 text-[12px] text-slate-700">
+                            <span className="flex-1">{(ppmSii.motivos || []).join('; ')}.</span>
+                            {tasaSinConfirmar && esAdmin && (
+                                <Boton onClick={usarTasaSii} cargando={usandoTasa}
+                                    title="Guarda la tasa que propone el SII en la ficha del cliente. Confírmala antes: rige para este mes y los siguientes.">
+                                    Usar {String(ppmSii.sii.tasa).replace('.', ',')} % en la ficha
+                                </Boton>
+                            )}
+                        </div>
+                    )}
+                </div>
+            )}
             {rcv && (
                 <div className="mb-3 rounded-lg border border-[#efe8dd]">
                     <div className="flex items-center gap-3 px-3 py-1.5 border-b border-[#f5f0e8] text-[12px]">

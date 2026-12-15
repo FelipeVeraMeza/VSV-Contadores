@@ -93,6 +93,21 @@ El robot guardó 75 líneas de la propuesta en `f29_propuesta_linea`, más tres 
 | Si zeus.sii.cl corta un script, el robot lo baja de nuevo (hasta 4 intentos). | (este cambio) |
 | Probado en vivo con una segunda empresa (MR. PASTA): ventas y compras cuadran, honorarios no, y el robot **no guardó**. | (este cambio) |
 | 22 pruebas automáticas contra una copia local del SII. | 66de25a |
+| **El PPM se acepta solo si es correcto** (Felipe, 15-12-2026: «debe solo leer y ver si la información es correcta nomás y en ese caso aceptar»). El robot lee la ventana y compara: 750 sin marcar, 30 vacío, base 563 contra nuestras ventas netas + exentas (hasta $100), tasa 115 contra la de la ficha o la escrita a mano, y PPM 62 (hasta $10). Si algo no coincide, aprieta «Cancelar», sigue leyendo la propuesta y **no guarda**. Una tasa que el sistema sacó de una propuesta anterior del SII no cuenta como confirmada. | (este cambio) |
+| En «Para el SII», bloque «PPM contra el SII» con botón «Usar 0,125 % en la ficha» cuando lo único que falta es confirmar la tasa (cumple RF13). | (este cambio) |
+| «Extraer del SII» del F29 trae también las boletas de honorarios recibidas del mes, antes de recalcular. | (este cambio) |
+
+### Caso HM SPA, noviembre 2026 (propuesta del SII del 15-12-2026)
+
+| Código | SII | Sistema | ¿Coincide? | Por qué |
+|---|---|---|---|---|
+| 538 | 583.084 | 583.084 | ✅ | |
+| 511 (520 − 528) | 574.725 | 574.725 | ✅ | |
+| 504 | 2.326.752 | 630.237 | ❌ | Nuestro primer F29 es de septiembre 2026 y partió con remanente 0: falta lo que el cliente traía de antes. |
+| 77 | 2.318.393 | 621.878 | ❌ | Arrastra el 504. |
+| 563 | 3.068.863 | 3.068.863 | ✅ | |
+| 115 | 0,125 % | sin tasa | ❌ | 0 fichas tributarias en la base. |
+| 62 / 91 | 3.836 | 0 | ❌ | Sin tasa. Con el robot nuevo el PPM **no se acepta** hasta confirmar la tasa. |
 
 ---
 
