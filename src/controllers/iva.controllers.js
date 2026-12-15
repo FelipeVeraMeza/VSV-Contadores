@@ -580,6 +580,9 @@ export const leerPropuestaSiiF29 = async (req, res) => {
                 const { rows: [actual] } = await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [d.id]);
                 await guardarLecturaPropuesta(actual || d, reqCopia, r, { duracionMs: Date.now() - t0 });
                 if (r.ok && r.propuesta) {
+                    // La tasa del SII a la ficha ANTES de recalcular: así el PPM del
+                    // sistema queda con la misma tasa que aceptó el robot.
+                    await guardarTasaDelSii(actual || d, r.propuesta.asistentes, reqCopia);
                     const nuevo = await recalcularConPropuesta(d.id, reqCopia);
                     if (nuevo !== null) estado.totalSistema = nuevo;
                 }
@@ -1838,6 +1841,49 @@ export const tasasPpmF29 = async (req, res) => {
 // Body: { periodo: 'AAAA-MM', tasas: [{ empresaId, tasa }] }.
 // Solo recalcula las que siguen abiertas a cambios (pendiente y datos listos).
 // Una «guardada» ya se copió al SII: se informa para que se corrija allá.
+/**
+ * La tasa de PPM a la ficha tributaria, desde `periodo` en adelante. Si la que
+ * había regía «desde» un mes posterior, se borra ese «desde». La usan «Tasas de
+ * PPM» / «Usar X % en la ficha» y el robot de la propuesta (la tasa del SII).
+ */
+const escribirTasaEnFicha = async (db, { empresaId, organizacionId, tasa, usuarioId, periodo }) => {
+    // Último día real del mes: «2026-11-31» no existe y Postgres lo rechaza
+    // (15-12-2026: «Usar 0,125 % en la ficha» fallaba en todo mes de 30 días).
+    const [a, m] = periodo.split('-').map(Number);
+    const fin = `${periodo}-${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, '0')}`;
+    await db.query(
+        `INSERT INTO empresa_ficha_tributaria (empresa_id, organizacion_id, tasa_ppm, tasa_ppm_origen, updated_por)
+         VALUES ($1, $2, $3, 'sii', $4)
+         ON CONFLICT (empresa_id) DO UPDATE SET
+            tasa_ppm = EXCLUDED.tasa_ppm,
+            tasa_ppm_origen = COALESCE(empresa_ficha_tributaria.tasa_ppm_origen, 'sii'),
+            tasa_ppm_desde = CASE WHEN empresa_ficha_tributaria.tasa_ppm_desde > $5::date
+                                  THEN NULL ELSE empresa_ficha_tributaria.tasa_ppm_desde END,
+            updated_por = EXCLUDED.updated_por, updated_at = now()`,
+        [empresaId, organizacionId, tasa, usuarioId || null, fin]);
+};
+
+/**
+ * Después de «Iniciar»: si el robot aceptó la ventana del PPM con una tasa del
+ * SII, esa tasa queda en la ficha (Felipe, 15-12-2026: «la tasa que me dé el
+ * SII, esa se guarda»). Devuelve la tasa guardada o null. Nunca lanza.
+ */
+export const guardarTasaDelSii = async (d, asistentes, req) => {
+    try {
+        const rev = (asistentes || []).find(a => a?.revisionPpm)?.revisionPpm;
+        const tasa = rev?.ok ? rev.tasaParaFicha : null;
+        if (tasa == null || !(tasa >= 0 && tasa <= 50)) return null;
+        const periodo = periodoDeFila(d);
+        await escribirTasaEnFicha(pool, { empresaId: d.empresa_id, organizacionId: d.organizacion_id, tasa, usuarioId: req.user?.usuarioId, periodo });
+        await registrar(req, { modulo: 'iva', accion: 'ficha', entidad: 'empresa', entidadId: d.empresa_id,
+            descripcion: `Tasa de PPM ${String(tasa).replace('.', ',')} % tomada del SII (propuesta del F29 de ${nombrePeriodo(periodo)})` });
+        return tasa;
+    } catch (e) {
+        console.error('❌ [IVA] No se pudo guardar la tasa de PPM del SII en la ficha:', e.message);
+        return null;
+    }
+};
+
 export const guardarTasasPpmF29 = async (req, res) => {
     try {
         const periodo = leerPeriodo(req.body?.periodo);
@@ -1859,7 +1905,6 @@ export const guardarTasasPpmF29 = async (req, res) => {
         }
         if (!limpias.length) return res.status(400).json({ success: false, message: 'No llegó ninguna tasa escrita.' });
 
-        const fin = `${periodo}-31`;
         const r = { guardadas: 0, recalculadas: 0, yaGuardadasEnSii: [], rechazadas: [] };
         for (const { empresaId, tasa } of limpias) {
             const emp = await empresaPermitida(req, empresaId);
@@ -1869,16 +1914,7 @@ export const guardarTasasPpmF29 = async (req, res) => {
                 await cli.query('BEGIN');
                 // Si la tasa anterior regía «desde» un mes posterior, se borra el
                 // «desde»: la que se escribe ahora es para este mes en adelante.
-                await cli.query(
-                    `INSERT INTO empresa_ficha_tributaria (empresa_id, organizacion_id, tasa_ppm, tasa_ppm_origen, updated_por)
-                     VALUES ($1, $2, $3, 'sii', $4)
-                     ON CONFLICT (empresa_id) DO UPDATE SET
-                        tasa_ppm = EXCLUDED.tasa_ppm,
-                        tasa_ppm_origen = COALESCE(empresa_ficha_tributaria.tasa_ppm_origen, 'sii'),
-                        tasa_ppm_desde = CASE WHEN empresa_ficha_tributaria.tasa_ppm_desde > $5::date
-                                              THEN NULL ELSE empresa_ficha_tributaria.tasa_ppm_desde END,
-                        updated_por = EXCLUDED.updated_por, updated_at = now()`,
-                    [empresaId, emp.organizacion_id, tasa, req.user?.usuarioId || null, fin]);
+                await escribirTasaEnFicha(cli, { empresaId, organizacionId: emp.organizacion_id, tasa, usuarioId: req.user?.usuarioId, periodo });
                 await cli.query('COMMIT');
                 r.guardadas++;
             } catch (e) {

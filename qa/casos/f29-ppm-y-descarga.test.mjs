@@ -119,6 +119,35 @@ describe('Tasa de PPM (código 115)', () => {
         const c = l.data.clientes.find(x => x.empresaId === ctx.empresa);
         assert.deepEqual([c.fuente, c.tasa], ['ficha', 0.25]);
     });
+
+    test('en un mes de 30 días también se guarda (15-12-2026: «2026-11-31» botaba todo)', async (t) => {
+        if (!listo(t)) return;
+        // Noviembre no tiene F29 de esta empresa: solo se escribe la ficha.
+        const r = await llamar(iva.guardarTasasPpmF29, ctx.yo, { body: { periodo: '2026-11', tasas: [{ empresaId: ctx.empresa, tasa: '0,125' }] } });
+        assert.equal(r.code, 200, JSON.stringify(r.data));
+        assert.equal(r.data.guardadas, 1);
+        const { rows: [f] } = await pool.query(`SELECT tasa_ppm FROM empresa_ficha_tributaria WHERE empresa_id = $1`, [ctx.empresa]);
+        assert.equal(Number(f.tasa_ppm), 0.125);
+        const feb = await llamar(iva.guardarTasasPpmF29, ctx.yo, { body: { periodo: '2027-02', tasas: [{ empresaId: ctx.empresa, tasa: '0,125' }] } });
+        assert.equal(feb.code, 200, 'febrero (28 días) también');
+    });
+
+    test('tras «Iniciar», la tasa que aceptó el robot queda en la ficha (manda la del SII)', async (t) => {
+        if (!listo(t)) return;
+        const d = await decl();
+        const req = reqDe(ctx.yo);
+        const ficha = async () => Number((await pool.query(`SELECT tasa_ppm FROM empresa_ficha_tributaria WHERE empresa_id = $1`, [ctx.empresa])).rows[0]?.tasa_ppm);
+        // No aceptado, o sin tasa (sin ventas): no se toca la ficha.
+        assert.equal(await iva.guardarTasaDelSii(d, [{ revisionPpm: { ok: false, tasaParaFicha: 1 } }], req), null);
+        assert.equal(await iva.guardarTasaDelSii(d, [{ revisionPpm: { ok: true, tasaParaFicha: null } }], req), null);
+        assert.equal(await iva.guardarTasaDelSii(d, [{ nombre: 'Boletas' }], req), null);
+        assert.equal(await ficha(), 0.125, 'sigue la de antes');
+        // Aceptado con otra tasa del SII: queda esa.
+        assert.equal(await iva.guardarTasaDelSii(d, [{ nombre: 'Boletas' }, { revisionPpm: { ok: true, tasaParaFicha: 0.5 } }], req), 0.5);
+        assert.equal(await ficha(), 0.5);
+        const { rows } = await pool.query(`SELECT descripcion FROM bitacora_sistema WHERE entidad_id = $1 AND descripcion LIKE '%tomada del SII%'`, [String(ctx.empresa)]);
+        assert.equal(rows.length, 1, 'queda en la bitácora');
+    });
 });
 
 describe('Descargar del SII una sola vez', () => {

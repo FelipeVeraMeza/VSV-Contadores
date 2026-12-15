@@ -168,13 +168,18 @@ export const motivoParaNoGuardar = (sistema, propuesta) => {
  *   30  pérdida Art. 90             debe venir vacía
  *   563 base imponible              ↔ ventas netas + exentas (redondeo: medio
  *                                     peso por documento, mínimo $100)
- *   115 tasa                        ↔ la de la FICHA o la escrita a mano. Si el
- *                                     sistema no tiene tasa propia (o la sacó de
- *                                     una propuesta anterior del SII), no hay
- *                                     con qué confirmarla: no se acepta.
- *   62  PPM neto determinado        ↔ el PPM del sistema (hasta $10)
+ *   115 tasa                        MANDA LA DEL SII (Felipe, 15-12-2026: «la
+ *                                     tasa no va por predeterminada… la que me dé
+ *                                     el SII, esa se guarda»). Se acepta aunque
+ *                                     la ficha diga otra, y después del robot se
+ *                                     guarda en la ficha. Solo frena si alguien
+ *                                     escribió A MANO una distinta en este mes.
+ *   Sin ventas (563 = 0 y 62 = 0)   el SII no muestra tasa: se acepta igual,
+ *                                     no hay PPM que pagar.
+ *   62  PPM neto determinado        ↔ nuestra base × la tasa del SII (hasta $10)
  * `sistema` trae base_ppm, tasa_ppm, ppm y tasa_ppm_fuente ('ficha', 'manual',
- * 'sii', 'sin_dato'). Devuelve { ok, motivos: [texto], sii: lo leído }.
+ * 'sii', 'sin_dato'). Devuelve { ok, motivos: [texto], sii: lo leído,
+ * tasaParaFicha: la tasa del SII si hay que guardarla en la ficha, o null }.
  */
 export const TOLERANCIA_BASE_PPM = 100;
 /**
@@ -184,14 +189,13 @@ export const TOLERANCIA_BASE_PPM = 100;
  * 51.927.596 contra SII 51.927.479 (+117). Mínimo $100; medio peso por documento.
  */
 export const toleranciaBasePpm = (documentos) => Math.max(TOLERANCIA_BASE_PPM, Math.ceil((Number(documentos) || 0) / 2));
-const FUENTES_TASA_PROPIA = new Set(['ficha', 'manual']);
 const tasaTxt = (t) => `${String(t).replace('.', ',')} %`;
 
 export const revisarPpm = (sistema, codigos = {}) => {
     const v = (k) => codigos[k]?.valor ?? null;
     const sii = { base: v('563'), tasa: v('115'), ppm: v('62'), suspension: codigos['750']?.marcado === true, perdida: v('30') };
     const motivos = [];
-    if (!sistema) return { ok: false, motivos: ['no hay cálculo del sistema para compararlo'], sii };
+    if (!sistema) return { ok: false, motivos: ['no hay cálculo del sistema para compararlo'], sii, tasaParaFicha: null };
     if (sii.suspension) motivos.push('el SII marca «Acogido a Suspensión PPM» (750) y el sistema no');
     if (sii.perdida) motivos.push(`el SII trae pérdida Art. 90 (30) por ${pesos(sii.perdida)}`);
     const base = Math.round(Number(sistema.base_ppm) || 0);
@@ -200,21 +204,31 @@ export const revisarPpm = (sistema, codigos = {}) => {
     else if (Math.abs(base - sii.base) > tolBase) {
         motivos.push(`la base imponible no coincide (sistema ${pesos(base)}, SII ${pesos(sii.base)}; hasta ${pesos(tolBase)} sería redondeo)`);
     }
+    if (motivos.length) return { ok: false, motivos, sii, tasaParaFicha: null };
+
+    // Sin ventas: el SII deja la tasa en blanco y el PPM en 0. Nada que pagar.
+    if (sii.base === 0 && !sii.ppm) return { ok: true, motivos, sii, tasaParaFicha: null };
+
+    if (sii.tasa === null) {
+        motivos.push(`el SII no muestra la tasa (115) con una base de ${pesos(sii.base)}`);
+        return { ok: false, motivos, sii, tasaParaFicha: null };
+    }
     const tasa = Number(sistema.tasa_ppm) || 0;
-    const tasaPropia = FUENTES_TASA_PROPIA.has(sistema.tasa_ppm_fuente);
-    if (sii.tasa === null) motivos.push('el SII no muestra la tasa (115)');
-    else if (!tasaPropia) {
-        motivos.push(`el sistema no tiene la tasa de PPM para confirmarla (el SII propone ${tasaTxt(sii.tasa)}): si es correcta, cárgala en la ficha del cliente`);
-    } else if (Math.abs(tasa - sii.tasa) > 0.0001) {
-        motivos.push(`la tasa no coincide (sistema ${tasaTxt(tasa)}, SII ${tasaTxt(sii.tasa)})`);
+    const distinta = Math.abs(tasa - sii.tasa) > 0.0001;
+    // Escrita a mano en ESTE mes y distinta: alguien la cambió a propósito.
+    if (distinta && sistema.tasa_ppm_fuente === 'manual') {
+        motivos.push(`la tasa escrita a mano (${tasaTxt(tasa)}) no es la del SII (${tasaTxt(sii.tasa)}): bórrala o corrígela`);
+        return { ok: false, motivos, sii, tasaParaFicha: null };
     }
-    // El PPM solo se compara si base y tasa ya cuadran: si no, la diferencia ya está dicha.
-    if (!motivos.length) {
-        const ppm = Math.round(Number(sistema.ppm) || 0);
-        if (sii.ppm === null) motivos.push('el SII no muestra el PPM (62)');
-        else if (Math.abs(ppm - sii.ppm) > TOLERANCIA_RCV) motivos.push(`el PPM no coincide (sistema ${pesos(ppm)}, SII ${pesos(sii.ppm)})`);
+    // El PPM, con nuestra base y la tasa del SII.
+    const ppm = Math.round(base * sii.tasa / 100);
+    if (sii.ppm === null) motivos.push('el SII no muestra el PPM (62)');
+    else if (Math.abs(ppm - sii.ppm) > TOLERANCIA_RCV) {
+        motivos.push(`el PPM no coincide (sistema ${pesos(ppm)} = ${pesos(base)} × ${tasaTxt(sii.tasa)}, SII ${pesos(sii.ppm)})`);
     }
-    return { ok: motivos.length === 0, motivos, sii };
+    const ok = motivos.length === 0;
+    const tasaParaFicha = ok && (distinta || sistema.tasa_ppm_fuente !== 'ficha') ? sii.tasa : null;
+    return { ok, motivos, sii, tasaParaFicha };
 };
 
 /** ¿Es la ventana del PPM? Por su nombre o porque trae la base (563) y la tasa (115). */
