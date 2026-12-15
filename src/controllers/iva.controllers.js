@@ -77,18 +77,20 @@ const FUENTE_MANUAL = 'manual';
 // ---------------------------------------------------------------------------
 // LA CARTERA DEL MES · a quién hay que declararle
 // ---------------------------------------------------------------------------
-// Misma vara que el Cobro del Mes para «cliente activo» (en cartera, activo, no
-// creado por un usuario Cliente) más la ficha: si la ficha dice que no declara,
-// no declara; sin ficha, se respeta el «NO DECLAR» que ya tenga la empresa.
+// Nunca una empresa creada por un usuario Cliente. Después, la ficha manda:
+// con ficha, declara si la ficha dice «declara F29», aunque la empresa esté
+// inactiva o fuera de cartera (15-12-2026: «la lista que manda es esta»; hay
+// clientes de F29 que siguen inactivos para el cobro). Sin ficha, la misma vara
+// que el Cobro del Mes (en cartera y activa) y se respeta el «NO DECLARAR».
 const SQL_CARTERA_F29 = `
-    e.en_cartera IS NOT FALSE
-    AND e.activo IS NOT FALSE
-    AND (
+    (
         SELECT u.rol::text FROM audita a JOIN usuario u ON a.usuario_id = u.id
          WHERE a.empresa_id = e.id ORDER BY a.fecha_asignacion ASC LIMIT 1
     ) IS DISTINCT FROM 'Cliente'
-    AND (CASE WHEN f.empresa_id IS NOT NULL THEN f.declara_f29
-              ELSE e.estado_f29 IS DISTINCT FROM 'NO DECLARAR' END)`;
+    AND (CASE WHEN f.empresa_id IS NOT NULL THEN f.declara_f29 IS TRUE
+              ELSE e.en_cartera IS NOT FALSE
+                   AND e.activo IS NOT FALSE
+                   AND e.estado_f29 IS DISTINCT FROM 'NO DECLARAR' END)`;
 
 /** Crea las declaraciones que falten del periodo. Devuelve cuántas creó. */
 export const generarPeriodoF29 = async ({ organizacionId, periodo, req = null, soloEmpresas = null }) => {
