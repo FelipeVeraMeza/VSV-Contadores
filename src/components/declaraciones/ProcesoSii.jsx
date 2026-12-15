@@ -44,9 +44,12 @@ export const ModalIniciarSii = ({ elegidas, periodo, onConfirmar, onCerrar, carg
                     si ventas, compras, honorarios y PPM coinciden, aprieta «Guardar Formulario» → «Guardar y declarar más tarde».</li>
                 <li><strong>En la app</strong>: si quedó guardado en el SII, el F29 pasa a «Guardado» (a tu nombre si no tenía responsable).
                     Si algo no coincide, queda como está y el panel dice por qué.</li>
+                <li><strong>Sin movimiento</strong>: si el SII dice «no presentas información» y nuestro F29 está <strong>todo en $0</strong>,
+                    la presenta con «Declarar sin movimiento» → «Enviar» y queda «Declarado» en la app.</li>
             </ol>
             <p className="text-[12px] text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">
-                <strong>Nunca envía la declaración.</strong> Enviar y pagar lo hace una persona en el SII.
+                <strong>Nunca envía una declaración con cifras.</strong> Enviar y pagar lo hace una persona en el SII.
+                La única excepción es la declaración <strong>sin movimiento</strong> con todo en $0.
             </p>
             {saltadas > 0 && (
                 <p className="text-[12px] text-slate-600">Se saltan <strong>{saltadas}</strong> ya avisadas, declaradas o vencidas.</p>
@@ -70,6 +73,7 @@ const resultado = (f) => {
     if (f.etapa === 'error') return { texto: `${f.paso === 'sii' ? 'En el SII' : 'Al extraer'}: ${f.motivo || 'falló'}`, tono: 'text-red-700' };
     if (f.etapa !== 'listo') return { texto: f.detalle || '', tono: 'text-slate-500' };
     if (f.yaDeclarado) return { texto: f.motivo, tono: 'text-slate-600' };
+    if (f.declaradoSinMovimiento) return { texto: f.motivo, tono: 'text-emerald-700' };
     if (f.sinInformacion) return { texto: f.motivo, tono: 'text-amber-800' };
     const aviso = f.avisoApp ? ` · ${f.avisoApp}` : '';
     if (f.guardado) return { texto: `Guardado en el SII, sin enviar${f.estadoApp ? ', y «Guardado» en la app' : ''}${f.total != null ? ` · total ${clp(f.total)}` : ''}${aviso}`, tono: f.avisoApp ? 'text-amber-800' : 'text-emerald-700' };

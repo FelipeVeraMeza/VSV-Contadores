@@ -259,6 +259,20 @@ export const esVentanaPpm = (nombre, codigos = {}) =>
 // es justamente el botón que hay que apretar.
 // «Ingresa/Reemplaza» y «Elimina» están en el resumen del Registro de Venta que
 // abre el asistente de Boletas (prueba en vivo 14-12-2026): cambian el registro.
+/**
+ * DECLARAR SIN MOVIMIENTO · decisión de Felipe (15-12-2026): cuando el SII dice
+ * «no presentas información para este periodo» y NUESTRO F29 está todo en $0,
+ * el robot la presenta sin movimiento. Es el ÚNICO envío que hace el robot.
+ * Cualquier cifra distinta de cero (ventas, compras, honorarios, impuesto
+ * único, PPM, remanente, anticipo, total) → se hace a mano. Sin cálculo del
+ * sistema, tampoco.
+ */
+export const CAMPOS_SIN_MOVIMIENTO = ['ventas_netas', 'ventas_exentas', 'debito_fiscal', 'compras_netas', 'compras_exentas',
+    'credito_compras', 'honorarios_brutos', 'retencion_honorarios', 'impuesto_unico', 'ppm', 'remanente_anterior',
+    'anticipo_imputar', 'total_pagar'];
+export const puedeDeclararSinMovimiento = (sistema) => Boolean(sistema)
+    && CAMPOS_SIN_MOVIMIENTO.every(k => Math.round(Number(sistema[k]) || 0) === 0);
+
 export const BOTON_PROHIBIDO = /\b(enviar|guardar|pagar|firmar|presentar|ingresa|reemplaza|elimina|eliminar|borrar)\b|declarar ahora/i;
 
 // Códigos que son tasas (con decimales), no montos: «0.125» es 0,125 %, no 125.

@@ -54,6 +54,8 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
                         if (p.falla === 'clave' && esAdmin) onClave?.(p.error);
                     } else if (p.yaDeclarado) {
                         toast({ title: 'El SII ya tiene una declaración de este mes' });
+                    } else if (p.sinMovimiento?.declarado) {
+                        toast({ title: 'Declarada sin movimiento en el SII', description: 'Todo estaba en $0: el robot la presentó y quedó «Declarado».' });
                     } else if (p.sinInformacion) {
                         toast({ title: 'Sin movimientos en el SII: hay que hacerla a mano', description: 'El SII no tiene información de este mes. Declárala con «Declarar sin movimiento» en el SII y después márcala declarada.' });
                     } else if (p.guardada) {
@@ -135,11 +137,18 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
                 {propuesta?.guardada && (
                     <Franja tono="ambar">{propuesta.mensaje} El robot se detuvo sin elegir. · {fechaHora(propuesta.fecha)}</Franja>
                 )}
-                {propuesta?.sinInformacion && (
+                {propuesta?.sinInformacion && propuesta.sinMovimiento?.declarado && (
+                    <Franja tono="verde">
+                        <span className="font-medium">Declarada sin movimiento en el SII por el robot.</span> {propuesta.sinMovimiento.mensaje} · {fechaHora(propuesta.fecha)}
+                        <span className="block">El SII no tenía información del mes y nuestro F29 estaba todo en $0. El certificado se obtiene en «Consulta de Estado» del SII.</span>
+                    </Franja>
+                )}
+                {propuesta?.sinInformacion && !propuesta.sinMovimiento?.declarado && (
                     <Franja tono="ambar">
                         <span className="font-medium">Sin movimientos en el SII: hay que hacerla a mano.</span> «{propuesta.mensaje}» · {fechaHora(propuesta.fecha)}
+                        {propuesta.sinMovimiento?.mensaje && <span className="block font-medium">{propuesta.sinMovimiento.mensaje}</span>}
                         <span className="block">No hay propuesta que comparar. El SII ofrece {(propuesta.opciones?.length ? propuesta.opciones : ['Declarar sin movimiento', 'Formulario en Pantalla', 'Upload']).map(o => `«${o}»`).join(', ')}.
-                            «Declarar sin movimiento» presenta la declaración: lo hace una persona en el SII, el robot no envía.</span>
+                            El robot la presenta sin movimiento solo cuando todo nuestro F29 está en $0; si no, la presenta una persona.</span>
                     </Franja>
                 )}
                 {propuesta?.yaDeclarado && (
@@ -162,7 +171,7 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
                                     : `El formulario NO se guardó en el SII: ${propuesta.guardadoSii.mensaje}`}
                             </span>
                         )}
-                        <span className="block text-[11px] opacity-70">Iniciado por {propuesta.usuario || 'Sistema'} · {fechaHora(propuesta.fecha)} · El robot nunca envía la declaración.</span>
+                        <span className="block text-[11px] opacity-70">Iniciado por {propuesta.usuario || 'Sistema'} · {fechaHora(propuesta.fecha)} · El robot nunca envía una declaración con cifras.</span>
                     </Franja>
                 )}
             </div>

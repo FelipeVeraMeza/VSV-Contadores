@@ -359,7 +359,7 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
         ...(['declarado', 'no_declarar'].includes(d.estado) || !d.propuestaSii?.sinInformacion ? [] : [{ codigo: 'sin_info_sii', nivel: 'aviso',
             texto: Number(calc.total_pagar) > 0 || Number(d.ventasNetas) > 0 || Number(d.comprasNetas) > 0
                 ? 'Hacer a mano: el SII no tiene información de este mes, pero el cálculo sí tiene cifras. No la declares sin movimiento: revisa y usa «Formulario en Pantalla» en el SII.'
-                : 'Hacer a mano: sin movimientos en el SII. Entra al SII, aprieta «Declarar sin movimiento» (el robot no envía) y después márcala declarada aquí.' }]),
+                : 'Hacer a mano: sin movimientos en el SII. Entra al SII, aprieta «Declarar sin movimiento» y después márcala declarada aquí (el robot la presenta solo con todo el F29 en $0).' }]),
         ...(['declarado', 'no_declarar'].includes(d.estado) || !d.propuestaSii?.yaDeclarado ? [] : [{ codigo: 'ya_declarado_sii', nivel: 'aviso',
             texto: /ya no ofrece/i.test(d.propuestaSii?.mensaje || '')
                 ? `${d.propuestaSii.mensaje} El robot no lo rehace.`

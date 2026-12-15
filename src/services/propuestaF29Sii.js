@@ -38,7 +38,7 @@ import { lanzarNavegadorSii, entrarAlSii } from '../components/contabilidad/scri
 import { cerrarNavegador } from '../components/facturacion/scripts/cerrarNavegador.mjs';
 import { cerrarSesionSii } from '../utils/siiSesion.js';
 import { conCandadoSii } from '../utils/candadoSii.js';
-import { BOTON_PROHIBIDO, leerLineasPropuesta, totalDelMensaje, leerAsistentes, motivoParaNoGuardar, revisarPpm, esVentanaPpm } from '../lib/propuestaF29.js';
+import { BOTON_PROHIBIDO, puedeDeclararSinMovimiento, leerLineasPropuesta, totalDelMensaje, leerAsistentes, motivoParaNoGuardar, revisarPpm, esVentanaPpm } from '../lib/propuestaF29.js';
 
 export const URL_PROPUESTA_F29 = 'https://www4.sii.cl/propuestaf29ui/internet/';
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
@@ -623,7 +623,72 @@ const frenoParaGuardar = (sistema, propuesta, asistentes) => {
  * { propuesta: { mensaje, total, codigos, asistentes, guardadoSii } }.
  * `guardar: false` se detiene después de leer (sin «Guardar Formulario»).
  */
-export async function recorrerPropuesta(page, { mes, anio, avisar = () => {}, foto = async () => {}, permitirFlujo = () => {}, permitirGuardar = () => {}, guardar = true, rutEmpresa = null, sistema = null }) {
+// La ventana del SII (en vivo, ANITA MARIA 11-2026, 15-12-2026): «DECLARAR
+// FORMULARIO F29 SIN MOVIMIENTO · Estás declarando el formulario 29 sin
+// movimiento.» con «Cancelar» y «Enviar». Y el éxito (AGUA YA, a mano): «La
+// declaración sin movimiento ha sido generada en forma exitosa · Tu Declaración
+// de F29 ha sido recibida con éxito» con «Obtener certificado…» y «Finalizar».
+export const VENTANA_SIN_MOVIMIENTO = /declarar formulario f29 sin movimiento/i;
+export const SIN_MOVIMIENTO_OK = /sin movimiento ha sido generada en forma exitosa|ha sido recibida con [eé]xito/i;
+
+/**
+ * Presenta el F29 sin movimiento. Solo lo llama recorrerPropuesta cuando el SII
+ * dijo «no presentas información» y nuestro F29 está todo en $0. Aprieta el
+ * «Enviar» de ESA ventana y de ninguna otra. Si el SII no confirma, NO se
+ * reintenta (se podría presentar dos veces): se dice que se revise.
+ */
+export async function declararSinMovimiento(page, { avisar = () => {}, foto = async () => {}, permitirSinMovimiento = () => {}, alEnviar = () => {}, esperaMs = 60000 } = {}) {
+    avisar('Todo en $0 y el SII sin información: se declara SIN MOVIMIENTO…');
+    const abrio = await page.evaluate(() => {
+        const b = [...document.querySelectorAll('button, a, input[type=button]')]
+            .find(x => x.getBoundingClientRect().width > 0 && /^declarar sin movimiento$/i.test(String(x.innerText || x.value || '').replace(/\s+/g, ' ').trim()));
+        if (!b) return false;
+        b.click();
+        return true;
+    });
+    if (!abrio) return { declarado: false, mensaje: 'No se encontró «Declarar sin movimiento». Hay que hacerla a mano.' };
+    const ventana = await page.waitForFunction((fuente) => [...document.querySelectorAll('.modal, [role=dialog], .modal-dialog')]
+        .some(x => x.getBoundingClientRect().width > 0 && new RegExp(fuente, 'i').test(x.innerText || '')),
+    { timeout: 15000, polling: 300 }, VENTANA_SIN_MOVIMIENTO.source).then(() => true).catch(() => false);
+    await foto('6-sin-movimiento-ventana');
+    if (!ventana) return { declarado: false, mensaje: 'El SII no mostró la ventana «Declarar formulario F29 sin movimiento». No se envió nada: hay que hacerla a mano.' };
+    permitirSinMovimiento(true);
+    try {
+        const enviado = await page.evaluate((fuente) => {
+            const vis = (e) => e.getBoundingClientRect().width > 0;
+            const raiz = [...document.querySelectorAll('.modal, [role=dialog], .modal-dialog')]
+                .filter(x => vis(x) && new RegExp(fuente, 'i').test(x.innerText || '')).pop();
+            const b = raiz && [...raiz.querySelectorAll('button, a, input[type=button]')]
+                .find(e => vis(e) && /^enviar$/i.test(String(e.innerText || e.value || '').trim()));
+            if (!b) return false;
+            b.click();
+            return true;
+        }, VENTANA_SIN_MOVIMIENTO.source);
+        if (!enviado) return { declarado: false, mensaje: 'La ventana del SII no tenía «Enviar». No se envió nada: hay que hacerla a mano.' };
+        alEnviar();
+        avisar('Enviada sin movimiento: esperando la confirmación del SII…');
+        const ok = await page.waitForFunction((fuente) => new RegExp(fuente, 'i').test(document.body?.innerText || ''),
+            { timeout: esperaMs, polling: 500 }, SIN_MOVIMIENTO_OK.source).then(() => true).catch(() => false);
+        await foto('7-sin-movimiento-resultado');
+        if (!ok) {
+            return { declarado: false, incierto: true,
+                mensaje: `Se apretó «Enviar» (sin movimiento) y el SII no confirmó. NO la vuelvas a enviar: revisa en el SII «Consulta de Estado» si quedó presentada. El SII dice: ${await textoDePantalla(page)}` };
+        }
+        const mensaje = (await page.evaluate((fuente) => (document.body?.innerText || '').split('\n')
+            .map(l => l.trim()).filter(l => new RegExp(fuente, 'i').test(l)).join(' · '), SIN_MOVIMIENTO_OK.source).catch(() => '')) || 'Declaración sin movimiento recibida con éxito.';
+        // «Finalizar» cierra el trámite (Felipe: «y colocamos finalizar y ahí termina»).
+        await page.evaluate(() => {
+            const b = [...document.querySelectorAll('button, a')].find(x => x.getBoundingClientRect().width > 0 && /^finalizar$/i.test((x.innerText || '').trim()));
+            if (b) b.click();
+        }).catch(() => {});
+        await pausa(1500);
+        return { declarado: true, mensaje };
+    } finally {
+        permitirSinMovimiento(false);
+    }
+}
+
+export async function recorrerPropuesta(page, { mes, anio, avisar = () => {}, foto = async () => {}, permitirFlujo = () => {}, permitirGuardar = () => {}, permitirSinMovimiento = () => {}, alEnviar = () => {}, guardar = true, rutEmpresa = null, sistema = null }) {
     avisar('Eligiendo el período…');
     // Al recargar una página pegada en «Cargando la aplicación», el SII vuelve
     // al COMIENZO: «selecciona el periodo a declarar» (prueba en vivo
@@ -675,8 +740,11 @@ export async function recorrerPropuesta(page, { mes, anio, avisar = () => {}, fo
     if (tras === SIN_INFORMACION) {
         const pantalla = await page.evaluate(() => document.body?.innerText || '').catch(() => '');
         const opciones = ['Declarar sin movimiento', 'Formulario en Pantalla', 'Upload'].filter(o => pantalla.includes(o));
-        return { sinInformacion: true, opciones,
-            mensaje: 'Según los antecedentes que posee el SII no presentas información para este periodo tributario.' };
+        const mensaje = 'Según los antecedentes que posee el SII no presentas información para este periodo tributario.';
+        // Todo en $0 en el sistema → se presenta sin movimiento (Felipe, 15-12-2026).
+        const sinMovimiento = guardar && opciones.includes('Declarar sin movimiento') && puedeDeclararSinMovimiento(sistema)
+            ? await declararSinMovimiento(page, { avisar, foto, permitirSinMovimiento, alEnviar }) : null;
+        return { sinInformacion: true, opciones, mensaje, sinMovimiento };
     }
     if (!tras) throw new Error(`El SII no mostró la propuesta del período. El SII dice: ${await textoDePantalla(page)}`);
 
@@ -790,6 +858,12 @@ export async function leerPropuestaF29Sii({ rutLogin, clave, rutEmpresa, mes, an
         let guardarPermitido = false;
         const permitirFlujo = (si) => { flujoPermitido = si; };
         const permitirGuardar = (si) => { guardarPermitido = si; };
+        // Solo durante el «Enviar» de la ventana «sin movimiento»: el único envío.
+        let sinMovimientoPermitido = false;
+        const permitirSinMovimiento = (si) => { sinMovimientoPermitido = si; };
+        // Desde que se apretó «Enviar», un error ya no se reintenta: podría duplicar.
+        let seEnvio = false;
+        const alEnviar = () => { seEnvio = true; };
         // Lo que la barrera cortó: si el SII se queda en blanco (HM 11-2026,
         // 15-12-2026), el error lo dice para saber si fue por eso.
         const bloqueadas = [];
@@ -809,6 +883,15 @@ export async function leerPropuestaF29Sii({ rutLogin, clave, rutEmpresa, mes, an
             if (esFlujo && flujoPermitido) {
                 console.log(`✅ [Propuesta F29] Se deja pasar ${req.url()}.`);
                 if (carpeta) console.log(`   datos: ${String(req.postData() || '').slice(0, 600)}`);
+                return req.continue();
+            }
+            if (sinMovimientoPermitido && req.method() !== 'GET') {
+                if (/pagar|(?<!con)firma/i.test(req.url())) {
+                    console.warn(`⛔ [Propuesta F29] Petición bloqueada al declarar sin movimiento: ${req.method()} ${req.url()}`);
+                    bloqueadas.push(req.url().split('?')[0].split('/').pop());
+                    return req.abort();
+                }
+                console.log(`📨 [Propuesta F29] Sin movimiento: ${req.method()} ${req.url().slice(0, 160)}`);
                 return req.continue();
             }
             if (guardarPermitido && req.method() !== 'GET') {
@@ -835,9 +918,9 @@ export async function leerPropuestaF29Sii({ rutLogin, clave, rutEmpresa, mes, an
             await entrarAlSii(page, { rutLogin, clave, entraLaEmpresa, destino: URL_PROPUESTA_F29 });
             if (!page.url().includes('propuestaf29ui')) await page.goto(URL_PROPUESTA_F29, { waitUntil: 'networkidle2' });
             await foto('1-inicio');
-            const r = await recorrerPropuesta(page, { mes, anio, avisar, foto, permitirFlujo, permitirGuardar, rutEmpresa, sistema });
+            const r = await recorrerPropuesta(page, { mes, anio, avisar, foto, permitirFlujo, permitirGuardar, permitirSinMovimiento, alEnviar, rutEmpresa, sistema });
             if (r.yaDeclarado) return { ok: true, yaDeclarado: true, noOfrecido: Boolean(r.noOfrecido), mensaje: r.mensaje };
-            if (r.sinInformacion) return { ok: true, sinInformacion: true, mensaje: r.mensaje, opciones: r.opciones };
+            if (r.sinInformacion) return { ok: true, sinInformacion: true, mensaje: r.mensaje, opciones: r.opciones, sinMovimiento: r.sinMovimiento || null };
             if (r.guardada) return { ok: true, guardada: true, mensaje: r.mensaje, opciones: r.opciones };
             return { ok: true, propuesta: r.propuesta };
         } catch (e) {
@@ -854,10 +937,13 @@ export async function leerPropuestaF29Sii({ rutLogin, clave, rutEmpresa, mes, an
                     console.error(`🗂️  [Propuesta F29] Pantalla del error en ${base}.png`);
                 } catch { /* la captura no debe tapar el error */ }
             }
+            const base = seEnvio
+                ? `Se apretó «Enviar» (sin movimiento) y después falló: ${e.message}. NO la vuelvas a enviar: revisa en el SII «Consulta de Estado» si quedó presentada.`
+                : e.message;
             const error = bloqueadas.length
-                ? `${e.message} (el robot bloqueó: ${[...new Set(bloqueadas)].slice(0, 3).join(', ')})` : e.message;
+                ? `${base} (el robot bloqueó: ${[...new Set(bloqueadas)].slice(0, 3).join(', ')})` : base;
             console.error('❌ [Propuesta F29]', error);
-            return { ok: false, error };
+            return { ok: false, error, noReintentar: seEnvio };
         } finally {
             // SIEMPRE se cierra la sesión, salga bien o mal: una sesión colgada
             // cuenta para el máximo del SII y puede bloquear al cliente o al equipo.

@@ -15,16 +15,16 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
-import { recorrerPropuesta, clicPorTexto, bajarEstatico, ESTATICO_SII, ES_CARGANDO } from '../../src/services/propuestaF29Sii.js';
+import { recorrerPropuesta, clicPorTexto, bajarEstatico, ESTATICO_SII, ES_CARGANDO, declararSinMovimiento } from '../../src/services/propuestaF29Sii.js';
 import { calcularF29, extrasDeOrigen } from '../../src/lib/f29Calculo.js';
-import { montoSii, leerLineasPropuesta, totalDelMensaje, compararConPropuesta, compararComprasVentas, motivoParaNoGuardar, revisarPpm, esVentanaPpm } from '../../src/lib/propuestaF29.js';
+import { puedeDeclararSinMovimiento, montoSii, leerLineasPropuesta, totalDelMensaje, compararConPropuesta, compararComprasVentas, motivoParaNoGuardar, revisarPpm, esVentanaPpm } from '../../src/lib/propuestaF29.js';
 
 // HM SPA 11-2026 en el sistema, con la tasa cargada en la ficha: coincide con
 // la propuesta y con la ventana del PPM (captura de Felipe, 15-12-2026).
 const HM = { debito_fiscal: 583084, credito_compras: 574725, retencion_honorarios: 0,
     base_ppm: 3068863, tasa_ppm: 0.125, ppm: 3836, tasa_ppm_fuente: 'ficha' };
 
-const pagina = ({ sinNoviembre = false, sinInformacion = false, yaDeclarado = false, guardada = false, conVigente = false, soloVigente = false, vuelveAlPeriodo = false, suspension = false, tasa = '0.125', base = '3068863', ppm = '3836' } = {}) => `<!DOCTYPE html><html><body>
+const pagina = ({ sinExito = false, sinNoviembre = false, sinInformacion = false, yaDeclarado = false, guardada = false, conVigente = false, soloVigente = false, vuelveAlPeriodo = false, suspension = false, tasa = '0.125', base = '3068863', ppm = '3836' } = {}) => `<!DOCTYPE html><html><body>
 <div id="p1">
   <p>Para comenzar, selecciona el periodo a declarar:</p>
   <label>Mes</label><select id="mes">${['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
@@ -120,7 +120,7 @@ const pagina = ({ sinNoviembre = false, sinInformacion = false, yaDeclarado = fa
     }
     if (${yaDeclarado}) { document.body.insertAdjacentHTML('beforeend', '<p>Ya existe una declaración vigente para el período 11-2026 del contribuyente.</p>'); return; }
     // AGUA YA 11-2026 (15-12-2026): el SII no tiene información del mes.
-    if (${sinInformacion}) { document.body.insertAdjacentHTML('beforeend', '<p>Según los antecedentes que posee el SII no presentas información para este periodo tributario.</p><p>Sin embargo, puedes realizar tu declaración mediante las siguientes opciones:</p><button id="sinMov" onclick="window.__enviada = true">Declarar sin movimiento</button><button>Formulario en Pantalla</button><button>Upload</button><button>Volver</button>'); return; }
+    if (${sinInformacion}) { document.body.insertAdjacentHTML('beforeend', '<p>Según los antecedentes que posee el SII no presentas información para este periodo tributario.</p><p>Sin embargo, puedes realizar tu declaración mediante las siguientes opciones:</p><button id="sinMov" onclick="window.__abrirSinMov()">Declarar sin movimiento</button><button>Formulario en Pantalla</button><button>Upload</button><button>Volver</button>'); return; }
     // Como el SII (prueba en vivo 14-12-2026): la página del mes sigue un
     // momento, después la plantilla SIN llenar —con TODAS las opciones, también
     // «declaración vigente»— y recién ahí la pantalla de verdad.
@@ -168,6 +168,17 @@ const pagina = ({ sinNoviembre = false, sinInformacion = false, yaDeclarado = fa
     if (!document.getElementById('conf').checked) { window.__sinCheck = true; return; }
     ver('modal', false); ver('p2', false); setTimeout(() => ver('p3', true), 300);
   };
+// La ventana real del SII (ANITA MARIA 11-2026, en vivo 15-12-2026) y el éxito (AGUA YA).
+window.__abrirSinMov = () => {
+    window.__abierta = true;
+    document.body.insertAdjacentHTML('beforeend', '<div class="modal" style="display:block"><div class="modal-dialog"><h4>DECLARAR FORMULARIO F29 SIN MOVIMIENTO</h4><p>Estás declarando el formulario 29 sin movimiento.</p><button onclick="window.__cancelada = true">Cancelar</button><button id="enviarSinMov">Enviar</button></div></div>');
+    document.getElementById('enviarSinMov').onclick = () => {
+        window.__enviada = true;
+        document.querySelector('.modal').remove();
+        if (${sinExito}) return;
+        setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<div class="alert alert-success">La declaración sin movimiento ha sido generada en forma exitosa.</div><p>Tu Declaración de F29 ha sido recibida con éxito</p><button>Obtener certificado de declaración</button><button onclick="window.__finalizado = true">Finalizar</button>'), 800);
+    };
+};
 </script></body></html>`;
 
 let browser;
@@ -252,6 +263,48 @@ describe('Robot de la propuesta F29 (copia local del SII)', () => {
         assert.match(r.mensaje, /ya no ofrece noviembre 2026/);
         assert.match(r.mensaje, /márcalo declarado/);
         assert.equal(await page.evaluate(() => window.__enviada || false), false, 'nunca presenta');
+        await page.close();
+    });
+
+    // Felipe, 15-12-2026: «Presentar sin movimiento» cuando todo nuestro F29 está en $0.
+    const CEROS = { ventas_netas: 0, ventas_exentas: 0, debito_fiscal: 0, compras_netas: 0, compras_exentas: 0, credito_compras: 0,
+        honorarios_brutos: 0, retencion_honorarios: 0, impuesto_unico: 0, ppm: 0, remanente_anterior: 0, anticipo_imputar: 0, total_pagar: 0 };
+    test('sin información y todo en $0: declara SIN MOVIMIENTO (ventana → «Enviar» → éxito → «Finalizar»)', async () => {
+        const page = await abrir({ sinInformacion: true });
+        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema: CEROS });
+        assert.equal(r.sinInformacion, true);
+        assert.equal(r.sinMovimiento.declarado, true);
+        assert.match(r.sinMovimiento.mensaje, /sin movimiento ha sido generada en forma exitosa/);
+        assert.equal(await page.evaluate(() => window.__enviada || false), true, 'apretó el «Enviar» de la ventana');
+        assert.equal(await page.evaluate(() => window.__finalizado || false), true, 'apretó «Finalizar»');
+        assert.equal(await page.evaluate(() => window.__cancelada || false), false);
+        await page.close();
+    });
+    for (const [caso, opciones] of [
+        ['solo leer (guardar: false)', { sistema: CEROS, guardar: false }],
+        ['remanente del mes anterior', { sistema: { ...CEROS, remanente_anterior: 5000 } }],
+        ['PPM distinto de $0', { sistema: { ...CEROS, ppm: 929 } }],
+        ['sin cálculo del sistema', { sistema: null }],
+    ]) {
+        test(`sin información pero ${caso}: NO abre «Declarar sin movimiento»`, async () => {
+            const page = await abrir({ sinInformacion: true });
+            const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, ...opciones });
+            assert.equal(r.sinInformacion, true);
+            assert.equal(r.sinMovimiento, null);
+            assert.equal(await page.evaluate(() => window.__abierta || false), false, 'ni siquiera abrió la ventana');
+            await page.close();
+        });
+    }
+    test('se apretó «Enviar» y el SII no confirma: NO se da por declarada y dice que no se reenvíe', async () => {
+        const page = await abrir({ sinInformacion: true, sinExito: true });
+        // Hasta la pantalla «sin información» sin presentar (sin cálculo del sistema).
+        await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema: null });
+        const enviados = [];
+        const r = await declararSinMovimiento(page, { esperaMs: 2500, alEnviar: () => enviados.push(1) });
+        assert.equal(r.declarado, false);
+        assert.equal(r.incierto, true);
+        assert.match(r.mensaje, /NO la vuelvas a enviar/);
+        assert.deepEqual(enviados, [1], 'avisó que se apretó «Enviar» (desde ahí no se reintenta)');
         await page.close();
     });
 
@@ -663,4 +716,16 @@ describe('Propuesta F29 · funciones puras', () => {
 test('ES_CARGANDO reconoce la ventana «Cargando...» del SII y nada más (MR. PASTA 11-2026)', () => {
     for (const t of ['Cargando...', 'Cargando', ' cargando… ', 'CARGANDO . . .']) assert.ok(ES_CARGANDO.test(t), t);
     for (const t of ['', 'Se han guardado tus datos', 'Cargando la aplicación', 'IMPORTANTE Cargando...']) assert.ok(!ES_CARGANDO.test(t), t);
+});
+
+test('puedeDeclararSinMovimiento: solo con TODO el F29 en $0', () => {
+    const ceros = { ventas_netas: 0, debito_fiscal: 0, credito_compras: 0, total_pagar: 0 };
+    assert.equal(puedeDeclararSinMovimiento(ceros), true, 'los campos que faltan cuentan como $0');
+    assert.equal(puedeDeclararSinMovimiento({ ...ceros, total_pagar: '0.00' }), true);
+    for (const k of ['ventas_netas', 'ventas_exentas', 'debito_fiscal', 'compras_netas', 'credito_compras', 'retencion_honorarios', 'impuesto_unico', 'ppm', 'remanente_anterior', 'anticipo_imputar', 'total_pagar']) {
+        assert.equal(puedeDeclararSinMovimiento({ ...ceros, [k]: 1 }), false, k);
+    }
+    assert.equal(puedeDeclararSinMovimiento({ ...ceros, remanente_anterior: -3 }), false, 'negativo tampoco');
+    assert.equal(puedeDeclararSinMovimiento(null), false);
+    assert.equal(puedeDeclararSinMovimiento(undefined), false);
 });

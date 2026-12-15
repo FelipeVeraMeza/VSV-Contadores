@@ -820,14 +820,14 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                         onTodas={() => setSeleccion(new Set(filtradas.map(d => d.id)))} />
                     {esAdmin && elegidas.some(d => INICIABLES.includes(d.estado)) && (
                         <button onClick={() => setModal({ tipo: 'iniciar_sii' })} disabled={procesoActivo}
-                            title="Todo en uno: extrae compras, ventas y honorarios del SII, genera el F29, lo deja guardado en el SII si todo coincide y lo marca «Guardado» en la app. Nunca envía."
+                            title="Todo en uno: extrae compras, ventas y honorarios del SII, genera el F29, lo deja guardado en el SII si todo coincide y lo marca «Guardado» en la app. Solo envía la declaración sin movimiento cuando el SII no tiene información y todo está en $0."
                             className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-emerald-500 text-white hover:bg-emerald-400 font-semibold disabled:opacity-40">
                             <Play size={14} /> Flujo completo: extraer del SII y generar F29 ({elegidas.filter(d => INICIABLES.includes(d.estado)).length})
                         </button>
                     )}
                     {esAdmin && elegidas.some(d => INICIABLES.includes(d.estado)) && (
                         <button onClick={() => setModal({ tipo: 'iniciar_sii', soloF29: true })} disabled={procesoActivo}
-                            title="Entra directo a «Declarar y Pagar F29» con lo que ya está en la app (no vuelve a bajar compras, ventas ni honorarios). Guarda el borrador si todo coincide. Nunca envía."
+                            title="Entra directo a «Declarar y Pagar F29» con lo que ya está en la app (no vuelve a bajar compras, ventas ni honorarios). Guarda el borrador si todo coincide. Solo envía la declaración sin movimiento cuando el SII no tiene información y todo está en $0."
                             className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white text-slate-900 hover:bg-slate-100 font-medium disabled:opacity-40">
                             <Play size={14} /> Solo F29 en el SII ({elegidas.filter(d => INICIABLES.includes(d.estado)).length})
                         </button>

@@ -554,7 +554,7 @@ const FALLA_PASAJERA_SII = /no gener[oó] la propuesta|no mostr[oó] la propuest
 const ESPERA_REINTENTO_MS = 20000;
 /** Por qué conviene reintentar la propuesta una vez, o null si no. */
 export const debeReintentarPropuesta = (r) => {
-    if (!r) return null;
+    if (!r || r.noReintentar) return null;
     if (!r.ok) {
         if (tipoFallaExtraccion(r.error) === 'clave') return null;
         return FALLA_PASAJERA_SII.test(r.error || '') ? r.error : null;
@@ -614,11 +614,14 @@ const correrPropuestaF29 = async (d, reqCopia, cred, estado) => {
         console.error('❌ [IVA] No se pudo guardar la lectura de la propuesta en la base:', e.message);
     }
     if (r.ok) {
+        const sm = r.sinMovimiento || null;
         await anotarF29(null, d.id, reqCopia, {
             tipo: 'propuesta_sii',
-            motivo: r.yaDeclarado || r.guardada || r.sinInformacion ? r.mensaje : null,
+            motivo: sm?.declarado ? `Declarada SIN MOVIMIENTO por el robot: ${sm.mensaje}`
+                : sm ? `${r.mensaje} ${sm.mensaje}`
+                : r.yaDeclarado || r.guardada || r.sinInformacion ? r.mensaje : null,
             detalle: r.yaDeclarado ? { yaDeclarado: true, noOfrecido: Boolean(r.noOfrecido), mensaje: r.mensaje }
-                : r.sinInformacion ? { sinInformacion: true, mensaje: r.mensaje, opciones: r.opciones || [] }
+                : r.sinInformacion ? { sinInformacion: true, mensaje: r.mensaje, opciones: r.opciones || [], sinMovimiento: sm }
                 : r.guardada ? { guardada: true, opciones: r.opciones || [], mensaje: r.mensaje }
                 : { ...r.propuesta, periodo },
         });
@@ -626,6 +629,16 @@ const correrPropuestaF29 = async (d, reqCopia, cred, estado) => {
         estado.noOfrecido = Boolean(r.noOfrecido);
         estado.mensaje = r.mensaje || null;
         estado.sinInformacion = Boolean(r.sinInformacion);
+        estado.sinMovimiento = r.sinMovimiento || null;
+        // Presentada sin movimiento en el SII → «Declarado» en la app, igual
+        // desde «Iniciar» que desde el masivo.
+        if (r.sinMovimiento?.declarado) {
+            try {
+                estado.estadoApp = await marcarDeclaradoSinMovimiento(d.id, reqCopia, r.sinMovimiento.mensaje);
+            } catch (e) {
+                estado.avisoApp = `Quedó declarada sin movimiento en el SII, pero no se pudo marcar en la app: ${e.message}`;
+            }
+        }
         estado.guardada = Boolean(r.guardada);
         estado.total = r.propuesta?.total ?? null;
         estado.guardadoSii = r.propuesta?.guardadoSii || null;
@@ -1751,10 +1764,26 @@ export const motivoSinInformacion = (d) => {
         .some(k => Math.round(Number(d?.[k]) || 0) > 0);
     return cifras
         ? 'Hacer a mano: el SII no tiene información de este mes, pero nuestro cálculo sí tiene cifras. No la declares sin movimiento: revísala y usa «Formulario en Pantalla» en el SII.'
-        : 'Hacer a mano: sin movimientos en el SII. Hay que declararla a mano con «Declarar sin movimiento» en el SII (el robot no envía) y después marcarla declarada.';
+        : ['remanente_anterior', 'ppm', 'anticipo_imputar'].some(k => Math.round(Number(d?.[k]) || 0) !== 0)
+            ? 'Hacer a mano: sin movimientos en el SII, pero nuestro F29 trae remanente, PPM o anticipo distinto de $0. Revísalo antes de declararla sin movimiento.'
+            : 'Hacer a mano: sin movimientos en el SII. Declárala con «Declarar sin movimiento» en el SII y después márcala declarada (el robot la presenta solo cuando todo el F29 está en $0).';
 };
 
 const MOTIVO_ROBOT = 'El robot guardó el borrador en el SII (sin enviar): las cifras coinciden.';
+// El robot presentó el F29 sin movimiento (todo en $0): «Declarado» en la app.
+export const marcarDeclaradoSinMovimiento = async (id, req, mensaje = '') => {
+    let d = (await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [id])).rows[0];
+    if (!d) return null;
+    if (!d.responsable_id && req?.user?.usuarioId) {
+        await pool.query(`UPDATE f29_declaracion SET responsable_id = $2 WHERE id = $1 AND responsable_id IS NULL`, [id, req.user.usuarioId]);
+    }
+    if (['declarado', 'no_declarar'].includes(d.estado)) return d.estado;
+    d = await aplicarEstadoF29(d, 'declarado', req, {
+        motivo: `El robot la declaró SIN MOVIMIENTO en el SII (todo en $0)${mensaje ? `: ${mensaje}` : '.'}`,
+    });
+    return d.estado;
+};
+
 export const marcarGuardadoPorRobot = async (id, req) => {
     let d = (await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [id])).rows[0];
     if (!d) return null;
@@ -1822,7 +1851,9 @@ export const procesarLoteF29 = async (decls, reqCopia, estado, {
             }
             if (lectura.error) return fin('error', { paso: 'sii', motivo: avisoExtraccion ? `${lectura.error} (${avisoExtraccion})` : lectura.error, tipo: lectura.falla || null });
             const g = lectura.guardadoSii;
-            let estadoApp = null, avisoApp = null;
+            const sm = lectura.sinMovimiento || null;
+            let estadoApp = lectura.estadoApp || null, avisoApp = lectura.avisoApp || null;
+            if (sm?.declarado) estado.declaradas = (estado.declaradas || 0) + 1;
             if (g?.guardado) {
                 estado.guardadas++;
                 try { estadoApp = await marcarGuardado(d.id, reqCopia); } catch (e) {
@@ -1835,7 +1866,10 @@ export const procesarLoteF29 = async (decls, reqCopia, estado, {
                 guardado: g?.guardado === true,
                 yaDeclarado: Boolean(lectura.yaDeclarado),
                 sinInformacion: Boolean(lectura.sinInformacion),
+                declaradoSinMovimiento: Boolean(sm?.declarado),
                 motivo: lectura.yaDeclarado ? (lectura.noOfrecido && lectura.mensaje ? lectura.mensaje : 'El SII ya tiene este mes declarado.')
+                    : sm?.declarado ? `Declarada SIN MOVIMIENTO en el SII (recibida con éxito)${estadoApp === 'declarado' ? ' y «Declarado» en la app' : ''}.`
+                    : sm ? sm.mensaje
                     : lectura.sinInformacion ? motivoSinInformacion(fresca || d)
                     : lectura.guardada ? 'El SII tiene un F29 guardado y no ofreció «Declara tu F29».'
                     : g && !g.guardado ? (g.mensaje || 'No se guardó en el SII.') : null,

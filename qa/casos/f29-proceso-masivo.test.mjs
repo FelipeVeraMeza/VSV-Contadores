@@ -18,7 +18,7 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { pool, cerrar, alTerminar, sesionDe } from '../arnes.mjs';
 import { enParalelo } from '../../src/lib/enParalelo.js';
-import { procesarLoteF29, paraleloF29, marcarGuardadoPorRobot, motivoSinInformacion, soloCredencialesF29, debeReintentarPropuesta, aplicarEstadoF29 } from '../../src/controllers/iva.controllers.js';
+import { procesarLoteF29, paraleloF29, marcarGuardadoPorRobot, motivoSinInformacion, soloCredencialesF29, debeReintentarPropuesta, aplicarEstadoF29, marcarDeclaradoSinMovimiento } from '../../src/controllers/iva.controllers.js';
 
 after(cerrar);
 const pausa = (ms) => new Promise(r => setTimeout(r, ms));
@@ -141,6 +141,27 @@ describe('Proceso masivo (pasos falsos)', () => {
         assert.equal(f.d4.avisoApp, null, 'sin falla de extracción no hay aviso');
     });
 
+    test('sin movimiento presentada por el robot: «listo», declarada, sin marcar «Guardado» (ANITA MARIA 11-2026)', async () => {
+        const extraer = async (d) => ({ ok: true, nombre: d.empresa_id, cred: {} });
+        const propuesta = async (fila, _r, _c, lectura) => {
+            lectura.sinInformacion = true;
+            if (fila.id === 'd0') { lectura.sinMovimiento = { declarado: true, mensaje: 'La declaración sin movimiento ha sido generada en forma exitosa.' }; lectura.estadoApp = 'declarado'; }
+            if (fila.id === 'd1') lectura.sinMovimiento = { declarado: false, incierto: true, mensaje: 'Se apretó «Enviar» (sin movimiento) y el SII no confirmó. NO la vuelvas a enviar.' };
+        };
+        const marcadas = [];
+        const estado = { ...estadoNuevo(), total: 3, filas: estadoNuevo().filas.slice(0, 3) };
+        await procesarLoteF29(decls.slice(0, 3), { user: {} }, estado, { extraer, propuesta, leerFila: async (id) => decls.find(d => d.id === id),
+            marcarGuardado: async (id) => { marcadas.push(id); return 'guardado'; }, paralelo: 3 });
+        const f = Object.fromEntries(estado.filas.map(x => [x.id, x]));
+        assert.deepEqual([f.d0.etapa, f.d0.declaradoSinMovimiento, f.d0.estadoApp, f.d0.guardado], ['listo', true, 'declarado', false]);
+        assert.match(f.d0.motivo, /^Declarada SIN MOVIMIENTO en el SII \(recibida con éxito\) y «Declarado» en la app/);
+        assert.match(f.d1.motivo, /NO la vuelvas a enviar/);
+        assert.equal(f.d1.declaradoSinMovimiento, false);
+        assert.match(f.d2.motivo, /^Hacer a mano: sin movimientos/);
+        assert.equal(estado.declaradas, 1);
+        assert.deepEqual(marcadas, [], '«Guardado» no se toca: la declarada ya está cerrada');
+    });
+
     test('si un paso lanza, esa empresa queda con error y las demás siguen', async () => {
         const extraer = async (d) => { if (d.id === 'd0') throw new Error('se cayó la base'); return { ok: true, cred: {} }; };
         const propuesta = async (_f, _r, _c, lectura) => { lectura.guardadoSii = { guardado: true }; };
@@ -167,7 +188,7 @@ describe('Proceso masivo (pasos falsos)', () => {
         assert.deepEqual(marcadas, [], 'no se marca guardado');
         // Con cifras en el cálculo NO se sugiere declarar sin movimiento.
         assert.match(motivoSinInformacion({ ventas_netas: 1000 }), /No la declares sin movimiento/);
-        assert.match(motivoSinInformacion({ ventas_netas: 0, total_pagar: 0 }), /declararla a mano con «Declarar sin movimiento»/);
+        assert.match(motivoSinInformacion({ ventas_netas: 0, total_pagar: 0 }), /Declárala con «Declarar sin movimiento» en el SII.*el robot la presenta solo cuando todo el F29 está en \$0/);
     });
 
     test('«Solo F29 en el SII»: no extrae; sin clave legible, esa empresa queda con error y no entra al SII', async () => {
@@ -273,6 +294,25 @@ describe('Flujo completo: lo guardado por el robot queda «Guardado» en la app 
         assert.equal((await aplicarEstadoF29(await leer(id2), 'declarado', req(), { fechaPago: '2026-08-15' })).estado, 'declarado');
     });
 
+    test('presentada sin movimiento por el robot → «Declarado» en la app, a mi nombre y con el motivo', async (t) => {
+        if (!ctx) { t.skip('sin sesión de administrador'); return; }
+        const id = (await pool.query(
+            `INSERT INTO f29_declaracion (organizacion_id, empresa_id, periodo, estado, vencimiento, total_pagar)
+             VALUES ($1, $2, '2026-06-01', 'pendiente', '2026-07-20', 0) RETURNING id`,
+            [ctx.yo.organizacion_id, ctx.empresa])).rows[0].id;
+        await pool.query(`INSERT INTO f29_propuesta_sii (declaracion_id, organizacion_id, empresa_id, periodo, resultado)
+            VALUES ($1, $2, $3, '2026-06-01', 'sin_informacion')`, [id, ctx.yo.organizacion_id, ctx.empresa]);
+        assert.equal(await marcarDeclaradoSinMovimiento(id, req(), 'Tu Declaración de F29 ha sido recibida con éxito'), 'declarado');
+        const d = await leer(id);
+        assert.equal(d.estado, 'declarado');
+        assert.equal(d.responsable_id, ctx.yo.usuario_id);
+        const { rows: [ev] } = await pool.query(
+            `SELECT estado_desde, estado_hasta, motivo FROM f29_evento WHERE declaracion_id = $1 AND tipo = 'estado' ORDER BY created_at DESC LIMIT 1`, [id]);
+        assert.equal(`${ev.estado_desde}→${ev.estado_hasta}`, 'pendiente→declarado');
+        assert.match(ev.motivo, /El robot la declaró SIN MOVIMIENTO en el SII \(todo en \$0\): Tu Declaración de F29 ha sido recibida con éxito/);
+        assert.equal(await marcarDeclaradoSinMovimiento(id, req()), 'declarado', 'otra vez no hace nada');
+    });
+
     test('lo ya guardado o declarado no se toca', async (t) => {
         if (!ctx) { t.skip('sin sesión de administrador'); return; }
         await pool.query(`UPDATE f29_declaracion SET estado = 'declarado' WHERE empresa_id = $1 AND periodo = '2026-10-01'`, [ctx.empresa]);
@@ -303,5 +343,8 @@ describe('Reintento de la propuesta ante fallas pasajeras del SII (HM y MR. PAST
         assert.equal(debeReintentarPropuesta({ ok: true, yaDeclarado: true, noOfrecido: true, mensaje: 'El SII ya no ofrece noviembre 2026' }), null);
         assert.equal(debeReintentarPropuesta({ ok: true, sinInformacion: true }), null);
         assert.equal(debeReintentarPropuesta(null), null);
+        // Después de apretar «Enviar» (sin movimiento) NUNCA se reintenta: podría presentarse dos veces.
+        assert.equal(debeReintentarPropuesta({ ok: false, noReintentar: true, error: 'Se apretó «Enviar» (sin movimiento) y después falló: Navigation timeout' }), null);
+        assert.equal(debeReintentarPropuesta({ ok: true, sinInformacion: true, sinMovimiento: { declarado: false, incierto: true, mensaje: 'no confirmó' } }), null);
     });
 });
