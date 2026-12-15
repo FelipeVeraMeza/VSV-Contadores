@@ -132,7 +132,10 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
                     <Franja tono="ambar">{propuesta.mensaje} El robot se detuvo sin elegir. · {fechaHora(propuesta.fecha)}</Franja>
                 )}
                 {propuesta?.yaDeclarado && (
-                    <Franja tono="gris">El SII no deja hacer la propuesta: «{propuesta.mensaje}» · {fechaHora(propuesta.fecha)}</Franja>
+                    <Franja tono="ambar">
+                        <span className="font-medium">El SII ya tiene este mes declarado.</span> «{propuesta.mensaje}» · {fechaHora(propuesta.fecha)}
+                        <span className="block">El robot no la rehace: rectificar es presentar otra declaración y lo hace una persona en el SII. Si lo declarado es lo del cálculo, márcalo declarado.</span>
+                    </Franja>
                 )}
                 {conSii && (
                     <Franja tono={distintas || propuesta.guardadoSii?.guardado === false ? 'ambar' : 'verde'}>

@@ -355,11 +355,20 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
 
     const total = Number(calc.total_pagar) || 0;
     const faltan = diasHasta(d.vencimiento);
-    const alertas = d.alertas || [];
+    const alertas = [
+        ...(['declarado', 'no_declarar'].includes(d.estado) || !d.propuestaSii?.yaDeclarado ? [] : [{ codigo: 'ya_declarado_sii', nivel: 'aviso',
+            texto: 'El SII ya tiene una declaración vigente de este mes («Declarar y Pagar F29» no deja hacer la propuesta). El robot no la rehace: rectificar es presentar otra declaración y lo hace una persona.' }]),
+        ...(d.alertas || []),
+    ];
     const cerrada = ['declarado', 'no_declarar'].includes(d.estado);
+    // «Declarar y Pagar F29» dijo «Existe una declaración vigente» (CIVIL PRO,
+    // 15-12-2026): el SII ya no arma la propuesta. Rectificar es presentar otra
+    // declaración y eso lo hace una persona; aquí solo se marca declarado.
+    const yaDeclaradoSii = !cerrada && Boolean(d.propuestaSii?.yaDeclarado);
+    const marcarDeclarado = { t: 'Marcar declarado', i: CheckCheck, on: () => pedirEstado('declarado', 'Marcar declarado'), primario: true };
 
     // LOS BOTONES según el estado: uno principal y los demás chicos al lado.
-    const pasos = {
+    const pasosDelEstado = {
         pendiente: [
             { t: 'Comenzar proceso', i: Play, on: () => setPreguntaComenzar(true), cargando: comenzando, primario: true },
             esAdmin && { t: 'Extraer del SII', i: DownloadCloud, on: extraer },
@@ -397,6 +406,9 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
             { t: 'Volver a pendiente', on: () => pedirEstado('pendiente', 'Reactivar'), primario: true },
         ],
     }[d.estado].filter(Boolean);
+    const pasos = yaDeclaradoSii
+        ? [marcarDeclarado, ...pasosDelEstado.filter(p => !/marcar declarado|ya pagó|cerrar sin avisar/i.test(p.t)).map(p => ({ ...p, primario: false }))]
+        : pasosDelEstado;
     const principal = pasos.find(p => p.primario);
     const otros = pasos.filter(p => p !== principal);
 
@@ -410,6 +422,7 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
         declarado: 'Listo: este mes quedó cerrado.',
         no_declarar: 'Este mes no se declara para este cliente.',
     }[d.estado];
+    const queTocaAhora = yaDeclaradoSii ? 'El SII ya tiene este mes declarado: revisa que sea lo del cálculo y márcalo declarado.' : queToca;
 
     // SIN CIFRAS · un «$0» sin documentos parecía un mes sin movimiento (04-12-2026).
     const sinCifras = d.estado === 'pendiente' && !d.extraidoAt && !cambiados.length
@@ -445,6 +458,7 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
     const ordenAvisos = [...alertas].sort((a, b) => (a.nivel === 'error' ? 0 : 1) - (b.nivel === 'error' ? 0 : 1));
     const errores = alertas.filter(a => a.nivel === 'error').length;
     const accionDe = (a) => {
+        if (a.codigo === 'ya_declarado_sii') return { t: 'Marcar declarado', on: marcarDeclarado.on };
         const acc = ACCION_AVISO[a.codigo];
         if (acc && editable) {
             const campo = a.codigo === 'utm' && Number(d.utmAnterior) && !Number(d.utmActual) ? 'utm_actual' : acc.campo;
@@ -595,7 +609,7 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                         )}
                     </div>
                     <div className="flex items-center gap-2 flex-wrap px-4 py-2 border-t border-[#f5f0e8] bg-[#fdfcfa] rounded-b-xl">
-                        <p className="text-[12px] text-slate-600 flex-1 min-w-[200px]">{queToca}</p>
+                        <p className="text-[12px] text-slate-600 flex-1 min-w-[200px]">{queTocaAhora}</p>
                         {otros.map(p => (
                             <Boton key={p.t} onClick={p.on} cargando={p.cargando} className="h-7">
                                 {p.i && !p.cargando && <p.i size={13} />} {p.t}

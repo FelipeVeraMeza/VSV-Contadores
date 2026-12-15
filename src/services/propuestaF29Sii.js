@@ -592,9 +592,20 @@ export async function recorrerPropuesta(page, { mes, anio, avisar = () => {}, fo
         tras = await esperarTexto(page, [GUARDADA, YA_DECLARADO, /asistente de c[aá]lculo/i, /propuesta de declaraci[oó]n/i]);
         await foto(`2-tras-periodo${vuelta > 1 ? `-${vuelta}` : ''}`);
         if (tras === GUARDADA) {
-            const opciones = await opcionesGuardada(page);
-            if (opciones.some(o => /declaraci[oó]n vigente/i.test(o))) {
-                return { yaDeclarado: true, mensaje: opciones.find(o => /vigente/i.test(o)) };
+            // SIEMPRE se sigue si el SII deja (Felipe, 15-12-2026: «debe iniciar
+            // el proceso siempre»): con «Declara tu F29» a la vista se entra, aunque
+            // también diga «declaración vigente». Solo se detiene si NO hay cómo
+            // seguir (CIVIL PRO 11-2026: solo «vigente», «Volver» y «Salir»), y eso
+            // después de una segunda mirada, por si la página estaba a medio cargar.
+            const vigente = (o) => /declaraci[oó]n vigente/i.test(o);
+            const declaraTu = (o) => /declara tu f29/i.test(o);
+            let opciones = await opcionesGuardada(page);
+            if (!opciones.some(declaraTu) && opciones.some(vigente)) {
+                await pausa(3000);
+                opciones = await opcionesGuardada(page);
+            }
+            if (!opciones.some(declaraTu) && opciones.some(vigente)) {
+                return { yaDeclarado: true, mensaje: opciones.find(vigente) };
             }
             avisar('El SII tiene un F29 guardado de este mes: se elige «Declara tu F29»…');
             if (!await clicYEsperar(page, ['Declara tu F29'])) {

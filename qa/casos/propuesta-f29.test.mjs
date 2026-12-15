@@ -24,7 +24,7 @@ import { montoSii, leerLineasPropuesta, totalDelMensaje, compararConPropuesta, c
 const HM = { debito_fiscal: 583084, credito_compras: 574725, retencion_honorarios: 0,
     base_ppm: 3068863, tasa_ppm: 0.125, ppm: 3836, tasa_ppm_fuente: 'ficha' };
 
-const pagina = ({ yaDeclarado = false, guardada = false, vuelveAlPeriodo = false, suspension = false, tasa = '0.125', base = '3068863', ppm = '3836' } = {}) => `<!DOCTYPE html><html><body>
+const pagina = ({ yaDeclarado = false, guardada = false, conVigente = false, soloVigente = false, vuelveAlPeriodo = false, suspension = false, tasa = '0.125', base = '3068863', ppm = '3836' } = {}) => `<!DOCTYPE html><html><body>
 <div id="p1">
   <p>Para comenzar, selecciona el periodo a declarar:</p>
   <label>Mes</label><select id="mes">${['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
@@ -40,7 +40,13 @@ const pagina = ({ yaDeclarado = false, guardada = false, vuelveAlPeriodo = false
 <div id="pg" style="display:none">
   <p>Tienes información guardada en el SII, para continuar selecciona una de las siguientes opciones:</p>
   <ul><li><a href="#" id="declaraTu">Declara tu F29</a><p>Esta opción te permite presentar tu declaración para este periodo tributario.</p></li>
-      <li><a href="#">Continuar desde declaración guardada</a><p>Puedes continuar con los datos que guardaste.</p></li></ul>
+      <li><a href="#">Continuar desde declaración guardada</a><p>Puedes continuar con los datos que guardaste.</p></li>
+      ${conVigente ? '<li>Existe una declaración vigente para este periodo tributario. Para rectificar dirígete a Consultar estado de declaración.</li>' : ''}</ul>
+  <button>Volver</button><button>Salir</button>
+</div>
+<div id="pv" style="display:none">
+  <p>Tienes información guardada en el SII, para continuar selecciona una de las siguientes opciones:</p>
+  <ul><li>Existe una declaración vigente para este periodo tributario. Para rectificar dirígete a Consultar estado de declaración.</li></ul>
   <button>Volver</button><button>Salir</button>
 </div>
 <div id="p2" style="display:none">
@@ -118,7 +124,7 @@ const pagina = ({ yaDeclarado = false, guardada = false, vuelveAlPeriodo = false
     // «declaración vigente»— y recién ahí la pantalla de verdad.
     ver('p1', true);
     setTimeout(() => { ver('p1', false); ver('cargando', true); }, 400);
-    setTimeout(() => { ver('cargando', false); ver(${guardada} ? 'pg' : 'p2', true); }, 1800);
+    setTimeout(() => { ver('cargando', false); ver(${soloVigente} ? 'pv' : ${guardada || conVigente} ? 'pg' : 'p2', true); }, 1800);
   };
   document.getElementById('declaraTu').onclick = (e) => { e.preventDefault(); ver('pg', false); ver('p2', true); };
   document.getElementById('aPpm').onclick = (e) => { e.preventDefault(); ver('mPpm', true); };
@@ -243,6 +249,25 @@ describe('Robot de la propuesta F29 (copia local del SII)', () => {
         assert.equal(r.propuesta.habiaGuardada, true);
         assert.equal(r.propuesta.total, 3836);
         assert.equal(await page.evaluate(() => window.__enviada || false), false);
+        await page.close();
+    });
+
+    test('«Declara tu F29» a la vista: entra y sigue aunque también diga «declaración vigente»', async () => {
+        const page = await abrir({ conVigente: true });
+        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema: HM });
+        assert.equal(r.yaDeclarado, undefined);
+        assert.equal(r.propuesta.habiaGuardada, true);
+        assert.equal(r.propuesta.total, 3836);
+        assert.equal(await page.evaluate(() => window.__enviada || false), false);
+        await page.close();
+    });
+
+    test('solo «declaración vigente», «Volver» y «Salir» (CIVIL PRO 11-2026): se detiene y lo dice', async () => {
+        const page = await abrir({ soloVigente: true });
+        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema: HM });
+        assert.equal(r.yaDeclarado, true);
+        assert.match(r.mensaje, /^Existe una declaración vigente para este periodo tributario/);
+        assert.equal(await page.evaluate(() => window.__guardada || false), false);
         await page.close();
     });
 
