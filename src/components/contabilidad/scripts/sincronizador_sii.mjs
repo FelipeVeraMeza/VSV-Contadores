@@ -361,6 +361,16 @@ export async function entrarAlSii(page, { rutLogin, clave, entraLaEmpresa = true
 // LÓGICA DE NAVEGACIÓN Y EXTRACCIÓN
 // ==========================================
 
+// Las filas de tabla a la vista; si ninguna se ve, todas (como antes).
+async function filasVisibles(page) {
+    const todas = await page.$$('table tbody tr');
+    const vistas = [];
+    for (const f of todas) {
+        if (await f.evaluate(el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)).catch(() => false)) vistas.push(f);
+    }
+    return vistas.length ? vistas : todas;
+}
+
 async function escanearTablaResumen(page, masterData, anio, mes, tipo, avisos = [], alAbrir = null) {
     // LO QUE EL PORTAL DICE QUE HAY, ANTES DE TOCAR NADA.
     // Es la única forma de saber si la extracción se trajo todo: se compara
@@ -368,7 +378,10 @@ async function escanearTablaResumen(page, masterData, anio, mes, tipo, avisos = 
     // robot no sabe leer desaparece sin que nadie se entere — que es
     // exactamente lo que pasó con las boletas.
     const declaradoPorElSii = await page.evaluate(() =>
-        Array.from(document.querySelectorAll('table tbody tr')).map((tr) => {
+        // Solo las filas VISIBLES (ANGHELLS 11-2026: quedan tablas escondidas).
+        (() => { const seVe = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+            const filas = Array.from(document.querySelectorAll('table tbody tr'));
+            return filas.some(seVe) ? filas.filter(seVe) : filas; })().map((tr) => {
             const tds = tr.querySelectorAll('td');
             if (tds.length < 2) return null;
             return {
@@ -378,7 +391,7 @@ async function escanearTablaResumen(page, masterData, anio, mes, tipo, avisos = 
         }).filter(Boolean)
     );
 
-    const filas = await page.$$('table tbody tr');
+    const filas = await filasVisibles(page);
     // Tercera vía por la que una extracción volvía en cero sin decir nada: la
     // tabla de resúmenes existe pero ninguna fila trae enlace, así que el bucle
     // de abajo no entra nunca y no se guarda un solo documento.
@@ -388,10 +401,10 @@ async function escanearTablaResumen(page, masterData, anio, mes, tipo, avisos = 
         // fila i todavía no existe y el robot se caía con «Cannot read
         // properties of undefined (reading '$')» (ANGHELLS 11-2026, 15-12-2026).
         // Se espera hasta 20 s; si no vuelve, se dice y no se inventa nada.
-        let currentFilas = await page.$$('table tbody tr');
+        let currentFilas = await filasVisibles(page);
         for (let espera = 0; espera < 20 && !currentFilas[i]; espera++) {
             await new Promise(r => setTimeout(r, 1000));
-            currentFilas = await page.$$('table tbody tr');
+            currentFilas = await filasVisibles(page);
         }
         if (!currentFilas[i]) {
             const aviso = `${tipo} ${mes}/${anio}: el SII no volvió a mostrar el resumen (fila ${i + 1} de ${filas.length}); no se pudieron abrir los documentos que siguen.`;
@@ -557,8 +570,12 @@ export async function escanearTablaDetalle(page, masterData, anio, mes, tipo, do
     // Folio, la que TIENE FILAS. Si ninguna tiene, se devuelve la primera para
     // que el aviso de más abajo pueda decir qué encabezados se vieron.
     const encabezados = await page.evaluate(() => {
-        const candidatas = Array.from(document.querySelectorAll('table')).filter((t) =>
+        // ANGHELLS 11-2026: la tabla de un detalle ANTERIOR sigue en la página,
+        // escondida y con filas. Primero las VISIBLES; si no hay, como antes.
+        const seVe = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+        const todas = Array.from(document.querySelectorAll('table')).filter((t) =>
             Array.from(t.querySelectorAll('th')).some((th) => /folio/i.test(th.innerText || '')));
+        const candidatas = todas.some(seVe) ? todas.filter(seVe) : todas;
         const tabla = candidatas.find((t) => t.querySelectorAll('tbody tr').length) || candidatas[0];
         if (!tabla) return null;
         // Solo los encabezados de ARRIBA. El <tfoot> los repite —48 <th> donde
@@ -599,8 +616,12 @@ export async function escanearTablaDetalle(page, masterData, anio, mes, tipo, do
     while (continuar) {
         const datos = await page.evaluate((anio, mes, tipo, docNombre, cols) => {
             // La misma regla que arriba: la que tiene filas, no la primera.
-            const candidatas = Array.from(document.querySelectorAll('table')).filter((t) =>
+            // ANGHELLS 11-2026: la tabla de un detalle ANTERIOR sigue en la página,
+            // escondida y con filas. Primero las VISIBLES; si no hay, como antes.
+            const seVe = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+            const todas = Array.from(document.querySelectorAll('table')).filter((t) =>
                 Array.from(t.querySelectorAll('th')).some((th) => /folio/i.test(th.innerText || '')));
+            const candidatas = todas.some(seVe) ? todas.filter(seVe) : todas;
             const tabla = candidatas.find((t) => t.querySelectorAll('tbody tr').length);
             if (!tabla) return [];
 
@@ -676,8 +697,12 @@ export async function escanearTablaDetalle(page, masterData, anio, mes, tipo, do
         // se corta: mejor quedarse corto y avisar que duplicar documentos en un
         // libro contable.
         const folioAntes = await page.evaluate(() => {
-            const candidatas = Array.from(document.querySelectorAll('table')).filter((t) =>
+            // ANGHELLS 11-2026: la tabla de un detalle ANTERIOR sigue en la página,
+            // escondida y con filas. Primero las VISIBLES; si no hay, como antes.
+            const seVe = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+            const todas = Array.from(document.querySelectorAll('table')).filter((t) =>
                 Array.from(t.querySelectorAll('th')).some((th) => /folio/i.test(th.innerText || '')));
+            const candidatas = todas.some(seVe) ? todas.filter(seVe) : todas;
             const tabla = candidatas.find((t) => t.querySelectorAll('tbody tr').length);
             return tabla?.querySelector('tbody tr')?.innerText ?? null;
         });
@@ -691,10 +716,12 @@ export async function escanearTablaDetalle(page, masterData, anio, mes, tipo, do
             };
             // «Página siguiente» en el registro de compras, «Siguiente» en otras
             // pantallas; también el » que el portal usa a veces.
-            const enlace = Array.from(document.querySelectorAll('a, button')).find((a) => {
+            const seVe = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+            const enlaces = Array.from(document.querySelectorAll('a, button')).filter((a) => {
                 const t = (a.innerText || '').trim();
                 return /^(página\s+)?siguiente$/i.test(t) || t === '»';
             });
+            const enlace = enlaces.find(seVe) || enlaces[0];
             if (!enlace || deshabilitado(enlace)) return false;
             enlace.click();
             return true;
@@ -705,8 +732,12 @@ export async function escanearTablaDetalle(page, masterData, anio, mes, tipo, do
         } else {
             await new Promise(r => setTimeout(r, 3000));
             const folioDespues = await page.evaluate(() => {
-                const candidatas = Array.from(document.querySelectorAll('table')).filter((t) =>
+                // ANGHELLS 11-2026: la tabla de un detalle ANTERIOR sigue en la página,
+                // escondida y con filas. Primero las VISIBLES; si no hay, como antes.
+                const seVe = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+                const todas = Array.from(document.querySelectorAll('table')).filter((t) =>
                     Array.from(t.querySelectorAll('th')).some((th) => /folio/i.test(th.innerText || '')));
+                const candidatas = todas.some(seVe) ? todas.filter(seVe) : todas;
                 const tabla = candidatas.find((t) => t.querySelectorAll('tbody tr').length);
                 return tabla?.querySelector('tbody tr')?.innerText ?? null;
             });

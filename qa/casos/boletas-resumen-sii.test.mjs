@@ -592,6 +592,25 @@ describe('Compras leídas como ventas (libro cruzado)', () => {
             (e) => e.libroCruzado === true && e.reintentable === true && /mostró el registro de compras cuando el robot leía ventas/.test(e.message));
         assert.equal(docs.length, 0, 'ni un documento de compra entra como venta');
     });
+    test('con la tabla de compras ESCONDIDA en la página, lee la de ventas que se ve (la causa en ANGHELLS)', async () => {
+        await pagina.setContent(`
+            <div style="display:none"><table>
+              <thead><tr><th>Tipo Compra</th><th>RUT Proveedor</th><th>Folio</th><th>Fecha Docto.</th><th>Monto Exento</th><th>Monto Neto</th><th>Monto IVA Recuperable</th><th>Monto Total</th></tr></thead>
+              <tbody><tr><td>33</td><td>76.000.000-1</td><td>1733</td><td>27/11/2026</td><td>0</td><td>50.000</td><td>9.500</td><td>59.500</td></tr></tbody>
+            </table></div>
+            <table>
+              <thead><tr><th>Tipo Doc</th><th>Tipo Venta</th><th>Rut cliente</th><th>Razon Social</th><th>Folio</th><th>Fecha Docto.</th><th>Monto Exento</th><th>Monto Neto</th><th>Monto IVA</th><th>Monto Total</th></tr></thead>
+              <tbody><tr><td>34</td><td>Del Giro</td><td>77.111.111-1</td><td>CLIENTE SPA</td><td>88</td><td>10/11/2026</td><td>743.450</td><td>0</td><td>0</td><td>743.450</td></tr></tbody>
+            </table>`);
+        const docs = [];
+        const avisos = [];
+        await escanearTablaDetalle(pagina, docs, 2026, 11, 'Venta', 'Factura no Afecta o Exenta Electrónica (34)', avisos);
+        assert.equal(docs.length, 1, avisos.join(' | '));
+        assert.equal(docs[0].Folio, '88');
+        assert.equal(docs[0].Monto_Exento, '743.450');
+        assert.equal(docs[0].Categoria, 'Venta');
+    });
+
     test('la misma tabla leída como «Compra» se lee como siempre', async () => {
         await pagina.goto(urlDe('sii-detalle-compras-33.html'), { waitUntil: 'domcontentloaded' });
         const docs = [];

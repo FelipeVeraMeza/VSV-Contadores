@@ -827,8 +827,9 @@ const alertasCoincidenciaSii = ({ periodo, ant, sii, entrada, origen, ficha }) =
     const out = [];
     if (!sii) return out;
     const mesAnt = nombrePeriodo(sumarMesesPeriodo(periodo, -1));
-    const rem504 = sii.lineas['504'];
-    if (rem504 != null && ant) {
+    // Sin 504 en la propuesta el SII no arrastra remanente: es $0 (ANGHELLS 11-2026).
+    const rem504 = sii.lineas['504'] ?? 0;
+    if (ant) {
         const nuestro = Math.round(Number(ant.remanente_siguiente) || 0);
         // El SII reajusta por UTM: hasta 2 % (o $1.000) es reajuste, no error.
         if (Math.abs(nuestro - rem504) > Math.max(1000, rem504 * 0.02)) {
@@ -903,9 +904,12 @@ export const recalcularDeclaracion = async (d, req = null, { forzar = [] } = {})
     // Remanente: el 504 de la propuesta es el que el SII arrastra del F29 que
     // DE VERDAD se presentó, ya reajustado. Sin propuesta, el de nuestro mes
     // anterior, como antes.
+    // ANGHELLS 11-2026 (15-12-2026): la propuesta leída trae la línea 504
+    // VACÍA → el SII no arrastra remanente: $0, no el de nuestro mes anterior
+    // (que puede estar sin cerrar). Felipe: «en SII manda».
     const rem504 = sii?.lineas?.['504'];
-    if (rem504 != null) {
-        poner('remanente_anterior', rem504, 'sii', { reajustado: true, de: 'propuesta F29 (504)', leida: sii.fecha });
+    if (sii) {
+        poner('remanente_anterior', rem504 ?? 0, 'sii', { reajustado: true, de: rem504 != null ? 'propuesta F29 (504)' : 'propuesta F29 (sin 504: el SII no arrastra remanente)', leida: sii.fecha });
     } else if (ant) poner('remanente_anterior', Number(ant.remanente_siguiente) || 0, 'sistema');
     // Anticipo cambio de sujeto (598, 15-12-2026): de la propuesta del SII hasta
     // que el RCV traiga los «otros impuestos» de cada factura (RF33). Escrito
@@ -1739,12 +1743,13 @@ export const extraerF29 = async (req, res) => {
 //   1. extraerUnaF29 (compras y ventas si faltan, honorarios SIEMPRE, recálculo);
 //   2. si eso salió bien, correrPropuestaF29: lo mismo que «Iniciar» (PPM,
 //      propuesta, «Guardar y declarar más tarde»). NUNCA envía.
-// Hasta F29_PARALELO empresas a la vez (4 si no se dice; tope 6). Cada empresa
+// Hasta F29_PARALELO empresas a la vez (10 si no se dice; tope 10, pedido de
+// Felipe 15-12-2026: con 4 una tanda de 159 se hacía larga). Cada empresa
 // entra con SU clave y escribe solo en SU declaración: nada se comparte entre
 // pantallas. Dos empresas con la misma clave de ingreso se esperan (candadoSii).
 // ---------------------------------------------------------------------------
 const procesos = new Map(); // org → estado del proceso masivo
-export const paraleloF29 = () => Math.min(6, Math.max(1, parseInt(process.env.F29_PARALELO, 10) || 4));
+export const paraleloF29 = () => Math.min(10, Math.max(1, parseInt(process.env.F29_PARALELO, 10) || 10));
 // Lo que todavía se puede iniciar: lo avisado, declarado o vencido ya no.
 const ESTADOS_INICIABLES = ['pendiente', 'datos_listos', 'guardado'];
 

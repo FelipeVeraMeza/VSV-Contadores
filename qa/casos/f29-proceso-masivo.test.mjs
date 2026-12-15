@@ -18,7 +18,7 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { pool, cerrar, alTerminar, sesionDe } from '../arnes.mjs';
 import { enParalelo } from '../../src/lib/enParalelo.js';
-import { procesarLoteF29, paraleloF29, marcarGuardadoPorRobot, motivoSinInformacion, soloCredencialesF29, debeReintentarPropuesta, aplicarEstadoF29, marcarDeclaradoSinMovimiento } from '../../src/controllers/iva.controllers.js';
+import { procesarLoteF29, paraleloF29, marcarGuardadoPorRobot, motivoSinInformacion, soloCredencialesF29, debeReintentarPropuesta, aplicarEstadoF29, marcarDeclaradoSinMovimiento, recalcularDeclaracion } from '../../src/controllers/iva.controllers.js';
 
 after(cerrar);
 const pausa = (ms) => new Promise(r => setTimeout(r, ms));
@@ -206,12 +206,12 @@ describe('Proceso masivo (pasos falsos)', () => {
         assert.equal(estado.guardadas, 1);
     });
 
-    test('cuántas a la vez: 4 por defecto, F29_PARALELO entre 1 y 6', () => {
+    test('cuántas a la vez: 10 por defecto, F29_PARALELO entre 1 y 10', () => {
         const antes = process.env.F29_PARALELO;
-        delete process.env.F29_PARALELO; assert.equal(paraleloF29(), 4);
+        delete process.env.F29_PARALELO; assert.equal(paraleloF29(), 10);
         process.env.F29_PARALELO = '2'; assert.equal(paraleloF29(), 2);
-        process.env.F29_PARALELO = '20'; assert.equal(paraleloF29(), 6);
-        process.env.F29_PARALELO = 'x'; assert.equal(paraleloF29(), 4);
+        process.env.F29_PARALELO = '20'; assert.equal(paraleloF29(), 10);
+        process.env.F29_PARALELO = 'x'; assert.equal(paraleloF29(), 10);
         if (antes === undefined) delete process.env.F29_PARALELO; else process.env.F29_PARALELO = antes;
     });
 });
@@ -311,6 +311,39 @@ describe('Flujo completo: lo guardado por el robot queda «Guardado» en la app 
         assert.equal(`${ev.estado_desde}→${ev.estado_hasta}`, 'pendiente→declarado');
         assert.match(ev.motivo, /El robot la declaró SIN MOVIMIENTO en el SII \(todo en \$0\): Tu Declaración de F29 ha sido recibida con éxito/);
         assert.equal(await marcarDeclaradoSinMovimiento(id, req()), 'declarado', 'otra vez no hace nada');
+    });
+
+    test('remanente: la propuesta del SII SIN 504 es $0 (no el de nuestro mes anterior); con 504, el del SII (ANGHELLS 11-2026)', async (t) => {
+        if (!ctx) { t.skip('sin sesión de administrador'); return; }
+        await pool.query(`INSERT INTO f29_declaracion (organizacion_id, empresa_id, periodo, estado, vencimiento, remanente_siguiente)
+            VALUES ($1, $2, '2026-03-01', 'declarado', '2026-04-20', 37111)`, [ctx.yo.organizacion_id, ctx.empresa]);
+        const id = (await pool.query(`INSERT INTO f29_declaracion (organizacion_id, empresa_id, periodo, estado, vencimiento)
+            VALUES ($1, $2, '2026-04-01', 'datos_listos', '2026-05-20') RETURNING id`, [ctx.yo.organizacion_id, ctx.empresa])).rows[0].id;
+        const lectura = async (lineas) => {
+            const { rows: [u] } = await pool.query(`INSERT INTO f29_propuesta_sii (declaracion_id, organizacion_id, empresa_id, periodo, resultado)
+                VALUES ($1, $2, $3, '2026-04-01', 'leida') RETURNING id`, [id, ctx.yo.organizacion_id, ctx.empresa]);
+            for (const [codigo, valor] of Object.entries(lineas)) {
+                await pool.query(`INSERT INTO f29_propuesta_linea (propuesta_id, codigo, valor_sii) VALUES ($1, $2, $3)`, [u.id, codigo, valor]);
+            }
+        };
+        // Sin propuesta: el de nuestro mes anterior, como siempre.
+        let r = await recalcularDeclaracion(await leer(id), req());
+        assert.equal(Number(r.entrada.remanente_anterior), 37111);
+        // La propuesta trae la línea 504 vacía: $0, del SII, con aviso de la diferencia.
+        await lectura({ 115: 0.125, 504: null, 563: 743450, 91: 929 });
+        r = await recalcularDeclaracion(await leer(id), req());
+        assert.equal(Number(r.entrada.remanente_anterior), 0);
+        assert.equal(r.origen.remanente_anterior.fuente, 'sii');
+        assert.match(r.origen.remanente_anterior.de, /sin 504/);
+        const aviso = r.alertas.find(a => a.codigo === 'remanente_sii');
+        assert.ok(aviso, 'avisa que nuestro mes anterior dejó otro remanente');
+        assert.match(aviso.texto, /\(\$0\) no es el de nuestro F29 .* \(\$37\.111\)/);
+        // Con 504: manda el del SII.
+        await new Promise(ok => setTimeout(ok, 20));
+        await lectura({ 115: 0.125, 504: 120763, 91: 0 });
+        r = await recalcularDeclaracion(await leer(id), req());
+        assert.equal(Number(r.entrada.remanente_anterior), 120763);
+        assert.match(r.origen.remanente_anterior.de, /propuesta F29 \(504\)/);
     });
 
     test('lo ya guardado o declarado no se toca', async (t) => {
