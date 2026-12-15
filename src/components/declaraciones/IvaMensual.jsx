@@ -11,7 +11,7 @@ import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
     Search, RefreshCw, Download, Send, DownloadCloud, CheckCheck, AlertCircle,
-    FileText, CheckCircle2, MoreHorizontal, Play,
+    FileText, CheckCircle2, MoreHorizontal, Play, ChevronRight,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { useEmpresaDeArriba } from '@/hooks/useEmpresaDeArriba';
@@ -36,7 +36,7 @@ import { ResumenMes, vistaYFiltro, porResponsable } from './ResumenMes';
 import { ModalTasasPpm } from './TasasPpm';
 import { descargarCsv } from '@/services/rrhhReportes';
 import {
-    clp, fechaCorta, claveCamel, Boton, ModalEstado, ModalAviso, BarraProgreso, Modal, Campo, inputCls,
+    clp, fechaCorta, fechaHora, claveCamel, Boton, ModalEstado, ModalAviso, BarraProgreso, Modal, Campo, inputCls,
     Encabezado, EtiquetaEstado, Persona, MenuMes, Paginacion, Vacio,
     MesesPendientes, VistaMensual, SelectorVista, ColumnaOrden, ordenar, FilasCargando, useRecordado,
 } from './comunes';
@@ -139,6 +139,61 @@ export const MONTOS_F29 = [
 ];
 const IMPUESTO = { campo: 'totalPagar', label: 'Impuesto a pagar' };
 const CAMPOS_NUMERICOS = new Set([IMPUESTO.campo, ...MONTOS_F29.map(m => m.campo)]);
+/**
+ * CON UNA EMPRESA ARRIBA (14-12-2026): su F29 del mes en una tarjeta. Estado,
+ * vencimiento, total y, debajo, qué dijo el SII la última vez que se apretó
+ * «Iniciar»: si coincide y si el formulario quedó guardado (nunca enviado).
+ */
+export const FichaF29 = ({ d, onAbrir }) => {
+    const est = ESTADO_F29[d.estado] || ESTADO_F29.pendiente;
+    const dias = d.vencimiento && !F29_CERRADO.has(d.estado) ? diasHasta(d.vencimiento) : null;
+    const leido = Boolean(d.siiLeidoAt);
+    const dif = leido && d.siiTotal != null ? Math.round(Number(d.totalPagar) || 0) - Math.round(Number(d.siiTotal)) : null;
+    const coincide = leido && dif !== null && Math.abs(dif) <= 10 && d.siiCuadra !== false;
+    const celda = (label, valor, nota, tonoNota = 'text-slate-500') => (
+        <div className="px-5 py-3 min-w-0">
+            <p className="text-[12px] text-slate-500 truncate">{label}</p>
+            <p className="text-[15px] font-semibold text-slate-900 tabular-nums whitespace-nowrap truncate">{valor}
+                {nota && <span className={`ml-1.5 text-[12px] font-normal ${tonoNota}`}>{nota}</span>}</p>
+        </div>
+    );
+    return (
+        <section className="rounded-xl border border-[#efe8dd] bg-white shadow-sm overflow-hidden">
+            <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto] divide-x divide-[#f5f0e8] items-center">
+                <div className="px-5 py-3 min-w-0">
+                    <p className="text-[12px] text-slate-500">Estado</p>
+                    <span className={`mt-0.5 inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[12px] ring-1 ring-inset ${est.badge}`}>
+                        <span className={`h-1.5 w-1.5 rounded-full ${est.punto}`} aria-hidden="true" />{est.label}
+                    </span>
+                </div>
+                {celda('Vence', d.vencimiento ? fechaCorta(d.vencimiento) : '—',
+                    dias === null ? null : dias < 0 ? `hace ${-dias} d` : dias === 0 ? 'hoy' : `en ${dias} d`,
+                    dias !== null && dias < 0 ? 'text-red-600' : dias !== null && dias <= 3 ? 'text-amber-700' : 'text-slate-500')}
+                {celda('Total a pagar', clp(d.totalPagar))}
+                <div className="px-4">
+                    <Boton onClick={onAbrir} title="Abrir el F29 de esta empresa">Abrir F29 <ChevronRight size={13} /></Boton>
+                </div>
+            </div>
+            <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 px-5 py-2 border-t text-[12px] ${
+                !leido ? 'border-[#f5f0e8] text-slate-500'
+                    : coincide ? 'border-emerald-100 bg-emerald-50/60 text-emerald-800' : 'border-amber-100 bg-amber-50/70 text-amber-900'}`}>
+                {!leido ? (
+                    <span>Sin propuesta del SII todavía: ábrelo y aprieta «Iniciar».</span>
+                ) : (<>
+                    {coincide ? <CheckCircle2 size={14} className="shrink-0" /> : <AlertCircle size={14} className="shrink-0" />}
+                    <span className="font-medium">{coincide ? 'Coincide con el SII' : 'No coincide con el SII'}</span>
+                    {!coincide && dif !== null && (
+                        <span className="tabular-nums">SII {clp(d.siiTotal)} · sistema {clp(d.totalPagar)} · diferencia {dif > 0 ? '+' : '−'}{clp(Math.abs(dif))}</span>
+                    )}
+                    <span className="opacity-40">·</span>
+                    <span>{d.siiGuardado ? 'Guardado en el SII como borrador, sin enviar' : 'No se guardó en el SII'}</span>
+                    <span className="ml-auto opacity-70">leído {fechaHora(d.siiLeidoAt)}</span>
+                </>)}
+            </div>
+        </section>
+    );
+};
+
 /** ¿Ya tiene cifras? Una pendiente sin extraer suma 0 y haría creer que el mes vino flojo. */
 const tieneCifras = (d) => d.estado !== 'no_declarar' && (d.estado !== 'pendiente' || Boolean(d.extraidoAt));
 
@@ -344,11 +399,21 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
         };
     }, [declaraciones, anteriores, periodo, periodoAnterior]); // eslint-disable-line react-hooks/exhaustive-deps
     const problemasVis = useMemo(() => problemas.filter(p => !empresaFiltro || p.empresaId === empresaFiltro), [problemas, empresaFiltro]);
+    // 14-12-2026 · «1 cliente sin tasa de PPM · su PPM sale en $0» al lado de
+    // un PPM de $26.213 se contradecía: si el F29 del mes ya tiene tasa (la
+    // trajo la propuesta del SII), ese cliente no está sin tasa; solo falta
+    // confirmarla en su ficha.
     const tasasVis = useMemo(() => {
-        if (!tasasPpm || !empresaFiltro) return tasasPpm;
-        const clientes = (tasasPpm.clientes || []).filter(c => c.empresaId === empresaFiltro);
-        return { ...tasasPpm, clientes, faltan: clientes.filter(c => c.fuente === 'sin_dato').length };
-    }, [tasasPpm, empresaFiltro]);
+        if (!tasasPpm) return tasasPpm;
+        const conTasaEnElMes = new Set(declaraciones.filter(d => Number(d.tasaPpm) > 0).map(d => d.empresaId));
+        const clientes = (tasasPpm.clientes || []).filter(c => !empresaFiltro || c.empresaId === empresaFiltro);
+        const sinDato = clientes.filter(c => c.fuente === 'sin_dato');
+        return {
+            ...tasasPpm, clientes,
+            faltan: sinDato.filter(c => !conTasaEnElMes.has(c.empresaId)).length,
+            porConfirmar: sinDato.filter(c => conTasaEnElMes.has(c.empresaId)).length,
+        };
+    }, [tasasPpm, empresaFiltro, declaraciones]);
     const equipo = datos?.equipo || [];
     const porEstado = resumen.porEstado || {};
     const n = (estado) => porEstado[claveCamel(estado)] || 0;
@@ -552,6 +617,11 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
             id: 'ppm', urgente: true, texto: `${s(tasasVis.faltan, 'cliente', 'clientes')} sin tasa de PPM`,
             detalle: 'Su PPM sale en $0 hasta cargarla (código 115).', boton: 'Cargar tasas', onClick: () => setModal({ tipo: 'tasasPpm' }),
         },
+        tasasVis?.porConfirmar > 0 && {
+            id: 'ppm-sii', texto: `${s(tasasVis.porConfirmar, 'cliente usa', 'clientes usan')} la tasa de PPM del SII`,
+            detalle: 'El F29 la tomó de la propuesta del SII; confírmala en la ficha para los meses que vienen.',
+            boton: 'Revisar tasas', onClick: () => setModal({ tipo: 'tasasPpm' }),
+        },
         faltaUtm && {
             id: 'utm', texto: `Falta la UTM de ${[!indicadores.anterior?.utm && nombrePeriodo(indicadores.anterior.periodo), !indicadores.actual?.utm && nombrePeriodo(periodo)].filter(Boolean).join(' y ')}`,
             detalle: `Sin ella el remanente no se reajusta.${esAdmin ? '' : ' Pídesela a un administrador.'}`,
@@ -609,6 +679,8 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                         { label: 'Por pagar', valor: clp(resumen.totalPagar) },
                     ].filter(Boolean)}
                     montos={montosDelMes}
+                    ficha={empresaFiltro && declaraciones.length === 1
+                        ? <FichaF29 d={declaraciones[0]} onAbrir={() => setAbierto(declaraciones[0].id)} /> : null}
                     responsables={porResponsable(declaraciones.filter(d => d.estado !== 'no_declarar'), d => d.estado === 'declarado')}
                     onResponsable={(id) => ir({ responsable: id })} />
             ) : (<>

@@ -211,11 +211,21 @@ export const listarF29 = async (req, res) => {
                            WHERE p.empresa_id = d.empresa_id AND p.vigente AND p.periodo < d.periodo
                              AND p.periodo >= (d.periodo - interval '24 months')
                              AND p.estado NOT IN ('declarado', 'no_declarar')
-                           ORDER BY p.periodo) AS periodos_pendientes
+                           ORDER BY p.periodo) AS periodos_pendientes,
+                    -- LA ÚLTIMA PROPUESTA DEL SII (14-12-2026): para decir en el
+                    -- Dashboard si coincide y si quedó guardada en el SII.
+                    ps.total_sii AS sii_total, ps.rcv_cuadra AS sii_cuadra,
+                    ps.guardado_sii AS sii_guardado, ps.created_at AS sii_leido_at
                FROM f29_declaracion d
                JOIN empresa e ON e.id = d.empresa_id
                LEFT JOIN usuario u ON u.id = d.responsable_id
                LEFT JOIN empresa_ficha_tributaria f ON f.empresa_id = d.empresa_id
+               LEFT JOIN LATERAL (
+                    SELECT pu.total_sii, pu.rcv_cuadra, pu.guardado_sii, pu.created_at
+                      FROM f29_propuesta_sii pu
+                     WHERE pu.declaracion_id = d.id AND pu.resultado = 'leida'
+                     ORDER BY pu.created_at DESC
+                     LIMIT 1) ps ON true
               WHERE d.periodo = $1::date AND d.vigente AND ${s.sql}
               ORDER BY e.razon_social`,
             [fechaPeriodo(periodo), ...s.params]);

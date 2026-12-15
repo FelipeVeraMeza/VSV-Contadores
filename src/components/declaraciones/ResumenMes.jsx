@@ -152,9 +152,14 @@ const Cifra = ({ m }) => {
  * @param etapas       [{ id, label, ayuda, n, tono, onClick }]
  * @param pendientes   [{ id, texto, detalle, boton, onClick, lista, urgente }]
  * @param responsables lo que entrega porResponsable()
+ * @param ficha        con UNA empresa arriba: su tarjeta en vez del avance y
+ *                     las etapas de la cartera («0 de 1 declaradas» no dice nada)
  */
-export const ResumenMes = ({ icono: Icono, titulo, onAbrir, cargando, actualizado, avance, datos = [], montos = null, etapas = [], pendientes = [], responsables = [], onResponsable }) => {
+export const ResumenMes = ({ icono: Icono, titulo, onAbrir, cargando, actualizado, avance, datos = [], montos = null, etapas = [], pendientes = [], responsables = [], onResponsable, ficha = null }) => {
     const pct = avance.total > 0 ? Math.floor((avance.cerradas / avance.total) * 100) : 0;
+    // 14-12-2026 · Mes sin comenzar: seis contadores en 0 y nueve cifras en $0
+    // eran puro ruido. Queda una línea y lo que hay que resolver.
+    const vacio = !ficha && avance.total === 0;
     const urgentes = pendientes.filter(p => p.urgente).length;
     return (
         <div className="space-y-3">
@@ -186,7 +191,12 @@ export const ResumenMes = ({ icono: Icono, titulo, onAbrir, cargando, actualizad
                     <div className="h-32 rounded-xl border border-[#efe8dd] bg-white animate-pulse" />
                 </div>
             ) : (<>
-                {/* AVANCE + ETAPAS: una sola tarjeta, el mes de un vistazo. */}
+                {ficha || (vacio ? (
+                    <Caja>
+                        <p className="px-5 py-3.5 text-[13px] text-slate-500">El mes todavía no comienza: no hay {avance.palabra === 'pagadas' ? 'planillas' : 'declaraciones'} de este período.</p>
+                    </Caja>
+                ) : (
+                /* AVANCE + ETAPAS: una sola tarjeta, el mes de un vistazo. */
                 <Caja>
                     <div className="grid divide-x divide-[#f5f0e8]"
                         style={{ gridTemplateColumns: `minmax(0,1.6fr) repeat(${datos.length}, minmax(0,1fr))` }}>
@@ -226,8 +236,9 @@ export const ResumenMes = ({ icono: Icono, titulo, onAbrir, cargando, actualizad
                         ))}
                     </ol>
                 </Caja>
+                ))}
 
-                {montos && (
+                {montos && !vacio && (
                     <Caja titulo={montos.titulo}
                         extra={<span className="inline-flex items-center gap-2">
                             {montos.extra}
@@ -258,7 +269,7 @@ export const ResumenMes = ({ icono: Icono, titulo, onAbrir, cargando, actualizad
                     )}
                 </Caja>
 
-                {responsables.length > 0 && (
+                {responsables.length > 0 && !ficha && !vacio && (
                     <Caja titulo="Por responsable" extra="cerradas de su total">
                         <ul className="py-1">
                             {responsables.map(r => (
