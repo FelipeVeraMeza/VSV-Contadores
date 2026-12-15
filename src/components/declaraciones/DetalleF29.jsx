@@ -422,7 +422,10 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
         declarado: 'Listo: este mes quedó cerrado.',
         no_declarar: 'Este mes no se declara para este cliente.',
     }[d.estado];
-    const queTocaAhora = yaDeclaradoSii ? 'El SII ya tiene este mes declarado: revisa que sea lo del cálculo y márcalo declarado.' : queToca;
+    // El robot ya dejó el borrador guardado en el SII (B&F, 15-12-2026): falta marcarlo aquí.
+    const robotGuardo = ['pendiente', 'datos_listos'].includes(d.estado) && d.propuestaSii?.guardadoSii?.guardado === true;
+    const queTocaAhora = yaDeclaradoSii ? 'El SII ya tiene este mes declarado: revisa que sea lo del cálculo y márcalo declarado.'
+        : robotGuardo ? 'El robot ya guardó el borrador en el SII (sin enviar): márcalo guardado.' : queToca;
 
     // SIN CIFRAS · un «$0» sin documentos parecía un mes sin movimiento (04-12-2026).
     const sinCifras = d.estado === 'pendiente' && !d.extraidoAt && !cambiados.length

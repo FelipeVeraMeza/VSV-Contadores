@@ -451,6 +451,18 @@ describe('Propuesta F29 · funciones puras', () => {
         assert.deepEqual(extrasDeOrigen({ anticipo_imputar: { fuente: 'sii' } }), {});
     });
 
+    test('CONSTRUYE B&F 11-2026: $2 de redondeo en la base (563) no es «línea que no cuadra»', () => {
+        const d = { ventas_netas: 946228, debito_fiscal: 179783, credito_compras: 78478, remanente_anterior: 225686,
+            tasa_ppm: 0.125, dte_emitidos: 14, ...calcularF29({ ventas_netas: 946228, debito_fiscal: 179783, credito_compras: 78478, remanente_anterior: 225686, tasa_ppm: 0.125 }) };
+        const r = compararConPropuesta(d, { codigos: { 538: { valor: 179783 }, 504: { valor: 225686 }, 77: { valor: 124381 }, 563: { valor: 946226 }, 62: { valor: 1183 }, 91: { valor: 1183 } } });
+        const l563 = r.lineas.find(l => l.codigo === '563');
+        assert.deepEqual([l563.diferencia, l563.cuadra], [2, true]);
+        assert.equal(r.lineas.find(l => l.codigo === '77').cuadra, true);
+        assert.equal(r.distintas, 0);
+        const malo = compararConPropuesta(d, { codigos: { 91: { valor: 2000 } } });
+        assert.equal(malo.distintas, 1, 'una diferencia de verdad sí cuenta');
+    });
+
     test('revisarPpm: lo que se compara y con qué tolerancia', () => {
         const ventana = (o = {}) => ({ 750: { valor: null, marcado: false }, 30: { valor: null }, 563: { valor: 3068863 }, 115: { valor: 0.125 }, 62: { valor: 3836 }, ...o });
         assert.deepEqual(revisarPpm(HM, ventana()).motivos, []);

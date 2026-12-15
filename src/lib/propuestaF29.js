@@ -82,9 +82,13 @@ export const compararConPropuesta = (d, propuesta) => {
         // El total a pagar a veces no viene como línea: está en el mensaje.
         if (sii === null && l.codigo === '91' && propuesta?.total != null) sii = propuesta.total;
         const diferencia = sii === null || l.esTasa ? null : Math.round(Number(l.valor) || 0) - sii;
-        return { ...l, sii, diferencia };
+        // Redondeo: la base del PPM, medio peso por documento; lo demás, $10
+        // (B&F 11-2026: 563 sistema 946.228, SII 946.226 → «1 línea no cuadra»).
+        const tol = l.codigo === '563' ? toleranciaBasePpm(d?.dte_emitidos ?? d?.dteEmitidos) : TOLERANCIA_RCV;
+        const cuadra = diferencia === null ? null : Math.abs(diferencia) <= tol;
+        return { ...l, sii, diferencia, tol, cuadra };
     });
-    return { lineas, distintas: lineas.filter(l => l.diferencia).length };
+    return { lineas, distintas: lineas.filter(l => l.cuadra === false).length };
 };
 
 /**

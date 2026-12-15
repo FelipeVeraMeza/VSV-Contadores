@@ -97,7 +97,9 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
     const { lineas, distintas } = compararConPropuesta(completa, conSii ? propuesta : null);
     const nuestros = new Set(lineas.map(l => l.codigo));
     const otras = conSii ? Object.entries(propuesta.codigos || {}).filter(([c]) => !nuestros.has(c)) : [];
-    const sinHacer = (conSii && propuesta.asistentes || []).filter(a => !a.realizado);
+    // El SII marca «No realizado» ANTES de que el robot entre: el que el robot
+    // aceptó (PPM que coincide) ya no está sin hacer.
+    const sinHacer = (conSii && propuesta.asistentes || []).filter(a => !a.realizado && !a.aceptado && !a.revisionPpm?.ok);
     const rcv = conSii ? compararComprasVentas(completa, propuesta) : null;
     // LA VENTANA DEL PPM (15-12-2026): el robot la acepta solo si coincide.
     const ppmSii = conSii ? (propuesta.asistentes || []).find(a => a.revisionPpm)?.revisionPpm : null;
@@ -222,7 +224,8 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
                     </div>
                 )}
                 {lineas.map(l => {
-                    const difiere = Boolean(l.diferencia);
+                    const difiere = l.cuadra === false;
+                    const redondeo = l.cuadra && l.diferencia;
                     return (
                         <button key={l.codigo} onClick={() => copiar(l.codigo, l.esTasa ? String(l.valor).replace('.', ',') : l.valor)}
                             className={`w-full flex items-center gap-3 py-2 text-left hover:bg-slate-50 rounded-lg px-2 ${l.total ? 'font-semibold' : ''} ${difiere ? 'bg-amber-50/60' : ''}`}>
@@ -231,7 +234,7 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
                             <span className="w-28 text-right text-[13px] tabular-nums text-slate-900">{montoTxt(l, l.valor)}</span>
                             {conSii && (
                                 <span className={`w-28 text-right text-[13px] tabular-nums ${difiere ? 'text-amber-700 font-medium' : 'text-slate-500'}`}
-                                    title={difiere ? `Diferencia: ${clp(l.diferencia)} (sistema − SII)` : undefined}>
+                                    title={difiere ? `Diferencia: ${clp(l.diferencia)} (sistema − SII)` : redondeo ? `Redondeo: ${clp(l.diferencia)} (hasta ${clp(l.tol)})` : undefined}>
                                     {l.sii === null ? '—' : montoTxt(l, l.sii)}
                                 </span>
                             )}
