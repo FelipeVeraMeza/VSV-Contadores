@@ -1677,9 +1677,27 @@ const ESTADOS_INICIABLES = ['pendiente', 'datos_listos', 'guardado'];
  * El lote, con los pasos inyectables para probarlo sin el SII
  * (qa/casos/f29-proceso-masivo.test.mjs). Llena `estado.filas` y los contadores.
  */
+// FLUJO COMPLETO · 15-12-2026. El robot guarda el borrador en el SII solo
+// cuando ventas, compras, honorarios y PPM coinciden; si lo guardó, la app
+// queda igual («Guardado») sin que alguien apriete «Marcar guardadas», y a
+// nombre de quien lanzó el flujo si no tenía responsable (como «Comenzar»).
+const MOTIVO_ROBOT = 'El robot guardó el borrador en el SII (sin enviar): las cifras coinciden.';
+export const marcarGuardadoPorRobot = async (id, req) => {
+    let d = (await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [id])).rows[0];
+    if (!d) return null;
+    if (!d.responsable_id && req?.user?.usuarioId) {
+        await pool.query(`UPDATE f29_declaracion SET responsable_id = $2 WHERE id = $1 AND responsable_id IS NULL`, [id, req.user.usuarioId]);
+    }
+    // Sin movimiento el F29 sigue «Pendiente»: pasa por «Datos listos» (el
+    // camino normal no deja saltar de pendiente a guardado).
+    if (d.estado === 'pendiente') d = await aplicarEstadoF29(d, 'datos_listos', req, { motivo: MOTIVO_ROBOT });
+    if (d.estado === 'datos_listos') d = await aplicarEstadoF29(d, 'guardado', req, { motivo: MOTIVO_ROBOT });
+    return d.estado;
+};
+
 export const procesarLoteF29 = async (decls, reqCopia, estado, {
     extraer = extraerUnaF29, propuesta = correrPropuestaF29, leerFila = async (id) => (await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [id])).rows[0],
-    paralelo = paraleloF29(), alAvanzar = () => {},
+    paralelo = paraleloF29(), alAvanzar = () => {}, marcarGuardado = marcarGuardadoPorRobot,
 } = {}) => {
     const filas = new Map(estado.filas.map(f => [f.id, f]));
     await enParalelo(decls, paralelo, async (d) => {
@@ -1719,8 +1737,15 @@ export const procesarLoteF29 = async (decls, reqCopia, estado, {
             }
             if (lectura.error) return fin('error', { paso: 'sii', motivo: lectura.error, tipo: lectura.falla || null });
             const g = lectura.guardadoSii;
-            if (g?.guardado) estado.guardadas++;
+            let estadoApp = null, avisoApp = null;
+            if (g?.guardado) {
+                estado.guardadas++;
+                try { estadoApp = await marcarGuardado(d.id, reqCopia); } catch (e) {
+                    avisoApp = `Quedó guardado en el SII, pero no se pudo marcar en la app: ${e.message}`;
+                }
+            }
             return fin('listo', {
+                estadoApp, avisoApp,
                 total: lectura.total ?? null,
                 guardado: g?.guardado === true,
                 yaDeclarado: Boolean(lectura.yaDeclarado),

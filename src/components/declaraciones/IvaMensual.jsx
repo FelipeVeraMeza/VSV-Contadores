@@ -762,27 +762,29 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                     <span className="text-[13px] mr-1"><span className="font-semibold tabular-nums">{elegidas.length}</span> seleccionada{elegidas.length === 1 ? '' : 's'}</span>
                     <AvisoSeleccionarTodas marcadasPagina={todasMarcadas} totalFiltradas={filtradas.length} elegidas={elegidas.length}
                         onTodas={() => setSeleccion(new Set(filtradas.map(d => d.id)))} />
-                    {esAdmin && (
-                        <button onClick={() => extraer(elegidas)} disabled={procesoActivo}
-                            className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40">
-                            <DownloadCloud size={14} /> Extraer del SII
-                        </button>
-                    )}
                     {esAdmin && elegidas.some(d => INICIABLES.includes(d.estado)) && (
                         <button onClick={() => setModal({ tipo: 'iniciar_sii' })} disabled={procesoActivo}
-                            title="Extrae compras, ventas y honorarios del mes y entra a «Declarar y Pagar F29» de cada una: guarda el borrador si todo coincide. Nunca envía."
-                            className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white text-slate-900 hover:bg-slate-100 font-medium disabled:opacity-40">
-                            <Play size={14} /> Iniciar en el SII ({elegidas.filter(d => INICIABLES.includes(d.estado)).length})
+                            title="Todo en uno: extrae compras, ventas y honorarios del SII, genera el F29, lo deja guardado en el SII si todo coincide y lo marca «Guardado» en la app. Nunca envía."
+                            className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-emerald-500 text-white hover:bg-emerald-400 font-semibold disabled:opacity-40">
+                            <Play size={14} /> Flujo completo: extraer del SII y generar F29 ({elegidas.filter(d => INICIABLES.includes(d.estado)).length})
+                        </button>
+                    )}
+                    {esAdmin && (
+                        <button onClick={() => extraer(elegidas)} title="Solo baja compras, ventas y honorarios del SII. No entra a la propuesta." disabled={procesoActivo}
+                            className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40">
+                            <DownloadCloud size={14} /> Solo extraer
                         </button>
                     )}
                     {porComenzar > 0 && (
                         <button onClick={() => comenzarVarias(elegidas)} disabled={!!comenzando}
-                            className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white text-slate-900 hover:bg-slate-100 font-medium disabled:opacity-60">
+                            title="A mano, sin el SII: recalcula con lo que ya está en la app y te deja como responsable."
+                            className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-60">
                             <Play size={14} /> {comenzando ? 'Comenzando…' : `Comenzar proceso (${porComenzar})`}
                         </button>
                     )}
                     {listosParaGuardar > 0 && (
                         <button onClick={() => setModal({ tipo: 'guardado' })}
+                            title="A mano, sin el SII: úsalo solo si alguien ya guardó el borrador en el SII. El flujo completo lo marca solo."
                             className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20">
                             <CheckCheck size={14} /> Marcar guardadas en el SII ({listosParaGuardar})
                         </button>
@@ -794,10 +796,12 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                         </button>
                     )}
                     <button onClick={() => abrirAviso('disponible', elegidas)} disabled={procesoActivo}
+                        title="Correo al cliente con el monto a pagar (solo guardadas con impuesto). Antes muestra la vista previa."
                         className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40">
                         <Send size={14} /> Avisar «disponible para pago»
                     </button>
                     <button onClick={() => abrirAviso('declarado', elegidas)} disabled={procesoActivo}
+                        title="Correo al cliente: su F29 quedó declarado. Antes muestra la vista previa."
                         className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40">
                         <Send size={14} /> Avisar «declarado»
                     </button>

@@ -10,13 +10,15 @@
 //   · los honorarios se piden siempre;
 //   · si la extracción falla, no se entra a la propuesta;
 //   · una falla en una empresa no frena a las demás;
-//   · el resultado de cada una (guardado, ya declarado, no guardado y por qué).
+//   · el resultado de cada una (guardado, ya declarado, no guardado y por qué);
+//   · flujo completo: si el robot guardó en el SII, el F29 queda «Guardado» en
+//     la app (contra la base, con una empresa de prueba que se borra al final).
 // ============================================================================
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { cerrar } from '../arnes.mjs';
+import { pool, cerrar, alTerminar, sesionDe } from '../arnes.mjs';
 import { enParalelo } from '../../src/lib/enParalelo.js';
-import { procesarLoteF29, paraleloF29 } from '../../src/controllers/iva.controllers.js';
+import { procesarLoteF29, paraleloF29, marcarGuardadoPorRobot } from '../../src/controllers/iva.controllers.js';
 
 after(cerrar);
 const pausa = (ms) => new Promise(r => setTimeout(r, ms));
@@ -71,9 +73,11 @@ describe('Proceso masivo (pasos falsos)', () => {
             lectura.guardadoSii = { guardado: true, mensaje: 'Guardado' };
         };
         const leerFila = async (id) => ({ ...decls.find(d => d.id === id), fresca: true });
+        const marcadas = [];
+        const marcarGuardado = async (id) => { marcadas.push(id); if (id === 'd1') throw new Error('Alguien cambió esta declaración recién.'); return 'guardado'; };
         const estado = estadoNuevo();
         const avances = [];
-        await procesarLoteF29(decls, { user: {} }, estado, { extraer, propuesta, leerFila, paralelo: 4, alAvanzar: (e) => avances.push(e.terminadas) });
+        await procesarLoteF29(decls, { user: {} }, estado, { extraer, propuesta, leerFila, marcarGuardado, paralelo: 4, alAvanzar: (e) => avances.push(e.terminadas) });
 
         assert.ok(maximo <= 4, `nunca más de 4 a la vez (fueron ${maximo})`);
         assert.equal(estado.terminadas, 6);
@@ -97,6 +101,12 @@ describe('Proceso masivo (pasos falsos)', () => {
         assert.deepEqual([f.d5.etapa, f.d5.guardado], ['listo', false]);
         assert.match(f.d5.motivo, /PPM no se aceptó/);
         assert.equal(f.d0.razonSocial, 'EMPRESA emp-A', 'el nombre que dio la extracción');
+        // Flujo completo: solo las que el robot guardó en el SII se marcan en la app.
+        assert.deepEqual(marcadas.sort(), ['d0', 'd1']);
+        assert.equal(f.d0.estadoApp, 'guardado');
+        assert.equal(f.d0.avisoApp, null);
+        assert.match(f.d1.avisoApp, /guardado en el SII, pero no se pudo marcar en la app/);
+        assert.equal(f.d5.estadoApp, null, 'no guardada en el SII: la app no se toca');
         assert.equal(avances.at(-1), 6);
     });
 
@@ -104,7 +114,7 @@ describe('Proceso masivo (pasos falsos)', () => {
         const extraer = async (d) => { if (d.id === 'd0') throw new Error('se cayó la base'); return { ok: true, cred: {} }; };
         const propuesta = async (_f, _r, _c, lectura) => { lectura.guardadoSii = { guardado: true }; };
         const estado = estadoNuevo();
-        await procesarLoteF29(decls, { user: {} }, estado, { extraer, propuesta, leerFila: async (id) => decls.find(d => d.id === id), paralelo: 3 });
+        await procesarLoteF29(decls, { user: {} }, estado, { extraer, propuesta, leerFila: async (id) => decls.find(d => d.id === id), marcarGuardado: async () => 'guardado', paralelo: 3 });
         assert.equal(estado.terminadas, 6);
         assert.equal(estado.fallidas, 1);
         assert.equal(estado.guardadas, 5);
@@ -118,5 +128,55 @@ describe('Proceso masivo (pasos falsos)', () => {
         process.env.F29_PARALELO = '20'; assert.equal(paraleloF29(), 6);
         process.env.F29_PARALELO = 'x'; assert.equal(paraleloF29(), 4);
         if (antes === undefined) delete process.env.F29_PARALELO; else process.env.F29_PARALELO = antes;
+    });
+});
+
+describe('Flujo completo: lo guardado por el robot queda «Guardado» en la app (base real)', () => {
+    const MARCA = `QA-flujo-${Date.now().toString(36)}`;
+    let ctx = null;
+    const nueva = async (estado, alertas = []) => (await pool.query(
+        `INSERT INTO f29_declaracion (organizacion_id, empresa_id, periodo, estado, vencimiento, alertas)
+         VALUES ($1, $2, $3::date, $4, '2026-11-20', $5::jsonb) RETURNING id`,
+        [ctx.yo.organizacion_id, ctx.empresa, estado === 'pendiente' ? '2026-09-01' : '2026-10-01', estado, JSON.stringify(alertas)])).rows[0].id;
+    const leer = async (id) => (await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [id])).rows[0];
+    const req = () => ({ user: { usuarioId: ctx.yo.usuario_id, nombre: ctx.yo.nombre, rol: ctx.yo.rol, organizacionId: ctx.yo.organizacion_id } });
+
+    test('pendiente → datos listos → guardado, a mi nombre y con el motivo del robot', async (t) => {
+        const s = await sesionDe('Administrador');
+        if (!s) { t.skip('sin sesión de administrador'); return; }
+        // Fuera de cartera y sin ficha: el ciclo del mes nunca la toma.
+        const { rows: [e] } = await pool.query(
+            `INSERT INTO empresa (razon_social, organizacion_id, activo, en_cartera) VALUES ($1, $2, true, false) RETURNING id`,
+            [`${MARCA} SPA`, s.organizacion_id]);
+        ctx = { yo: s, empresa: e.id };
+        alTerminar(async () => {
+            await pool.query('DELETE FROM f29_declaracion WHERE empresa_id = $1', [e.id]);
+            await pool.query('DELETE FROM empresa WHERE id = $1', [e.id]);
+        });
+
+        const id = await nueva('pendiente');
+        assert.equal(await marcarGuardadoPorRobot(id, req()), 'guardado');
+        const d = await leer(id);
+        assert.equal(d.estado, 'guardado');
+        assert.equal(d.responsable_id, s.usuario_id, 'sin responsable: queda a nombre de quien lanzó el flujo');
+        assert.ok(d.guardado_at, 'con fecha de guardado');
+        const { rows: ev } = await pool.query(
+            `SELECT estado_desde, estado_hasta, motivo FROM f29_evento WHERE declaracion_id = $1 AND tipo = 'estado' ORDER BY created_at`, [id]);
+        assert.deepEqual(ev.map(x => `${x.estado_desde}→${x.estado_hasta}`), ['pendiente→datos_listos', 'datos_listos→guardado']);
+        assert.ok(ev.every(x => /robot guardó el borrador en el SII/.test(x.motivo)));
+    });
+
+    test('con alertas de error igual se marca: el robot solo guarda si el SII coincide', async (t) => {
+        if (!ctx) { t.skip('sin sesión de administrador'); return; }
+        const id = await nueva('datos_listos', [{ nivel: 'error', codigo: 'ppm_falta', texto: 'falta la tasa' }]);
+        assert.equal(await marcarGuardadoPorRobot(id, req()), 'guardado');
+    });
+
+    test('lo ya guardado o declarado no se toca', async (t) => {
+        if (!ctx) { t.skip('sin sesión de administrador'); return; }
+        await pool.query(`UPDATE f29_declaracion SET estado = 'declarado' WHERE empresa_id = $1 AND periodo = '2026-10-01'`, [ctx.empresa]);
+        const id = (await pool.query(`SELECT id FROM f29_declaracion WHERE empresa_id = $1 AND periodo = '2026-10-01'`, [ctx.empresa])).rows[0].id;
+        assert.equal(await marcarGuardadoPorRobot(id, req()), 'declarado');
+        assert.equal(await marcarGuardadoPorRobot('00000000-0000-0000-0000-000000000000', req()), null);
     });
 });

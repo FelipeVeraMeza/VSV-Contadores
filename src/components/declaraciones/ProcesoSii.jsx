@@ -1,7 +1,8 @@
 // ============================================================================
-// «INICIAR EN EL SII» DE VARIAS A LA VEZ · 15-12-2026
+// «FLUJO COMPLETO» DE VARIAS A LA VEZ · 15-12-2026
 // ----------------------------------------------------------------------------
-// La confirmación (qué va a hacer, con cuántas) y el avance por empresa. El
+// Todo en uno: extraer del SII, generar el F29 y dejarlo guardado en el SII
+// (y «Guardado» en la app). La confirmación y el avance por empresa. El
 // trabajo lo hace el servidor (POST /api/iva/procesar): 4 empresas a la vez,
 // cada una con su clave; nunca se envía una declaración.
 // ============================================================================
@@ -22,11 +23,11 @@ export const ModalIniciarSii = ({ elegidas, periodo, onConfirmar, onCerrar, carg
     const yaBajadas = iniciables.filter(d => d.extraidoAt && new Date(d.extraidoAt) >= cierre).length;
     const minutos = Math.max(1, Math.ceil(iniciables.length / 4) * 3);
     return (
-        <Modal titulo={`Iniciar en el SII · F29 de ${nombrePeriodo(periodo)}`} subtitulo="Cada empresa con su propia clave" onCerrar={onCerrar} ancho="max-w-lg"
+        <Modal titulo={`Flujo completo · F29 de ${nombrePeriodo(periodo)}`} subtitulo="Cada empresa con su propia clave" onCerrar={onCerrar} ancho="max-w-lg"
             pie={<>
                 <Boton onClick={onCerrar}>Cancelar</Boton>
                 <Boton primario disabled={!iniciables.length} cargando={cargando} onClick={() => onConfirmar(iniciables)}>
-                    <Play size={14} /> Iniciar {iniciables.length}
+                    <Play size={14} /> Hacer el flujo completo ({iniciables.length})
                 </Boton>
             </>}>
             <p className="text-[13px] text-slate-700">Para cada una de las <strong>{iniciables.length}</strong> empresas, en orden:</p>
@@ -36,6 +37,8 @@ export const ModalIniciarSii = ({ elegidas, periodo, onConfirmar, onCerrar, carg
                 <li><strong>Boletas de honorarios</strong> recibidas del mes (siempre).</li>
                 <li><strong>«Declarar y Pagar F29»</strong>: revisa la ventana del PPM y la acepta solo si coincide, lee la propuesta y,
                     si ventas, compras, honorarios y PPM coinciden, aprieta «Guardar Formulario» → «Guardar y declarar más tarde».</li>
+                <li><strong>En la app</strong>: si quedó guardado en el SII, el F29 pasa a «Guardado» (a tu nombre si no tenía responsable).
+                    Si algo no coincide, queda como está y el panel dice por qué.</li>
             </ol>
             <p className="text-[12px] text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">
                 <strong>Nunca envía la declaración.</strong> Enviar y pagar lo hace una persona en el SII.
@@ -62,7 +65,8 @@ const resultado = (f) => {
     if (f.etapa === 'error') return { texto: `${f.paso === 'sii' ? 'En el SII' : 'Al extraer'}: ${f.motivo || 'falló'}`, tono: 'text-red-700' };
     if (f.etapa !== 'listo') return { texto: f.detalle || '', tono: 'text-slate-500' };
     if (f.yaDeclarado) return { texto: f.motivo, tono: 'text-slate-600' };
-    if (f.guardado) return { texto: `Guardado en el SII, sin enviar${f.total != null ? ` · total ${clp(f.total)}` : ''}`, tono: 'text-emerald-700' };
+    if (f.guardado && f.avisoApp) return { texto: f.avisoApp, tono: 'text-amber-800' };
+    if (f.guardado) return { texto: `Guardado en el SII, sin enviar, y «Guardado» en la app${f.total != null ? ` · total ${clp(f.total)}` : ''}`, tono: 'text-emerald-700' };
     return { texto: `No se guardó: ${f.motivo || 'revisa el detalle'}`, tono: 'text-amber-800' };
 };
 
@@ -77,8 +81,8 @@ export const PanelProcesoSii = ({ progreso, onAbrir, onCerrar }) => {
             <div className="flex items-center gap-3 px-4 py-2 border-b border-[#f5f0e8]">
                 {activo ? <Loader2 size={14} className="animate-spin text-slate-500" /> : <CheckCircle2 size={14} className="text-emerald-600" />}
                 <span className="text-[13px] font-medium text-slate-800 flex-1">
-                    {activo ? `Iniciando en el SII · ${terminadas} de ${total}${paralelo ? ` · ${paralelo} a la vez` : ''}`
-                        : `Proceso en el SII terminado · ${total - fallidas} listas`}
+                    {activo ? `Flujo completo · ${terminadas} de ${total}${paralelo ? ` · ${paralelo} a la vez` : ''}`
+                        : `Flujo completo terminado · ${total - fallidas} listas`}
                 </span>
                 <span className="text-[12px] text-emerald-700 tabular-nums">{guardadas} guardadas</span>
                 {fallidas > 0 && <span className="text-[12px] text-red-700 tabular-nums">{fallidas} con error</span>}
