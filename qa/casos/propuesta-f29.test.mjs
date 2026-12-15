@@ -15,7 +15,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
-import { recorrerPropuesta, clicPorTexto } from '../../src/services/propuestaF29Sii.js';
+import { recorrerPropuesta, clicPorTexto, bajarEstatico, ESTATICO_SII } from '../../src/services/propuestaF29Sii.js';
 import { calcularF29, extrasDeOrigen } from '../../src/lib/f29Calculo.js';
 import { montoSii, leerLineasPropuesta, totalDelMensaje, compararConPropuesta, compararComprasVentas, motivoParaNoGuardar } from '../../src/lib/propuestaF29.js';
 
@@ -284,6 +284,29 @@ describe('Robot de la propuesta F29 (copia local del SII)', () => {
 });
 
 describe('Propuesta F29 · funciones puras', () => {
+    test('los scripts de zeus.sii.cl se bajan con reintentos si se corta la conexión (MR. PASTA, en vivo)', async () => {
+        const url = 'https://zeus.sii.cl/admin/responsive_barranav.js';
+        assert.ok(ESTATICO_SII.test(url));
+        assert.ok(!ESTATICO_SII.test('https://www4.sii.cl/propuestaf29ui/app.js'), 'solo zeus');
+        assert.ok(!ESTATICO_SII.test('https://zeus.sii.cl/cvc_cgi/dte/x.cgi'), 'solo .js y .css');
+        let llamadas = 0;
+        const bajar = async () => {
+            llamadas++;
+            if (llamadas < 3) throw new Error('ECONNRESET');
+            return new Response('window.barra = 1;', { status: 200, headers: { 'content-type': 'application/javascript' } });
+        };
+        const cache = new Map();
+        const r = await bajarEstatico(url, cache, { espera: 1, bajar });
+        assert.equal(llamadas, 3, 'dos cortes y al tercero bajó');
+        assert.equal(r.status, 200);
+        assert.equal(r.body.toString(), 'window.barra = 1;');
+        await bajarEstatico(url, cache, { espera: 1, bajar });
+        assert.equal(llamadas, 3, 'en la recarga sale de la cache');
+        const nunca = await bajarEstatico(url + '?x', new Map(), { intentos: 2, espera: 1, bajar: async () => { throw new Error('ECONNRESET'); } });
+        assert.equal(nunca, null, 'si no se puede, lo intenta el navegador');
+        const no404 = await bajarEstatico(url, new Map(), { espera: 1, bajar: async () => new Response('', { status: 404 }) });
+        assert.equal(no404, null);
+    });
     test('montos del SII', () => {
         assert.equal(montoSii('583.084'), 583084);
         assert.equal(montoSii('-3.343'), -3343);

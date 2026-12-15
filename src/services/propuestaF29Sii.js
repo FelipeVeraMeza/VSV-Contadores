@@ -381,6 +381,38 @@ export async function leerPropuestaDePagina(page) {
     return { mensaje: crudo.mensaje || null, total: totalDelMensaje(crudo.mensaje), codigos, rut: crudo.rut };
 }
 
+// Archivos fijos del SII (scripts y estilos de zeus.sii.cl): no llevan datos
+// del cliente ni necesitan la sesión.
+export const ESTATICO_SII = /^https:\/\/zeus\.sii\.cl\/[^?#]+\.(js|css)(\?[^#]*)?$/i;
+
+/**
+ * Baja un archivo fijo del SII con hasta 4 intentos. Devuelve la respuesta para
+ * `req.respond`, o null si no se pudo (y entonces lo intenta el navegador).
+ * `cache` (un Map por corrida) evita bajarlo de nuevo en cada recarga.
+ */
+export async function bajarEstatico(url, cache = new Map(), { intentos = 4, espera = 600, bajar = fetch } = {}) {
+    if (cache.has(url)) return cache.get(url);
+    for (let i = 1; i <= intentos; i++) {
+        try {
+            const r = await bajar(url, { signal: AbortSignal.timeout(15000) });
+            if (r.ok) {
+                const respuesta = {
+                    status: 200,
+                    contentType: r.headers.get('content-type') || (/\.css(\?|$)/i.test(url) ? 'text/css' : 'application/javascript'),
+                    headers: { 'access-control-allow-origin': '*' },
+                    body: Buffer.from(await r.arrayBuffer()),
+                };
+                cache.set(url, respuesta);
+                return respuesta;
+            }
+            if (r.status < 500) return null; // 404 y otros: que decida el navegador
+        } catch { /* conexión cortada: se reintenta */ }
+        if (i < intentos) await pausa(espera * i);
+    }
+    console.warn(`⚠️ [Propuesta F29] No se pudo bajar ${url} tras ${intentos} intentos.`);
+    return null;
+}
+
 // Ventanas que el SII puede abrir al guardar: GWT (la propuesta) o Bootstrap.
 const DIALOGO = '.gwt-DialogBox, .gwt-PopupPanel, .modal-dialog, [role=dialog], [role=alertdialog]';
 // El aviso real (14-12-2026): «Se han guardado tus datos considerados como un
@@ -660,13 +692,23 @@ export async function leerPropuestaF29Sii({ rutLogin, clave, rutEmpresa, mes, an
         //    asistente y ARMA la propuesta tras «Confirmar que no debo
         //    complementar» (prueba en vivo 14-12-2026);
         //  · lo que mande «Guardar Formulario», salvo pagar / firmar / presentar.
+        const estaticos = new Map();
         let flujoPermitido = false;
         let guardarPermitido = false;
         const permitirFlujo = (si) => { flujoPermitido = si; };
         const permitirGuardar = (si) => { guardarPermitido = si; };
         await page.setRequestInterception(true);
-        page.on('request', (req) => {
+        page.on('request', async (req) => {
             if (req.isInterceptResolutionHandled?.()) return;
+            // Prueba en vivo 14-12-2026 (MR. PASTA): zeus.sii.cl a veces corta
+            // la conexión al bajar sus scripts y la aplicación del F29 queda en
+            // «Cargando la aplicación» aunque se recargue. Sus archivos fijos
+            // se bajan desde acá, con reintentos.
+            if (req.method() === 'GET' && ESTATICO_SII.test(req.url())) {
+                const r = await bajarEstatico(req.url(), estaticos);
+                if (r) return req.respond(r);
+                return req.continue();
+            }
             const esFlujo = /facadeService\/enviarDatosFlujo$/i.test(req.url().split('?')[0]);
             if (esFlujo && flujoPermitido) {
                 console.log(`✅ [Propuesta F29] Se deja pasar ${req.url()}.`);
