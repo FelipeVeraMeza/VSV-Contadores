@@ -525,7 +525,7 @@ export const recalcularConPropuesta = async (declaracionId, req) => {
         await guardarCalculo(cli, d.id, r);
         await anotarF29(cli, d.id, req, {
             tipo: 'recalculo', desde: d.estado, hasta: d.estado,
-            motivo: 'Con la propuesta del SII (remanente, tasa PPM) y las boletas de honorarios',
+            motivo: 'Con la propuesta del SII (remanente, tasa PPM, anticipo de cambio de sujeto) y las boletas de honorarios',
             detalle: { total_pagar: r.calc.total_pagar, antes: Number(d.total_pagar) || 0, alertas: r.alertas.length },
         });
         await cli.query('COMMIT');
@@ -844,6 +844,15 @@ export const recalcularDeclaracion = async (d, req = null, { forzar = [] } = {})
     if (rem504 != null) {
         poner('remanente_anterior', rem504, 'sii', { reajustado: true, de: 'propuesta F29 (504)', leida: sii.fecha });
     } else if (ant) poner('remanente_anterior', Number(ant.remanente_siguiente) || 0, 'sistema');
+    // Anticipo cambio de sujeto (598, 15-12-2026): de la propuesta del SII hasta
+    // que el RCV traiga los «otros impuestos» de cada factura (RF33). Escrito
+    // a mano, manda lo escrito.
+    if (origen.anticipo_imputar?.fuente !== FUENTE_MANUAL && sii) {
+        const a598 = sii.lineas?.['598'];
+        if (a598 != null && a598 > 0) {
+            origen.anticipo_imputar = { fuente: 'sii', valor: a598, de: 'propuesta F29 (556/598)', leida: sii.fecha, fecha: ahora, usuario: quien };
+        } else delete origen.anticipo_imputar;
+    }
     if (indAct.utm) poner('utm_actual', indAct.utm, 'parametro');
     if (indAnt.utm) poner('utm_anterior', indAnt.utm, 'parametro');
     const rigeFicha = ficha?.tasa_ppm != null && (!ficha.tasa_ppm_desde || iso(ficha.tasa_ppm_desde) <= `${periodo}-31`);

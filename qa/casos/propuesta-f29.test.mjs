@@ -367,6 +367,39 @@ describe('Robot de la propuesta F29 (copia local del SII)', () => {
 });
 
 describe('Propuesta F29 · funciones puras', () => {
+    test('MR. PASTA 11-2026 (en vivo, 15-12-2026): con honorarios y anticipo del SII, el F29 da lo mismo que la propuesta', () => {
+        // Lo que el sistema tiene: RCV, 1 boleta de honorarios y la propuesta leída (598).
+        const origen = {
+            honorariosBrutos: { fuente: 'sii', retencion: 7198, boletas: 1 },
+            anticipoImputar: { fuente: 'sii', valor: 50880, de: 'propuesta F29 (556/598)' },
+        };
+        const extras = extrasDeOrigen(origen);
+        assert.deepEqual(extras, { retencion_boletas: 7198, anticipo_imputar: 50880 });
+        const entrada = { ventas_netas: 51927596, ventas_exentas: 0, debito_fiscal: 9866221, credito_compras: 6477032,
+            remanente_anterior: 0, tasa_ppm: 0.125, honorarios_brutos: 47198, tasa_retencion: 15.25, impuesto_unico: 0 };
+        const c = calcularF29({ ...entrada, ...extras });
+        assert.equal(c.iva_pagar, 3389189, '89');
+        assert.equal(c.ppm, 64909, '62');
+        assert.equal(c.retencion_honorarios, 7198, '151');
+        assert.equal(c.anticipo_imputar, 50880, '598');
+        assert.equal(c.total_pagar, 3410416, '91 = 89 − 598 + 62 + 151, igual que el SII');
+        // El 563 del SII es el débito dividido por 19 % (no la suma de netos).
+        assert.equal(Math.round(9866221 / 0.19), 51927479, 'MR. PASTA');
+        assert.equal(Math.round(583084 / 0.19), 3068863, 'HM SPA');
+        // Para copiar al SII sale la línea 598, y se compara con la propuesta.
+        const { lineas } = compararConPropuesta({ ...entrada, ...c }, { codigos: { 598: { valor: 50880 }, 91: { valor: 3410416 } } });
+        assert.equal(lineas.find(l => l.codigo === '598').diferencia, 0);
+        assert.equal(lineas.find(l => l.codigo === '91').diferencia, 0);
+        // Sin anticipo no hay línea 598; el anticipo nunca deja el IVA bajo cero.
+        assert.equal(compararConPropuesta({ ...entrada, ...calcularF29(entrada) }, null).lineas.some(l => l.codigo === '598'), false);
+        const chico = calcularF29({ debito_fiscal: 19000, credito_compras: 0, anticipo_imputar: 50880 });
+        assert.equal(chico.anticipo_imputar, 19000, 'el anticipo a imputar no pasa del IVA a pagar');
+        assert.equal(chico.total_pagar, 0);
+        // Escrito a mano manda el valor escrito; sin «valor» no se inventa.
+        assert.deepEqual(extrasDeOrigen({ anticipo_imputar: { fuente: 'manual', valor: 1000 } }), { anticipo_imputar: 1000 });
+        assert.deepEqual(extrasDeOrigen({ anticipo_imputar: { fuente: 'sii' } }), {});
+    });
+
     test('revisarPpm: lo que se compara y con qué tolerancia', () => {
         const ventana = (o = {}) => ({ 750: { valor: null, marcado: false }, 30: { valor: null }, 563: { valor: 3068863 }, 115: { valor: 0.125 }, 62: { valor: 3836 }, ...o });
         assert.deepEqual(revisarPpm(HM, ventana()).motivos, []);

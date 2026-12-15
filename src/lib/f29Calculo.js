@@ -82,7 +82,12 @@ export const calcularF29 = (e = {}) => {
         : r(n(e.honorarios_brutos) * n(e.tasa_retencion) / 100);
     const impuestoUnico = r(e.impuesto_unico);
 
-    const totalPagar = ivaPagar + ppm + retencion + impuestoUnico;
+    // ANTICIPO CAMBIO DE SUJETO (598, 15-12-2026): el IVA anticipado en compras
+    // (harina, carne…) se descuenta del total. MR. PASTA 11-2026: 50.880. Hoy
+    // sale de la propuesta del SII (556/598); no puede pasar del IVA a pagar.
+    const anticipo = Math.min(Math.max(0, r(e.anticipo_imputar)), ivaPagar);
+
+    const totalPagar = ivaPagar - anticipo + ppm + retencion + impuestoUnico;
 
     const sinMovimiento = [e.ventas_netas, e.ventas_exentas, e.debito_fiscal, e.compras_netas,
         e.compras_exentas, e.credito_compras, e.honorarios_brutos, e.impuesto_unico]
@@ -97,6 +102,7 @@ export const calcularF29 = (e = {}) => {
         base_ppm: basePpm,
         ppm,
         retencion_honorarios: retencion,
+        anticipo_imputar: anticipo,
         total_pagar: totalPagar,
         sin_movimiento: sinMovimiento,
     };
@@ -107,6 +113,7 @@ export const calcularF29 = (e = {}) => {
  * queda en `origen` de la declaración (no son columnas):
  *   honorarios_brutos.retencion   suma de la retención de las boletas del SII
  *   remanente_anterior.reajustado el remanente ya viene reajustado (504 del SII)
+ *   anticipo_imputar.valor        anticipo cambio de sujeto a imputar (598 del SII)
  * Acepta `origen` en snake_case (servidor) o camelCase (pantalla). Si la cifra
  * se escribió a mano, su origen ya no trae estos datos y se calcula como antes.
  */
@@ -117,6 +124,8 @@ export const extrasDeOrigen = (origen = {}) => {
     const out = {};
     if (hon && hon.fuente !== 'manual' && hon.retencion !== undefined && hon.retencion !== null) out.retencion_boletas = n(hon.retencion);
     if (rem && rem.fuente !== 'manual' && rem.reajustado) out.remanente_ya_reajustado = true;
+    const ant = de('anticipo_imputar', 'anticipoImputar');
+    if (ant && ant.valor !== undefined && ant.valor !== null) out.anticipo_imputar = n(ant.valor);
     return out;
 };
 
@@ -135,6 +144,7 @@ export const lineasSii = (d = {}) => [
     { codigo: '62',  glosa: 'PPM neto determinado', valor: r(d.ppm) },
     { codigo: '151', glosa: 'Retención de honorarios (2.ª categoría)', valor: r(d.retencion_honorarios) },
     { codigo: '48',  glosa: 'Impuesto único de los trabajadores', valor: r(d.impuesto_unico) },
+    ...(r(d.anticipo_imputar) > 0 ? [{ codigo: '598', glosa: 'Anticipo cambio de sujeto a imputar', valor: r(d.anticipo_imputar) }] : []),
     { codigo: '91',  glosa: 'Total a pagar dentro del plazo', valor: r(d.total_pagar), total: true },
 ];
 

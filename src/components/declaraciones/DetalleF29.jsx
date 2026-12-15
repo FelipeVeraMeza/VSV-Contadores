@@ -506,6 +506,12 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
         { t: 'Retención de honorarios', valor: calc.retencion_honorarios, cod: '151',
             nota: boletas ? `${boletas} boleta${boletas === 1 ? '' : 's'} del SII · brutos ${clp(entrada.honorarios_brutos)}` : null },
         { k: 'impuesto_unico', t: 'Impuesto único de los trabajadores', cod: '48' },
+        // Cambio de sujeto (15-12-2026): solo si hay anticipo.
+        ...(calc.anticipo_imputar > 0 ? [
+            { seccion: 'Cambio de sujeto' },
+            { t: 'Anticipo a imputar (IVA anticipado en compras)', valor: calc.anticipo_imputar, cod: '598', signo: '−',
+                nota: d.origen?.anticipoImputar?.fuente === 'sii' ? 'Del SII (556): las facturas de compra con IVA anticipado.' : null },
+        ] : []),
     ];
 
     // DE DÓNDE SALEN: lo que alimenta el cálculo, con su fuente.
