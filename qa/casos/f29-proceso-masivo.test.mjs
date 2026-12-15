@@ -18,7 +18,7 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { pool, cerrar, alTerminar, sesionDe } from '../arnes.mjs';
 import { enParalelo } from '../../src/lib/enParalelo.js';
-import { procesarLoteF29, paraleloF29, marcarGuardadoPorRobot, motivoSinInformacion, soloCredencialesF29, debeReintentarPropuesta } from '../../src/controllers/iva.controllers.js';
+import { procesarLoteF29, paraleloF29, marcarGuardadoPorRobot, motivoSinInformacion, soloCredencialesF29, debeReintentarPropuesta, aplicarEstadoF29 } from '../../src/controllers/iva.controllers.js';
 
 after(cerrar);
 const pausa = (ms) => new Promise(r => setTimeout(r, ms));
@@ -203,6 +203,43 @@ describe('Flujo completo: lo guardado por el robot queda «Guardado» en la app 
         if (!ctx) { t.skip('sin sesión de administrador'); return; }
         const id = await nueva('datos_listos', [{ nivel: 'error', codigo: 'ppm_falta', texto: 'falta la tasa' }]);
         assert.equal(await marcarGuardadoPorRobot(id, req()), 'guardado');
+    });
+
+    test('«Marcar declarado» desde «Datos listos»: solo si el SII confirmó que está declarado o sin movimientos (AGUA YA)', async (t) => {
+        if (!ctx) { t.skip('sin sesión de administrador'); return; }
+        const id = (await pool.query(
+            `INSERT INTO f29_declaracion (organizacion_id, empresa_id, periodo, estado, vencimiento)
+             VALUES ($1, $2, '2026-08-01', 'datos_listos', '2026-09-20') RETURNING id`,
+            [ctx.yo.organizacion_id, ctx.empresa])).rows[0].id;
+        const lectura = (resultado, minutos) => pool.query(
+            `INSERT INTO f29_propuesta_sii (declaracion_id, organizacion_id, empresa_id, periodo, resultado, created_at)
+             VALUES ($1, $2, $3, '2026-08-01', $4, now() - ($5 || ' minutes')::interval)`,
+            [id, ctx.yo.organizacion_id, ctx.empresa, resultado, String(minutos)]);
+        // Sin lectura del SII: la regla de siempre, con un mensaje que dice qué hacer.
+        await assert.rejects(aplicarEstadoF29(await leer(id), 'declarado', req()), (e) => e.status === 409 && /aprieta «Iniciar»/.test(e.message));
+        // Una lectura de error no cuenta; una normal («leida») tampoco.
+        await lectura('leida', 30);
+        await lectura('error', 1);
+        await assert.rejects(aplicarEstadoF29(await leer(id), 'declarado', req()), (e) => e.status === 409);
+        // El SII dijo «declaración vigente»: se marca directo, con el motivo.
+        await lectura('ya_declarado', 5);
+        const act = await aplicarEstadoF29(await leer(id), 'declarado', req());
+        assert.equal(act.estado, 'declarado');
+        assert.ok(act.declarado_at);
+        const { rows: [ev] } = await pool.query(
+            `SELECT estado_desde, estado_hasta, motivo FROM f29_evento WHERE declaracion_id = $1 AND tipo = 'estado' ORDER BY created_at DESC LIMIT 1`, [id]);
+        assert.equal(`${ev.estado_desde}→${ev.estado_hasta}`, 'datos_listos→declarado');
+        assert.match(ev.motivo, /El SII ya tiene este mes declarado/);
+        // Con impuesto a pagar igual pide la fecha de pago.
+        const id2 = (await pool.query(
+            `INSERT INTO f29_declaracion (organizacion_id, empresa_id, periodo, estado, vencimiento, total_pagar)
+             VALUES ($1, $2, '2026-07-01', 'pendiente', '2026-08-20', 5000) RETURNING id`,
+            [ctx.yo.organizacion_id, ctx.empresa])).rows[0].id;
+        await pool.query(
+            `INSERT INTO f29_propuesta_sii (declaracion_id, organizacion_id, empresa_id, periodo, resultado)
+             VALUES ($1, $2, $3, '2026-07-01', 'sin_informacion')`, [id2, ctx.yo.organizacion_id, ctx.empresa]);
+        await assert.rejects(aplicarEstadoF29(await leer(id2), 'declarado', req()), /fecha de pago/);
+        assert.equal((await aplicarEstadoF29(await leer(id2), 'declarado', req(), { fechaPago: '2026-08-15' })).estado, 'declarado');
     });
 
     test('lo ya guardado o declarado no se toca', async (t) => {

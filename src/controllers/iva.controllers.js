@@ -1126,13 +1126,37 @@ export const reflejarEnEmpresa = async (empresaId, periodo, estado, cifras = nul
  * Cambia el estado de una declaración, con todas sus reglas. Lanza un Error
  * con `status` si no se puede. Devuelve la fila actualizada.
  */
+// El SII ya confirmó que el mes no se trabaja por el camino normal: «Existe una
+// declaración vigente», «ya no ofrece el período» (ya_declarado) o «no
+// presentas información» (sin_informacion, se declara a mano sin movimiento).
+// Entonces se puede marcar declarado aunque no haya pasado por «Guardado»
+// (AGUA YA 11-2026, 15-12-2026: el botón «Marcar declarado» chocaba con la regla).
+export const siiConfirmaDeclarable = async (declaracionId) => {
+    const { rows: [u] } = await pool.query(
+        `SELECT resultado FROM f29_propuesta_sii
+          WHERE declaracion_id = $1 AND resultado <> 'error'
+          ORDER BY created_at DESC LIMIT 1`, [declaracionId]);
+    return ['ya_declarado', 'sin_informacion'].includes(u?.resultado) ? u.resultado : null;
+};
+const MOTIVO_SII_DECLARADO = {
+    ya_declarado: 'El SII ya tiene este mes declarado (lo leyó el robot en «Declarar y Pagar F29»).',
+    sin_informacion: 'Sin movimientos en el SII: declarada a mano con «Declarar sin movimiento».',
+};
+
 export const aplicarEstadoF29 = async (d, hasta, req, { motivo = '', fechaPago = null, folio = null, origenCambio = 'estado', saltarReglas = false } = {}) => {
     const desde = d.estado;
     const falla = (status, message) => { const e = new Error(message); e.status = status; throw e; };
     if (!ESTADO_F29[hasta]) falla(400, 'Estado desconocido.');
     if (desde === hasta) falla(400, 'La declaración ya está en ese estado.');
     if (!saltarReglas) {
-        if (!puedeIrF29(desde, hasta)) falla(409, `No se puede pasar de «${ESTADO_F29[desde].label}» a «${ESTADO_F29[hasta].label}».`);
+        const atajoSii = hasta === 'declarado' && ['pendiente', 'datos_listos'].includes(desde)
+            ? await siiConfirmaDeclarable(d.id) : null;
+        if (atajoSii && !String(motivo || '').trim()) motivo = MOTIVO_SII_DECLARADO[atajoSii];
+        if (!puedeIrF29(desde, hasta) && !atajoSii) {
+            falla(409, hasta === 'declarado' && ['pendiente', 'datos_listos'].includes(desde)
+                ? `No se puede pasar de «${ESTADO_F29[desde].label}» a «Declarado» sin haberla guardado en el SII. Si ya está declarada en el SII, aprieta «Iniciar»: cuando el robot confirma que el SII la tiene declarada (o sin movimientos), se puede marcar declarado directo.`
+                : `No se puede pasar de «${ESTADO_F29[desde].label}» a «${ESTADO_F29[hasta].label}».`);
+        }
         if (esRetrocesoF29(desde, hasta) && String(motivo).trim().length < 5) falla(400, 'Volver atrás pide motivo.');
         if (hasta === 'no_declarar' && String(motivo).trim().length < 5) falla(400, 'Excluir un mes pide motivo.');
         const fechaMala = errorFechaPago(fechaPago, periodoDeFila(d));

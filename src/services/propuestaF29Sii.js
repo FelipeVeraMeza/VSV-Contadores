@@ -237,7 +237,9 @@ export async function elegirPeriodo(page, mes, anio) {
     // AGUA YA 11-2026 (15-12-2026): recién declarada «sin movimiento», el SII
     // ya no ofrecía noviembre. No es una falla: casi siempre el mes ya se
     // declaró. Se avisa así, no como error.
-    if (!r.mes || !r.anio) {
+    // Sin el AÑO no es que esté declarado: es un período que no corresponde.
+    if (!r.anio) throw new Error(`El SII no ofrece el año ${anio} para declarar (pediste ${MESES[mes - 1]} ${anio}).`);
+    if (!r.mes) {
         const e = new Error(`El SII ya no ofrece ${MESES[mes - 1]} ${anio} para declarar: casi siempre es porque ese mes ya se declaró (por ejemplo, «sin movimiento»). Revísalo en el SII y, si está declarado, márcalo declarado en la app.`);
         e.noOfrecido = true;
         throw e;

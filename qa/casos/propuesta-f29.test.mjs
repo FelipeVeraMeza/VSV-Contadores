@@ -435,7 +435,8 @@ describe('Robot de la propuesta F29 (copia local del SII)', () => {
 
     test('un período que el SII no ofrece se explica', async () => {
         const page = await abrir();
-        await assert.rejects(recorrerPropuesta(page, { mes: 11, anio: 2031 }), /no ofrece el período noviembre 2031/);
+        // Un AÑO que el SII no ofrece es un error, no «ya declarado».
+        await assert.rejects(recorrerPropuesta(page, { mes: 11, anio: 2031 }), /no ofrece el año 2031/);
         await page.close();
     });
 });
