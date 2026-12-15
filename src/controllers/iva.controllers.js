@@ -2077,8 +2077,10 @@ export const problemasExtraccionF29 = async (req, res) => {
                 continue;
             }
             if (r.detalle?.error === true) {
+                // En una línea: los eventos anteriores al 15-12-2026 guardaron el
+                // stderr completo de Puppeteer.
                 problemas.push({ ...base, origen: 'extraccion', tipo: tipoFallaExtraccion(r.motivo),
-                    motivo: r.motivo, fecha: r.created_at, usuario: r.usuario_nombre, faltaRut: false });
+                    motivo: resumirFallaNavegador(r.motivo), fecha: r.created_at, usuario: r.usuario_nombre, faltaRut: false });
             }
         }
         return res.json({ success: true, problemas });

@@ -343,7 +343,9 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
             const ps = c?.progreso || null;
             setProcesoSii(prev => {
                 // Cada empresa que termina cambia su fila en la lista: se recarga.
-                if (prev && ps && (ps.terminadas !== prev.terminadas || (prev.activo && !ps.activo))) cargar();
+                // También los problemas de extracción (15-12-2026): S.V. seguía
+                // mostrando el error de las 18:52 aunque a las 19:19 se extrajo bien.
+                if (prev && ps && (ps.terminadas !== prev.terminadas || (prev.activo && !ps.activo))) { cargar(); cargarProblemas(); }
                 return ps;
             });
             const ex = a?.progreso || null;

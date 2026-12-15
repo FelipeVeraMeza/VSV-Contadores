@@ -158,6 +158,20 @@ const comoCuadrarImpuestoUnico = (f) => (f.sii === 0
         ? 'en la app está en $0: cárgalo desde las liquidaciones o escríbelo en Cálculo → PPM y retenciones'
         : 'revisa las liquidaciones del mes y deja el mismo monto en la app y en el SII');
 
+// VOUCHERS · 15-12-2026 (CONSTRUCCIONES Y REMODELACIONES S.V. 11-2026): el SII
+// sumó [111] boletas $447.059 y [759] comprobantes de pago electrónico
+// $447.059; la app tenía solo la boleta. Si la diferencia de ventas es justo
+// lo de [759], se dice qué mirar: la misma venta con boleta y voucher se cuenta
+// dos veces (se corrige en el SII); si son ventas distintas, falta el resumen
+// de comprobantes (48) del RCV en la app. Quien decide es el contador.
+const pistaComprobantes = (f, propuesta) => {
+    const voucher = Math.round(Number(propuesta?.codigos?.['759']?.valor) || 0);
+    if (!voucher || f.diferencia >= 0 || Math.abs(Math.abs(f.diferencia) - voucher) > TOLERANCIA_RCV) return '';
+    return `: la diferencia es lo que el SII suma en [759] comprobantes de pago electrónico (vouchers, ${pesos(voucher)}), que la app no tiene. `
+        + 'Si esas ventas también tienen boleta, es la misma venta contada dos veces: corrígelo en el formulario del SII y guárdalo a mano. '
+        + 'Si son ventas distintas, falta el resumen de comprobantes (48) del RCV: vuelve a extraer el mes';
+};
+
 /**
  * Decisión de Felipe (14-12-2026): si ventas, compras u honorarios no
  * coinciden con el SII, el robot NO guarda el formulario. También frena si el
@@ -171,7 +185,7 @@ export const motivoParaNoGuardar = (sistema, propuesta) => {
     if (!malas.length) return null;
     const detalle = malas.map(f => f.sii === null
         ? `${NOMBRE_FILA[f.clave]} (sistema ${pesos(f.nuestro)}, el SII no trae el total)`
-        : `${NOMBRE_FILA[f.clave]} (sistema ${pesos(f.nuestro)}, SII ${pesos(f.sii)}, diferencia ${f.diferencia > 0 ? '+' : '−'}${pesos(Math.abs(f.diferencia))}${f.clave === 'impuesto_unico' ? `: ${comoCuadrarImpuestoUnico(f)}` : ''})`);
+        : `${NOMBRE_FILA[f.clave]} (sistema ${pesos(f.nuestro)}, SII ${pesos(f.sii)}, diferencia ${f.diferencia > 0 ? '+' : '−'}${pesos(Math.abs(f.diferencia))}${f.clave === 'impuesto_unico' ? `: ${comoCuadrarImpuestoUnico(f)}` : f.clave === 'ventas' ? pistaComprobantes(f, propuesta) : ''})`);
     return {
         noCuadran: malas.map(f => f.clave),
         mensaje: `no coinciden ${detalle.join('; ')}. Corrige los datos y vuelve a apretar «Iniciar».`,

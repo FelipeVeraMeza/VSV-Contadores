@@ -668,6 +668,23 @@ describe('Propuesta F29 · funciones puras', () => {
         assert.deepEqual(sinVentasSii.noCuadran, ['ventas'], 'tenemos ventas y el SII no trae el total');
         assert.equal(motivoParaNoGuardar({ debito_fiscal: 0, credito_compras: 0 }, { codigos: { 511: { valor: 0 } } }), null, 'sin movimiento no frena');
     });
+    test('ventas que difieren justo en [759] vouchers: el motivo dice qué revisar (S.V. 11-2026)', () => {
+        // La propuesta real de CONSTRUCCIONES Y REMODELACIONES S.V. 11-2026.
+        const propuesta = { codigos: { 538: { valor: 894118 }, 111: { valor: 447059 }, 759: { valor: 447059 }, 520: { valor: 517660 } } };
+        const app = { debito_fiscal: 447059, credito_compras: 517660, retencion_honorarios: 0, impuesto_unico: 0 };
+        const r = motivoParaNoGuardar(app, propuesta);
+        assert.deepEqual(r.noCuadran, ['ventas']);
+        assert.match(r.mensaje, /^no coinciden las ventas \(sistema \$447\.059, SII \$894\.118, diferencia −\$447\.059: la diferencia es lo que el SII suma en \[759\] comprobantes de pago electrónico \(vouchers, \$447\.059\)/);
+        assert.match(r.mensaje, /misma venta contada dos veces: corrígelo en el formulario del SII/);
+        assert.match(r.mensaje, /falta el resumen de comprobantes \(48\) del RCV/);
+        assert.match(r.mensaje, /Corrige los datos y vuelve a apretar «Iniciar»\.$/);
+        // Con redondeo de $3 también es lo de [759].
+        assert.match(motivoParaNoGuardar({ ...app, debito_fiscal: 447062 }, propuesta).mensaje, /\[759\]/);
+        // Si la diferencia no es lo de [759], o sobran ventas en la app, no se sugiere.
+        assert.doesNotMatch(motivoParaNoGuardar({ ...app, debito_fiscal: 400000 }, propuesta).mensaje, /\[759\]/);
+        assert.doesNotMatch(motivoParaNoGuardar({ ...app, debito_fiscal: 1341177 }, propuesta).mensaje, /\[759\]/);
+        assert.doesNotMatch(motivoParaNoGuardar(app, { codigos: { ...propuesta.codigos, 759: { valor: 0 }, 111: { valor: 894118 } } }).mensaje, /\[759\]/);
+    });
     test('impuesto único [48]: se compara con el SII y, si no coincide, el robot no guarda (MR. PASTA 11-2026)', () => {
         // La propuesta real de MR. PASTA: trae 151 y no trae 48 (lo informa el empleador).
         const propuesta = { codigos: { 538: { valor: 9866221 }, 511: { valor: 6477032 }, 151: { valor: 7198 }, 91: { valor: 3410416 } } };
