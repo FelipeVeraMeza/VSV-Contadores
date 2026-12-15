@@ -56,6 +56,8 @@ const YA_DECLARADO = /ya (existe|fue presentada|presentaste|se encuentra)|declar
 // «Declarar sin movimiento» PRESENTA la declaración: el robot no lo aprieta
 // nunca; se detiene y lo dice. Lo hace una persona.
 export const SIN_INFORMACION = /no presentas informaci[oó]n para este periodo/i;
+// La ventana del SII mientras trabaja: «Cargando...» y nada más.
+export const ES_CARGANDO = /^\s*cargando[.\s…]*$/i;
 
 // ----------------------------------------------------------------------------
 // PASOS EN LA PÁGINA · exportados para probarlos contra una copia local
@@ -210,6 +212,12 @@ export async function elegirPeriodo(page, mes, anio) {
     const listo = await page.waitForFunction(() => document.querySelectorAll('select').length >= 2,
         { timeout: ESPERA_MS, polling: 500 }).then(() => true).catch(() => false);
     if (!listo) throw new Error(`El SII no mostró la elección del período. Pantalla: ${await lineasDePantalla(page)}`);
+    // Las opciones pueden llegar después que los selectores: hasta 10 s para
+    // que aparezcan el mes y el año antes de decir que el SII no los ofrece.
+    await page.waitForFunction((nombreMes, anioTxt) => {
+        const textos = [...document.querySelectorAll('select option')].map(o => String(o.text || '').trim().toLowerCase());
+        return textos.includes(nombreMes) && textos.includes(anioTxt);
+    }, { timeout: 10000, polling: 500 }, MESES[mes - 1], String(anio)).catch(() => {});
     const r = await page.evaluate((nombreMes, anioTxt) => {
         const norm = (t) => String(t || '').trim().toLowerCase();
         const poner = (pred) => {
@@ -226,7 +234,14 @@ export async function elegirPeriodo(page, mes, anio) {
         };
         return { mes: poner(t => t === nombreMes), anio: poner(t => t === anioTxt) };
     }, MESES[mes - 1], String(anio));
-    if (!r.mes || !r.anio) throw new Error(`El SII no ofrece el período ${MESES[mes - 1]} ${anio} para declarar.`);
+    // AGUA YA 11-2026 (15-12-2026): recién declarada «sin movimiento», el SII
+    // ya no ofrecía noviembre. No es una falla: casi siempre el mes ya se
+    // declaró. Se avisa así, no como error.
+    if (!r.mes || !r.anio) {
+        const e = new Error(`El SII ya no ofrece ${MESES[mes - 1]} ${anio} para declarar: casi siempre es porque ese mes ya se declaró (por ejemplo, «sin movimiento»). Revísalo en el SII y, si está declarado, márcalo declarado en la app.`);
+        e.noOfrecido = true;
+        throw e;
+    }
     await pausa(400);
     if (!await clicYEsperar(page, ['Aceptar'])) throw new Error('No se encontró el botón «Aceptar» del período.');
 }
@@ -513,7 +528,11 @@ export async function guardarFormulario(page, { permitirGuardar = () => {}, avis
             await el.click();
             let confirmaciones = 0;
             let guardoTarde = false;
-            for (let k = 0; k < 60; k++) {
+            // MR. PASTA 11-2026 (15-12-2026): tras guardar, el SII se quedó en
+            // «Cargando...» más de 45 s. Mientras diga solo eso se espera más
+            // (hasta 90 s extra): sigue trabajando, no es que no haya guardado.
+            let extra = 0;
+            for (let k = 0; k < 60 + extra; k++) {
                 await pausa(750);
                 const v = await page.evaluate((sel, fOk) => {
                     const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
@@ -521,6 +540,7 @@ export async function guardarFormulario(page, { permitirGuardar = () => {}, avis
                     const t = document.body?.innerText || '';
                     return { texto: texto.slice(0, 400), okEnDialogo: new RegExp(fOk, 'i').test(texto), okEnPagina: new RegExp(fOk, 'i').test(t) };
                 }, DIALOGO, GUARDADO_OK.source);
+                if (k >= 59 + extra && extra < 120 && ES_CARGANDO.test(v.texto || '')) extra += 40;
                 if (v.texto && !vistos.includes(v.texto)) {
                     vistos.push(v.texto);
                     console.log(`💬 [Propuesta F29] Ventana del SII al guardar: «${v.texto}»`);
@@ -610,7 +630,12 @@ export async function recorrerPropuesta(page, { mes, anio, avisar = () => {}, fo
     let tras = null;
     let habiaGuardada = false;
     for (let vuelta = 1; ; vuelta++) {
-        await elegirPeriodo(page, mes, anio);
+        try {
+            await elegirPeriodo(page, mes, anio);
+        } catch (e) {
+            if (e.noOfrecido) return { yaDeclarado: true, noOfrecido: true, mensaje: e.message };
+            throw e;
+        }
         // «Continuar desde declaración guardada» también dice «continuar»: la
         // pantalla de lo guardado se mira primero.
         tras = await esperarTexto(page, [GUARDADA, YA_DECLARADO, SIN_INFORMACION, /asistente de c[aá]lculo/i, /propuesta de declaraci[oó]n/i]);
@@ -763,6 +788,9 @@ export async function leerPropuestaF29Sii({ rutLogin, clave, rutEmpresa, mes, an
         let guardarPermitido = false;
         const permitirFlujo = (si) => { flujoPermitido = si; };
         const permitirGuardar = (si) => { guardarPermitido = si; };
+        // Lo que la barrera cortó: si el SII se queda en blanco (HM 11-2026,
+        // 15-12-2026), el error lo dice para saber si fue por eso.
+        const bloqueadas = [];
         await page.setRequestInterception(true);
         page.on('request', async (req) => {
             if (req.isInterceptResolutionHandled?.()) return;
@@ -784,6 +812,7 @@ export async function leerPropuestaF29Sii({ rutLogin, clave, rutEmpresa, mes, an
             if (guardarPermitido && req.method() !== 'GET') {
                 if (/pagar|(?<!con)firma|presentar/i.test(req.url())) {
                     console.warn(`⛔ [Propuesta F29] Petición bloqueada al guardar: ${req.method()} ${req.url()}`);
+                    bloqueadas.push(req.url().split('?')[0].split('/').pop());
                     return req.abort();
                 }
                 console.log(`💾 [Propuesta F29] Al guardar: ${req.method()} ${req.url().slice(0, 160)}`);
@@ -792,6 +821,7 @@ export async function leerPropuestaF29Sii({ rutLogin, clave, rutEmpresa, mes, an
             }
             if (req.method() !== 'GET' && /enviar|envio|(?<!con)firma|pagar|presentar/i.test(req.url())) {
                 console.warn(`⛔ [Propuesta F29] Petición bloqueada: ${req.method()} ${req.url()}`);
+                bloqueadas.push(req.url().split('?')[0].split('/').pop());
                 return req.abort();
             }
             return req.continue();
@@ -804,7 +834,7 @@ export async function leerPropuestaF29Sii({ rutLogin, clave, rutEmpresa, mes, an
             if (!page.url().includes('propuestaf29ui')) await page.goto(URL_PROPUESTA_F29, { waitUntil: 'networkidle2' });
             await foto('1-inicio');
             const r = await recorrerPropuesta(page, { mes, anio, avisar, foto, permitirFlujo, permitirGuardar, rutEmpresa, sistema });
-            if (r.yaDeclarado) return { ok: true, yaDeclarado: true, mensaje: r.mensaje };
+            if (r.yaDeclarado) return { ok: true, yaDeclarado: true, noOfrecido: Boolean(r.noOfrecido), mensaje: r.mensaje };
             if (r.sinInformacion) return { ok: true, sinInformacion: true, mensaje: r.mensaje, opciones: r.opciones };
             if (r.guardada) return { ok: true, guardada: true, mensaje: r.mensaje, opciones: r.opciones };
             return { ok: true, propuesta: r.propuesta };
@@ -822,8 +852,10 @@ export async function leerPropuestaF29Sii({ rutLogin, clave, rutEmpresa, mes, an
                     console.error(`🗂️  [Propuesta F29] Pantalla del error en ${base}.png`);
                 } catch { /* la captura no debe tapar el error */ }
             }
-            console.error('❌ [Propuesta F29]', e.message);
-            return { ok: false, error: e.message };
+            const error = bloqueadas.length
+                ? `${e.message} (el robot bloqueó: ${[...new Set(bloqueadas)].slice(0, 3).join(', ')})` : e.message;
+            console.error('❌ [Propuesta F29]', error);
+            return { ok: false, error };
         } finally {
             // SIEMPRE se cierra la sesión, salga bien o mal: una sesión colgada
             // cuenta para el máximo del SII y puede bloquear al cliente o al equipo.

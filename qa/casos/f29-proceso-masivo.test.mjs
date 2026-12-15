@@ -18,7 +18,7 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { pool, cerrar, alTerminar, sesionDe } from '../arnes.mjs';
 import { enParalelo } from '../../src/lib/enParalelo.js';
-import { procesarLoteF29, paraleloF29, marcarGuardadoPorRobot, motivoSinInformacion, soloCredencialesF29 } from '../../src/controllers/iva.controllers.js';
+import { procesarLoteF29, paraleloF29, marcarGuardadoPorRobot, motivoSinInformacion, soloCredencialesF29, debeReintentarPropuesta } from '../../src/controllers/iva.controllers.js';
 
 after(cerrar);
 const pausa = (ms) => new Promise(r => setTimeout(r, ms));
@@ -211,5 +211,29 @@ describe('Flujo completo: lo guardado por el robot queda «Guardado» en la app 
         const id = (await pool.query(`SELECT id FROM f29_declaracion WHERE empresa_id = $1 AND periodo = '2026-10-01'`, [ctx.empresa])).rows[0].id;
         assert.equal(await marcarGuardadoPorRobot(id, req()), 'declarado');
         assert.equal(await marcarGuardadoPorRobot('00000000-0000-0000-0000-000000000000', req()), null);
+    });
+});
+
+describe('Reintento de la propuesta ante fallas pasajeras del SII (HM y MR. PASTA 11-2026)', () => {
+    test('página en blanco, «Cargando la aplicación» o conexión cortada: se reintenta', () => {
+        for (const error of [
+            'El SII no generó la propuesta. El SII dice: Rut: 77280077-0 · Servicios online · Botones: Mi Sii | Contáctanos | Ayudas',
+            'El SII volvió tres veces a pedir el período (se queda en «Cargando la aplicación»). Intenta de nuevo en unos minutos.',
+            'El SII no terminó de cargar la página (se quedó en «Cargando la aplicación»). Intenta de nuevo en unos minutos.',
+            'Navigation timeout of 60000 ms exceeded',
+            'net::ERR_CONNECTION_RESET at https://www4.sii.cl/propuestaf29ui/internet/',
+        ]) assert.ok(debeReintentarPropuesta({ ok: false, error }), error);
+    });
+    test('«Guardar Formulario» sin confirmación del SII: se reintenta', () => {
+        const r = { ok: true, propuesta: { guardadoSii: { guardado: false, mensaje: 'Se apretó «Guardar Formulario» y el SII no confirmó que se guardó (mostró: «Cargando...»).' } } };
+        assert.match(debeReintentarPropuesta(r), /no confirmó/);
+    });
+    test('clave rechazada, cifras que no cuadran, guardado o ya declarado: NO se reintenta', () => {
+        assert.equal(debeReintentarPropuesta({ ok: false, error: 'El SII respondió: la clave no es correcta. Navigation timeout' }), null);
+        assert.equal(debeReintentarPropuesta({ ok: true, propuesta: { guardadoSii: { guardado: false, bloqueado: true, mensaje: 'no coinciden los honorarios' } } }), null);
+        assert.equal(debeReintentarPropuesta({ ok: true, propuesta: { guardadoSii: { guardado: true, mensaje: 'ok' } } }), null);
+        assert.equal(debeReintentarPropuesta({ ok: true, yaDeclarado: true, noOfrecido: true, mensaje: 'El SII ya no ofrece noviembre 2026' }), null);
+        assert.equal(debeReintentarPropuesta({ ok: true, sinInformacion: true }), null);
+        assert.equal(debeReintentarPropuesta(null), null);
     });
 });

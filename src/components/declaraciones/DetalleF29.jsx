@@ -361,7 +361,9 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                 ? 'Hacer a mano: el SII no tiene información de este mes, pero el cálculo sí tiene cifras. No la declares sin movimiento: revisa y usa «Formulario en Pantalla» en el SII.'
                 : 'Hacer a mano: sin movimientos en el SII. Entra al SII, aprieta «Declarar sin movimiento» (el robot no envía) y después márcala declarada aquí.' }]),
         ...(['declarado', 'no_declarar'].includes(d.estado) || !d.propuestaSii?.yaDeclarado ? [] : [{ codigo: 'ya_declarado_sii', nivel: 'aviso',
-            texto: 'El SII ya tiene una declaración vigente de este mes («Declarar y Pagar F29» no deja hacer la propuesta). El robot no la rehace: rectificar es presentar otra declaración y lo hace una persona.' }]),
+            texto: /ya no ofrece/i.test(d.propuestaSii?.mensaje || '')
+                ? `${d.propuestaSii.mensaje} El robot no lo rehace.`
+                : 'El SII ya tiene una declaración vigente de este mes («Declarar y Pagar F29» no deja hacer la propuesta). El robot no la rehace: rectificar es presentar otra declaración y lo hace una persona.' }]),
         ...(d.alertas || []),
     ];
     const cerrada = ['declarado', 'no_declarar'].includes(d.estado);

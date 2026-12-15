@@ -549,6 +549,21 @@ export const recalcularConPropuesta = async (declaracionId, req) => {
  * de cada F29 y el proceso masivo (15-12-2026). Deja el resultado en `estado`
  * ({ total, guardadoSii, yaDeclarado, guardada, error, falla, detalle }).
  */
+// Fallas del SII que se arreglan solas volviendo a intentar. Las de clave, no.
+const FALLA_PASAJERA_SII = /no gener[oó] la propuesta|no mostr[oó] la propuesta|no mostr[oó] la elecci[oó]n del per[ií]odo|no termin[oó] de cargar|volvi[oó] tres veces|timeout|timed out|net::|navigation|target closed|protocol error|session closed/i;
+const ESPERA_REINTENTO_MS = 20000;
+/** Por qué conviene reintentar la propuesta una vez, o null si no. */
+export const debeReintentarPropuesta = (r) => {
+    if (!r) return null;
+    if (!r.ok) {
+        if (tipoFallaExtraccion(r.error) === 'clave') return null;
+        return FALLA_PASAJERA_SII.test(r.error || '') ? r.error : null;
+    }
+    const g = r.propuesta?.guardadoSii;
+    if (g && g.guardado === false && !g.bloqueado && /no confirm[oó] que se guard[oó]/i.test(g.mensaje || '')) return g.mensaje;
+    return null;
+};
+
 const correrPropuestaF29 = async (d, reqCopia, cred, estado) => {
     const periodo = periodoDeFila(d);
     const [anio, mes] = periodo.split('-').map(Number);
@@ -564,11 +579,24 @@ const correrPropuestaF29 = async (d, reqCopia, cred, estado) => {
     } catch (e) {
         console.warn('⚠️ [IVA] Se compara con el cálculo guardado:', e.message);
     }
-    const r = await leerPropuestaF29Sii({
+    const leer = () => leerPropuestaF29Sii({
         rutLogin: cred.rutLogin, clave: cred.clave, rutEmpresa: cred.rutEmpresa, mes, anio, sistema,
         etiqueta: `la propuesta F29 de ${cred.razonSocial}`,
         onProgreso: (t) => { estado.detalle = t; },
     });
+    let r = await leer();
+    // Una falla pasajera del SII (página en blanco, «Cargando...» sin fin) se
+    // reintenta UNA vez, con sesión nueva, como haría una persona (HM y
+    // MR. PASTA 11-2026, 15-12-2026). Si el primer intento sí guardó, el SII
+    // muestra «información guardada» y el robot sigue por «Declara tu F29».
+    const porQue = debeReintentarPropuesta(r);
+    if (porQue) {
+        console.warn(`🔁 [IVA] Propuesta de ${cred.razonSocial}: se reintenta una vez (${porQue.slice(0, 160)})`);
+        estado.detalle = `El SII falló (${porQue.slice(0, 120)}): se reintenta en ${Math.round(ESPERA_REINTENTO_MS / 1000)} s…`;
+        await new Promise(ok => setTimeout(ok, ESPERA_REINTENTO_MS));
+        r = await leer();
+        if (!r.ok) r = { ...r, error: `${r.error} (falló dos veces: también en el reintento)` };
+    }
     // A la base (f29_propuesta_sii + líneas) y, si se leyó, recalcular
     // con lo del SII. Si esto falla, la lectura igual queda en el
     // historial (f29_evento, más abajo).
@@ -589,12 +617,14 @@ const correrPropuestaF29 = async (d, reqCopia, cred, estado) => {
         await anotarF29(null, d.id, reqCopia, {
             tipo: 'propuesta_sii',
             motivo: r.yaDeclarado || r.guardada || r.sinInformacion ? r.mensaje : null,
-            detalle: r.yaDeclarado ? { yaDeclarado: true, mensaje: r.mensaje }
+            detalle: r.yaDeclarado ? { yaDeclarado: true, noOfrecido: Boolean(r.noOfrecido), mensaje: r.mensaje }
                 : r.sinInformacion ? { sinInformacion: true, mensaje: r.mensaje, opciones: r.opciones || [] }
                 : r.guardada ? { guardada: true, opciones: r.opciones || [], mensaje: r.mensaje }
                 : { ...r.propuesta, periodo },
         });
         estado.yaDeclarado = Boolean(r.yaDeclarado);
+        estado.noOfrecido = Boolean(r.noOfrecido);
+        estado.mensaje = r.mensaje || null;
         estado.sinInformacion = Boolean(r.sinInformacion);
         estado.guardada = Boolean(r.guardada);
         estado.total = r.propuesta?.total ?? null;
@@ -1764,7 +1794,7 @@ export const procesarLoteF29 = async (decls, reqCopia, estado, {
                 guardado: g?.guardado === true,
                 yaDeclarado: Boolean(lectura.yaDeclarado),
                 sinInformacion: Boolean(lectura.sinInformacion),
-                motivo: lectura.yaDeclarado ? 'El SII ya tiene este mes declarado.'
+                motivo: lectura.yaDeclarado ? (lectura.noOfrecido && lectura.mensaje ? lectura.mensaje : 'El SII ya tiene este mes declarado.')
                     : lectura.sinInformacion ? motivoSinInformacion(fresca || d)
                     : lectura.guardada ? 'El SII tiene un F29 guardado y no ofreció «Declara tu F29».'
                     : g && !g.guardado ? (g.mensaje || 'No se guardó en el SII.') : null,

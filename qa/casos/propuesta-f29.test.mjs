@@ -15,7 +15,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
-import { recorrerPropuesta, clicPorTexto, bajarEstatico, ESTATICO_SII } from '../../src/services/propuestaF29Sii.js';
+import { recorrerPropuesta, clicPorTexto, bajarEstatico, ESTATICO_SII, ES_CARGANDO } from '../../src/services/propuestaF29Sii.js';
 import { calcularF29, extrasDeOrigen } from '../../src/lib/f29Calculo.js';
 import { montoSii, leerLineasPropuesta, totalDelMensaje, compararConPropuesta, compararComprasVentas, motivoParaNoGuardar, revisarPpm, esVentanaPpm } from '../../src/lib/propuestaF29.js';
 
@@ -24,11 +24,11 @@ import { montoSii, leerLineasPropuesta, totalDelMensaje, compararConPropuesta, c
 const HM = { debito_fiscal: 583084, credito_compras: 574725, retencion_honorarios: 0,
     base_ppm: 3068863, tasa_ppm: 0.125, ppm: 3836, tasa_ppm_fuente: 'ficha' };
 
-const pagina = ({ sinInformacion = false, yaDeclarado = false, guardada = false, conVigente = false, soloVigente = false, vuelveAlPeriodo = false, suspension = false, tasa = '0.125', base = '3068863', ppm = '3836' } = {}) => `<!DOCTYPE html><html><body>
+const pagina = ({ sinNoviembre = false, sinInformacion = false, yaDeclarado = false, guardada = false, conVigente = false, soloVigente = false, vuelveAlPeriodo = false, suspension = false, tasa = '0.125', base = '3068863', ppm = '3836' } = {}) => `<!DOCTYPE html><html><body>
 <div id="p1">
   <p>Para comenzar, selecciona el periodo a declarar:</p>
   <label>Mes</label><select id="mes">${['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
-        .map((m, i) => `<option value="number:${i + 1}">${m}</option>`).join('')}</select>
+        .map((m, i) => (sinNoviembre && i === 10 ? '' : `<option value="number:${i + 1}">${m}</option>`)).join('')}</select>
   <label>Año</label><select id="anio"><option value="number:2025">2025</option><option value="number:2026">2026</option></select>
   <button id="aceptar">Aceptar</button>
   <p>¡RECUERDA! Los periodos tributarios se declaran a mes vencido.</p>
@@ -241,6 +241,17 @@ describe('Robot de la propuesta F29 (copia local del SII)', () => {
         const r = await recorrerPropuesta(page, { mes: 11, anio: 2026 });
         assert.equal(r.yaDeclarado, true);
         assert.match(r.mensaje, /Ya existe una declaración vigente/);
+        await page.close();
+    });
+
+    test('si el SII ya no ofrece el mes (recién declarado), lo trata como ya declarado y no falla (AGUA YA 11-2026)', async () => {
+        const page = await abrir({ sinNoviembre: true });
+        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026 });
+        assert.equal(r.yaDeclarado, true);
+        assert.equal(r.noOfrecido, true);
+        assert.match(r.mensaje, /ya no ofrece noviembre 2026/);
+        assert.match(r.mensaje, /márcalo declarado/);
+        assert.equal(await page.evaluate(() => window.__enviada || false), false, 'nunca presenta');
         await page.close();
     });
 
@@ -607,4 +618,9 @@ describe('Propuesta F29 · funciones puras', () => {
         const aMano = calcularF29({ ...entrada, ...extrasDeOrigen({ ...origen, honorariosBrutos: { fuente: 'manual' } }) });
         assert.equal(aMano.retencion_honorarios, 827451);
     });
+});
+
+test('ES_CARGANDO reconoce la ventana «Cargando...» del SII y nada más (MR. PASTA 11-2026)', () => {
+    for (const t of ['Cargando...', 'Cargando', ' cargando… ', 'CARGANDO . . .']) assert.ok(ES_CARGANDO.test(t), t);
+    for (const t of ['', 'Se han guardado tus datos', 'Cargando la aplicación', 'IMPORTANTE Cargando...']) assert.ok(!ES_CARGANDO.test(t), t);
 });
