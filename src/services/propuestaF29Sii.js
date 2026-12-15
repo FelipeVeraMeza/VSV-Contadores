@@ -50,6 +50,13 @@ const pausa = (ms) => new Promise(r => setTimeout(r, ms));
 // contribuyente no puede usar el servicio. Se devuelve el texto tal cual.
 const YA_DECLARADO = /ya (existe|fue presentada|presentaste|se encuentra)|declaraci[oó]n (vigente|presentada)|ya ha(s)? declarado/i;
 
+// «Según los antecedentes que posee el SII no presentas información para este
+// periodo tributario» (AGUA YA 11-2026, 15-12-2026): no hay propuesta. El SII
+// ofrece «Declarar sin movimiento», «Formulario en Pantalla» y «Upload».
+// «Declarar sin movimiento» PRESENTA la declaración: el robot no lo aprieta
+// nunca; se detiene y lo dice. Lo hace una persona.
+export const SIN_INFORMACION = /no presentas informaci[oó]n para este periodo/i;
+
 // ----------------------------------------------------------------------------
 // PASOS EN LA PÁGINA · exportados para probarlos contra una copia local
 // (qa/casos/propuesta-f29.test.mjs) sin entrar al SII.
@@ -589,7 +596,8 @@ const frenoParaGuardar = (sistema, propuesta, asistentes) => {
 
 /**
  * Pasos 2 a 6 sobre una página que ya está en «Declarar y Pagar F29».
- * Devuelve { yaDeclarado, mensaje }, { guardada, opciones, mensaje } o
+ * Devuelve { yaDeclarado, mensaje }, { sinInformacion, opciones, mensaje },
+ * { guardada, opciones, mensaje } o
  * { propuesta: { mensaje, total, codigos, asistentes, guardadoSii } }.
  * `guardar: false` se detiene después de leer (sin «Guardar Formulario»).
  */
@@ -605,7 +613,7 @@ export async function recorrerPropuesta(page, { mes, anio, avisar = () => {}, fo
         await elegirPeriodo(page, mes, anio);
         // «Continuar desde declaración guardada» también dice «continuar»: la
         // pantalla de lo guardado se mira primero.
-        tras = await esperarTexto(page, [GUARDADA, YA_DECLARADO, /asistente de c[aá]lculo/i, /propuesta de declaraci[oó]n/i]);
+        tras = await esperarTexto(page, [GUARDADA, YA_DECLARADO, SIN_INFORMACION, /asistente de c[aá]lculo/i, /propuesta de declaraci[oó]n/i]);
         await foto(`2-tras-periodo${vuelta > 1 ? `-${vuelta}` : ''}`);
         if (tras === GUARDADA) {
             // SIEMPRE se sigue si el SII deja (Felipe, 15-12-2026: «debe iniciar
@@ -628,7 +636,7 @@ export async function recorrerPropuesta(page, { mes, anio, avisar = () => {}, fo
                 return { guardada: true, opciones, mensaje: `El SII tiene un F29 guardado de este mes y no se encontró «Declara tu F29». Ofrece: ${opciones.join(' · ') || 'sin opciones visibles'}.` };
             }
             habiaGuardada = true;
-            tras = await esperarTexto(page, [YA_DECLARADO, /asistente de c[aá]lculo/i, /propuesta de declaraci[oó]n/i]);
+            tras = await esperarTexto(page, [YA_DECLARADO, SIN_INFORMACION, /asistente de c[aá]lculo/i, /propuesta de declaraci[oó]n/i]);
             await foto(`2b-declara-tu-f29${vuelta > 1 ? `-${vuelta}` : ''}`);
         }
         // Solo si NADA de lo esperado apareció y se ve otra vez la elección del período.
@@ -637,6 +645,12 @@ export async function recorrerPropuesta(page, { mes, anio, avisar = () => {}, fo
         avisar('El SII volvió a pedir el período (la página se recargó): se elige de nuevo…');
     }
     if (tras === YA_DECLARADO) return { yaDeclarado: true, mensaje: await lineasDePantalla(page) };
+    if (tras === SIN_INFORMACION) {
+        const pantalla = await page.evaluate(() => document.body?.innerText || '').catch(() => '');
+        const opciones = ['Declarar sin movimiento', 'Formulario en Pantalla', 'Upload'].filter(o => pantalla.includes(o));
+        return { sinInformacion: true, opciones,
+            mensaje: 'Según los antecedentes que posee el SII no presentas información para este periodo tributario.' };
+    }
     if (!tras) throw new Error(`El SII no mostró la propuesta del período. El SII dice: ${await textoDePantalla(page)}`);
 
     let asistentes = [];
@@ -791,6 +805,7 @@ export async function leerPropuestaF29Sii({ rutLogin, clave, rutEmpresa, mes, an
             await foto('1-inicio');
             const r = await recorrerPropuesta(page, { mes, anio, avisar, foto, permitirFlujo, permitirGuardar, rutEmpresa, sistema });
             if (r.yaDeclarado) return { ok: true, yaDeclarado: true, mensaje: r.mensaje };
+            if (r.sinInformacion) return { ok: true, sinInformacion: true, mensaje: r.mensaje, opciones: r.opciones };
             if (r.guardada) return { ok: true, guardada: true, mensaje: r.mensaje, opciones: r.opciones };
             return { ok: true, propuesta: r.propuesta };
         } catch (e) {

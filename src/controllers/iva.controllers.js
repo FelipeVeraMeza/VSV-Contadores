@@ -463,7 +463,8 @@ const GUARDAR_LECTURA_MS = 10 * 60 * 1000;
 // recalcula al tiro: el remanente (504) y la tasa PPM (115) del SII entran al
 // cálculo (ver recalcularDeclaracion).
 // ---------------------------------------------------------------------------
-const RESULTADO_PROPUESTA = (r) => (!r.ok ? 'error' : r.yaDeclarado ? 'ya_declarado' : r.guardada ? 'guardada_previa' : 'leida');
+const RESULTADO_PROPUESTA = (r) => (!r.ok ? 'error' : r.yaDeclarado ? 'ya_declarado' : r.sinInformacion ? 'sin_informacion'
+    : r.guardada ? 'guardada_previa' : 'leida');
 
 export const guardarLecturaPropuesta = async (d, req, r, { duracionMs = null } = {}) => {
     const periodo = periodoDeFila(d);
@@ -587,12 +588,14 @@ const correrPropuestaF29 = async (d, reqCopia, cred, estado) => {
     if (r.ok) {
         await anotarF29(null, d.id, reqCopia, {
             tipo: 'propuesta_sii',
-            motivo: r.yaDeclarado || r.guardada ? r.mensaje : null,
+            motivo: r.yaDeclarado || r.guardada || r.sinInformacion ? r.mensaje : null,
             detalle: r.yaDeclarado ? { yaDeclarado: true, mensaje: r.mensaje }
+                : r.sinInformacion ? { sinInformacion: true, mensaje: r.mensaje, opciones: r.opciones || [] }
                 : r.guardada ? { guardada: true, opciones: r.opciones || [], mensaje: r.mensaje }
                 : { ...r.propuesta, periodo },
         });
         estado.yaDeclarado = Boolean(r.yaDeclarado);
+        estado.sinInformacion = Boolean(r.sinInformacion);
         estado.guardada = Boolean(r.guardada);
         estado.total = r.propuesta?.total ?? null;
         estado.guardadoSii = r.propuesta?.guardadoSii || null;
@@ -1681,6 +1684,17 @@ const ESTADOS_INICIABLES = ['pendiente', 'datos_listos', 'guardado'];
 // cuando ventas, compras, honorarios y PPM coinciden; si lo guardó, la app
 // queda igual («Guardado») sin que alguien apriete «Marcar guardadas», y a
 // nombre de quien lanzó el flujo si no tenía responsable (como «Comenzar»).
+// El SII no tiene información del mes (AGUA YA 11-2026). Si nuestro cálculo
+// tampoco tiene cifras, se declara «sin movimiento»; si las tiene, NO: ahí hay
+// que usar «Formulario en Pantalla». En los dos casos lo presenta una persona.
+export const motivoSinInformacion = (d) => {
+    const cifras = ['ventas_netas', 'ventas_exentas', 'compras_netas', 'compras_exentas', 'total_pagar', 'retencion_honorarios', 'impuesto_unico']
+        .some(k => Math.round(Number(d?.[k]) || 0) > 0);
+    return cifras
+        ? 'Hacer a mano: el SII no tiene información de este mes, pero nuestro cálculo sí tiene cifras. No la declares sin movimiento: revísala y usa «Formulario en Pantalla» en el SII.'
+        : 'Hacer a mano: sin movimientos en el SII. Hay que declararla a mano con «Declarar sin movimiento» en el SII (el robot no envía) y después marcarla declarada.';
+};
+
 const MOTIVO_ROBOT = 'El robot guardó el borrador en el SII (sin enviar): las cifras coinciden.';
 export const marcarGuardadoPorRobot = async (id, req) => {
     let d = (await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [id])).rows[0];
@@ -1749,7 +1763,9 @@ export const procesarLoteF29 = async (decls, reqCopia, estado, {
                 total: lectura.total ?? null,
                 guardado: g?.guardado === true,
                 yaDeclarado: Boolean(lectura.yaDeclarado),
+                sinInformacion: Boolean(lectura.sinInformacion),
                 motivo: lectura.yaDeclarado ? 'El SII ya tiene este mes declarado.'
+                    : lectura.sinInformacion ? motivoSinInformacion(fresca || d)
                     : lectura.guardada ? 'El SII tiene un F29 guardado y no ofreció «Declara tu F29».'
                     : g && !g.guardado ? (g.mensaje || 'No se guardó en el SII.') : null,
                 detalle: null,
@@ -1760,6 +1776,18 @@ export const procesarLoteF29 = async (decls, reqCopia, estado, {
         }
     });
     return estado;
+};
+
+// SOLO F29 EN EL SII · 15-12-2026: sin bajar compras, ventas ni honorarios;
+// se entra con lo que ya está en la app. Solo se lee la clave de la empresa.
+// El robot igual guarda únicamente si todo coincide con el SII.
+export const soloCredencialesF29 = async (d, reqCopia) => {
+    try {
+        const cred = await credencialesSiiDeEmpresa(d.empresa_id, reqCopia?.user?.organizacionId);
+        return { ok: true, cred, nombre: cred.razonSocial, reutilizada: true };
+    } catch (e) {
+        return { ok: false, motivo: e.message, tipo: tipoFallaExtraccion(e.message) };
+    }
 };
 
 export const procesarF29 = async (req, res) => {
@@ -1787,8 +1815,10 @@ export const procesarF29 = async (req, res) => {
         const { rows: nombres } = await pool.query(`SELECT id, razon_social FROM empresa WHERE id = ANY($1::uuid[])`, [decls.map(d => d.empresa_id)]);
         const nombreDe = new Map(nombres.map(n => [n.id, n.razon_social]));
         const paralelo = paraleloF29();
+        const soloF29 = req.body?.soloF29 === true;
         const estado = {
             activo: true, total: decls.length, terminadas: 0, fallidas: 0, guardadas: 0, paralelo,
+            modo: soloF29 ? 'solo_f29' : 'completo',
             omitidas: omitidas.length, lanzadoPor: req.user?.nombre || null,
             iniciado: new Date().toISOString(), terminado: null,
             filas: decls.map(d => ({ id: d.id, empresaId: d.empresa_id, razonSocial: nombreDe.get(d.empresa_id) || d.empresa_id, periodo: periodoDeFila(d), etapa: 'en_cola' })),
@@ -1803,14 +1833,16 @@ export const procesarF29 = async (req, res) => {
             avanzarSincronizacion('f29', e.terminadas, `Iniciando en el SII: ${e.terminadas} de ${e.total}${enCurso.length ? ` · ahora: ${enCurso.join(', ')}` : ''}`);
         };
 
-        procesarLoteF29(decls, reqCopia, estado, { paralelo, alAvanzar })
+        procesarLoteF29(decls, reqCopia, estado, { paralelo, alAvanzar, ...(soloF29 ? { extraer: soloCredencialesF29 } : {}) })
             .then(() => terminarSincronizacion(estado.fallidas === 0,
                 `F29 en el SII: ${estado.terminadas - estado.fallidas} listas (${estado.guardadas} guardadas), ${estado.fallidas} con error.`))
             .catch((e) => terminarSincronizacion(false, 'El proceso en el SII se cortó por un error.', e.message))
             .finally(() => { estado.activo = false; estado.terminado = new Date().toISOString(); });
 
         await registrar(req, { modulo: 'iva', accion: 'propuesta_sii',
-            descripcion: `Inició en el SII ${decls.length} F29 (${paralelo} a la vez): extracción, honorarios y propuesta con «Guardar Formulario», sin enviar` });
+            descripcion: soloF29
+                ? `Solo F29 en el SII: ${decls.length} F29 (${paralelo} a la vez), sin extraer; propuesta con «Guardar Formulario», sin enviar`
+                : `Inició en el SII ${decls.length} F29 (${paralelo} a la vez): extracción, honorarios y propuesta con «Guardar Formulario», sin enviar` });
         return res.json({ success: true, iniciado: true, total: decls.length, omitidas: omitidas.length, progreso: estado });
     } catch (error) {
         console.error('❌ [IVA] Error lanzando el proceso en el SII:', error.message);

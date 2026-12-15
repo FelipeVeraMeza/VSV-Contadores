@@ -15,7 +15,7 @@ const clp = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-CL');
 
 export const INICIABLES = ['pendiente', 'datos_listos', 'guardado'];
 
-export const ModalIniciarSii = ({ elegidas, periodo, onConfirmar, onCerrar, cargando }) => {
+export const ModalIniciarSii = ({ elegidas, periodo, onConfirmar, onCerrar, cargando, soloF29 = false }) => {
     const iniciables = elegidas.filter(d => INICIABLES.includes(d.estado));
     const saltadas = elegidas.length - iniciables.length;
     const [pa, pm] = String(periodo).split('-').map(Number);
@@ -23,18 +23,23 @@ export const ModalIniciarSii = ({ elegidas, periodo, onConfirmar, onCerrar, carg
     const yaBajadas = iniciables.filter(d => d.extraidoAt && new Date(d.extraidoAt) >= cierre).length;
     const minutos = Math.max(1, Math.ceil(iniciables.length / 4) * 3);
     return (
-        <Modal titulo={`Flujo completo · F29 de ${nombrePeriodo(periodo)}`} subtitulo="Cada empresa con su propia clave" onCerrar={onCerrar} ancho="max-w-lg"
+        <Modal titulo={`${soloF29 ? 'Solo F29 en el SII' : 'Flujo completo'} · F29 de ${nombrePeriodo(periodo)}`} subtitulo="Cada empresa con su propia clave" onCerrar={onCerrar} ancho="max-w-lg"
             pie={<>
                 <Boton onClick={onCerrar}>Cancelar</Boton>
                 <Boton primario disabled={!iniciables.length} cargando={cargando} onClick={() => onConfirmar(iniciables)}>
-                    <Play size={14} /> Hacer el flujo completo ({iniciables.length})
+                    <Play size={14} /> {soloF29 ? `Hacer solo el F29 (${iniciables.length})` : `Hacer el flujo completo (${iniciables.length})`}
                 </Boton>
             </>}>
             <p className="text-[13px] text-slate-700">Para cada una de las <strong>{iniciables.length}</strong> empresas, en orden:</p>
             <ol className="text-[12px] text-slate-700 list-decimal pl-5 space-y-1">
-                <li><strong>Compras y ventas del mes</strong> del Registro de Compras y Ventas.
-                    {yaBajadas > 0 && <> Las {yaBajadas} que ya están descargadas completas no se vuelven a bajar.</>}</li>
-                <li><strong>Boletas de honorarios</strong> recibidas del mes (siempre).</li>
+                {soloF29 ? (
+                    <li><strong>Sin extraer</strong>: usa las compras, ventas y honorarios que ya están en la app.
+                        {yaBajadas < iniciables.length && <span className="text-amber-800"> {iniciables.length - yaBajadas} no tienen el mes descargado completo: si no coincide con el SII, el robot no guarda.</span>}</li>
+                ) : (<>
+                    <li><strong>Compras y ventas del mes</strong> del Registro de Compras y Ventas.
+                        {yaBajadas > 0 && <> Las {yaBajadas} que ya están descargadas completas no se vuelven a bajar.</>}</li>
+                    <li><strong>Boletas de honorarios</strong> recibidas del mes (siempre).</li>
+                </>)}
                 <li><strong>«Declarar y Pagar F29»</strong>: revisa la ventana del PPM y la acepta solo si coincide, lee la propuesta y,
                     si ventas, compras, honorarios y PPM coinciden, aprieta «Guardar Formulario» → «Guardar y declarar más tarde».</li>
                 <li><strong>En la app</strong>: si quedó guardado en el SII, el F29 pasa a «Guardado» (a tu nombre si no tenía responsable).
@@ -65,6 +70,7 @@ const resultado = (f) => {
     if (f.etapa === 'error') return { texto: `${f.paso === 'sii' ? 'En el SII' : 'Al extraer'}: ${f.motivo || 'falló'}`, tono: 'text-red-700' };
     if (f.etapa !== 'listo') return { texto: f.detalle || '', tono: 'text-slate-500' };
     if (f.yaDeclarado) return { texto: f.motivo, tono: 'text-slate-600' };
+    if (f.sinInformacion) return { texto: f.motivo, tono: 'text-amber-800' };
     if (f.guardado && f.avisoApp) return { texto: f.avisoApp, tono: 'text-amber-800' };
     if (f.guardado) return { texto: `Guardado en el SII, sin enviar, y «Guardado» en la app${f.total != null ? ` · total ${clp(f.total)}` : ''}`, tono: 'text-emerald-700' };
     return { texto: `No se guardó: ${f.motivo || 'revisa el detalle'}`, tono: 'text-amber-800' };
@@ -72,7 +78,8 @@ const resultado = (f) => {
 
 export const PanelProcesoSii = ({ progreso, onAbrir, onCerrar }) => {
     if (!progreso) return null;
-    const { filas = [], total = 0, terminadas = 0, fallidas = 0, guardadas = 0, activo, paralelo } = progreso;
+    const { filas = [], total = 0, terminadas = 0, fallidas = 0, guardadas = 0, activo, paralelo, modo } = progreso;
+    const nombreModo = modo === 'solo_f29' ? 'Solo F29 en el SII' : 'Flujo completo';
     const pct = total ? Math.round((terminadas / total) * 100) : 0;
     const orden = { sii: 0, extrayendo: 1, error: 2, listo: 3, en_cola: 4 };
     const vista = [...filas].sort((a, b) => (orden[a.etapa] ?? 9) - (orden[b.etapa] ?? 9));
@@ -81,8 +88,8 @@ export const PanelProcesoSii = ({ progreso, onAbrir, onCerrar }) => {
             <div className="flex items-center gap-3 px-4 py-2 border-b border-[#f5f0e8]">
                 {activo ? <Loader2 size={14} className="animate-spin text-slate-500" /> : <CheckCircle2 size={14} className="text-emerald-600" />}
                 <span className="text-[13px] font-medium text-slate-800 flex-1">
-                    {activo ? `Flujo completo · ${terminadas} de ${total}${paralelo ? ` · ${paralelo} a la vez` : ''}`
-                        : `Flujo completo terminado · ${total - fallidas} listas`}
+                    {activo ? `${nombreModo} · ${terminadas} de ${total}${paralelo ? ` · ${paralelo} a la vez` : ''}`
+                        : `${nombreModo} terminado · ${total - fallidas} listas`}
                 </span>
                 <span className="text-[12px] text-emerald-700 tabular-nums">{guardadas} guardadas</span>
                 {fallidas > 0 && <span className="text-[12px] text-red-700 tabular-nums">{fallidas} con error</span>}

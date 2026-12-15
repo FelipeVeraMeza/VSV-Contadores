@@ -492,10 +492,10 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
         } finally { setGenerando(false); }
     };
 
-    const iniciarEnSii = async (lista) => {
+    const iniciarEnSii = async (lista, { soloF29 = false } = {}) => {
         setIniciandoSii(true);
         try {
-            const d = await leerOFallar(procesarF29Api(sid, lista.map(x => x.id)));
+            const d = await leerOFallar(procesarF29Api(sid, lista.map(x => x.id), { soloF29 }));
             setModal(null);
             setSeleccion(new Set());
             setProcesoSii(d.progreso);
@@ -825,6 +825,13 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                             <Play size={14} /> Flujo completo: extraer del SII y generar F29 ({elegidas.filter(d => INICIABLES.includes(d.estado)).length})
                         </button>
                     )}
+                    {esAdmin && elegidas.some(d => INICIABLES.includes(d.estado)) && (
+                        <button onClick={() => setModal({ tipo: 'iniciar_sii', soloF29: true })} disabled={procesoActivo}
+                            title="Entra directo a «Declarar y Pagar F29» con lo que ya está en la app (no vuelve a bajar compras, ventas ni honorarios). Guarda el borrador si todo coincide. Nunca envía."
+                            className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white text-slate-900 hover:bg-slate-100 font-medium disabled:opacity-40">
+                            <Play size={14} /> Solo F29 en el SII ({elegidas.filter(d => INICIABLES.includes(d.estado)).length})
+                        </button>
+                    )}
                     {esAdmin && (
                         <button onClick={() => extraer(elegidas)} title="Solo baja compras, ventas y honorarios del SII. No entra a la propuesta." disabled={procesoActivo}
                             className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40">
@@ -1052,8 +1059,8 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                     onEnviar={enviarAvisos} onCerrar={() => setModal(null)} />
             )}
             {modal?.tipo === 'iniciar_sii' && (
-                <ModalIniciarSii elegidas={elegidas} periodo={periodo} cargando={iniciandoSii}
-                    onConfirmar={iniciarEnSii} onCerrar={() => setModal(null)} />
+                <ModalIniciarSii elegidas={elegidas} periodo={periodo} cargando={iniciandoSii} soloF29={modal.soloF29 === true}
+                    onConfirmar={(l) => iniciarEnSii(l, { soloF29: modal.soloF29 === true })} onCerrar={() => setModal(null)} />
             )}
             {modal?.tipo === 'guardado' && (
                 <ModalEstado titulo="Marcar guardadas en el SII" subtitulo={`${listosParaGuardar} declaración(es) con datos listos`}

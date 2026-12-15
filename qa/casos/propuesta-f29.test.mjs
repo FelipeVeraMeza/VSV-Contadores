@@ -24,7 +24,7 @@ import { montoSii, leerLineasPropuesta, totalDelMensaje, compararConPropuesta, c
 const HM = { debito_fiscal: 583084, credito_compras: 574725, retencion_honorarios: 0,
     base_ppm: 3068863, tasa_ppm: 0.125, ppm: 3836, tasa_ppm_fuente: 'ficha' };
 
-const pagina = ({ yaDeclarado = false, guardada = false, conVigente = false, soloVigente = false, vuelveAlPeriodo = false, suspension = false, tasa = '0.125', base = '3068863', ppm = '3836' } = {}) => `<!DOCTYPE html><html><body>
+const pagina = ({ sinInformacion = false, yaDeclarado = false, guardada = false, conVigente = false, soloVigente = false, vuelveAlPeriodo = false, suspension = false, tasa = '0.125', base = '3068863', ppm = '3836' } = {}) => `<!DOCTYPE html><html><body>
 <div id="p1">
   <p>Para comenzar, selecciona el periodo a declarar:</p>
   <label>Mes</label><select id="mes">${['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
@@ -119,6 +119,8 @@ const pagina = ({ yaDeclarado = false, guardada = false, conVigente = false, sol
       return;
     }
     if (${yaDeclarado}) { document.body.insertAdjacentHTML('beforeend', '<p>Ya existe una declaración vigente para el período 11-2026 del contribuyente.</p>'); return; }
+    // AGUA YA 11-2026 (15-12-2026): el SII no tiene información del mes.
+    if (${sinInformacion}) { document.body.insertAdjacentHTML('beforeend', '<p>Según los antecedentes que posee el SII no presentas información para este periodo tributario.</p><p>Sin embargo, puedes realizar tu declaración mediante las siguientes opciones:</p><button id="sinMov" onclick="window.__enviada = true">Declarar sin movimiento</button><button>Formulario en Pantalla</button><button>Upload</button><button>Volver</button>'); return; }
     // Como el SII (prueba en vivo 14-12-2026): la página del mes sigue un
     // momento, después la plantilla SIN llenar —con TODAS las opciones, también
     // «declaración vigente»— y recién ahí la pantalla de verdad.
@@ -239,6 +241,16 @@ describe('Robot de la propuesta F29 (copia local del SII)', () => {
         const r = await recorrerPropuesta(page, { mes: 11, anio: 2026 });
         assert.equal(r.yaDeclarado, true);
         assert.match(r.mensaje, /Ya existe una declaración vigente/);
+        await page.close();
+    });
+
+    test('si el SII no tiene información del mes, lo dice y NO aprieta «Declarar sin movimiento»', async () => {
+        const page = await abrir({ sinInformacion: true });
+        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema: HM });
+        assert.equal(r.sinInformacion, true);
+        assert.match(r.mensaje, /no presentas información para este periodo/);
+        assert.deepEqual(r.opciones, ['Declarar sin movimiento', 'Formulario en Pantalla', 'Upload']);
+        assert.equal(await page.evaluate(() => window.__enviada || false), false, 'nunca presenta');
         await page.close();
     });
 

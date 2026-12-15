@@ -356,6 +356,10 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
     const total = Number(calc.total_pagar) || 0;
     const faltan = diasHasta(d.vencimiento);
     const alertas = [
+        ...(['declarado', 'no_declarar'].includes(d.estado) || !d.propuestaSii?.sinInformacion ? [] : [{ codigo: 'sin_info_sii', nivel: 'aviso',
+            texto: Number(calc.total_pagar) > 0 || Number(d.ventasNetas) > 0 || Number(d.comprasNetas) > 0
+                ? 'Hacer a mano: el SII no tiene información de este mes, pero el cálculo sí tiene cifras. No la declares sin movimiento: revisa y usa «Formulario en Pantalla» en el SII.'
+                : 'Hacer a mano: sin movimientos en el SII. Entra al SII, aprieta «Declarar sin movimiento» (el robot no envía) y después márcala declarada aquí.' }]),
         ...(['declarado', 'no_declarar'].includes(d.estado) || !d.propuestaSii?.yaDeclarado ? [] : [{ codigo: 'ya_declarado_sii', nivel: 'aviso',
             texto: 'El SII ya tiene una declaración vigente de este mes («Declarar y Pagar F29» no deja hacer la propuesta). El robot no la rehace: rectificar es presentar otra declaración y lo hace una persona.' }]),
         ...(d.alertas || []),
@@ -365,6 +369,9 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
     // 15-12-2026): el SII ya no arma la propuesta. Rectificar es presentar otra
     // declaración y eso lo hace una persona; aquí solo se marca declarado.
     const yaDeclaradoSii = !cerrada && Boolean(d.propuestaSii?.yaDeclarado);
+    // «No presentas información para este periodo» (AGUA YA, 15-12-2026): sin
+    // propuesta. Una persona la declara sin movimiento en el SII y aquí se cierra.
+    const sinInfoSii = !cerrada && Boolean(d.propuestaSii?.sinInformacion);
     const marcarDeclarado = { t: 'Marcar declarado', i: CheckCheck, on: () => pedirEstado('declarado', 'Marcar declarado'), primario: true };
 
     // LOS BOTONES según el estado: uno principal y los demás chicos al lado.
@@ -406,7 +413,7 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
             { t: 'Volver a pendiente', on: () => pedirEstado('pendiente', 'Reactivar'), primario: true },
         ],
     }[d.estado].filter(Boolean);
-    const pasos = yaDeclaradoSii
+    const pasos = yaDeclaradoSii || sinInfoSii
         ? [marcarDeclarado, ...pasosDelEstado.filter(p => !/marcar declarado|ya pagó|cerrar sin avisar/i.test(p.t)).map(p => ({ ...p, primario: false }))]
         : pasosDelEstado;
     const principal = pasos.find(p => p.primario);
@@ -425,6 +432,7 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
     // El robot ya dejó el borrador guardado en el SII (B&F, 15-12-2026): falta marcarlo aquí.
     const robotGuardo = ['pendiente', 'datos_listos'].includes(d.estado) && d.propuestaSii?.guardadoSii?.guardado === true;
     const queTocaAhora = yaDeclaradoSii ? 'El SII ya tiene este mes declarado: revisa que sea lo del cálculo y márcalo declarado.'
+        : sinInfoSii ? 'Sin movimientos en el SII: declárala a mano con «Declarar sin movimiento» y después márcala declarada.'
         : robotGuardo ? 'El robot ya guardó el borrador en el SII (sin enviar): márcalo guardado.' : queToca;
 
     // SIN CIFRAS · un «$0» sin documentos parecía un mes sin movimiento (04-12-2026).
@@ -461,7 +469,7 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
     const ordenAvisos = [...alertas].sort((a, b) => (a.nivel === 'error' ? 0 : 1) - (b.nivel === 'error' ? 0 : 1));
     const errores = alertas.filter(a => a.nivel === 'error').length;
     const accionDe = (a) => {
-        if (a.codigo === 'ya_declarado_sii') return { t: 'Marcar declarado', on: marcarDeclarado.on };
+        if (a.codigo === 'ya_declarado_sii' || a.codigo === 'sin_info_sii') return { t: 'Marcar declarado', on: marcarDeclarado.on };
         const acc = ACCION_AVISO[a.codigo];
         if (acc && editable) {
             const campo = a.codigo === 'utm' && Number(d.utmAnterior) && !Number(d.utmActual) ? 'utm_actual' : acc.campo;
@@ -472,7 +480,7 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
     };
 
     // Comparación con la propuesta del SII, si se leyó.
-    const propuestaVale = d.propuestaSii && !d.propuestaSii.yaDeclarado && !d.propuestaSii.guardada;
+    const propuestaVale = d.propuestaSii && !d.propuestaSii.yaDeclarado && !d.propuestaSii.guardada && !d.propuestaSii.sinInformacion;
     const siiCodigos = propuestaVale ? (d.propuestaSii.codigos || {}) : null;
     const sinTasa = d.origen?.tasaPpm?.fuente === 'sin_dato' && borrador.tasa_ppm === undefined;
 

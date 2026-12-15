@@ -54,6 +54,8 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
                         if (p.falla === 'clave' && esAdmin) onClave?.(p.error);
                     } else if (p.yaDeclarado) {
                         toast({ title: 'El SII ya tiene una declaración de este mes' });
+                    } else if (p.sinInformacion) {
+                        toast({ title: 'Sin movimientos en el SII: hay que hacerla a mano', description: 'El SII no tiene información de este mes. Declárala con «Declarar sin movimiento» en el SII y después márcala declarada.' });
                     } else if (p.guardada) {
                         toast({ title: 'El SII tiene un F29 guardado de este mes', description: 'El robot se detuvo ahí: no elige por ti.' });
                     } else {
@@ -93,7 +95,7 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
         }
     };
 
-    const conSii = propuesta && !propuesta.yaDeclarado && !propuesta.guardada;
+    const conSii = propuesta && !propuesta.yaDeclarado && !propuesta.guardada && !propuesta.sinInformacion;
     const { lineas, distintas } = compararConPropuesta(completa, conSii ? propuesta : null);
     const nuestros = new Set(lineas.map(l => l.codigo));
     const otras = conSii ? Object.entries(propuesta.codigos || {}).filter(([c]) => !nuestros.has(c)) : [];
@@ -132,6 +134,13 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
                 )}
                 {propuesta?.guardada && (
                     <Franja tono="ambar">{propuesta.mensaje} El robot se detuvo sin elegir. · {fechaHora(propuesta.fecha)}</Franja>
+                )}
+                {propuesta?.sinInformacion && (
+                    <Franja tono="ambar">
+                        <span className="font-medium">Sin movimientos en el SII: hay que hacerla a mano.</span> «{propuesta.mensaje}» · {fechaHora(propuesta.fecha)}
+                        <span className="block">No hay propuesta que comparar. El SII ofrece {(propuesta.opciones?.length ? propuesta.opciones : ['Declarar sin movimiento', 'Formulario en Pantalla', 'Upload']).map(o => `«${o}»`).join(', ')}.
+                            «Declarar sin movimiento» presenta la declaración: lo hace una persona en el SII, el robot no envía.</span>
+                    </Franja>
                 )}
                 {propuesta?.yaDeclarado && (
                     <Franja tono="ambar">

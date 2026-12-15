@@ -18,7 +18,7 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { pool, cerrar, alTerminar, sesionDe } from '../arnes.mjs';
 import { enParalelo } from '../../src/lib/enParalelo.js';
-import { procesarLoteF29, paraleloF29, marcarGuardadoPorRobot } from '../../src/controllers/iva.controllers.js';
+import { procesarLoteF29, paraleloF29, marcarGuardadoPorRobot, motivoSinInformacion, soloCredencialesF29 } from '../../src/controllers/iva.controllers.js';
 
 after(cerrar);
 const pausa = (ms) => new Promise(r => setTimeout(r, ms));
@@ -119,6 +119,39 @@ describe('Proceso masivo (pasos falsos)', () => {
         assert.equal(estado.fallidas, 1);
         assert.equal(estado.guardadas, 5);
         assert.match(estado.filas[0].motivo, /se cayó la base/);
+    });
+
+    test('el SII sin información del mes: queda «listo» con qué hacer, sin marcar nada', async () => {
+        const extraer = async () => ({ ok: true, cred: {} });
+        const propuesta = async (_f, _r, _c, lectura) => { lectura.sinInformacion = true; };
+        const marcadas = [];
+        const sinCifras = decls.slice(0, 1);
+        const estado = { ...estadoNuevo(), total: 1, filas: estadoNuevo().filas.slice(0, 1) };
+        await procesarLoteF29(sinCifras, { user: {} }, estado, { extraer, propuesta, leerFila: async (id) => ({ ...decls.find(d => d.id === id), total_pagar: 0 }),
+            marcarGuardado: async (id) => { marcadas.push(id); }, paralelo: 1 });
+        const f = estado.filas[0];
+        assert.deepEqual([f.etapa, f.sinInformacion, f.guardado], ['listo', true, false]);
+        assert.match(f.motivo, /^Hacer a mano: sin movimientos/);
+        assert.equal(estado.fallidas, 0);
+        assert.deepEqual(marcadas, [], 'no se marca guardado');
+        // Con cifras en el cálculo NO se sugiere declarar sin movimiento.
+        assert.match(motivoSinInformacion({ ventas_netas: 1000 }), /No la declares sin movimiento/);
+        assert.match(motivoSinInformacion({ ventas_netas: 0, total_pagar: 0 }), /declararla a mano con «Declarar sin movimiento»/);
+    });
+
+    test('«Solo F29 en el SII»: no extrae; sin clave legible, esa empresa queda con error y no entra al SII', async () => {
+        const r = await soloCredencialesF29({ empresa_id: '00000000-0000-0000-0000-000000000000' }, { user: {} });
+        assert.equal(r.ok, false);
+        assert.match(r.motivo, /no existe/);
+        const entradas = [];
+        const estado = { ...estadoNuevo(), total: 1, filas: estadoNuevo().filas.slice(0, 1) };
+        await procesarLoteF29(decls.slice(0, 1), { user: {} }, estado, {
+            extraer: async () => ({ ok: true, cred: { empresa: 'A' }, reutilizada: true }),
+            propuesta: async (_f, _r, cred, lectura) => { entradas.push(cred.empresa); lectura.guardadoSii = { guardado: true }; },
+            leerFila: async (id) => decls.find(d => d.id === id), marcarGuardado: async () => 'guardado', paralelo: 1 });
+        assert.deepEqual(entradas, ['A']);
+        assert.equal(estado.filas[0].reutilizada, true, 'no se bajó nada');
+        assert.equal(estado.guardadas, 1);
     });
 
     test('cuántas a la vez: 4 por defecto, F29_PARALELO entre 1 y 6', () => {
