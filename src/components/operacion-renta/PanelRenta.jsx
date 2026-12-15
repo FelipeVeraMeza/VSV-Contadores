@@ -262,7 +262,7 @@ export const DashboardRenta = ({ sid, data, anio, onAbrir, onIr, onAbrirExterna 
                 <ListaTrabajo titulo="Externas por dar de alta" total={externas.length} vacio="" onVerTodas={() => onIr('externas')}
                     filas={externas.slice(0, N).map((x) => (
                         <FilaTrabajo key={x.id} titulo={x.razonSocial} onClick={() => onAbrirExterna(x)}
-                            detalle={`${x.rut} · ${x.correo || 'sin correo'}`} derecha={haceCuanto(x.createdAt)} />
+                            detalle={`AT ${x.anioTributario} · ${x.rut} · ${x.correo || 'sin correo'}`} derecha={haceCuanto(x.createdAt)} />
                     ))} />
             )}
 

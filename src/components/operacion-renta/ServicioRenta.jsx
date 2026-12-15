@@ -850,7 +850,7 @@ export const ExternasRenta = ({ sid, data, anio, onAbrirExterna }) => {
                             <button type="button" onClick={() => onAbrirExterna(x)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] hover:bg-slate-50">
                                 <span className="min-w-0 flex-1">
                                     <span className="block truncate font-medium text-slate-900">{x.razonSocial}</span>
-                                    <span className="text-[12px] text-slate-500">{x.rut} · {x.correo || 'sin correo'}{x.version > 1 ? ` · ${x.version} envíos` : ''}</span>
+                                    <span className="text-[12px] text-slate-500">AT {x.anioTributario} (renta {x.anioTributario - 1}) · {x.rut} · {x.correo || 'sin correo'}{x.version > 1 ? ` · ${x.version} envíos` : ''}</span>
                                 </span>
                                 <span className="shrink-0 text-[12px] text-slate-500">{fechaCorta(x.createdAt)}</span>
                                 <UserPlus size={15} className="shrink-0 text-slate-400" />
@@ -887,7 +887,7 @@ export const DetalleExterna = ({ sid, externa, onCerrar }) => {
     const clave = (k) => (d.clavesEnviadas?.includes(k) ? 'La envió' : <span className="text-red-600">Falta</span>);
     return (
         <PanelLateral abierto onCerrar={onCerrar} titulo={externa.razonSocial}
-            subtitulo={<><span>{externa.rut} · Externa</span>{data && <EtiquetaEstado info={ALTA_EXTERNA[data.externa.altaEstado]} />}</>}>
+            subtitulo={<><span>{externa.rut} · Externa{externa.anioTributario ? ` · AT ${externa.anioTributario} (renta ${externa.anioTributario - 1})` : ''}</span>{data && <EtiquetaEstado info={ALTA_EXTERNA[data.externa.altaEstado]} />}</>}>
             <div className="space-y-4 p-5">
                 {error && <p className="text-[13px] text-red-600">{error.message}</p>}
                 {pendiente && (

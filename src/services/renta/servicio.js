@@ -84,23 +84,39 @@ const HORA_MS = 3600_000;
 export const _reiniciarAccesos = () => fallosAcceso.clear();
 
 /**
- * ¿Puede entrar? 'libre' (esa renta no tiene clave: entra con el RUT), 'ok',
- * 'falta', 'incorrecta' o 'bloqueado'.
+ * ¿Puede entrar, y a QUÉ AÑO? → { estado, anio }.
+ *
+ * 15-12-2026 · UN PAGO = UN AÑO TRIBUTARIO: la clave es de un contrato, y un
+ * contrato es de un año. La clave que calza dice el año; no hay forma de
+ * llenar otro año con ella (Simple Pyme: «pueden ponerse vivos, llenar 2 años
+ * y pagar 1»).
+ *   'libre'       la empresa no tiene ninguna renta con clave (las antiguas):
+ *                 entra con el RUT, solo al año en curso, como antes.
+ *   'ok'          la clave es de una renta pagada o contratada: entra a ESE año.
+ *   'cancelada'   la clave es de una renta que se canceló: no entra.
+ *   'falta' | 'incorrecta' | 'bloqueado'
+ * Si la empresa tiene ALGUNA renta con clave, sin clave no entra a ningún año:
+ * pagar un año atrasado no deja llenar gratis el del año en curso.
  */
-export async function revisarAcceso({ empresaId, anio, clave, ahora = Date.now() }) {
-  const { rows: [k] } = await pool.query(
-    `SELECT acceso_encrypted FROM renta_contrato WHERE empresa_id = $1 AND anio_tributario = $2`, [empresaId, anio]);
-  const guardada = k?.acceso_encrypted ? decrypt(k.acceso_encrypted) : null;
-  if (!guardada) return 'libre';
-  const llave = `${empresaId}:${anio}`;
+export async function revisarAcceso({ empresaId, clave, ahora = Date.now() }) {
+  const { rows } = await pool.query(
+    `SELECT anio_tributario, estado, acceso_encrypted FROM renta_contrato
+      WHERE empresa_id = $1 AND acceso_encrypted IS NOT NULL ORDER BY anio_tributario DESC`, [empresaId]);
+  if (!rows.length) return { estado: 'libre', anio: anioTributarioActual() };
+  const llave = String(empresaId);
   const fallos = (fallosAcceso.get(llave) || []).filter((t) => ahora - t < HORA_MS);
-  if (fallos.length >= 10) return 'bloqueado';
+  if (fallos.length >= 10) return { estado: 'bloqueado', anio: null };
   const dada = leerClaveAcceso(clave);
-  if (!dada) return 'falta';
-  const a = Buffer.from(dada); const b = Buffer.from(leerClaveAcceso(guardada));
-  if (a.length === b.length && timingSafeEqual(a, b)) { fallosAcceso.delete(llave); return 'ok'; }
-  fallosAcceso.set(llave, [...fallos, ahora]);
-  return 'incorrecta';
+  if (!dada) return { estado: 'falta', anio: null };
+  const a = Buffer.from(dada);
+  const k = rows.find((r) => {
+    const guardada = decrypt(r.acceso_encrypted);
+    const b = guardada ? Buffer.from(leerClaveAcceso(guardada)) : null;
+    return b && a.length === b.length && timingSafeEqual(a, b);
+  });
+  if (!k) { fallosAcceso.set(llave, [...fallos, ahora]); return { estado: 'incorrecta', anio: null }; }
+  fallosAcceso.delete(llave);
+  return { estado: ['pagada', 'contratada'].includes(k.estado) ? 'ok' : 'cancelada', anio: k.anio_tributario };
 }
 
 const rutLegible = (cifrado) => { const r = cifrado ? decrypt(cifrado) : null; return r ? formatRut(r) : null; };
@@ -1304,15 +1320,20 @@ export async function clavesAFicha({ formulario, usuario }) {
 // ---------------------------------------------------------------------------
 export const hashRut = (rut) => generateHash(cleanRut(rut));
 
-/** El último envío de cada externa del año (sin ficha todavía, o las ya resueltas). */
+/**
+ * El último envío de cada externa del año (sin ficha todavía, o las ya
+ * resueltas). anio null = de todos los años (15-12-2026: la externa elige el
+ * año que declara, y el equipo tiene que ver también las de años atrasados).
+ */
 export async function externasDelAnio({ organizacionId, anio, soloPendientes = false }) {
   const { rows } = await pool.query(
     `SELECT DISTINCT ON (f.rut_hash) f.id, f.rut_hash, f.rut_encrypted, f.razon_social, f.version, f.datos, f.created_at,
-            f.alta_estado, f.alta_at, f.alta_por, f.empresa_id, f.claves_encrypted IS NOT NULL AS envio_claves
+            f.anio_tributario, f.alta_estado, f.alta_at, f.alta_por, f.empresa_id, f.claves_encrypted IS NOT NULL AS envio_claves
        FROM renta_formulario f
-      WHERE f.organizacion_id IS NOT DISTINCT FROM $1::uuid AND f.anio_tributario = $2 AND f.alta_estado IS NOT NULL
+      WHERE f.organizacion_id IS NOT DISTINCT FROM $1::uuid AND ($2::smallint IS NULL OR f.anio_tributario = $2)
+        AND f.alta_estado IS NOT NULL
         AND ($3::boolean IS NOT TRUE OR f.alta_estado = 'por_dar_de_alta')
-      ORDER BY f.rut_hash, f.version DESC`, [organizacionId || null, anio, soloPendientes]);
+      ORDER BY f.rut_hash, f.created_at DESC, f.version DESC`, [organizacionId || null, anio ?? null, soloPendientes]);
   return rows.map(({ rut_encrypted, rut_hash, ...r }) => ({ ...r, rut: rutLegible(rut_encrypted) }))
     .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
 }

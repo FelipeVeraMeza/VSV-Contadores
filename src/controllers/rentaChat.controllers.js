@@ -15,6 +15,7 @@ import {
   CHAT_LIMITES, INSTRUCCIONES_CHAT_RENTA, WHATSAPP_RENTA, conocimientoChatRenta, derivaAWhatsapp, historialChat,
   preguntaConContexto, taparClaves,
 } from '../lib/rentaChat.js';
+import { anioTributarioValido } from '../lib/rentaFormulario.js';
 import { registrarComo } from '../utils/bitacora.js';
 import { organizacionDelSistema } from '../utils/credencialesFacturacion.js';
 
@@ -43,7 +44,8 @@ export const chatRenta = async (req, res) => {
     const texto = await responder({
       historial: historialChat(req.body?.historial),
       mensaje: preguntaConContexto(mensaje, campo),
-      conocimiento: conocimientoChatRenta(),
+      // El año que está llenando (15-12-2026); si no viene o no sirve, el año en curso.
+      conocimiento: conocimientoChatRenta(anioTributarioValido(req.body?.anio) || undefined),
       instrucciones: INSTRUCCIONES_CHAT_RENTA,
     });
     // Texto simple: sin asteriscos ni títulos de markdown, y nunca una clave de vuelta.

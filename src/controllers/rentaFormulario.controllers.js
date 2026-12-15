@@ -15,7 +15,9 @@ import { cleanRut, formatRut, validateRut } from '../lib/rut.js';
 import { empresaPermitida, empresasVisibles } from '../utils/scope.js';
 import { organizacionDelSistema } from '../utils/credencialesFacturacion.js';
 import { registrar } from '../utils/bitacora.js';
-import { anioTributarioActual, estadoRenta, taparCorreo, taparRut, validarRenta } from '../lib/rentaFormulario.js';
+import {
+    anioTributarioActual, anioTributarioValido, aniosTributarios, estadoRenta, taparCorreo, taparRut, validarRenta,
+} from '../lib/rentaFormulario.js';
 import { correosDe, MARCA_BIENVENIDA, validarExterna } from '../lib/rentaServicio.js';
 import { hoyChile } from '../lib/hoyChile.js';
 import { ErrorRenta, clavesAFicha, externasDelAnio, filasPanel, hashRut, enlaceFormularioRut, revisarAcceso } from '../services/renta/servicio.js';
@@ -73,24 +75,37 @@ const MENSAJE_CLAVE = {
     falta: 'Escribe la clave de acceso que te mandamos por correo (8 letras y números).',
     incorrecta: 'La clave no calza. Revísala en el correo: son 8 letras y números.',
     bloqueado: 'Demasiados intentos con una clave equivocada. Intenta en una hora o escríbenos por WhatsApp.',
+    cancelada: 'Esa renta está cancelada. Si es un error, escríbenos por WhatsApp.',
 };
-const accesoDe = (e, clave) => revisarAcceso({ empresaId: e.id, anio: anioTributarioActual(), clave });
-const sinAcceso = (res, a) => res.status(403).json({ success: false, pideClave: true, claveInvalida: a !== 'falta', message: MENSAJE_CLAVE[a] });
+// 15-12-2026: la clave dice el AÑO (un pago = un año tributario). Sin clave,
+// solo las rentas antiguas, y solo al año en curso. → { estado, anio }
+const accesoDe = (e, clave) => revisarAcceso({ empresaId: e.id, clave });
+const entra = (a) => a.estado === 'libre' || a.estado === 'ok';
+const sinAcceso = (res, a) => res.status(403).json({ success: false, pideClave: true, claveInvalida: a.estado !== 'falta', message: MENSAJE_CLAVE[a.estado] });
+
+// EL AÑO QUE ELIGE UNA EXTERNA · 15-12-2026: uno de los que se pueden declarar
+// (lib/rentaFormulario.js · aniosTributarios). Sin año (página vieja en caché),
+// el año en curso, como antes.
+const anioDeExterna = (v) => (v === undefined || v === null || v === '' ? anioTributarioActual() : anioTributarioValido(v));
+const ANIO_INVALIDO = 'Elige el año tributario que quieres declarar.';
+
+/** Los envíos de una externa, por año, y el que está esperando el alta (puede haber uno solo). */
+const enviosExterna = async (rut) => {
+    const { rows } = await pool.query(
+        `SELECT anio_tributario, max(created_at) AS enviado_at, bool_or(alta_estado = 'por_dar_de_alta') AS pendiente
+           FROM renta_formulario
+          WHERE rut_hash = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid AND empresa_id IS NULL
+          GROUP BY anio_tributario`,
+        [hashRut(rut), await organizacionDelSistema()]);
+    const envios = Object.fromEntries(rows.map((r) => [r.anio_tributario, r.enviado_at]));
+    const pendiente = rows.filter((r) => r.pendiente).sort((a, b) => b.anio_tributario - a.anio_tributario)[0];
+    return { envios, pendiente: pendiente ? pendiente.anio_tributario : null };
+};
 
 const fichaDe = (e) => ({
     tieneCorreo: Boolean(taparCorreo(e.email_corporativo)),
     tieneRutRep: Boolean(taparRut(decrypt(e.rut_rep_encrypted))),
 });
-
-/** El último envío de una EXTERNA (RUT que no está en el CRM) en el año. */
-const envioExterna = async (rut, anio) => {
-    const { rows: [u] } = await pool.query(
-        `SELECT version, created_at FROM renta_formulario
-          WHERE rut_hash = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid AND anio_tributario = $3 AND empresa_id IS NULL
-          ORDER BY version DESC LIMIT 1`,
-        [hashRut(rut), await organizacionDelSistema(), anio]);
-    return u || null;
-};
 
 export const buscarEmpresaRenta = async (req, res) => {
     try {
@@ -101,16 +116,18 @@ export const buscarEmpresaRenta = async (req, res) => {
             if (typeof req.body?.rut !== 'string' || !validateRut(req.body.rut)) {
                 return res.status(404).json({ success: false, message: NO_ESTA });
             }
-            const anio = anioTributarioActual();
-            const previo = await envioExterna(req.body.rut, anio).catch(() => null);
+            // 15-12-2026: elige el año que declara. Si ya dejó uno esperando el
+            // alta, ese queda fijo: un formulario = un año.
+            const { envios, pendiente } = await enviosExterna(req.body.rut).catch(() => ({ envios: {}, pendiente: null }));
             return res.status(404).json({
-                success: false, externa: true, anio, enviadoAt: previo?.created_at || null,
+                success: false, externa: true, anios: aniosTributarios(), envios,
+                anio: pendiente, enviadoAt: pendiente ? envios[pendiente] : null,
                 message: 'Ese RUT no está entre nuestros clientes. Si quieres que hagamos tu renta, completa el formulario para empresas nuevas.',
             });
         }
         const acceso = await accesoDe(e, req.body?.clave);
-        if (acceso !== 'libre' && acceso !== 'ok') return sinAcceso(res, acceso);
-        const anio = anioTributarioActual();
+        if (!entra(acceso)) return sinAcceso(res, acceso);
+        const { anio } = acceso;
         const { rows: [ultimo] } = await pool.query(
             `SELECT created_at FROM renta_formulario
               WHERE empresa_id = $1 AND anio_tributario = $2 ORDER BY version DESC LIMIT 1`, [e.id, anio]);
@@ -125,7 +142,7 @@ export const buscarEmpresaRenta = async (req, res) => {
             rutRepresentante: taparRut(decrypt(e.rut_rep_encrypted)),
             enviadoAt: ultimo?.created_at || null,
             // Entró con su clave: para corregir no se le pide el código del correo.
-            conClave: acceso === 'ok',
+            conClave: acceso.estado === 'ok',
         });
     } catch (error) {
         return fallo(res, error, 'No pudimos buscar tu empresa. Intenta de nuevo.');
@@ -139,7 +156,8 @@ export const buscarEmpresaRenta = async (req, res) => {
 export const marcarAperturaRenta = async (req, res) => {
     try {
         const e = await empresaDelRut(req.body?.rut);
-        if (e && ['libre', 'ok'].includes(await accesoDe(e, req.body?.clave))) {
+        const acceso = e ? await accesoDe(e, req.body?.clave) : null;
+        if (acceso && entra(acceso)) {
             await pool.query(
                 `INSERT INTO renta_evento (organizacion_id, empresa_id, anio_tributario, tipo)
                  SELECT $1, $2, $3, 'apertura'
@@ -147,7 +165,7 @@ export const marcarAperturaRenta = async (req, res) => {
                     SELECT 1 FROM renta_evento
                      WHERE empresa_id = $2 AND anio_tributario = $3 AND tipo = 'apertura'
                        AND (created_at AT TIME ZONE 'America/Santiago')::date = (now() AT TIME ZONE 'America/Santiago')::date)`,
-                [e.organizacion_id, e.id, anioTributarioActual()]);
+                [e.organizacion_id, e.id, acceso.anio]);
         }
         return res.json({ success: true });
     } catch (error) {
@@ -162,14 +180,20 @@ export const marcarAperturaRenta = async (req, res) => {
  * A quién va el código y con qué clave se guarda. En una empresa del CRM, a
  * los correos de su ficha; en una externa, al correo de su PRIMER envío (el de
  * uno posterior lo pudo escribir cualquiera).
+ *
+ * El año (15-12-2026): una empresa del CRM solo pide código cuando entra sin
+ * clave, y eso es solo al año en curso; una externa, el año que eligió.
+ * → null si el año de la externa no es uno que se pueda declarar.
  */
-const destinoCodigo = async (rut, anio) => {
+const destinoCodigo = async (rut, anioPedido) => {
     const e = await empresaDelRut(rut);
+    const anio = e ? anioTributarioActual() : anioDeExterna(anioPedido);
+    if (!anio) return null;
     if (e) {
         const { rows: [u] } = await pool.query(
             `SELECT 1 FROM renta_formulario WHERE empresa_id = $1 AND anio_tributario = $2 LIMIT 1`, [e.id, anio]);
         return {
-            clave: cc.claveEmpresa(e.id, anio), correos: correosDe(e.email_corporativo), hayEnvio: Boolean(u),
+            anio, clave: cc.claveEmpresa(e.id, anio), correos: correosDe(e.email_corporativo), hayEnvio: Boolean(u),
             razonSocial: e.razon_social, organizacionId: e.organizacion_id, empresaId: e.id,
         };
     }
@@ -179,7 +203,7 @@ const destinoCodigo = async (rut, anio) => {
           WHERE rut_hash = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid AND anio_tributario = $3 AND empresa_id IS NULL
           ORDER BY version ASC LIMIT 1`, [hashRut(rut), org, anio]);
     return {
-        clave: cc.claveExterna(hashRut(rut), anio), correos: correosDe(x?.datos?.correo), hayEnvio: Boolean(x),
+        anio, clave: cc.claveExterna(hashRut(rut), anio), correos: correosDe(x?.datos?.correo), hayEnvio: Boolean(x),
         razonSocial: x?.razon_social || null, organizacionId: org, empresaId: null,
     };
 };
@@ -190,8 +214,9 @@ export const pedirCodigoRenta = async (req, res) => {
     try {
         const rut = req.body?.rut;
         if (typeof rut !== 'string' || !validateRut(rut)) return res.status(400).json({ success: false, message: 'Revisa el RUT: el dígito verificador no calza.' });
-        const anio = anioTributarioActual();
-        const d = await destinoCodigo(rut, anio);
+        const d = await destinoCodigo(rut, req.body?.anio);
+        if (!d) return res.status(400).json({ success: false, message: ANIO_INVALIDO });
+        const { anio } = d;
         if (!d.hayEnvio) return res.status(409).json({ success: false, message: 'Todavía no hay un envío que corregir: completa el formulario.' });
         if (!d.correos.length) return res.status(409).json({ success: false, sinCorreo: true, message: SIN_CORREO });
         const g = cc.generar(d.clave);
@@ -215,7 +240,8 @@ export const verificarCodigoRenta = async (req, res) => {
     try {
         const rut = req.body?.rut;
         if (typeof rut !== 'string' || !validateRut(rut)) return res.status(400).json({ success: false, message: 'Revisa el RUT: el dígito verificador no calza.' });
-        const d = await destinoCodigo(rut, anioTributarioActual());
+        const d = await destinoCodigo(rut, req.body?.anio);
+        if (!d) return res.status(400).json({ success: false, message: ANIO_INVALIDO });
         const r = cc.revisar(d.clave, req.body?.codigo);
         if (r !== 'ok') return res.status(403).json({ success: false, codigoInvalido: r, message: cc.MENSAJE_CODIGO[r] });
         return res.json({ success: true });
@@ -235,7 +261,7 @@ export const enviarFormularioRenta = async (req, res) => {
         const e = await empresaDelRut(req.body?.rut);
         if (!e) return res.status(404).json({ success: false, message: NO_ESTA });
         const acceso = await accesoDe(e, req.body?.clave);
-        if (acceso !== 'libre' && acceso !== 'ok') return sinAcceso(res, acceso);
+        if (!entra(acceso)) return sinAcceso(res, acceso);
         const { errores, datos, claves } = validarRenta(req.body?.respuestas, fichaDe(e));
         if (Object.keys(errores).length) {
             return res.status(400).json({ success: false, message: 'Faltan datos por completar.', errores });
@@ -247,7 +273,9 @@ export const enviarFormularioRenta = async (req, res) => {
         datos.correo ||= e.email_corporativo;
         datos.rutRepresentante ||= cleanRut(decrypt(e.rut_rep_encrypted) || '');
 
-        const anio = anioTributarioActual();
+        // El año de la clave (o el año en curso, sin clave). Lo que mande el
+        // navegador como año no cuenta: así no se llena un año que no se pagó.
+        const { anio } = acceso;
         const c = await pool.connect();
         try {
             await c.query('BEGIN');
@@ -262,7 +290,7 @@ export const enviarFormularioRenta = async (req, res) => {
             }
             // Corregir reemplaza lo que usa el equipo: con la clave de acceso, o
             // (renta sin clave) con el código que se manda al correo.
-            const sinCodigo = ultima && acceso !== 'ok' ? codigoDeCorreccion(cc.claveEmpresa(e.id, anio), req.body?.codigo) : null;
+            const sinCodigo = ultima && acceso.estado !== 'ok' ? codigoDeCorreccion(cc.claveEmpresa(e.id, anio), req.body?.codigo) : null;
             if (sinCodigo) {
                 await c.query('ROLLBACK');
                 return res.status(403).json(sinCodigo);
@@ -298,6 +326,8 @@ export const enviarFormularioExterna = async (req, res) => {
             return res.status(409).json({ success: false, esCliente: true, message: 'Ese RUT ya está entre nuestros clientes. Vuelve a entrar con él.' });
         }
         const { errores, datos, claves } = validarExterna(req.body?.respuestas, hoyChile());
+        const anio = anioDeExterna(req.body?.anio);
+        if (!anio) errores.anioTributario = ANIO_INVALIDO;
         if (Object.keys(errores).length) {
             return res.status(400).json({ success: false, message: 'Faltan datos por completar.', errores });
         }
@@ -306,13 +336,26 @@ export const enviarFormularioExterna = async (req, res) => {
         const { razonSocial, ...resto } = datos;
         resto.cambios = [];
 
-        const anio = anioTributarioActual();
         const org = await organizacionDelSistema();
         const hash = hashRut(rut);
         const c = await pool.connect();
         try {
             await c.query('BEGIN');
             await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`renta-ext:${hash}`]);
+            // UN AÑO A LA VEZ (15-12-2026): con uno esperando el alta no se
+            // llena otro. Cada año es un contrato aparte; eso lo ve el equipo.
+            const { rows: [otro] } = await c.query(
+                `SELECT anio_tributario FROM renta_formulario
+                  WHERE rut_hash = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid AND empresa_id IS NULL
+                    AND alta_estado = 'por_dar_de_alta' AND anio_tributario <> $3
+                  LIMIT 1`, [hash, org, anio]);
+            if (otro) {
+                await c.query('ROLLBACK');
+                return res.status(409).json({
+                    success: false, otroAnio: otro.anio_tributario,
+                    message: `Ya enviaste el formulario del año tributario ${otro.anio_tributario}. Cada año se contrata aparte: para declarar otro año, escríbenos por WhatsApp.`,
+                });
+            }
             const { rows: [{ ultima, resuelta }] } = await c.query(
                 `SELECT COALESCE(max(version), 0)::int AS ultima, bool_or(alta_estado <> 'por_dar_de_alta') AS resuelta
                    FROM renta_formulario
@@ -365,7 +408,9 @@ export const panelRenta = async (req, res) => {
         const clientes = await filasPanel({ organizacionId: params[0], anio, visibles });
         // Las externas que llenaron el formulario largo y esperan el alta. Un
         // usuario con cartera acotada no las ve: no son de nadie todavía.
-        const externas = visibles === null ? await externasDelAnio({ organizacionId: params[0], anio, soloPendientes: true }) : [];
+        // De TODOS los años (15-12-2026): eligen el año que declaran, y una de
+        // un año atrasado no puede quedar escondida en otra pestaña.
+        const externas = visibles === null ? await externasDelAnio({ organizacionId: params[0], anio: null, soloPendientes: true }) : [];
         const { rows: novedades } = await pool.query(
             `SELECT ev.id, ev.empresa_id, e.razon_social, ev.tipo, ev.texto, ev.usuario_nombre, ev.created_at
                FROM renta_evento ev JOIN empresa e ON e.id = ev.empresa_id

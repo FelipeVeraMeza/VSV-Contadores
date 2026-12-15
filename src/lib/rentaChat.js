@@ -22,6 +22,7 @@ export const CHAT_LIMITES = { mensaje: 500, turnos: 8, respuesta: 1500 };
 
 // Cómo se llama cada pregunta en pantalla (las llaves son las de AYUDA_RENTA).
 const ETIQUETAS = {
+  anioTributario: '¿Qué año tributario quieres declarar?',
   razonSocial: 'Razón social', correo: 'Correo electrónico', claveEmpresa: 'Clave SII de la empresa',
   rutRepresentante: 'RUT del representante legal', claveRepresentante: 'Clave SII del representante legal',
   contabilidadSimplePyme: '¿Llevamos tu contabilidad en Simple Pyme?', fechaInicioActividades: 'Fecha de inicio de actividades',

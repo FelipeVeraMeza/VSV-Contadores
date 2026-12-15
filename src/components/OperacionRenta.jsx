@@ -21,7 +21,9 @@ import { useAuth } from '@/hooks/useAuth';
 import { useEmpresaDeArriba } from '@/hooks/useEmpresaDeArriba';
 import AvisoEmpresaDeArriba from '@/components/ui/AvisoEmpresaDeArriba';
 import { Encabezado, Pildoras } from '@/components/declaraciones/comunes';
-import { ESTADO_RENTA, GRUPO_RENTA, anioDeLaRenta, anioTributarioActual } from '@/lib/rentaFormulario';
+import {
+    ESTADO_RENTA, GRUPO_RENTA, anioDeLaRenta, anioTributarioActual, anioTributarioValido, aniosTributarios,
+} from '@/lib/rentaFormulario';
 import {
     Cargando, ClientesRenta, DashboardRenta, DetalleRenta, FormularioEnlace, NovedadesRenta, usePanelRenta,
 } from '@/components/operacion-renta/PanelRenta';
@@ -33,8 +35,10 @@ const OperacionRenta = () => {
     const { user } = useAuth();
     const sid = user?.sessionId;
     const [params, setParams] = useSearchParams();
-    const actual = anioTributarioActual();
-    const anio = [actual, actual - 1].includes(Number(params.get('anio'))) ? Number(params.get('anio')) : actual;
+    // 15-12-2026: el año en curso y 5 atrás. Se contrata el F22 de UN año, y a
+    // veces es uno atrasado (lib/rentaFormulario.js · aniosTributarios).
+    const anios = aniosTributarios();
+    const anio = anioTributarioValido(params.get('anio')) || anioTributarioActual();
     const sub = SUBS[params.get('sub')] ? params.get('sub') : 'dashboard';
     const estado = ESTADO_RENTA[params.get('estado')] ? params.get('estado') : null;
     const [abierto, setAbierto] = useState(null);
@@ -74,7 +78,7 @@ const OperacionRenta = () => {
     const selectorAnio = (
         <select value={anio} onChange={(e) => cambiar({ anio: e.target.value })} aria-label="Año de la renta"
             className="h-9 rounded-lg border border-[#efe8dd] bg-white px-3 text-[13px] text-slate-800">
-            {[actual, actual - 1].map((a) => <option key={a} value={a}>Renta {anioDeLaRenta(a)}</option>)}
+            {anios.map((a) => <option key={a} value={a}>Renta {anioDeLaRenta(a)} · AT {a}</option>)}
         </select>
     );
 

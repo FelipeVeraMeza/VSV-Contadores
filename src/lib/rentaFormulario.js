@@ -35,6 +35,24 @@ export const anioTributarioActual = (hoy = hoyChile()) => {
 // 2026» son las cifras de enero a diciembre de 2026. Todo lo visible usa esto.
 export const anioDeLaRenta = (anioTributario) => anioTributario - 1;
 
+// LOS AÑOS QUE SE PUEDEN DECLARAR · 15-12-2026
+// Pedido de Simple Pyme: se contrata el F22 de UN año tributario, y puede ser
+// uno atrasado (2026, 2025, 2024…). El del año en curso y los 5 anteriores.
+// Un pago = un año: el cliente del CRM entra al año de la clave que le llegó
+// al pagar; la externa elige uno y deja pendiente uno solo.
+export const ANIOS_ATRAS = 5;
+export const aniosTributarios = (hoy = hoyChile()) => {
+  const actual = anioTributarioActual(hoy);
+  return Array.from({ length: ANIOS_ATRAS + 1 }, (_, i) => actual - i);
+};
+/** El año si es uno de los que se pueden declarar; si no, null. */
+export const anioTributarioValido = (v, hoy = hoyChile()) => {
+  const n = Number(v);
+  return Number.isInteger(n) && aniosTributarios(hoy).includes(n) ? n : null;
+};
+/** «Año tributario 2027 (renta 2026)»: como se nombra un año en una lista. */
+export const nombreAnioTributario = (anioTributario) => `Año tributario ${anioTributario} (renta ${anioDeLaRenta(anioTributario)})`;
+
 /**
  * 'felipe@gmail.com' → 'fe•••@gmail.com'. La ficha a veces trae varios
  * correos ('a@x.cl; b@y.cl'): se tapa cada uno (hasta tres) y se descarta lo
@@ -310,6 +328,7 @@ export const filaExcelRenta = (r, maxSocios = 4) => {
 // ejemplo, para que el cliente no se pierda. La llave es el id del campo sin el
 // número del socio (retiros1 → retiros). El equipo corrige los textos ACÁ.
 export const AYUDA_RENTA = {
+  anioTributario: { que: 'El año en que se presenta la declaración de renta (F22) al SII. Declara lo que pasó en la empresa el año anterior.', poner: 'El año que quieres declarar. Cada año se contrata aparte: si necesitas más de uno, escríbenos por WhatsApp.', ejemplo: 'Año tributario 2027 = los datos de enero a diciembre de 2026' },
   razonSocial: { que: 'El nombre legal de la empresa, tal como aparece en el SII.', poner: 'El nombre completo, con SpA, Ltda. o EIRL al final.', ejemplo: 'Constructora Los Andes SpA' },
   correo: { que: 'El correo donde te escribimos sobre tu renta.', poner: 'Uno que revises seguido. Puede ser personal o de la empresa.', ejemplo: 'contacto@miempresa.cl' },
   claveEmpresa: { que: 'La clave con que la empresa entra a sii.cl (no la del banco).', poner: 'La usamos para revisar sus documentos y presentar la declaración. Se guarda cifrada.' },

@@ -28,7 +28,8 @@ const BotonWhatsapp = ({ chico = false }) => (
   </a>
 );
 
-export default function ChatRenta() {
+// anio: el año tributario que está llenando (15-12-2026: puede ser uno atrasado).
+export default function ChatRenta({ anio = null }) {
   const [abierto, setAbierto] = useState(false);
   const [mensajes, setMensajes] = useState([BIENVENIDA]);
   const [texto, setTexto] = useState('');
@@ -70,7 +71,7 @@ export default function ChatRenta() {
     try {
       const r = await fetch(`${API_BASE_URL}/renta/publico/ayuda`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mensaje: q, historial, campo: campo.current }),
+        body: JSON.stringify({ mensaje: q, historial, campo: campo.current, ...(anio ? { anio } : {}) }),
       });
       const d = await r.json().catch(() => ({}));
       const respuesta = d.respuesta || d.message || `No pude responder. Escríbenos por WhatsApp al ${WHATSAPP_RENTA.legible}.`;
