@@ -86,6 +86,56 @@ export const compararConPropuesta = (d, propuesta) => {
     return { lineas, distintas: lineas.filter(l => l.diferencia).length };
 };
 
+/**
+ * COMPRAS Y VENTAS CONTRA EL SII (Felipe, 14-12-2026: «debe coincidir»).
+ * Lo primero que se revisa: si el IVA de ventas y el de compras no es el mismo
+ * que el SII ve en el RCV, faltan o sobran documentos, y todo lo demás sobra.
+ *   Ventas:  nuestro débito fiscal  ↔ 538 TOTAL DÉBITOS
+ *   Compras: nuestro crédito (facturas − notas de crédito, solo el IVA)
+ *            ↔ 511 «Con derecho a crédito» (o 520 − 528 si no viene)
+ *   Honorarios: nuestra retención (boletas de honorarios recibidas)
+ *            ↔ 151 (si la propuesta no lo trae, el SII ve $0)
+ * El detalle del SII (boletas 111, facturas 502, comprobantes 759, facturas
+ * recibidas 520, NC 528…) va en `detalle` para mostrarlo debajo.
+ * Diferencias de hasta $TOLERANCIA_RCV se dan por redondeo (el SII redondea
+ * documento a documento).
+ */
+export const TOLERANCIA_RCV = 10;
+// Solo códigos de MONTO conocidos (vistos en las propuestas reales): en el F29
+// varios vecinos son CANTIDADES de documentos (503, 110…) y no se suman.
+const DETALLE_VENTAS = ['502', '111', '759'];
+const DETALLE_COMPRAS = ['520', '528'];
+const DETALLE_HONORARIOS = ['151'];
+
+export const compararComprasVentas = (d = {}, propuesta = null) => {
+    const c = propuesta?.codigos || {};
+    const v = (k) => (c[k]?.valor ?? null);
+    const siiCompras = v('511') ?? (v('520') !== null ? (v('520') || 0) - (v('528') || 0) : null);
+    // Sin la línea 151 en una propuesta que sí trae códigos, el SII no ve retenciones.
+    const siiHonorarios = v('151') ?? (Object.keys(c).length ? 0 : null);
+    const fila = (clave, glosa, nuestro, sii, codigos) => {
+        const n = Math.round(Number(nuestro) || 0);
+        const diferencia = sii === null ? null : n - sii;
+        return {
+            clave, glosa, nuestro: n, sii, diferencia,
+            cuadra: diferencia === null ? null : Math.abs(diferencia) <= TOLERANCIA_RCV,
+            detalle: codigos.filter(k => c[k]?.valor).map(k => ({ codigo: k, glosa: c[k].glosa || '', valor: c[k].valor })),
+        };
+    };
+    const filas = [
+        fila('ventas', 'Ventas · IVA débito', d.debito_fiscal, v('538'), DETALLE_VENTAS),
+        fila('compras', 'Compras · IVA crédito (facturas − notas de crédito)', d.credito_compras, siiCompras, DETALLE_COMPRAS),
+        fila('honorarios', 'Honorarios · retención de las boletas recibidas', d.retencion_honorarios, siiHonorarios, DETALLE_HONORARIOS),
+    ];
+    const conDato = filas.filter(f => f.cuadra !== null);
+    const noCuadran = filas.filter(f => f.cuadra === false).map(f => f.clave);
+    return {
+        filas, noCuadran,
+        cuadra: conDato.length === filas.length && conDato.every(f => f.cuadra),
+        sinDato: conDato.length < filas.length,
+    };
+};
+
 // Botones que el robot NUNCA aprieta: enviar la declaración, guardarla en el
 // SII o ir a pagar. Leer la propuesta no necesita ninguno.
 // Palabras completas: «Confirmar que no debo complementar» contiene «firmar» y

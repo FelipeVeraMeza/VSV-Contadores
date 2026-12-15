@@ -10,7 +10,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, Check, Play, Loader2 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
-import { compararConPropuesta } from '@/lib/propuestaF29';
+import { compararConPropuesta, compararComprasVentas, TOLERANCIA_RCV } from '@/lib/propuestaF29';
 import { FALLA_EXTRACCION } from '@/lib/declaraciones';
 import { leerPropuestaSiiApi, progresoPropuestaSiiApi, leerOFallar } from '@/services/declaracionesService';
 import { clp, Seccion, Boton } from './comunes';
@@ -98,6 +98,7 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
     const nuestros = new Set(lineas.map(l => l.codigo));
     const otras = conSii ? Object.entries(propuesta.codigos || {}).filter(([c]) => !nuestros.has(c)) : [];
     const sinHacer = (conSii && propuesta.asistentes || []).filter(a => !a.realizado);
+    const rcv = conSii ? compararComprasVentas(completa, propuesta) : null;
 
     return (
         <Seccion titulo="Para copiar al SII" extra={
@@ -146,6 +147,36 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
                     </Franja>
                 )}
             </div>
+            {rcv && (
+                <div className="mb-3 rounded-lg border border-[#efe8dd]">
+                    <div className="flex items-center gap-3 px-3 py-1.5 border-b border-[#f5f0e8] text-[12px]">
+                        <span className="flex-1 font-medium text-slate-800">Ventas, compras y honorarios contra el SII</span>
+                        <span className={rcv.sinDato ? 'text-slate-500' : rcv.cuadra ? 'text-emerald-700' : 'text-red-700 font-medium'}>
+                            {rcv.cuadra ? 'Coinciden'
+                                : rcv.noCuadran.length ? `No coinciden: revisar ${rcv.noCuadran.map(k => ({ ventas: 'las ventas', compras: 'las compras', honorarios: 'las boletas de honorarios' })[k]).join(', ')}`
+                                    : 'La propuesta no trae todos los totales'}
+                        </span>
+                    </div>
+                    {rcv.filas.map(f => (
+                        <div key={f.clave} className="px-3 py-1.5 text-[12px] border-b last:border-b-0 border-[#f5f0e8]">
+                            <div className="flex items-center gap-3">
+                                <span className="flex-1 text-slate-700">{f.glosa}</span>
+                                <span className="w-28 text-right tabular-nums text-slate-900">{clp(f.nuestro)}</span>
+                                <span className="w-28 text-right tabular-nums text-slate-500">{f.sii === null ? '—' : clp(f.sii)}</span>
+                                <span className={`w-24 text-right tabular-nums ${f.cuadra === false ? 'text-red-700 font-medium' : 'text-emerald-700'}`}
+                                    title={f.cuadra && f.diferencia ? `Diferencia de redondeo (hasta $${TOLERANCIA_RCV})` : undefined}>
+                                    {f.diferencia === null ? '' : f.cuadra ? (f.diferencia ? `≈ ${clp(f.diferencia)}` : '✓') : clp(f.diferencia)}
+                                </span>
+                            </div>
+                            {f.detalle.length > 0 && (
+                                <div className="mt-0.5 pl-3 text-[11px] text-slate-400">
+                                    SII: {f.detalle.map(x => `[${x.codigo}] ${x.glosa || ''} ${clp(x.valor)}`.replace(/\s+/g, ' ')).join(' · ')}
+                                </div>
+                            )}
+                        </div>
+                    ))}
+                </div>
+            )}
             <div className="divide-y divide-[#f5f0e8]">
                 {conSii && (
                     <div className="flex items-center gap-3 px-2 pb-1 text-[11px] text-slate-400">

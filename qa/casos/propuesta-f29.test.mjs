@@ -16,9 +16,10 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { recorrerPropuesta, clicPorTexto } from '../../src/services/propuestaF29Sii.js';
-import { montoSii, leerLineasPropuesta, totalDelMensaje, compararConPropuesta } from '../../src/lib/propuestaF29.js';
+import { calcularF29, extrasDeOrigen } from '../../src/lib/f29Calculo.js';
+import { montoSii, leerLineasPropuesta, totalDelMensaje, compararConPropuesta, compararComprasVentas } from '../../src/lib/propuestaF29.js';
 
-const pagina = ({ yaDeclarado = false, guardada = false } = {}) => `<!DOCTYPE html><html><body>
+const pagina = ({ yaDeclarado = false, guardada = false, vuelveAlPeriodo = false } = {}) => `<!DOCTYPE html><html><body>
 <div id="p1">
   <p>Para comenzar, selecciona el periodo a declarar:</p>
   <label>Mes</label><select id="mes">${['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
@@ -83,13 +84,20 @@ const pagina = ({ yaDeclarado = false, guardada = false } = {}) => `<!DOCTYPE ht
   <p>Declaro bajo juramento que la información contenida en este documento es la expresión fiel de la verdad.</p>
   <button>Salir</button><button onclick="window.__enviada = true">Enviar Declaración</button><button id="guardarForm" class="gwt-Button">Guardar Formulario</button>
 </div>
-<div id="dlg" class="gwt-DialogBox" style="display:none"><p id="dlgTxt"></p><button id="dlgSi">Sí</button><button id="dlgNo">No</button><button id="dlgOk">Aceptar</button></div>
+<div id="dlg" class="gwt-DialogBox" style="display:none"><p id="dlgTxt"></p><button id="dlgNo">Volver al formulario de declaración</button><button id="dlgSi">Guardar y declarar más tarde</button><button id="dlgOk">Aceptar</button></div>
 <script>
   const ver = (id, si) => { document.getElementById(id).style.display = si ? '' : 'none'; };
   document.getElementById('aceptar').onclick = () => {
     const m = document.getElementById('mes'), a = document.getElementById('anio');
     window.__periodo = m.options[m.selectedIndex].text + ' ' + a.options[a.selectedIndex].text;
+    window.__aceptarPeriodo = (window.__aceptarPeriodo || 0) + 1;
     ver('p1', false);
+    // Como el SII al recargar una página pegada (14-12-2026): vuelve al comienzo.
+    if (${vuelveAlPeriodo} && window.__aceptarPeriodo === 1) {
+      ver('cargando', true);
+      setTimeout(() => { ver('cargando', false); ver('p1', true); }, 1500);
+      return;
+    }
     if (${yaDeclarado}) { document.body.insertAdjacentHTML('beforeend', '<p>Ya existe una declaración vigente para el período 11-2026 del contribuyente.</p>'); return; }
     // Como el SII (prueba en vivo 14-12-2026): la página del mes sigue un
     // momento, después la plantilla SIN llenar —con TODAS las opciones, también
@@ -107,9 +115,21 @@ const pagina = ({ yaDeclarado = false, guardada = false } = {}) => `<!DOCTYPE ht
     document.getElementById('dlgTxt').textContent = txt;
     ver('dlgSi', pregunta); ver('dlgNo', pregunta); ver('dlgOk', !pregunta); ver('dlg', true);
   };
-  document.getElementById('guardarForm').onclick = () => setTimeout(() => dialogo('¿Está seguro que desea guardar el formulario?', true), 300);
-  document.getElementById('dlgSi').onclick = () => { ver('dlg', false); window.__guardada = true; setTimeout(() => dialogo('El formulario fue guardado exitosamente.', false), 500); };
-  document.getElementById('dlgNo').onclick = () => ver('dlg', false);
+  // Como el SII en vivo (14-12-2026): primero pide el texto «IMPORTANTE»
+  // (GWT getMessage) y recién al aceptar guarda (otra petición).
+  const gwt = (metodo) => fetch('https://sii.test/rfiInternet/sdiFacade', { method: 'POST', body: '7|0|6|https://sii.test/rfiInternet/|H|cl.sii.sdi.SdiFacade|' + metodo + '|' });
+  // El texto REAL de la ventana (prueba en vivo 14-12-2026). Al guardar, la
+  // ventana solo se cierra: el SII no muestra «guardado».
+  document.getElementById('guardarForm').onclick = async () => {
+    await gwt('getMessage');
+    dialogo('IMPORTANTE AÚN NO HAS DECLARADO TU FORMULARIO F29. La opción "GUARDAR" solo almacena los datos que ingresaste. Para editar y declarar, ingresa a "Declaración F29".', true);
+  };
+  // Como el SII: bitácora, el borrador y el aviso «Atención · Se han guardado tus datos…».
+  document.getElementById('dlgSi').onclick = async () => {
+    ver('dlg', false); await gwt('registrarBitacora'); await gwt('guardarBorradorRfiSinValidar'); window.__guardada = true;
+    setTimeout(() => dialogo('Atención Se han guardado tus datos considerados como un borrador de tu declaración de Formulario 29. RECUERDA una declaración guardada no se considera como enviada al SII.', false), 400);
+  };
+  document.getElementById('dlgNo').onclick = () => { window.__volvio = true; ver('dlg', false); };
   document.getElementById('dlgOk').onclick = () => ver('dlg', false);
   // Como el SII: Boletas de Ventas abre una VENTANA NUEVA con «Ingresa/Reemplaza» y «Elimina».
   document.getElementById('aBol').onclick = (e) => {
@@ -134,6 +154,10 @@ after(async () => { await browser?.close(); });
 
 const abrir = async (opciones) => {
     const page = await browser.newPage();
+    // El «SII» de la copia local responde las peticiones GWT con un 200.
+    await page.setRequestInterception(true);
+    page.on('request', (r) => (r.url().startsWith('https://sii.test/')
+        ? r.respond({ status: 200, contentType: 'text/plain', headers: { 'Access-Control-Allow-Origin': '*' }, body: '//OK[]' }) : r.continue()));
     await page.setContent(pagina(opciones));
     return page;
 };
@@ -173,7 +197,9 @@ describe('Robot de la propuesta F29 (copia local del SII)', () => {
         assert.equal(await page.evaluate(() => window.__enviada || false), false, 'NUNCA envía la declaración');
         assert.equal(await page.evaluate(() => window.__guardada || false), true, 'guardó el formulario');
         assert.equal(p.guardadoSii.guardado, true);
-        assert.match(p.guardadoSii.mensaje, /guardado exitosamente/);
+        assert.match(p.guardadoSii.mensaje, /Se han guardado tus datos considerados como un borrador/);
+        assert.equal(await page.evaluate(() => window.__volvio || false), false, 'no apretó «Volver al formulario de declaración»');
+        assert.deepEqual(p.guardadoSii.metodos, ['getMessage', 'registrarBitacora', 'guardarBorradorRfiSinValidar'], 'solo cuenta como guardado con la petición de guardar');
         assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('dlg')).display), 'none', 'cerró el aviso de guardado');
         await page.close();
     });
@@ -218,6 +244,16 @@ describe('Robot de la propuesta F29 (copia local del SII)', () => {
         await page.close();
     });
 
+    test('si el SII vuelve a pedir el período (se recargó), lo elige de nuevo y sigue', async () => {
+        const page = await abrir({ vuelveAlPeriodo: true });
+        const avisos = [];
+        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, guardar: false, avisar: (t) => avisos.push(t) });
+        assert.equal(await page.evaluate(() => window.__aceptarPeriodo), 2, 'eligió el período dos veces');
+        assert.ok(avisos.some(t => /volvió a pedir el período/.test(t)));
+        assert.equal(r.propuesta.total, 3836);
+        await page.close();
+    });
+
     test('un período que el SII no ofrece se explica', async () => {
         const page = await abrir();
         await assert.rejects(recorrerPropuesta(page, { mes: 11, anio: 2031 }), /no ofrece el período noviembre 2031/);
@@ -255,5 +291,47 @@ describe('Propuesta F29 · funciones puras', () => {
         assert.equal(de('91').sii, 3836, 'el total sale del mensaje');
         assert.equal(de('115').diferencia, null, 'la tasa no se compara');
         assert.equal(distintas, 2);
+    });
+    test('compras y ventas contra el SII (Entre Planchas 11-2026, en vivo)', () => {
+        const propuesta = { codigos: {
+            111: { glosa: 'Boletas', valor: 3942168 }, 759: { glosa: 'Comprobantes…', valor: 42151 }, 538: { valor: 3984319 },
+            511: { valor: 1783476 }, 520: { glosa: 'Facturas recibidas', valor: 1790162 }, 528: { glosa: 'Notas de Crédito recibidas', valor: 6686 },
+            151: { glosa: 'Retención de honorarios', valor: 827440 },
+        } };
+        const r = compararComprasVentas({ debito_fiscal: 3984319, credito_compras: 1783476, retencion_honorarios: 827440 }, propuesta);
+        assert.equal(r.cuadra, true);
+        assert.deepEqual(r.filas.map(f => f.clave), ['ventas', 'compras', 'honorarios']);
+        const sinBoletas = compararComprasVentas({ debito_fiscal: 3984319, credito_compras: 1783476, retencion_honorarios: 0 }, propuesta);
+        assert.equal(sinBoletas.cuadra, false, 'faltan las boletas de honorarios');
+        assert.deepEqual(sinBoletas.noCuadran, ['honorarios']);
+        assert.equal(sinBoletas.filas[2].diferencia, -827440);
+        assert.deepEqual(r.filas[0].detalle.map(x => x.codigo), ['111', '759']);
+        assert.deepEqual(r.filas[1].detalle.map(x => x.codigo), ['520', '528']);
+        const redondeo = compararComprasVentas({ debito_fiscal: 3984316, credito_compras: 1783476, retencion_honorarios: 827440 }, propuesta);
+        assert.equal(redondeo.cuadra, true, '$3 de redondeo no es una diferencia');
+        const falta = compararComprasVentas({ debito_fiscal: 3984319, credito_compras: 1700000, retencion_honorarios: 827440 }, propuesta);
+        assert.equal(falta.cuadra, false);
+        assert.deepEqual(falta.noCuadran, ['compras']);
+        const sin151 = compararComprasVentas({ debito_fiscal: 3984319, credito_compras: 1783476 }, { codigos: { 538: { valor: 3984319 }, 511: { valor: 1783476 } } });
+        assert.equal(sin151.cuadra, true, 'sin línea 151 y sin boletas: $0 contra $0');
+        assert.equal(falta.filas[1].diferencia, -83476);
+        const sin511 = compararComprasVentas({ debito_fiscal: 0, credito_compras: 1783476 }, { codigos: { 520: { valor: 1790162 }, 528: { valor: 6686 } } });
+        assert.equal(sin511.filas[1].sii, 1783476, 'sin 511: facturas − NC');
+        assert.equal(sin511.sinDato, true);
+    });
+    test('con lo del SII, nuestro F29 da lo mismo que la propuesta (Entre Planchas 11-2026)', () => {
+        const entrada = { ventas_netas: 20970085, ventas_exentas: 0, debito_fiscal: 3984319, credito_compras: 1783476,
+            remanente_anterior: 1137167, utm_anterior: 68000, utm_actual: 68300, tasa_ppm: 0.125,
+            honorarios_brutos: 5425906, tasa_retencion: 15.25, impuesto_unico: 0 };
+        const origen = { remanenteAnterior: { fuente: 'sii', reajustado: true }, honorariosBrutos: { fuente: 'sii', retencion: 827440 } };
+        const c = calcularF29({ ...entrada, ...extrasDeOrigen(origen) });
+        assert.equal(c.remanente_reajustado, 1137167, 'el 504 del SII no se reajusta dos veces');
+        assert.equal(c.iva_pagar, 1063676);
+        assert.equal(c.ppm, 26213);
+        assert.equal(c.retencion_honorarios, 827440, 'suma de cada boleta, no 15,25 % del total (827.451)');
+        assert.equal(c.total_pagar, 1917329);
+        // Corregido a mano: vuelve a la regla de siempre.
+        const aMano = calcularF29({ ...entrada, ...extrasDeOrigen({ ...origen, honorariosBrutos: { fuente: 'manual' } }) });
+        assert.equal(aMano.retencion_honorarios, 827451);
     });
 });

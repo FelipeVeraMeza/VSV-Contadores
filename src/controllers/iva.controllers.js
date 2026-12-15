@@ -28,7 +28,7 @@ import { registrar } from '../utils/bitacora.js';
 import { notificar } from '../utils/notificaciones.js';
 import { avisarQueHayQueContabilizar } from '../utils/avisoContabilizar.js';
 import {
-    calcularF29, alertasF29, lineasSii, CAMPOS_ENTRADA_F29, ETIQUETA_CAMPO_F29, resumirDocumentos,
+    calcularF29, alertasF29, lineasSii, CAMPOS_ENTRADA_F29, ETIQUETA_CAMPO_F29, resumirDocumentos, extrasDeOrigen,
 } from '../lib/f29Calculo.js';
 import {
     puedeIrF29, esRetrocesoF29, ESTADO_EMPRESA_DE_F29, ESTADO_F29, vencimientoDelPeriodo,
@@ -44,6 +44,7 @@ import { sinReintento as sinReintentoSii, explicar as explicarFallaSii } from '.
 import { cargarJSONaBD } from '../components/contabilidad/scripts/subir_documentos_db.mjs';
 import { credencialesSiiDeEmpresa } from '../utils/credencialesSii.js';
 import { leerPropuestaF29Sii } from '../services/propuestaF29Sii.js';
+import { compararConPropuesta, compararComprasVentas } from '../lib/propuestaF29.js';
 import {
     estadoSincronizacion, comenzarSincronizacion, avanzarSincronizacion, terminarSincronizacion,
 } from '../utils/estadoSincronizacion.js';
@@ -360,6 +361,12 @@ const leerDetalle = async (req, d) => {
                      ORDER BY periodo`, [d.empresa_id, d.id, fechaPeriodo(periodo)]),
     ]);
     const anterior = historial.find(h => periodoDeFila(h) === anteriorP) || null;
+    // La propuesta: la de la tabla (desde el 14-12-2026) si es la más nueva; si
+    // no, la del historial (lecturas anteriores a la tabla).
+    const deEventos = propuestaDeEventos(eventos);
+    const deTabla = await propuestaDeTabla(d.id).catch(() => null);
+    const propuesta = deTabla && (!deEventos.propuesta_sii || new Date(deTabla.fecha) >= new Date(deEventos.propuesta_sii.fecha))
+        ? deTabla : deEventos.propuesta_sii;
     let contabilidad = null;
     try { contabilidad = await contabilidadDelPeriodo(d.empresa_id, periodo, emp?.es_principal === true); }
     catch (e) { console.error(`⚠️ [IVA] No se pudo contar lo contabilizado: ${e.message}`); }
@@ -382,7 +389,26 @@ const leerDetalle = async (req, d) => {
         historial: historial.map(h => ({ ...h, periodo: periodoDeFila(h) })),
         anterior: anterior ? { ...anterior, periodo: periodoDeFila(anterior) } : null,
         lineas: lineasSii(d),
-        ...propuestaDeEventos(eventos),
+        propuesta_sii: propuesta,
+        propuesta_sii_falla: deEventos.propuesta_sii_falla,
+    };
+};
+
+/** La última lectura buena de f29_propuesta_sii, con la misma forma que la del historial. */
+const propuestaDeTabla = async (declaracionId) => {
+    const { rows: [u] } = await pool.query(
+        `SELECT id, created_at, usuario_nombre, total_sii, mensaje_sii, rut_sii, habia_guardada,
+                guardado_sii, guardado_mensaje, asistentes, periodo
+           FROM f29_propuesta_ultima WHERE declaracion_id = $1`, [declaracionId]);
+    if (!u) return null;
+    const { rows: lineas } = await pool.query(
+        `SELECT codigo, glosa, valor_sii FROM f29_propuesta_linea WHERE propuesta_id = $1`, [u.id]);
+    return {
+        fecha: u.created_at, usuario: u.usuario_nombre, total: u.total_sii === null ? null : Number(u.total_sii),
+        mensaje: u.mensaje_sii, rut: u.rut_sii, habiaGuardada: u.habia_guardada,
+        guardadoSii: u.guardado_sii === null ? null : { guardado: u.guardado_sii, mensaje: u.guardado_mensaje },
+        asistentes: u.asistentes || [], periodo: iso(u.periodo)?.slice(0, 7) || null,
+        codigos: Object.fromEntries(lineas.map(l => [l.codigo, { glosa: l.glosa || '', valor: l.valor_sii === null ? null : Number(l.valor_sii) }])),
     };
 };
 
@@ -412,6 +438,93 @@ const GUARDAR_LECTURA_MS = 10 * 60 * 1000;
  * (ver src/services/propuestaF29Sii.js). Responde al tiro; el avance se
  * consulta en GET …/propuesta-sii/progreso.
  */
+// ---------------------------------------------------------------------------
+// LA PROPUESTA DEL SII EN LA BASE · 14-12-2026
+// Cada vez que «Iniciar» entra al SII queda una fila en f29_propuesta_sii
+// (qué dijo el SII, si se guardó el formulario, la foto de nuestro cálculo y
+// si las compras y ventas cuadraban) y una fila por código en
+// f29_propuesta_linea. Si la declaración todavía se puede corregir, se
+// recalcula al tiro: el remanente (504) y la tasa PPM (115) del SII entran al
+// cálculo (ver recalcularDeclaracion).
+// ---------------------------------------------------------------------------
+const RESULTADO_PROPUESTA = (r) => (!r.ok ? 'error' : r.yaDeclarado ? 'ya_declarado' : r.guardada ? 'guardada_previa' : 'leida');
+
+export const guardarLecturaPropuesta = async (d, req, r, { duracionMs = null } = {}) => {
+    const periodo = periodoDeFila(d);
+    const p = r.propuesta || null;
+    const foto = Object.fromEntries([...CAMPOS_ENTRADA_F29, ...CAMPOS_CALCULADOS].map(k => [k, d[k] === undefined ? null : d[k]]));
+    const { lineas } = compararConPropuesta(d, p);
+    const rcv = p ? compararComprasVentas(d, p) : null;
+    const nuestro = Object.fromEntries(lineas.map(l => [l.codigo, l.valor]));
+    nuestro['511'] = Math.round(Number(d.credito_compras) || 0);
+    const total = p ? (p.codigos?.['91']?.valor ?? p.total ?? null) : null;
+    const cli = await pool.connect();
+    try {
+        await cli.query('BEGIN');
+        const { rows: [fila] } = await cli.query(
+            `INSERT INTO f29_propuesta_sii
+                (declaracion_id, organizacion_id, empresa_id, periodo, resultado, total_sii, mensaje_sii, rut_sii,
+                 habia_guardada, guardado_sii, guardado_mensaje, calculo_sistema, total_sistema,
+                 rcv_cuadra, dif_debito, dif_credito, dif_total, asistentes, error, falla, duracion_ms,
+                 usuario_id, usuario_nombre)
+             VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16, $17,
+                     $18::jsonb, $19, $20, $21, $22, $23)
+             RETURNING id`,
+            [d.id, d.organizacion_id || null, d.empresa_id, fechaPeriodo(periodo), RESULTADO_PROPUESTA(r),
+             total, p?.mensaje || r.mensaje || null, p?.rut || null,
+             Boolean(p?.habiaGuardada), p?.guardadoSii ? Boolean(p.guardadoSii.guardado) : null, p?.guardadoSii?.mensaje || null,
+             JSON.stringify(foto), Math.round(Number(d.total_pagar) || 0),
+             rcv && !rcv.sinDato ? rcv.cuadra : null, rcv?.filas[0]?.diferencia ?? null, rcv?.filas[1]?.diferencia ?? null,
+             total === null ? null : Math.round(Number(d.total_pagar) || 0) - total,
+             p ? JSON.stringify(p.asistentes || []) : null, r.ok ? null : (r.error || null), r.ok ? null : (r.falla || tipoFallaExtraccion(r.error)),
+             duracionMs, req?.user?.id || null, req?.user?.nombre || null]);
+        const codigos = Object.entries(p?.codigos || {});
+        if (codigos.length) {
+            const dif = (c, v) => (nuestro[c] === undefined || v === null || v === undefined ? null : nuestro[c] - v);
+            await cli.query(
+                `INSERT INTO f29_propuesta_linea (propuesta_id, codigo, glosa, valor_sii, valor_sistema, diferencia)
+                 SELECT $1, x.codigo, x.glosa, x.valor_sii, x.valor_sistema, x.diferencia
+                   FROM unnest($2::text[], $3::text[], $4::numeric[], $5::numeric[], $6::numeric[])
+                        AS x(codigo, glosa, valor_sii, valor_sistema, diferencia)
+                 ON CONFLICT (propuesta_id, codigo) DO NOTHING`,
+                [fila.id, codigos.map(([c]) => c), codigos.map(([, x]) => x.glosa || null),
+                 codigos.map(([, x]) => (x.valor ?? null)), codigos.map(([c]) => (nuestro[c] ?? null)),
+                 codigos.map(([c, x]) => dif(c, x.valor))]);
+        }
+        await cli.query('COMMIT');
+        return fila.id;
+    } catch (e) {
+        await cli.query('ROLLBACK').catch(() => {});
+        throw e;
+    } finally {
+        cli.release();
+    }
+};
+
+/** Recalcula con lo que trajo el SII, si la declaración todavía se corrige. Devuelve el total nuevo o null. */
+export const recalcularConPropuesta = async (declaracionId, req) => {
+    const { rows: [d] } = await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [declaracionId]);
+    if (!d || !['pendiente', 'datos_listos', 'guardado'].includes(d.estado)) return null;
+    const r = await recalcularDeclaracion(d, req);
+    const cli = await pool.connect();
+    try {
+        await cli.query('BEGIN');
+        await guardarCalculo(cli, d.id, r);
+        await anotarF29(cli, d.id, req, {
+            tipo: 'recalculo', desde: d.estado, hasta: d.estado,
+            motivo: 'Con la propuesta del SII (remanente, tasa PPM) y las boletas de honorarios',
+            detalle: { total_pagar: r.calc.total_pagar, antes: Number(d.total_pagar) || 0, alertas: r.alertas.length },
+        });
+        await cli.query('COMMIT');
+        return r.calc.total_pagar;
+    } catch (e) {
+        await cli.query('ROLLBACK').catch(() => {});
+        throw e;
+    } finally {
+        cli.release();
+    }
+};
+
 export const leerPropuestaSiiF29 = async (req, res) => {
     try {
         const d = await filaPermitida(req, 'f29_declaracion', req.params.id);
@@ -430,11 +543,25 @@ export const leerPropuestaSiiF29 = async (req, res) => {
         const reqCopia = { user: { ...req.user } };
 
         (async () => {
+            const t0 = Date.now();
             const r = await leerPropuestaF29Sii({
                 rutLogin: cred.rutLogin, clave: cred.clave, rutEmpresa: cred.rutEmpresa, mes, anio,
                 etiqueta: `la propuesta F29 de ${cred.razonSocial}`,
                 onProgreso: (t) => { estado.detalle = t; },
             });
+            // A la base (f29_propuesta_sii + líneas) y, si se leyó, recalcular
+            // con lo del SII. Si esto falla, la lectura igual queda en el
+            // historial (f29_evento, más abajo).
+            try {
+                const { rows: [actual] } = await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [d.id]);
+                await guardarLecturaPropuesta(actual || d, reqCopia, r, { duracionMs: Date.now() - t0 });
+                if (r.ok && r.propuesta) {
+                    const nuevo = await recalcularConPropuesta(d.id, reqCopia);
+                    if (nuevo !== null) estado.totalSistema = nuevo;
+                }
+            } catch (e) {
+                console.error('❌ [IVA] No se pudo guardar la lectura de la propuesta en la base:', e.message);
+            }
             if (r.ok) {
                 await anotarF29(null, d.id, reqCopia, {
                     tipo: 'propuesta_sii',
@@ -564,6 +691,77 @@ const remuneracionesDelPeriodo = async (empresaId, periodo) => {
 };
 
 /**
+ * Boletas de honorarios RECIBIDAS del mes (las trae el robot de BHE a
+ * honorario_recibido). Solo las que tienen retención: esas van al código 151.
+ */
+const honorariosDelPeriodo = async (empresaId, periodo) => {
+    const { rows: [h] } = await pool.query(
+        `SELECT count(*)::int AS boletas,
+                COALESCE(sum(monto_bruto), 0)::numeric AS bruto,
+                COALESCE(sum(monto_retencion), 0)::numeric AS retencion
+           FROM honorario_recibido
+          WHERE empresa_id = $1 AND tipo = 'BHE' AND NOT anulada AND monto_retencion > 0
+            AND fecha >= $2::date AND fecha < ($2::date + interval '1 month')`,
+        [empresaId, fechaPeriodo(periodo)]);
+    return { boletas: h?.boletas || 0, bruto: Math.round(Number(h?.bruto) || 0), retencion: Math.round(Number(h?.retencion) || 0) };
+};
+
+/** La última propuesta del SII leída para esta declaración: { fecha, lineas: { '504': n, … } } o null. */
+const propuestaSiiVigente = async (declaracionId) => {
+    const { rows } = await pool.query(
+        `SELECT u.created_at, l.codigo, l.valor_sii
+           FROM f29_propuesta_ultima u
+           JOIN f29_propuesta_linea l ON l.propuesta_id = u.id
+          WHERE u.declaracion_id = $1`, [declaracionId]);
+    if (!rows.length) return null;
+    return { fecha: rows[0].created_at, lineas: Object.fromEntries(rows.filter(r => r.valor_sii !== null).map(r => [r.codigo, Number(r.valor_sii)])) };
+};
+
+const clpTxt = (v) => `$${Math.round(Number(v) || 0).toLocaleString('es-CL')}`;
+
+/**
+ * Con el remanente tomado del SII (504, ya reajustado) sobran dos alertas del
+ * cálculo: «no calza con el que dejó el mes pasado» (lo dice mejor
+ * 'remanente_sii') y «falta la UTM: no se reajustó» (ya viene reajustado).
+ */
+const sinAlertasTapadas = (alertas, origen) => (origen?.remanente_anterior?.reajustado && origen.remanente_anterior.fuente !== FUENTE_MANUAL
+    ? alertas.filter(a => !['remanente', 'utm'].includes(a.codigo))
+    : alertas);
+
+/**
+ * Avisos de coincidencia con el SII (14-12-2026):
+ *  · el remanente que trae el SII no es el que dejó nuestro mes anterior →
+ *    nuestro mes anterior está mal (Entre Planchas: octubre con una fracción
+ *    de las ventas);
+ *  · la tasa PPM se tomó del SII → confirmarla en la ficha;
+ *  · la ficha dice una tasa y el SII otra.
+ */
+const alertasCoincidenciaSii = ({ periodo, ant, sii, entrada, origen, ficha }) => {
+    const out = [];
+    if (!sii) return out;
+    const mesAnt = nombrePeriodo(sumarMesesPeriodo(periodo, -1));
+    const rem504 = sii.lineas['504'];
+    if (rem504 != null && ant) {
+        const nuestro = Math.round(Number(ant.remanente_siguiente) || 0);
+        // El SII reajusta por UTM: hasta 2 % (o $1.000) es reajuste, no error.
+        if (Math.abs(nuestro - rem504) > Math.max(1000, rem504 * 0.02)) {
+            out.push({ codigo: 'remanente_sii', nivel: 'aviso',
+                texto: `El remanente que trae el SII de ${mesAnt} (${clpTxt(rem504)}) no es el de nuestro F29 de ${mesAnt} (${clpTxt(nuestro)}). Se usa el del SII; revisa ${mesAnt}: puede tener documentos incompletos.` });
+        }
+    }
+    if (origen.tasa_ppm?.fuente === 'sii') {
+        out.push({ codigo: 'tasa_ppm_sii', nivel: 'aviso',
+            texto: `La tasa PPM (${String(entrada.tasa_ppm).replace('.', ',')} %) se tomó de la propuesta del SII: confírmala en «Ficha del cliente».` });
+    }
+    const t115 = sii.lineas['115'];
+    if (ficha && t115 != null && Math.abs(Number(ficha.tasa_ppm) - t115) > 0.0005) {
+        out.push({ codigo: 'tasa_ppm_distinta', nivel: 'aviso',
+            texto: `La ficha dice tasa PPM ${String(Number(ficha.tasa_ppm)).replace('.', ',')} % y el SII propone ${String(t115).replace('.', ',')} %.` });
+    }
+    return out;
+};
+
+/**
  * Recalcula una declaración desde sus fuentes, respetando lo ajustado a mano.
  * La usan el botón «Recalcular», la extracción del SII y la revisión diaria.
  */
@@ -575,15 +773,16 @@ export const recalcularDeclaracion = async (d, req = null, { forzar = [] } = {})
     const quien = req?.user?.nombre || 'Sistema';
     const entrada = Object.fromEntries(CAMPOS_ENTRADA_F29.map(k => [k, d[k]]));
 
-    const poner = (campo, valor, fuente) => {
-        if (origen[campo]?.fuente === FUENTE_MANUAL && !forzar.includes(campo)) return;
+    const poner = (campo, valor, fuente, extra = null) => {
+        if (origen[campo]?.fuente === FUENTE_MANUAL && !forzar.includes(campo)) return false;
         entrada[campo] = valor;
-        origen[campo] = { fuente, fecha: ahora, usuario: quien };
+        origen[campo] = { fuente, fecha: ahora, usuario: quien, ...(extra || {}) };
+        return true;
     };
 
     const { rows: [emp] } = await pool.query(
         `SELECT es_principal, estado_pago FROM empresa WHERE id = $1`, [d.empresa_id]);
-    const [docs, rem, indAct, indAnt, { rows: [ant] }, { rows: hist3 }, { rows: [ficha] }] = await Promise.all([
+    const [docs, rem, indAct, indAnt, { rows: [ant] }, { rows: hist3 }, { rows: [ficha] }, hon, sii] = await Promise.all([
         documentosDelPeriodo(d.empresa_id, periodo, emp?.es_principal === true),
         remuneracionesDelPeriodo(d.empresa_id, periodo),
         indicadoresDe(periodo),
@@ -593,6 +792,8 @@ export const recalcularDeclaracion = async (d, req = null, { forzar = [] } = {})
         pool.query(`SELECT total_pagar FROM f29_declaracion WHERE empresa_id = $1 AND vigente
                        AND periodo < $2::date ORDER BY periodo DESC LIMIT 3`, [d.empresa_id, fechaPeriodo(periodo)]),
         pool.query(`SELECT tasa_ppm, tasa_ppm_desde FROM empresa_ficha_tributaria WHERE empresa_id = $1`, [d.empresa_id]),
+        honorariosDelPeriodo(d.empresa_id, periodo),
+        propuestaSiiVigente(d.id),
     ]);
 
     const v = resumirDocumentos(docs.ventas);
@@ -609,18 +810,39 @@ export const recalcularDeclaracion = async (d, req = null, { forzar = [] } = {})
         poner('dte_recibidos', c.cantidad, 'sii');
     }
     if (rem.trabajadores > 0 || rem.impuesto > 0) poner('impuesto_unico', rem.impuesto, 'remuneraciones');
-    if (ant) poner('remanente_anterior', Number(ant.remanente_siguiente) || 0, 'sistema');
+    // COINCIDIR CON EL SII (14-12-2026). Primero lo escrito a mano, después el
+    // SII (boletas de honorarios y la propuesta leída por «Iniciar»), al final
+    // lo nuestro (mes anterior, ficha).
+    // Remanente: el 504 de la propuesta es el que el SII arrastra del F29 que
+    // DE VERDAD se presentó, ya reajustado. Sin propuesta, el de nuestro mes
+    // anterior, como antes.
+    const rem504 = sii?.lineas?.['504'];
+    if (rem504 != null) {
+        poner('remanente_anterior', rem504, 'sii', { reajustado: true, de: 'propuesta F29 (504)', leida: sii.fecha });
+    } else if (ant) poner('remanente_anterior', Number(ant.remanente_siguiente) || 0, 'sistema');
     if (indAct.utm) poner('utm_actual', indAct.utm, 'parametro');
     if (indAnt.utm) poner('utm_anterior', indAnt.utm, 'parametro');
-    if (ficha?.tasa_ppm != null && (!ficha.tasa_ppm_desde || iso(ficha.tasa_ppm_desde) <= `${periodo}-31`)) {
+    const rigeFicha = ficha?.tasa_ppm != null && (!ficha.tasa_ppm_desde || iso(ficha.tasa_ppm_desde) <= `${periodo}-31`);
+    const tasa115 = sii?.lineas?.['115'];
+    if (rigeFicha) {
         poner('tasa_ppm', Number(ficha.tasa_ppm), 'ficha');
+    } else if (tasa115 != null && tasa115 > 0) {
+        // Sin tasa en la ficha: la del asistente PPM del SII. Se avisa para
+        // confirmarla en la ficha (puede no ser la que el contador quiere).
+        poner('tasa_ppm', tasa115, 'sii', { de: 'propuesta F29 (115)', leida: sii.fecha });
+    }
+    // Honorarios: las boletas recibidas del mes que traen retención (las que
+    // el prestador retuvo él mismo no van al 151). La retención es la suma de
+    // cada boleta, como en el SII.
+    if (hon.boletas > 0) {
+        poner('honorarios_brutos', hon.bruto, 'sii', { retencion: hon.retencion, boletas: hon.boletas, de: 'boletas de honorarios recibidas' });
     }
     // Sin tasa en la ficha (o rige desde un mes posterior) y sin tasa escrita a
     // mano: el PPM sale $0 y es un error, no un aviso (17-11-2026).
-    const tasaPpmSinDato = !['ficha', FUENTE_MANUAL].includes(origen.tasa_ppm?.fuente);
+    const tasaPpmSinDato = !['ficha', FUENTE_MANUAL, 'sii'].includes(origen.tasa_ppm?.fuente);
     if (tasaPpmSinDato) origen.tasa_ppm = { fuente: 'sin_dato', fecha: ahora, usuario: quien };
 
-    const calc = calcularF29(entrada);
+    const calc = calcularF29({ ...entrada, ...extrasDeOrigen(origen) });
     const completa = { ...entrada, ...calc };
     const alertas = alertasF29(completa, ant || null, {
         docsSinPeriodo: docs.sinPeriodo,
@@ -633,6 +855,8 @@ export const recalcularDeclaracion = async (d, req = null, { forzar = [] } = {})
         bajadoAMedias: hayDocs && !mesYaDescargado(d) && docs.bajado && !mesYaDescargado({ ...d, extraido_at: docs.bajado })
             ? docs.bajado : null,
     });
+    alertas.push(...alertasCoincidenciaSii({ periodo, ant, sii, entrada, origen, ficha: rigeFicha ? ficha : null }));
+    alertas.splice(0, alertas.length, ...sinAlertasTapadas(alertas, origen));
     if (!hayDocs && !d.extraido_at) {
         alertas.unshift({ codigo: 'sin_documentos', nivel: 'aviso',
             texto: 'No hay documentos del SII cargados para este mes. Extrae del SII o ingresa las cifras a mano.' });
@@ -740,14 +964,15 @@ export const editarF29 = async (req, res) => {
             entrada[k] = v;
             origen[k] = { fuente: FUENTE_MANUAL, fecha: ahora, usuario: req.user?.nombre || null, motivo: motivo || null, anterior: Number(d[k] ?? 0) };
         }
-        const calc = calcularF29(entrada);
+        const calc = calcularF29({ ...entrada, ...extrasDeOrigen(origen) });
         const { rows: [ant] } = await pool.query(
             `SELECT remanente_siguiente, total_pagar FROM f29_declaracion WHERE empresa_id = $1 AND periodo = $2::date AND vigente`,
             [d.empresa_id, fechaPeriodo(sumarMesesPeriodo(periodoDeFila(d), -1))]);
         // Las alertas que dependen de fuentes externas se conservan; las del
         // cálculo se rehacen con las cifras nuevas.
-        const externas = (d.alertas || []).filter(a => ['periodo', 'liquidaciones', 'moroso', 'sin_documentos', 'mes_incompleto'].includes(a.codigo));
-        const alertas = [...externas, ...alertasF29({ ...entrada, ...calc }, ant || null, {})];
+        const externas = (d.alertas || []).filter(a => ['periodo', 'liquidaciones', 'moroso', 'sin_documentos', 'mes_incompleto',
+            'remanente_sii', 'tasa_ppm_sii', 'tasa_ppm_distinta'].includes(a.codigo));
+        const alertas = sinAlertasTapadas([...externas, ...alertasF29({ ...entrada, ...calc }, ant || null, {})], origen);
 
         await cli.query('BEGIN');
         if (Object.keys(cambios).length) await guardarCalculo(cli, d.id, { entrada, calc, origen, alertas });

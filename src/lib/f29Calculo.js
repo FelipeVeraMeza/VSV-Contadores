@@ -54,11 +54,12 @@ export const ETIQUETA_CAMPO_F29 = {
 export const calcularF29 = (e = {}) => {
     // Remanente: se reajusta por la variación de la UTM entre el mes en que
     // quedó y el mes que se declara. Sin las dos UTM no se reajusta (y la
-    // revisión lo avisa como alerta).
+    // revisión lo avisa como alerta). El que viene de la propuesta del SII
+    // (código 504) YA está reajustado: no se reajusta dos veces.
     const remAnt = r(e.remanente_anterior);
     const utmA = n(e.utm_anterior);
     const utmB = n(e.utm_actual);
-    const remanenteReajustado = (remAnt > 0 && utmA > 0 && utmB > 0)
+    const remanenteReajustado = (remAnt > 0 && utmA > 0 && utmB > 0 && !e.remanente_ya_reajustado)
         ? r(remAnt * utmB / utmA)
         : remAnt;
 
@@ -73,7 +74,12 @@ export const calcularF29 = (e = {}) => {
     const tasaPpm = n(e.tasa_ppm);
     const ppm = r(basePpm * tasaPpm / 100);
 
-    const retencion = r(n(e.honorarios_brutos) * n(e.tasa_retencion) / 100);
+    // Con las boletas de honorarios del SII, la retención es la SUMA de la de
+    // cada boleta (el SII redondea boleta a boleta: Entre Planchas 11-2026,
+    // brutos 5.425.906 × 15,25 % = 827.451, pero el SII dice 827.440).
+    const retencion = e.retencion_boletas !== undefined && e.retencion_boletas !== null && e.retencion_boletas !== ''
+        ? r(e.retencion_boletas)
+        : r(n(e.honorarios_brutos) * n(e.tasa_retencion) / 100);
     const impuestoUnico = r(e.impuesto_unico);
 
     const totalPagar = ivaPagar + ppm + retencion + impuestoUnico;
@@ -94,6 +100,24 @@ export const calcularF29 = (e = {}) => {
         total_pagar: totalPagar,
         sin_movimiento: sinMovimiento,
     };
+};
+
+/**
+ * Lo que el cálculo necesita saber de DÓNDE vino una cifra (14-12-2026), y que
+ * queda en `origen` de la declaración (no son columnas):
+ *   honorarios_brutos.retencion   suma de la retención de las boletas del SII
+ *   remanente_anterior.reajustado el remanente ya viene reajustado (504 del SII)
+ * Acepta `origen` en snake_case (servidor) o camelCase (pantalla). Si la cifra
+ * se escribió a mano, su origen ya no trae estos datos y se calcula como antes.
+ */
+export const extrasDeOrigen = (origen = {}) => {
+    const de = (snake, camel) => origen?.[snake] || origen?.[camel] || null;
+    const hon = de('honorarios_brutos', 'honorariosBrutos');
+    const rem = de('remanente_anterior', 'remanenteAnterior');
+    const out = {};
+    if (hon && hon.fuente !== 'manual' && hon.retencion !== undefined && hon.retencion !== null) out.retencion_boletas = n(hon.retencion);
+    if (rem && rem.fuente !== 'manual' && rem.reajustado) out.remanente_ya_reajustado = true;
+    return out;
 };
 
 /**

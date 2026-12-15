@@ -122,16 +122,20 @@ async function esperarCarga(page, timeout = ESPERA_MS) {
 
 /**
  * La aplicación del SII a veces se queda pegada en «Cargando la aplicación»
- * (#/guardada, 14-12-2026: 2 de 3 veces). Como haría una persona: se recarga
- * UNA vez (F5) y se vuelve a esperar.
+ * (#/guardada, 14-12-2026: 2 de 3 veces). Como haría una persona (Felipe: «en
+ * ese caso refresca la página»): a los 15 s se recarga (F5), hasta dos veces.
  */
 async function cargaORecarga(page) {
-    try {
-        await esperarCarga(page, 30000);
-    } catch {
-        console.warn('⚠️  [Propuesta F29] La página se quedó en «Cargando la aplicación»: se recarga una vez.');
-        await page.reload({ waitUntil: 'networkidle2' }).catch(() => {});
-        await esperarCarga(page);
+    for (let intento = 0; ; intento++) {
+        try {
+            await esperarCarga(page, intento < 2 ? 15000 : ESPERA_MS);
+            return;
+        } catch (e) {
+            if (intento >= 2) throw e;
+            console.warn(`⚠️  [Propuesta F29] La página se quedó en «Cargando la aplicación»: se recarga (${intento + 1} de 2).`);
+            await page.evaluate(() => { window.__cargaSeguida = 0; }).catch(() => {});
+            await page.reload({ waitUntil: 'networkidle2', timeout: 60000 }).catch(() => {});
+        }
     }
 }
 
@@ -171,6 +175,12 @@ const opcionesGuardada = (page) => page.evaluate(() => [...document.querySelecto
 /** Primeras líneas con sentido de la pantalla: para explicar por qué se detuvo. */
 const lineasDePantalla = (page) => page.evaluate(() => (document.body?.innerText || '')
     .split('\n').map(l => l.trim()).filter(l => l.length > 25).slice(0, 4).join(' · '));
+
+// La pantalla del comienzo: «Para comenzar, selecciona el periodo a declarar».
+// Solo cuenta si se ven los dos selectores (Mes y Año): el texto solo, sin
+// cargar, no es la pantalla.
+const pidePeriodo = (page) => page.evaluate(() => /selecciona el periodo a declarar/i.test(document.body?.innerText || '')
+    && [...document.querySelectorAll('select')].filter(s => s.getBoundingClientRect().width > 0).length >= 2).catch(() => false);
 
 /** Paso 2: Mes y Año por el TEXTO de la opción, y «Aceptar». */
 export async function elegirPeriodo(page, mes, anio) {
@@ -373,13 +383,15 @@ export async function leerPropuestaDePagina(page) {
 
 // Ventanas que el SII puede abrir al guardar: GWT (la propuesta) o Bootstrap.
 const DIALOGO = '.gwt-DialogBox, .gwt-PopupPanel, .modal-dialog, [role=dialog], [role=alertdialog]';
-const GUARDADO_OK = /(formulario|declaraci[oó]n|informaci[oó]n|datos)[^.\n]{0,60}(guardad[oa]|grabad[oa])|(guardad[oa]|grabad[oa]) (exitosa|correcta|con [eé]xito)|se (ha )?(guardado|grabado)|guard[oó] (correctamente|exitosamente|con [eé]xito)/i;
+// El aviso real (14-12-2026): «Se han guardado tus datos considerados como un
+// borrador de tu declaración de Formulario 29…».
+const GUARDADO_OK = /(formulario|declaraci[oó]n|informaci[oó]n|datos)[^.\n]{0,60}(guardad[oa]|grabad[oa])|(guardad[oa]|grabad[oa]) (exitosa|correcta|con [eé]xito)|se (han? )?(guardado|grabado)|guard[oó] (correctamente|exitosamente|con [eé]xito)|como un borrador/i;
 const NO_ES_GUARDAR = /enviar|env[ií]o|pag(ar|o)\b|firm|presentar/i;
 
 /**
- * Paso 6: «Guardar Formulario», y solo eso. Si el SII pide confirmar
- * («¿Desea guardar…?») se acepta SOLO si la pregunta habla de guardar y no de
- * enviar ni pagar. No lanza: devuelve { guardado, mensaje }.
+ * Paso 6: «Guardar Formulario», y solo eso. Las ventanas que abra se aceptan
+ * (Sí / Aceptar / OK; nunca un botón de enviar o pagar) y su texto queda
+ * anotado. No lanza: devuelve { guardado, mensaje, metodos, ventanas }.
  */
 export async function guardarFormulario(page, { permitirGuardar = () => {}, avisar = () => {}, foto = async () => {} } = {}) {
     // Avisos del navegador (alert / confirm).
@@ -401,42 +413,101 @@ export async function guardarFormulario(page, { permitirGuardar = () => {}, avis
         if (!el) return { guardado: false, mensaje: 'El SII no mostró el botón «Guardar Formulario».' };
         const antes = await page.evaluate(() => document.body?.innerText || '');
         const yaDecia = GUARDADO_OK.test(antes);
+        // Qué le pide la página al SII mientras guarda. La propuesta es GWT: el
+        // cuerpo dice el MÉTODO («…|SdiFacade|getMessage|…»). Prueba en vivo
+        // 14-12-2026: el primer clic solo pidió el texto «IMPORTANTE» (getMessage)
+        // y eso NO es guardar. Se da por guardado solo si hubo otra petición.
+        const metodos = [];
+        const respuestas = []; // { metodo, status } de lo que NO es getMessage
+        const alResponder = (res) => {
+            const q = res.request();
+            if (q.method() === 'GET') return;
+            const partes = String(q.postData() || '').split('|');
+            const metodo = partes.length > 6 && /^\d+$/.test(partes[0]) ? partes[6] : q.url().split('?')[0].split('/').slice(-2).join('/');
+            if (!/^getMessage$/i.test(metodo)) respuestas.push({ metodo, status: res.status() });
+        };
+        page.on('response', alResponder);
+        const alPedir = (req) => {
+            if (req.method() === 'GET' || /\.(js|css|png|gif|jpg|svg|woff2?)(\?|$)/i.test(req.url())) return;
+            const partes = String(req.postData() || '').split('|');
+            const metodo = partes.length > 6 && /^\d+$/.test(partes[0]) ? partes[6] : req.url().split('?')[0].split('/').slice(-2).join('/');
+            metodos.push(metodo);
+        };
+        page.on('request', alPedir);
+        // Prueba en vivo 14-12-2026: el SII guarda con FormularioFacade ·
+        // «guardarBorradorRfiSinValidar». No cuentan getMessage (el texto de la
+        // ventana), registrarBitacora ni las mediciones de Dynatrace (rb_…).
+        const esGuardar = (m) => /guardar|grabar/i.test(m) && !/^rfiInternet\/rb_/i.test(m);
+        const guardoDeVerdad = () => metodos.some(esGuardar);
+        const vistos = [];
         avisar('Guardando el formulario en el SII (no se envía)…');
         permitirGuardar(true);
         try {
             // Clic de verdad (mouse): los botones de la propuesta son GWT.
             await el.click();
             let confirmaciones = 0;
-            for (let k = 0; k < 40; k++) {
+            let guardoTarde = false;
+            for (let k = 0; k < 60; k++) {
                 await pausa(750);
-                const v = await page.evaluate((sel, fOk, fNo) => {
+                const v = await page.evaluate((sel, fOk) => {
                     const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-                    const dialogos = [...document.querySelectorAll(sel)].filter(vis);
-                    const texto = dialogos.map(d => d.innerText).join(' ');
+                    const texto = [...document.querySelectorAll(sel)].filter(vis).map(d => d.innerText).join(' ').replace(/\s+/g, ' ').trim();
                     const t = document.body?.innerText || '';
-                    return {
-                        okEnPagina: new RegExp(fOk, 'i').test(t), okEnDialogo: new RegExp(fOk, 'i').test(texto),
-                        pregunta: dialogos.length > 0 && /guard|grab/i.test(texto) && !new RegExp(fNo, 'i').test(texto)
-                            && /\?|desea|seguro|confirm/i.test(texto),
-                        texto: texto.replace(/\s+/g, ' ').trim().slice(0, 300),
-                    };
-                }, DIALOGO, GUARDADO_OK.source, NO_ES_GUARDAR.source);
-                if (v.okEnDialogo || (v.okEnPagina && !yaDecia)) {
+                    return { texto: texto.slice(0, 400), okEnDialogo: new RegExp(fOk, 'i').test(texto), okEnPagina: new RegExp(fOk, 'i').test(t) };
+                }, DIALOGO, GUARDADO_OK.source);
+                if (v.texto && !vistos.includes(v.texto)) {
+                    vistos.push(v.texto);
+                    console.log(`💬 [Propuesta F29] Ventana del SII al guardar: «${v.texto}»`);
+                    await foto(`5-guardar-ventana-${vistos.length}`);
+                }
+                if ((v.okEnDialogo || (v.okEnPagina && !yaDecia)) && guardoDeVerdad()) {
                     await foto('5-guardado');
                     const mensaje = v.okEnDialogo ? v.texto
                         : (await page.evaluate((f) => (document.body?.innerText || '').split('\n').find(l => new RegExp(f, 'i').test(l)) || '', GUARDADO_OK.source)).trim();
-                    // Cerrar el aviso de «guardado» si quedó abierto.
                     if (v.okEnDialogo) await clicPorTexto(page, ['Aceptar', 'Cerrar', 'OK', 'Ok'], DIALOGO).catch(() => null);
-                    return { guardado: true, mensaje: mensaje || 'Formulario guardado en el SII.' };
+                    return { guardado: true, mensaje: mensaje || 'Formulario guardado en el SII.', metodos, ventanas: vistos };
                 }
-                if (v.pregunta && confirmaciones < 2) {
-                    const c = await clicPorTexto(page, ['Sí', 'Si', 'Aceptar', 'OK', 'Ok', 'Confirmar'], DIALOGO).catch(() => null);
-                    if (c) { confirmaciones++; console.log(`💬 [Propuesta F29] «${v.texto}» → «${c}»`); }
+                // La ventana real del SII (14-12-2026): «IMPORTANTE · AÚN NO HAS
+                // DECLARADO TU FORMULARIO F29. La opción GUARDAR solo almacena los
+                // datos…» con «Volver al formulario de declaración» y «Guardar y
+                // declarar más tarde». Se aprieta ESE botón, por su texto exacto:
+                // guarda y NO declara.
+                if (v.texto && !guardoTarde && /solo almacena|a[uú]n no has declarado/i.test(v.texto)) {
+                    const b = await page.evaluateHandle((sel) => {
+                        const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.disabled; };
+                        const raiz = [...document.querySelectorAll(sel)].filter(vis).pop();
+                        return (raiz && [...raiz.querySelectorAll('button, input[type=button], a')]
+                            .find(e => vis(e) && /^guardar y declarar m[aá]s tarde$/i.test(String(e.innerText || e.value || '').replace(/\s+/g, ' ').trim()))) || null;
+                    }, DIALOGO);
+                    const boton = b.asElement();
+                    if (boton) {
+                        await boton.click();
+                        guardoTarde = true;
+                        console.log('💬 [Propuesta F29] → «Guardar y declarar más tarde»');
+                        await pausa(2500);
+                        continue;
+                    }
+                }
+                // Tras «Guardar y declarar más tarde»: el SII respondió bien a la
+                // petición de guardar y la ventana se cerró → guardado.
+                const respGuardar = respuestas.filter(x => esGuardar(x.metodo));
+                if (guardoTarde && !v.texto && respGuardar.length && respGuardar.every(x => x.status < 400)) {
+                    await foto('5-guardado');
+                    return { guardado: true, mensaje: 'Formulario guardado en el SII con «Guardar y declarar más tarde». No se envió.', metodos, ventanas: vistos };
+                }
+                // Una ventana que abrió «Guardar Formulario» se ACEPTA (Felipe:
+                // «ahí debe aceptar»). clicPorTexto nunca aprieta Enviar ni Pagar.
+                if (v.texto && confirmaciones < 3) {
+                    const c = await clicPorTexto(page, ['Sí', 'Si', 'Aceptar', 'OK', 'Ok', 'Confirmar', 'Continuar'], DIALOGO).catch(() => null);
+                    if (c) { confirmaciones++; console.log(`💬 [Propuesta F29] → «${c}»`); await pausa(1500); }
                 }
             }
             await foto('5-guardar-sin-respuesta');
-            return { guardado: false, mensaje: `Se apretó «Guardar Formulario» y el SII no confirmó que se guardó. Pantalla: ${await lineasDePantalla(page)}` };
-        } finally { permitirGuardar(false); }
+            return {
+                guardado: false, metodos, ventanas: vistos,
+                mensaje: `Se apretó «Guardar Formulario» y el SII no confirmó que se guardó${vistos.length ? ` (mostró: «${vistos[vistos.length - 1].slice(0, 160)}»)` : ''}. Pantalla: ${await lineasDePantalla(page)}`,
+            };
+        } finally { permitirGuardar(false); page.off('request', alPedir); page.off('response', alResponder); }
     } catch (e) {
         return { guardado: false, mensaje: `No se pudo guardar el formulario: ${e.message}` };
     } finally {
@@ -452,25 +523,35 @@ export async function guardarFormulario(page, { permitirGuardar = () => {}, avis
  */
 export async function recorrerPropuesta(page, { mes, anio, avisar = () => {}, foto = async () => {}, permitirFlujo = () => {}, permitirGuardar = () => {}, guardar = true, rutEmpresa = null }) {
     avisar('Eligiendo el período…');
-    await elegirPeriodo(page, mes, anio);
-
-    // «Continuar desde declaración guardada» también dice «continuar»: la
-    // pantalla de lo guardado se mira primero.
-    let tras = await esperarTexto(page, [GUARDADA, YA_DECLARADO, /asistente de c[aá]lculo/i, /propuesta de declaraci[oó]n/i]);
-    await foto('2-tras-periodo');
+    // Al recargar una página pegada en «Cargando la aplicación», el SII vuelve
+    // al COMIENZO: «selecciona el periodo a declarar» (prueba en vivo
+    // 14-12-2026, #/guardada). Entonces se elige el período otra vez, como haría
+    // una persona. Hasta 3 vueltas.
+    let tras = null;
     let habiaGuardada = false;
-    if (tras === GUARDADA) {
-        const opciones = await opcionesGuardada(page);
-        if (opciones.some(o => /declaraci[oó]n vigente/i.test(o))) {
-            return { yaDeclarado: true, mensaje: opciones.find(o => /vigente/i.test(o)) };
+    for (let vuelta = 1; ; vuelta++) {
+        await elegirPeriodo(page, mes, anio);
+        // «Continuar desde declaración guardada» también dice «continuar»: la
+        // pantalla de lo guardado se mira primero.
+        tras = await esperarTexto(page, [GUARDADA, YA_DECLARADO, /asistente de c[aá]lculo/i, /propuesta de declaraci[oó]n/i]);
+        await foto(`2-tras-periodo${vuelta > 1 ? `-${vuelta}` : ''}`);
+        if (tras === GUARDADA) {
+            const opciones = await opcionesGuardada(page);
+            if (opciones.some(o => /declaraci[oó]n vigente/i.test(o))) {
+                return { yaDeclarado: true, mensaje: opciones.find(o => /vigente/i.test(o)) };
+            }
+            avisar('El SII tiene un F29 guardado de este mes: se elige «Declara tu F29»…');
+            if (!await clicYEsperar(page, ['Declara tu F29'])) {
+                return { guardada: true, opciones, mensaje: `El SII tiene un F29 guardado de este mes y no se encontró «Declara tu F29». Ofrece: ${opciones.join(' · ') || 'sin opciones visibles'}.` };
+            }
+            habiaGuardada = true;
+            tras = await esperarTexto(page, [YA_DECLARADO, /asistente de c[aá]lculo/i, /propuesta de declaraci[oó]n/i]);
+            await foto(`2b-declara-tu-f29${vuelta > 1 ? `-${vuelta}` : ''}`);
         }
-        avisar('El SII tiene un F29 guardado de este mes: se elige «Declara tu F29»…');
-        if (!await clicYEsperar(page, ['Declara tu F29'])) {
-            return { guardada: true, opciones, mensaje: `El SII tiene un F29 guardado de este mes y no se encontró «Declara tu F29». Ofrece: ${opciones.join(' · ') || 'sin opciones visibles'}.` };
-        }
-        habiaGuardada = true;
-        tras = await esperarTexto(page, [YA_DECLARADO, /asistente de c[aá]lculo/i, /propuesta de declaraci[oó]n/i]);
-        await foto('2b-declara-tu-f29');
+        // Solo si NADA de lo esperado apareció y se ve otra vez la elección del período.
+        if (tras || !await pidePeriodo(page)) break;
+        if (vuelta >= 3) throw new Error('El SII volvió tres veces a pedir el período (se queda en «Cargando la aplicación»). Intenta de nuevo en unos minutos.');
+        avisar('El SII volvió a pedir el período (la página se recargó): se elige de nuevo…');
     }
     if (tras === YA_DECLARADO) return { yaDeclarado: true, mensaje: await lineasDePantalla(page) };
     if (!tras) throw new Error(`El SII no mostró la propuesta del período. Pantalla: ${await lineasDePantalla(page)}`);
@@ -621,7 +702,13 @@ export async function leerPropuestaF29Sii({ rutLogin, clave, rutEmpresa, mes, an
         } finally {
             // SIEMPRE se cierra la sesión, salga bien o mal: una sesión colgada
             // cuenta para el máximo del SII y puede bloquear al cliente o al equipo.
-            const cerrada = await cerrarSesionSii(page, { timeout: 5000 }).catch(() => false);
+            let cerrada = await cerrarSesionSii(page, { timeout: 5000 }).catch(() => false);
+            // Si la pestaña se perdió (se recargó o cerró a mano), se cierra la
+            // sesión desde otra pestaña del mismo navegador: comparten la sesión.
+            if (!cerrada) {
+                const otra = await browser.newPage().catch(() => null);
+                cerrada = await cerrarSesionSii(otra, { timeout: 8000 }).catch(() => false);
+            }
             console.log(cerrada ? '🔒 [Propuesta F29] Sesión del SII cerrada.' : '⚠️  [Propuesta F29] No se confirmó el cierre de la sesión del SII.');
             await cerrarNavegador(browser, 'PROPUESTA-F29');
         }

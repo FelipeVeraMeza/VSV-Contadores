@@ -276,6 +276,10 @@ export async function lanzarNavegadorSii() {
             // sin esto se cae solo en medio de la extracción.
             '--disable-dev-shm-usage',
             '--start-maximized',
+            // En español y sin la barra «¿Traducir del inglés?» encima del SII
+            // (14-12-2026: tapaba la esquina de la página).
+            '--lang=es-CL',
+            '--disable-features=Translate',
         ],
     });
     if (slowMo) console.log(`🐢 Modo lento: ${slowMo} ms por acción.`);

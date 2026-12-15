@@ -11,7 +11,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, RefreshCw, Check, AlertCircle, DownloadCloud, Send, CheckCheck, Play } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
-import { calcularF29, ETIQUETA_CAMPO_F29 } from '@/lib/f29Calculo';
+import { calcularF29, ETIQUETA_CAMPO_F29, extrasDeOrigen } from '@/lib/f29Calculo';
 import { ESTADO_F29, nombrePeriodo, diasHasta, esRetrocesoF29, FALLA_EXTRACCION } from '@/lib/declaraciones';
 import {
     detalleF29Api, recalcularF29Api, editarF29Api, estadoF29Api, guardarFichaApi, vistaAvisoF29Api,
@@ -24,6 +24,7 @@ import {
 import { ModalClaveSii } from './ClavesSii';
 import { TasaPpmEnComenzar } from './TasasPpm';
 import { PropuestaSii } from './PropuestaSii';
+import { TOLERANCIA_RCV } from '@/lib/propuestaF29';
 
 const FUENTE = {
     sii: { t: 'SII', c: 'text-sky-700 bg-sky-50 border-sky-200' },
@@ -190,7 +191,12 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
         const base = {};
         for (const g of GRUPOS) for (const k of g.campos) base[k] = Number(d[camel(k)] ?? 0);
         for (const [k, txt] of Object.entries(borrador)) base[k] = leerInput(k, txt);
-        return base;
+        // Lo que viene del SII se calcula como el servidor (retención boleta a
+        // boleta, remanente 504 ya reajustado), salvo que se esté corrigiendo a mano.
+        const extras = extrasDeOrigen(d.origen);
+        if (borrador.honorarios_brutos !== undefined || borrador.tasa_retencion !== undefined) delete extras.retencion_boletas;
+        if (borrador.remanente_anterior !== undefined) delete extras.remanente_ya_reajustado;
+        return { ...base, ...extras };
     }, [d, borrador]);
     const calc = useMemo(() => calcularF29(entrada), [entrada]);
     const completa = { ...entrada, ...calc };
@@ -399,6 +405,48 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
     ];
     const actual = d.estado === 'declarado' ? ETAPAS.length : ETAPAS.findIndex(e => e.estados.includes(d.estado));
 
+    // Las filas de «Cálculo del F29», en el orden del formulario. `k`: cifra de
+    // entrada (se edita); sin `k`: calculada. `cod`: código del F29 para
+    // compararlo con la propuesta del SII.
+    const propuestaVale = d.propuestaSii && !d.propuestaSii.yaDeclarado && !d.propuestaSii.guardada;
+    const siiCodigos = propuestaVale ? (d.propuestaSii.codigos || {}) : null;
+    const sinTasa = d.origen?.tasaPpm?.fuente === 'sin_dato' && borrador.tasa_ppm === undefined;
+    const filasCalculo = [
+        { seccion: 'Ventas' },
+        { k: 'ventas_netas', t: 'Ventas netas (afectas)' },
+        { k: 'ventas_exentas', t: 'Ventas exentas' },
+        { k: 'dte_emitidos', t: 'Documentos emitidos', conteo: true },
+        { k: 'debito_fiscal', t: 'Débito fiscal (IVA de ventas)', cod: '538', res: true },
+        { seccion: 'Compras' },
+        { k: 'compras_netas', t: 'Compras netas (facturas − notas de crédito)' },
+        { k: 'compras_exentas', t: 'Compras exentas' },
+        { k: 'dte_recibidos', t: 'Documentos recibidos', conteo: true },
+        { k: 'credito_compras', t: 'IVA de compras con derecho a crédito', cod: '511', res: true },
+        { seccion: 'IVA del mes' },
+        { t: 'Débito fiscal', valor: calc.iva_determinado + calc.credito_fiscal, signo: '' },
+        { t: 'Crédito por compras', valor: calc.credito_fiscal - calc.remanente_reajustado, signo: '−' },
+        { k: 'remanente_anterior', t: d.origen?.remanenteAnterior?.reajustado ? 'Remanente del mes anterior (del SII, ya reajustado)' : 'Remanente del mes anterior (sin reajustar)' },
+        { k: 'utm_anterior', t: 'UTM del mes anterior (para reajustar)' },
+        { k: 'utm_actual', t: 'UTM del mes' },
+        { t: 'Remanente reajustado', valor: calc.remanente_reajustado, cod: '504', signo: '−' },
+        { t: calc.remanente_siguiente > 0 ? 'Remanente para el mes siguiente' : 'IVA determinado', res: true, signo: '=',
+            valor: calc.remanente_siguiente > 0 ? calc.remanente_siguiente : calc.iva_pagar, cod: calc.remanente_siguiente > 0 ? '77' : '89' },
+        { seccion: 'PPM' },
+        // El SII saca el neto de cada boleta por separado: hasta $100 es redondeo.
+        { t: 'Base imponible (ventas netas + exentas)', valor: calc.base_ppm, cod: '563', tol: 100 },
+        { k: 'tasa_ppm', t: 'Tasa PPM (%)', cod: '115', tasa: true,
+            nota: sinTasa ? 'Falta la tasa de PPM de este cliente: escríbela aquí o en «Ficha del cliente».' : null },
+        { t: 'PPM a pagar', valor: calc.ppm, cod: '62', res: true },
+        { seccion: 'Retenciones e impuesto único' },
+        { k: 'honorarios_brutos', t: 'Honorarios brutos recibidos (boletas de honorarios)',
+            nota: d.origen?.honorariosBrutos?.boletas ? `${d.origen.honorariosBrutos.boletas} boletas del SII con retención; la retención es la suma de cada una.` : null },
+        { k: 'tasa_retencion', t: 'Tasa de retención (%)', tasa: true },
+        { t: 'Retención de honorarios', valor: calc.retencion_honorarios, cod: '151', res: true },
+        { k: 'impuesto_unico', t: 'Impuesto único de los trabajadores', cod: '48', res: true },
+        { seccion: 'Total' },
+        { t: 'Total a pagar', valor: calc.total_pagar, cod: '91', res: true, total: true },
+    ];
+
     const PESTANAS = [
         { id: 'resumen', t: 'Resumen' },
         { id: 'sii', t: 'Para el SII' },
@@ -493,37 +541,44 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                     </div>
                 )}
 
-                {alertas.length > 0 && (
-                    <ul className="space-y-1.5">
-                        {alertas.map((a, i) => (
-                            <li key={i} className={`flex items-start gap-2 text-[13px] rounded-lg px-3 py-2 border ${
-                                a.nivel === 'error' ? 'text-red-800 bg-red-50 border-red-200' : 'text-amber-900 bg-amber-50 border-amber-200'}`}>
-                                <AlertCircle size={15} className="shrink-0 mt-0.5" /> {a.texto}
-                            </li>
-                        ))}
-                    </ul>
-                )}
-
-                {/* LA CONTABILIDAD DEL MES (17-11-2026): el F29 y la contabilidad
-                    leen los mismos documentos; esto dice cuántos ya tienen asiento. */}
-                {d.contabilidad && (d.contabilidad.ventas.documentos + d.contabilidad.compras.documentos) > 0 && (() => {
-                    const { ventas: v, compras: c } = d.contabilidad;
-                    const alDia = v.contabilizados >= v.documentos && c.contabilizados >= c.documentos;
-                    const parte = (x, t) => x.documentos
-                        ? <span className="tabular-nums"><strong className={x.contabilizados >= x.documentos ? 'text-emerald-700' : 'text-slate-900'}>{x.contabilizados}</strong> de {x.documentos} {t}</span>
-                        : null;
+                {/* REVISAR ANTES DE GUARDAR (14-12-2026): una sola lista, primero lo
+                    que es error, después los avisos y al final lo informativo
+                    (contabilidad del mes), en vez de una caja de color por cada uno. */}
+                {(alertas.length > 0 || (d.contabilidad && (d.contabilidad.ventas.documentos + d.contabilidad.compras.documentos) > 0)) && (() => {
+                    const orden = [...alertas].sort((a, b) => (a.nivel === 'error' ? 0 : 1) - (b.nivel === 'error' ? 0 : 1));
+                    const errores = alertas.filter(a => a.nivel === 'error').length;
+                    const cont = d.contabilidad;
+                    const docs = cont ? cont.ventas.documentos + cont.compras.documentos : 0;
+                    const alDia = cont && cont.ventas.contabilizados >= cont.ventas.documentos && cont.compras.contabilizados >= cont.compras.documentos;
                     return (
-                        <div className={`flex items-center gap-2 text-[12px] rounded-lg px-3 py-1.5 border ${alDia
-                            ? 'text-emerald-800 bg-emerald-50 border-emerald-200' : 'text-slate-600 bg-slate-50 border-slate-200'}`}>
-                            <span className={`h-2 w-2 rounded-full shrink-0 ${alDia ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                            <span className="flex-1">
-                                {alDia ? 'Contabilidad del mes al día: todos los documentos tienen su asiento.' : <>
-                                    Contabilidad del mes: {parte(c, 'compras')}{c.documentos && v.documentos ? ' y ' : ''}{parte(v, 'ventas')} contabilizadas.
-                                    {' '}No hace falta para declarar el IVA: el F29 sale de las compras y ventas del SII.
-                                    {' '}Se contabilizan en Contabilidad → Movimientos, con la cuenta de cada proveedor.
-                                </>}
-                            </span>
-                        </div>
+                        <section className="bg-white border border-[#efe8dd] rounded-xl shadow-sm">
+                            <div className="flex items-center gap-2 px-4 py-2 border-b border-[#f5f0e8]">
+                                <span className="text-[13px] font-medium text-slate-800 flex-1">Revisar antes de guardar en el SII</span>
+                                {errores > 0 && <span className="text-[11px] text-red-700">{errores} por corregir</span>}
+                                {alertas.length - errores > 0 && <span className="text-[11px] text-amber-700">{alertas.length - errores} aviso{alertas.length - errores === 1 ? '' : 's'}</span>}
+                                {!alertas.length && <span className="text-[11px] text-emerald-700">Sin observaciones</span>}
+                            </div>
+                            <ul className="divide-y divide-[#f5f0e8]">
+                                {orden.map((a, i) => (
+                                    <li key={i} className="flex items-start gap-2.5 px-4 py-1.5 text-[12px] text-slate-700">
+                                        <span className={`mt-1.5 h-1.5 w-1.5 rounded-full shrink-0 ${a.nivel === 'error' ? 'bg-red-500' : 'bg-amber-400'}`} />
+                                        <span className="flex-1">{a.texto}</span>
+                                    </li>
+                                ))}
+                                {docs > 0 && (
+                                    <li className="flex items-start gap-2.5 px-4 py-1.5 text-[12px] text-slate-500">
+                                        <span className={`mt-1.5 h-1.5 w-1.5 rounded-full shrink-0 ${alDia ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                                        <span className="flex-1">
+                                            {alDia ? 'Contabilidad del mes al día.' : <>
+                                                Contabilidad: <span className="tabular-nums">{cont.compras.contabilizados} de {cont.compras.documentos}</span> compras
+                                                {cont.ventas.documentos ? <> y <span className="tabular-nums">{cont.ventas.contabilizados} de {cont.ventas.documentos}</span> ventas</> : null} con asiento.
+                                                {' '}No hace falta para el IVA (sale del Registro de Compras y Ventas del SII).
+                                            </>}
+                                        </span>
+                                    </li>
+                                )}
+                            </ul>
+                        </section>
                     );
                 })()}
 
@@ -540,7 +595,6 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
 
                 {pestana === 'resumen' && (
                     <div className="space-y-4">
-                        {/* Cuánto paga y por qué */}
                         {sinCifras ? (
                             <section className="bg-white border border-[#efe8dd] rounded-xl shadow-sm px-4 py-4">
                                 <p className="text-[14px] font-semibold text-slate-900">Todavía no hay cifras de {nombrePeriodo(d.periodo)}</p>
@@ -550,66 +604,92 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                                         : 'No se han descargado sus documentos del SII. No significa que el cliente no tenga movimiento.'}
                                 </p>
                             </section>
-                        ) : (
-                        <section className="bg-white border border-[#efe8dd] rounded-xl shadow-sm">
-                            <div className="px-4 py-3 space-y-2">
-                                {[
-                                    ['IVA a pagar', calc.iva_pagar, calc.remanente_siguiente > 0 ? `Queda un remanente de ${clp(calc.remanente_siguiente)} para el próximo mes.` : null],
-                                    [`PPM · ${String(entrada.tasa_ppm).replace('.', ',')} % de las ventas (cód. 115)`, calc.ppm,
-                                        d.origen?.tasaPpm?.fuente === 'sin_dato' && borrador.tasa_ppm === undefined
-                                            ? 'Falta la tasa de PPM de este cliente: escríbela en «Tasa PPM» o en «Ficha del cliente».' : null],
-                                    ['Retención de honorarios', calc.retencion_honorarios, null],
-                                    ['Impuesto único de los trabajadores', entrada.impuesto_unico, null],
-                                ].map(([t, v, nota]) => (
-                                    <div key={t}>
-                                        <div className="flex items-center justify-between text-[13px]">
-                                            <span className="text-slate-600">{t}</span>
-                                            <span className={`tabular-nums ${Number(v) ? 'text-slate-900' : 'text-slate-300'}`}>{clp(v)}</span>
-                                        </div>
-                                        {nota && <p className="text-[11px] text-sky-700">{nota}</p>}
-                                    </div>
-                                ))}
-                            </div>
-                            <div className="flex items-center justify-between px-4 py-3 border-t border-[#efe8dd] bg-slate-50/60 rounded-b-xl">
-                                <span className="text-[14px] font-semibold text-slate-900">Total a pagar</span>
-                                <span className="text-xl font-semibold tabular-nums text-slate-900">{clp(calc.total_pagar)}</span>
-                            </div>
-                        </section>
-                        )}
+                        ) : null}
 
-                        {/* Cifras */}
-                        <Seccion titulo="Cifras del mes"
+                        {/* EL CÁLCULO EN EL ORDEN DEL F29 (14-12-2026, «mucho más ordenado»):
+                            una sola tabla de arriba abajo —ventas, compras, IVA, PPM,
+                            retenciones, total— con el código del formulario, de dónde
+                            salió cada cifra y, si se leyó la propuesta, lo que dice el SII. */}
+                        <Seccion titulo="Cálculo del F29"
                             extra={!editable
                                 ? <span className="text-[11px] text-slate-400">Ya se avisó al cliente: para corregir, vuelve a «Datos listos».</span>
-                                : <span className="text-[11px] text-slate-400">La etiqueta dice de dónde salió cada cifra</span>}>
-                            <div className="grid md:grid-cols-2 gap-x-8 gap-y-5">
-                                {GRUPOS.map(g => (
-                                    <div key={g.titulo}>
-                                        <p className="text-[12px] font-semibold text-slate-700 mb-2">{g.titulo}</p>
-                                        <div className="space-y-1.5">
-                                            {g.campos.map(k => {
-                                                const o = d.origen?.[camel(k)];
-                                                const fuente = FUENTE[o?.fuente] || FUENTE.sin_dato;
-                                                const valor = borrador[k] !== undefined ? borrador[k] : mostrar(k, d[camel(k)]);
-                                                const cambiado = cambiados.includes(k);
-                                                return (
-                                                    <div key={k} className="flex items-center gap-2">
-                                                        <label className="text-[13px] text-slate-600 flex-1 min-w-0 truncate" title={ETIQUETA_CAMPO_F29[k]}>{ETIQUETA_CAMPO_F29[k]}</label>
-                                                        <span className={`text-[10px] px-1.5 py-0.5 rounded-md border shrink-0 ${fuente.c}`}
+                                : <span className="text-[11px] text-slate-400">Las cifras con recuadro se pueden corregir</span>}>
+                            <table className="w-full text-[13px]">
+                                <thead>
+                                    <tr className="text-[11px] text-slate-400">
+                                        <th className="text-left font-normal pb-1.5">Concepto</th>
+                                        <th className="text-right font-normal pb-1.5 w-12">Cód.</th>
+                                        <th className="text-left font-normal pb-1.5 pl-3 w-28">Fuente</th>
+                                        <th className="text-right font-normal pb-1.5 w-32">Sistema</th>
+                                        {siiCodigos && <th className="text-right font-normal pb-1.5 w-28">SII</th>}
+                                        {siiCodigos && <th className="text-right font-normal pb-1.5 w-24">Diferencia</th>}
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {filasCalculo.map((f, idx) => {
+                                        if (f.seccion) {
+                                            return (
+                                                <tr key={`s-${f.seccion}`}>
+                                                    <td colSpan={siiCodigos ? 6 : 4} className={`${idx ? 'pt-4' : 'pt-1'} pb-1 text-[11px] font-semibold text-slate-500 uppercase tracking-wide`}>{f.seccion}</td>
+                                                </tr>
+                                            );
+                                        }
+                                        const o = f.k ? d.origen?.[camel(f.k)] : null;
+                                        const fuente = f.k ? (FUENTE[o?.fuente] || FUENTE.sin_dato) : null;
+                                        const valor = f.k ? (borrador[f.k] !== undefined ? borrador[f.k] : mostrar(f.k, d[camel(f.k)])) : null;
+                                        const cambiado = f.k && cambiados.includes(f.k);
+                                        const sii = f.cod && siiCodigos ? (siiCodigos[f.cod]?.valor ?? (f.cod === '91' ? d.propuestaSii?.total ?? null : null)) : null;
+                                        const nuestro = f.k ? leerInput(f.k, valor) : f.valor;
+                                        const dif = sii === null || f.tasa || f.conteo ? null : Math.round(Number(nuestro) || 0) - sii;
+                                        const malo = dif !== null && Math.abs(dif) > (f.tol ?? TOLERANCIA_RCV);
+                                        return (
+                                            <tr key={f.k || f.t} className={`border-t border-[#f5f0e8] ${f.total ? 'bg-slate-50/70' : ''} ${malo ? 'bg-amber-50/50' : ''}`}>
+                                                <td className={`py-1.5 pr-2 ${f.res ? 'font-medium text-slate-900' : 'text-slate-600'} ${f.total ? 'text-[14px] font-semibold' : ''}`}>
+                                                    {f.signo && <span className="inline-block w-4 text-slate-400">{f.signo}</span>}{f.t}
+                                                    {f.nota && <span className="block text-[11px] text-sky-700 font-normal">{f.nota}</span>}
+                                                </td>
+                                                <td className="text-right text-[11px] text-slate-400 tabular-nums">{f.cod || ''}</td>
+                                                <td className="pl-3">
+                                                    {fuente && (
+                                                        <span className={`text-[10px] px-1.5 py-0.5 rounded-md border ${fuente.c}`}
                                                             title={o ? `${fuente.t}${o.usuario ? ` · ${o.usuario}` : ''}${o.fecha ? ` · ${new Date(o.fecha).toLocaleString('es-CL')}` : ''}${o.motivo ? `\n«${o.motivo}»` : ''}` : 'Sin dato'}>
                                                             {fuente.t}
                                                         </span>
-                                                        <input value={valor} disabled={!editable} inputMode="decimal"
-                                                            onChange={(e) => setBorrador(b => ({ ...b, [k]: e.target.value }))}
-                                                            className={`w-28 h-8 text-right tabular-nums border rounded-lg px-2 text-[13px] focus:outline-none focus:border-slate-400 ${
+                                                    )}
+                                                </td>
+                                                <td className="text-right py-1">
+                                                    {f.k ? (
+                                                        <input value={valor} disabled={!editable} inputMode="decimal" aria-label={f.t}
+                                                            onChange={(e) => setBorrador(b => ({ ...b, [f.k]: e.target.value }))}
+                                                            className={`w-28 h-7 text-right tabular-nums border rounded-md px-2 text-[13px] focus:outline-none focus:border-slate-400 ${
                                                                 cambiado ? 'border-amber-400 bg-amber-50/50' : 'border-slate-200 bg-white'} disabled:bg-slate-50 disabled:text-slate-500`} />
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
+                                                    ) : (
+                                                        <span className={`tabular-nums pr-2 ${f.total ? 'text-[15px] font-semibold text-slate-900' : f.res ? 'font-medium text-slate-900' : 'text-slate-700'}`}>
+                                                            {f.tasa ? `${String(f.valor).replace('.', ',')} %` : clp(f.valor)}
+                                                        </span>
+                                                    )}
+                                                </td>
+                                                {siiCodigos && (
+                                                    <td className="text-right tabular-nums text-slate-500">
+                                                        {sii === null ? (f.cod ? '—' : '') : f.tasa ? `${String(sii).replace('.', ',')} %` : clp(sii)}
+                                                    </td>
+                                                )}
+                                                {siiCodigos && (
+                                                    <td className={`text-right tabular-nums ${malo ? 'text-amber-700 font-medium' : 'text-emerald-700'}`}>
+                                                        {dif === null ? '' : malo ? `${dif < 0 ? '−' : '+'}${clp(Math.abs(dif))}` : '✓'}
+                                                    </td>
+                                                )}
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                            {siiCodigos && (
+                                <p className="mt-2 text-[11px] text-slate-400">
+                                    SII: propuesta leída el {new Date(d.propuestaSii.fecha).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}.
+                                    Diferencia = sistema − SII; hasta {clp(TOLERANCIA_RCV)} es redondeo.
+                                </p>
+                            )}
                             {cambiados.length > 0 && (
                                 <div className="mt-4 flex flex-col sm:flex-row gap-2 sm:items-end border-t border-[#f5f0e8] pt-3">
                                     <div className="flex-1">
