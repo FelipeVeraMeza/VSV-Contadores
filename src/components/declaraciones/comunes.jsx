@@ -775,19 +775,25 @@ export const useRecordado = (clave, inicial) => {
 export const NavegacionMeses = ({ vecinos = {}, pendientes = [], estados, onIr }) => {
     const ant = vecinos.anterior, sig = vecinos.siguiente;
     if (!ant && !sig && !pendientes.length) return null;
-    const btn = 'h-8 px-2.5 rounded-lg border border-[#efe8dd] bg-white text-[12px] text-slate-600 hover:bg-slate-50 flex items-center gap-1 disabled:opacity-30';
+    // 15-12-2026: un mes que ya está en las flechas no se repite como «sin
+    // cerrar» (salía «Octubre 2026» dos veces); la flecha se marca en rojo.
+    const sinCerrar = new Set(pendientes.map(x => x.id));
+    const resto = pendientes.filter(x => x.id !== ant?.id && x.id !== sig?.id);
+    const btn = (abierto) => `h-8 px-2.5 rounded-lg border text-[12px] flex items-center gap-1 disabled:opacity-30 ${
+        abierto ? 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100' : 'border-[#efe8dd] bg-white text-slate-600 hover:bg-slate-50'}`;
+    const titulo = (x, falta) => (x ? `Ir a ${nombrePeriodo(x.periodo)}${sinCerrar.has(x.id) ? ' (sin cerrar)' : ''}` : falta);
     return (
         <div className="flex items-center gap-2 flex-wrap">
-            <button disabled={!ant} onClick={() => onIr(ant.id)} className={btn} title={ant ? `Ir a ${nombrePeriodo(ant.periodo)}` : 'No hay mes anterior'}>
+            <button disabled={!ant} onClick={() => onIr(ant.id)} className={btn(ant && sinCerrar.has(ant.id))} title={titulo(ant, 'No hay mes anterior')}>
                 <ChevronLeft size={14} /> {ant ? mesLargo(ant.periodo) : 'Mes anterior'}
             </button>
-            <button disabled={!sig} onClick={() => onIr(sig.id)} className={btn} title={sig ? `Ir a ${nombrePeriodo(sig.periodo)}` : 'No hay mes siguiente'}>
+            <button disabled={!sig} onClick={() => onIr(sig.id)} className={btn(sig && sinCerrar.has(sig.id))} title={titulo(sig, 'No hay mes siguiente')}>
                 {sig ? mesLargo(sig.periodo) : 'Mes siguiente'} <ChevronRight size={14} />
             </button>
-            {pendientes.length > 0 && (
+            {resto.length > 0 && (
                 <span className="flex items-center gap-1.5 flex-wrap text-[12px] text-red-700">
-                    <span className="ml-1">Otros meses sin cerrar:</span>
-                    {pendientes.map(x => (
+                    <span className="ml-1">{pendientes.length > resto.length ? 'También sin cerrar:' : 'Sin cerrar:'}</span>
+                    {resto.map(x => (
                         <button key={x.id} onClick={() => onIr(x.id)} title={estados[x.estado]?.label}
                             className="rounded-md bg-red-50 border border-red-200 px-1.5 py-0.5 hover:bg-red-100">
                             {mesLargo(x.periodo)}

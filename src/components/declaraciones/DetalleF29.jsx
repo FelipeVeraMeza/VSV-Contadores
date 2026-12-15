@@ -8,7 +8,7 @@
 // (src/lib/f29Calculo.js), así lo que se ve es lo que se guarda.
 // =====================================================================
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, RefreshCw, Check, AlertCircle, DownloadCloud, Send, CheckCheck, Play } from 'lucide-react';
+import { Loader2, RefreshCw, Check, AlertCircle, DownloadCloud, Send, CheckCheck, Play, ChevronRight } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { toast } from '@/components/ui/use-toast';
 import { calcularF29, ETIQUETA_CAMPO_F29, extrasDeOrigen } from '@/lib/f29Calculo';
@@ -26,15 +26,30 @@ import { TasaPpmEnComenzar } from './TasasPpm';
 import { PropuestaSii } from './PropuestaSii';
 import { TOLERANCIA_RCV } from '@/lib/propuestaF29';
 
+// De dónde salió cada cifra: texto chico y gris; solo «a mano» y «sin dato»
+// llaman la atención (15-12-2026: antes era una etiqueta de color en cada fila).
 const FUENTE = {
-    sii: { t: 'SII', c: 'text-sky-700 bg-sky-50 border-sky-200' },
-    remuneraciones: { t: 'Remuneraciones', c: 'text-violet-700 bg-violet-50 border-violet-200' },
-    manual: { t: 'A mano', c: 'text-amber-700 bg-amber-50 border-amber-200' },
-    ficha: { t: 'Ficha', c: 'text-slate-600 bg-slate-50 border-slate-200' },
-    sistema: { t: 'Mes anterior', c: 'text-slate-600 bg-slate-50 border-slate-200' },
-    parametro: { t: 'Parámetro', c: 'text-slate-600 bg-slate-50 border-slate-200' },
-    sin_dato: { t: 'Sin dato', c: 'text-slate-400 bg-white border-slate-200' },
+    sii: { t: 'SII', c: 'text-slate-500' },
+    remuneraciones: { t: 'Remuneraciones', c: 'text-slate-500' },
+    manual: { t: 'A mano', c: 'text-amber-700' },
+    ficha: { t: 'Ficha', c: 'text-slate-500' },
+    sistema: { t: 'Mes anterior', c: 'text-slate-500' },
+    parametro: { t: 'Parámetro', c: 'text-slate-500' },
+    sin_dato: { t: 'Sin dato', c: 'text-slate-400' },
 };
+
+// Cada aviso lleva a la cifra que lo resuelve.
+const ACCION_AVISO = {
+    ppm_falta: { t: 'Escribir la tasa', campo: 'tasa_ppm' },
+    ppm: { t: 'Ver la tasa', campo: 'tasa_ppm' },
+    utm: { t: 'Escribir la UTM', campo: 'utm_anterior',
+        ayuda: 'Se cargan en Remuneraciones → Configuración → Parámetros previsionales. «Iniciar» (en «Para el SII») trae el remanente ya reajustado.' },
+    remanente: { t: 'Ver el remanente', campo: 'remanente_anterior' },
+    retencion: { t: 'Ver la tasa', campo: 'tasa_retencion' },
+};
+// Las cifras que viven en «De dónde salen las cifras» y no en el cálculo.
+const CAMPOS_ORIGEN = new Set(['ventas_netas', 'ventas_exentas', 'dte_emitidos', 'compras_netas', 'compras_exentas',
+    'dte_recibidos', 'remanente_anterior', 'utm_anterior', 'utm_actual', 'honorarios_brutos', 'tasa_retencion']);
 
 // Los campos en el orden en que se leen, agrupados como el formulario.
 const GRUPOS = [
@@ -167,6 +182,10 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
     const [claveAbierta, setClaveAbierta] = useState(false);
     // La clave rechazada al leer la propuesta del SII (14-12-2026).
     const [clavePropuesta, setClavePropuesta] = useState(null);
+    // «De dónde salen las cifras» (ventas, compras, UTM, honorarios): cerrado
+    // hasta que se pida o un aviso lleve a una de esas cifras.
+    const [verOrigen, setVerOrigen] = useState(false);
+    const cuerpoRef = useRef(null);
 
     const cargar = useCallback(async () => {
         try {
@@ -339,7 +358,7 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
     const alertas = d.alertas || [];
     const cerrada = ['declarado', 'no_declarar'].includes(d.estado);
 
-    // LOS BOTONES según el estado: uno principal y los demás como enlaces.
+    // LOS BOTONES según el estado: uno principal y los demás chicos al lado.
     const pasos = {
         pendiente: [
             { t: 'Comenzar proceso', i: Play, on: () => setPreguntaComenzar(true), cargando: comenzando, primario: true },
@@ -349,8 +368,8 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
         ],
         datos_listos: [
             { t: 'Marcar guardado en el SII', i: CheckCheck, on: () => pedirEstado('guardado', 'Marcar guardado'), primario: true },
-            { t: 'Recalcular', on: recalcular, cargando: recalculando },
-            esAdmin && { t: 'Extraer del SII', on: extraer },
+            { t: 'Recalcular', i: RefreshCw, on: recalcular, cargando: recalculando },
+            esAdmin && { t: 'Extraer del SII', i: DownloadCloud, on: extraer },
         ],
         guardado: total > 0 ? [
             { t: 'Avisar al cliente', i: Send, on: () => abrirAviso('disponible'), primario: true },
@@ -405,54 +424,110 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
     ];
     const actual = d.estado === 'declarado' ? ETAPAS.length : ETAPAS.findIndex(e => e.estados.includes(d.estado));
 
-    // Las filas de «Cálculo del F29», en el orden del formulario. `k`: cifra de
-    // entrada (se edita); sin `k`: calculada. `cod`: código del F29 para
-    // compararlo con la propuesta del SII.
+    // Llevar a una cifra desde un aviso: abre lo que haga falta y la enfoca.
+    const irACampo = (k) => {
+        setPestana('resumen');
+        if (CAMPOS_ORIGEN.has(k)) setVerOrigen(true);
+        setTimeout(() => {
+            const el = cuerpoRef.current?.querySelector(`[data-campo="${k}"]`);
+            if (!el) return;
+            el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            el.focus({ preventScroll: true });
+            el.select?.();
+        }, 80);
+    };
+    const avisoCampos = new Set(alertas.map(a => ACCION_AVISO[a.codigo]?.campo).filter(Boolean));
+    // Sin UTM puede faltar cualquiera de las dos: se marcan las que están vacías.
+    if (alertas.some(a => a.codigo === 'utm')) {
+        avisoCampos.delete('utm_anterior');
+        for (const k of ['utm_anterior', 'utm_actual']) if (!Number(d[camel(k)])) avisoCampos.add(k);
+    }
+    const ordenAvisos = [...alertas].sort((a, b) => (a.nivel === 'error' ? 0 : 1) - (b.nivel === 'error' ? 0 : 1));
+    const errores = alertas.filter(a => a.nivel === 'error').length;
+    const accionDe = (a) => {
+        const acc = ACCION_AVISO[a.codigo];
+        if (acc && editable) {
+            const campo = a.codigo === 'utm' && Number(d.utmAnterior) && !Number(d.utmActual) ? 'utm_actual' : acc.campo;
+            return { ...acc, on: () => irACampo(campo) };
+        }
+        if (['mes_incompleto', 'periodo'].includes(a.codigo) && esAdmin) return { t: 'Extraer del SII', on: extraer };
+        return acc?.ayuda ? { ayuda: acc.ayuda } : null;
+    };
+
+    // Comparación con la propuesta del SII, si se leyó.
     const propuestaVale = d.propuestaSii && !d.propuestaSii.yaDeclarado && !d.propuestaSii.guardada;
     const siiCodigos = propuestaVale ? (d.propuestaSii.codigos || {}) : null;
     const sinTasa = d.origen?.tasaPpm?.fuente === 'sin_dato' && borrador.tasa_ppm === undefined;
+
+    // Una cifra que se puede corregir: se ve como texto y es un campo al pasar
+    // o hacer clic (como en Jira). Ámbar si cambió; rojo si un aviso la pide.
+    const valorDe = (k) => (borrador[k] !== undefined ? borrador[k]
+        : k === 'tasa_ppm' && sinTasa ? '' : mostrar(k, d[camel(k)]));
+    // En las filas, cifras sin «$» (como en el formulario); el «$» va solo en el total.
+    const num = (v) => Math.round(Number(v) || 0).toLocaleString('es-CL');
+    const cifra = ({ k, t, ancho = 'w-28', placeholder }) => {
+        const o = d.origen?.[camel(k)];
+        const pedida = avisoCampos.has(k) && !cambiados.includes(k);
+        return (
+            <input value={valorDe(k)} disabled={!editable} inputMode="decimal" aria-label={t} data-campo={k} placeholder={placeholder}
+                title={editable ? `Clic para corregir${o ? ` · ${FUENTE[o.fuente]?.t || o.fuente}${o.usuario ? ` · ${o.usuario}` : ''}${o.motivo ? ` · «${o.motivo}»` : ''}` : ''}` : undefined}
+                onChange={(e) => setBorrador(b => ({ ...b, [k]: e.target.value }))}
+                className={`${ancho} h-7 text-right tabular-nums rounded-md px-2 text-[13px] border focus:outline-none focus:bg-white focus:border-slate-400 disabled:text-slate-600 ${
+                    cambiados.includes(k) ? 'border-amber-400 bg-amber-50'
+                        : pedida ? 'border-red-300 bg-red-50/60 placeholder:text-red-400'
+                            : 'border-dashed border-transparent border-b-slate-300 bg-transparent hover:border-solid hover:border-slate-300 hover:bg-white'}`} />
+        );
+    };
+
+    // EL CÁLCULO: solo lo que va al formulario, con su código y en su orden.
+    // `k`: cifra que se corrige; sin `k`: calculada.
+    const remOrigen = d.origen?.remanenteAnterior;
+    const notaRemanente = !Number(entrada.remanente_anterior) ? null
+        : remOrigen?.reajustado ? 'Del SII, ya reajustado.'
+            : calc.remanente_reajustado !== Math.round(Number(entrada.remanente_anterior) || 0)
+                ? `${clp(entrada.remanente_anterior)} reajustado por la UTM.`
+                : 'Sin reajustar: falta la UTM.';
+    const boletas = d.origen?.honorariosBrutos?.boletas;
     const filasCalculo = [
-        { seccion: 'Ventas' },
-        { k: 'ventas_netas', t: 'Ventas netas (afectas)' },
-        { k: 'ventas_exentas', t: 'Ventas exentas' },
-        { k: 'dte_emitidos', t: 'Documentos emitidos', conteo: true },
-        { k: 'debito_fiscal', t: 'Débito fiscal (IVA de ventas)', cod: '538', res: true },
-        { seccion: 'Compras' },
-        { k: 'compras_netas', t: 'Compras netas (facturas − notas de crédito)' },
-        { k: 'compras_exentas', t: 'Compras exentas' },
-        { k: 'dte_recibidos', t: 'Documentos recibidos', conteo: true },
-        { k: 'credito_compras', t: 'IVA de compras con derecho a crédito', cod: '511', res: true },
-        { seccion: 'IVA del mes' },
-        { t: 'Débito fiscal', valor: calc.iva_determinado + calc.credito_fiscal, signo: '' },
-        { t: 'Crédito por compras', valor: calc.credito_fiscal - calc.remanente_reajustado, signo: '−' },
-        { k: 'remanente_anterior', t: d.origen?.remanenteAnterior?.reajustado ? 'Remanente del mes anterior (del SII, ya reajustado)' : 'Remanente del mes anterior (sin reajustar)' },
-        { k: 'utm_anterior', t: 'UTM del mes anterior (para reajustar)' },
-        { k: 'utm_actual', t: 'UTM del mes' },
-        { t: 'Remanente reajustado', valor: calc.remanente_reajustado, cod: '504', signo: '−' },
-        { t: calc.remanente_siguiente > 0 ? 'Remanente para el mes siguiente' : 'IVA determinado', res: true, signo: '=',
-            valor: calc.remanente_siguiente > 0 ? calc.remanente_siguiente : calc.iva_pagar, cod: calc.remanente_siguiente > 0 ? '77' : '89' },
+        { seccion: 'IVA' },
+        { k: 'debito_fiscal', t: 'Débito fiscal (IVA de ventas)', cod: '538' },
+        { k: 'credito_compras', t: 'Crédito fiscal (IVA de compras)', cod: '511', signo: '−' },
+        { t: 'Remanente del mes anterior', valor: calc.remanente_reajustado, cod: '504', signo: '−', nota: notaRemanente },
+        calc.remanente_siguiente > 0
+            ? { t: 'Remanente para el mes siguiente', valor: calc.remanente_siguiente, cod: '77', signo: '=', res: true }
+            : { t: 'IVA a pagar', valor: calc.iva_pagar, cod: '89', signo: '=', res: true },
         { seccion: 'PPM' },
         // El SII saca el neto de cada boleta por separado: hasta $100 es redondeo.
         { t: 'Base imponible (ventas netas + exentas)', valor: calc.base_ppm, cod: '563', tol: 100 },
-        { k: 'tasa_ppm', t: 'Tasa PPM (%)', cod: '115', tasa: true,
-            nota: sinTasa ? 'Falta la tasa de PPM de este cliente: escríbela aquí o en «Ficha del cliente».' : null },
-        { t: 'PPM a pagar', valor: calc.ppm, cod: '62', res: true },
-        { seccion: 'Retenciones e impuesto único' },
-        { k: 'honorarios_brutos', t: 'Honorarios brutos recibidos (boletas de honorarios)',
-            nota: d.origen?.honorariosBrutos?.boletas ? `${d.origen.honorariosBrutos.boletas} boletas del SII con retención; la retención es la suma de cada una.` : null },
-        { k: 'tasa_retencion', t: 'Tasa de retención (%)', tasa: true },
-        { t: 'Retención de honorarios', valor: calc.retencion_honorarios, cod: '151', res: true },
-        { k: 'impuesto_unico', t: 'Impuesto único de los trabajadores', cod: '48', res: true },
-        { seccion: 'Total' },
-        { t: 'Total a pagar', valor: calc.total_pagar, cod: '91', res: true, total: true },
+        { k: 'tasa_ppm', t: 'Tasa PPM (%)', cod: '115', tasa: true, signo: '×', placeholder: sinTasa ? 'Falta' : undefined },
+        { t: 'PPM a pagar', valor: calc.ppm, cod: '62', signo: '=', res: true },
+        { seccion: 'Retenciones' },
+        { t: 'Retención de honorarios', valor: calc.retencion_honorarios, cod: '151',
+            nota: boletas ? `${boletas} boleta${boletas === 1 ? '' : 's'} del SII · brutos ${clp(entrada.honorarios_brutos)}` : null },
+        { k: 'impuesto_unico', t: 'Impuesto único de los trabajadores', cod: '48' },
     ];
 
+    // DE DÓNDE SALEN: lo que alimenta el cálculo, con su fuente.
+    const gruposOrigen = [
+        { t: 'Ventas', campos: [['ventas_netas', 'Netas (afectas)'], ['ventas_exentas', 'Exentas'], ['dte_emitidos', 'Documentos emitidos']] },
+        { t: 'Compras', campos: [['compras_netas', 'Netas (facturas − notas de crédito)'], ['compras_exentas', 'Exentas'], ['dte_recibidos', 'Documentos recibidos']] },
+        { t: 'Remanente', campos: [['remanente_anterior', 'Del mes anterior, sin reajustar'], ['utm_anterior', 'UTM del mes anterior'], ['utm_actual', 'UTM del mes']] },
+        { t: 'Honorarios', campos: [['honorarios_brutos', 'Brutos recibidos'], ['tasa_retencion', 'Tasa de retención (%)']] },
+    ];
+    const origenCambiado = cambiados.some(k => CAMPOS_ORIGEN.has(k));
+    const origenAbierto = verOrigen || origenCambiado;
+
+    const cont = d.contabilidad;
+    const docsCont = cont ? cont.ventas.documentos + cont.compras.documentos : 0;
+    const contAlDia = cont && cont.ventas.contabilizados >= cont.ventas.documentos && cont.compras.contabilizados >= cont.compras.documentos;
+
     const PESTANAS = [
-        { id: 'resumen', t: 'Resumen' },
+        { id: 'resumen', t: 'Cálculo' },
         { id: 'sii', t: 'Para el SII' },
         { id: 'ficha', t: 'Ficha del cliente' },
         { id: 'historial', t: 'Historial', n: (d.eventos || []).length },
     ];
+    const colsSii = siiCodigos ? 2 : 0;
 
     return (
         <PanelLateral abierto onCerrar={onCerrar}
@@ -464,23 +539,24 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                 <span className="text-slate-300">·</span>
                 <EtiquetaEstado info={ESTADO_F29[d.estado]} />
             </>}>
-            <div className="p-5 space-y-4">
+            <div ref={cuerpoRef} className="p-5 space-y-4">
                 {onIr && <NavegacionMeses vecinos={d.vecinos} pendientes={d.otrosPendientes} estados={ESTADO_F29} onIr={onIr} />}
-                {/* Avance y próximo paso */}
-                <section className="bg-white border border-[#efe8dd] rounded-xl p-4 shadow-sm">
+
+                {/* 1 · DÓNDE ESTAMOS: avance, total, vencimiento y el botón que toca. */}
+                <section className="bg-white border border-[#efe8dd] rounded-xl shadow-sm">
                     {d.estado !== 'no_declarar' && (
-                        <ol className="flex items-center mb-4">
+                        <ol className="flex items-center px-4 pt-3">
                             {ETAPAS.map((e, i) => {
                                 const hecha = i < actual;
                                 const enCurso = i === actual;
                                 return (
                                     <li key={e.t} className={`flex items-center ${i < ETAPAS.length - 1 ? 'flex-1' : ''}`}>
-                                        <span className="flex items-center gap-2">
-                                            <span className={`h-6 w-6 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${
+                                        <span className="flex items-center gap-1.5">
+                                            <span className={`h-5 w-5 rounded-full flex items-center justify-center text-[10px] font-semibold shrink-0 ${
                                                 hecha ? 'bg-emerald-500 text-white' : enCurso ? (d.estado === 'vencido' ? 'bg-red-500 text-white' : 'bg-slate-900 text-white') : 'bg-slate-100 text-slate-400'}`}>
-                                                {hecha ? <Check size={13} /> : i + 1}
+                                                {hecha ? <Check size={11} /> : i + 1}
                                             </span>
-                                            <span className={`text-[12px] whitespace-nowrap ${enCurso ? 'font-semibold text-slate-900' : hecha ? 'text-slate-600' : 'text-slate-400'}`}>{e.t}</span>
+                                            <span className={`text-[12px] whitespace-nowrap ${enCurso ? 'font-medium text-slate-900' : hecha ? 'text-slate-600' : 'text-slate-400'}`}>{e.t}</span>
                                         </span>
                                         {i < ETAPAS.length - 1 && <span className={`flex-1 h-px mx-3 ${hecha ? 'bg-emerald-300' : 'bg-slate-200'}`} />}
                                     </li>
@@ -488,16 +564,20 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                             })}
                         </ol>
                     )}
-                    <div className="flex items-start gap-4 flex-wrap">
-                        <div className="flex-1 min-w-[220px]">
-                            <p className="text-[11px] font-medium text-slate-400 uppercase tracking-wide">
-                                Próximo paso · <span className="text-slate-700">F29 de {mesLargo(d.periodo)}</span>
-                            </p>
-                            <p className="text-[14px] text-slate-800 mt-0.5">{queToca}</p>
-                            {!cerrada && (
-                                <p className={`text-[12px] mt-1 ${faltan !== null && faltan < 0 ? 'text-red-600' : 'text-slate-500'}`}>
-                                    Vence el {fechaCorta(d.vencimiento)}
-                                    {faltan !== null && (faltan < 0 ? ` · venció hace ${-faltan} día${faltan === -1 ? '' : 's'}` : faltan === 0 ? ' · hoy' : ` · en ${faltan} día${faltan === 1 ? '' : 's'}`)}
+                    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-4 px-4 py-3">
+                        <div className="min-w-0">
+                            <p className="text-[12px] text-slate-500">Total a pagar</p>
+                            <p className="text-[20px] leading-7 font-semibold text-slate-900 tabular-nums">{clp(total)}</p>
+                            {calc.remanente_siguiente > 0 && (
+                                <p className="text-[12px] text-slate-500 tabular-nums">Remanente a favor {clp(calc.remanente_siguiente)}</p>
+                            )}
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-[12px] text-slate-500">{cerrada ? 'Vencía' : 'Vence'}</p>
+                            <p className="text-[14px] text-slate-900">{fechaCorta(d.vencimiento)}</p>
+                            {!cerrada && faltan !== null && (
+                                <p className={`text-[12px] ${faltan < 0 ? 'text-red-600' : faltan <= 3 ? 'text-amber-700' : 'text-slate-500'}`}>
+                                    {faltan < 0 ? `venció hace ${-faltan} día${faltan === -1 ? '' : 's'}` : faltan === 0 ? 'hoy' : `en ${faltan} día${faltan === 1 ? '' : 's'}`}
                                 </p>
                             )}
                         </div>
@@ -507,21 +587,19 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                             </Boton>
                         )}
                     </div>
-                    <div className="flex items-center gap-x-4 gap-y-1 flex-wrap mt-3 pt-3 border-t border-[#f5f0e8]">
+                    <div className="flex items-center gap-2 flex-wrap px-4 py-2 border-t border-[#f5f0e8] bg-[#fdfcfa] rounded-b-xl">
+                        <p className="text-[12px] text-slate-600 flex-1 min-w-[200px]">{queToca}</p>
                         {otros.map(p => (
-                            <button key={p.t} onClick={p.on} disabled={p.cargando}
-                                className="text-[12px] text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2 disabled:opacity-50">
-                                {p.cargando ? 'Trabajando…' : p.t}
-                            </button>
+                            <Boton key={p.t} onClick={p.on} cargando={p.cargando} className="h-7">
+                                {p.i && !p.cargando && <p.i size={13} />} {p.t}
+                            </Boton>
                         ))}
-                        <div className="ml-auto flex items-center gap-2">
-                            <span className="text-[12px] text-slate-400">Responsable</span>
-                            <select value={d.responsableId || ''} onChange={(e) => guardarNotasYResp({ responsableId: e.target.value || null })}
-                                className="h-8 bg-white border border-[#efe8dd] rounded-lg text-[12px] text-slate-700 px-2 focus:outline-none">
-                                <option value="">Sin asignar</option>
-                                {equipo.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}
-                            </select>
-                        </div>
+                        <select value={d.responsableId || ''} onChange={(e) => guardarNotasYResp({ responsableId: e.target.value || null })}
+                            title="Responsable" aria-label="Responsable"
+                            className="h-7 bg-white border border-[#efe8dd] rounded-lg text-[12px] text-slate-700 px-2 focus:outline-none">
+                            <option value="">Sin responsable</option>
+                            {equipo.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}
+                        </select>
                     </div>
                 </section>
 
@@ -541,46 +619,36 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                     </div>
                 )}
 
-                {/* REVISAR ANTES DE GUARDAR (14-12-2026): una sola lista, primero lo
-                    que es error, después los avisos y al final lo informativo
-                    (contabilidad del mes), en vez de una caja de color por cada uno. */}
-                {(alertas.length > 0 || (d.contabilidad && (d.contabilidad.ventas.documentos + d.contabilidad.compras.documentos) > 0)) && (() => {
-                    const orden = [...alertas].sort((a, b) => (a.nivel === 'error' ? 0 : 1) - (b.nivel === 'error' ? 0 : 1));
-                    const errores = alertas.filter(a => a.nivel === 'error').length;
-                    const cont = d.contabilidad;
-                    const docs = cont ? cont.ventas.documentos + cont.compras.documentos : 0;
-                    const alDia = cont && cont.ventas.contabilizados >= cont.ventas.documentos && cont.compras.contabilizados >= cont.compras.documentos;
-                    return (
-                        <section className="bg-white border border-[#efe8dd] rounded-xl shadow-sm">
-                            <div className="flex items-center gap-2 px-4 py-2 border-b border-[#f5f0e8]">
-                                <span className="text-[13px] font-medium text-slate-800 flex-1">Revisar antes de guardar en el SII</span>
-                                {errores > 0 && <span className="text-[11px] text-red-700">{errores} por corregir</span>}
-                                {alertas.length - errores > 0 && <span className="text-[11px] text-amber-700">{alertas.length - errores} aviso{alertas.length - errores === 1 ? '' : 's'}</span>}
-                                {!alertas.length && <span className="text-[11px] text-emerald-700">Sin observaciones</span>}
-                            </div>
-                            <ul className="divide-y divide-[#f5f0e8]">
-                                {orden.map((a, i) => (
-                                    <li key={i} className="flex items-start gap-2.5 px-4 py-1.5 text-[12px] text-slate-700">
+                {/* 2 · POR RESOLVER: primero lo que es error; cada uno con su botón. */}
+                {alertas.length > 0 && (
+                    <section className="bg-white border border-[#efe8dd] rounded-xl shadow-sm">
+                        <div className="flex items-center gap-3 px-4 py-2 border-b border-[#f5f0e8]">
+                            <span className="text-[13px] font-medium text-slate-800 flex-1">Por resolver antes de guardar en el SII</span>
+                            {errores > 0 && <span className="text-[12px] text-red-700 tabular-nums">{errores} por corregir</span>}
+                            {alertas.length - errores > 0 && <span className="text-[12px] text-amber-700 tabular-nums">{alertas.length - errores} aviso{alertas.length - errores === 1 ? '' : 's'}</span>}
+                        </div>
+                        <ul className="divide-y divide-[#f5f0e8]">
+                            {ordenAvisos.map((a, i) => {
+                                const acc = accionDe(a);
+                                return (
+                                    <li key={i} className="flex items-start gap-2.5 px-4 py-2 text-[12px] text-slate-700">
                                         <span className={`mt-1.5 h-1.5 w-1.5 rounded-full shrink-0 ${a.nivel === 'error' ? 'bg-red-500' : 'bg-amber-400'}`} />
-                                        <span className="flex-1">{a.texto}</span>
-                                    </li>
-                                ))}
-                                {docs > 0 && (
-                                    <li className="flex items-start gap-2.5 px-4 py-1.5 text-[12px] text-slate-500">
-                                        <span className={`mt-1.5 h-1.5 w-1.5 rounded-full shrink-0 ${alDia ? 'bg-emerald-500' : 'bg-slate-300'}`} />
                                         <span className="flex-1">
-                                            {alDia ? 'Contabilidad del mes al día.' : <>
-                                                Contabilidad: <span className="tabular-nums">{cont.compras.contabilizados} de {cont.compras.documentos}</span> compras
-                                                {cont.ventas.documentos ? <> y <span className="tabular-nums">{cont.ventas.contabilizados} de {cont.ventas.documentos}</span> ventas</> : null} con asiento.
-                                                {' '}No hace falta para el IVA (sale del Registro de Compras y Ventas del SII).
-                                            </>}
+                                            {a.texto}
+                                            {acc?.ayuda && <span className="block text-[11px] text-slate-500 mt-0.5">{acc.ayuda}</span>}
                                         </span>
+                                        {acc?.on && (
+                                            <button type="button" onClick={acc.on}
+                                                className="shrink-0 inline-flex items-center gap-0.5 text-[12px] text-slate-700 hover:text-slate-900 border border-[#efe8dd] bg-white hover:bg-slate-50 rounded-md px-2 py-0.5">
+                                                {acc.t} <ChevronRight size={12} />
+                                            </button>
+                                        )}
                                     </li>
-                                )}
-                            </ul>
-                        </section>
-                    );
-                })()}
+                                );
+                            })}
+                        </ul>
+                    </section>
+                )}
 
                 {/* Pestañas */}
                 <div className="flex gap-1 border-b border-[#efe8dd]">
@@ -606,92 +674,113 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                             </section>
                         ) : null}
 
-                        {/* EL CÁLCULO EN EL ORDEN DEL F29 (14-12-2026, «mucho más ordenado»):
-                            una sola tabla de arriba abajo —ventas, compras, IVA, PPM,
-                            retenciones, total— con el código del formulario, de dónde
-                            salió cada cifra y, si se leyó la propuesta, lo que dice el SII. */}
-                        <Seccion titulo="Cálculo del F29"
-                            extra={!editable
-                                ? <span className="text-[11px] text-slate-400">Ya se avisó al cliente: para corregir, vuelve a «Datos listos».</span>
-                                : <span className="text-[11px] text-slate-400">Las cifras con recuadro se pueden corregir</span>}>
+                        {/* 3 · EL CÁLCULO (15-12-2026, «más ordenado y simple»): solo las
+                            líneas del formulario, de arriba abajo, con su código. Lo que
+                            las alimenta (ventas, compras, UTM, honorarios) va aparte,
+                            en «De dónde salen las cifras». */}
+                        <section className="bg-white border border-[#efe8dd] rounded-xl shadow-sm">
                             <table className="w-full text-[13px]">
                                 <thead>
-                                    <tr className="text-[11px] text-slate-400">
-                                        <th className="text-left font-normal pb-1.5">Concepto</th>
-                                        <th className="text-right font-normal pb-1.5 w-12">Cód.</th>
-                                        <th className="text-left font-normal pb-1.5 pl-3 w-28">Fuente</th>
-                                        <th className="text-right font-normal pb-1.5 w-32">Sistema</th>
-                                        {siiCodigos && <th className="text-right font-normal pb-1.5 w-28">SII</th>}
-                                        {siiCodigos && <th className="text-right font-normal pb-1.5 w-24">Diferencia</th>}
+                                    <tr className="text-[11px] text-slate-400 border-b border-[#f5f0e8]">
+                                        <th className="text-left font-normal py-2 pl-4">Cálculo del F29</th>
+                                        <th className="text-right font-normal py-2 w-12">Cód.</th>
+                                        <th className="text-right font-normal py-2 w-36 pr-4">{siiCodigos ? 'Sistema' : 'Monto'}</th>
+                                        {siiCodigos && <th className="text-right font-normal py-2 w-28">SII</th>}
+                                        {siiCodigos && <th className="text-right font-normal py-2 w-24 pr-4">Diferencia</th>}
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {filasCalculo.map((f, idx) => {
+                                    {filasCalculo.map((f) => {
                                         if (f.seccion) {
                                             return (
                                                 <tr key={`s-${f.seccion}`}>
-                                                    <td colSpan={siiCodigos ? 6 : 4} className={`${idx ? 'pt-4' : 'pt-1'} pb-1 text-[11px] font-semibold text-slate-500 uppercase tracking-wide`}>{f.seccion}</td>
+                                                    <td colSpan={3 + colsSii} className="pt-3 pb-1 pl-4 text-[12px] font-medium text-slate-500">{f.seccion}</td>
                                                 </tr>
                                             );
                                         }
-                                        const o = f.k ? d.origen?.[camel(f.k)] : null;
-                                        const fuente = f.k ? (FUENTE[o?.fuente] || FUENTE.sin_dato) : null;
-                                        const valor = f.k ? (borrador[f.k] !== undefined ? borrador[f.k] : mostrar(f.k, d[camel(f.k)])) : null;
-                                        const cambiado = f.k && cambiados.includes(f.k);
-                                        const sii = f.cod && siiCodigos ? (siiCodigos[f.cod]?.valor ?? (f.cod === '91' ? d.propuestaSii?.total ?? null : null)) : null;
-                                        const nuestro = f.k ? leerInput(f.k, valor) : f.valor;
-                                        const dif = sii === null || f.tasa || f.conteo ? null : Math.round(Number(nuestro) || 0) - sii;
+                                        const sii = f.cod && siiCodigos ? (siiCodigos[f.cod]?.valor ?? null) : null;
+                                        const nuestro = f.k ? leerInput(f.k, valorDe(f.k)) : f.valor;
+                                        const dif = sii === null || f.tasa ? null : Math.round(Number(nuestro) || 0) - sii;
                                         const malo = dif !== null && Math.abs(dif) > (f.tol ?? TOLERANCIA_RCV);
+                                        const o = f.k ? d.origen?.[camel(f.k)] : null;
                                         return (
-                                            <tr key={f.k || f.t} className={`border-t border-[#f5f0e8] ${f.total ? 'bg-slate-50/70' : ''} ${malo ? 'bg-amber-50/50' : ''}`}>
-                                                <td className={`py-1.5 pr-2 ${f.res ? 'font-medium text-slate-900' : 'text-slate-600'} ${f.total ? 'text-[14px] font-semibold' : ''}`}>
-                                                    {f.signo && <span className="inline-block w-4 text-slate-400">{f.signo}</span>}{f.t}
-                                                    {f.nota && <span className="block text-[11px] text-sky-700 font-normal">{f.nota}</span>}
+                                            <tr key={f.k || f.t} className={malo ? 'bg-amber-50/60' : ''}>
+                                                <td className={`py-1 pl-4 pr-2 ${f.res ? 'text-slate-900 font-medium' : 'text-slate-700'}`}>
+                                                    <span className="inline-block w-4 text-slate-400">{f.signo || ''}</span>{f.t}
+                                                    {o?.fuente === 'manual' && <span className="ml-1.5 text-[11px] text-amber-700">a mano</span>}
+                                                    {f.nota && <span className="block pl-4 text-[11px] text-slate-500 font-normal">{f.nota}</span>}
                                                 </td>
-                                                <td className="text-right text-[11px] text-slate-400 tabular-nums">{f.cod || ''}</td>
-                                                <td className="pl-3">
-                                                    {fuente && (
-                                                        <span className={`text-[10px] px-1.5 py-0.5 rounded-md border ${fuente.c}`}
-                                                            title={o ? `${fuente.t}${o.usuario ? ` · ${o.usuario}` : ''}${o.fecha ? ` · ${new Date(o.fecha).toLocaleString('es-CL')}` : ''}${o.motivo ? `\n«${o.motivo}»` : ''}` : 'Sin dato'}>
-                                                            {fuente.t}
-                                                        </span>
-                                                    )}
-                                                </td>
-                                                <td className="text-right py-1">
-                                                    {f.k ? (
-                                                        <input value={valor} disabled={!editable} inputMode="decimal" aria-label={f.t}
-                                                            onChange={(e) => setBorrador(b => ({ ...b, [f.k]: e.target.value }))}
-                                                            className={`w-28 h-7 text-right tabular-nums border rounded-md px-2 text-[13px] focus:outline-none focus:border-slate-400 ${
-                                                                cambiado ? 'border-amber-400 bg-amber-50/50' : 'border-slate-200 bg-white'} disabled:bg-slate-50 disabled:text-slate-500`} />
-                                                    ) : (
-                                                        <span className={`tabular-nums pr-2 ${f.total ? 'text-[15px] font-semibold text-slate-900' : f.res ? 'font-medium text-slate-900' : 'text-slate-700'}`}>
-                                                            {f.tasa ? `${String(f.valor).replace('.', ',')} %` : clp(f.valor)}
+                                                <td className="text-right text-[11px] text-slate-400 tabular-nums align-top pt-2">{f.cod}</td>
+                                                <td className="text-right py-1 pr-4 align-top">
+                                                    {f.k ? cifra({ k: f.k, t: f.t, placeholder: f.placeholder }) : (
+                                                        <span className={`inline-block h-7 leading-7 px-2 tabular-nums ${f.res ? 'font-medium text-slate-900' : 'text-slate-700'}`}>
+                                                            {num(f.valor)}
                                                         </span>
                                                     )}
                                                 </td>
                                                 {siiCodigos && (
-                                                    <td className="text-right tabular-nums text-slate-500">
-                                                        {sii === null ? (f.cod ? '—' : '') : f.tasa ? `${String(sii).replace('.', ',')} %` : clp(sii)}
+                                                    <td className="text-right tabular-nums text-slate-500 align-top pt-1.5">
+                                                        {sii === null ? '—' : f.tasa ? String(sii).replace('.', ',') : num(sii)}
                                                     </td>
                                                 )}
                                                 {siiCodigos && (
-                                                    <td className={`text-right tabular-nums ${malo ? 'text-amber-700 font-medium' : 'text-emerald-700'}`}>
-                                                        {dif === null ? '' : malo ? `${dif < 0 ? '−' : '+'}${clp(Math.abs(dif))}` : '✓'}
+                                                    <td className={`text-right tabular-nums pr-4 align-top pt-1.5 ${malo ? 'text-amber-700 font-medium' : 'text-emerald-700'}`}>
+                                                        {dif === null ? '' : malo ? `${dif < 0 ? '−' : '+'}${num(Math.abs(dif))}` : '✓'}
                                                     </td>
                                                 )}
                                             </tr>
                                         );
                                     })}
+                                    <tr className="border-t border-[#efe8dd] bg-slate-50/70">
+                                        <td className="py-2.5 pl-4 text-[14px] font-semibold text-slate-900">Total a pagar</td>
+                                        <td className="text-right text-[11px] text-slate-400 tabular-nums">91</td>
+                                        <td className="text-right pr-4"><span className="px-2 text-[15px] font-semibold text-slate-900 tabular-nums">{clp(calc.total_pagar)}</span></td>
+                                        {siiCodigos && (() => {
+                                            const sii = d.propuestaSii?.total ?? siiCodigos['91']?.valor ?? null;
+                                            const dif = sii === null ? null : Math.round(total) - sii;
+                                            const malo = dif !== null && Math.abs(dif) > TOLERANCIA_RCV;
+                                            return (<>
+                                                <td className="text-right tabular-nums text-slate-500">{sii === null ? '—' : clp(sii)}</td>
+                                                <td className={`text-right tabular-nums pr-4 ${malo ? 'text-amber-700 font-medium' : 'text-emerald-700'}`}>
+                                                    {dif === null ? '' : malo ? `${dif < 0 ? '−' : '+'}${clp(Math.abs(dif))}` : '✓'}
+                                                </td>
+                                            </>);
+                                        })()}
+                                    </tr>
                                 </tbody>
                             </table>
-                            {siiCodigos && (
-                                <p className="mt-2 text-[11px] text-slate-400">
-                                    SII: propuesta leída el {new Date(d.propuestaSii.fecha).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}.
-                                    Diferencia = sistema − SII; hasta {clp(TOLERANCIA_RCV)} es redondeo.
-                                </p>
-                            )}
-                            {cambiados.length > 0 && (
-                                <div className="mt-4 flex flex-col sm:flex-row gap-2 sm:items-end border-t border-[#f5f0e8] pt-3">
+
+                            {/* De dónde salen las cifras */}
+                            <div className="border-t border-[#f5f0e8]">
+                                <button type="button" onClick={() => setVerOrigen(v => !v)} aria-expanded={origenAbierto}
+                                    className="w-full flex items-center gap-1.5 px-4 py-2 text-[12px] text-slate-600 hover:text-slate-900 hover:bg-slate-50/60">
+                                    <ChevronRight size={14} className={`transition-transform ${origenAbierto ? 'rotate-90' : ''}`} />
+                                    De dónde salen las cifras
+                                    <span className="text-slate-400">· ventas, compras, remanente y honorarios</span>
+                                </button>
+                                {origenAbierto && (
+                                    <div className="grid grid-cols-2 gap-x-6 gap-y-3 px-4 pb-3">
+                                        {gruposOrigen.map(g => (
+                                            <div key={g.t}>
+                                                <p className="text-[12px] font-medium text-slate-500 mb-0.5">{g.t}</p>
+                                                {g.campos.map(([k, t]) => {
+                                                    const fu = FUENTE[d.origen?.[camel(k)]?.fuente] || FUENTE.sin_dato;
+                                                    return (
+                                                        <div key={k} className="flex items-center gap-2 text-[12px]">
+                                                            <span className="flex-1 min-w-0 truncate text-slate-700" title={t}>{t}</span>
+                                                            <span className={`w-[84px] text-right text-[11px] ${fu.c}`}>{fu.t}</span>
+                                                            {cifra({ k, t, ancho: 'w-24' })}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+
+                            {cambiados.length > 0 ? (
+                                <div className="flex flex-col sm:flex-row gap-2 sm:items-end border-t border-[#f5f0e8] px-4 py-3 bg-amber-50/40">
                                     <div className="flex-1">
                                         <Campo label={`Motivo del ajuste${pisaFuente ? '' : ' (opcional)'}`} ayuda={pisaFuente ? 'reemplaza un dato del sistema' : undefined}>
                                             <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ej.: factura de compra registrada fuera de plazo"
@@ -701,8 +790,14 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                                     <Boton onClick={() => setBorrador({})}>Descartar</Boton>
                                     <Boton primario onClick={guardar} cargando={guardando}>Guardar {cambiados.length} cambio{cambiados.length === 1 ? '' : 's'}</Boton>
                                 </div>
+                            ) : (
+                                <p className="border-t border-[#f5f0e8] px-4 py-2 text-[11px] text-slate-400">
+                                    {editable ? 'Las cifras subrayadas se corrigen con un clic; las demás se calculan.' : 'Ya se avisó al cliente: para corregir, vuelve a «Datos listos».'}
+                                    {siiCodigos && <> · SII: propuesta leída el {new Date(d.propuestaSii.fecha).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}; hasta {clp(TOLERANCIA_RCV)} de diferencia es redondeo.</>}
+                                    {docsCont > 0 && !contAlDia && <> · Contabilidad: {cont.compras.contabilizados + cont.ventas.contabilizados} de {docsCont} documentos con asiento (no hace falta para el IVA).</>}
+                                </p>
                             )}
-                        </Seccion>
+                        </section>
 
                         <Seccion titulo="Notas internas">
                             <textarea value={notas} onChange={(e) => setNotas(e.target.value)} rows={2}
@@ -712,7 +807,27 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                                 <div className="flex justify-end mt-2"><Boton primario onClick={() => guardarNotasYResp({ notas })}>Guardar nota</Boton></div>
                             )}
                         </Seccion>
+                    </div>
+                )}
 
+                {pestana === 'sii' && (
+                    // Con la propuesta del SII al lado (14-12-2026): ver PropuestaSii.jsx.
+                    <PropuestaSii sid={sid} d={d} completa={completa} esAdmin={esAdmin}
+                        copiar={copiar} copiado={copiado} onLeida={cargar}
+                        onClave={(motivo, tipo = 'clave') => setClavePropuesta({
+                            id: d.id, empresaId: d.empresaId, razonSocial: d.empresa?.razonSocial, tipo, motivo, faltaRut: false,
+                        })} />
+                )}
+
+                {pestana === 'ficha' && (
+                    <Seccion titulo="Ficha tributaria del cliente"
+                        extra={<span className="text-[11px] text-slate-400">Avisos a {(d.correos || []).length ? d.correos.join(', ') : 'nadie (sin correo)'}</span>}>
+                        <FichaTributaria ficha={d.ficha} onGuardar={guardarFicha} modulo="iva" />
+                    </Seccion>
+                )}
+
+                {pestana === 'historial' && (
+                    <div className="space-y-4">
                         {(d.historial || []).length > 0 && (
                             <Seccion titulo="Meses anteriores">
                                 <table className="w-full text-[12px]">
@@ -741,29 +856,10 @@ const DetalleF29 = ({ id, equipo = [], esAdmin, onCerrar, onCambio, onIr, pedirC
                                 </table>
                             </Seccion>
                         )}
+                        <Seccion titulo="Cambios de esta declaración">
+                            <Historial eventos={d.eventos} etiquetaEstado={(e) => ESTADO_F29[e]?.label || e} />
+                        </Seccion>
                     </div>
-                )}
-
-                {pestana === 'sii' && (
-                    // Con la propuesta del SII al lado (14-12-2026): ver PropuestaSii.jsx.
-                    <PropuestaSii sid={sid} d={d} completa={completa} esAdmin={esAdmin}
-                        copiar={copiar} copiado={copiado} onLeida={cargar}
-                        onClave={(motivo, tipo = 'clave') => setClavePropuesta({
-                            id: d.id, empresaId: d.empresaId, razonSocial: d.empresa?.razonSocial, tipo, motivo, faltaRut: false,
-                        })} />
-                )}
-
-                {pestana === 'ficha' && (
-                    <Seccion titulo="Ficha tributaria del cliente"
-                        extra={<span className="text-[11px] text-slate-400">Avisos a {(d.correos || []).length ? d.correos.join(', ') : 'nadie (sin correo)'}</span>}>
-                        <FichaTributaria ficha={d.ficha} onGuardar={guardarFicha} modulo="iva" />
-                    </Seccion>
-                )}
-
-                {pestana === 'historial' && (
-                    <Seccion titulo="Historial">
-                        <Historial eventos={d.eventos} etiquetaEstado={(e) => ESTADO_F29[e]?.label || e} />
-                    </Seccion>
                 )}
             </div>
 
