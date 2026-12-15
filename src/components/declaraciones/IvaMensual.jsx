@@ -29,8 +29,9 @@ import {
 import {
     listarF29Api, generarF29Api, estadoMasivoF29Api, avisarF29Api, progresoAvisosF29Api,
     extraerF29Api, progresoExtraccionF29Api, vistaAvisoF29Api, leerIndicadoresApi, guardarIndicadoresApi, leerOFallar,
-    comenzarF29Api, mesesF29Api, problemasExtraccionF29Api, tasasPpmApi,
+    comenzarF29Api, mesesF29Api, problemasExtraccionF29Api, tasasPpmApi, procesarF29Api, progresoProcesoF29Api,
 } from '@/services/declaracionesService';
+import { ModalIniciarSii, PanelProcesoSii, INICIABLES } from './ProcesoSii';
 import { ListaProblemasSii, ModalClaveSii, resumenProblemas } from './ClavesSii';
 import { ResumenMes, vistaYFiltro, porResponsable } from './ResumenMes';
 import { ModalTasasPpm } from './TasasPpm';
@@ -225,6 +226,10 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
     const [generando, setGenerando] = useState(false);
     const [modal, setModal] = useState(null);
     const [extraccion, setExtraccion] = useState(null);
+    // «Iniciar en el SII» de varias a la vez (15-12-2026).
+    const [procesoSii, setProcesoSii] = useState(null);
+    const [panelOculto, setPanelOculto] = useState(false);
+    const [iniciandoSii, setIniciandoSii] = useState(false);
     const [avisos, setAvisos] = useState(null);
     const [pagina, setPagina] = useState(1);
     // 6 · cuántos meses muestra la vista por cliente (recordado).
@@ -324,10 +329,17 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
     const consultarProcesos = useCallback(async () => {
         if (!sid) return false;
         try {
-            const [a, b] = await Promise.all([
+            const [a, b, c] = await Promise.all([
                 leerOFallar(progresoExtraccionF29Api(sid)).catch(() => null),
                 leerOFallar(progresoAvisosF29Api(sid)).catch(() => null),
+                leerOFallar(progresoProcesoF29Api(sid)).catch(() => null),
             ]);
+            const ps = c?.progreso || null;
+            setProcesoSii(prev => {
+                // Cada empresa que termina cambia su fila en la lista: se recarga.
+                if (prev && ps && (ps.terminadas !== prev.terminadas || (prev.activo && !ps.activo))) cargar();
+                return ps;
+            });
             const ex = a?.progreso || null;
             const av = b?.progreso || null;
             const prev = extraccionAntes.current;
@@ -336,7 +348,7 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
             else if (ex && prev && (ex.fallidos || 0) !== (prev.fallidos || 0)) cargarProblemas();
             setExtraccion(ex);
             setAvisos(prev => { if (prev?.activo && av && !av.activo) cargar(); return av; });
-            return (ex?.activo || av?.activo);
+            return (ex?.activo || av?.activo || ps?.activo);
         } catch { return false; }
     }, [sid, cargar, cargarProblemas, alertarClavesMalas]);
     useEffect(() => {
@@ -451,6 +463,21 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
         } catch (e) {
             toast({ variant: 'destructive', title: 'No se pudo generar', description: e.message });
         } finally { setGenerando(false); }
+    };
+
+    const iniciarEnSii = async (lista) => {
+        setIniciandoSii(true);
+        try {
+            const d = await leerOFallar(procesarF29Api(sid, lista.map(x => x.id)));
+            setModal(null);
+            setSeleccion(new Set());
+            setProcesoSii(d.progreso);
+            setPanelOculto(false);
+            toast({ title: `Iniciando ${d.total} F29 en el SII`, description: `${d.progreso?.paralelo || 4} a la vez, cada una con su clave. Nunca se envía la declaración.` });
+            consultarProcesos();
+        } catch (e) {
+            toast({ variant: 'destructive', title: 'No se pudo iniciar en el SII', description: e.message });
+        } finally { setIniciandoSii(false); }
     };
 
     const extraer = async (lista) => {
@@ -592,7 +619,7 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
     const listosParaGuardar = elegidas.filter(d => d.estado === 'datos_listos').length;
     const porComenzar = elegidas.filter(d => d.estado === 'pendiente').length;
     const porDeclarar = elegidas.filter(d => ['notificado', 'vencido', 'guardado'].includes(d.estado)).length;
-    const procesoActivo = extraccion?.activo || avisos?.activo;
+    const procesoActivo = extraccion?.activo || avisos?.activo || procesoSii?.activo;
     const opcionesResponsable = [
         { value: 'todos', label: 'Todos los responsables' },
         { value: 'sin', label: 'Sin responsable' },
@@ -663,6 +690,9 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                 <BarraProgreso progreso={{ ...extraccion, errores: [] }} texto={extraccion.activo ? 'Extrayendo del SII con las claves de cada cliente…'
                     : `Extracción terminada: ${extraccion.exitos} listas, ${extraccion.fallidos} con error${extraccion.fallidos ? ' (están en el Dashboard)' : ''}`
                         + (extraccion.reutilizadas ? ` · ${extraccion.reutilizadas} sin entrar al SII (ya estaban descargadas)` : '')} />
+            )}
+            {procesoSii && !panelOculto && (
+                <PanelProcesoSii progreso={procesoSii} onAbrir={(id) => setAbierto(id)} onCerrar={() => setPanelOculto(true)} />
             )}
             {avisos && (avisos.activo || avisos.errores?.length > 0) && (
                 <BarraProgreso progreso={avisos} texto={avisos.activo ? `Enviando avisos${avisos.prueba ? ' de prueba' : ''}…`
@@ -736,6 +766,13 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                         <button onClick={() => extraer(elegidas)} disabled={procesoActivo}
                             className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40">
                             <DownloadCloud size={14} /> Extraer del SII
+                        </button>
+                    )}
+                    {esAdmin && elegidas.some(d => INICIABLES.includes(d.estado)) && (
+                        <button onClick={() => setModal({ tipo: 'iniciar_sii' })} disabled={procesoActivo}
+                            title="Extrae compras, ventas y honorarios del mes y entra a «Declarar y Pagar F29» de cada una: guarda el borrador si todo coincide. Nunca envía."
+                            className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg bg-white text-slate-900 hover:bg-slate-100 font-medium disabled:opacity-40">
+                            <Play size={14} /> Iniciar en el SII ({elegidas.filter(d => INICIABLES.includes(d.estado)).length})
                         </button>
                     )}
                     {porComenzar > 0 && (
@@ -946,6 +983,10 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                 <ModalAviso titulo={modal.aviso === 'disponible' ? 'Avisar «F29 disponible para pago»' : 'Avisar «F29 declarado»'}
                     cantidad={modal.ids.length} sinCorreo={modal.sinCorreo} vista={modal.vista}
                     onEnviar={enviarAvisos} onCerrar={() => setModal(null)} />
+            )}
+            {modal?.tipo === 'iniciar_sii' && (
+                <ModalIniciarSii elegidas={elegidas} periodo={periodo} cargando={iniciandoSii}
+                    onConfirmar={iniciarEnSii} onCerrar={() => setModal(null)} />
             )}
             {modal?.tipo === 'guardado' && (
                 <ModalEstado titulo="Marcar guardadas en el SII" subtitulo={`${listosParaGuardar} declaración(es) con datos listos`}

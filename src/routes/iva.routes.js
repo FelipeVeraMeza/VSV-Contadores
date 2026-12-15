@@ -8,7 +8,7 @@ import {
     vistaAvisoF29, avisarF29, progresoAvisosF29, extraerF29, progresoExtraccionF29,
     leerFicha, guardarFicha, leerIndicadores, guardarIndicadores, comenzarF29, mesesF29,
     problemasExtraccionF29, guardarClaveSiiF29, tasasPpmF29, guardarTasasPpmF29,
-    leerPropuestaSiiF29, progresoPropuestaSiiF29,
+    leerPropuestaSiiF29, progresoPropuestaSiiF29, procesarF29, progresoProcesoF29,
 } from '../controllers/iva.controllers.js';
 
 const router = Router();
@@ -23,6 +23,10 @@ router.get('/avisar/progreso', progresoAvisosF29);
 // la sincronización manual (/api/sincronizar-sii).
 router.post('/extraer', requireAdmin, extraerF29);
 router.get('/extraer/progreso', progresoExtraccionF29);
+// «Iniciar en el SII» de varias a la vez (15-12-2026): extraer + honorarios +
+// propuesta, 4 empresas a la vez. Solo administradores, como extraer. Nunca envía.
+router.post('/procesar', requireAdmin, procesarF29);
+router.get('/procesar/progreso', progresoProcesoF29);
 // Cuáles fallaron en su última extracción y por qué (clave rechazada, sin clave…).
 router.get('/extraer/problemas', problemasExtraccionF29);
 // La clave nueva del SII desde el aviso de «clave rechazada». Solo administradores,

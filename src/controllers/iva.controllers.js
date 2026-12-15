@@ -48,6 +48,7 @@ import { leerPropuestaF29Sii } from '../services/propuestaF29Sii.js';
 import { ejecutarRobotBheRecibidas } from '../sii_core/sii_boleta_honorarios/bheRecibidas.mjs';
 import { guardarHonorariosSii } from '../services/honorariosSii.js';
 import { compararConPropuesta, compararComprasVentas } from '../lib/propuestaF29.js';
+import { enParalelo } from '../lib/enParalelo.js';
 import {
     estadoSincronizacion, comenzarSincronizacion, avanzarSincronizacion, terminarSincronizacion,
 } from '../utils/estadoSincronizacion.js';
@@ -538,6 +539,68 @@ export const recalcularConPropuesta = async (declaracionId, req) => {
     }
 };
 
+/**
+ * EL ROBOT DE LA PROPUESTA PARA UNA DECLARACIÓN (lo de «Iniciar»): cifras al
+ * día, «Declarar y Pagar F29» con la clave de la empresa, y a la base lo leído
+ * (propuesta, tasa del SII a la ficha, recálculo, historial). Lo usan el botón
+ * de cada F29 y el proceso masivo (15-12-2026). Deja el resultado en `estado`
+ * ({ total, guardadoSii, yaDeclarado, guardada, error, falla, detalle }).
+ */
+const correrPropuestaF29 = async (d, reqCopia, cred, estado) => {
+    const periodo = periodoDeFila(d);
+    const [anio, mes] = periodo.split('-').map(Number);
+    const t0 = Date.now();
+    // Nuestras cifras al día (compras y ventas del RCV, boletas de
+    // honorarios): si no coinciden con el SII el robot no guarda.
+    // La ventana del PPM se acepta solo si coincide (15-12-2026): el robot
+    // necesita saber si la tasa es nuestra (ficha / a mano) o vino del SII.
+    let sistema = { ...d, tasa_ppm_fuente: d.origen?.tasa_ppm?.fuente || null };
+    try {
+        const fresco = await recalcularDeclaracion(d, reqCopia);
+        sistema = { ...d, ...fresco.entrada, ...fresco.calc, tasa_ppm_fuente: fresco.origen?.tasa_ppm?.fuente || null };
+    } catch (e) {
+        console.warn('⚠️ [IVA] Se compara con el cálculo guardado:', e.message);
+    }
+    const r = await leerPropuestaF29Sii({
+        rutLogin: cred.rutLogin, clave: cred.clave, rutEmpresa: cred.rutEmpresa, mes, anio, sistema,
+        etiqueta: `la propuesta F29 de ${cred.razonSocial}`,
+        onProgreso: (t) => { estado.detalle = t; },
+    });
+    // A la base (f29_propuesta_sii + líneas) y, si se leyó, recalcular
+    // con lo del SII. Si esto falla, la lectura igual queda en el
+    // historial (f29_evento, más abajo).
+    try {
+        const { rows: [actual] } = await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [d.id]);
+        await guardarLecturaPropuesta(actual || d, reqCopia, r, { duracionMs: Date.now() - t0 });
+        if (r.ok && r.propuesta) {
+            // La tasa del SII a la ficha ANTES de recalcular: así el PPM del
+            // sistema queda con la misma tasa que aceptó el robot.
+            await guardarTasaDelSii(actual || d, r.propuesta.asistentes, reqCopia);
+            const nuevo = await recalcularConPropuesta(d.id, reqCopia);
+            if (nuevo !== null) estado.totalSistema = nuevo;
+        }
+    } catch (e) {
+        console.error('❌ [IVA] No se pudo guardar la lectura de la propuesta en la base:', e.message);
+    }
+    if (r.ok) {
+        await anotarF29(null, d.id, reqCopia, {
+            tipo: 'propuesta_sii',
+            motivo: r.yaDeclarado || r.guardada ? r.mensaje : null,
+            detalle: r.yaDeclarado ? { yaDeclarado: true, mensaje: r.mensaje }
+                : r.guardada ? { guardada: true, opciones: r.opciones || [], mensaje: r.mensaje }
+                : { ...r.propuesta, periodo },
+        });
+        estado.yaDeclarado = Boolean(r.yaDeclarado);
+        estado.guardada = Boolean(r.guardada);
+        estado.total = r.propuesta?.total ?? null;
+        estado.guardadoSii = r.propuesta?.guardadoSii || null;
+    } else {
+        const falla = tipoFallaExtraccion(r.error);
+        await anotarF29(null, d.id, reqCopia, { tipo: 'propuesta_sii', motivo: r.error, detalle: { error: true, falla } });
+        Object.assign(estado, { error: r.error, falla });
+    }
+};
+
 export const leerPropuestaSiiF29 = async (req, res) => {
     try {
         const d = await filaPermitida(req, 'f29_declaracion', req.params.id);
@@ -555,58 +618,7 @@ export const leerPropuestaSiiF29 = async (req, res) => {
         lecturasPropuesta.set(d.id, estado);
         const reqCopia = { user: { ...req.user } };
 
-        (async () => {
-            const t0 = Date.now();
-            // Nuestras cifras al día (compras y ventas del RCV, boletas de
-            // honorarios): si no coinciden con el SII el robot no guarda.
-            // La ventana del PPM se acepta solo si coincide (15-12-2026): el robot
-            // necesita saber si la tasa es nuestra (ficha / a mano) o vino del SII.
-            let sistema = { ...d, tasa_ppm_fuente: d.origen?.tasa_ppm?.fuente || null };
-            try {
-                const fresco = await recalcularDeclaracion(d, reqCopia);
-                sistema = { ...d, ...fresco.entrada, ...fresco.calc, tasa_ppm_fuente: fresco.origen?.tasa_ppm?.fuente || null };
-            } catch (e) {
-                console.warn('⚠️ [IVA] Se compara con el cálculo guardado:', e.message);
-            }
-            const r = await leerPropuestaF29Sii({
-                rutLogin: cred.rutLogin, clave: cred.clave, rutEmpresa: cred.rutEmpresa, mes, anio, sistema,
-                etiqueta: `la propuesta F29 de ${cred.razonSocial}`,
-                onProgreso: (t) => { estado.detalle = t; },
-            });
-            // A la base (f29_propuesta_sii + líneas) y, si se leyó, recalcular
-            // con lo del SII. Si esto falla, la lectura igual queda en el
-            // historial (f29_evento, más abajo).
-            try {
-                const { rows: [actual] } = await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [d.id]);
-                await guardarLecturaPropuesta(actual || d, reqCopia, r, { duracionMs: Date.now() - t0 });
-                if (r.ok && r.propuesta) {
-                    // La tasa del SII a la ficha ANTES de recalcular: así el PPM del
-                    // sistema queda con la misma tasa que aceptó el robot.
-                    await guardarTasaDelSii(actual || d, r.propuesta.asistentes, reqCopia);
-                    const nuevo = await recalcularConPropuesta(d.id, reqCopia);
-                    if (nuevo !== null) estado.totalSistema = nuevo;
-                }
-            } catch (e) {
-                console.error('❌ [IVA] No se pudo guardar la lectura de la propuesta en la base:', e.message);
-            }
-            if (r.ok) {
-                await anotarF29(null, d.id, reqCopia, {
-                    tipo: 'propuesta_sii',
-                    motivo: r.yaDeclarado || r.guardada ? r.mensaje : null,
-                    detalle: r.yaDeclarado ? { yaDeclarado: true, mensaje: r.mensaje }
-                        : r.guardada ? { guardada: true, opciones: r.opciones || [], mensaje: r.mensaje }
-                        : { ...r.propuesta, periodo },
-                });
-                estado.yaDeclarado = Boolean(r.yaDeclarado);
-                estado.guardada = Boolean(r.guardada);
-                estado.total = r.propuesta?.total ?? null;
-                estado.guardadoSii = r.propuesta?.guardadoSii || null;
-            } else {
-                const falla = tipoFallaExtraccion(r.error);
-                await anotarF29(null, d.id, reqCopia, { tipo: 'propuesta_sii', motivo: r.error, detalle: { error: true, falla } });
-                Object.assign(estado, { error: r.error, falla });
-            }
-        })().catch((e) => {
+        correrPropuestaF29(d, reqCopia, cred, estado).catch((e) => {
             console.error('❌ [IVA] La lectura de la propuesta se cortó:', e);
             Object.assign(estado, { error: 'La lectura se cortó por un problema del servidor.', falla: 'otro' });
         }).finally(() => {
@@ -1471,6 +1483,103 @@ const traerHonorariosDelMes = async (empresaId, cred, mes, anio, etiqueta) => {
     return out;
 };
 
+/**
+ * EXTRAER UNA DECLARACIÓN (lo de «Extraer del SII»): compras y ventas del mes
+ * del RCV con la clave de SU empresa (si el mes ya está descargado completo, no
+ * se vuelve a entrar), las boletas de honorarios del mes, recálculo y
+ * pendiente → datos listos. Lo usan la extracción masiva y el proceso masivo.
+ * `honorariosSiempre`: las boletas se bajan aunque el mes ya esté descargado
+ * (el proceso masivo, 15-12-2026: «debe extraer el mes… y los honorarios»).
+ * Nunca lanza: devuelve { ok, nombre, reutilizada, cred } o { ok: false, nombre,
+ * motivo, tipo }, y la falla queda en el historial del F29.
+ */
+const extraerUnaF29 = async (d, reqCopia, { forzar = false, honorariosSiempre = false, avisar = () => {} } = {}) => {
+    const periodo = periodoDeFila(d);
+    const [anio, mes] = periodo.split('-').map(Number);
+    let nombre = d.empresa_id;
+    try {
+        // Las claves de ESTA empresa, de SU organización. Nunca las del servidor.
+        const cred = await credencialesSiiDeEmpresa(d.empresa_id, reqCopia.user.organizacionId);
+        nombre = cred.razonSocial;
+        // EL MES YA ESTÁ DESCARGADO (17-11-2026): no se vuelve a
+        // entrar al SII; se recalcula con lo que ya hay.
+        const reutiliza = !forzar && mesYaDescargado(d);
+        let r = { success: true, avisos: [] };
+        let carga = { compras: 0, ventas: 0, resumenes: 0, reutilizado: true, descargadoAt: d.extraido_at };
+        if (reutiliza) {
+            avisar(`${nombre}: compras y ventas ya descargadas, sin entrar al RCV`, nombre);
+        } else {
+            avisar(`Extrayendo ${nombre}`, nombre);
+            const robot = () => ejecutarRobotSII({
+                rutLogin: cred.rutLogin, clave: cred.clave, rutEmpresa: cred.rutEmpresa,
+                mesDesde: mes, anioDesde: anio, mesHasta: mes, anioHasta: anio,
+                // Si otra extracción usa la misma clave del SII, se
+                // espera el turno en vez de botarle la sesión
+                // (A&L, 10-12-2026: «#tabCompra»). Ver utils/candadoSii.js.
+                etiqueta: `la extracción del F29 de ${nombre}`,
+                onProgreso: (p) => { if (p?.etapa === 'espera') avisar(`${nombre}: ${p.detalle}`, nombre); },
+            });
+            r = await robot();
+            // UN REINTENTO, como ya hacía «Extraer del SII» de
+            // Contabilidad: casi siempre es el portal lento o una
+            // sesión cortada. Una clave mala no mejora reintentando.
+            if (!r.success && !sinReintentoSii(r.error)) {
+                avisar(`${nombre}: el SII se cortó, entrando de nuevo…`, nombre);
+                await new Promise(res => setTimeout(res, 5000));
+                r = await robot();
+            }
+            if (!r.success) throw new Error(explicarFallaSii(r.error || 'El robot no pudo completar la extracción.'));
+            carga = await cargarJSONaBD(d.empresa_id, r.documentos);
+            if (!carga) throw new Error('Se extrajo del SII pero falló la escritura en la base.');
+            await pool.query(`UPDATE f29_declaracion SET extraido_at = now() WHERE id = $1`, [d.id]);
+        }
+        // Las boletas de honorarios del mismo mes, antes de recalcular.
+        if (!reutiliza || honorariosSiempre) {
+            avisar(`${nombre}: boletas de honorarios`, nombre);
+            const hon = await traerHonorariosDelMes(d.empresa_id, cred, mes, anio, `las boletas de honorarios de ${nombre}`);
+            carga.honorarios = hon.leidas;
+            r.avisos = [...(r.avisos || []), ...hon.avisos];
+        }
+        const { rows: [fresca] } = await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [d.id]);
+        const calc = await recalcularDeclaracion(fresca, reqCopia);
+        const cli = await pool.connect();
+        try {
+            await cli.query('BEGIN');
+            await guardarCalculo(cli, d.id, calc);
+            if (fresca.estado === 'pendiente') await cli.query(`UPDATE f29_declaracion SET estado = 'datos_listos' WHERE id = $1`, [d.id]);
+            await anotarF29(cli, d.id, reqCopia, {
+                tipo: 'extraccion', desde: fresca.estado, hasta: fresca.estado === 'pendiente' ? 'datos_listos' : fresca.estado,
+                // `omitidos`: los que ya estaban guardados. Sin él,
+                // «compras: 0» se leía como «no trajo nada» (A&L
+                // nov., 10-12: trajo 2 que ya estaban).
+                detalle: { compras: carga.compras, ventas: carga.ventas, honorarios: carga.honorarios ?? null, omitidos: carga.omitidos || 0, resumenes: carga.resumenes, errores: carga.errores || 0, avisos: r.avisos || [],
+                           ...(carga.reutilizado ? { reutilizado: true, descargado_at: carga.descargadoAt } : {}) },
+            });
+            await cli.query('COMMIT');
+        } catch (e) {
+            await cli.query('ROLLBACK').catch(() => {});
+            throw e;
+        } finally { cli.release(); }
+        if (fresca.estado === 'pendiente') await reflejarEnEmpresa(d.empresa_id, periodo, 'datos_listos', { ...calc.entrada, ...calc.calc });
+        // «Hay que contabilizar» a quien la lanzó (10-12-2026),
+        // solo si entraron documentos nuevos (no al reutilizar).
+        if (!carga.reutilizado) {
+            await avisarQueHayQueContabilizar({
+                usuarioId: reqCopia.user?.usuarioId, organizacionId: reqCopia.user?.organizacionId,
+                empresaId: d.empresa_id, razonSocial: nombre, desde: periodo, hasta: periodo,
+                compras: carga.compras, ventas: carga.ventas,
+            });
+        }
+        return { ok: true, nombre, reutilizada: reutiliza, cred };
+    } catch (e) {
+        // El tipo de falla (16-11-2026) es lo que permite decir
+        // «estas tienen la clave mala» y ofrecer cambiarla ahí mismo.
+        const tipo = tipoFallaExtraccion(e.message);
+        await anotarF29(null, d.id, reqCopia, { tipo: 'extraccion', desde: d.estado, hasta: d.estado, motivo: e.message, detalle: { error: true, falla: tipo } }).catch(() => {});
+        return { ok: false, nombre, motivo: e.message, tipo };
+    }
+};
+
 export const extraerF29 = async (req, res) => {
     try {
         const { ids } = req.body || {};
@@ -1507,92 +1616,20 @@ export const extraerF29 = async (req, res) => {
             try {
                 for (const d of decls) {
                     estado.actual++;
-                    const periodo = periodoDeFila(d);
-                    const [anio, mes] = periodo.split('-').map(Number);
-                    let nombre = d.empresa_id;
-                    try {
-                        // Las claves de ESTA empresa, de SU organización. Nunca las del servidor.
-                        const cred = await credencialesSiiDeEmpresa(d.empresa_id, reqCopia.user.organizacionId);
-                        nombre = cred.razonSocial;
-                        estado.ultimo = nombre;
-                        // EL MES YA ESTÁ DESCARGADO (17-11-2026): no se vuelve a
-                        // entrar al SII; se recalcula con lo que ya hay.
-                        const reutiliza = !forzar && mesYaDescargado(d);
-                        let r = { success: true, avisos: [] };
-                        let carga = { compras: 0, ventas: 0, resumenes: 0, reutilizado: true, descargadoAt: d.extraido_at };
-                        if (reutiliza) {
-                            estado.reutilizadas++;
-                            avanzarSincronizacion('f29', estado.actual, `${nombre}: ya descargado, sin entrar al SII (${estado.actual} de ${estado.total})`);
-                        } else {
-                            avanzarSincronizacion('f29', estado.actual, `Extrayendo ${nombre} (${estado.actual} de ${estado.total})`);
-                            const robot = () => ejecutarRobotSII({
-                                rutLogin: cred.rutLogin, clave: cred.clave, rutEmpresa: cred.rutEmpresa,
-                                mesDesde: mes, anioDesde: anio, mesHasta: mes, anioHasta: anio,
-                                // Si otra extracción usa la misma clave del SII, se
-                                // espera el turno en vez de botarle la sesión
-                                // (A&L, 10-12-2026: «#tabCompra»). Ver utils/candadoSii.js.
-                                etiqueta: `la extracción del F29 de ${nombre}`,
-                                onProgreso: (p) => {
-                                    if (p?.etapa === 'espera') avanzarSincronizacion('f29', estado.actual, `${nombre}: ${p.detalle}`);
-                                },
-                            });
-                            r = await robot();
-                            // UN REINTENTO, como ya hacía «Extraer del SII» de
-                            // Contabilidad: casi siempre es el portal lento o una
-                            // sesión cortada. Una clave mala no mejora reintentando.
-                            if (!r.success && !sinReintentoSii(r.error)) {
-                                avanzarSincronizacion('f29', estado.actual, `${nombre}: el SII se cortó, entrando de nuevo…`);
-                                await new Promise(res => setTimeout(res, 5000));
-                                r = await robot();
-                            }
-                            if (!r.success) throw new Error(explicarFallaSii(r.error || 'El robot no pudo completar la extracción.'));
-                            carga = await cargarJSONaBD(d.empresa_id, r.documentos);
-                            if (!carga) throw new Error('Se extrajo del SII pero falló la escritura en la base.');
-                            await pool.query(`UPDATE f29_declaracion SET extraido_at = now() WHERE id = $1`, [d.id]);
-                            // Las boletas de honorarios del mismo mes, antes de recalcular.
-                            avanzarSincronizacion('f29', estado.actual, `${nombre}: boletas de honorarios (${estado.actual} de ${estado.total})`);
-                            const hon = await traerHonorariosDelMes(d.empresa_id, cred, mes, anio, `las boletas de honorarios de ${nombre}`);
-                            carga.honorarios = hon.leidas;
-                            r.avisos = [...(r.avisos || []), ...hon.avisos];
-                        }
-                        const { rows: [fresca] } = await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [d.id]);
-                        const calc = await recalcularDeclaracion(fresca, reqCopia);
-                        const cli = await pool.connect();
-                        try {
-                            await cli.query('BEGIN');
-                            await guardarCalculo(cli, d.id, calc);
-                            if (fresca.estado === 'pendiente') await cli.query(`UPDATE f29_declaracion SET estado = 'datos_listos' WHERE id = $1`, [d.id]);
-                            await anotarF29(cli, d.id, reqCopia, {
-                                tipo: 'extraccion', desde: fresca.estado, hasta: fresca.estado === 'pendiente' ? 'datos_listos' : fresca.estado,
-                                // `omitidos`: los que ya estaban guardados. Sin él,
-                                // «compras: 0» se leía como «no trajo nada» (A&L
-                                // nov., 10-12: trajo 2 que ya estaban).
-                                detalle: { compras: carga.compras, ventas: carga.ventas, honorarios: carga.honorarios ?? null, omitidos: carga.omitidos || 0, resumenes: carga.resumenes, errores: carga.errores || 0, avisos: r.avisos || [],
-                                           ...(carga.reutilizado ? { reutilizado: true, descargado_at: carga.descargadoAt } : {}) },
-                            });
-                            await cli.query('COMMIT');
-                        } catch (e) {
-                            await cli.query('ROLLBACK').catch(() => {});
-                            throw e;
-                        } finally { cli.release(); }
-                        if (fresca.estado === 'pendiente') await reflejarEnEmpresa(d.empresa_id, periodo, 'datos_listos', { ...calc.entrada, ...calc.calc });
-                        // «Hay que contabilizar» a quien la lanzó (10-12-2026),
-                        // solo si entraron documentos nuevos (no al reutilizar).
-                        if (!carga.reutilizado) {
-                            await avisarQueHayQueContabilizar({
-                                usuarioId: reqCopia.user?.usuarioId, organizacionId: reqCopia.user?.organizacionId,
-                                empresaId: d.empresa_id, razonSocial: nombre, desde: periodo, hasta: periodo,
-                                compras: carga.compras, ventas: carga.ventas,
-                            });
-                        }
+                    const cuenta = ` (${estado.actual} de ${estado.total})`;
+                    const r = await extraerUnaF29(d, reqCopia, {
+                        forzar,
+                        avisar: (texto, nombre) => {
+                            if (nombre) estado.ultimo = nombre;
+                            avanzarSincronizacion('f29', estado.actual, texto + cuenta);
+                        },
+                    });
+                    if (r.ok) {
                         estado.exitos++;
-                    } catch (e) {
+                        if (r.reutilizada) estado.reutilizadas++;
+                    } else {
                         estado.fallidos++;
-                        // El tipo de falla (16-11-2026) es lo que permite decir
-                        // «estas tienen la clave mala» y ofrecer cambiarla ahí mismo.
-                        const tipo = tipoFallaExtraccion(e.message);
-                        estado.errores.push({ id: d.id, empresaId: d.empresa_id, razonSocial: nombre, motivo: e.message, tipo });
-                        await anotarF29(null, d.id, reqCopia, { tipo: 'extraccion', desde: d.estado, hasta: d.estado, motivo: e.message, detalle: { error: true, falla: tipo } });
+                        estado.errores.push({ id: d.id, empresaId: d.empresa_id, razonSocial: r.nombre, motivo: r.motivo, tipo: r.tipo });
                     }
                 }
                 terminarSincronizacion(estado.fallidos === 0, `Extracción F29: ${estado.exitos} listas, ${estado.fallidos} con error`
@@ -1612,6 +1649,150 @@ export const extraerF29 = async (req, res) => {
         return res.status(500).json({ success: false, message: 'No se pudo lanzar la extracción.' });
     }
 };
+
+// ---------------------------------------------------------------------------
+// INICIAR EN EL SII, EN MASA · 15-12-2026
+// ---------------------------------------------------------------------------
+// Felipe: «si ya tiene la información del SII no extrae, pero debe extraer el
+// mes como normal lo hace y los honorarios y después entrar al SII… que se
+// abran al menos 4 pantallas… y aun así debería iniciar el proceso de nuevo…
+// cuidado con los botones… cuando inicie debería [seguir] automáticamente».
+//
+// Por cada declaración elegida, una tras otra dentro de su «pantalla»:
+//   1. extraerUnaF29 (compras y ventas si faltan, honorarios SIEMPRE, recálculo);
+//   2. si eso salió bien, correrPropuestaF29: lo mismo que «Iniciar» (PPM,
+//      propuesta, «Guardar y declarar más tarde»). NUNCA envía.
+// Hasta F29_PARALELO empresas a la vez (4 si no se dice; tope 6). Cada empresa
+// entra con SU clave y escribe solo en SU declaración: nada se comparte entre
+// pantallas. Dos empresas con la misma clave de ingreso se esperan (candadoSii).
+// ---------------------------------------------------------------------------
+const procesos = new Map(); // org → estado del proceso masivo
+export const paraleloF29 = () => Math.min(6, Math.max(1, parseInt(process.env.F29_PARALELO, 10) || 4));
+// Lo que todavía se puede iniciar: lo avisado, declarado o vencido ya no.
+const ESTADOS_INICIABLES = ['pendiente', 'datos_listos', 'guardado'];
+
+/**
+ * El lote, con los pasos inyectables para probarlo sin el SII
+ * (qa/casos/f29-proceso-masivo.test.mjs). Llena `estado.filas` y los contadores.
+ */
+export const procesarLoteF29 = async (decls, reqCopia, estado, {
+    extraer = extraerUnaF29, propuesta = correrPropuestaF29, leerFila = async (id) => (await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [id])).rows[0],
+    paralelo = paraleloF29(), alAvanzar = () => {},
+} = {}) => {
+    const filas = new Map(estado.filas.map(f => [f.id, f]));
+    await enParalelo(decls, paralelo, async (d) => {
+        const fila = filas.get(d.id);
+        const fin = (etapa, extra = {}) => {
+            Object.assign(fila, { etapa, ...extra, fin: new Date().toISOString() });
+            estado.terminadas++;
+            if (etapa === 'error') estado.fallidas++;
+            alAvanzar(estado);
+        };
+        try {
+            fila.etapa = 'extrayendo';
+            fila.inicio = new Date().toISOString();
+            alAvanzar(estado);
+            const ex = await extraer(d, reqCopia, { honorariosSiempre: true, avisar: (t, nombre) => { fila.detalle = t; if (nombre) fila.razonSocial = nombre; } });
+            if (ex.nombre) fila.razonSocial = ex.nombre;
+            fila.reutilizada = Boolean(ex.reutilizada);
+            // Sin compras y ventas al día no se entra a la propuesta: el robot
+            // compararía con cifras viejas.
+            if (!ex.ok) return fin('error', { paso: 'extraer', motivo: ex.motivo, tipo: ex.tipo || null });
+
+            fila.etapa = 'sii';
+            fila.detalle = 'Entrando a «Declarar y Pagar F29»…';
+            alAvanzar(estado);
+            const fresca = await leerFila(d.id);
+            // El detalle de cada F29 muestra el avance del robot igual que con «Iniciar».
+            const lectura = { activo: true, detalle: fila.detalle, inicio: new Date().toISOString(), masivo: true };
+            lecturasPropuesta.set(d.id, lectura);
+            const espejo = setInterval(() => { fila.detalle = lectura.detalle; }, 1000);
+            try {
+                await propuesta(fresca || d, reqCopia, ex.cred, lectura);
+            } finally {
+                clearInterval(espejo);
+                lectura.activo = false;
+                lectura.fin = new Date().toISOString();
+                setTimeout(() => { if (lecturasPropuesta.get(d.id) === lectura) lecturasPropuesta.delete(d.id); }, GUARDAR_LECTURA_MS).unref?.();
+            }
+            if (lectura.error) return fin('error', { paso: 'sii', motivo: lectura.error, tipo: lectura.falla || null });
+            const g = lectura.guardadoSii;
+            if (g?.guardado) estado.guardadas++;
+            return fin('listo', {
+                total: lectura.total ?? null,
+                guardado: g?.guardado === true,
+                yaDeclarado: Boolean(lectura.yaDeclarado),
+                motivo: lectura.yaDeclarado ? 'El SII ya tiene este mes declarado.'
+                    : lectura.guardada ? 'El SII tiene un F29 guardado y no ofreció «Declara tu F29».'
+                    : g && !g.guardado ? (g.mensaje || 'No se guardó en el SII.') : null,
+                detalle: null,
+            });
+        } catch (e) {
+            console.error(`❌ [IVA] Proceso masivo, ${fila.razonSocial}:`, e.message);
+            return fin('error', { paso: fila.etapa === 'sii' ? 'sii' : 'extraer', motivo: e.message });
+        }
+    });
+    return estado;
+};
+
+export const procesarF29 = async (req, res) => {
+    try {
+        const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+        if (!ids.length || ids.length > 150) return res.status(400).json({ success: false, message: 'Elige entre 1 y 150 declaraciones.' });
+        const org = req.user?.organizacionId || 'null';
+        if (procesos.get(org)?.activo) return res.status(409).json({ success: false, message: 'Ya hay un proceso en el SII en curso: espera a que termine.' });
+        if (estadoSincronizacion.activo) {
+            return res.status(409).json({ success: false, message: `Ya hay una extracción del SII en curso${estadoSincronizacion.lanzadoPor ? ` (la lanzó ${estadoSincronizacion.lanzadoPor})` : ''}.` });
+        }
+        if (estadoRobot.activo) return res.status(409).json({ success: false, message: 'El facturador masivo está emitiendo en el SII. Espera a que termine.' });
+
+        const decls = [];
+        const omitidas = [];
+        for (const id of ids) {
+            const d = await filaPermitida(req, 'f29_declaracion', id);
+            if (!d) continue;
+            if (!ESTADOS_INICIABLES.includes(d.estado)) omitidas.push(d.id);
+            else if (lecturasPropuesta.get(d.id)?.activo) omitidas.push(d.id);
+            else decls.push(d);
+        }
+        if (!decls.length) return res.status(400).json({ success: false, message: 'Ninguna de las elegidas se puede iniciar (ya fueron avisadas o declaradas, o el robot ya está en ellas).' });
+
+        const { rows: nombres } = await pool.query(`SELECT id, razon_social FROM empresa WHERE id = ANY($1::uuid[])`, [decls.map(d => d.empresa_id)]);
+        const nombreDe = new Map(nombres.map(n => [n.id, n.razon_social]));
+        const paralelo = paraleloF29();
+        const estado = {
+            activo: true, total: decls.length, terminadas: 0, fallidas: 0, guardadas: 0, paralelo,
+            omitidas: omitidas.length, lanzadoPor: req.user?.nombre || null,
+            iniciado: new Date().toISOString(), terminado: null,
+            filas: decls.map(d => ({ id: d.id, empresaId: d.empresa_id, razonSocial: nombreDe.get(d.empresa_id) || d.empresa_id, periodo: periodoDeFila(d), etapa: 'en_cola' })),
+        };
+        procesos.set(org, estado);
+        // La misma marca que la extracción masiva: mientras corre, nadie lanza otra.
+        comenzarSincronizacion(req.user?.nombre || null);
+        estadoSincronizacion.total = decls.length;
+        const reqCopia = { user: { ...req.user } };
+        const alAvanzar = (e) => {
+            const enCurso = e.filas.filter(f => ['extrayendo', 'sii'].includes(f.etapa)).map(f => f.razonSocial);
+            avanzarSincronizacion('f29', e.terminadas, `Iniciando en el SII: ${e.terminadas} de ${e.total}${enCurso.length ? ` · ahora: ${enCurso.join(', ')}` : ''}`);
+        };
+
+        procesarLoteF29(decls, reqCopia, estado, { paralelo, alAvanzar })
+            .then(() => terminarSincronizacion(estado.fallidas === 0,
+                `F29 en el SII: ${estado.terminadas - estado.fallidas} listas (${estado.guardadas} guardadas), ${estado.fallidas} con error.`))
+            .catch((e) => terminarSincronizacion(false, 'El proceso en el SII se cortó por un error.', e.message))
+            .finally(() => { estado.activo = false; estado.terminado = new Date().toISOString(); });
+
+        await registrar(req, { modulo: 'iva', accion: 'propuesta_sii',
+            descripcion: `Inició en el SII ${decls.length} F29 (${paralelo} a la vez): extracción, honorarios y propuesta con «Guardar Formulario», sin enviar` });
+        return res.json({ success: true, iniciado: true, total: decls.length, omitidas: omitidas.length, progreso: estado });
+    } catch (error) {
+        console.error('❌ [IVA] Error lanzando el proceso en el SII:', error.message);
+        return res.status(500).json({ success: false, message: 'No se pudo iniciar el proceso en el SII.' });
+    }
+};
+
+export const progresoProcesoF29 = (req, res) =>
+    res.json({ success: true, progreso: procesos.get(req.user?.organizacionId || 'null') || null });
 
 // ---------------------------------------------------------------------------
 // PROBLEMAS DE LA EXTRACCIÓN · 16-11-2026
