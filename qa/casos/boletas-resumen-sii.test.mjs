@@ -29,11 +29,11 @@ import puppeteer from 'puppeteer';
 import { pool, cerrar } from '../arnes.mjs';
 import {
     esPantallaResumen, esTipoResumen, leerResumenDelDom, normalizarResumen,
-    resumenTieneDatos, etiquetaResumen, periodoTributario, fechaDelPeriodo, tipoDteDeNombre,
+    resumenTieneDatos, etiquetaResumen, periodoTributario, fechaDelPeriodo, tipoDteDeNombre, libroDeResumen,
 } from '../../src/lib/resumenRcv.js';
 import { guardarResumenDelMes } from '../../src/components/contabilidad/scripts/subir_documentos_db.mjs';
 import { cuadrarContraElPortal, escanearTablaDetalle } from '../../src/components/contabilidad/scripts/sincronizador_sii.mjs';
-import { mapearColumnas, columnasQueFaltan } from '../../src/lib/columnasRcv.js';
+import { mapearColumnas, columnasQueFaltan, libroDeEncabezados } from '../../src/lib/columnasRcv.js';
 
 const FIXTURES = path.join(process.cwd(), 'qa', 'casos', 'fixtures');
 const urlDe = (archivo) => pathToFileURL(path.join(FIXTURES, archivo)).href;
@@ -565,5 +565,38 @@ describe('Leer la tabla de detalle de verdad', () => {
         assert.equal(avisos.length, 1);
         assert.ok(/cambi[óo] de columnas/.test(avisos[0]), avisos[0]);
         assert.ok(avisos[0].includes('neto') && avisos[0].includes('total'), avisos[0]);
+    });
+});
+
+// ============================================================================
+// ANGHELLS 11-2026 (15-12-2026): el robot leía «Ventas» con la tabla de
+// COMPRAS a la vista y guardó 3 facturas de compra como ventas.
+// ============================================================================
+describe('Compras leídas como ventas (libro cruzado)', () => {
+    test('los encabezados dicen de qué libro es la tabla', () => {
+        assert.equal(libroDeEncabezados(['Tipo Compra', 'RUT Proveedor', 'Folio', 'Monto Neto', 'Monto IVA Recuperable', 'Monto Total']), 'Compra');
+        assert.equal(libroDeEncabezados(['Tipo Doc', 'Tipo Venta', 'Rut cliente', 'Razon Social', 'Folio', 'Monto Neto', 'Monto IVA', 'Monto Total']), 'Venta');
+        assert.equal(libroDeEncabezados(['Folio', 'Monto Neto', 'Monto Total']), null, 'sin pistas no se adivina');
+        assert.equal(libroDeEncabezados([]), null);
+    });
+    test('la pantalla de resumen dice de qué libro es', () => {
+        assert.equal(libroDeResumen('RESUMEN EN REGISTRO DE VENTA · Boleta exenta electrónica'), 'Venta');
+        assert.equal(libroDeResumen('Resumen en Registro de Compra'), 'Compra');
+        assert.equal(libroDeResumen('Detalle de documentos'), null);
+    });
+    test('la tabla de compras leída como «Venta»: no guarda NADA y pide leer el mes de nuevo', async () => {
+        await pagina.goto(urlDe('sii-detalle-compras-33.html'), { waitUntil: 'domcontentloaded' });
+        const docs = [];
+        await assert.rejects(
+            escanearTablaDetalle(pagina, docs, 2026, 11, 'Venta', 'Factura Electrónica (33)', []),
+            (e) => e.libroCruzado === true && e.reintentable === true && /mostró el registro de compras cuando el robot leía ventas/.test(e.message));
+        assert.equal(docs.length, 0, 'ni un documento de compra entra como venta');
+    });
+    test('la misma tabla leída como «Compra» se lee como siempre', async () => {
+        await pagina.goto(urlDe('sii-detalle-compras-33.html'), { waitUntil: 'domcontentloaded' });
+        const docs = [];
+        await escanearTablaDetalle(pagina, docs, 2026, 8, 'Compra', 'Factura Electrónica (33)', []);
+        assert.equal(docs.length, 6);
+        assert.ok(docs.every(d => d.Categoria === 'Compra'));
     });
 });

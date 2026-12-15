@@ -3,9 +3,21 @@ import { cerrarNavegador } from '../../facturacion/scripts/cerrarNavegador.mjs';
 // Boletas (39/41) y comprobantes de pago electrónico (48): el SII los declara
 // por TOTAL DEL MES, no documento por documento. Ver src/lib/resumenRcv.js.
 import {
-    esPantallaResumen, leerResumenDelDom, normalizarResumen, resumenTieneDatos, tipoDteDeNombre,
+    esPantallaResumen, leerResumenDelDom, normalizarResumen, resumenTieneDatos, tipoDteDeNombre, libroDeResumen,
 } from '../../../lib/resumenRcv.js';
-import { mapearColumnas, columnasQueFaltan } from '../../../lib/columnasRcv.js';
+import { mapearColumnas, columnasQueFaltan, libroDeEncabezados } from '../../../lib/columnasRcv.js';
+
+// ANGHELLS 11-2026 (15-12-2026): el robot leía «Ventas» y el SII todavía
+// mostraba COMPRAS; las facturas de compra quedaron como ventas. Si la tabla o
+// el resumen que se ve es del otro libro, no se guarda NADA de ese mes y se lee
+// de nuevo desde cero (reintentable); si vuelve a pasar, la extracción falla.
+export const errorLibroCruzado = (tipo, libro, mes, anio, docNombre) => {
+    const nombre = (t) => (t === 'Compra' ? 'compras' : 'ventas');
+    const e = new Error(`El SII mostró el registro de ${nombre(libro)} cuando el robot leía ${nombre(tipo)} (${docNombre}, ${mes}/${anio}). No se guardó nada de ese mes.`);
+    e.reintentable = true;
+    e.libroCruzado = true;
+    return e;
+};
 import { cerrarSesionSii } from '../../../utils/siiSesion.js';
 import { conCandadoSii } from '../../../utils/candadoSii.js';
 
@@ -408,6 +420,8 @@ async function escanearTablaResumen(page, masterData, anio, mes, tipo, avisos = 
             // completas de cualquier cliente que emita boletas: MR PASTA tenía
             // $34.080.032 en agosto y el sistema veía $38.815.
             const textoPantalla = await page.evaluate(() => document.body.innerText);
+            const libroResumen = esPantallaResumen(textoPantalla) ? libroDeResumen(textoPantalla) : null;
+            if (libroResumen && libroResumen !== tipo) throw errorLibroCruzado(tipo, libroResumen, mes, anio, nombreDoc);
             if (esPantallaResumen(textoPantalla)) {
                 const datos = await page.evaluate(leerResumenDelDom);
                 const registro = normalizarResumen(datos, {
@@ -561,6 +575,9 @@ export async function escanearTablaDetalle(page, masterData, anio, mes, tipo, do
         avisos.push(aviso);
         return;
     }
+
+    const libro = libroDeEncabezados(encabezados);
+    if (libro && libro !== tipo) throw errorLibroCruzado(tipo, libro, mes, anio, docNombre);
 
     const cols = mapearColumnas(encabezados);
     const faltan = columnasQueFaltan(cols);
@@ -795,7 +812,24 @@ async function seleccionarEmpresa(page, rutEmpresa) {
 // final y la guardaba bajo el empresaId solicitado. Datos de otra empresa en el
 // libro equivocado, sin ningún aviso.
 async function prepararYConsultarRCV(page, anio, mes, rutEmpresa) {
-    const puesto = await page.evaluate((a, m, rutObjetivo) => {
+    // SEMBRANDO UN SUEÑO 11-2026 (15-12-2026): «El SII no dejó elegir el
+    // período». Los desplegables aparecen antes que sus opciones: se espera
+    // (hasta 15 s) a que estén el mes y el año, y se reintenta hasta 3 veces.
+    const mm = String(mes).padStart(2, '0');
+    await page.waitForFunction((m, a) => {
+        const s = document.querySelectorAll('select');
+        return s.length >= 3 && [...s[1].options].some(o => o.value === m) && [...s[2].options].some(o => o.value === a);
+    }, { timeout: 15000, polling: 500 }, mm, String(anio)).catch(() => {});
+    let puesto = null;
+    for (let intento = 1; intento <= 3; intento++) {
+        puesto = await ponerRutYPeriodo(page, anio, mes, rutEmpresa);
+        if (puesto.mes === undefined || (Number(puesto.mes) === Number(mes) && Number(puesto.anio) === Number(anio))) break;
+        if (intento < 3) await new Promise(r => setTimeout(r, 2000));
+    }
+    await terminarDePreparar(page, anio, mes, rutEmpresa, puesto);
+}
+
+const ponerRutYPeriodo = (page, anio, mes, rutEmpresa) => page.evaluate((a, m, rutObjetivo) => {
         const selects = document.querySelectorAll('select');
         let textoRut = null;
 
@@ -814,8 +848,11 @@ async function prepararYConsultarRCV(page, anio, mes, rutEmpresa) {
         }
         if (selects[1]) { selects[1].value = m.toString().padStart(2, '0'); selects[1].dispatchEvent(new Event('change')); }
         if (selects[2]) { selects[2].value = a.toString(); selects[2].dispatchEvent(new Event('change')); }
-        return { textoRut, mes: selects[1]?.value, anio: selects[2]?.value };
+        const ofrece = (s) => (s ? [...s.options].map(o => o.value).filter(Boolean) : []);
+        return { textoRut, mes: selects[1]?.value, anio: selects[2]?.value, meses: ofrece(selects[1]), anios: ofrece(selects[2]) };
     }, anio, mes, rutEmpresa || null);
+
+async function terminarDePreparar(page, anio, mes, rutEmpresa, puesto) {
     const elegido = puesto.textoRut;
 
     // Si el portal quedó en otra empresa o en otro mes, seguir sería guardar
@@ -825,7 +862,9 @@ async function prepararYConsultarRCV(page, anio, mes, rutEmpresa) {
         throw new Error(`El SII no muestra a la empresa ${rutEmpresa} en la cuenta con la que se entró (quedó en ${elegido}).`);
     }
     if (puesto.mes !== undefined && (Number(puesto.mes) !== Number(mes) || Number(puesto.anio) !== Number(anio))) {
-        throw new Error(`El SII no dejó elegir el período ${mes}/${anio}.`);
+        const ofrecidos = puesto.meses?.length || puesto.anios?.length
+            ? ` Ofrece meses ${puesto.meses.join(', ') || 'ninguno'} y años ${puesto.anios.join(', ') || 'ninguno'}.` : ' No había opciones cargadas.';
+        throw new Error(`El SII no dejó elegir el período ${mes}/${anio} (se intentó 3 veces).${ofrecidos}`);
     }
 
     if (elegido) console.log(`   RUT consultado en el portal: ${elegido}`);
@@ -915,7 +954,7 @@ async function abrirPestanaRcv(page, cual, mes, anio) {
 }
 
 // Solo para las pruebas (qa/casos/sii-rcv-esperas.test.mjs), con páginas simuladas.
-export const _paraPruebas = { esperarFormularioRcv, abrirPestanaRcv, leerPantallaSii };
+export const _paraPruebas = { esperarFormularioRcv, abrirPestanaRcv, leerPantallaSii, prepararYConsultarRCV };
 
 /**
  * Mira la pestaña que está a la vista y CUENTA lo que hay, dejándolo en el log.

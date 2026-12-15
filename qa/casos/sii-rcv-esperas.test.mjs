@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { _paraPruebas } from '../../src/components/contabilidad/scripts/sincronizador_sii.mjs';
 
-const { esperarFormularioRcv, abrirPestanaRcv } = _paraPruebas;
+const { esperarFormularioRcv, abrirPestanaRcv, prepararYConsultarRCV } = _paraPruebas;
 let browser, page;
 before(async () => {
     browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
@@ -19,6 +19,25 @@ before(async () => {
 after(() => browser?.close());
 
 describe('Esperas del registro de compras y ventas', { timeout: 120000 }, () => {
+    // SEMBRANDO UN SUEÑO 11-2026 (15-12-2026): «El SII no dejó elegir el período».
+    const formularioPeriodo = (retrasoMs, meses = ['10', '11']) => `<body>
+        <select id="rut"><option value="65198387">65.198.387-8</option></select>
+        <select id="mes"></select><select id="anio"></select>
+        <script>setTimeout(() => {
+            for (const m of ${JSON.stringify(meses)}) document.getElementById('mes').add(new Option(m, m));
+            document.getElementById('anio').add(new Option('2026', '2026'));
+        }, ${retrasoMs});</script></body>`;
+    test('el mes y el año que llegan tarde se esperan y se eligen', async () => {
+        await page.setContent(formularioPeriodo(3000));
+        await prepararYConsultarRCV(page, 2026, 11, '65198387-8');
+        assert.deepEqual(await page.evaluate(() => [document.getElementById('mes').value, document.getElementById('anio').value]), ['11', '2026']);
+    });
+    test('si el SII no ofrece el mes, el error dice qué ofrece', async () => {
+        await page.setContent(formularioPeriodo(0, ['09', '10']));
+        await assert.rejects(prepararYConsultarRCV(page, 2026, 11, '65198387-8'),
+            /no dejó elegir el período 11\/2026 \(se intentó 3 veces\)\. Ofrece meses 09, 10 y años 2026/);
+    });
+
     test('la pestaña que aparece tarde (el SII lento) se espera y se abre', async () => {
         await page.setContent(`<body><script>
             setTimeout(() => {

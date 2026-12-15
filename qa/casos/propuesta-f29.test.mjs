@@ -315,6 +315,17 @@ describe('Robot de la propuesta F29 (copia local del SII)', () => {
         await page.close();
     });
 
+    test('con impuesto único en la app y sin [48] en el SII, lee pero NO guarda: no pisa el borrador (MR. PASTA 11-2026)', async () => {
+        const page = await abrir({ guardada: true });
+        const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema: { ...HM, impuesto_unico: 42702 } });
+        assert.equal(r.propuesta.habiaGuardada, true);
+        assert.equal(r.propuesta.guardadoSii.guardado, false);
+        assert.deepEqual(r.propuesta.guardadoSii.noCuadran, ['impuesto_unico']);
+        assert.match(r.propuesta.guardadoSii.mensaje, /impuesto único \[48\] \(sistema \$42\.702, SII \$0.*agrégalo a mano en el formulario del SII/);
+        assert.equal(await page.evaluate(() => window.__guardada || false), false, 'no apretó «Guardar Formulario»');
+        await page.close();
+    });
+
     test('si todo coincide con el SII, guarda', async () => {
         const page = await abrir();
         const r = await recorrerPropuesta(page, { mes: 11, anio: 2026, sistema: HM });
@@ -577,7 +588,7 @@ describe('Propuesta F29 · funciones puras', () => {
         } };
         const r = compararComprasVentas({ debito_fiscal: 3984319, credito_compras: 1783476, retencion_honorarios: 827440 }, propuesta);
         assert.equal(r.cuadra, true);
-        assert.deepEqual(r.filas.map(f => f.clave), ['ventas', 'compras', 'honorarios']);
+        assert.deepEqual(r.filas.map(f => f.clave), ['ventas', 'compras', 'honorarios', 'impuesto_unico']);
         const sinBoletas = compararComprasVentas({ debito_fiscal: 3984319, credito_compras: 1783476, retencion_honorarios: 0 }, propuesta);
         assert.equal(sinBoletas.cuadra, false, 'faltan las boletas de honorarios');
         assert.deepEqual(sinBoletas.noCuadran, ['honorarios']);
@@ -604,6 +615,34 @@ describe('Propuesta F29 · funciones puras', () => {
         assert.deepEqual(sinVentasSii.noCuadran, ['ventas'], 'tenemos ventas y el SII no trae el total');
         assert.equal(motivoParaNoGuardar({ debito_fiscal: 0, credito_compras: 0 }, { codigos: { 511: { valor: 0 } } }), null, 'sin movimiento no frena');
     });
+    test('impuesto único [48]: se compara con el SII y, si no coincide, el robot no guarda (MR. PASTA 11-2026)', () => {
+        // La propuesta real de MR. PASTA: trae 151 y no trae 48 (lo informa el empleador).
+        const propuesta = { codigos: { 538: { valor: 9866221 }, 511: { valor: 6477032 }, 151: { valor: 7198 }, 91: { valor: 3410416 } } };
+        const base = { debito_fiscal: 9866221, credito_compras: 6477032, retencion_honorarios: 7198 };
+        // Sin trabajadores en ningún lado: $0 contra $0, guarda como siempre.
+        assert.equal(motivoParaNoGuardar({ ...base, impuesto_unico: 0 }, propuesta), null);
+        assert.equal(compararComprasVentas({ ...base }, propuesta).cuadra, true, 'sin el campo cuenta como $0');
+        // La app tiene el impuesto único de las liquidaciones y el SII no: NO guarda
+        // (así no pisa lo que una persona escribió a mano en el borrador del SII).
+        const r = compararComprasVentas({ ...base, impuesto_unico: 42702 }, propuesta);
+        assert.deepEqual(r.noCuadran, ['impuesto_unico']);
+        assert.equal(r.filas[3].sii, 0);
+        assert.equal(r.filas[3].diferencia, 42702);
+        const freno = motivoParaNoGuardar({ ...base, impuesto_unico: 42702 }, propuesta);
+        assert.deepEqual(freno.noCuadran, ['impuesto_unico']);
+        assert.match(freno.mensaje, /el impuesto único \[48\] \(sistema \$42\.702, SII \$0, diferencia \+\$42\.702: el SII no lo trae en la propuesta: agrégalo a mano en el formulario del SII/);
+        // El SII lo trae (p. ej. desde un borrador) y la app no: no guarda y dice dónde cargarlo.
+        const conCuarentaYOcho = { codigos: { ...propuesta.codigos, 48: { glosa: 'Impuesto único', valor: 42702 } } };
+        const alReves = motivoParaNoGuardar({ ...base, impuesto_unico: 0 }, conCuarentaYOcho);
+        assert.match(alReves.mensaje, /sistema \$0, SII \$42\.702.*cárgalo desde las liquidaciones o escríbelo en Cálculo → PPM y retenciones/);
+        // Los dos con el mismo monto: cuadra y guarda.
+        assert.equal(motivoParaNoGuardar({ ...base, impuesto_unico: 42702 }, conCuarentaYOcho), null);
+        assert.deepEqual(compararComprasVentas({ ...base, impuesto_unico: 42702 }, conCuarentaYOcho).filas[3].detalle, [{ codigo: '48', glosa: 'Impuesto único', valor: 42702 }]);
+        // Junto con otra diferencia: un solo mensaje con las dos.
+        const dos = motivoParaNoGuardar({ ...base, retencion_honorarios: 0, impuesto_unico: 42702 }, propuesta);
+        assert.deepEqual(dos.noCuadran, ['honorarios', 'impuesto_unico']);
+    });
+
     test('con lo del SII, nuestro F29 da lo mismo que la propuesta (Entre Planchas 11-2026)', () => {
         const entrada = { ventas_netas: 20970085, ventas_exentas: 0, debito_fiscal: 3984319, credito_compras: 1783476,
             remanente_anterior: 1137167, utm_anterior: 68000, utm_actual: 68300, tasa_ppm: 0.125,

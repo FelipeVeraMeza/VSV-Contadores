@@ -110,6 +110,37 @@ describe('Proceso masivo (pasos falsos)', () => {
         assert.equal(avances.at(-1), 6);
     });
 
+    test('la extracción falla por el SII: igual entra al F29 y guarda si coincide; sin clave o clave mala, no (SEMBRANDO UN SUEÑO 11-2026)', async () => {
+        const extraer = async (d) => {
+            if (d.id === 'd0') return { ok: false, nombre: 'SEMBRANDO', motivo: 'El SII no dejó elegir el período 11/2026.', tipo: 'otro' };
+            if (d.id === 'd1') return { ok: false, nombre: 'SUHOUSE', motivo: 'No se puede extraer de SUHOUSE: falta la clave del SII.', tipo: 'sin_clave' };
+            if (d.id === 'd2') return { ok: false, nombre: 'APRENDIZAJE', motivo: 'El SII respondió: la clave no es correcta.', tipo: 'clave' };
+            if (d.id === 'd3') return { ok: false, nombre: 'OTRA', motivo: 'El SII se cortó.', tipo: 'otro' };
+            return { ok: true, nombre: d.empresa_id, cred: { empresa: d.empresa_id } };
+        };
+        const entraron = [];
+        const propuesta = async (fila, _r, cred, lectura) => { entraron.push([fila.id, cred.empresa]); lectura.total = 0; lectura.guardadoSii = { guardado: true }; };
+        const credencialesParaSeguir = async (d) => (d.id === 'd3'
+            ? { ok: false, motivo: 'Falta la clave del SII.', tipo: 'sin_clave' }
+            : { ok: true, cred: { empresa: d.empresa_id }, nombre: `NOMBRE ${d.empresa_id}`, reutilizada: true });
+        const estado = estadoNuevo();
+        await procesarLoteF29(decls, { user: {} }, estado, { extraer, propuesta, credencialesParaSeguir,
+            leerFila: async (id) => decls.find(d => d.id === id), marcarGuardado: async () => 'guardado', paralelo: 2 });
+        const f = Object.fromEntries(estado.filas.map(x => [x.id, x]));
+        // SEMBRANDO: falló la extracción, entró igual con SU clave, guardó y lo avisa.
+        assert.deepEqual([f.d0.etapa, f.d0.guardado, f.d0.estadoApp], ['listo', true, 'guardado']);
+        assert.match(f.d0.avisoApp, /No se pudo extraer \(El SII no dejó elegir el período 11\/2026\.\); se entró igual al SII/);
+        assert.equal(f.d0.razonSocial, 'SEMBRANDO');
+        assert.ok(entraron.some(([id, emp]) => id === 'd0' && emp === 'emp-A'), 'con la clave de su empresa');
+        // Sin clave o con la clave mala: no se entra.
+        assert.deepEqual([f.d1.etapa, f.d1.tipo], ['error', 'sin_clave']);
+        assert.deepEqual([f.d2.etapa, f.d2.tipo], ['error', 'clave']);
+        // Si tampoco hay credenciales para seguir, queda el error original de la extracción.
+        assert.deepEqual([f.d3.etapa, f.d3.paso, f.d3.motivo], ['error', 'extraer', 'El SII se cortó.']);
+        assert.deepEqual(entraron.map(([id]) => id).sort(), ['d0', 'd4', 'd5']);
+        assert.equal(f.d4.avisoApp, null, 'sin falla de extracción no hay aviso');
+    });
+
     test('si un paso lanza, esa empresa queda con error y las demás siguen', async () => {
         const extraer = async (d) => { if (d.id === 'd0') throw new Error('se cayó la base'); return { ok: true, cred: {} }; };
         const propuesta = async (_f, _r, _c, lectura) => { lectura.guardadoSii = { guardado: true }; };

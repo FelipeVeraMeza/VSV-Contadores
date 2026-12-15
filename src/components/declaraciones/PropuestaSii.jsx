@@ -198,10 +198,10 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
             {rcv && (
                 <div className="mb-3 rounded-lg border border-[#efe8dd]">
                     <div className="flex items-center gap-3 px-3 py-1.5 border-b border-[#f5f0e8] text-[12px]">
-                        <span className="flex-1 font-medium text-slate-800">Ventas, compras y honorarios contra el SII</span>
+                        <span className="flex-1 font-medium text-slate-800">Ventas, compras, honorarios e impuesto único contra el SII</span>
                         <span className={rcv.sinDato ? 'text-slate-500' : rcv.cuadra ? 'text-emerald-700' : 'text-red-700 font-medium'}>
                             {rcv.cuadra ? 'Coinciden'
-                                : rcv.noCuadran.length ? `No coinciden: revisar ${rcv.noCuadran.map(k => ({ ventas: 'las ventas', compras: 'las compras', honorarios: 'las boletas de honorarios' })[k]).join(', ')}`
+                                : rcv.noCuadran.length ? `No coinciden: revisar ${rcv.noCuadran.map(k => ({ ventas: 'las ventas', compras: 'las compras', honorarios: 'las boletas de honorarios', impuesto_unico: 'el impuesto único [48]' })[k]).join(', ')}`
                                     : 'La propuesta no trae todos los totales'}
                         </span>
                     </div>

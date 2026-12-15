@@ -71,9 +71,9 @@ const resultado = (f) => {
     if (f.etapa !== 'listo') return { texto: f.detalle || '', tono: 'text-slate-500' };
     if (f.yaDeclarado) return { texto: f.motivo, tono: 'text-slate-600' };
     if (f.sinInformacion) return { texto: f.motivo, tono: 'text-amber-800' };
-    if (f.guardado && f.avisoApp) return { texto: f.avisoApp, tono: 'text-amber-800' };
-    if (f.guardado) return { texto: `Guardado en el SII, sin enviar, y «Guardado» en la app${f.total != null ? ` · total ${clp(f.total)}` : ''}`, tono: 'text-emerald-700' };
-    return { texto: `No se guardó: ${f.motivo || 'revisa el detalle'}`, tono: 'text-amber-800' };
+    const aviso = f.avisoApp ? ` · ${f.avisoApp}` : '';
+    if (f.guardado) return { texto: `Guardado en el SII, sin enviar${f.estadoApp ? ', y «Guardado» en la app' : ''}${f.total != null ? ` · total ${clp(f.total)}` : ''}${aviso}`, tono: f.avisoApp ? 'text-amber-800' : 'text-emerald-700' };
+    return { texto: `No se guardó: ${f.motivo || 'revisa el detalle'}${aviso}`, tono: 'text-amber-800' };
 };
 
 export const PanelProcesoSii = ({ progreso, onAbrir, onCerrar }) => {

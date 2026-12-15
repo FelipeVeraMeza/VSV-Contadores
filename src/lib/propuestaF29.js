@@ -111,6 +111,12 @@ export const TOLERANCIA_RCV = 10;
 const DETALLE_VENTAS = ['502', '111', '759'];
 const DETALLE_COMPRAS = ['520', '528'];
 const DETALLE_HONORARIOS = ['151'];
+// Impuesto único de los trabajadores (48). La propuesta del SII NO lo trae: lo
+// informa el empleador (0 de 159 propuestas de 11-2026). MR. PASTA 11-2026
+// (15-12-2026): Felipe lo agregó a mano en el SII y el robot, al guardar la
+// propuesta nueva, lo habría dejado fuera. Felipe: «lee y compara con lo de
+// nosotros… y nosotros manualmente al final podemos cuadrar».
+const DETALLE_IMPUESTO_UNICO = ['48'];
 
 export const compararComprasVentas = (d = {}, propuesta = null) => {
     const c = propuesta?.codigos || {};
@@ -118,6 +124,7 @@ export const compararComprasVentas = (d = {}, propuesta = null) => {
     const siiCompras = v('511') ?? (v('520') !== null ? (v('520') || 0) - (v('528') || 0) : null);
     // Sin la línea 151 en una propuesta que sí trae códigos, el SII no ve retenciones.
     const siiHonorarios = v('151') ?? (Object.keys(c).length ? 0 : null);
+    const siiImpuestoUnico = v('48') ?? (Object.keys(c).length ? 0 : null);
     const fila = (clave, glosa, nuestro, sii, codigos) => {
         const n = Math.round(Number(nuestro) || 0);
         const diferencia = sii === null ? null : n - sii;
@@ -131,6 +138,7 @@ export const compararComprasVentas = (d = {}, propuesta = null) => {
         fila('ventas', 'Ventas · IVA débito', d.debito_fiscal, v('538'), DETALLE_VENTAS),
         fila('compras', 'Compras · IVA crédito (facturas − notas de crédito)', d.credito_compras, siiCompras, DETALLE_COMPRAS),
         fila('honorarios', 'Honorarios · retención de las boletas recibidas', d.retencion_honorarios, siiHonorarios, DETALLE_HONORARIOS),
+        fila('impuesto_unico', 'Impuesto único de los trabajadores', d.impuesto_unico, siiImpuestoUnico, DETALLE_IMPUESTO_UNICO),
     ];
     const conDato = filas.filter(f => f.cuadra !== null);
     const noCuadran = filas.filter(f => f.cuadra === false).map(f => f.clave);
@@ -142,7 +150,13 @@ export const compararComprasVentas = (d = {}, propuesta = null) => {
 };
 
 const pesos = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-CL');
-const NOMBRE_FILA = { ventas: 'las ventas', compras: 'las compras', honorarios: 'los honorarios' };
+const NOMBRE_FILA = { ventas: 'las ventas', compras: 'las compras', honorarios: 'los honorarios', impuesto_unico: 'el impuesto único [48]' };
+// Cómo se cuadra a mano el impuesto único: el robot no escribe códigos en el SII.
+const comoCuadrarImpuestoUnico = (f) => (f.sii === 0
+    ? 'el SII no lo trae en la propuesta: agrégalo a mano en el formulario del SII, guarda y márcalo guardado en la app'
+    : f.nuestro === 0
+        ? 'en la app está en $0: cárgalo desde las liquidaciones o escríbelo en Cálculo → PPM y retenciones'
+        : 'revisa las liquidaciones del mes y deja el mismo monto en la app y en el SII');
 
 /**
  * Decisión de Felipe (14-12-2026): si ventas, compras u honorarios no
@@ -157,7 +171,7 @@ export const motivoParaNoGuardar = (sistema, propuesta) => {
     if (!malas.length) return null;
     const detalle = malas.map(f => f.sii === null
         ? `${NOMBRE_FILA[f.clave]} (sistema ${pesos(f.nuestro)}, el SII no trae el total)`
-        : `${NOMBRE_FILA[f.clave]} (sistema ${pesos(f.nuestro)}, SII ${pesos(f.sii)}, diferencia ${f.diferencia > 0 ? '+' : '−'}${pesos(Math.abs(f.diferencia))})`);
+        : `${NOMBRE_FILA[f.clave]} (sistema ${pesos(f.nuestro)}, SII ${pesos(f.sii)}, diferencia ${f.diferencia > 0 ? '+' : '−'}${pesos(Math.abs(f.diferencia))}${f.clave === 'impuesto_unico' ? `: ${comoCuadrarImpuestoUnico(f)}` : ''})`);
     return {
         noCuadran: malas.map(f => f.clave),
         mensaje: `no coinciden ${detalle.join('; ')}. Corrige los datos y vuelve a apretar «Iniciar».`,

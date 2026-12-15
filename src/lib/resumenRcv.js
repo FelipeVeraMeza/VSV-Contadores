@@ -51,6 +51,12 @@ export const tipoDteDeNombre = (nombre) => {
 export const esPantallaResumen = (textoDeLaPagina) =>
     /RESUMEN\s+EN\s+REGISTRO\s+DE\s+(VENTA|COMPRA)/i.test(String(textoDeLaPagina ?? ''));
 
+/** De qué libro es la pantalla de resumen: 'Venta', 'Compra' o null. */
+export const libroDeResumen = (textoDeLaPagina) => {
+    const m = /RESUMEN\s+EN\s+REGISTRO\s+DE\s+(VENTA|COMPRA)/i.exec(String(textoDeLaPagina ?? ''));
+    return m ? (m[1].toUpperCase() === 'VENTA' ? 'Venta' : 'Compra') : null;
+};
+
 /**
  * Lee el formulario del resumen. SE EJECUTA DENTRO DE LA PÁGINA (page.evaluate),
  * así que no puede usar nada de fuera: va todo adentro a propósito.

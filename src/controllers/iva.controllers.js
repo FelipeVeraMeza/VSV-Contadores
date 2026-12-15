@@ -1635,6 +1635,11 @@ const extraerUnaF29 = async (d, reqCopia, { forzar = false, honorariosSiempre = 
         // «estas tienen la clave mala» y ofrecer cambiarla ahí mismo.
         const tipo = tipoFallaExtraccion(e.message);
         await anotarF29(null, d.id, reqCopia, { tipo: 'extraccion', desde: d.estado, hasta: d.estado, motivo: e.message, detalle: { error: true, falla: tipo } }).catch(() => {});
+        // Sin clave no hubo credenciales de dónde sacar el nombre: el panel
+        // mostraba el id de la empresa (SUHOUSE 11-2026, 15-12-2026).
+        if (nombre === d.empresa_id) {
+            nombre = (await pool.query(`SELECT razon_social FROM empresa WHERE id = $1`, [d.empresa_id]).catch(() => ({ rows: [] }))).rows[0]?.razon_social || nombre;
+        }
         return { ok: false, nombre, motivo: e.message, tipo };
     }
 };
@@ -1766,6 +1771,7 @@ export const marcarGuardadoPorRobot = async (id, req) => {
 export const procesarLoteF29 = async (decls, reqCopia, estado, {
     extraer = extraerUnaF29, propuesta = correrPropuestaF29, leerFila = async (id) => (await pool.query(`SELECT * FROM f29_declaracion WHERE id = $1`, [id])).rows[0],
     paralelo = paraleloF29(), alAvanzar = () => {}, marcarGuardado = marcarGuardadoPorRobot,
+    credencialesParaSeguir = (d, req) => soloCredencialesF29(d, req),
 } = {}) => {
     const filas = new Map(estado.filas.map(f => [f.id, f]));
     await enParalelo(decls, paralelo, async (d) => {
@@ -1780,11 +1786,22 @@ export const procesarLoteF29 = async (decls, reqCopia, estado, {
             fila.etapa = 'extrayendo';
             fila.inicio = new Date().toISOString();
             alAvanzar(estado);
-            const ex = await extraer(d, reqCopia, { honorariosSiempre: true, avisar: (t, nombre) => { fila.detalle = t; if (nombre) fila.razonSocial = nombre; } });
+            let ex = await extraer(d, reqCopia, { honorariosSiempre: true, avisar: (t, nombre) => { fila.detalle = t; if (nombre) fila.razonSocial = nombre; } });
             if (ex.nombre) fila.razonSocial = ex.nombre;
             fila.reutilizada = Boolean(ex.reutilizada);
-            // Sin compras y ventas al día no se entra a la propuesta: el robot
-            // compararía con cifras viejas.
+            // La extracción falló por el SII (no por la clave): igual se entra a
+            // «Declarar y Pagar F29» con lo que hay (Felipe, 15-12-2026: «al tener
+            // 0 igual debe guardar»; SEMBRANDO UN SUEÑO 11-2026). Es seguro: si
+            // las cifras del SII no coinciden con las nuestras, el robot no guarda.
+            // Sin clave o con la clave mala no hay cómo entrar: ahí se detiene.
+            let avisoExtraccion = null;
+            if (!ex.ok && !['clave', 'sin_clave', 'datos'].includes(ex.tipo)) {
+                const solo = await credencialesParaSeguir(d, reqCopia);
+                if (solo.ok) {
+                    avisoExtraccion = `No se pudo extraer (${ex.motivo}); se entró igual al SII con las cifras que ya tenía la app.`;
+                    ex = { ...solo, nombre: ex.nombre || solo.nombre };
+                }
+            }
             if (!ex.ok) return fin('error', { paso: 'extraer', motivo: ex.motivo, tipo: ex.tipo || null });
 
             fila.etapa = 'sii';
@@ -1803,7 +1820,7 @@ export const procesarLoteF29 = async (decls, reqCopia, estado, {
                 lectura.fin = new Date().toISOString();
                 setTimeout(() => { if (lecturasPropuesta.get(d.id) === lectura) lecturasPropuesta.delete(d.id); }, GUARDAR_LECTURA_MS).unref?.();
             }
-            if (lectura.error) return fin('error', { paso: 'sii', motivo: lectura.error, tipo: lectura.falla || null });
+            if (lectura.error) return fin('error', { paso: 'sii', motivo: avisoExtraccion ? `${lectura.error} (${avisoExtraccion})` : lectura.error, tipo: lectura.falla || null });
             const g = lectura.guardadoSii;
             let estadoApp = null, avisoApp = null;
             if (g?.guardado) {
@@ -1813,7 +1830,7 @@ export const procesarLoteF29 = async (decls, reqCopia, estado, {
                 }
             }
             return fin('listo', {
-                estadoApp, avisoApp,
+                estadoApp, avisoApp: [avisoExtraccion, avisoApp].filter(Boolean).join(' ') || null,
                 total: lectura.total ?? null,
                 guardado: g?.guardado === true,
                 yaDeclarado: Boolean(lectura.yaDeclarado),

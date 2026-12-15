@@ -57,6 +57,24 @@ const NOMBRES = {
 };
 
 /**
+ * DE QUÉ LIBRO ES LA TABLA, según sus encabezados: 'Compra', 'Venta' o null.
+ *
+ * ANGHELLS 11-2026 (15-12-2026): el robot leía «Ventas» pero el SII todavía
+ * mostraba la tabla de COMPRAS, y las 3 facturas de compra quedaron guardadas
+ * como ventas (débito $13.028 que en el SII es crédito). Las dos tablas se
+ * distinguen por sus palabras: compras dice «Tipo Compra», «RUT Proveedor» y
+ * «Monto IVA Recuperable»; ventas, «Tipo Venta» y «Rut cliente».
+ */
+export const libroDeEncabezados = (encabezados = []) => {
+    const norm = encabezados.map(normalizarEncabezado);
+    const tiene = (...nombres) => nombres.some(n => norm.includes(n));
+    const compra = tiene('tipo compra', 'rut proveedor', 'razon social proveedor', 'monto iva recuperable');
+    const venta = tiene('tipo venta', 'rut cliente', 'razon social cliente');
+    if (compra === venta) return null;
+    return compra ? 'Compra' : 'Venta';
+};
+
+/**
  * Devuelve {campo: índice de columna} para los encabezados de una tabla.
  * Lo que no esté, no aparece: el que llama decide si puede seguir sin eso.
  */
