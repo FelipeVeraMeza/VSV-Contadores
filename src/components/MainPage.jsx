@@ -255,31 +255,31 @@ function MainPage() {
   // del menú es comodidad, no seguridad.
   // =========================================
   const modules = [
-    { id: 'dashboard', path: '/dashboard', name: 'Dashboard', icon: LayoutDashboard, color: 'from-emerald-500 to-green-500' },
-    { id: 'CRM', path: '/CRM', name: 'CRM', icon: Package, color: 'from-pink-500 to-rose-500', sub: subCRM },
-    { id: 'oficinaVirtual', path: '/oficina-virtual-admin', name: 'Oficina Virtual', icon: Building2, color: 'from-emerald-500 to-green-600', sub: subOficinaVirtual },
+    { id: 'dashboard', path: '/dashboard', name: 'Dashboard', icon: LayoutDashboard },
+    { id: 'CRM', path: '/CRM', name: 'CRM', icon: Package, sub: subCRM },
+    { id: 'oficinaVirtual', path: '/oficina-virtual-admin', name: 'Oficina Virtual', icon: Building2, sub: subOficinaVirtual },
     // Todo lo que sale hacia el cliente, junto: antes el correo colgaba del CRM
     // y el correo masivo del facturador, así que «¿qué le mandamos?» obligaba a
     // mirar en dos módulos distintos.
-    { id: 'comunicaciones', path: '/comunicaciones', name: 'Comunicaciones', icon: Megaphone, color: 'from-sky-500 to-blue-600', sub: subComunicaciones },
+    { id: 'comunicaciones', path: '/comunicaciones', name: 'Comunicaciones', icon: Megaphone, sub: subComunicaciones },
     // Los tickets cruzan todos los módulos, no son "algo del CRM": van al mismo
     // nivel que Contabilidad o Facturación. El id y la ruta siguen diciendo
     // `tareas` porque así se guardaron las notificaciones y los enlaces.
-    { id: 'tareas', path: '/tareas', name: 'Tickets', icon: TicketIcon, color: 'from-violet-500 to-purple-600', sub: subTareas },
-    { id: 'contabilidad', path: '/contabilidad', name: 'Contabilidad', icon: Calculator, color: 'from-green-500 to-emerald-500', sub: subContabilidad },
-    { id: 'rrhh', path: '/rrhh', name: 'Recursos Humanos', icon: Users, color: 'from-purple-500 to-violet-500', sub: subRRHH },
-    { id: 'facturacion', path: '/facturacion', name: 'Facturación SII', icon: FileText, color: 'from-orange-500 to-red-500', sub: subFacturacion },
+    { id: 'tareas', path: '/tareas', name: 'Tickets', icon: TicketIcon, sub: subTareas },
+    { id: 'contabilidad', path: '/contabilidad', name: 'Contabilidad', icon: Calculator, sub: subContabilidad },
+    { id: 'rrhh', path: '/rrhh', name: 'Recursos Humanos', icon: Users, sub: subRRHH },
+    { id: 'facturacion', path: '/facturacion', name: 'Facturación SII', icon: FileText, sub: subFacturacion },
     // DECLARACIONES MENSUALES · 20-10-2026. El F29 y Previred de cada cliente,
     // del dato al pago. Cada sub-página se recorta con el permiso de su módulo
     // de origen (Contabilidad y RRHH), igual que en el servidor.
-    ...(subDeclaraciones.length ? [{ id: 'declaraciones', path: '/declaraciones', name: 'Declaraciones', icon: ClipboardCheck, color: 'from-teal-500 to-emerald-600', sub: subDeclaraciones }] : []),
-    { id: 'operacionRenta', path: '/operacion-renta', name: 'Operación Renta', icon: FileBarChart, color: 'from-teal-500 to-cyan-600', sub: subOperacionRenta },
-    { id: 'bancos', path: '/bancos', name: 'Bancos', icon: Landmark, color: 'from-indigo-500 to-blue-600' },
-    { id: 'admin', path: '/admin', name: 'Administración', icon: ShieldCheck, color: 'from-yellow-500 to-amber-500' },
+    ...(subDeclaraciones.length ? [{ id: 'declaraciones', path: '/declaraciones', name: 'Declaraciones', icon: ClipboardCheck, sub: subDeclaraciones }] : []),
+    { id: 'operacionRenta', path: '/operacion-renta', name: 'Operación Renta', icon: FileBarChart, sub: subOperacionRenta },
+    { id: 'bancos', path: '/bancos', name: 'Bancos', icon: Landmark },
+    { id: 'admin', path: '/admin', name: 'Administración', icon: ShieldCheck },
     // DOCUMENTACION · como funciona cada modulo. Va antes de Mi Perfil y
     // despues de Administracion: es referencia, no operacion diaria.
-    { id: 'documentacion', path: '/documentacion', name: 'Documentación', icon: BookOpen, color: 'from-slate-500 to-slate-700' },
-    { id: 'perfil', path: '/perfil', name: 'Mi Perfil', icon: UserCircle, color: 'from-cyan-500 to-blue-600' },
+    { id: 'documentacion', path: '/documentacion', name: 'Documentación', icon: BookOpen },
+    { id: 'perfil', path: '/perfil', name: 'Mi Perfil', icon: UserCircle },
   ];
 
   // Qué módulos tiene habilitados este usuario. `user.modulos` viene del login.
@@ -335,7 +335,7 @@ function MainPage() {
     <LlamadaProvider>
       {/* El cliente conoce a su contador como Simple Pyme, no como «VSV Pro». */}
       <Helmet><title>{esCliente ? MARCA_CLIENTE.tituloPestana : 'Octopus | Sistema Contable'}</title></Helmet>
-      <div className="flex h-screen overflow-hidden bg-gradient-to-br from-[#fdfcf9] via-[#f4eee3] to-[#eadfce] font-sans">
+      <div className="flex h-screen overflow-hidden bg-[#f7f5f0] font-sans">
         
         {/* Fondo oscuro detrás del menú en teléfono.
             El menú se abre encima del contenido, pero antes no había forma de
@@ -373,8 +373,8 @@ function MainPage() {
               {/* Encabezado: logo + botón para colapsar el panel */}
               <div className={`flex items-center ${rail ? 'justify-center' : 'justify-between'} gap-2 h-[68px] px-4 border-b border-[#efe8dd] flex-shrink-0`}>
                 {!rail && (
-                  <h1 className="text-[#1a1c1e] font-black text-lg flex items-center gap-2 italic uppercase tracking-tighter min-w-0">
-                    <ShieldCheck className="text-[#199b4d] h-6 w-6 flex-shrink-0" />{/* pr-1: la cursiva inclina la última letra fuera de la caja y `truncate` la cortaba («VSV PR», hoy «Octopu»). */}<span className="truncate pr-1">{esCliente ? MARCA_CLIENTE.nombre : 'Octopus'}</span>
+                  <h1 className="text-slate-900 font-semibold text-[17px] flex items-center gap-2 tracking-[-0.01em] min-w-0">
+                    <ShieldCheck className="text-[#199b4d] h-6 w-6 flex-shrink-0" /><span className="truncate">{esCliente ? MARCA_CLIENTE.nombre : 'Octopus'}</span>
                   </h1>
                 )}
                 <button onClick={toggleRail} title={rail ? 'Expandir panel' : 'Colapsar panel'}
@@ -384,7 +384,7 @@ function MainPage() {
               </div>
 
               {/* Navegación (con scroll propio) */}
-              <nav className="flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar p-3 space-y-1.5">
+              <nav className="flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar p-3 space-y-0.5">
                 {menu.map((m) => {
                   const Icon = m.icon;
                   // `m.path` puede traer ?sub= (la entrada directa del cliente).
@@ -406,13 +406,20 @@ function MainPage() {
                           else { navigate(m.path); if (windowWidth < 1024) setSidebarOpen(false); }
                         }}
                         title={rail ? m.name : undefined}
-                        className={`w-full flex items-center ${rail ? 'justify-center' : 'justify-between'} px-3 py-3 rounded-xl transition-all ${
-                          isActive ? `bg-gradient-to-r ${m.color} text-white shadow-lg shadow-emerald-500/25` : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                        // EL ACTIVO ES IGUAL EN TODOS LOS MÓDULOS (16-12-2026).
+                        // Cada módulo tenía su degradé —el CRM rosado, Facturación
+                        // naranja-rojo, RRHH morado— con sombra de color: el menú
+                        // cambiaba de color según dónde uno estuviera y el rosado
+                        // no aparecía en ninguna otra parte del sistema. Ahora el
+                        // activo es un fondo verde muy suave con una línea a la
+                        // izquierda, el mismo para todos (auditoría de diseño, regla 4).
+                        className={`w-full flex items-center ${rail ? 'justify-center' : 'justify-between'} px-3 h-10 rounded-lg transition-colors ${
+                          isActive ? 'bg-[#effaf3] text-[#126535] shadow-[inset_3px_0_0_#199b4d]' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                         }`}
                       >
                         <span className={`flex items-center min-w-0 ${rail ? '' : 'space-x-3'}`}>
                           <Icon className="h-5 w-5 flex-shrink-0" />
-                          {!rail && <span className="font-bold uppercase text-[11px] tracking-wider leading-tight text-left truncate">{m.name}</span>}
+                          {!rail && <span className={`text-[13.5px] leading-tight text-left truncate ${isActive ? 'font-semibold' : 'font-medium'}`}>{m.name}</span>}
                         </span>
                         {!rail && tieneSub && <ChevronDown className={`h-4 w-4 flex-shrink-0 transition-transform ${expandido ? 'rotate-180' : ''}`} />}
                       </button>
@@ -423,7 +430,7 @@ function MainPage() {
                           {expandido && (
                             <motion.div
                               initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
-                              className="overflow-hidden ml-3 mt-1 border-l border-[#efe8dd] pl-2 space-y-0.5"
+                              className="overflow-hidden ml-5 my-1 border-l border-[#ebe5da] pl-2 space-y-0.5"
                             >
                               {m.sub.map((s) => {
                                 const SubIcon = s.icon;
@@ -431,9 +438,9 @@ function MainPage() {
                                 return (
                                   <button key={s.id}
                                     onClick={() => { navigate(`${m.path}?sub=${s.id}`); if (windowWidth < 1024) setSidebarOpen(false); }}
-                                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg transition-all text-left ${subActive ? 'bg-emerald-50 text-[#199b4d]' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'}`}>
+                                    className={`w-full flex items-center gap-2.5 px-3 h-8 rounded-md transition-colors text-left ${subActive ? 'bg-[#effaf3] text-[#126535] font-medium' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'}`}>
                                     <SubIcon className="h-4 w-4 flex-shrink-0" />
-                                    <span className="font-bold uppercase text-[10px] tracking-wider truncate">{s.name}</span>
+                                    <span className="text-[13px] truncate">{s.name}</span>
                                   </button>
                                 );
                               })}
@@ -495,9 +502,9 @@ function MainPage() {
               <AvisoFacturacion />
               </>)}
               <div className="hidden md:block text-right mr-2">
-                <p className="text-[#1a1c1e] text-sm font-bold italic uppercase">{user?.nombre}</p>
+                <p className="text-slate-900 text-[13px] font-semibold">{user?.nombre}</p>
                 {/* El rol sirve para distinguir al equipo; al cliente «CLIENTE» no le dice nada. */}
-                {!esCliente && <p className="text-[9px] font-black uppercase text-[#199b4d] tracking-widest">{user?.rol}</p>}
+                {!esCliente && <p className="text-[11.5px] text-slate-500">{user?.rol}</p>}
               </div>
               <Button variant="ghost" size="icon" onClick={logout} className="h-9 w-9 sm:h-10 sm:w-10 text-slate-400 hover:text-red-500"><LogOut /></Button>
             </div>
