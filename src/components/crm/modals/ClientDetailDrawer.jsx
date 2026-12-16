@@ -642,11 +642,28 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
     if (f29Up === 'PENDIENTE') recordatorios.push({ t: `F29 de ${mesF29} pendiente de declarar`, tone: 'amber' });
     if (Number(dtAtrasados) > 0) recordatorios.push({ t: `${dtAtrasados} trámite(s) DT atrasado(s)`, tone: 'amber' });
     if (ticketsAbiertos > 0) recordatorios.push({ t: `${ticketsAbiertos} ticket(s) abierto(s)`, tone: 'sky' });
+    // Mismos colores que sistema/Estado.jsx: rojo vencido, ámbar pendiente,
+    // azul en proceso. Sin borde: el fondo suave basta para distinguirlos.
     const toneCls = {
-        red: 'text-red-600 bg-red-500/10 border-red-500/30',
-        amber: 'text-amber-700 bg-amber-500/10 border-amber-500/30',
-        sky: 'text-sky-700 bg-sky-500/10 border-sky-500/30',
+        red: 'text-red-700 bg-red-50',
+        amber: 'text-amber-800 bg-amber-50',
+        sky: 'text-blue-700 bg-blue-50',
     };
+    const toneDot = { red: 'bg-red-500', amber: 'bg-amber-500', sky: 'bg-blue-500' };
+
+    // ESTILO DE LA FICHA (16-12-2026). Antes cada sección tenía su color
+    // —índigo el plan, verde la operación, azul las claves, morado la renta,
+    // celeste la DT— y el título de cada una en ese color. El color no decía
+    // nada sobre los datos y la ficha se veía como un muestrario. Ahora todas
+    // las secciones son iguales y el color queda para los estados.
+    const BOTON_CHICO = 'flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-[#e8e2d6] bg-white text-[12px] font-medium text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-colors';
+    const BOTON_ATAJO = 'flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-[12.5px] text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors';
+    // Etiqueta de estado con el aspecto de sistema/Estado.jsx. Se arma acá con
+    // un <span> y no con el componente porque QA lee el texto exacto del F29.
+    // `inline-block` y no flex: `::first-letter` no aplica a un contenedor flex,
+    // y sin él «NO PAGADO» quedaba «no pagado» en vez de «No pagado».
+    const PILDORA = 'inline-block w-fit rounded-md px-1.5 py-0.5 text-[12px] font-medium leading-tight lowercase first-letter:uppercase';
+    const tonoPildora = (t) => ({ ok: 'text-emerald-800 bg-emerald-50', aviso: 'text-amber-800 bg-amber-50', error: 'text-red-700 bg-red-50', neutro: 'text-slate-600 bg-slate-100' }[t]);
 
     return (
         <>
@@ -654,7 +671,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
         <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 z-40 bg-slate-900/40"
         />
         {/* Ventana centrada */}
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
@@ -663,131 +680,90 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ type: 'tween', duration: 0.2 }}
-            className="pointer-events-auto w-full max-w-3xl max-h-[88vh] bg-white backdrop-blur-3xl border border-[#efe8dd] rounded-2xl flex flex-col overflow-hidden shadow-2xl"
+            className="pointer-events-auto w-full max-w-3xl max-h-[88vh] bg-white border border-[#e8e2d6] rounded-2xl flex flex-col overflow-hidden shadow-2xl"
         >
-            {/* CABECERA (Con Atajos Dinámicos) */}
-            <div className="p-5 border-b border-[#efe8dd] flex flex-col gap-4 bg-gradient-to-r from-blue-900/30 to-transparent shrink-0">
-                
-                {/* 1. Nombre y Plan */}
-                <div className="flex gap-4 items-center">
-                    <div className="w-12 h-12 rounded-xl bg-blue-500/20 flex items-center justify-center text-blue-600 shrink-0 overflow-hidden">
+            {/* ================================================================
+                CABECERA (16-12-2026)
+                ----------------------------------------------------------------
+                Antes: degradé azul de fondo, el plan en azul, el monto en verde,
+                WhatsApp verde, Llamar celeste, Correo morado y, con la empresa
+                elegida, cinco atajos más en naranjo, índigo, verde, morado y
+                celeste. Doce colores en la cabecera y ninguno significaba nada:
+                eran todos «un botón».
+                Ahora una sola acción principal en verde (trabajar con esta
+                empresa) y todo lo demás en el mismo botón neutro. El nombre manda.
+                ================================================================ */}
+            <div className="px-5 pt-5 pb-4 border-b border-[#efe8dd] flex flex-col gap-4 bg-white shrink-0">
+
+                {/* 1. Nombre, datos clave y controles de la ventana */}
+                <div className="flex gap-3.5 items-start">
+                    <div className="w-11 h-11 rounded-lg bg-[#f4f1ea] border border-[#ebe5da] flex items-center justify-center text-slate-500 shrink-0 overflow-hidden">
                         {logoUrl ? (
                             <img src={logoUrl} alt="logo" className="w-full h-full object-cover" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
                         ) : (
-                            type === 'Empresa' ? <Building2 size={24} /> : <User size={24} />
+                            type === 'Empresa' ? <Building2 size={20} /> : <User size={20} />
                         )}
                     </div>
-                    <div className="min-w-0">
-                        <h2 className="text-sm md:text-base font-black text-slate-900 uppercase tracking-tight leading-tight truncate">
+                    <div className="min-w-0 flex-1">
+                        <h2 className="text-[16px] font-semibold text-slate-900 leading-snug truncate" title={razonSocial}>
                             {razonSocial}
                         </h2>
-                        <div className="flex flex-wrap items-center gap-2 mt-1">
-                            <button onClick={() => copiar(rut, 'RUT')} title="Copiar RUT" className="group flex items-center gap-1 text-xs text-slate-500 font-mono bg-slate-50 hover:bg-black/50 px-2 py-0.5 rounded border border-[#efe8dd] truncate transition-colors">
-                                {rut} <Copy size={11} className="opacity-40 group-hover:opacity-100" />
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1 text-[12.5px] text-slate-500">
+                            <button onClick={() => copiar(rut, 'RUT')} title="Copiar RUT" className="group flex items-center gap-1 tabular-nums hover:text-slate-900 transition-colors">
+                                {rut} <Copy size={12} className="opacity-40 group-hover:opacity-100" />
                             </button>
-                            <span className="text-[10px] font-black px-2 py-0.5 rounded border border-blue-500/30 text-blue-600 bg-blue-500/10 uppercase shrink-0">
-                                Plan: {plan}
+                            <span className="text-slate-300">·</span>
+                            <span className="px-1.5 py-px rounded-md bg-slate-100 text-slate-700 font-medium text-[12px]">
+                                Plan {plan}
                             </span>
                             {honorario > 0 && (
-                                <span className="text-[10px] font-black px-2 py-0.5 rounded border border-emerald-500/30 text-emerald-700 bg-emerald-500/10 shrink-0">
-                                    {fmt(honorario)}/mes
-                                </span>
-                            )}
-                        </div>
-
-                        {/* Acciones rápidas de contacto */}
-                        <div className="flex items-center gap-1.5 mt-2">
-                            {telParaLink.length >= 8 && (
                                 <>
-                                    <a href={`https://wa.me/${telParaLink}`} target="_blank" rel="noreferrer" title="WhatsApp" className="flex items-center gap-1 text-[10px] font-bold text-emerald-600 hover:text-slate-900 bg-emerald-500/10 hover:bg-emerald-600 border border-emerald-500/30 px-2 py-1 rounded-lg transition-colors">
-                                        <MessageSquare size={12} /> WhatsApp
-                                    </a>
-                                    <a href={`tel:+${telParaLink}`} title="Llamar" className="flex items-center gap-1 text-[10px] font-bold text-sky-400 hover:text-slate-900 bg-sky-500/10 hover:bg-sky-600 border border-sky-500/30 px-2 py-1 rounded-lg transition-colors">
-                                        <Phone size={12} /> Llamar
-                                    </a>
+                                    <span className="text-slate-300">·</span>
+                                    <span className="font-medium text-slate-800 tabular-nums">{fmt(honorario)}<span className="font-normal text-slate-500"> /mes</span></span>
                                 </>
                             )}
-                            {correoLink && (
-                                <a href={`mailto:${correoLink}`} title="Enviar correo" className="flex items-center gap-1 text-[10px] font-bold text-purple-600 hover:text-slate-900 bg-purple-500/10 hover:bg-purple-600 border border-purple-500/30 px-2 py-1 rounded-lg transition-colors">
-                                    <Mail size={12} /> Correo
-                                </a>
-                            )}
                         </div>
+
+                        {/* Contacto rápido */}
+                        {(telParaLink.length >= 8 || correoLink) && (
+                            <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                                {telParaLink.length >= 8 && (
+                                    <>
+                                        <a href={`https://wa.me/${telParaLink}`} target="_blank" rel="noreferrer" title="WhatsApp" className={BOTON_CHICO}>
+                                            <MessageSquare size={13} className="text-[#199b4d]" /> WhatsApp
+                                        </a>
+                                        <a href={`tel:+${telParaLink}`} title="Llamar" className={BOTON_CHICO}>
+                                            <Phone size={13} className="text-slate-400" /> Llamar
+                                        </a>
+                                    </>
+                                )}
+                                {correoLink && (
+                                    <a href={`mailto:${correoLink}`} title="Enviar correo" className={BOTON_CHICO}>
+                                        <Mail size={13} className="text-slate-400" /> Correo
+                                    </a>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Controles de la ventana (Editar, Eliminar y Cerrar) */}
+                    <div className="flex gap-0.5 shrink-0 -mt-1 -mr-1">
+                        <button onClick={() => setIsEditing(!isEditing)} aria-label={isEditing ? 'Salir de edición' : 'Editar cliente'} title="Editar" className={`p-2 rounded-lg transition-colors ${isEditing ? 'bg-slate-900 text-white' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'}`}>
+                            <Edit size={16} />
+                        </button>
+                        {onDelete && (
+                            <button onClick={() => setConfirmDelete(true)} title="Eliminar cliente" className="p-2 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 transition-colors">
+                                <Trash2 size={16} />
+                            </button>
+                        )}
+                        <button onClick={onClose} aria-label="Cerrar ficha" title="Cerrar" className="p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors">
+                            <X size={16} />
+                        </button>
                     </div>
                 </div>
-                
-                {/* 2. Botones de Acción (Atajos y Controles) */}
-                <div className="flex flex-wrap gap-2 items-center justify-end">
-                    
-                    <AnimatePresence>
-                        {isSelected && (
-                            <>
-                                {/* NUEVO BOTÓN: Ir a Facturación */}
-                                <motion.button 
-                                    initial={{ opacity: 0, scale: 0.9 }}
-                                    animate={{ opacity: 1, scale: 1 }}
-                                    exit={{ opacity: 0, scale: 0.9 }}
-                                    onClick={() => navigate('/facturacion')}
-                                    className="hidden md:flex items-center gap-1.5 px-3 py-1.5 md:py-2 rounded-xl font-black uppercase tracking-widest text-[9px] md:text-[10px] bg-orange-500/20 text-orange-400 border border-orange-500/30 hover:bg-orange-600 hover:text-slate-900 transition-all shadow-lg"
-                                >
-                                    <Receipt size={14} /> Facturador
-                                </motion.button>
 
-                                {/* Botón: Ir a Bancos */}
-                                <motion.button
-                                    initial={{ opacity: 0, scale: 0.9 }}
-                                    animate={{ opacity: 1, scale: 1 }}
-                                    exit={{ opacity: 0, scale: 0.9 }}
-                                    onClick={() => navigate('/bancos')}
-                                    className="hidden md:flex items-center gap-1.5 px-3 py-1.5 md:py-2 rounded-xl font-black uppercase tracking-widest text-[9px] md:text-[10px] bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 hover:bg-indigo-600 hover:text-slate-900 transition-all shadow-lg"
-                                >
-                                    <Landmark size={14} /> Bancos
-                                </motion.button>
-
-                                {/* La ficha era una isla: para saber qué se le facturó,
-                                    si ya se le cobró el mes o si le llegó el recordatorio,
-                                    había que salir del CRM, cambiar de módulo y volver a
-                                    buscar al mismo cliente a mano. */}
-                                <motion.button
-                                    initial={{ opacity: 0, scale: 0.9 }}
-                                    animate={{ opacity: 1, scale: 1 }}
-                                    exit={{ opacity: 0, scale: 0.9 }}
-                                    onClick={() => navigate('/facturacion?sub=cobros')}
-                                    title="Ver el cobro del mes de este cliente"
-                                    className="hidden md:flex items-center gap-1.5 px-3 py-1.5 md:py-2 rounded-xl font-black uppercase tracking-widest text-[9px] md:text-[10px] bg-emerald-500/20 text-emerald-700 border border-emerald-500/30 hover:bg-emerald-600 hover:text-white transition-all shadow-lg"
-                                >
-                                    <DollarSign size={14} /> Cobro del mes
-                                </motion.button>
-
-                                <motion.button
-                                    initial={{ opacity: 0, scale: 0.9 }}
-                                    animate={{ opacity: 1, scale: 1 }}
-                                    exit={{ opacity: 0, scale: 0.9 }}
-                                    onClick={() => navigate('/facturacion?sub=envios')}
-                                    title="Ver los correos que se le enviaron"
-                                    className="hidden md:flex items-center gap-1.5 px-3 py-1.5 md:py-2 rounded-xl font-black uppercase tracking-widest text-[9px] md:text-[10px] bg-purple-500/20 text-purple-700 border border-purple-500/30 hover:bg-purple-600 hover:text-white transition-all shadow-lg"
-                                >
-                                    <Send size={14} /> Correos
-                                </motion.button>
-
-                                <motion.button
-                                    initial={{ opacity: 0, scale: 0.9 }}
-                                    animate={{ opacity: 1, scale: 1 }}
-                                    exit={{ opacity: 0, scale: 0.9 }}
-                                    // Antes iba a /tareas?sub=todas: la lista
-                                    // COMPLETA, sin filtrar por el cliente que uno
-                                    // tiene abierto. El botón prometía «las tareas
-                                    // con este cliente» y mostraba las de todos.
-                                    onClick={() => navigate(`/tareas?sub=todas&empresa=${client?.id}`)}
-                                    title="Ver las tareas pendientes con este cliente"
-                                    className="hidden md:flex items-center gap-1.5 px-3 py-1.5 md:py-2 rounded-xl font-black uppercase tracking-widest text-[9px] md:text-[10px] bg-sky-500/20 text-sky-700 border border-sky-500/30 hover:bg-sky-600 hover:text-white transition-all shadow-lg"
-                                >
-                                    <Layers size={14} /> Tareas
-                                </motion.button>
-                            </>
-                        )}
-                    </AnimatePresence>
-
+                {/* 2. Acciones: la principal y, con la empresa elegida, los atajos */}
+                <div className="flex flex-wrap gap-2 items-center">
                     {/* Elegir con qué empresa trabaja el resto del sistema.
                         NO tiene nada que ver con dar de alta o de baja al cliente. */}
                     <button
@@ -795,7 +771,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                         title={isSelected
                             ? 'El resto del sistema ya está trabajando con esta empresa'
                             : 'Contabilidad, facturación y bancos pasarán a trabajar con esta empresa'}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 md:px-4 md:py-2 rounded-xl font-black uppercase tracking-widest text-[9px] md:text-[10px] transition-all ${isSelected ? 'bg-emerald-500/20 text-emerald-600 border border-emerald-500/30' : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-500/20'}`}
+                        className={`flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium transition-colors ${isSelected ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-[#199b4d] hover:bg-[#147f3f] text-white shadow-sm'}`}
                     >
                         {isSelected ? (
                             <><CheckCircle2 size={14} /> Trabajando con esta</>
@@ -811,56 +787,68 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                             onAplicado={() => onRefresh?.()} />
                     )}
 
-                    {/* Controles de Ventana (Editar, Eliminar y Cerrar) */}
-                    <div className="flex gap-1 ml-auto">
-                        <button onClick={() => setIsEditing(!isEditing)} aria-label={isEditing ? 'Salir de edición' : 'Editar cliente'} title="Editar" className={`p-1.5 md:p-2 rounded-xl border transition-colors ${isEditing ? 'bg-blue-500/20 border-blue-500/50 text-blue-600' : 'bg-slate-50 border-transparent text-slate-500 hover:text-slate-900'}`}>
-                            <Edit size={16} />
-                        </button>
-                        {onDelete && (
-                            <button onClick={() => setConfirmDelete(true)} title="Eliminar cliente" className="p-1.5 md:p-2 rounded-xl bg-slate-50 border border-transparent text-slate-500 hover:text-red-500 hover:bg-red-500/10 transition-colors">
-                                <Trash2 size={16} />
+                    {/* La ficha era una isla: para saber qué se le facturó, si ya se
+                        le cobró el mes o si le llegó el recordatorio, había que salir
+                        del CRM, cambiar de módulo y volver a buscar al cliente. */}
+                    {isSelected && (
+                        <div className="hidden md:flex items-center gap-1 ml-auto">
+                            <button onClick={() => navigate('/facturacion')} className={BOTON_ATAJO}>
+                                <Receipt size={14} /> Facturador
                             </button>
-                        )}
-                        <button onClick={onClose} aria-label="Cerrar ficha" title="Cerrar" className="p-1.5 md:p-2 rounded-xl bg-slate-50 text-slate-500 hover:text-red-500 transition-colors">
-                            <X size={16} />
-                        </button>
-                    </div>
+                            <button onClick={() => navigate('/bancos')} className={BOTON_ATAJO}>
+                                <Landmark size={14} /> Bancos
+                            </button>
+                            <button onClick={() => navigate('/facturacion?sub=cobros')} title="Ver el cobro del mes de este cliente" className={BOTON_ATAJO}>
+                                <DollarSign size={14} /> Cobro del mes
+                            </button>
+                            <button onClick={() => navigate('/facturacion?sub=envios')} title="Ver los correos que se le enviaron" className={BOTON_ATAJO}>
+                                <Send size={14} /> Correos
+                            </button>
+                            {/* Antes iba a /tareas?sub=todas: la lista COMPLETA, sin
+                                filtrar por el cliente que uno tiene abierto. */}
+                            <button onClick={() => navigate(`/tareas?sub=todas&empresa=${client?.id}`)} title="Ver las tareas pendientes con este cliente" className={BOTON_ATAJO}>
+                                <Layers size={14} /> Tareas
+                            </button>
+                        </div>
+                    )}
                 </div>
             </div>
 
             {/* CONTENIDO PRINCIPAL SCROLLABLE */}
-            <div className="flex-1 overflow-y-auto p-4 md:p-5 space-y-4 scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent">
+            <div className="flex-1 overflow-y-auto p-4 md:p-5 space-y-3 bg-[#f8f6f1]">
                 
                 {/* ALERTA IMPORTANTE */}
                 {importante && importante !== 'SIN_DATO' && !isEditing && (
-                    <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-3 flex gap-3 items-center">
+                    <div className="bg-red-50 border border-red-200 rounded-xl p-3 flex gap-3 items-center">
                         <AlertTriangle className="text-red-500 shrink-0" size={18} />
-                        <p className="text-xs text-red-200 font-bold leading-relaxed">{importante}</p>
+                        <p className="text-[13px] text-red-800 font-medium leading-relaxed">{importante}</p>
                     </div>
                 )}
 
                 {/* RECORDATORIOS / ALERTAS */}
                 {recordatorios.length > 0 && (
-                    <div className="bg-white border border-[#efe8dd] rounded-2xl p-3">
-                        <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2 flex items-center gap-2">
+                    <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
+                        <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-2 flex items-center gap-2">
                             <Bell size={13} /> Recordatorios ({recordatorios.length})
                         </h3>
                         <div className="flex flex-wrap gap-1.5">
                             {recordatorios.map((r, i) => (
-                                <span key={i} className={`text-[10px] font-bold px-2 py-1 rounded-lg border ${toneCls[r.tone]}`}>{r.t}</span>
+                                <span key={i} className={`inline-flex items-center gap-1.5 text-[12px] font-medium px-2 py-1 rounded-md ${toneCls[r.tone]}`}>
+                                    <span className={`h-1.5 w-1.5 rounded-full ${toneDot[r.tone]}`} />{r.t}
+                                </span>
                             ))}
                         </div>
                     </div>
                 )}
 
                 {/* 0. ESTADO Y CLASIFICACIÓN */}
-                <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
+                <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
                     <div className="flex items-center justify-between mb-3">
-                        <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-2">
+                        <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] flex items-center gap-2">
                             <CheckCircle2 size={14} /> Estado y Clasificación
                         </h3>
                         {!isEditing && (
-                            <button onClick={() => setIsEditing(true)} className="text-[9px] font-black uppercase tracking-widest text-blue-600 hover:text-blue-700 flex items-center gap-1">
+                            <button onClick={() => setIsEditing(true)} className="text-[12.5px] font-medium text-[#199b4d] hover:text-[#147f3f] flex items-center gap-1">
                                 <Edit size={11} /> Editar
                             </button>
                         )}
@@ -872,9 +860,9 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                     ciclo de cobro. Editarlo a mano era lo que hacía que
                                     la ficha dijera una cosa y la lista mostrara otra. */}
                                 <div className="flex flex-col gap-1.5">
-                                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Estado de Pago</span>
-                                    <span className={`w-fit text-[10px] font-black px-2 py-0.5 rounded-full border uppercase ${(pagoServicio === 'AL DIA') ? 'text-emerald-700 bg-emerald-500/10 border-emerald-500/30' : pagoServicio === 'NO PAGADO' ? 'text-red-600 bg-red-500/10 border-red-500/30' : 'text-slate-600 bg-slate-500/10 border-slate-500/30'}`}>{pagoServicio}</span>
-                                    <span className="text-[9px] text-slate-400 italic leading-tight">Sale del ciclo de cobro. Se cambia registrando el pago, no acá.</span>
+                                    <span className="text-[11px] font-medium text-slate-500">Estado de Pago</span>
+                                    <span className={`${PILDORA} ${tonoPildora(pagoServicio === 'AL DIA' ? 'ok' : pagoServicio === 'NO PAGADO' ? 'error' : 'neutro')}`}>{pagoServicio}</span>
+                                    <span className="text-[11.5px] text-slate-400 leading-snug">Sale del ciclo de cobro. Se cambia registrando el pago, no acá.</span>
                                 </div>
                                 {/* Parte del estado QUE SE VE (con su mes), no del texto crudo:
                                     un «DECLARADO» de agosto en octubre se ve pendiente, y
@@ -884,23 +872,23 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                     onChange={(e) => { setF29Tocado(true); handleInputChange(e); }}
                                     options={conActual(OPCIONES_F29, f29Tocado ? formData.estadoFormulario : estadoF29)} />
                                 <div className="flex flex-col gap-1.5">
-                                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Score (automático)</span>
-                                    <span className="text-[10px] text-slate-400 italic">Se recalcula según los estados</span>
+                                    <span className="text-[11px] font-medium text-slate-500">Score (automático)</span>
+                                    <span className="text-[12px] text-slate-400">Se recalcula según los estados</span>
                                 </div>
                             </>
                         ) : (
                             <>
                                 <div className="flex flex-col gap-1.5">
-                                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Estado de Pago</span>
-                                    <span className={`w-fit text-[10px] font-black px-2 py-0.5 rounded-full border uppercase ${(pagoServicio === 'PAGADO' || pagoServicio === 'AL DIA') ? 'text-emerald-700 bg-emerald-500/10 border-emerald-500/30' : pagoServicio === 'NO PAGADO' ? 'text-red-600 bg-red-500/10 border-red-500/30' : 'text-slate-600 bg-slate-500/10 border-slate-500/30'}`}>{pagoServicio}</span>
+                                    <span className="text-[11px] font-medium text-slate-500">Estado de Pago</span>
+                                    <span className={`${PILDORA} ${tonoPildora((pagoServicio === 'PAGADO' || pagoServicio === 'AL DIA') ? 'ok' : pagoServicio === 'NO PAGADO' ? 'error' : 'neutro')}`}>{pagoServicio}</span>
                                 </div>
                                 <div className="flex flex-col gap-1.5">
-                                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Estado F29</span>
-                                    <span className={`w-fit text-[10px] font-black px-2 py-0.5 rounded-full border uppercase ${(estadoF29 === 'DECLARADO' || estadoF29 === 'NO DECLARAR') ? 'text-emerald-700 bg-emerald-500/10 border-emerald-500/30' : estadoF29 === 'PENDIENTE' ? 'text-amber-700 bg-amber-500/10 border-amber-500/30' : 'text-orange-700 bg-orange-500/10 border-orange-500/30'}`}>{mesF29}: {estadoF29}</span>
+                                    <span className="text-[11px] font-medium text-slate-500">Estado F29</span>
+                                    <span className={`${PILDORA} ${tonoPildora((estadoF29 === 'DECLARADO' || estadoF29 === 'NO DECLARAR') ? 'ok' : 'aviso')}`}>{mesF29}: {estadoF29}</span>
                                 </div>
                                 <div className="flex flex-col gap-1.5">
-                                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Score</span>
-                                    <span className={`w-fit text-[10px] font-black px-2 py-0.5 rounded-md border ${score >= 80 ? 'text-emerald-600 bg-emerald-500/10 border-emerald-500/20' : score >= 50 ? 'text-amber-600 bg-amber-500/10 border-amber-500/20' : 'text-red-500 bg-red-500/10 border-red-500/20'}`}>Score {score}</span>
+                                    <span className="text-[11px] font-medium text-slate-500">Score</span>
+                                    <span className={`${PILDORA} ${tonoPildora(score >= 80 ? 'ok' : score >= 50 ? 'aviso' : 'error')}`}>Score {score}</span>
                                 </div>
                             </>
                         )}
@@ -908,14 +896,14 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
 
                     {/* Estado del servicio: Activo / De baja (controla en qué pestaña aparece) */}
                     <div className="mt-3 pt-3 border-t border-[#efe8dd] flex items-center justify-between gap-3">
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Estado del servicio</span>
+                        <span className="text-[11px] font-medium text-slate-500">Estado del servicio</span>
                         {isEditing ? (
-                            <div className="flex bg-slate-50 p-1 rounded-lg border border-[#efe8dd]">
-                                <button type="button" onClick={() => setFormData(prev => ({ ...prev, activo: true }))} className={`px-3 py-1 rounded text-[10px] font-black uppercase tracking-widest transition-colors ${formData.activo !== false ? 'bg-emerald-600 text-white' : 'text-slate-500 hover:text-slate-900'}`}>Activo</button>
-                                <button type="button" onClick={() => setFormData(prev => ({ ...prev, activo: false }))} className={`px-3 py-1 rounded text-[10px] font-black uppercase tracking-widest transition-colors ${formData.activo === false ? 'bg-red-600 text-white' : 'text-slate-500 hover:text-slate-900'}`}>De baja</button>
+                            <div className="flex bg-[#efebe3] p-0.5 rounded-lg">
+                                <button type="button" onClick={() => setFormData(prev => ({ ...prev, activo: true }))} className={`px-3 h-7 rounded-md text-[12.5px] font-medium transition-colors ${formData.activo !== false ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}>Activo</button>
+                                <button type="button" onClick={() => setFormData(prev => ({ ...prev, activo: false }))} className={`px-3 h-7 rounded-md text-[12.5px] font-medium transition-colors ${formData.activo === false ? 'bg-white text-red-700 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}>De baja</button>
                             </div>
                         ) : (
-                            <span className={`text-[10px] font-black px-2 py-0.5 rounded-full border uppercase ${formData.activo === false ? 'text-red-600 bg-red-500/10 border-red-500/30' : 'text-emerald-700 bg-emerald-500/10 border-emerald-500/30'}`}>{formData.activo === false ? 'De baja' : 'Activo'}</span>
+                            <span className={`${PILDORA} ${tonoPildora(formData.activo === false ? 'error' : 'ok')}`}>{formData.activo === false ? 'De baja' : 'Activo'}</span>
                         )}
                     </div>
                 </div>
@@ -929,15 +917,15 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                     Ahora el dinero va arriba: Estado -> Plan -> Operacion, y
                     despues el contacto y el resto. */}
                 {/* PLAN Y SERVICIOS CONTRATADOS */}
-                <div className="bg-indigo-500/5 border border-indigo-500/10 rounded-2xl p-4">
+                <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
                     <div className="flex items-center justify-between mb-3">
-                        <h3 className="text-[10px] font-black text-indigo-400 uppercase tracking-widest flex items-center gap-2">
+                        <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] flex items-center gap-2">
                             <Layers size={14} /> Plan y Servicios
                         </h3>
                         {planHistorial.length > 0 && (
                             <button
                                 onClick={() => setShowPlanHistory(!showPlanHistory)}
-                                className="flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900 transition-colors"
+                                className="flex items-center gap-1 text-[12.5px] text-slate-500 hover:text-slate-900 transition-colors"
                             >
                                 <History size={12} /> Historial ({planHistorial.length})
                             </button>
@@ -947,11 +935,11 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                     {/* Plan actual + selector */}
                     <div className="flex flex-wrap items-end gap-2 mb-2">
                         <div className="flex flex-col gap-1 flex-1 min-w-[120px]">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Plan Actual</span>
+                            <span className="text-[11px] font-medium text-slate-500">Plan actual</span>
                             <select
                                 value={selectedPlanId}
                                 onChange={(e) => setSelectedPlanId(e.target.value)}
-                                className="bg-slate-50 border border-[#efe8dd] rounded-lg p-2 text-xs text-slate-900 outline-none focus:border-indigo-500 cursor-pointer"
+                                className="bg-white border border-[#e5ddd0] rounded-lg px-2.5 py-2 text-[13px] text-slate-900 outline-none focus:border-[#199b4d] cursor-pointer"
                             >
                                 <option value="">— Selecciona un plan —</option>
                                 {planes.map(p => {
@@ -966,12 +954,12 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                             onChange={(e) => setPlanMotivo(e.target.value)}
                             onKeyDown={(e) => { if (e.key === 'Enter' && selectedPlanId && selectedPlanId !== formData.planId) setConfirmPlan(true); }}
                             placeholder="Motivo (opcional)"
-                            className="flex-1 min-w-[120px] bg-slate-50 border border-[#efe8dd] rounded-lg p-2 text-xs text-slate-900 outline-none focus:border-indigo-500 placeholder:text-slate-400"
+                            className="flex-1 min-w-[120px] bg-white border border-[#e5ddd0] rounded-lg px-2.5 py-2 text-[13px] text-slate-900 outline-none focus:border-[#199b4d] placeholder:text-slate-400"
                         />
                         <Button
                             onClick={() => setConfirmPlan(true)}
                             disabled={isSavingPlan || !selectedPlanId || selectedPlanId === formData.planId}
-                            className="bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-3 h-9 text-[10px] font-black uppercase tracking-widest"
+                            className="bg-[#199b4d] hover:bg-[#147f3f] text-white rounded-lg px-3.5 h-9 text-[13px] font-medium"
                         >
                             Cambiar
                         </Button>
@@ -984,16 +972,16 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                 initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}
                                 className="overflow-hidden mb-2"
                             >
-                                <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3">
-                                    <p className="text-[11px] text-amber-100 font-bold mb-2">
+                                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
+                                    <p className="text-[13px] text-amber-900 mb-2.5">
                                         ¿Cambiar plan de <span className="text-slate-900 font-bold">{plan}</span> a <span className="text-slate-900 font-bold">{nombreDePlanId(selectedPlanId)}</span>?
                                         {precioSeleccionado && <span className="text-emerald-700"> Nuevo valor: {fmt(precioSeleccionado.neto)} +IVA.</span>}
                                     </p>
                                     <div className="flex gap-2">
-                                        <Button onClick={() => setConfirmPlan(false)} disabled={isSavingPlan} className="flex-1 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-lg h-8 text-[10px] font-black uppercase tracking-widest">
+                                        <Button onClick={() => setConfirmPlan(false)} disabled={isSavingPlan} className="flex-1 bg-white border border-[#e8e2d6] hover:bg-slate-50 text-slate-700 rounded-lg h-8 text-[12.5px] font-medium">
                                             Cancelar
                                         </Button>
-                                        <Button onClick={handleCambiarPlan} disabled={isSavingPlan} className="flex-1 bg-amber-600 hover:bg-amber-500 text-white rounded-lg h-8 text-[10px] font-black uppercase tracking-widest">
+                                        <Button onClick={handleCambiarPlan} disabled={isSavingPlan} className="flex-1 bg-[#199b4d] hover:bg-[#147f3f] text-white rounded-lg h-8 text-[12.5px] font-medium">
                                             {isSavingPlan ? 'Cambiando…' : 'Sí, cambiar'}
                                         </Button>
                                     </div>
@@ -1003,37 +991,37 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                     </AnimatePresence>
                     {/* Precio del plan según facturación de la empresa */}
                     {precioSeleccionado && (
-                        <div className="bg-slate-50 border border-indigo-500/20 rounded-xl p-3 mb-2">
+                        <div className="bg-[#faf8f4] border border-[#efe8dd] rounded-lg p-3 mb-2">
                             <div className="flex items-center justify-between">
-                                <span className="text-[9px] text-slate-400 uppercase tracking-widest">Valor del plan</span>
-                                <span className="text-[9px] text-slate-400">
+                                <span className="text-[11px] font-medium text-slate-500">Valor del plan</span>
+                                <span className="text-[11.5px] text-slate-400">
                                     {precioSeleccionado.fijo ? 'Precio fijo' : `Facturación: ${fmt(facturacionMensual)}`}
                                 </span>
                             </div>
                             <div className="flex items-baseline gap-2 mt-1">
-                                <span className="text-lg font-black text-slate-900">{fmt(precioSeleccionado.neto)}</span>
-                                <span className="text-[10px] text-slate-500">neto</span>
-                                <span className="text-[10px] text-slate-400">+ IVA {fmt(precioSeleccionado.iva)}</span>
+                                <span className="text-[18px] font-semibold text-slate-900 tabular-nums">{fmt(precioSeleccionado.neto)}</span>
+                                <span className="text-[12px] text-slate-500">neto</span>
+                                <span className="text-[12px] text-slate-400">+ IVA {fmt(precioSeleccionado.iva)}</span>
                             </div>
                             <div className="flex items-center justify-between mt-0.5">
-                                <span className="text-[11px] font-bold text-emerald-600">Total: {fmt(precioSeleccionado.total)}</span>
-                                {precioSeleccionado.rrhhGratis > 0 && <span className="text-[9px] font-black text-amber-600">🎁 {precioSeleccionado.rrhhGratis} RRHH gratis</span>}
+                                <span className="text-[12.5px] font-medium text-slate-700">Total con IVA: {fmt(precioSeleccionado.total)}</span>
+                                {precioSeleccionado.rrhhGratis > 0 && <span className="text-[12px] font-medium text-slate-600">🎁 {precioSeleccionado.rrhhGratis} RRHH gratis</span>}
                             </div>
                         </div>
                     )}
                     {fechaCambioPlan && (
-                        <p className="text-[9px] text-slate-400 mb-3">Último cambio de plan: <span className="text-slate-600 font-bold">{fechaCambioPlan}</span></p>
+                        <p className="text-[12px] text-slate-400 mb-3">Último cambio de plan: <span className="text-slate-600 font-medium">{fechaCambioPlan}</span></p>
                     )}
 
                     {/* Historial de cambios de plan */}
                     <AnimatePresence>
                         {showPlanHistory && planHistorial.length > 0 && (
                             <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden mb-3">
-                                <div className="space-y-2 bg-slate-50 rounded-xl p-3 border border-[#efe8dd] max-h-40 overflow-y-auto scrollbar-thin scrollbar-thumb-white/10">
+                                <div className="space-y-2 bg-[#faf8f4] rounded-lg p-3 border border-[#efe8dd] max-h-40 overflow-y-auto">
                                     {planHistorial.map((h, i) => (
-                                        <div key={i} className="text-[10px] border-b border-[#efe8dd] pb-1.5 last:border-0 last:pb-0">
+                                        <div key={i} className="text-[12px] border-b border-[#efe8dd] pb-1.5 last:border-0 last:pb-0">
                                             <div className="flex items-center gap-1.5 text-slate-700 font-bold">
-                                                <span className="text-slate-400">{h.planAnterior}</span> → <span className="text-indigo-300">{h.planNuevo}</span>
+                                                <span className="text-slate-400">{h.planAnterior}</span> → <span className="text-slate-900">{h.planNuevo}</span>
                                             </div>
                                             <div className="text-slate-400 flex flex-wrap gap-x-2">
                                                 <span>{h.fecha}</span>
@@ -1048,22 +1036,22 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                     </AnimatePresence>
 
                     {/* Servicios contratados (activos) */}
-                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Servicios Contratados</span>
+                    <span className="text-[11px] font-medium text-slate-500">Servicios contratados</span>
                     <div className="flex flex-col gap-1.5 mt-2 mb-3">
                         {serviciosActivos.length > 0 ? serviciosActivos.map(s => (
                             editandoServicio === s.id ? (
-                            <div key={s.id} className="bg-emerald-500/5 border border-emerald-500/40 rounded-lg px-2.5 py-2 space-y-2">
-                                <span className="text-[11px] font-bold text-slate-700 truncate block">{s.nombre}</span>
+                            <div key={s.id} className="bg-white border border-[#199b4d]/40 rounded-lg px-3 py-2.5 space-y-2">
+                                <span className="text-[13px] font-medium text-slate-800 truncate block">{s.nombre}</span>
                                 <div className="flex flex-wrap items-center gap-1.5">
                                     <input
                                         value={servicioBorrador.precio}
                                         onChange={(e) => setServicioBorrador(b => ({ ...b, precio: e.target.value }))}
                                         placeholder="Precio"
-                                        className="w-24 bg-white border border-[#efe8dd] rounded px-2 py-1 text-[10px] outline-none focus:border-emerald-500" />
+                                        className="w-24 bg-white border border-[#efe8dd] rounded-md px-2 py-1 text-[12.5px] outline-none focus:border-[#199b4d]" />
                                     <select
                                         value={servicioBorrador.periodicidad}
                                         onChange={(e) => setServicioBorrador(b => ({ ...b, periodicidad: e.target.value }))}
-                                        className="bg-white border border-[#efe8dd] rounded px-2 py-1 text-[10px] outline-none focus:border-emerald-500 capitalize">
+                                        className="bg-white border border-[#efe8dd] rounded-md px-2 py-1 text-[12.5px] outline-none focus:border-[#199b4d] capitalize">
                                         {PERIODICIDADES.map(p => <option key={p.valor} value={p.valor}>{p.label}</option>)}
                                     </select>
                                     <input
@@ -1071,30 +1059,30 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                         value={servicioBorrador.primera}
                                         onChange={(e) => setServicioBorrador(b => ({ ...b, primera: e.target.value }))}
                                         title="Primera facturación"
-                                        className="bg-white border border-[#efe8dd] rounded px-2 py-1 text-[10px] outline-none focus:border-emerald-500" />
+                                        className="bg-white border border-[#efe8dd] rounded-md px-2 py-1 text-[12.5px] outline-none focus:border-[#199b4d]" />
                                 </div>
                                 <div className="flex gap-1.5">
                                     <button onClick={() => guardarServicio(s)} disabled={guardandoServicio}
-                                        className="flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 px-2.5 py-1 rounded-full transition-colors">
+                                        className="flex items-center gap-1 text-[12px] font-medium text-white bg-[#199b4d] hover:bg-[#147f3f] disabled:opacity-40 px-2.5 h-7 rounded-md transition-colors">
                                         {guardandoServicio ? <Loader2 size={10} className="animate-spin" /> : <Check size={10} />} Guardar
                                     </button>
                                     <button onClick={() => setEditandoServicio(null)}
-                                        className="text-[9px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-800 px-2 py-1">
+                                        className="text-[12px] font-medium text-slate-500 hover:text-slate-800 px-2 h-7">
                                         Cancelar
                                     </button>
                                 </div>
                             </div>
                             ) : (
-                            <div key={s.id} className="flex items-center justify-between gap-2 bg-slate-50 border border-[#efe8dd] rounded-lg px-2.5 py-1.5">
+                            <div key={s.id} className="flex items-center justify-between gap-2 bg-white border border-[#ebe5da] rounded-lg px-3 py-2">
                                 <div className="flex flex-col min-w-0">
-                                    <span className="text-[11px] font-bold text-slate-700 truncate">{s.nombre}</span>
-                                    <span className="text-[8px] text-slate-400">
+                                    <span className="text-[13px] font-medium text-slate-800 truncate">{s.nombre}</span>
+                                    <span className="text-[11.5px] text-slate-400">
                                         {etiquetaPeriodicidad(s.periodicidad)}
                                         {s.primeraFacturacion ? ` · 1ª fact. ${aFechaTexto(s.primeraFacturacion)}` : (s.fechaInicio ? ` · desde ${s.fechaInicio}` : '')}
                                     </span>
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">
-                                    {s.precioPactado ? <span className="text-[11px] font-black text-emerald-600">${Number(s.precioPactado).toLocaleString('es-CL')}</span> : <span className="text-[9px] text-slate-400 italic">sin precio</span>}
+                                    {s.precioPactado ? <span className="text-[13px] font-semibold text-slate-900 tabular-nums">${Number(s.precioPactado).toLocaleString('es-CL')}</span> : <span className="text-[12px] text-slate-400">sin precio</span>}
                                     <button onClick={() => abrirEdicionServicio(s)} title="Modificar precio o periodicidad"
                                         className="text-slate-400 hover:text-emerald-600 transition-colors">
                                         <PenLine size={12} />
@@ -1106,25 +1094,25 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                             </div>
                             )
                         )) : (
-                            <span className="text-[10px] text-slate-400 italic">Sin servicios contratados.</span>
+                            <span className="text-[12.5px] text-slate-400">Sin servicios contratados.</span>
                         )}
                     </div>
 
                     {/* Servicios suspendidos (con opción de reactivar) */}
                     {serviciosSuspendidos.length > 0 && (
                         <div className="mb-3">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Suspendidos</span>
+                            <span className="text-[11px] font-medium text-slate-500">Suspendidos</span>
                             <div className="flex flex-col gap-1.5 mt-2">
                                 {serviciosSuspendidos.map(s => (
-                                    <div key={s.id} className="flex items-center justify-between gap-2 bg-slate-50 border border-[#efe8dd] rounded-lg px-2.5 py-1.5 opacity-70">
+                                    <div key={s.id} className="flex items-center justify-between gap-2 bg-[#faf8f4] border border-[#ebe5da] rounded-lg px-3 py-2">
                                         <div className="flex flex-col min-w-0">
-                                            <span className="text-[11px] font-bold text-slate-500 line-through truncate">{s.nombre}</span>
-                                            {s.fechaTermino && <span className="text-[8px] text-slate-400">Baja: {s.fechaTermino}</span>}
+                                            <span className="text-[13px] text-slate-400 line-through truncate">{s.nombre}</span>
+                                            {s.fechaTermino && <span className="text-[11.5px] text-slate-400">Baja: {s.fechaTermino}</span>}
                                         </div>
                                         <button
                                             onClick={() => handleReactivarServicio(s)}
                                             title="Reactivar servicio"
-                                            className="flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-emerald-600 hover:text-emerald-700 border border-emerald-400/30 bg-emerald-400/10 hover:bg-emerald-400/20 px-2 py-0.5 rounded-full transition-colors shrink-0"
+                                            className="flex items-center gap-1 text-[12px] font-medium text-[#199b4d] hover:text-[#147f3f] px-2 h-7 rounded-md hover:bg-emerald-50 transition-colors shrink-0"
                                         >
                                             <RotateCcw size={10} /> Reactivar
                                         </button>
@@ -1135,12 +1123,12 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                     )}
 
                     {/* Agregar servicio: catálogo + precio (lista) + periodicidad + 1ª facturación */}
-                    <div className="bg-slate-50 border border-[#efe8dd] rounded-lg p-2.5 space-y-2">
+                    <div className="bg-[#faf8f4] border border-dashed border-[#e2d9c9] rounded-lg p-2.5 space-y-2">
                         <div className="flex flex-wrap items-center gap-2">
                             <select
                                 value={newServicioId}
                                 onChange={(e) => setNewServicioId(e.target.value)}
-                                className="flex-1 min-w-[120px] bg-white border border-[#efe8dd] rounded-lg p-2 text-xs text-slate-900 outline-none focus:border-indigo-500 cursor-pointer"
+                                className="flex-1 min-w-[120px] bg-white border border-[#efe8dd] rounded-lg px-2.5 py-2 text-[13px] text-slate-900 outline-none focus:border-[#199b4d] cursor-pointer"
                             >
                                 <option value="">+ Sumar servicio…</option>
                                 {serviciosParaAgregar.map(s => (
@@ -1155,7 +1143,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                 onChange={(e) => setNewServicioPrecio(formatMiles(e.target.value))}
                                 onKeyDown={(e) => { if (e.key === 'Enter' && newServicioId) handleAddServicio(); }}
                                 placeholder="Precio"
-                                className="w-24 bg-white border border-[#efe8dd] rounded-lg p-2 text-xs text-slate-900 outline-none focus:border-indigo-500 placeholder:text-slate-400"
+                                className="w-24 bg-white border border-[#efe8dd] rounded-lg px-2.5 py-2 text-[13px] text-slate-900 outline-none focus:border-[#199b4d] placeholder:text-slate-400"
                             />
                             <datalist id="precios-sugeridos">
                                 {preciosSugeridos.map(p => <option key={p} value={Number(p).toLocaleString('es-CL')} />)}
@@ -1166,7 +1154,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                 value={newServicioPeriod}
                                 onChange={(e) => setNewServicioPeriod(e.target.value)}
                                 title="Periodicidad de facturación"
-                                className="flex-1 min-w-[110px] bg-white border border-[#efe8dd] rounded-lg p-2 text-xs text-slate-900 outline-none focus:border-indigo-500 cursor-pointer capitalize"
+                                className="flex-1 min-w-[110px] bg-white border border-[#efe8dd] rounded-lg px-2.5 py-2 text-[13px] text-slate-900 outline-none focus:border-[#199b4d] cursor-pointer capitalize"
                             >
                                 {PERIODICIDADES.map(p => (
                                     <option key={p.valor} value={p.valor}>{p.label}</option>
@@ -1177,12 +1165,12 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                 value={newServicioPrimera}
                                 onChange={(e) => setNewServicioPrimera(e.target.value)}
                                 title="Fecha de la primera facturación"
-                                className="flex-1 min-w-[130px] bg-white border border-[#efe8dd] rounded-lg p-2 text-xs text-slate-900 outline-none focus:border-indigo-500"
+                                className="flex-1 min-w-[130px] bg-white border border-[#efe8dd] rounded-lg px-2.5 py-2 text-[13px] text-slate-900 outline-none focus:border-[#199b4d]"
                             />
                             <Button
                                 onClick={handleAddServicio}
                                 disabled={isSavingServicio || !newServicioId}
-                                className="bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-3 h-9 flex items-center gap-1 text-[10px] font-black uppercase"
+                                className="bg-[#199b4d] hover:bg-[#147f3f] text-white rounded-lg px-3.5 h-9 flex items-center gap-1 text-[13px] font-medium"
                             >
                                 <Plus size={14} /> Agregar
                             </Button>
@@ -1190,8 +1178,8 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                     </div>
 
                     {/* Total de honorarios (plan + servicios) */}
-                    <div className="mt-3 bg-slate-50 border border-emerald-500/20 rounded-xl p-3">
-                        <div className="flex items-center justify-between text-[10px] text-slate-500 mb-1">
+                    <div className="mt-3 bg-[#faf8f4] border border-[#efe8dd] rounded-lg p-3">
+                        <div className="flex items-center justify-between text-[12.5px] text-slate-500 mb-1">
                             <span>
                                 Honorario plan ({plan})
                                 {honorarioDelPlan && sumaAlMes(formData.planPeriodicidad) ? ' · precio del plan' : ''}
@@ -1199,51 +1187,51 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                     ? ` · el plan es ${precioConPeriodicidad(formData.planPrecioBase, formData.planPeriodicidad)}, se cobra aparte del mes`
                                     : ''}
                             </span>
-                            <span className="font-bold text-slate-700">{fmt(netoPlan)}</span>
+                            <span className="font-medium text-slate-800 tabular-nums">{fmt(netoPlan)}</span>
                         </div>
-                        <div className="flex items-center justify-between text-[10px] text-slate-500 mb-1.5">
+                        <div className="flex items-center justify-between text-[12.5px] text-slate-500 mb-1.5">
                             <span>Servicios activos ({serviciosActivos.length})</span>
-                            <span className="font-bold text-slate-700">{fmt(totalServicios)}</span>
+                            <span className="font-medium text-slate-800 tabular-nums">{fmt(totalServicios)}</span>
                         </div>
                         <div className="flex items-center justify-between border-t border-[#efe8dd] pt-1.5">
-                            <span className="text-[10px] font-black text-emerald-600 uppercase tracking-widest">Total honorarios</span>
+                            <span className="text-[13px] font-medium text-slate-900">Total honorarios</span>
                             <div className="text-right">
-                                <div className="text-sm font-black text-slate-900">{fmt(totalHonorariosNeto)} <span className="text-[9px] text-slate-400 font-normal">neto</span></div>
-                                <div className="text-[9px] text-emerald-600 font-bold">{fmt(totalHonorariosConIva)} c/IVA</div>
+                                <div className="text-[15px] font-semibold text-slate-900 tabular-nums">{fmt(totalHonorariosNeto)} <span className="text-[12px] text-slate-400 font-normal">neto</span></div>
+                                <div className="text-[12px] text-slate-500 tabular-nums">{fmt(totalHonorariosConIva)} con IVA</div>
                             </div>
                         </div>
                     </div>
 
                     {/* Sugerido (matriz) vs. configurado (servicios) */}
                     {sugeridoVsCobrado && (
-                        <div className="mt-2 bg-slate-50 border border-[#efe8dd] rounded-xl p-3">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Sugerido vs. configurado</span>
-                            <div className="flex items-center justify-between mt-1.5 text-[11px]">
+                        <div className="mt-2 bg-[#faf8f4] border border-[#efe8dd] rounded-lg p-3">
+                            <span className="text-[11px] font-medium text-slate-500">Sugerido vs. configurado</span>
+                            <div className="flex items-center justify-between mt-1.5 text-[13px]">
                                 <div className="flex flex-col">
-                                    <span className="text-slate-400 text-[9px]">Sugerido (plan/tramo)</span>
-                                    <span className="font-bold text-indigo-300">{fmt(sugeridoVsCobrado.sugerido)}</span>
+                                    <span className="text-slate-400 text-[11.5px]">Sugerido (plan/tramo)</span>
+                                    <span className="font-semibold text-slate-900 tabular-nums">{fmt(sugeridoVsCobrado.sugerido)}</span>
                                 </div>
                                 <div className="flex flex-col text-center">
-                                    <span className="text-slate-400 text-[9px]">Cobrado (honorario)</span>
-                                    <span className="font-bold text-slate-700">{fmt(sugeridoVsCobrado.cobrado)}</span>
+                                    <span className="text-slate-400 text-[11.5px]">Cobrado (honorario)</span>
+                                    <span className="font-semibold text-slate-900 tabular-nums">{fmt(sugeridoVsCobrado.cobrado)}</span>
                                 </div>
                                 <div className="flex flex-col text-right">
-                                    <span className="text-slate-400 text-[9px]">Diferencia</span>
-                                    <span className={`font-black ${sugeridoVsCobrado.dif < 0 ? 'text-red-500' : sugeridoVsCobrado.dif > 0 ? 'text-emerald-600' : 'text-slate-500'}`}>
+                                    <span className="text-slate-400 text-[11.5px]">Diferencia</span>
+                                    <span className={`font-semibold tabular-nums ${sugeridoVsCobrado.dif < 0 ? 'text-red-700' : sugeridoVsCobrado.dif > 0 ? 'text-emerald-700' : 'text-slate-500'}`}>
                                         {sugeridoVsCobrado.dif > 0 ? '+' : ''}{fmt(sugeridoVsCobrado.dif)}
                                     </span>
                                 </div>
                             </div>
                             {sugeridoVsCobrado.dif < 0 && (
-                                <p className="text-[9px] text-red-600/80 mt-1.5">⚠️ Se está cobrando menos que el precio sugerido para su facturación.</p>
+                                <p className="text-[12px] text-red-700 mt-2">Se está cobrando menos que el precio sugerido para su facturación.</p>
                             )}
                         </div>
                     )}
                 </div>
 
                 {/* 3. OPERACIÓN MENSUAL (FINANZAS) */}
-                <div className="bg-emerald-500/5 border border-emerald-500/10 rounded-2xl p-4">
-                    <h3 className="text-[10px] font-black text-emerald-600 uppercase tracking-widest mb-3 flex items-center gap-2">
+                <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
+                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-3 flex items-center gap-2">
                         <DollarSign size={14} /> Operación Mensual (F29)
                     </h3>
                     <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-3">
@@ -1263,8 +1251,8 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                         mano: con varias facturas al mes no dice cuál de todas es.
                         Acá van las últimas de verdad, con su fecha, su estado,
                         quién las pagó y si quedaron anuladas por nota de crédito. */}
-                    <div className="mt-3 pt-3 border-t border-emerald-500/10">
-                        <span className="text-[9px] font-black text-emerald-700 uppercase tracking-widest block mb-1.5">
+                    <div className="mt-3 pt-3 border-t border-[#efe8dd]">
+                        <span className="text-[11px] font-medium text-slate-500 block mb-1.5">
                             Últimas facturas
                         </span>
                         <UltimasFacturas empresaId={client?.id} limite={3} />
@@ -1279,16 +1267,16 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                     vínculo tarea→empresa ya existía en la base y en el panel de
                     tareas, pero no se veía desde acá: por eso de 661 tareas
                     ninguna tenía empresa asignada. */}
-                <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
-                    <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2">
+                <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
+                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-3 flex items-center gap-2">
                         <Layers size={14} /> Tareas de este cliente
                     </h3>
                     <TareasDelCliente empresaId={client?.id} limite={8} />
                 </div>
 
                 {/* 1. INFO GENERAL */}
-                <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
-                    <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2">
+                <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
+                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-3 flex items-center gap-2">
                         <User size={14} /> Contacto y Representante
                     </h3>
                     <div className="grid grid-cols-2 gap-3">
@@ -1311,13 +1299,13 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                         Va aparte del representante legal justamente para que no se
                         confundan: los dos son "el contacto", pero de lados opuestos. */}
                     <div className="mt-3 pt-3 border-t border-[#efe8dd] flex items-center gap-2">
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Responsable del servicio</span>
+                        <span className="text-[11px] font-medium text-slate-500">Responsable del servicio</span>
                         {client.responsableNombre ? (
-                            <span className="text-xs font-bold text-emerald-700 bg-emerald-500/10 border border-emerald-500/25 rounded-lg px-2 py-0.5">
+                            <span className="text-[13px] font-medium text-slate-800">
                                 {client.responsableNombre}
                             </span>
                         ) : (
-                            <span className="text-[11px] text-slate-400 italic">Sin asignar</span>
+                            <span className="text-[12.5px] text-slate-400">Sin asignar</span>
                         )}
                     </div>
 
@@ -1325,16 +1313,16 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                         uno: con uno solo ya está arriba y repetirlo sobra. */}
                     {Array.isArray(client.representantes) && client.representantes.length > 1 && (
                         <div className="mt-3 pt-3 border-t border-[#efe8dd]">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                            <span className="text-[11px] font-medium text-slate-500">
                                 Otros representantes legales ({client.representantes.length - 1})
                             </span>
                             <div className="mt-1.5 space-y-1">
                                 {client.representantes.filter(r => !r.principal).map(r => (
-                                    <div key={r.id} className="flex items-center gap-2 flex-wrap text-xs bg-slate-50 border border-[#efe8dd] rounded-lg px-2.5 py-1.5">
-                                        <span className="font-bold text-slate-700">{r.nombre}</span>
-                                        {r.rut && <span className="text-slate-500 font-mono text-[10px]">{r.rut}</span>}
-                                        {r.email && <span className="text-slate-400 text-[10px] truncate">{r.email}</span>}
-                                        {r.telefono && <span className="text-slate-400 text-[10px]">{r.telefono}</span>}
+                                    <div key={r.id} className="flex items-center gap-2 flex-wrap text-[13px] bg-[#faf8f4] border border-[#efe8dd] rounded-lg px-3 py-2">
+                                        <span className="font-medium text-slate-800">{r.nombre}</span>
+                                        {r.rut && <span className="text-slate-500 tabular-nums text-[12px]">{r.rut}</span>}
+                                        {r.email && <span className="text-slate-500 text-[12px] truncate">{r.email}</span>}
+                                        {r.telefono && <span className="text-slate-500 text-[12px]">{r.telefono}</span>}
                                     </div>
                                 ))}
                             </div>
@@ -1358,16 +1346,16 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                     Distinto del representante legal de arriba, que es quien firma
                     ante el SII y de quien el robot toma el RUT para entrar al
                     portal. Acá van las personas con las que uno trata. */}
-                <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
-                    <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2">
+                <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
+                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-3 flex items-center gap-2">
                         <Users size={14} /> Personas de la empresa
                     </h3>
                     <ContactosEmpresa empresaId={client?.id} />
                 </div>
 
                 {/* DIRECCIÓN */}
-                <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
-                    <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2">
+                <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
+                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-3 flex items-center gap-2">
                         <Landmark size={14} /> Dirección (Casa Matriz)
                     </h3>
                     <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1376,7 +1364,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                         <EditableField label="Ciudad" name="ciudad" value={isEditing ? formData.ciudad : ciudad} isEditing={isEditing} onChange={handleInputChange} />
                         {isEditing && (
                             <div className="col-span-2 lg:col-span-3">
-                                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Logo del cliente</p>
+                                <p className="text-[11px] font-medium text-slate-500 mb-1.5">Logo del cliente</p>
                                 <LogoUploader
                                     value={formData.logo || formData.logo_url || ''}
                                     onChange={(dataUri) => setFormData(prev => ({ ...prev, logo: dataUri }))}
@@ -1388,8 +1376,8 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                 </div>
 
                 {/* 2. CREDENCIALES */}
-                <div className="bg-blue-500/5 border border-blue-500/10 rounded-2xl p-4">
-                    <h3 className="text-[10px] font-black text-blue-600 uppercase tracking-widest mb-3 flex items-center gap-2">
+                <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
+                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-3 flex items-center gap-2">
                         <Key size={14} /> Accesos y Credenciales
                     </h3>
                     <div className="grid grid-cols-2 gap-3">
@@ -1403,8 +1391,8 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                 </div>
 
                 {/* 4. RENTA ANUAL */}
-                <div className="bg-purple-500/5 border border-purple-500/10 rounded-2xl p-4">
-                    <h3 className="text-[10px] font-black text-purple-600 uppercase tracking-widest mb-3 flex items-center gap-2">
+                <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
+                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-3 flex items-center gap-2">
                         <FileSpreadsheet size={14} /> Renta Anual (AT 2026)
                     </h3>
                     <div className="grid grid-cols-2 gap-3 mb-3">
@@ -1418,37 +1406,40 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                 </div>
 
                 {/* 5. DIRECCIÓN DEL TRABAJO (DT) */}
-                <div className="bg-sky-500/5 border border-sky-500/10 rounded-2xl p-4">
-                    <h3 className="text-[10px] font-black text-sky-400 uppercase tracking-widest mb-3 flex items-center gap-2">
+                <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
+                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-3 flex items-center gap-2">
                         <Briefcase size={14} /> Dirección del Trabajo (DT)
                     </h3>
                     <div className="grid grid-cols-2 gap-3">
-                        <div className="bg-red-500/10 border border-red-500/20 p-3 rounded-xl flex flex-col justify-center items-center">
-                            <span className="text-[9px] text-red-500 font-bold uppercase tracking-widest mb-1">Trámites Atrasados</span>
-                            <span className="text-2xl font-black text-slate-900">{dtAtrasados}</span>
+                        {/* Las cajas eran roja y ámbar aunque el número fuera 0:
+                            se veían como alarma sin haber nada pendiente. Ahora
+                            la cifra se pinta solo cuando hay algo. */}
+                        <div className="bg-[#faf8f4] border border-[#efe8dd] px-3 py-2.5 rounded-lg">
+                            <span className="block text-[11px] font-medium text-slate-500 mb-1">Trámites atrasados</span>
+                            <span className={`text-[20px] font-semibold tabular-nums ${Number(dtAtrasados) > 0 ? 'text-red-700' : 'text-slate-900'}`}>{dtAtrasados}</span>
                         </div>
-                        <div className="bg-amber-500/10 border border-amber-500/20 p-3 rounded-xl flex flex-col justify-center items-center">
-                            <span className="text-[9px] text-amber-600 font-bold uppercase tracking-widest mb-1">Pendientes de Firma</span>
-                            <span className="text-2xl font-black text-slate-900">{dtPendientesFirma}</span>
+                        <div className="bg-[#faf8f4] border border-[#efe8dd] px-3 py-2.5 rounded-lg">
+                            <span className="block text-[11px] font-medium text-slate-500 mb-1">Pendientes de firma</span>
+                            <span className={`text-[20px] font-semibold tabular-nums ${Number(dtPendientesFirma) > 0 ? 'text-amber-700' : 'text-slate-900'}`}>{dtPendientesFirma}</span>
                         </div>
                     </div>
                 </div>
 
                 {/* 6. BITÁCORA: CONVERSACIONES Y TICKETS */}
-                <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
+                <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
                     {/* Pestañas */}
-                    <div className="flex bg-slate-50 p-1 rounded-xl border border-[#efe8dd] w-full mb-3">
+                    <div className="flex bg-[#efebe3] p-0.5 rounded-lg w-full mb-3">
                         <button
                             onClick={() => setBitacoraTab('conversacion')}
-                            className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${bitacoraTab === 'conversacion' ? 'bg-blue-600 text-white' : 'text-slate-500 hover:text-slate-900'}`}
+                            className={`flex-1 flex items-center justify-center gap-1.5 px-3 h-8 rounded-md text-[12.5px] font-medium transition-colors ${bitacoraTab === 'conversacion' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
                         >
                             <MessageSquare size={13} /> Conversaciones ({conversaciones.length})
                         </button>
                         <button
                             onClick={() => setBitacoraTab('ticket')}
-                            className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${bitacoraTab === 'ticket' ? 'bg-amber-600 text-white' : 'text-slate-500 hover:text-slate-900'}`}
+                            className={`flex-1 flex items-center justify-center gap-1.5 px-3 h-8 rounded-md text-[12.5px] font-medium transition-colors ${bitacoraTab === 'ticket' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
                         >
-                            <Ticket size={13} /> Tickets {ticketsAbiertos > 0 && <span className="bg-red-500/80 text-white px-1.5 rounded-full">{ticketsAbiertos}</span>}
+                            <Ticket size={13} /> Tickets {ticketsAbiertos > 0 && <span className="bg-red-50 text-red-700 text-[11.5px] px-1.5 rounded-full tabular-nums">{ticketsAbiertos}</span>}
                         </button>
                     </div>
 
@@ -1459,10 +1450,10 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                             value={newNote}
                             onChange={(e) => setNewNote(e.target.value)}
                             placeholder={bitacoraTab === 'ticket' ? 'Describe el ticket / incidencia...' : 'Escribe una conversación o gestión...'}
-                            className="flex-1 bg-slate-50 border border-[#efe8dd] rounded-xl p-2.5 text-xs text-slate-900 outline-none focus:border-emerald-500 transition-colors placeholder:text-slate-400"
+                            className="flex-1 bg-white border border-[#e5ddd0] rounded-lg px-3 py-2 text-[13px] text-slate-900 outline-none focus:border-[#199b4d] focus:ring-2 focus:ring-[#199b4d]/15 transition-colors placeholder:text-slate-400"
                             onKeyDown={(e) => e.key === 'Enter' && addNote()}
                         />
-                        <Button onClick={addNote} disabled={isSavingNote || !newNote.trim()} className={`${bitacoraTab === 'ticket' ? 'bg-amber-600 hover:bg-amber-500' : 'bg-emerald-600 hover:bg-emerald-500'} text-white rounded-xl px-4 h-auto`}>
+                        <Button onClick={addNote} disabled={isSavingNote || !newNote.trim()} className="bg-[#199b4d] hover:bg-[#147f3f] text-white rounded-lg px-3.5 h-auto" aria-label="Guardar en la bitácora">
                             <Send size={16} />
                         </Button>
                     </div>
@@ -1474,7 +1465,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                 value={ticketPrioridad}
                                 onChange={(e) => setTicketPrioridad(e.target.value)}
                                 title="Prioridad"
-                                className="bg-slate-50 border border-[#efe8dd] rounded-lg p-2 text-[11px] text-slate-900 outline-none focus:border-amber-500 cursor-pointer"
+                                className="bg-white border border-[#e5ddd0] rounded-lg px-2.5 py-2 text-[12.5px] text-slate-900 outline-none focus:border-[#199b4d] cursor-pointer"
                             >
                                 <option value="Alta">🔴 Alta</option>
                                 <option value="Media">🟡 Media</option>
@@ -1485,14 +1476,14 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                 value={ticketResponsable}
                                 onChange={(e) => setTicketResponsable(e.target.value)}
                                 placeholder="Responsable"
-                                className="bg-slate-50 border border-[#efe8dd] rounded-lg p-2 text-[11px] text-slate-900 outline-none focus:border-amber-500 placeholder:text-slate-400"
+                                className="bg-white border border-[#e5ddd0] rounded-lg px-2.5 py-2 text-[12.5px] text-slate-900 outline-none focus:border-[#199b4d] placeholder:text-slate-400"
                             />
                             <input
                                 type="date"
                                 value={ticketVencimiento}
                                 onChange={(e) => setTicketVencimiento(e.target.value)}
                                 title="Vencimiento"
-                                className="bg-slate-50 border border-[#efe8dd] rounded-lg p-2 text-[11px] text-slate-900 outline-none focus:border-amber-500"
+                                className="bg-white border border-[#e5ddd0] rounded-lg px-2.5 py-2 text-[12.5px] text-slate-900 outline-none focus:border-[#199b4d]"
                             />
                         </div>
                     )}
@@ -1505,27 +1496,27 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                             value={bitacoraSearch}
                             onChange={(e) => setBitacoraSearch(e.target.value)}
                             placeholder="Buscar en la bitácora..."
-                            className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg pl-8 pr-3 py-1.5 text-[11px] text-slate-900 outline-none focus:border-emerald-500 placeholder:text-slate-400"
+                            className="w-full bg-white border border-[#e5ddd0] rounded-lg pl-8 pr-3 py-1.5 text-[12.5px] text-slate-900 outline-none focus:border-[#199b4d] placeholder:text-slate-400"
                         />
                     </div>
 
                     {notasVisibles.length > 0 ? (
-                        <div className="space-y-3 max-h-56 overflow-y-auto pr-2 scrollbar-thin scrollbar-thumb-white/10">
+                        <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
                             {notasVisibles.map((nota, i) => (
-                                <div key={nota.id || i} className={`border border-[#efe8dd] rounded-xl p-2.5 ${nota.tipo === 'ticket' && nota.resuelto ? 'opacity-50' : ''} ${nota.tipo === 'ticket' ? 'bg-amber-500/5' : 'bg-slate-50'}`}>
+                                <div key={nota.id || i} className={`border border-[#efe8dd] rounded-lg px-3 py-2.5 bg-[#faf8f4] ${nota.tipo === 'ticket' && nota.resuelto ? 'opacity-60' : ''}`}>
                                     <div className="flex items-center justify-between gap-2 mb-1">
                                         <div className="flex items-center gap-1.5 text-slate-400 min-w-0">
                                             <Clock size={10} className="shrink-0" />
-                                            <span className="text-[9px] font-black tracking-widest truncate">{nota.fecha}</span>
-                                            {nota.autor && <span className="text-[9px] text-slate-400 truncate">· {nota.autor}</span>}
-                                            {nota.editado && <span className="text-[9px] text-slate-400 italic">· editado</span>}
+                                            <span className="text-[11.5px] tabular-nums truncate">{nota.fecha}</span>
+                                            {nota.autor && <span className="text-[11.5px] text-slate-400 truncate">· {nota.autor}</span>}
+                                            {nota.editado && <span className="text-[11.5px] text-slate-400">· editado</span>}
                                         </div>
                                         <div className="flex items-center gap-1 shrink-0">
                                             {nota.tipo === 'ticket' && (
                                                 <button
                                                     onClick={() => handleToggleTicket(nota)}
                                                     title={nota.resuelto ? 'Reabrir ticket' : 'Marcar como resuelto'}
-                                                    className={`flex items-center gap-1 text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border transition-colors ${nota.resuelto ? 'text-emerald-600 border-emerald-400/30 bg-emerald-400/10' : 'text-amber-600 border-amber-400/30 bg-amber-400/10 hover:bg-amber-400/20'}`}
+                                                    className={`flex items-center gap-1 text-[11.5px] font-medium px-1.5 py-0.5 rounded-md transition-colors ${nota.resuelto ? 'text-emerald-800 bg-emerald-50' : 'text-amber-800 bg-amber-50 hover:bg-amber-100'}`}
                                                 >
                                                     {nota.resuelto ? <><CheckCircle2 size={10} /> Resuelto</> : <><RotateCcw size={10} /> Abierto</>}
                                                 </button>
@@ -1548,17 +1539,17 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                     {nota.tipo === 'ticket' && (nota.prioridad || nota.responsable || nota.fechaVencimiento) && (
                                         <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
                                             {nota.prioridad && (
-                                                <span className={`flex items-center gap-1 text-[8px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded-full border ${nota.prioridad === 'Alta' ? 'text-red-600 border-red-400/30 bg-red-400/10' : nota.prioridad === 'Media' ? 'text-amber-700 border-amber-400/30 bg-amber-400/10' : 'text-emerald-700 border-emerald-400/30 bg-emerald-400/10'}`}>
+                                                <span className={`flex items-center gap-1 text-[11.5px] font-medium px-1.5 py-0.5 rounded-md ${nota.prioridad === 'Alta' ? 'text-red-700 bg-red-50' : nota.prioridad === 'Media' ? 'text-amber-800 bg-amber-50' : 'text-slate-600 bg-slate-100'}`}>
                                                     <Flag size={9} /> {nota.prioridad}
                                                 </span>
                                             )}
                                             {nota.responsable && (
-                                                <span className="flex items-center gap-1 text-[8px] font-bold text-slate-600 px-1.5 py-0.5 rounded-full border border-[#efe8dd] bg-slate-50">
+                                                <span className="flex items-center gap-1 text-[11.5px] text-slate-600 px-1.5 py-0.5 rounded-md bg-slate-100">
                                                     <User size={9} /> {nota.responsable}
                                                 </span>
                                             )}
                                             {nota.fechaVencimiento && (
-                                                <span className="flex items-center gap-1 text-[8px] font-bold text-sky-700 px-1.5 py-0.5 rounded-full border border-sky-400/30 bg-sky-400/10">
+                                                <span className="flex items-center gap-1 text-[11.5px] text-slate-600 px-1.5 py-0.5 rounded-md bg-slate-100">
                                                     <CalendarClock size={9} /> {nota.fechaVencimiento}
                                                 </span>
                                             )}
@@ -1573,26 +1564,26 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                                 onChange={(e) => setEditNoteText(e.target.value)}
                                                 onKeyDown={(e) => { if (e.key === 'Enter') handleSaveEditNote(nota); if (e.key === 'Escape') setEditingNoteId(null); }}
                                                 autoFocus
-                                                className="flex-1 bg-slate-50 border border-blue-500/50 rounded-lg p-1.5 text-xs text-slate-900 outline-none"
+                                                className="flex-1 bg-white border border-[#199b4d]/50 rounded-lg px-2 py-1.5 text-[13px] text-slate-900 outline-none"
                                             />
                                             <button onClick={() => handleSaveEditNote(nota)} className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white"><Save size={12} /></button>
                                             <button onClick={() => setEditingNoteId(null)} className="p-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-500"><X size={12} /></button>
                                         </div>
                                     ) : (
-                                        <p className="text-xs text-slate-700">{nota.texto}</p>
+                                        <p className="text-[13px] text-slate-700 leading-relaxed">{nota.texto}</p>
                                     )}
                                 </div>
                             ))}
                         </div>
                     ) : (
-                        <p className="text-xs text-slate-400 italic text-center py-2">
+                        <p className="text-[12.5px] text-slate-400 text-center py-3">
                             {bitacoraSearch ? 'Sin resultados para tu búsqueda.' : (bitacoraTab === 'ticket' ? 'Sin tickets registrados.' : 'Sin conversaciones registradas aún.')}
                         </p>
                     )}
                 </div>
 
                 {formData.ultimaModificacion && (
-                    <p className="text-[9px] text-slate-400 text-center pt-1">Última modificación: {formData.ultimaModificacion}</p>
+                    <p className="text-[11.5px] text-slate-400 text-center pt-1">Última modificación: {formData.ultimaModificacion}</p>
                 )}
 
             </div>
@@ -1602,29 +1593,29 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                 {confirmDelete && (
                     <motion.div
                         initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                        className="absolute inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-6"
+                        className="absolute inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-6"
                     >
                         <motion.div
                             initial={{ scale: 0.95, y: 10 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95, y: 10 }}
-                            className="bg-white border border-red-500/30 rounded-2xl p-5 w-full max-w-sm shadow-2xl"
+                            className="bg-white border border-[#e8e2d6] rounded-xl p-5 w-full max-w-sm shadow-xl"
                         >
                             <div className="flex items-center gap-3 mb-3">
-                                <div className="w-10 h-10 rounded-xl bg-red-500/20 flex items-center justify-center text-red-500 shrink-0">
+                                <div className="w-10 h-10 rounded-lg bg-red-50 flex items-center justify-center text-red-600 shrink-0">
                                     <AlertTriangle size={20} />
                                 </div>
-                                <h3 className="text-sm font-black text-slate-900 uppercase tracking-tight">Eliminar cliente</h3>
+                                <h3 className="text-[15px] font-semibold text-slate-900">Eliminar cliente</h3>
                             </div>
-                            <p className="text-xs text-slate-600 leading-relaxed mb-1">
+                            <p className="text-[13px] text-slate-600 leading-relaxed mb-1">
                                 Vas a eliminar <span className="font-bold text-slate-900">{razonSocial}</span> de forma <span className="text-red-500 font-bold">permanente</span>.
                             </p>
-                            <p className="text-[10px] text-slate-400 mb-4">
+                            <p className="text-[12px] text-slate-500 mb-4">
                                 Se borrarán sus notas, servicios e historial de plan. Esta acción no se puede deshacer.
                             </p>
                             <div className="flex gap-2">
-                                <Button variant="ghost" onClick={() => setConfirmDelete(false)} disabled={isDeleting} className="flex-1 uppercase font-black text-[10px] tracking-widest text-slate-500 h-10 rounded-xl bg-slate-50 hover:bg-slate-100">
+                                <Button variant="ghost" onClick={() => setConfirmDelete(false)} disabled={isDeleting} className="flex-1 text-[13px] font-medium text-slate-700 h-10 rounded-lg bg-white border border-[#e8e2d6] hover:bg-slate-50">
                                     Cancelar
                                 </Button>
-                                <Button onClick={handleDelete} disabled={isDeleting} className="flex-1 bg-red-600 hover:bg-red-500 text-white uppercase font-black text-[10px] tracking-widest h-10 rounded-xl flex items-center justify-center gap-2">
+                                <Button onClick={handleDelete} disabled={isDeleting} className="flex-1 bg-red-600 hover:bg-red-700 text-white text-[13px] font-medium h-10 rounded-lg flex items-center justify-center gap-2">
                                     <Trash2 size={14} /> {isDeleting ? 'Eliminando…' : 'Sí, eliminar'}
                                 </Button>
                             </div>
@@ -1636,11 +1627,11 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
             {/* FOOTER BOTÓN GUARDAR */}
             {isEditing && (
                 <div className="p-4 border-t border-[#efe8dd] bg-white flex gap-3 shrink-0 mt-auto">
-                    <Button variant="ghost" onClick={() => { setIsEditing(false); setFormData(client); setF29Tocado(false); }} className="flex-1 uppercase font-black text-[10px] tracking-widest text-slate-500 h-10 rounded-xl bg-slate-50 hover:bg-slate-100 transition-colors">
+                    <Button variant="ghost" onClick={() => { setIsEditing(false); setFormData(client); setF29Tocado(false); }} className="flex-1 text-[13px] font-medium text-slate-700 h-10 rounded-lg bg-white border border-[#e8e2d6] hover:bg-slate-50 transition-colors">
                         Cancelar
                     </Button>
-                    <Button onClick={handleSave} className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white uppercase font-black text-[10px] tracking-widest h-10 rounded-xl flex items-center justify-center gap-2 transition-colors shadow-lg shadow-blue-500/20">
-                        <Save size={14} /> Guardar Cambios
+                    <Button onClick={handleSave} className="flex-1 bg-[#199b4d] hover:bg-[#147f3f] text-white text-[13px] font-medium h-10 rounded-lg flex items-center justify-center gap-2 transition-colors">
+                        <Save size={14} /> Guardar cambios
                     </Button>
                 </div>
             )}

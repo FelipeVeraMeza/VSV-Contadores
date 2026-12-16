@@ -71,7 +71,7 @@ const UltimasFacturas = ({ empresaId, limite = 3 }) => {
         </p>
     );
     if (!facturas.length) return (
-        <p className="text-[11px] text-slate-400 italic py-2">
+        <p className="text-[11px] text-slate-400 py-2">
             Todavía no se le ha emitido ninguna factura.
         </p>
     );
@@ -94,24 +94,24 @@ const UltimasFacturas = ({ empresaId, limite = 3 }) => {
                                     f.anulada ? 'text-slate-400 line-through' : 'text-slate-800'}`}>
                                     {f.folio ? `N° ${f.folio}` : 'Sin folio'}
                                 </span>
-                                <span className={`text-[8px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded border ${e.c}`}>
+                                <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded border ${e.c}`}>
                                     {e.txt}
                                 </span>
                             </span>
                             <span className="flex items-center gap-2 mt-0.5 flex-wrap">
-                                <span className="text-[9px] text-slate-400">
+                                <span className="text-[11.5px] text-slate-400">
                                     Emitida {fecha(f.fechaEmision)}
                                 </span>
                                 {/* Quién pagó: la respuesta a «¿quién me pagó por
                                     esa factura?». Solo aparece si se registró. */}
                                 {f.pagadoPor && (
-                                    <span className="text-[9px] text-emerald-700 flex items-center gap-0.5">
+                                    <span className="text-[11.5px] text-emerald-700 flex items-center gap-0.5">
                                         <User size={8} /> {f.pagadoPor}
                                         {f.medioPago && <span className="text-slate-400"> · {f.medioPago}</span>}
                                     </span>
                                 )}
                                 {f.anulada && f.montoAnulado > 0 && (
-                                    <span className="text-[9px] text-red-600">
+                                    <span className="text-[11.5px] text-red-600">
                                         Nota de crédito {pesos(f.montoAnulado)}
                                     </span>
                                 )}

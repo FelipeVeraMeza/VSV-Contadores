@@ -54,10 +54,10 @@ export default function PlanesContratados({ empresaId, planes = [], catalogo = [
 
     return (
         <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
-            <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1 flex items-center gap-2">
+            <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-1 flex items-center gap-2">
                 <Layers size={14} /> Planes contratados ({planes.length})
             </h3>
-            <p className="text-[10px] text-slate-400 mb-3">
+            <p className="text-[12px] text-slate-400 mb-3">
                 Cada plan se factura solo, según su periodicidad. Dar de baja un plan deja de cobrarlo desde este mes.
             </p>
 
@@ -73,10 +73,10 @@ export default function PlanesContratados({ empresaId, planes = [], catalogo = [
                     return (
                         <div key={p.id} className="border border-[#efe8dd] rounded-lg px-3 py-2">
                             <div className="flex items-center gap-2">
-                                <span className="text-[9px] font-black text-amber-500 w-3" title={p.principal ? 'Plan principal' : ''}>{p.principal ? '★' : ''}</span>
+                                <span className="text-[11px] font-medium text-amber-500 w-3" title={p.principal ? 'Plan principal' : ''}>{p.principal ? '★' : ''}</span>
                                 <span className="text-xs font-bold text-slate-700 flex-1 truncate">
                                     {p.nombre}
-                                    {anual && <span className="ml-1.5 text-[9px] font-black uppercase tracking-widest text-indigo-500">{etiquetaPeriodicidad(p.periodicidad)}</span>}
+                                    {anual && <span className="ml-1.5 text-[12px] font-medium text-slate-500">{etiquetaPeriodicidad(p.periodicidad)}</span>}
                                 </span>
                                 {editando?.id === p.id ? (
                                     <span className="flex items-center gap-1">
@@ -85,7 +85,7 @@ export default function PlanesContratados({ empresaId, planes = [], catalogo = [
                                             value={editando.precio ? Number(editando.precio).toLocaleString('es-CL') : ''}
                                             onChange={(e) => setEditando({ id: p.id, precio: soloDigitos(e.target.value) })}
                                             onKeyDown={(e) => { if (e.key === 'Escape') setEditando(null); }}
-                                            className="w-24 bg-slate-50 border border-[#efe8dd] rounded px-2 py-1 text-xs text-right tabular-nums outline-none focus:border-indigo-500"
+                                            className="w-24 bg-slate-50 border border-[#efe8dd] rounded px-2 py-1 text-xs text-right tabular-nums outline-none focus:border-[#199b4d]"
                                             placeholder="Precio neto"
                                         />
                                         <button
@@ -98,16 +98,16 @@ export default function PlanesContratados({ empresaId, planes = [], catalogo = [
                                 ) : (
                                     <button
                                         onClick={() => setEditando({ id: p.id, precio: String(Math.round(Number(p.precio) || 0)) })}
-                                        className="text-xs font-black text-slate-900 tabular-nums hover:text-indigo-600"
+                                        className="text-[13px] font-semibold text-slate-900 tabular-nums hover:text-[#199b4d]"
                                         title="Cambiar el precio pactado"
                                     >
-                                        {fmt(p.precio)}{anual ? <span className="text-[10px] font-bold text-slate-400"> /{etiquetaPeriodicidad(p.periodicidad).toLowerCase()}</span> : ''}
+                                        {fmt(p.precio)}{anual ? <span className="text-[12px] font-medium text-slate-400"> /{etiquetaPeriodicidad(p.periodicidad).toLowerCase()}</span> : ''}
                                     </button>
                                 )}
                                 {bajando?.id !== p.id && editando?.id !== p.id && (
                                     <button
                                         onClick={() => setBajando({ id: p.id, motivo: '' })}
-                                        className="text-[9px] font-black uppercase tracking-widest text-rose-500 hover:text-rose-700 ml-1"
+                                        className="text-[12px] font-medium text-rose-500 hover:text-rose-700 ml-1"
                                     >Dar de baja</button>
                                 )}
                             </div>
@@ -127,9 +127,9 @@ export default function PlanesContratados({ empresaId, planes = [], catalogo = [
                                         <Button
                                             onClick={() => ejecutar(p.id, () => llamar(bajaPlanApi(getSessionId(), p.id, bajando.motivo)), 'Plan dado de baja')}
                                             disabled={ocupado === p.id}
-                                            className="bg-rose-600 hover:bg-rose-500 text-white rounded-lg px-3 h-7 text-[10px] font-black uppercase tracking-widest"
+                                            className="bg-rose-600 hover:bg-rose-500 text-white rounded-lg px-3 h-7 text-[12.5px] font-medium"
                                         >{ocupado === p.id ? <Loader2 size={12} className="animate-spin" /> : 'Confirmar baja'}</Button>
-                                        <button onClick={() => setBajando(null)} className="text-[10px] font-bold text-slate-500 hover:text-slate-800">Cancelar</button>
+                                        <button onClick={() => setBajando(null)} className="text-[12px] font-medium text-slate-500 hover:text-slate-800">Cancelar</button>
                                     </div>
                                 </div>
                             )}
@@ -139,8 +139,8 @@ export default function PlanesContratados({ empresaId, planes = [], catalogo = [
 
                 {planes.length > 0 && (
                     <div className="flex items-center gap-2 px-3 pt-2 border-t border-[#efe8dd]">
-                        <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest flex-1">Cobro mensual</span>
-                        <span className="text-xs font-black text-emerald-700 tabular-nums">{fmt(mensual)}</span>
+                        <span className="text-[13px] font-medium text-slate-900 flex-1">Cobro mensual</span>
+                        <span className="text-[13px] font-semibold text-slate-900 tabular-nums">{fmt(mensual)}</span>
                     </div>
                 )}
             </div>
@@ -153,7 +153,7 @@ export default function PlanesContratados({ empresaId, planes = [], catalogo = [
                             const pl = catalogo.find(x => x.id === e.target.value);
                             setNuevo({ planId: e.target.value, precio: pl ? soloDigitos(pl.precio_base ?? pl.precioBase) : '' });
                         }}
-                        className="flex-1 min-w-[140px] bg-slate-50 border border-[#efe8dd] rounded-lg p-2 text-xs outline-none focus:border-indigo-500"
+                        className="flex-1 min-w-[140px] bg-slate-50 border border-[#efe8dd] rounded-lg p-2 text-xs outline-none focus:border-[#199b4d]"
                     >
                         <option value="">— Plan que se agrega —</option>
                         {disponibles.map(pl => <option key={pl.id} value={pl.id}>{pl.nombre}</option>)}
@@ -163,19 +163,19 @@ export default function PlanesContratados({ empresaId, planes = [], catalogo = [
                         value={nuevo.precio ? Number(nuevo.precio).toLocaleString('es-CL') : ''}
                         onChange={(e) => setNuevo({ ...nuevo, precio: soloDigitos(e.target.value) })}
                         placeholder="Precio neto"
-                        className="w-28 bg-slate-50 border border-[#efe8dd] rounded-lg p-2 text-xs text-right tabular-nums outline-none focus:border-indigo-500"
+                        className="w-28 bg-slate-50 border border-[#efe8dd] rounded-lg p-2 text-xs text-right tabular-nums outline-none focus:border-[#199b4d]"
                     />
                     <Button
                         onClick={() => ejecutar('nuevo', () => llamar(agregarPlanApi(getSessionId(), empresaId, nuevo.planId, nuevo.precio === '' ? null : Number(nuevo.precio))), 'Plan agregado')}
                         disabled={!nuevo.planId || ocupado === 'nuevo'}
-                        className="bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-3 h-9 text-[10px] font-black uppercase tracking-widest"
+                        className="bg-[#199b4d] hover:bg-[#147f3f] text-white rounded-lg px-3 h-9 text-[12.5px] font-medium"
                     >{ocupado === 'nuevo' ? <Loader2 size={12} className="animate-spin" /> : 'Agregar'}</Button>
-                    <button onClick={() => setNuevo(null)} className="text-[10px] font-bold text-slate-500 hover:text-slate-800">Cancelar</button>
+                    <button onClick={() => setNuevo(null)} className="text-[12px] font-medium text-slate-500 hover:text-slate-800">Cancelar</button>
                 </div>
             ) : (
                 <button
                     onClick={() => setNuevo({ planId: '', precio: '' })}
-                    className="mt-3 flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-indigo-600 hover:text-indigo-800"
+                    className="mt-3 flex items-center gap-1 text-[12.5px] font-medium text-[#199b4d] hover:text-[#147f3f]"
                 ><Plus size={12} /> Agregar plan</button>
             )}
         </div>

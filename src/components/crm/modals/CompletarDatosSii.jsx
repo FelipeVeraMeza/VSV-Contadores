@@ -52,7 +52,7 @@ export default function CompletarDatosSii({ empresaId, tieneClaveEmpresa, onApli
     <>
       <button onClick={consultar} disabled={leyendo}
         title={tieneClaveEmpresa ? 'Entra al SII con la clave de la empresa y propone los datos que faltan o difieren' : 'Falta la «Clave SII · Empresa» en Accesos y credenciales'}
-        className="flex items-center gap-1.5 px-3 py-1.5 md:px-4 md:py-2 rounded-xl font-black uppercase tracking-widest text-[9px] md:text-[10px] bg-white text-slate-700 border border-[#efe8dd] hover:bg-slate-50 disabled:opacity-60">
+        className="flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium bg-white text-slate-700 border border-[#e8e2d6] hover:bg-slate-50 hover:border-slate-300 transition-colors disabled:opacity-60">
         {leyendo ? <><Loader2 size={14} className="animate-spin" /> Leyendo el SII…</> : <><DownloadCloud size={14} /> Completar datos del SII</>}
       </button>
 
