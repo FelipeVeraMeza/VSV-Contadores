@@ -40,7 +40,8 @@ import {
   pesos, conIva, leerMonto, montoEnCampo, montoCorto, rangoPlan, textoRango, revisarEscalera,
   escaleraGuardable, tramosParaGuardar, tramoSiguiente, agruparServicios, conteoPorCategoria,
 } from '@/lib/catalogo';
-import { BTN, inputCls, Interruptor, Chip } from '@/components/admin/AdminUI';
+import { inputCls, Interruptor, Chip } from '@/components/admin/AdminUI';
+import { FilterChip } from '../ui/CrmUI';
 
 const getUser = () => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } };
 const getSessionId = () => getUser().sessionId;
@@ -59,11 +60,22 @@ const COL_PLAN = 'md:grid-cols-[minmax(0,1.4fr)_6.5rem_minmax(0,1.1fr)_minmax(0,
 const COL_TRAMO = 'grid-cols-[1.25rem_minmax(0,1fr)_auto_3.5rem] sm:grid-cols-[1.5rem_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_4.5rem]';
 const COL_TRAMO_EDIT = 'grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_4.5rem_1.75rem]';
 const COL_SERV = 'md:grid-cols-[minmax(0,1fr)_5.5rem_8.5rem_2rem]';
+// Botones y encabezados del CRM (16-12-2026): los mismos que Clientes y el
+// Panel comercial. Antes el catálogo usaba los de Administración (negro para
+// crear, verde esmeralda para guardar) y se veía como otra aplicación.
+const BTN = {
+  primario: 'inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg text-[13px] font-medium bg-[#199b4d] text-white shadow-sm hover:bg-[#147f3f] transition-colors whitespace-nowrap',
+  guardar: 'inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium bg-[#199b4d] text-white hover:bg-[#147f3f] transition-colors disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap',
+  secundario: 'inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium border border-[#e8e2d6] bg-white text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap',
+};
+const TH = 'text-[11px] font-medium uppercase tracking-[0.06em] text-slate-500';
+const BORDE = 'border-[#e8e0d2]';
 const icono = 'inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30 disabled:pointer-events-none';
 
 const Cobro = ({ periodicidad }) => {
   const p = periodicidad || 'mensual';
-  return <Chip tono={p === 'mensual' ? 'slate' : 'amber'}>{etiquetaPeriodicidad(p)}</Chip>;
+  // Texto simple: un recuadro en cada fila para decir «Mensual» era ruido.
+  return <span className="text-[12.5px] text-slate-600">{etiquetaPeriodicidad(p)}</span>;
 };
 
 // ── Formulario de plan (nuevo o editar), en la misma fila ─────────────────
@@ -93,7 +105,7 @@ function FormPlan({ plan, onCancelar, onGuardado }) {
   };
   const teclas = (e) => { if (e.key === 'Enter') guardar(); if (e.key === 'Escape') onCancelar(); };
   return (
-    <div className="grid gap-2 border-b border-slate-100 bg-emerald-50/40 px-4 py-3 sm:grid-cols-[minmax(0,1.4fr)_9rem_9rem_auto] sm:items-end">
+    <div className="grid gap-2 border-b border-slate-100 bg-[#faf8f5] px-4 py-3 sm:grid-cols-[minmax(0,1.4fr)_9rem_9rem_auto] sm:items-end">
       <label className="block"><span className="mb-1 block text-[11px] text-slate-500">Nombre del plan</span>
         <input autoFocus value={nombre} onChange={(e) => setNombre(e.target.value.slice(0, 50))} onKeyDown={teclas} className={inputCls} placeholder="Ej: EMPRENDEDOR" /></label>
       <label className="block"><span className="mb-1 block text-[11px] text-slate-500">Se cobra</span>
@@ -145,7 +157,7 @@ function Escalera({ plan, puedeEditar, onGuardado }) {
   return (
     <div className="border-b border-slate-100 bg-[#faf8f5] px-4 py-3 last:border-0">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-slate-600">
+        <p className="text-[12px] text-slate-600">
           {tramos.length || editando
             ? <>El precio depende de cuánto <b className="font-medium text-slate-800">factura la empresa</b>. Montos netos; la factura suma IVA.</>
             : <>Sin tramos: este plan cobra siempre <b className="font-medium text-slate-800">{pesos(plan.precioBase)}</b> neto ({pesos(conIva(plan.precioBase))} con IVA).</>}
@@ -157,7 +169,7 @@ function Escalera({ plan, puedeEditar, onGuardado }) {
 
       {!editando && tramos.length > 0 && (
         <div className="overflow-hidden rounded-lg border border-[#efe8dd] bg-white">
-          <div className={`grid ${COL_TRAMO} gap-x-3 border-b border-slate-100 px-3 py-1.5 text-[11px] text-slate-400`}>
+          <div className={`grid ${COL_TRAMO} gap-x-3 border-b border-slate-100 px-3 py-2 ${TH}`}>
             <span>#</span><span>Facturación<span className="hidden sm:inline"> de la empresa</span></span><span className="text-right">Precio neto</span><span className="hidden sm:block text-right">Con IVA</span><span className="text-right" title="Trabajadores de RRHH incluidos sin costo">RRHH</span>
           </div>
           {tramos.map((t, i) => (
@@ -177,7 +189,7 @@ function Escalera({ plan, puedeEditar, onGuardado }) {
       {editando && (
         <div className="overflow-x-auto rounded-lg border border-[#efe8dd] bg-white">
           <div className="min-w-[34rem]">
-            <div className={`grid ${COL_TRAMO_EDIT} gap-x-2 border-b border-slate-100 px-3 py-1.5 text-[11px] text-slate-400`}>
+            <div className={`grid ${COL_TRAMO_EDIT} gap-x-2 border-b border-slate-100 px-3 py-2 ${TH}`}>
               <span>#</span><span>Factura desde</span><span>Hasta</span><span>Precio neto</span><span title="Trabajadores de RRHH incluidos">RRHH incl.</span><span />
             </div>
             {filas.map((f, i) => (
@@ -187,13 +199,13 @@ function Escalera({ plan, puedeEditar, onGuardado }) {
                 <input inputMode="numeric" value={f.max} onChange={(e) => set(i, 'max', montoEnCampo(e.target.value))} className={`${inputCls} text-right tabular-nums`} aria-label={`Hasta, tramo ${i + 1}`} />
                 <span>
                   <input inputMode="numeric" value={f.precioNeto} onChange={(e) => set(i, 'precioNeto', montoEnCampo(e.target.value))} className={`${inputCls} text-right tabular-nums`} aria-label={`Precio, tramo ${i + 1}`} />
-                  <span className="block text-right text-[10px] text-slate-400">{pesos(conIva(leerMonto(f.precioNeto)))} c/IVA</span>
+                  <span className="block text-right text-[11px] text-slate-400">{pesos(conIva(leerMonto(f.precioNeto)))} c/IVA</span>
                 </span>
                 <input inputMode="numeric" value={f.rrhhGratis} onChange={(e) => set(i, 'rrhhGratis', e.target.value.replace(/\D/g, '').slice(0, 3))} className={`${inputCls} text-right tabular-nums`} aria-label={`RRHH incluidos, tramo ${i + 1}`} />
                 <button onClick={() => setFilas((p) => p.filter((_, j) => j !== i))} className={`${icono} hover:text-rose-600`} title="Quitar este tramo" aria-label="Quitar tramo"><Trash2 size={13} /></button>
               </div>
             ))}
-            {filas.length === 0 && <p className="px-3 py-3 text-xs text-slate-400">Sin tramos: el plan cobrará siempre su precio base.</p>}
+            {filas.length === 0 && <p className="px-3 py-3 text-[12px] text-slate-400">Sin tramos: el plan cobrará siempre su precio base.</p>}
           </div>
         </div>
       )}
@@ -201,14 +213,14 @@ function Escalera({ plan, puedeEditar, onGuardado }) {
       {avisos.length > 0 && (
         <ul className="mt-2 space-y-1">
           {avisos.map((a, k) => (
-            <li key={k} className={`flex items-start gap-1.5 text-[11px] ${a.grave ? 'text-rose-700' : 'text-amber-800'}`}>
+            <li key={k} className={`flex items-start gap-1.5 text-[12px] ${a.grave ? 'text-rose-700' : 'text-amber-800'}`}>
               <AlertTriangle size={12} className="mt-px shrink-0" /> {a.texto}
             </li>
           ))}
         </ul>
       )}
       {!editando && ultimoTope !== null && (
-        <p className="mt-2 flex items-start gap-1.5 text-[11px] text-slate-400">
+        <p className="mt-2 flex items-start gap-1.5 text-[12px] text-slate-500">
           <Info size={12} className="mt-px shrink-0" /> Una empresa que facture más de {pesos(ultimoTope)} no cae en ningún tramo.
         </p>
       )}
@@ -242,13 +254,13 @@ function Planes({ planes, puedeEditar, creando, setCreando, recargar }) {
   };
 
   return (
-    <section className="rounded-xl border border-[#efe8dd] bg-white">
-      <div className={`hidden md:grid ${COL_PLAN} gap-x-4 border-b border-slate-100 px-4 py-2 text-[11px] text-slate-400`}>
+    <section className="rounded-xl border border-[#e8e0d2] bg-white">
+      <div className={`hidden md:grid ${COL_PLAN} gap-x-4 border-b border-slate-100 px-4 py-2.5 ${TH}`}>
         <span className="pl-6">Plan</span><span>Se cobra</span><span className="text-right">Precio neto</span><span className="text-right">Con IVA</span>
         <span className="text-right">Tramos</span><span className="text-right" title="Empresas activas con este plan en su ficha">Clientes</span><span />
       </div>
       {creando && <FormPlan onCancelar={() => setCreando(false)} onGuardado={() => { setCreando(false); recargar(); }} />}
-      {planes.length === 0 && !creando && <p className="px-4 py-10 text-center text-sm text-slate-500">Todavía no hay planes.</p>}
+      {planes.length === 0 && !creando && <p className="px-4 py-10 text-center text-[13px] text-slate-500">Todavía no hay planes.</p>}
       {planes.map((p) => {
         if (editando === p.id) {
           return <FormPlan key={p.id} plan={p} onCancelar={() => setEditando(null)} onGuardado={() => { setEditando(null); recargar(); }} />;
@@ -267,12 +279,12 @@ function Planes({ planes, puedeEditar, creando, setCreando, recargar }) {
               <span className="md:hidden text-right text-[13px] font-medium tabular-nums text-slate-900">{textoRango(r)}</span>
               <span className="col-span-2 ml-6 flex flex-wrap items-center gap-1.5 md:col-span-1 md:ml-0">
                 <Cobro periodicidad={p.periodicidad} />
-                <span className="text-[11px] text-slate-400 md:hidden">· {r.porTramos ? `${p.tramos.length} tramo${p.tramos.length === 1 ? '' : 's'}` : 'precio único'} · {p.clientesActivos} cliente{p.clientesActivos === 1 ? '' : 's'}</span>
+                <span className="text-[12px] text-slate-500 md:hidden">· {r.porTramos ? `${p.tramos.length} tramo${p.tramos.length === 1 ? '' : 's'}` : 'precio único'} · {p.clientesActivos} cliente{p.clientesActivos === 1 ? '' : 's'}</span>
               </span>
               <span className="hidden md:block text-right text-[13px] font-medium tabular-nums text-slate-900">{textoRango(r)}</span>
-              <span className="hidden md:block text-right text-xs tabular-nums text-slate-500">{textoRango({ min: conIva(r.min), max: conIva(r.max) })}</span>
-              <span className="hidden md:block text-right text-xs text-slate-600">{r.porTramos ? p.tramos.length : <span className="text-slate-400">único</span>}</span>
-              <span className="hidden md:block text-right text-xs tabular-nums text-slate-700" title={`${p.clientesActivos} activos · ${p.empresas} en el historial`}>{p.clientesActivos}</span>
+              <span className="hidden md:block text-right text-[12px] tabular-nums text-slate-500">{textoRango({ min: conIva(r.min), max: conIva(r.max) })}</span>
+              <span className="hidden md:block text-right text-[12px] text-slate-600">{r.porTramos ? p.tramos.length : <span className="text-slate-400">único</span>}</span>
+              <span className="hidden md:block text-right text-[12px] tabular-nums text-slate-700" title={`${p.clientesActivos} activos · ${p.empresas} en el historial`}>{p.clientesActivos}</span>
               <span className="hidden md:flex justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
                 {puedeEditar && (
                   <>
@@ -322,7 +334,7 @@ function FormServicio({ servicio, categorias, onCancelar, onGuardado }) {
   };
   const teclas = (e) => { if (e.key === 'Escape') onCancelar(); };
   return (
-    <div className="grid gap-2 border-b border-slate-100 bg-emerald-50/40 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_10rem]" onKeyDown={teclas}>
+    <div className="grid gap-2 border-b border-slate-100 bg-[#faf8f5] px-4 py-3 sm:grid-cols-[minmax(0,1fr)_10rem]" onKeyDown={teclas}>
       <label className="block"><span className="mb-1 block text-[11px] text-slate-500">Nombre</span>
         <input autoFocus value={f.nombre} onChange={(e) => setF((p) => ({ ...p, nombre: e.target.value.slice(0, 150) }))} onKeyDown={(e) => { if (e.key === 'Enter') guardar(); }} className={inputCls} /></label>
       <label className="block"><span className="mb-1 block text-[11px] text-slate-500">Categoría</span>
@@ -333,7 +345,7 @@ function FormServicio({ servicio, categorias, onCancelar, onGuardado }) {
         <input value={f.descripcion} onChange={(e) => setF((p) => ({ ...p, descripcion: e.target.value.slice(0, 300) }))} className={inputCls} placeholder="Ej: Declaración mensual del F29 y pago del IVA" /></label>
       <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
         <label className="flex items-center gap-2 text-[13px] text-slate-700">
-          <input type="checkbox" checked={f.esCritico} onChange={(e) => setF((p) => ({ ...p, esCritico: e.target.checked }))} className="accent-emerald-600" />
+          <input type="checkbox" checked={f.esCritico} onChange={(e) => setF((p) => ({ ...p, esCritico: e.target.checked }))} className="accent-[#199b4d]" />
           Marcar como crítico
         </label>
         <span className="flex-1" />
@@ -368,36 +380,33 @@ function Servicios({ servicios, categorias, puedeEditar, creando, setCreando, re
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-        <div className="relative min-w-0 lg:w-72">
+        <div className="relative min-w-0 lg:w-72 shrink-0">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar servicio" className={`${inputCls} pl-8`} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar servicio" className={`${inputCls} h-9 rounded-lg pl-8`} />
           {q && <button onClick={() => setQ('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700" aria-label="Limpiar"><X size={13} /></button>}
         </div>
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1.5">
           {[['', 'Todas', total], ...categorias.map((c) => [c, c, conteo[c] || 0])].map(([v, t, n]) => (
-            <button key={t} onClick={() => setCategoria(v)}
-              className={`h-7 rounded-md px-2.5 text-xs ${categoria === v ? 'bg-slate-900 text-white' : 'border border-[#e5ddd0] bg-white text-slate-600 hover:bg-slate-50'}`}>
-              {t} <span className={`tabular-nums ${categoria === v ? 'text-slate-300' : 'text-slate-400'}`}>{n}</span>
-            </button>
+            <FilterChip key={t} label={t} value={n} active={categoria === v} onClick={() => setCategoria(v)} />
           ))}
         </div>
         <span className="flex-1" />
         {nInactivos > 0 && (
-          <label className="flex items-center gap-1.5 text-xs text-slate-600">
-            <input type="checkbox" checked={inactivos} onChange={(e) => setInactivos(e.target.checked)} className="accent-emerald-600" /> Ver inactivos ({nInactivos})
+          <label className="flex items-center gap-1.5 text-[12px] text-slate-600">
+            <input type="checkbox" checked={inactivos} onChange={(e) => setInactivos(e.target.checked)} className="accent-[#199b4d]" /> Ver inactivos ({nInactivos})
           </label>
         )}
       </div>
 
-      <section className="rounded-xl border border-[#efe8dd] bg-white">
-        <div className={`hidden md:grid ${COL_SERV} gap-x-4 border-b border-slate-100 px-4 py-2 text-[11px] text-slate-400`}>
+      <section className="rounded-xl border border-[#e8e0d2] bg-white">
+        <div className={`hidden md:grid ${COL_SERV} gap-x-4 border-b border-slate-100 px-4 py-2.5 ${TH}`}>
           <span>Servicio</span><span className="text-right" title="Empresas que lo tienen contratado">Clientes</span><span>Estado</span><span />
         </div>
         {creando && <FormServicio categorias={categorias} onCancelar={() => setCreando(false)} onGuardado={() => { setCreando(false); recargar(); }} />}
-        {grupos.length === 0 && <p className="px-4 py-10 text-center text-sm text-slate-500">Ningún servicio coincide.</p>}
+        {grupos.length === 0 && <p className="px-4 py-10 text-center text-[13px] text-slate-500">Ningún servicio coincide.</p>}
         {grupos.map((g) => (
           <div key={g.categoria}>
-            <div className="flex items-center gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-1.5 text-[11px] font-medium text-slate-500">
+            <div className="flex items-center gap-2 border-b border-slate-100 bg-[#faf8f5] px-4 py-2 text-[12px] font-medium text-slate-600">
               {g.categoria} <span className="tabular-nums text-slate-400">{g.servicios.length}</span>
             </div>
             {g.servicios.map((s) => (editando === s.id
@@ -407,15 +416,15 @@ function Servicios({ servicios, categorias, puedeEditar, creando, setCreando, re
                   <span className="min-w-0">
                     <span className="flex min-w-0 items-center gap-1.5">
                       <span className="truncate text-[13px] text-slate-900">{s.nombre}</span>
-                      {s.esCritico && <Chip tono="violet">crítico</Chip>}
+                      {s.esCritico && <Chip tono="slate">Crítico</Chip>}
                     </span>
-                    <span className="block truncate text-[11px] text-slate-400">{s.descripcion || 'Sin descripción'}</span>
+                    <span className="block truncate text-[12px] text-slate-500">{s.descripcion || 'Sin descripción'}</span>
                   </span>
-                  <span className="text-right text-xs tabular-nums text-slate-600 md:block">{s.empresas || <span className="text-slate-300">0</span>}<span className="text-slate-400 md:hidden"> clientes</span></span>
+                  <span className="text-right text-[12px] tabular-nums text-slate-600 md:block">{s.empresas || <span className="text-slate-300">0</span>}<span className="text-slate-400 md:hidden"> clientes</span></span>
                   <span className="col-span-2 flex items-center justify-between md:col-span-1">
                     {puedeEditar
                       ? <Interruptor checked={s.activo} disabled={ocupado === s.id} onChange={() => alternar(s)} etiqueta={s.activo ? 'Se ofrece' : 'No se ofrece'} />
-                      : <span className="text-xs text-slate-500">{s.activo ? 'Se ofrece' : 'No se ofrece'}</span>}
+                      : <span className="text-[12px] text-slate-500">{s.activo ? 'Se ofrece' : 'No se ofrece'}</span>}
                     {puedeEditar && <button onClick={() => setEditando(s.id)} className={`${icono} md:hidden`} aria-label="Editar servicio"><Pencil size={13} /></button>}
                   </span>
                   <span className="hidden md:flex justify-end">
@@ -426,7 +435,7 @@ function Servicios({ servicios, categorias, puedeEditar, creando, setCreando, re
           </div>
         ))}
       </section>
-      <p className="text-[11px] text-slate-400">Un servicio no se borra: se deja de ofrecer. Así no desaparece del historial de quien ya lo contrató.</p>
+      <p className="text-[12px] text-slate-500">Un servicio no se borra: se deja de ofrecer. Así no desaparece del historial de quien ya lo contrató.</p>
     </div>
   );
 }
@@ -454,7 +463,7 @@ export default function CatalogoPanel() {
     return (
       <div className="flex flex-col items-center justify-center gap-2 py-20 text-center">
         <AlertTriangle className="text-amber-500" size={24} />
-        <p className="text-xs text-slate-500">{error}</p>
+        <p className="text-[12px] text-slate-500">{error}</p>
         <button onClick={cargar} className={BTN.secundario}>Reintentar</button>
       </div>
     );
@@ -466,28 +475,29 @@ export default function CatalogoPanel() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-px">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#efe8dd] bg-white px-4 py-3">
+      {/* Mismo encabezado que Clientes y Métricas (16-12-2026): el título va
+          sobre el fondo, no dentro de una tarjeta, y las pestañas son el mismo
+          selector que Activos / De baja. */}
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="min-w-0">
-          <h1 className="text-lg font-semibold text-slate-900">Catálogo</h1>
-          <p className="text-xs text-slate-500">Planes y servicios que ofrece la oficina. Los precios son netos: la factura les suma IVA.</p>
+          <h1 className="text-[22px] font-semibold tracking-[-0.01em] text-slate-900">Catálogo</h1>
+          <p className="mt-0.5 text-[13px] text-slate-500">Planes y servicios que ofrece la oficina. Los precios son netos: la factura les suma IVA.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-md border border-[#e5ddd0] bg-white p-0.5" role="tablist" aria-label="Catálogo">
-            {[['planes', Package, 'Planes', planes.length], ['servicios', Wrench, 'Servicios', activos]].map(([id, Ic, t, n]) => (
-              <button key={id} role="tab" aria-selected={vista === id} onClick={() => setVista(id)}
-                className={`inline-flex h-7 items-center gap-1.5 rounded px-3 text-xs ${vista === id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
-                <Ic size={13} /> {t} <span className={`tabular-nums ${vista === id ? 'text-slate-300' : 'text-slate-400'}`}>{n}</span>
-              </button>
-            ))}
-          </div>
-          {puedeEditar && !creando && (
-            <button onClick={() => setCreando(true)} className={BTN.primario}><Plus size={13} /> {vista === 'planes' ? 'Nuevo plan' : 'Nuevo servicio'}</button>
-          )}
-        </div>
+        {puedeEditar && !creando && (
+          <button onClick={() => setCreando(true)} className={`${BTN.primario} self-start md:self-auto`}><Plus size={14} /> {vista === 'planes' ? 'Nuevo plan' : 'Nuevo servicio'}</button>
+        )}
+      </div>
+      <div className="inline-flex w-fit rounded-lg bg-[#efebe3] p-0.5" role="tablist" aria-label="Catálogo">
+        {[['planes', Package, 'Planes', planes.length], ['servicios', Wrench, 'Servicios', activos]].map(([id, Ic, t, n]) => (
+          <button key={id} role="tab" aria-selected={vista === id} onClick={() => setVista(id)}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors ${vista === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
+            <Ic size={14} className={vista === id ? 'text-slate-500' : 'text-slate-400'} /> {t} <span className="tabular-nums text-slate-400">{n}</span>
+          </button>
+        ))}
       </div>
 
       {!puedeEditar && (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">Puedes mirar el catálogo, pero solo un administrador lo modifica.</p>
+        <p className="flex items-center gap-2 rounded-lg border border-[#e8e0d2] bg-white px-3 py-2 text-[12.5px] text-slate-600"><Info size={14} className="shrink-0 text-slate-400" /> Puedes mirar el catálogo, pero solo un administrador lo modifica.</p>
       )}
 
       {vista === 'planes'
