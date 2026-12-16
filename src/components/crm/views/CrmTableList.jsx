@@ -1,6 +1,7 @@
 import React from 'react';
-import { Search, Filter, ChevronDown, ChevronUp, Users, AlertTriangle, FileText, CheckCircle2, Building2, User, MessageSquare, SlidersHorizontal, Layers, Trash2, Download, X, CheckSquare, Mail, Copy, Archive, DollarSign, UserPlus } from 'lucide-react';
+import { Search, ChevronDown, ChevronUp, Users, AlertTriangle, CheckCircle2, MessageSquare, Trash2, X, CheckSquare, Mail, Copy, UserPlus } from 'lucide-react';
 import { FilterChip } from '../ui/CrmUI';
+import { Estado } from '@/components/sistema/Estado';
 import { toast } from '@/components/ui/use-toast';
 import { estadoF29, nombreMesF29 } from '@/lib/f29Periodo';
 import { numeroParaWhatsapp } from '@/lib/whatsapp';
@@ -60,12 +61,13 @@ const CrmTableList = ({
         if (vista === 'usuarios' && (conteos.usuarios ?? 0) === 0) setVista('activos');
     }, [vista, conteos.usuarios, setVista]);
 
-    // Pestañas por estado real del cliente
+    // Pestañas por estado real del cliente. Las dos se marcan igual al estar
+    // elegidas (16-12-2026): «De baja» iba en rojo lleno, y una pestaña no es
+    // una alarma, es solo qué parte de la cartera se está mirando.
     const ESTADOS_TABS = [
-        { id: 'activos',     label: 'Activos',       activo: 'bg-[#199b4d] text-white shadow-sm' },
-        { id: 'baja',        label: 'De baja',       activo: 'bg-red-500 text-white shadow-sm' },
+        { id: 'activos', label: 'Activos' },
+        { id: 'baja',    label: 'De baja' },
     ];
-    const [showFilters, setShowFilters] = React.useState(true);
     const [sortBy, setSortBy] = React.useState(null);
     const [sortDir, setSortDir] = React.useState('asc');
     const [selectedIds, setSelectedIds] = React.useState(new Set());
@@ -155,21 +157,20 @@ const CrmTableList = ({
     };
 
 
-    // Color del plan según nivel (mejor lectura visual)
+    // Color del plan (16-12-2026): todos los planes en el mismo gris.
+    //
+    // Antes cada plan tenía su color —morado, azul, fucsia, ámbar, verde
+    // agua— y la columna parecía una paleta. El nombre del plan ya dice cuál
+    // es; el color no agregaba nada y competía con los estados, que sí son
+    // alertas. Quedan con color solo los dos casos que piden mirar:
+    //   · SIN PLAN (ámbar): falta un dato, nadie le asignó plan.
+    //   · FREE (borde verde): no paga, y eso se quiere ver al recorrer.
     const getPlanColor = (plan) => {
         const p = String(plan).toUpperCase();
-        if (p.includes('TERMINO') || p.includes('BAJA')) return 'bg-slate-100 text-slate-500 border-slate-200';
-        // FREE con color propio. Antes era gris —el mismo del plan dado de baja
-        // y el mismo del valor por omisión—, así que se perdía entre las demás
-        // y había que leer la palabra para notarlo. Un cliente que no paga es
-        // justo lo que uno quiere ver de un vistazo al recorrer la columna.
-        if (p.includes('SIN PLAN')) return 'bg-amber-50 text-amber-700 border-amber-300';
-        if (p.includes('FREE')) return 'bg-teal-50 text-teal-700 border-teal-300';
-        if (p.includes('FULL')) return 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200';
-        if (p.includes('EXECUTIVE')) return 'bg-amber-50 text-amber-700 border-amber-200';
-        if (p.includes('EMPRENDEDOR')) return 'bg-purple-50 text-purple-700 border-purple-200';
-        if (p.includes('GO')) return 'bg-blue-50 text-blue-700 border-blue-200';
-        return 'bg-slate-100 text-slate-600 border-slate-200';
+        if (p.includes('TERMINO') || p.includes('BAJA')) return 'bg-transparent text-slate-400 border-slate-200';
+        if (p.includes('SIN PLAN')) return 'bg-amber-50 text-amber-800 border-amber-200';
+        if (p.includes('FREE')) return 'bg-white text-emerald-700 border-emerald-300';
+        return 'bg-slate-100 text-slate-700 border-transparent';
     };
 
     // Estilo (color + punto) para estado de pago
@@ -181,7 +182,7 @@ const CrmTableList = ({
     // un cliente recién facturado debe su factura del mes, solo que aún en plazo.
     const cobranzaStyle = (client) => {
         if (client.activo === false) {
-            return { label: 'De baja', c: 'text-slate-500 bg-slate-100 border-slate-200', dot: 'bg-slate-400',
+            return { label: 'De baja', tono: 'neutro',
                      title: 'Cliente dado de baja' };
         }
         // CON IVA Y SEPARANDO LO VENCIDO DE LO QUE ESTÁ EN PLAZO · 30-09-2026
@@ -205,7 +206,7 @@ const CrmTableList = ({
                 : '';
             return {
                 label: `Vencida ${fmt(vencida)}${enPlazo > 0 ? ` + ${fmt(enPlazo)} en plazo` : ''}`,
-                c: 'text-red-600 bg-red-50 border-red-200', dot: 'bg-red-500',
+                tono: 'error',
                 title: `Con IVA. ${meses} factura(s) vencida(s)${desde}: ${fmt(vencida)}.`
                      + (enPlazo > 0 ? ` Además ${fmt(enPlazo)} de la factura del mes, que todavía está en plazo${vence ? ` (vence el ${vence})` : ''}.` : '')
                      + ` Total a cobrar: ${fmt(vencida + enPlazo)}.`,
@@ -214,21 +215,21 @@ const CrmTableList = ({
         if (enPlazo > 0) {
             return {
                 label: `Por cobrar ${fmt(enPlazo)}`,
-                c: 'text-sky-700 bg-sky-50 border-sky-200', dot: 'bg-sky-500',
+                tono: 'info',
                 title: vence
                     ? `Con IVA. Factura emitida y en plazo: vence el ${vence}. No es deuda todavía.`
                     : 'Con IVA. Factura emitida y en plazo.',
             };
         }
-        return { label: 'Sin deuda', c: 'text-emerald-700 bg-emerald-50 border-emerald-200', dot: 'bg-emerald-500',
+        return { label: 'Sin deuda', tono: 'ok',
                  title: 'No tiene facturas impagas' };
     };
 
     // Estilo (color + punto) para estado F29
     const f29Style = (f29) => {
-        if (f29 === 'DECLARADO' || f29 === 'NO DECLARAR') return { c: 'text-emerald-700 bg-emerald-50 border-emerald-200', dot: 'bg-emerald-500' };
-        if (f29 === 'PENDIENTE') return { c: 'text-amber-700 bg-amber-50 border-amber-200', dot: 'bg-amber-500' };
-        return { c: 'text-orange-700 bg-orange-50 border-orange-200', dot: 'bg-orange-500' }; // notificado, revisar, etc.
+        if (f29 === 'DECLARADO' || f29 === 'NO DECLARAR') return { tono: 'ok' };
+        if (f29 === 'PENDIENTE') return { tono: 'aviso' };
+        return { tono: 'aviso' }; // notificado, revisar, etc.
     };
 
     // Estado del COBRO del mes pasado. El badge lleva el nombre del mes: sin eso
@@ -251,38 +252,38 @@ const CrmTableList = ({
             // Un cliente dado de alta DESPUÉS de ese mes no "dejó de facturarse":
             // todavía no existía. El rojo mandaba a revisar una deuda inexistente.
             if (client.clienteNuevo) {
-                return { label: 'Cliente nuevo', c: 'text-sky-700 bg-sky-50 border-sky-200', dot: 'bg-sky-500',
+                return { label: 'Cliente nuevo', tono: 'info',
                          title: `Se dio de alta después de ${MES_PASADO.toLowerCase()}: su primer cobro es el de este mes` };
             }
             // Si ESTE mes ya se le facturó, el mes sin factura es historia (estuvo
             // de baja y se reactivó, o se le cobró junto con otro mes): no es una
             // alarma. El rojo queda para quien de verdad dejó de facturarse.
             if (client.cobroActual && !['POR_EMITIR', 'ANULADA'].includes(client.cobroActual)) {
-                return { label: `${MES_PASADO}: sin factura`, c: 'text-slate-500 bg-slate-50 border-slate-200', dot: 'bg-slate-400',
+                return { label: `${MES_PASADO}: sin factura`, tono: 'neutro',
                          title: `En ${MES_PASADO.toLowerCase()} no se le emitió factura, pero este mes sí: no es un cliente suspendido` };
             }
-            return { label: `${MES_PASADO}: sin facturar`, c: 'text-red-600 bg-red-50 border-red-200', dot: 'bg-red-500',
+            return { label: `${MES_PASADO}: sin facturar`, tono: 'error',
                      title: `En ${MES_PASADO.toLowerCase()} no se le emitió factura` };
         }
         if (estado === 'PAGADA') {
-            return { label: `${MES_PASADO}: pagada`, c: 'text-emerald-700 bg-emerald-50 border-emerald-200', dot: 'bg-emerald-500',
+            return { label: `${MES_PASADO}: pagada`, tono: 'ok',
                      title: `Factura de ${MES_PASADO.toLowerCase()} pagada` };
         }
         // Una ANULADA (con nota de crédito) no se debe: antes caía al final y se
         // mostraba como «vencida» (07-10-2026).
         if (estado === 'ANULADA') {
-            return { label: `${MES_PASADO}: anulada`, c: 'text-slate-500 bg-slate-50 border-slate-200', dot: 'bg-slate-400',
+            return { label: `${MES_PASADO}: anulada`, tono: 'neutro',
                      title: `La factura de ${MES_PASADO.toLowerCase()} se anuló con nota de crédito` };
         }
         if (estado === 'PENDIENTE_RECIBO') {
-            return { label: `${MES_PASADO}: pend. recibo`, c: 'text-sky-700 bg-sky-50 border-sky-200', dot: 'bg-sky-500',
+            return { label: `${MES_PASADO}: pend. recibo`, tono: 'info',
                      title: 'Pagada, falta emitir el recibo' };
         }
         // PENDIENTE_PAGO
         return vencido
-            ? { label: `${MES_PASADO}: vencida`, c: 'text-red-600 bg-red-50 border-red-200', dot: 'bg-red-500',
+            ? { label: `${MES_PASADO}: vencida`, tono: 'error',
                 title: `Venció el ${vence.toLocaleDateString('es-CL')}` }
-            : { label: `${MES_PASADO}: por pagar`, c: 'text-amber-700 bg-amber-50 border-amber-200', dot: 'bg-amber-500',
+            : { label: `${MES_PASADO}: por pagar`, tono: 'aviso',
                 title: vence ? `Vence el ${vence.toLocaleDateString('es-CL')}` : 'Factura emitida, pendiente de pago' };
     };
 
@@ -361,67 +362,72 @@ const CrmTableList = ({
                      ? `El último estado cargado es de un mes anterior: el F29 de ${nombreMesF29(f29.periodo)} está pendiente.`
                      : `Formulario 29 de ${nombreMesF29(f29.periodo)}. No tiene relación con el pago de honorarios.` },
             cSt: cobroStyle(client),
-            // Semáforo lateral: rojo si debe o hay alerta, ámbar si F29 no al día, verde si todo ok
-            accent: (tieneImportante || moroso) ? 'bg-red-500' : (!isAlDiaF29 ? 'bg-amber-500' : 'bg-emerald-500'),
             tituloFicha: getFaltantes(client).length
                 ? `Ficha ${completitud}% completa.\nFalta por registrar:\n· ${getFaltantes(client).join('\n· ')}`
                 : 'Ficha completa: no falta ningún dato',
         };
     };
 
+    // ¿Hay algún filtro puesto? Para el mensaje de la lista vacía.
+    const hayFiltros = searchTerm || statusFilter !== 'Todos' || typeFilter !== 'Todos' || planFilter !== 'Todos';
+    const mensajeVacio = hayFiltros
+        ? 'Ningún cliente coincide con los filtros.'
+        : vista === 'usuarios' ? 'Aún no hay empresas creadas por tus clientes.'
+        : vista === 'baja' ? 'No tienes clientes dados de baja.'
+        : 'Aún no tienes clientes activos.';
+
+    // Clases que se repiten (16-12-2026). Una sola definición para que la
+    // tabla y las tarjetas del teléfono no se separen con el tiempo.
+    const SELECT = 'h-9 bg-white border border-[#e8e2d6] rounded-lg pl-3 pr-8 text-[13px] text-slate-700 outline-none focus:border-[#199b4d] focus:ring-2 focus:ring-[#199b4d]/15 appearance-none cursor-pointer max-w-full';
+    const TH = 'px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-slate-500 whitespace-nowrap';
+    const BOTON_TH = 'flex items-center gap-1 hover:text-slate-900 transition-colors uppercase tracking-[0.06em]';
+    const contactoValido = (w) => w && w !== 'SIN_DATO' && w !== 'Sin Registro';
+
+    // La completitud de la ficha en gris: es una tarea pendiente, no una
+    // alarma. Antes era una barra verde, ámbar o roja en CADA fila, y sumaba
+    // un cuarto color a una columna que ya tenía tres.
+    const FichaMini = ({ completitud, titulo, ancho = 'w-10' }) => (
+        completitud >= 100 ? null : (
+            <span className="flex items-center gap-1.5" title={titulo}>
+                <span className={`h-1 ${ancho} bg-slate-200 rounded-full overflow-hidden`}>
+                    <span className="block h-full bg-slate-400 rounded-full" style={{ width: `${completitud}%` }} />
+                </span>
+                <span className="tabular-nums">Ficha {completitud}%</span>
+            </span>
+        )
+    );
+
     return (
-        <div className="flex flex-col gap-3 lg:gap-4 h-full min-h-0 w-full">
+        <div className="flex flex-col gap-3 h-full min-h-0 w-full">
 
-            {/* FILTROS RÁPIDOS COMPACTOS (antes KPI CARDS)
-                Al cliente no (28-10-2026): «Con deuda vencida», «F29 pendientes»
-                y compañía miden la cartera de la oficina, no sus empresas. */}
-            {!soloLectura && <div className="flex items-center gap-2 flex-wrap flex-shrink-0">
-              <button
-                onClick={() => setShowFilters(!showFilters)}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#efe8dd] bg-white text-[10px] font-black uppercase tracking-wider text-slate-500 hover:text-slate-900 transition-all"
-                title={showFilters ? 'Ocultar filtros' : 'Mostrar filtros'}
-              >
-                <SlidersHorizontal size={14} />
-                <span className="hidden sm:inline">Filtros</span>
-                {showFilters ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-              </button>
-
-              {showFilters && (
-                <>
-                  {/* Los rótulos dicen exactamente qué miden: "Al Día" a secas se leía
-                      como "no debe nada" cuando en realidad significaba "nada vencido". */}
-                  <FilterChip icon={Users} label="Global" value={stats?.total || 0} color="text-blue-500" onClick={() => setStatusFilter('Todos')} active={statusFilter === 'Todos'} />
-                  <FilterChip icon={AlertTriangle} label="Con deuda vencida" value={stats?.criticos || 0} color="text-red-500" onClick={() => setStatusFilter('Críticos')} active={statusFilter === 'Críticos'} />
-                  <FilterChip icon={FileText} label="F29 Pendientes" value={stats?.f29Pendientes || 0} color="text-amber-500" onClick={() => setStatusFilter('F29 Pendientes')} active={statusFilter === 'F29 Pendientes'} />
-                  <FilterChip icon={CheckCircle2} label="Sin vencidos" value={stats?.alDia || 0} color="text-emerald-500" onClick={() => setStatusFilter('Al Día')} active={statusFilter === 'Al Día'} />
-                  {/* PRECIO DESCALZADO · cobran distinto a lo que dice su tramo.
-                      Solo se dibuja si hay alguno: un cero permanente es ruido.
-                      Medido el 04-09-2026: 32 empresas, 16 de menos y 16 de más. */}
-                  {descalzados > 0 && (
-                    <FilterChip icon={DollarSign} label="Precio descalzado" value={descalzados}
-                      color="text-amber-600"
-                      onClick={() => setStatusFilter('Precio descalzado')}
-                      active={statusFilter === 'Precio descalzado'} />
-                  )}
-                </>
-              )}
-            </div>}
-
-            {/* TOGGLE ACTIVOS/INACTIVOS + BÚSQUEDA + FILTRO (una sola fila compacta) */}
-            <div className="flex flex-col lg:flex-row gap-2 lg:gap-3 flex-shrink-0 lg:items-center">
-                {!soloLectura && <div className="flex flex-wrap bg-white p-1 rounded-xl border border-[#efe8dd] w-fit flex-shrink-0">
+            {/* ================================================================
+                BARRA DE VISTA Y FILTROS (16-12-2026)
+                ----------------------------------------------------------------
+                Antes eran tres filas que se leían como una sola: un botón
+                «Filtros» que escondía los filtros rápidos, cinco pastillas con
+                íconos de cinco colores, y abajo las pestañas Activos / De baja
+                con la de baja en rojo lleno. Ahora:
+                  1. Qué parte de la cartera (Activos / De baja) a la izquierda
+                     y, al lado, los filtros rápidos, siempre a la vista.
+                  2. Buscar y los desplegables en la fila de abajo.
+                Al cliente (28-10-2026) no se le muestran los filtros rápidos:
+                miden la cartera de la oficina, no sus empresas.
+                ================================================================ */}
+            {!soloLectura && (
+              <div className="flex flex-col xl:flex-row xl:items-center gap-2 xl:gap-4 flex-shrink-0">
+                <div className="flex bg-[#efebe3] p-0.5 rounded-lg w-fit flex-shrink-0" role="tablist" aria-label="Parte de la cartera">
                     {ESTADOS_TABS.map(t => (
                         <button
                             key={t.id}
+                            role="tab"
+                            aria-selected={vista === t.id}
                             onClick={() => setVista(t.id)}
-                            className={`flex items-center gap-1.5 px-3 lg:px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${
-                                vista === t.id ? t.activo : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                            className={`flex items-center gap-2 px-3.5 h-8 rounded-md text-[13px] font-medium transition-colors ${
+                                vista === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'
                             }`}
                         >
                             {t.label}
-                            <span className={`text-[9px] tabular-nums px-1.5 py-0.5 rounded-full ${vista === t.id ? 'bg-black/15 text-white' : 'bg-slate-100 text-slate-500'}`}>
-                                {conteos[t.id] ?? 0}
-                            </span>
+                            <span className="tabular-nums text-slate-400">{conteos[t.id] ?? 0}</span>
                         </button>
                     ))}
                     {/* "Creadas por usuarios" solo tiene sentido si existe alguna:
@@ -430,127 +436,135 @@ const CrmTableList = ({
                         quedaba siempre en 0, ocupando espacio y confundiendo. */}
                     {esAdminMaster && (conteos.usuarios ?? 0) > 0 && (
                         <button
+                            role="tab"
+                            aria-selected={vista === 'usuarios'}
                             onClick={() => setVista('usuarios')}
-                            className={`flex items-center gap-1.5 px-3 lg:px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${
-                                vista === 'usuarios'
-                                ? 'bg-purple-600 text-white shadow-sm'
-                                : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                            className={`flex items-center gap-2 px-3.5 h-8 rounded-md text-[13px] font-medium transition-colors ${
+                                vista === 'usuarios' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'
                             }`}
                         >
                             Creadas por usuarios
-                            <span className={`text-[9px] tabular-nums px-1.5 py-0.5 rounded-full ${vista === 'usuarios' ? 'bg-black/15 text-white' : 'bg-slate-100 text-slate-500'}`}>
-                                {conteos.usuarios ?? 0}
-                            </span>
+                            <span className="tabular-nums text-slate-400">{conteos.usuarios ?? 0}</span>
                         </button>
                     )}
 
                     {/* «FUERA DE CARTERA» SE SACÓ DE LA PANTALLA (04-09-2026).
                         Pedido de Felipe: «fuera de cartera no va, eso es activo;
-                        de baja listo, solo 2».
+                        de baja listo, solo 2». El mecanismo `carteraModo` NO se
+                        borró: sigue en el servidor y en `useBunkerData` como
+                        salida de emergencia para fichas inalcanzables. */}
+                </div>
 
-                        Eran tres botones para dos estados reales. Medido al
-                        sacarlo: de las 92 empresas fuera de cartera, 89 YA
-                        estaban de baja —o sea, ya salían en «De baja»— y solo 3
-                        seguían activas, que es donde corresponde que se vean.
+                {/* Los rótulos dicen exactamente qué miden: "Al Día" a secas se leía
+                    como "no debe nada" cuando en realidad significaba "nada vencido". */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <FilterChip label="Todos" value={stats?.total || 0} onClick={() => setStatusFilter('Todos')} active={statusFilter === 'Todos'} />
+                  <FilterChip label="Con deuda vencida" punto="error" value={stats?.criticos || 0} onClick={() => setStatusFilter('Críticos')} active={statusFilter === 'Críticos'} />
+                  <FilterChip label="F29 pendientes" punto="aviso" value={stats?.f29Pendientes || 0} onClick={() => setStatusFilter('F29 Pendientes')} active={statusFilter === 'F29 Pendientes'} />
+                  <FilterChip label="Sin vencidos" value={stats?.alDia || 0} onClick={() => setStatusFilter('Al Día')} active={statusFilter === 'Al Día'} />
+                  {/* PRECIO DESCALZADO · cobran distinto a lo que dice su tramo.
+                      Solo se dibuja si hay alguno: un cero permanente es ruido.
+                      Medido el 04-09-2026: 32 empresas, 16 de menos y 16 de más. */}
+                  {descalzados > 0 && (
+                    <FilterChip label="Precio descalzado" punto="aviso" value={descalzados}
+                      onClick={() => setStatusFilter('Precio descalzado')}
+                      active={statusFilter === 'Precio descalzado'} />
+                  )}
+                </div>
+              </div>
+            )}
 
-                        El mecanismo `carteraModo` NO se borró: sigue en el
-                        servidor y en `useBunkerData`. Existe porque estas fichas
-                        llegaron a ser inalcanzables —81 empresas que no aparecían
-                        en ninguna pestaña, y un ex cliente que volvía terminaba
-                        duplicado—. Lo que se quita es el botón, no la salida de
-                        emergencia. */}
-                </div>}
-
-                {/* `flex-wrap`: los tres controles no caben en una fila de 390px.
-                    Sin envolver, el último («Todos los Planes») quedaba cortado
-                    contra el borde derecho, a medio leer y sin poder abrirlo. */}
-                <div className="flex flex-wrap flex-1 gap-2 bg-white p-2 rounded-xl border border-[#efe8dd]">
-                    <div className="relative flex-1 min-w-[160px]">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                        <input
-                            type="text"
-                            aria-label="Buscar clientes por nombre, RUT, correo, teléfono, representante, giro o comuna"
-                            placeholder="Buscar por nombre, RUT (empresa o representante), quien pagó, correo, teléfono..."
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full bg-slate-50 border border-[#e5ddd0] rounded-lg pl-10 pr-4 py-2 text-xs text-slate-900 outline-none focus:border-[#199b4d] transition-colors placeholder:text-slate-400"
-                        />
-                    </div>
-                    <div className="relative shrink-0 max-w-full">
-                        <Filter className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
-                        <select
-                            value={typeFilter}
-                            onChange={(e) => setTypeFilter(e.target.value)}
-                            aria-label="Filtrar por tipo de cliente"
-                            className="h-full bg-slate-50 border border-[#e5ddd0] rounded-lg pl-9 pr-8 py-2 text-xs text-slate-900 outline-none focus:border-[#199b4d] appearance-none cursor-pointer max-w-full"
-                        >
-                            <option value="Todos">Todos los Tipos</option>
-                            <option value="Empresa">Empresas</option>
-                            <option value="Persona">Personas</option>
-                        </select>
-                        <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} />
-                    </div>
-                    <div className="relative shrink-0 max-w-full">
-                        <Layers className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
-                        <select
-                            value={planFilter}
-                            onChange={(e) => setPlanFilter(e.target.value)}
-                            aria-label="Filtrar por plan"
-                            className="h-full bg-slate-50 border border-[#e5ddd0] rounded-lg pl-9 pr-8 py-2 text-xs text-slate-900 outline-none focus:border-[#199b4d] appearance-none cursor-pointer max-w-full"
-                        >
-                            <option value="Todos">Todos los Planes</option>
-                            {planes.map(p => <option key={p.id} value={p.nombre}>{p.nombre}</option>)}
-                        </select>
-                        <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} />
-                    </div>
-                    {/* Filtrar por quién lleva cada cliente. Antes solo aparecía dentro
-                        de "Creadas por usuarios", que es una pestaña que casi nunca se
-                        usa: en la práctica no había forma de mirar la lista y ver de
-                        quién es cada cliente. */}
-                    {esAdminMaster && creadores.length > 1 && (
-                      <div className="relative shrink-0 max-w-full">
-                          <User className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
-                          <select
-                              value={creadorFilter}
-                              onChange={(e) => setCreadorFilter(e.target.value)}
-                              aria-label="Filtrar por quién lleva el cliente"
-                              title="Filtrar por quién lleva el cliente"
-                              className="h-full bg-slate-50 border border-[#e5ddd0] rounded-lg pl-9 pr-8 py-2 text-xs text-slate-900 outline-none focus:border-purple-500 appearance-none cursor-pointer max-w-full"
-                          >
-                              <option value="Todos">Todos los responsables</option>
-                              {creadores.map(nombre => <option key={nombre} value={nombre}>{nombre}</option>)}
-                          </select>
-                          <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} />
-                      </div>
+            {/* BÚSQUEDA + DESPLEGABLES. `flex-wrap`: no caben en una fila de
+                390 px; sin envolver, el último quedaba cortado contra el borde. */}
+            <div className="flex flex-wrap gap-2 flex-shrink-0">
+                <div className="relative flex-1 min-w-[200px]">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                    <input
+                        type="text"
+                        aria-label="Buscar clientes por nombre, RUT, correo, teléfono, representante, giro o comuna"
+                        placeholder="Buscar por nombre, RUT, quien pagó, correo o teléfono"
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="w-full h-9 bg-white border border-[#e8e2d6] rounded-lg pl-9 pr-8 text-[13px] text-slate-900 outline-none focus:border-[#199b4d] focus:ring-2 focus:ring-[#199b4d]/15 transition-colors placeholder:text-slate-400"
+                    />
+                    {searchTerm && (
+                        <button onClick={() => setSearchTerm('')} aria-label="Borrar la búsqueda"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-slate-400 hover:text-slate-700">
+                            <X size={14} />
+                        </button>
                     )}
                 </div>
+                <div className="relative shrink-0 max-w-full">
+                    <select
+                        value={typeFilter}
+                        onChange={(e) => setTypeFilter(e.target.value)}
+                        aria-label="Filtrar por tipo de cliente"
+                        className={SELECT}
+                    >
+                        <option value="Todos">Todos los tipos</option>
+                        <option value="Empresa">Empresas</option>
+                        <option value="Persona">Personas</option>
+                    </select>
+                    <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} />
+                </div>
+                <div className="relative shrink-0 max-w-full">
+                    <select
+                        value={planFilter}
+                        onChange={(e) => setPlanFilter(e.target.value)}
+                        aria-label="Filtrar por plan"
+                        className={SELECT}
+                    >
+                        <option value="Todos">Todos los planes</option>
+                        {planes.map(p => <option key={p.id} value={p.nombre}>{p.nombre}</option>)}
+                    </select>
+                    <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} />
+                </div>
+                {/* Filtrar por quién lleva cada cliente. Antes solo aparecía dentro
+                    de "Creadas por usuarios", que es una pestaña que casi nunca se
+                    usa: en la práctica no había forma de mirar la lista y ver de
+                    quién es cada cliente. */}
+                {esAdminMaster && creadores.length > 1 && (
+                  <div className="relative shrink-0 max-w-full">
+                      <select
+                          value={creadorFilter}
+                          onChange={(e) => setCreadorFilter(e.target.value)}
+                          aria-label="Filtrar por quién lleva el cliente"
+                          title="Filtrar por quién lleva el cliente"
+                          className={SELECT}
+                      >
+                          <option value="Todos">Todos los responsables</option>
+                          {creadores.map(nombre => <option key={nombre} value={nombre}>{nombre}</option>)}
+                      </select>
+                      <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} />
+                  </div>
+                )}
             </div>
 
-            {/* Contador de resultados */}
-            <div className="flex items-center justify-between flex-shrink-0 -mt-1">
-                <div className="flex items-center gap-3">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
-                        Mostrando <span className="text-slate-900">{sortedClients.length}</span> {soloLectura
+            {/* Contador de resultados y modo selección */}
+            <div className="flex items-center justify-between flex-shrink-0 min-h-[20px]">
+                <div className="flex items-center gap-4 text-[12.5px]">
+                    <span className="text-slate-500">
+                        <span className="font-semibold text-slate-900 tabular-nums">{sortedClients.length}</span> {soloLectura
                             ? (sortedClients.length === 1 ? 'empresa' : 'empresas')
                             : (sortedClients.length === 1 ? 'cliente' : 'clientes')}
                     </span>
                     {soloLectura ? null : !selectMode ? (
-                        <button onClick={() => setSelectMode(true)} className="flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900 transition-colors">
-                            <CheckSquare size={12} /> Seleccionar
+                        <button onClick={() => setSelectMode(true)} className="flex items-center gap-1.5 text-slate-500 hover:text-slate-900 transition-colors">
+                            <CheckSquare size={13} /> Seleccionar
                         </button>
                     ) : (
                         <>
-                            <button onClick={toggleAll} className="flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-[#199b4d] hover:text-[#147a3d] transition-colors">
-                                <CheckSquare size={12} /> {allVisibleSelected ? 'Quitar todos' : 'Seleccionar todos'}
+                            <button onClick={toggleAll} className="flex items-center gap-1.5 font-medium text-[#199b4d] hover:text-[#147f3f] transition-colors">
+                                <CheckSquare size={13} /> {allVisibleSelected ? 'Quitar todos' : 'Seleccionar todos'}
                             </button>
-                            <button onClick={exitSelectMode} className="flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900 transition-colors">
-                                <X size={12} /> Cancelar
+                            <button onClick={exitSelectMode} className="flex items-center gap-1 text-slate-500 hover:text-slate-900 transition-colors">
+                                <X size={13} /> Cancelar
                             </button>
                         </>
                     )}
                 </div>
                 {sortBy && (
-                    <button onClick={() => { setSortBy(null); setSortDir('asc'); }} className="text-[9px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900 transition-colors">
+                    <button onClick={() => { setSortBy(null); setSortDir('asc'); }} className="text-[12.5px] text-slate-500 hover:text-slate-900 transition-colors">
                         Quitar orden
                     </button>
                 )}
@@ -558,16 +572,14 @@ const CrmTableList = ({
 
             {/* BARRA DE ACCIONES MASIVAS */}
             {selectedIds.size > 0 && (
-                <div className="flex items-center flex-wrap gap-2 flex-shrink-0 bg-emerald-50 border border-[#199b4d]/30 rounded-xl px-3 py-2">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-[#199b4d]">{selectedIds.size} seleccionado(s)</span>
-                    <div className="h-4 w-px bg-slate-200 mx-1" />
+                <div className="flex items-center flex-wrap gap-2 flex-shrink-0 bg-white border border-[#e8e2d6] rounded-lg px-3 py-2 shadow-sm">
+                    <span className="text-[13px] font-medium text-slate-900 tabular-nums">{selectedIds.size} seleccionado(s)</span>
+                    <div className="h-4 w-px bg-[#e8e2d6] mx-1" />
                     {/* Registrar el pago marca los cobros pendientes del cliente.
-                        Antes había dos botones —"Al día" y "No pagado"— que escribían
-                        un texto que la lista ni miraba: se marcaba y no pasaba nada.
                         "No pagado" ya no existe: un cliente debe o no debe según sus
                         cobros, no según lo que alguien apunte a mano. */}
-                    <button onClick={bulkPagar} className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-emerald-700 hover:text-emerald-800 bg-emerald-100 hover:bg-emerald-200 px-2.5 py-1 rounded-lg transition-colors">
-                        <CheckCircle2 size={12} /> Registrar pago
+                    <button onClick={bulkPagar} className="flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium text-white bg-[#199b4d] hover:bg-[#147f3f] transition-colors">
+                        <CheckCircle2 size={14} /> Registrar pago
                     </button>
                     {/* ASIGNAR RESPONSABLE · 101 de 103 empresas no tenían uno
                         porque solo se podía elegir al crear la empresa. */}
@@ -575,7 +587,7 @@ const CrmTableList = ({
                         <select autoFocus defaultValue=""
                             onChange={(e) => bulkResponsable(e.target.value)}
                             onBlur={() => setAsignando(false)}
-                            className="text-[10px] font-bold bg-white border border-[#199b4d]/40 rounded-lg px-2 py-1 outline-none">
+                            className="h-8 text-[12.5px] bg-white border border-[#199b4d]/50 rounded-lg px-2 outline-none">
                             <option value="" disabled>Elige a quién…</option>
                             {(ejecutivos || []).map(u => (
                                 <option key={u.id} value={u.id}>{u.nombre}</option>
@@ -584,20 +596,20 @@ const CrmTableList = ({
                         </select>
                     ) : (
                         <button onClick={() => setAsignando(true)}
-                            className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-lg transition-colors">
-                            <UserPlus size={12} /> Asignar responsable
+                            className="flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium text-slate-700 bg-white border border-[#e8e2d6] hover:bg-slate-50 transition-colors">
+                            <UserPlus size={14} /> Asignar responsable
                         </button>
                     )}
                     {/* Borrar un cliente es solo del administrador (el servidor
                         lo exige desde el 02-10-2026): a los demás no se les
                         ofrece un botón que siempre fallaría. */}
                     {esAdminMaster && (
-                    <button onClick={bulkDelete} className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-white bg-red-500 hover:bg-red-600 px-2.5 py-1 rounded-lg transition-colors">
-                        <Trash2 size={12} /> Eliminar
+                    <button onClick={bulkDelete} className="flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium text-red-700 bg-white border border-red-200 hover:bg-red-50 transition-colors">
+                        <Trash2 size={14} /> Eliminar
                     </button>
                     )}
-                    <button onClick={clearSel} className="ml-auto flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900 transition-colors">
-                        <X size={12} /> Limpiar
+                    <button onClick={clearSel} className="ml-auto flex items-center gap-1 text-[12.5px] text-slate-500 hover:text-slate-900 transition-colors">
+                        <X size={13} /> Limpiar
                     </button>
                 </div>
             )}
@@ -605,42 +617,36 @@ const CrmTableList = ({
             {/* ================================================================
                 LISTA DE CLIENTES · dos vistas de los MISMOS datos
                 ----------------------------------------------------------------
-                La tabla mide 680px como mínimo. En un teléfono de 390px eso
-                obligaba a arrastrar de lado para leer cada cliente, y como el
-                contenedor lleva `scrollbar-hide` ni siquiera se veía que se
-                podía desplazar: la lista parecía rota, con dos columnas
-                separadas por un vacío.
-                Desde `lg` va la tabla; más abajo, una tarjeta por cliente.
-                Las dos leen de `derivar()`, así que no pueden decir cosas
-                distintas.
+                Desde `lg` va la tabla; más abajo, una tarjeta por cliente. Las
+                dos leen de `derivar()`, así que no pueden decir cosas distintas.
                 ================================================================ */}
 
             {/* TABLA — desde 1024px */}
-            <div className="hidden lg:flex flex-1 overflow-hidden rounded-2xl border border-[#efe8dd] bg-white shadow-sm flex-col">
-              <div className="overflow-auto flex-1 scrollbar-hide">
-                <table className="w-full min-w-[680px] text-left border-collapse">
-                  <thead className="bg-slate-50 sticky top-0 z-10">
-                    <tr className="border-b border-[#efe8dd] text-[10px] uppercase tracking-widest text-slate-500">
-                      {selectMode && <th className="pl-3 pr-1 py-2.5 w-8" />}
-                      <th className="px-4 py-2.5 font-black">
-                        <button onClick={() => toggleSort('cliente')} className="flex items-center gap-1 hover:text-slate-900 transition-colors uppercase tracking-widest">
+            <div className="hidden lg:flex flex-1 overflow-hidden rounded-xl border border-[#e8e2d6] bg-white flex-col">
+              <div className="overflow-auto flex-1">
+                <table className="w-full min-w-[760px] text-left border-collapse">
+                  <thead className="bg-[#faf8f4] sticky top-0 z-10">
+                    <tr className="border-b border-[#e8e2d6]">
+                      {selectMode && <th className="pl-4 pr-1 py-2.5 w-8" />}
+                      <th className={TH}>
+                        <button onClick={() => toggleSort('cliente')} className={BOTON_TH}>
                           Cliente <SortIcon col="cliente" />
                         </button>
                       </th>
                       {/* Score y Responsable salieron de la tabla: ocupaban dos
                           columnas para un dato que casi nunca se mira acá. Los
                           dos siguen estando en la ficha del cliente. */}
-                      <th className="px-4 py-2.5 font-black">
-                        <button onClick={() => toggleSort('plan')} className="flex items-center gap-1 hover:text-slate-900 transition-colors uppercase tracking-widest">Plan <SortIcon col="plan" /></button>
+                      <th className={TH}>
+                        <button onClick={() => toggleSort('plan')} className={BOTON_TH}>Plan <SortIcon col="plan" /></button>
                       </th>
-                      <th className="px-4 py-2.5 font-black">Contacto y Alertas</th>
-                      <th className="px-4 py-2.5 font-black">Estados</th>
+                      <th className={TH}>Contacto</th>
+                      <th className={TH}>Estado</th>
                       {/* ÚLTIMA FACTURA · pedido el 04-09-2026: saber cuándo se
                           le facturó por última vez y con qué folio sin tener que
                           abrir la ficha de cada cliente. */}
-                      <th className="px-4 py-2.5 font-black">Última factura</th>
-                      <th className="px-4 py-2.5 font-black text-right">
-                        <button onClick={() => toggleSort('neto')} className="flex items-center gap-1 hover:text-slate-900 transition-colors uppercase tracking-widest ml-auto">
+                      <th className={TH}>Última factura</th>
+                      <th className={`${TH} text-right`}>
+                        <button onClick={() => toggleSort('neto')} className={`${BOTON_TH} ml-auto`}>
                           Neto mensual <SortIcon col="neto" />
                         </button>
                       </th>
@@ -649,179 +655,146 @@ const CrmTableList = ({
                   <tbody>
                     {sortedClients.map((client) => {
                       const {
-                        razonSocial, rut, completitud, tipoCliente, plan, importante,
+                        razonSocial, rut, completitud, plan, importante,
                         ultimoFolio, ultimaEmision, facturasDelMes, responsableNombre,
                         sugerido, difPrecio, descalzado,
-                        whatsapp, correo, estadoFormulario, neto, netoDelPlan,
-                        tieneImportante, pSt, fSt, cSt, accent, tituloFicha,
+                        whatsapp, correo, neto, netoDelPlan,
+                        tieneImportante, pSt, fSt, cSt, tituloFicha,
                       } = derivar(client);
+                      const elegido = selectedClientId === client.id;
 
                       return (
                         <tr
                           key={client.id}
                           onClick={() => onClientSelect(client)}
-                          className={`border-b border-[#efe8dd] transition-colors cursor-pointer hover:bg-slate-50 ${selectedClientId === client.id ? 'bg-emerald-50' : selectedIds.has(client.id) ? 'bg-emerald-50/60' : ''}`}
+                          className={`border-b border-[#f1ece3] last:border-b-0 align-top transition-colors cursor-pointer ${
+                            elegido ? 'bg-emerald-50/70' : selectedIds.has(client.id) ? 'bg-emerald-50/40' : 'hover:bg-[#faf8f4]'}`}
                         >
                           {selectMode && (
-                            <td className="pl-3 pr-1 py-2.5" onClick={(e) => toggleRow(client.id, e)}>
-                              <input type="checkbox" checked={selectedIds.has(client.id)} onChange={(e) => toggleRow(client.id, e)} onClick={(e) => e.stopPropagation()} className="w-3.5 h-3.5 accent-[#199b4d] cursor-pointer" />
+                            <td className="pl-4 pr-1 py-3" onClick={(e) => toggleRow(client.id, e)}>
+                              <input type="checkbox" checked={selectedIds.has(client.id)} onChange={(e) => toggleRow(client.id, e)} onClick={(e) => e.stopPropagation()} className="w-3.5 h-3.5 mt-0.5 accent-[#199b4d] cursor-pointer" />
                             </td>
                           )}
-                          <td className="pl-2 pr-4 py-2.5">
-                            <div className="flex items-center gap-2.5">
-                              <span className={`w-1 self-stretch min-h-[34px] rounded-full ${accent}`} />
-                              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-50 to-green-50 border border-[#efe8dd] flex items-center justify-center text-[#199b4d] shrink-0">
-                                {tipoCliente === 'Empresa' ? <Building2 size={15}/> : <User size={15}/>}
-                              </div>
-                              <div className="flex flex-col min-w-0">
-                                 <span className="font-bold text-slate-900 text-xs uppercase tracking-tight truncate max-w-[220px]" title={razonSocial}>{razonSocial}</span>
-                                 <span className="text-[10px] text-slate-500 font-mono tracking-wider">{rut}</span>
-                                 {/* RESPONSABLE · quién de la oficina atiende a este
-                                     cliente. Volvió a la lista el 04-09-2026, pero
-                                     bajo el nombre y no como columna propia: como
-                                     columna ocupaba ancho fijo para un dato que
-                                     muchas veces está vacío (97 de 99 empresas no lo
-                                     tienen cargado). Acá no ocupa nada cuando falta. */}
-                                 {responsableNombre && (
-                                    <span className="text-[9px] text-slate-400 truncate max-w-[220px]"
-                                          title={`Responsable del servicio: ${responsableNombre}`}>
-                                       {responsableNombre}
-                                    </span>
-                                 )}
-                                 {!soloLectura && <div className="flex items-center gap-1.5 mt-1" title={tituloFicha}>
-                                    <div className="h-1 w-16 bg-slate-200 rounded-full overflow-hidden">
-                                       <div
-                                          className={`h-full rounded-full ${completitud >= 80 ? 'bg-emerald-500' : completitud >= 40 ? 'bg-amber-500' : 'bg-red-500'}`}
-                                          style={{ width: `${completitud}%` }}
-                                       />
-                                    </div>
-                                    <span className="text-[8px] font-black text-slate-400 tabular-nums" title="Qué tan completa está la ficha del cliente">ficha {completitud}%</span>
-                                 </div>}
-                              </div>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-col min-w-0 gap-0.5">
+                               <span className="font-medium text-slate-900 text-[13px] leading-snug truncate max-w-[210px] min-[1400px]:max-w-[280px]" title={razonSocial}>{razonSocial}</span>
+                               <span className="text-[12px] text-slate-500 tabular-nums">{rut}</span>
+                               {/* RESPONSABLE y FICHA en una línea discreta: los dos son
+                                   datos de la oficina, no del cliente. Lo que no hay no
+                                   ocupa lugar (97 de 99 empresas no tenían responsable). */}
+                               {(responsableNombre || (!soloLectura && completitud < 100)) && (
+                                 <span className="flex items-center gap-2 text-[11.5px] text-slate-400 mt-0.5">
+                                   {responsableNombre && (
+                                     <span className="truncate max-w-[140px]" title={`Responsable del servicio: ${responsableNombre}`}>{responsableNombre}</span>
+                                   )}
+                                   {responsableNombre && !soloLectura && completitud < 100 && <span className="text-slate-300">·</span>}
+                                   {!soloLectura && <FichaMini completitud={completitud} titulo={tituloFicha} />}
+                                 </span>
+                               )}
                             </div>
                           </td>
 
-                          <td className="px-4 py-2.5">
-                             <span className={`inline-block px-2 py-0.5 rounded-md text-[9px] font-black uppercase border max-w-[130px] truncate ${getPlanColor(plan)}`} title={plan}>{plan}</span>
+                          <td className="px-4 py-3">
+                             <span className={`inline-block px-2 py-0.5 rounded-md text-[11.5px] font-medium border max-w-[140px] truncate ${getPlanColor(plan)}`} title={plan}>{plan}</span>
                           </td>
 
-                          <td className="px-4 py-2.5">
-                             <div className="flex flex-col items-start gap-1.5">
+                          <td className="px-4 py-3">
+                             <div className="flex flex-col items-start gap-1">
                                 {tieneImportante && (
-                                    <span className="flex items-center gap-1 text-[9px] font-black text-red-600 bg-red-50 px-2 py-0.5 rounded-md border border-red-200 uppercase max-w-[170px] truncate" title={importante}>
-                                        <AlertTriangle size={10} className="shrink-0" /> {importante}
+                                    <span className="flex items-center gap-1 text-[12px] font-medium text-red-700 max-w-[200px]" title={importante}>
+                                        <AlertTriangle size={12} className="shrink-0" /> <span className="truncate">{importante}</span>
                                     </span>
                                 )}
-                                {/* Teléfono Y correo, no uno u otro.
-                                    Antes el correo solo aparecía cuando NO había teléfono,
-                                    y el correo es justamente el dato con el que salen los
-                                    recordatorios de pago: había que abrir la ficha para verlo. */}
-                                {whatsapp && whatsapp !== 'SIN_DATO' && whatsapp !== 'Sin Registro' && (
-                                    <a href={enlaceWa(whatsapp) || undefined} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-[10px] font-bold text-[#199b4d] hover:text-[#147a3d] transition-colors" onClick={(e) => e.stopPropagation()}>
-                                        <MessageSquare size={12} className="shrink-0" /> {whatsapp}
+                                {/* Teléfono Y correo, no uno u otro: el correo es el dato
+                                    con el que salen los recordatorios de pago. */}
+                                {contactoValido(whatsapp) && (
+                                    <a href={enlaceWa(whatsapp) || undefined} target="_blank" rel="noreferrer" title="Abrir WhatsApp" className="flex items-center gap-1.5 whitespace-nowrap text-[12.5px] text-slate-700 hover:text-[#199b4d] transition-colors tabular-nums" onClick={(e) => e.stopPropagation()}>
+                                        <MessageSquare size={13} className="shrink-0 text-[#199b4d]" /> {whatsapp}
                                     </a>
                                 )}
                                 {correo && correo !== 'SIN_DATO' ? (
-                                    <span className="flex items-center gap-1 group/mail max-w-[190px]">
-                                        <Mail size={11} className="shrink-0 text-slate-400" />
-                                        <span className="text-[10px] text-slate-500 truncate" title={correo}>{correo}</span>
+                                    <span className="flex items-center gap-1.5 group/mail max-w-[210px]">
+                                        <Mail size={13} className="shrink-0 text-slate-400" />
+                                        <span className="text-[12px] text-slate-500 truncate" title={correo}>{correo}</span>
                                         <button
                                             onClick={(e) => { e.stopPropagation(); copiar(correo, 'Correo copiado'); }}
                                             title="Copiar el correo"
                                             aria-label={`Copiar el correo de ${razonSocial}`}
-                                            className="shrink-0 text-slate-300 hover:text-emerald-600 opacity-0 group-hover/mail:opacity-100 transition-opacity">
-                                            <Copy size={11} />
+                                            className="shrink-0 text-slate-300 hover:text-[#199b4d] opacity-0 group-hover/mail:opacity-100 focus:opacity-100 transition-opacity">
+                                            <Copy size={12} />
                                         </button>
                                     </span>
-                                ) : (!whatsapp || whatsapp === 'SIN_DATO') && (
-                                    <span className="text-[10px] text-slate-400 italic">Sin contacto</span>
+                                ) : !contactoValido(whatsapp) && (
+                                    <span className="text-[12px] text-slate-400">Sin contacto</span>
                                 )}
                              </div>
                           </td>
 
-                          {/* ESTADOS · dos filas, no tres apiladas.
-                              Antes iban una debajo de otra y la deuda acumulada quedaba
-                              justo encima del cobro del mes: se leían como el mismo dato
-                              dicho dos veces, y cada cliente ocupaba el triple de alto.
-                              Ahora la COBRANZA va arriba —deuda y cobro del mes juntos,
-                              que es lo que se compara— y el F29 abajo, que es otro asunto. */}
-                          <td className="px-4 py-2.5">
-                             <div className="flex flex-col items-start gap-1">
-                                <div className="flex items-center gap-1 flex-wrap">
-                                    <span title={pSt.title} className={`flex items-center gap-1.5 text-[9px] font-black px-2 py-0.5 rounded-full border uppercase ${pSt.c}`}>
-                                        <span className={`w-1.5 h-1.5 rounded-full ${pSt.dot}`} /> {pSt.label}
-                                    </span>
-                                    <span className={`flex items-center gap-1.5 text-[9px] font-black px-2 py-0.5 rounded-full border uppercase ${cSt.c}`}
-                                          title={`${cSt.title || ''}\n\nEsta es la factura de ${MES_PASADO.toLowerCase()}. La etiqueta de al lado es lo que debe hoy, con IVA: son cosas distintas.`}>
-                                        <span className={`w-1.5 h-1.5 rounded-full ${cSt.dot}`} /> {cSt.label}
-                                    </span>
-                                </div>
-                                <span className={`flex items-center gap-1.5 text-[9px] font-black px-2 py-0.5 rounded-full border uppercase ${fSt.c}`}
-                                      title={fSt.title}>
-                                    <span className={`w-1.5 h-1.5 rounded-full ${fSt.dot}`} /> {fSt.label}
-                                </span>
+                          {/* ESTADO · uno por línea: lo que debe hoy (con IVA), la
+                              factura del mes pasado y el F29. Lo que está bien va
+                              sin fondo (ver sistema/Estado.jsx): solo resalta lo
+                              que pide hacer algo. */}
+                          <td className="px-4 py-3">
+                             <div className="flex flex-col items-start gap-0.5">
+                                <Estado tono={pSt.tono} title={pSt.title}>{pSt.label}</Estado>
+                                <Estado tono={cSt.tono}
+                                      title={`${cSt.title || ''}\n\nEsta es la factura de ${MES_PASADO.toLowerCase()}. La etiqueta de arriba es lo que debe hoy, con IVA: son cosas distintas.`}>
+                                    {cSt.label}
+                                </Estado>
+                                <Estado tono={fSt.tono} title={fSt.title}>{fSt.label}</Estado>
                              </div>
                           </td>
 
-                          {/* ÚLTIMA FACTURA · folio y cuándo se emitió.
-                              Si lleva más de una este mes se dice al lado: el
-                              folio solo muestra la más reciente, y desde que se
-                              permiten varias facturas por mes eso podría dar a
-                              entender que hubo una sola. */}
-                          <td className="px-4 py-2.5">
+                          {/* ÚLTIMA FACTURA · folio y cuándo se emitió. Si lleva más
+                              de una este mes se dice al lado: desde que se permiten
+                              varias por mes, el folio solo no lo dice. */}
+                          <td className="px-4 py-3">
                              {ultimoFolio ? (
                                 <div className="flex flex-col gap-0.5">
-                                    <span className="font-mono text-[11px] font-bold text-slate-700">
+                                    <span className="text-[12.5px] font-medium text-slate-700 tabular-nums">
                                         N° {ultimoFolio}
                                         {facturasDelMes > 1 && (
-                                            <span className="ml-1.5 text-[8px] font-black text-amber-700 bg-amber-50 border border-amber-200 rounded px-1 py-0.5 uppercase"
+                                            <span className="ml-1.5 text-[11px] font-medium text-slate-500 bg-slate-100 rounded px-1 py-px"
                                                   title={`${facturasDelMes} facturas emitidas este mes`}>
                                                 +{facturasDelMes - 1}
                                             </span>
                                         )}
                                     </span>
-                                    <span className="text-[9px] text-slate-400">
+                                    <span className="text-[11.5px] text-slate-400 tabular-nums">
                                         {ultimaEmision ? new Date(ultimaEmision).toLocaleDateString('es-CL') : ''}
                                     </span>
                                 </div>
                              ) : (
-                                <span className="text-[10px] text-slate-300 italic">Sin facturas</span>
+                                <span className="text-[12px] text-slate-400">Sin facturas</span>
                              )}
                           </td>
 
-                          <td className="px-4 py-2.5 text-right">
+                          <td className="px-4 py-3 text-right">
                              <div className="flex flex-col items-end gap-0.5">
-                                 <span className="text-slate-400 text-[8px] font-black uppercase tracking-widest">Neto mensual</span>
-                                 <span className={`font-mono font-bold text-sm ${neto > 0 ? 'text-emerald-700' : 'text-slate-400'}`}>${(isNaN(neto) ? 0 : neto).toLocaleString('es-CL')}</span>
+                                 <span className={`text-[13px] font-semibold tabular-nums ${neto > 0 ? 'text-slate-900' : 'text-slate-400'}`}>${(isNaN(neto) ? 0 : neto).toLocaleString('es-CL')}</span>
                                  {netoDelPlan && neto > 0 && (
-                                    <span className="text-[9px] text-slate-400" title="No tiene honorario pactado: el Cobro del Mes le cobra el precio de su plan">precio del plan</span>
+                                    <span className="text-[11.5px] text-slate-400" title="No tiene honorario pactado: el Cobro del Mes le cobra el precio de su plan">precio del plan</span>
                                  )}
                                  {/* Plan que no es mensual (Oficina Virtual): no paga cada
                                      mes, paga su plan cuando le toca. Se dice cuánto y cada
                                      cuánto, para que el $0 no parezca un cliente gratis. */}
                                  {netoDelPlan && !sumaAlMes(client.planPeriodicidad) && (
-                                    <span className="text-[9px] text-amber-700" title="Su plan no es mensual: el Cobro del Mes se lo factura una vez por período, contado desde la última factura">
+                                    <span className="text-[11.5px] text-slate-500" title="Su plan no es mensual: el Cobro del Mes se lo factura una vez por período, contado desde la última factura">
                                        plan {precioConPeriodicidad(client.planPrecioBase, client.planPeriodicidad)}
                                     </span>
                                  )}
-                                 {/* SI NO CALZA CON SU TRAMO, SE DICE.
-                                     No se cambia el precio solo: subirle el precio a
-                                     un cliente es una conversación comercial, no un
-                                     cálculo. Acá solo se avisa y se dice cuánto
-                                     debería ser, para que alguien lo decida. */}
+                                 {/* SI NO CALZA CON SU TRAMO, SE DICE. No se cambia el
+                                     precio solo: subirle el precio a un cliente es una
+                                     conversación comercial, no un cálculo. */}
                                  {descalzado && (
-                                    <span
+                                    <Estado tono={difPrecio > 0 ? 'aviso' : 'info'}
                                        title={`Factura lo suficiente para el tramo de $${sugerido.toLocaleString('es-CL')}, y se le cobra $${neto.toLocaleString('es-CL')}.
 
 ${difPrecio > 0 ? 'Se le está cobrando de MENOS.' : 'Se le está cobrando de MÁS.'}
 
-Abre la ficha para revisarlo: el precio no se cambia solo.`}
-                                       className={`text-[9px] font-black tabular-nums px-1.5 py-0.5 rounded border ${
-                                          difPrecio > 0
-                                             ? 'text-amber-700 bg-amber-50 border-amber-200'
-                                             : 'text-blue-700 bg-blue-50 border-blue-200'}`}>
+Abre la ficha para revisarlo: el precio no se cambia solo.`}>
                                        tramo ${sugerido.toLocaleString('es-CL')}
-                                    </span>
+                                    </Estado>
                                  )}
                              </div>
                           </td>
@@ -831,21 +804,13 @@ Abre la ficha para revisarlo: el precio no se cambia solo.`}
 
                     {sortedClients.length === 0 && (
                       <tr>
-                        <td colSpan={5 + (selectMode ? 1 : 0)} className="p-10 text-center">
+                        <td colSpan={6 + (selectMode ? 1 : 0)} className="p-12 text-center">
                           <div className="flex flex-col items-center gap-3">
-                            <div className="w-12 h-12 rounded-2xl bg-slate-50 border border-[#efe8dd] flex items-center justify-center text-slate-400">
-                              <Users size={22} />
-                            </div>
-                            <p className="text-slate-500 text-sm">
-                              {searchTerm || statusFilter !== 'Todos' || typeFilter !== 'Todos' || planFilter !== 'Todos'
-                                ? 'Ningún cliente coincide con los filtros.'
-                                : vista === 'usuarios' ? 'Aún no hay empresas creadas por tus clientes.'
-                                : vista === 'baja' ? 'No tienes clientes dados de baja.'
-                                : 'Aún no tienes clientes activos.'}
-                            </p>
+                            <Users size={22} className="text-slate-300" />
+                            <p className="text-slate-500 text-[13px]">{mensajeVacio}</p>
                             {onCrear && vista === 'activos' && !searchTerm && (
-                              <button onClick={onCrear} className="bg-[#199b4d] hover:bg-[#147a3d] text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors">
-                                + Crear el primer cliente
+                              <button onClick={onCrear} className="h-9 px-4 rounded-lg bg-[#199b4d] hover:bg-[#147f3f] text-white text-[13px] font-medium transition-colors">
+                                Crear el primer cliente
                               </button>
                             )}
                           </div>
@@ -861,9 +826,9 @@ Abre la ficha para revisarlo: el precio no se cambia solo.`}
             <div className="lg:hidden flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 pb-2">
               {sortedClients.map((client) => {
                 const {
-                  razonSocial, rut, completitud, tipoCliente, plan, importante,
-                  whatsapp, correo, estadoFormulario, neto,
-                  tieneImportante, pSt, fSt, cSt, accent, tituloFicha,
+                  razonSocial, rut, completitud, plan, importante,
+                  whatsapp, correo, neto,
+                  tieneImportante, pSt, fSt, cSt, tituloFicha,
                 } = derivar(client);
                 const elegido = selectedClientId === client.id || selectedIds.has(client.id);
 
@@ -871,12 +836,9 @@ Abre la ficha para revisarlo: el precio no se cambia solo.`}
                   <div
                     key={client.id}
                     onClick={() => onClientSelect(client)}
-                    className={`relative flex gap-3 rounded-2xl border bg-white p-3 pl-4 shadow-sm transition-colors ${
-                      elegido ? 'border-emerald-300 bg-emerald-50/60' : 'border-[#efe8dd]'}`}
+                    className={`flex gap-3 rounded-xl border bg-white p-3.5 transition-colors ${
+                      elegido ? 'border-emerald-300 bg-emerald-50/60' : 'border-[#e8e2d6]'}`}
                   >
-                    {/* Semáforo: el mismo criterio que la columna izquierda de la tabla */}
-                    <span className={`absolute left-0 top-3 bottom-3 w-1 rounded-full ${accent}`} />
-
                     {selectMode && (
                       <input type="checkbox" checked={selectedIds.has(client.id)}
                         onChange={(e) => toggleRow(client.id, e)}
@@ -886,59 +848,48 @@ Abre la ficha para revisarlo: el precio no se cambia solo.`}
 
                     <div className="flex-1 min-w-0 flex flex-col gap-2">
                       {/* Nombre, RUT y monto */}
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-50 to-green-50 border border-[#efe8dd] flex items-center justify-center text-[#199b4d] shrink-0">
-                            {tipoCliente === 'Empresa' ? <Building2 size={15} /> : <User size={15} />}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="font-bold text-slate-900 text-xs uppercase tracking-tight truncate" title={razonSocial}>{razonSocial}</p>
-                            <p className="text-[10px] text-slate-500 font-mono tracking-wider truncate">{rut}</p>
-                          </div>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-medium text-slate-900 text-[13.5px] leading-snug truncate" title={razonSocial}>{razonSocial}</p>
+                          <p className="text-[12px] text-slate-500 tabular-nums truncate">{rut}</p>
                         </div>
                         <div className="text-right shrink-0">
-                          <p className="text-slate-400 text-[8px] font-black uppercase tracking-widest">Neto</p>
-                          <p className={`font-mono font-bold text-sm ${neto > 0 ? 'text-emerald-700' : 'text-slate-400'}`}>
+                          <p className={`text-[13.5px] font-semibold tabular-nums ${neto > 0 ? 'text-slate-900' : 'text-slate-400'}`}>
                             ${(isNaN(neto) ? 0 : neto).toLocaleString('es-CL')}
                           </p>
+                          <p className="text-[11px] text-slate-400">neto mensual</p>
                         </div>
                       </div>
 
                       {tieneImportante && (
-                        <span className="flex items-center gap-1 text-[9px] font-black text-red-600 bg-red-50 px-2 py-1 rounded-md border border-red-200 uppercase">
-                          <AlertTriangle size={10} className="shrink-0" />
+                        <span className="flex items-center gap-1 text-[12px] font-medium text-red-700">
+                          <AlertTriangle size={12} className="shrink-0" />
                           <span className="truncate">{importante}</span>
                         </span>
                       )}
 
-                      {/* Plan y estados, todos juntos: en una tarjeta no hay columnas */}
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className={`inline-block px-2 py-0.5 rounded-md text-[9px] font-black uppercase border ${getPlanColor(plan)}`}>{plan}</span>
-                        <span className={`flex items-center gap-1.5 text-[9px] font-black px-2 py-0.5 rounded-full border uppercase ${pSt.c}`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${pSt.dot}`} /> {pSt.label}
-                        </span>
-                        <span className={`flex items-center gap-1.5 text-[9px] font-black px-2 py-0.5 rounded-full border uppercase ${cSt.c}`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${cSt.dot}`} /> {cSt.label}
-                        </span>
-                        <span className={`flex items-center gap-1.5 text-[9px] font-black px-2 py-0.5 rounded-full border uppercase ${fSt.c}`} title={fSt.title}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${fSt.dot}`} /> {fSt.label}
-                        </span>
+                      {/* Plan y estados: en una tarjeta no hay columnas */}
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <span className={`inline-block px-2 py-0.5 rounded-md text-[11.5px] font-medium border ${getPlanColor(plan)}`}>{plan}</span>
+                        <Estado tono={pSt.tono} title={pSt.title}>{pSt.label}</Estado>
+                        <Estado tono={cSt.tono} title={cSt.title}>{cSt.label}</Estado>
+                        <Estado tono={fSt.tono} title={fSt.title}>{fSt.label}</Estado>
                       </div>
 
                       {/* Contacto: en teléfono estos dos son para TOCAR, no para leer */}
-                      {(whatsapp && whatsapp !== 'SIN_DATO' && whatsapp !== 'Sin Registro') || (correo && correo !== 'SIN_DATO') ? (
-                        <div className="flex items-center gap-3 flex-wrap">
-                          {whatsapp && whatsapp !== 'SIN_DATO' && whatsapp !== 'Sin Registro' && (
+                      {contactoValido(whatsapp) || (correo && correo !== 'SIN_DATO') ? (
+                        <div className="flex items-center gap-4 flex-wrap">
+                          {contactoValido(whatsapp) && (
                             <a href={enlaceWa(whatsapp) || undefined} target="_blank" rel="noreferrer"
                                onClick={(e) => e.stopPropagation()}
-                               className="flex items-center gap-1.5 text-[10px] font-bold text-[#199b4d]">
-                              <MessageSquare size={12} className="shrink-0" /> {whatsapp}
+                               className="flex items-center gap-1.5 text-[12.5px] text-slate-700 tabular-nums">
+                              <MessageSquare size={13} className="shrink-0 text-[#199b4d]" /> {whatsapp}
                             </a>
                           )}
                           {correo && correo !== 'SIN_DATO' && (
                             <a href={`mailto:${correo}`} onClick={(e) => e.stopPropagation()}
-                               className="flex items-center gap-1 min-w-0 text-[10px] text-slate-500">
-                              <Mail size={11} className="shrink-0 text-slate-400" />
+                               className="flex items-center gap-1.5 min-w-0 text-[12px] text-slate-500">
+                              <Mail size={13} className="shrink-0 text-slate-400" />
                               <span className="truncate">{correo}</span>
                             </a>
                           )}
@@ -946,33 +897,23 @@ Abre la ficha para revisarlo: el precio no se cambia solo.`}
                       ) : null}
 
                       {/* Completitud de la ficha (solo para la oficina) */}
-                      {!soloLectura && <div className="flex items-center gap-1.5" title={tituloFicha}>
-                        <div className="h-1 flex-1 max-w-[120px] bg-slate-200 rounded-full overflow-hidden">
-                          <div className={`h-full rounded-full ${completitud >= 80 ? 'bg-emerald-500' : completitud >= 40 ? 'bg-amber-500' : 'bg-red-500'}`}
-                               style={{ width: `${completitud}%` }} />
-                        </div>
-                        <span className="text-[8px] font-black text-slate-400 tabular-nums">{completitud}% ficha</span>
-                      </div>}
+                      {!soloLectura && completitud < 100 && (
+                        <span className="text-[11.5px] text-slate-400">
+                          <FichaMini completitud={completitud} titulo={tituloFicha} ancho="w-16" />
+                        </span>
+                      )}
                     </div>
                   </div>
                 );
               })}
 
               {sortedClients.length === 0 && (
-                <div className="flex flex-col items-center gap-3 p-10 text-center rounded-2xl border border-[#efe8dd] bg-white">
-                  <div className="w-12 h-12 rounded-2xl bg-slate-50 border border-[#efe8dd] flex items-center justify-center text-slate-400">
-                    <Users size={22} />
-                  </div>
-                  <p className="text-slate-500 text-sm">
-                    {searchTerm || statusFilter !== 'Todos' || typeFilter !== 'Todos' || planFilter !== 'Todos'
-                      ? 'Ningún cliente coincide con los filtros.'
-                      : vista === 'usuarios' ? 'Aún no hay empresas creadas por tus clientes.'
-                      : vista === 'baja' ? 'No tienes clientes dados de baja.'
-                      : 'Aún no tienes clientes activos.'}
-                  </p>
+                <div className="flex flex-col items-center gap-3 p-10 text-center rounded-xl border border-[#e8e2d6] bg-white">
+                  <Users size={22} className="text-slate-300" />
+                  <p className="text-slate-500 text-[13px]">{mensajeVacio}</p>
                   {onCrear && vista === 'activos' && !searchTerm && (
-                    <button onClick={onCrear} className="bg-[#199b4d] hover:bg-[#147a3d] text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest">
-                      + Crear el primer cliente
+                    <button onClick={onCrear} className="h-9 px-4 rounded-lg bg-[#199b4d] hover:bg-[#147f3f] text-white text-[13px] font-medium">
+                      Crear el primer cliente
                     </button>
                   )}
                 </div>
