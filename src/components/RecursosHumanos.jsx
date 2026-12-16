@@ -15,6 +15,7 @@ import DocumentosRrhh from '@/components/rrhh/DocumentosRrhh';
 import CertificadosRrhh from '@/components/rrhh/CertificadosRrhh';
 import ReportesRrhh from '@/components/rrhh/ReportesRrhh';
 import ConfiguracionRrhh from '@/components/rrhh/ConfiguracionRrhh';
+import SolicitudesContrato from '@/components/rrhh/SolicitudesContrato';
 import NuevoEmpleadoModal from '@/components/rrhh/modals/NuevoEmpleadoModal';
 import NuevaLiquidacionModal from '@/components/rrhh/modals/NuevaLiquidacionModal';
 import { useAuth } from '@/hooks/useAuth';
@@ -25,7 +26,7 @@ const SUBPAGINAS = {
   // Trabajadores
   trabajadores:   { titulo: 'Trabajadores',          subtitulo: 'Fichas del personal' },
   cargas:         { titulo: 'Cargas familiares',     subtitulo: 'Cargas declaradas por trabajador' },
-  contratos:      { titulo: 'Contratos',             subtitulo: 'Contratos y anexos del personal' },
+  contratos:      { titulo: 'Contratos',             subtitulo: 'Solicitudes de contrato de los clientes: formulario, pago y realización' },
   cargos:         { titulo: 'Cargos y Departamentos',subtitulo: 'Estructura organizacional' },
   'doc-trabajador':{ titulo: 'Documentos del trabajador', subtitulo: 'Archivos de la ficha' },
   historial:      { titulo: 'Historial',             subtitulo: 'Auditoría de cambios de ficha' },
@@ -71,7 +72,7 @@ const Proximamente = ({ titulo }) => (
 );
 
 const RecursosHumanos = () => {
-  const { selectedCompany } = useAuth();
+  const { selectedCompany, user } = useAuth();
   const empresaId = selectedCompany?.id;
   const [searchParams, setSearchParams] = useSearchParams();
   const sub = searchParams.get('sub') || 'dashboard';
@@ -87,7 +88,7 @@ const RecursosHumanos = () => {
       // Trabajadores
       case 'trabajadores':   return <GestionEmpleados empresaId={empresaId} onNew={() => setIsEmpleadoModalOpen(true)} />;
       case 'cargas':         return <Proximamente titulo="Cargas familiares" />;
-      case 'contratos':      return <Proximamente titulo="Contratos" />;
+      case 'contratos':      return user?.rol === 'Cliente' ? <Proximamente titulo="Contratos" /> : <SolicitudesContrato />;
       case 'cargos':         return <Proximamente titulo="Cargos y Departamentos" />;
       case 'doc-trabajador': return <Proximamente titulo="Documentos del trabajador" />;
       case 'historial':      return <Proximamente titulo="Historial de cambios" />;

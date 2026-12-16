@@ -28,10 +28,10 @@ test('una cuenta Cliente no entra', () => {
   assert.equal(pasar({ rol: 'Cliente' }).siguio, false);
 });
 
-test('el portero está puesto en cobros, conciliación y correos', async () => {
+test('el portero está puesto en cobros, conciliación, correos y solicitudes de contrato', async () => {
   const { readFile } = await import('node:fs/promises');
   const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
-  for (const ruta of ['/api/cobros', '/api/conciliacion', '/api/correos']) {
+  for (const ruta of ['/api/cobros', '/api/conciliacion', '/api/correos', '/api/contratos-trabajo']) {
     const linea = server.split('\n').find((l) => l.includes(`app.use('${ruta}'`));
     assert.ok(linea?.includes('requireCarteraCompleta'), `${ruta} sin portero`);
   }

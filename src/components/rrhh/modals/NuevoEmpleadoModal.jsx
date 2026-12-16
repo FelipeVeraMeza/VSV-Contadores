@@ -19,7 +19,10 @@ const ESTADO_INICIAL = {
     previsionSalud: 'fonasa', isapreId: '', planIsapreUF: '', afp: '', apv: 0,
 };
 
-const NuevoEmpleadoModal = ({ isOpen, setIsOpen, onAddEmpleado, empresaId }) => {
+// `inicial` (16-12-2026): la ficha nace con los datos de una solicitud de
+// contrato (RRHH → Contratos). AFP e isapre vienen por NOMBRE y se buscan en
+// el catálogo cuando carga.
+const NuevoEmpleadoModal = ({ isOpen, setIsOpen, onAddEmpleado, empresaId, inicial = null }) => {
     const { user } = useAuth();
     const queryClient = useQueryClient();
     const [step, setStep] = useState(1);
@@ -56,6 +59,18 @@ const NuevoEmpleadoModal = ({ isOpen, setIsOpen, onAddEmpleado, empresaId }) => 
     const afpList = catalogos?.afp || [];
     const fonasa = useMemo(() => (catalogos?.salud || []).find(s => s.tipo === 'FONASA'), [catalogos]);
     const isapres = useMemo(() => (catalogos?.salud || []).filter(s => s.tipo === 'ISAPRE'), [catalogos]);
+
+    useEffect(() => {
+        if (!isOpen || !inicial) return;
+        const comparable = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+        const afp = afpList.find(a => comparable(a.nombre).includes(comparable(inicial.afpNombre)) && inicial.afpNombre);
+        const esIsapre = inicial.saludNombre && comparable(inicial.saludNombre) !== 'fonasa';
+        const isapre = esIsapre ? isapres.find(s => comparable(s.nombre).includes(comparable(inicial.saludNombre))) : null;
+        const { afpNombre, saludNombre, empresaId: emp, ...resto } = inicial;
+        setFormData({ ...ESTADO_INICIAL, ...resto, afp: afp?.id || '', previsionSalud: esIsapre ? 'isapre' : 'fonasa', isapreId: isapre?.id || '' });
+        if (emp) setEmpresaSel(emp);
+        setStep(1);
+    }, [isOpen, inicial, afpList.length, isapres.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleChange = (e) => {
         const { name, value, type, checked } = e.target;
