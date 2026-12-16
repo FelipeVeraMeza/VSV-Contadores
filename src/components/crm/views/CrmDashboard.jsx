@@ -29,13 +29,14 @@ const DIAS = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const ESTADOS_ABIERTOS = ['pendiente', 'en_proceso', 'en_revision'];
 
 // El ícono va suelto, sin cuadrito de fondo: en una lista de doce filas esos
-// doce cuadritos de color pesaban más que el texto que había que leer.
+// doce cuadritos de color pesaban más que el texto que había que leer. Y en
+// gris (16-12-2026), igual que en el inicio: el ícono ya dice qué pasó.
 const ACT_ICON = {
-    prospecto_nuevo:  { i: UserPlus,    c: 'text-blue-500',    t: 'Nuevo prospecto' },
-    reunion_creada:   { i: CalendarDays, c: 'text-amber-500',  t: 'Reunión agendada' },
+    prospecto_nuevo:  { i: UserPlus,    c: 'text-slate-400',   t: 'Nuevo prospecto' },
+    reunion_creada:   { i: CalendarDays, c: 'text-slate-400',  t: 'Reunión agendada' },
     tarea_creada:     { i: Plus,        c: 'text-slate-400',   t: 'Tarea creada' },
-    tarea_completada: { i: CheckCircle2, c: 'text-emerald-500', t: 'Tarea cerrada' },
-    cobro_registrado: { i: DollarSign,  c: 'text-emerald-500', t: 'Cobro registrado' },
+    tarea_completada: { i: CheckCircle2, c: 'text-slate-400', t: 'Tarea cerrada' },
+    cobro_registrado: { i: DollarSign,  c: 'text-slate-400', t: 'Cobro registrado' },
 };
 
 // Embudo: una sola familia de color que se ACLARA a medida que avanza la
@@ -85,17 +86,25 @@ const relativo = (d) => {
 
 // Cifra principal. La etiqueta va ARRIBA y en versalita discreta; la cifra
 // manda por tamaño, no por negrita ni por un círculo de color al lado.
-const Kpi = ({ label, value, sub, alerta, right }) => (
-    <div className="bg-white border border-[#e8e0d2] rounded-lg px-4 sm:px-5 py-4 flex flex-col min-w-0">
+// `avance` (0-100): la barra de la meta va DENTRO de su tarjeta (16-12-2026).
+// Antes era una tarjeta aparte, a todo el ancho, debajo de las cuatro cifras:
+// una franja verde que se leía como un quinto indicador.
+const Kpi = ({ label, value, sub, alerta, right, avance }) => (
+    <div className="bg-white border border-[#e8e0d2] rounded-xl px-4 sm:px-5 py-4 flex flex-col min-w-0">
         <div className="flex items-start justify-between gap-2 mb-2">
-            <span className="text-[10.5px] font-medium uppercase tracking-[0.07em] text-slate-500 truncate">{label}</span>
+            <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-slate-500 truncate">{label}</span>
             {right}
         </div>
         {/* 20px en el teléfono: a 27px un «$4.179.500» no cabía en media
             pantalla y `truncate` lo dejaba en «$4.179....», ilegible. */}
         <span className={`text-[20px] sm:text-[27px] leading-none font-semibold tabular-nums tracking-[-0.02em] truncate
             ${alerta ? 'text-red-700' : 'text-slate-900'}`}>{value}</span>
-        {sub && <span className="text-[11.5px] text-slate-500 mt-2 truncate">{sub}</span>}
+        {sub && <span className="text-[12px] text-slate-500 mt-2 truncate">{sub}</span>}
+        {avance != null && (
+            <div className="mt-2.5 h-1.5 bg-[#f0eae0] rounded-full overflow-hidden" title={`${avance}% de la meta`}>
+                <div className="h-full bg-[#199b4d] rounded-full transition-all" style={{ width: `${Math.min(100, Math.max(0, avance))}%` }} />
+            </div>
+        )}
     </div>
 );
 
@@ -104,7 +113,7 @@ const Kpi = ({ label, value, sub, alerta, right }) => (
 // informe; en cuadrícula la regla estorba, así que va con `suelto`.
 const Mini = ({ label, value, alerta, suelto }) => (
     <div className={`min-w-0 ${suelto ? '' : 'px-4 first:pl-0 last:pr-0 border-r border-[#f0eae0] last:border-r-0'}`}>
-        <div className="text-[10.5px] font-medium uppercase tracking-[0.07em] text-slate-500 truncate">{label}</div>
+        <div className="text-[11px] font-medium uppercase tracking-[0.07em] text-slate-500 truncate">{label}</div>
         <div className={`text-[21px] font-semibold tabular-nums leading-none mt-2 truncate
             ${alerta ? 'text-red-700' : 'text-slate-900'}`}>{value}</div>
     </div>
@@ -114,7 +123,7 @@ const Mini = ({ label, value, alerta, suelto }) => (
 // el recurso clásico para dividir un informe en capítulos sin gritar.
 const SectionLabel = ({ children }) => (
     <div className="flex items-center gap-3 pt-5 pb-1">
-        <h2 className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-slate-500 whitespace-nowrap">{children}</h2>
+        <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500 whitespace-nowrap">{children}</h2>
         <div className="flex-1 h-px bg-[#e8e0d2]" />
     </div>
 );
@@ -122,9 +131,9 @@ const SectionLabel = ({ children }) => (
 // Tarjeta con cabecera separada por una regla: da un borde superior claro al
 // contenido y evita que el título y los datos se lean como un solo bloque.
 const Card = ({ title, children, className = '', action, sinPadding }) => (
-    <div className={`bg-white border border-[#e8e0d2] rounded-lg flex flex-col ${className}`}>
+    <div className={`bg-white border border-[#e8e0d2] rounded-xl flex flex-col ${className}`}>
         <div className="flex items-center justify-between gap-2 px-5 h-11 border-b border-[#f0eae0] shrink-0">
-            <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-slate-600 truncate">{title}</h3>
+            <h3 className="text-[11px] font-semibold uppercase tracking-[0.07em] text-slate-600 truncate">{title}</h3>
             {action}
         </div>
         <div className={sinPadding ? '' : 'px-5 py-4'}>{children}</div>
@@ -146,14 +155,14 @@ const NuevaTareaModal = ({ onClose, onCreated, initialTipo = 'tarea' }) => {
         } catch (e) { toast({ variant: 'destructive', title: 'Error', description: e.message }); }
         finally { setSaving(false); }
     };
-    const inp = "w-full bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-500";
+    const inp = "w-full bg-white border border-[#e5ddd0] rounded-lg px-3 py-2 text-[13px] text-slate-900 outline-none focus:border-[#199b4d] focus:ring-2 focus:ring-[#199b4d]/15";
     const titulos = { tarea: 'Nueva tarea', reunion: 'Nueva reunión', ticket: 'Nuevo ticket' };
     return (
-        <div className="fixed inset-0 z-[120] bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
-            <div className="w-full max-w-md bg-white rounded-2xl border border-[#efe8dd] shadow-2xl p-5" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[120] bg-slate-900/40 flex items-center justify-center p-4" onClick={onClose}>
+            <div className="w-full max-w-md bg-white rounded-xl border border-[#e8e2d6] shadow-xl p-5" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between mb-4">
-                    <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest">{titulos[form.tipo] || 'Nueva actividad'}</h3>
-                    <button onClick={onClose} className="text-slate-400 hover:text-red-500"><X size={18} /></button>
+                    <h3 className="text-[15px] font-semibold text-slate-900">{titulos[form.tipo] || 'Nueva actividad'}</h3>
+                    <button onClick={onClose} aria-label="Cerrar" className="p-1 rounded-md text-slate-400 hover:text-slate-800 hover:bg-slate-100"><X size={18} /></button>
                 </div>
                 <div className="space-y-3">
                     <input className={inp} placeholder="¿Qué hay que hacer?" value={form.titulo} onChange={set('titulo')} autoFocus />
@@ -172,11 +181,11 @@ const NuevaTareaModal = ({ onClose, onCreated, initialTipo = 'tarea' }) => {
                         </select>
                     </div>
                     <label className="block">
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Vence</span>
+                        <span className="block text-[11px] font-medium text-slate-500 mb-1">Vence</span>
                         <input type="datetime-local" className={inp} value={form.venceAt} onChange={set('venceAt')} />
                     </label>
                     <textarea className={`${inp} resize-none`} rows={2} placeholder="Descripción (opcional)" value={form.descripcion} onChange={set('descripcion')} />
-                    <button onClick={guardar} disabled={saving} className="w-full bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg h-10 text-[11px] font-black uppercase tracking-widest flex items-center justify-center gap-2">
+                    <button onClick={guardar} disabled={saving} className="w-full bg-[#199b4d] hover:bg-[#147f3f] text-white rounded-lg h-10 text-[13px] font-medium flex items-center justify-center gap-2">
                         {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Crear
                     </button>
                 </div>
@@ -476,11 +485,11 @@ const CrmDashboard = ({ onCrear }) => {
                 que leerlos uno por uno para encontrar el que se buscaba. */}
             <div className="flex items-end justify-between flex-wrap gap-3">
                 <div>
-                    <h2 className="text-[15px] font-semibold text-slate-900 tracking-[-0.01em]">Panel comercial</h2>
+                    <h1 className="text-[22px] font-semibold text-slate-900 tracking-[-0.01em]">Panel comercial</h1>
                     {/* ENCABEZADO CON EL DATO QUE SE MIRA PRIMERO · 30-11-2026. Decía
                         «fecha · usuario», que no aporta. Ahora: el mes y cuánto se
                         lleva cobrado contra la meta (o lo cobrado, si no hay meta). */}
-                    <p className="text-[11.5px] text-slate-500 mt-1" data-testid="encabezado-panel">
+                    <p className="text-[13px] text-slate-500 mt-1" data-testid="encabezado-panel">
                         {hoy}
                         {metricas && (m.metaMensual > 0
                             ? <> · cobrado <b className="text-slate-800 tabular-nums">{fmt(m.ventasMes)}</b> de la meta {fmt(m.metaMensual)} <b className={m.avance >= 100 ? 'text-emerald-700' : 'text-slate-800'}>({m.avance}%)</b></>
@@ -539,7 +548,7 @@ const CrmDashboard = ({ onCrear }) => {
                     </div>
                     {/* Acciones rápidas (RF-012) */}
                     <div className="relative">
-                        <button onClick={() => setShowAcciones(v => !v)} className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3.5 py-2 text-[12px] font-medium transition-colors">
+                        <button onClick={() => setShowAcciones(v => !v)} className="flex items-center gap-1.5 bg-[#199b4d] hover:bg-[#147f3f] text-white rounded-lg px-3.5 h-9 text-[13px] font-medium shadow-sm transition-colors">
                             <Plus size={15} /> Crear
                         </button>
                         {showAcciones && (
@@ -580,7 +589,8 @@ const CrmDashboard = ({ onCrear }) => {
                         <Kpi label={`Cobrado · ${PERIODOS.find(p => p.id === periodo)?.label?.toLowerCase() || 'mes'}`}
                              value={fmt(m.ventasPeriodo ?? m.ventasMes)} sub="pagos recibidos en el período" />
                         <Kpi label="Meta del mes" value={m.metaMensual ? fmt(m.metaMensual) : '—'}
-                             sub={m.metaMensual ? `${fmtK(m.ventasMes)} cobrados este mes` : 'sin meta definida'}
+                             sub={m.metaMensual ? `${fmtK(m.ventasMes)} cobrados · ${m.avance}%` : 'sin meta definida'}
+                             avance={m.metaMensual > 0 ? Number(m.avance) || 0 : null}
                              right={esAdmin && (
                                 <button onClick={() => { setEditandoMeta(true); setMetaInput(String(m.metaMensual || '')); }}
                                     className="text-[11px] text-slate-500 hover:text-slate-700 flex items-center gap-1 shrink-0">
@@ -596,19 +606,8 @@ const CrmDashboard = ({ onCrear }) => {
                             <span className="text-[12px] text-slate-600">Meta mensual de cobranza</span>
                             <input value={metaInput} onChange={(e) => setMetaInput(e.target.value)} placeholder="4.000.000" autoFocus
                                 className="bg-slate-50 border border-[#efe8dd] rounded-md px-3 py-1.5 text-[12px] w-36 tabular-nums outline-none focus:border-emerald-500" />
-                            <button onClick={guardarMeta} className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-md px-3 py-1.5 text-[12px] font-medium">Guardar</button>
+                            <button onClick={guardarMeta} className="bg-[#199b4d] hover:bg-[#147f3f] text-white rounded-md px-3 py-1.5 text-[12.5px] font-medium">Guardar</button>
                             <button onClick={() => setEditandoMeta(false)} className="text-slate-400 hover:text-slate-700"><X size={16} /></button>
-                        </div>
-                    )}
-                    {m.metaMensual > 0 && (
-                        <div className="bg-white border border-[#efe8dd] rounded-xl px-4 py-3">
-                            <div className="flex justify-between items-baseline text-[12px] mb-2">
-                                <span className="text-slate-500">Avance de la meta</span>
-                                <span className="text-slate-900 font-semibold tabular-nums">{m.avance}%</span>
-                            </div>
-                            <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-                                <div className="h-full bg-emerald-500 rounded-full transition-all" style={{ width: `${m.avance}%` }} />
-                            </div>
                         </div>
                     )}
 
@@ -663,7 +662,7 @@ const CrmDashboard = ({ onCrear }) => {
                             </Card>
                         )}
                         {widgets.tareas && (
-                            <div className="bg-white border border-[#e8e0d2] rounded-lg xl:col-span-5 flex flex-col">
+                            <div className="bg-white border border-[#e8e0d2] rounded-xl xl:col-span-5 flex flex-col">
                                 <div className="flex items-center justify-between gap-2 px-5 h-11 border-b border-[#f0eae0] shrink-0">
                                     <div className="flex items-center gap-4 text-[10.5px] font-semibold uppercase tracking-[0.07em]">
                                         <button onClick={() => setTab('pendientes')}
