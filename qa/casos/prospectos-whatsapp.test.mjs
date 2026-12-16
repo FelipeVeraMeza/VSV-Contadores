@@ -134,6 +134,23 @@ describe('Orquestador (IA de mentira, sin base)', () => {
       { repo, ia: async () => { throw new Error('503 high demand'); }, notificar: async () => {} });
     assert.equal(r.estado, 'por_confirmar'); assert.equal(repo.creados.length, 0);
   });
+  test('P17 · número de VENTAS (IA encendida): un «hola» ya es prospecto, sin gastar la IA (16-12-2026)', async () => {
+    const repo = repoDeMentira({ mensajes: 1 }); let llamadas = 0;
+    const r = await calificarSiCorresponde({ sesion: { ...SESION, auto_ia: true, nombre: 'VENTAS' }, conv: CONV, nombre: 'Juana', telefono: CONV.telefono, texto: 'hola' },
+      { repo, ia: async () => { llamadas++; return {}; } });
+    assert.equal(r.personaId, 'p1'); assert.equal(llamadas, 0);
+    assert.match(repo.creados[0].motivo, /número de ventas «VENTAS»/);
+    assert.equal(repo.guardadas[0].est, 'confirmado');
+  });
+  test('C18 · número de ventas: excluido, ya en el CRM o en modo «nunca» → nada', async () => {
+    const base = { conv: CONV, telefono: CONV.telefono, texto: 'hola' };
+    const v = { ...SESION, auto_ia: true };
+    assert.equal((await calificarSiCorresponde({ ...base, sesion: v }, { repo: repoDeMentira({ excluido: true }) })).calificado, false);
+    assert.equal((await calificarSiCorresponde({ ...base, sesion: v }, { repo: repoDeMentira({ enCrm: true }) })).calificado, false);
+    const repo = repoDeMentira();
+    assert.equal((await calificarSiCorresponde({ ...base, sesion: { ...v, prospectos_modo: 'nunca' } }, { repo })).calificado, false);
+    assert.equal(repo.creados.length, 0);
+  });
 });
 
 // ---------------------------------------------------------------------------

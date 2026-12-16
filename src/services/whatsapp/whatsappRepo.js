@@ -731,7 +731,7 @@ export function armarTextoPrecios(rows = []) {
 // Una sola tarea abierta por conversación: si el cliente sigue escribiendo y la
 // IA vuelve a pasar el caso, no se apilan diez tareas iguales.
 // `cliente` permite correrla dentro de una transacción (las pruebas la revierten).
-export async function crearTareaDeTraspaso({ sesion, conv, motivo, ultimos = [] }, cliente = pool) {
+export async function crearTareaDeTraspaso({ sesion, conv, motivo, ultimos = [], detalle = null }, cliente = pool) {
   const marca = `[wa:${conv.id}]`
   const { rows: abiertas } = await cliente.query(
     `SELECT id FROM tarea
@@ -747,6 +747,8 @@ export async function crearTareaDeTraspaso({ sesion, conv, motivo, ultimos = [] 
   const titulo = `Llamar a ${quien}: ${motivo}`.slice(0, 200)
   const descripcion = [
     `Pedido desde WhatsApp${tel ? ` (+${tel})` : ''}. La IA le dijo al cliente que alguien del equipo lo contactaría.`,
+    // Lo que hay que hacer, cuando quien pasa el caso lo sabe (el pago, 16-12-2026).
+    detalle ? `\n${String(detalle).slice(0, 2000)}` : '',
     ultimos.length ? '\nÚltimos mensajes:' : '',
     ...ultimos.map((m) => `${m.direccion === 'in' ? 'Cliente' : 'Nosotros'}: ${String(m.cuerpo).slice(0, 300)}`),
     '',

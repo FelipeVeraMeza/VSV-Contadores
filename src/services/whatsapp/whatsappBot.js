@@ -30,6 +30,9 @@ import { flowConfigurado } from '../flow/flowApi.js'
 import { horasLibresDe, reservar, proximaReunionPorTelefono, ErrorAgenda } from '../agenda/agendaVentas.js'
 import { opcionesParaChat, textoAgendaParaIA, etiquetaHorario } from '../../lib/agendaVentas.js'
 import { enlaceSala } from '../../utils/salaPublica.js'
+import { gruposPagados, mensajePagoRecibido, notaClienteNuevo, motivoTareaPago } from '../../lib/ventaPagada.js'
+import { clienteDesdePago } from './ventaPagada.js'
+import { FRONTEND_URL } from '../../../config.js'
 
 const SIN_TEXTO = 'Por ahora solo puedo leer mensajes de texto. ¿Me lo puedes escribir?'
 const SIN_AUDIO = 'Por ahora no puedo escuchar audios. ¿Me lo puedes escribir?'
@@ -150,10 +153,10 @@ function esMensajeDeSistema(msg) {
 
 // La IA le dijo al cliente que alguien lo va a contactar: se crea la tarea de
 // llamada y se avisa a quien administra el número. Nunca tumba la conversación.
-async function pasarAPersona(sesion, conv, motivo) {
+async function pasarAPersona(sesion, conv, motivo, detalle = null) {
   try {
     const ultimos = await repo.ultimosMensajes(conv.id)
-    const t = await repo.crearTareaDeTraspaso({ sesion, conv, motivo, ultimos })
+    const t = await repo.crearTareaDeTraspaso({ sesion, conv, motivo, ultimos, detalle })
     if (t.creada && t.responsableId) {
       await notificarA([t.responsableId], {
         actor: { nombre: 'WhatsApp', organizacionId: sesion.organizacion_id },
@@ -207,7 +210,8 @@ async function agendarDesdeChat({ sesion, sesionId, conv, nombre, telUtil, agend
     const r = await reservar({
       organizacionId: sesion.organizacion_id, anfitrionId: sesion.creado_por, personaId: p?.personaId || null,
       dia: agendar.dia, hora: agendar.hora,
-      titulo: `Videollamada · ${servicios[0] || 'WhatsApp'} · ${quien}`,
+      // Después del pago la IA agenda la de INICIO (motivo «reunión de inicio»).
+      titulo: /inicio/i.test(agendar.motivo) ? `Reunión de inicio · ${quien}` : `Videollamada · ${servicios[0] || 'WhatsApp'} · ${quien}`,
       descripcion: [`Agendada por la IA del WhatsApp «${sesion.nombre || 'de la oficina'}».`, `Motivo: ${agendar.motivo}`,
         telUtil ? `Teléfono: +${telUtil}` : null].filter(Boolean).join('\n'),
     })
@@ -405,21 +409,55 @@ async function enviarEnlacePersonalizado({ sesion, sesionId, conv, telUtil, corr
 
 /**
  * Flow confirmó el pago de una venta del chat (la llama /api/flow/confirmacion).
- * Se le avisa al cliente —solo si la IA está encendida en el número y en el chat:
- * con la IA apagada lo atiende una persona (C39)— y SIEMPRE queda la tarea de
- * aprobarlo y hacer el ticket (cierre de Mati, pasos 3 y 4).
+ * PAGÓ → CLIENTE · 16-12-2026 (src/lib/ventaPagada.js):
+ *   1. la persona pasa a cliente en el CRM (siempre, con la IA encendida o no);
+ *   2. al cliente le llega qué sigue con lo que compró y 3 horas para la
+ *      videollamada de inicio —solo con la IA encendida en el número y en el
+ *      chat: con la IA apagada lo atiende una persona (C39)—;
+ *   3. SIEMPRE queda la tarea al equipo con lo que hay que hacer.
  */
 export async function avisarPagoRecibido(pago) {
   const conv = await repo.obtenerConversacion(pago.conversacion_id)
   if (!conv) return
   const sesion = await repo.obtenerSesion(conv.sesion_id)
   if (!sesion) return
-  const monto = `$${Math.round(Number(pago.monto) || 0).toLocaleString('es-CL')}`
+  const grupos = gruposPagados(pago.detalle?.items)
+  const tel = conv.telefono && !String(conv.jid || '').endsWith('@lid') ? String(conv.telefono).replace(/\D/g, '') : null
+
+  // 1. Pasa a cliente. Si por alguna razón no estaba en el CRM, entra ahora.
+  try {
+    let personaId = pago.persona_id || null
+    if (!personaId && tel) {
+      personaId = (await repo.asegurarProspectoDesdeWhatsapp({
+        sesion, conv, nombre: conv.nombre_contacto || null, telefono: tel, motivo: 'Pagó por Flow desde WhatsApp',
+      })).personaId || null
+    }
+    const r = await clienteDesdePago({ personaId, pago, grupos })
+    if (r.convertido) console.log(`🎉 [WA:${String(sesion.id).slice(0, 8)}] Pagó por Flow: pasa a cliente.`)
+  } catch (e) {
+    console.error('[WA] No se pudo pasar a cliente después del pago:', e.message)
+  }
+
+  // 2. El aviso al cliente, con lo que sigue y la reunión de inicio.
   if (sesion.auto_ia && conv.auto_ia && rt(sesion.id).estado === 'conectado') {
-    await enviarTexto(sesion.id, conv, `¡Recibimos tu pago de ${monto}! Gracias. Un ejecutivo te contacta para iniciar el servicio.`, { esIA: true })
+    let opciones = []
+    try {
+      const ya = tel ? await proximaReunionPorTelefono(sesion.organizacion_id, tel) : null
+      if (!ya && sesion.creado_por) {
+        opciones = opcionesParaChat(await horasLibresDe(sesion.creado_por), 3).map((o) => ({ ...o, etiqueta: etiquetaHorario(o) }))
+      }
+    } catch { /* sin agenda: se le dice que lo coordinamos */ }
+    const texto = mensajePagoRecibido({
+      monto: pago.monto, grupos, opciones,
+      enlaceAgendar: `${String(process.env.FRONTEND_URL || FRONTEND_URL).replace(/\/+$/, '')}/agendar`,
+    })
+    await enviarTexto(sesion.id, conv, texto, { esIA: true })
       .catch((e) => console.error('[WA] No se pudo avisar el pago:', e.message))
   }
-  await pasarAPersona(sesion, conv, `pago recibido por Flow (${monto}): aprobarlo en «Pagos por aprobar» y hacer el ticket`)
+
+  // 3. La tarea al equipo, con lo que hay que hacer servicio por servicio.
+  await pasarAPersona(sesion, conv, motivoTareaPago({ monto: pago.monto, grupos }),
+    notaClienteNuevo({ monto: pago.monto, asunto: pago.asunto, orden: pago.commerce_order, grupos }))
 }
 
 // ¿Este número tiene WhatsApp? Devuelve el jid con que WhatsApp lo conoce, o

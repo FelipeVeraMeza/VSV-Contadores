@@ -26,6 +26,25 @@ export async function calificarSiCorresponde({ sesion, conv, nombre = null, tele
     if (await repo.estaExcluido(sesion.organizacion_id, digitos)) return { calificado: false }
     if (await repo.numeroEnCrm(sesion.organizacion_id, digitos)) return { calificado: false }
 
+    // EL NÚMERO DE VENTAS · 16-12-2026 (Felipe: «un prospecto es cuando manda
+    // un mensaje»). Un número con la IA de ventas encendida es de ventas: quien
+    // le escribe viene a comprar, así que es prospecto desde el primer mensaje,
+    // sin esperar la calificación. En un número personal (IA apagada) sigue la
+    // calificación de abajo: ahí escriben la familia y los amigos.
+    if (sesion.auto_ia) {
+      const r = await repo.asegurarProspectoDesdeWhatsapp({
+        sesion, conv, nombre, telefono: digitos,
+        motivo: `Escribió al número de ventas «${sesion.nombre || 'WhatsApp'}»`,
+      })
+      if (r.creado && conv?.id) {
+        await repo.guardarCalificacion(conv.id, {
+          tipo: 'interes', confianza: 'alta', necesidad: null,
+          razon: 'Escribió al número de ventas', proximo: null,
+        }, 'confirmado')
+      }
+      return { calificado: Boolean(r.personaId), tipo: 'interes', estado: 'confirmado', personaId: r.creado ? r.personaId : null }
+    }
+
     const estado = await repo.contarMensajeParaCalificar(conv.id)
     if (!estado || !debeCalificar(estado, texto, deps.ahora || Date.now())) return { calificado: false }
 
