@@ -41,7 +41,6 @@ import rrhhRoutes from './routes/rrhh.routes.js';
 import rentaRoutes from './routes/renta.routes.js';
 import rentaPublicoRoutes from './routes/rentaPublico.routes.js';
 import contratosTrabajoRoutes, { contratosPublicoRoutes } from './routes/contratosTrabajo.routes.js';
-import { iniciarConciliacionContratos } from './services/rrhh/solicitudesContrato.js';
 import bancoRoutes from './routes/bancos.routes.js';
 import dteConsultaRoutes from "./routes/dteConsulta.routes.js";
 import cajaRoutes from "./routes/caja.routes.js";
@@ -508,8 +507,6 @@ if (!SOLO_API) {
     // Recordatorios de pago los días que cada organización eligió (27-10-2026).
     // Revisa a las 10:00, pero no manda nada a quien no los activó.
     iniciarRecordatoriosProgramados();
-    // Contratos de trabajo: la cartola se cruza sola con lo que falta pagar (16-12-2026).
-    iniciarConciliacionContratos().catch((e) => console.warn('⚠️ Contratos:', e.message));
     // Prospectos: resumen a cada ejecutivo a las 8:30 y seguimiento de propuestas (08-12-2026).
     iniciarSeguimientoProspectos();
     // El día de una reunión, a las 08:00, correo al cliente que participa (10-11-2026).

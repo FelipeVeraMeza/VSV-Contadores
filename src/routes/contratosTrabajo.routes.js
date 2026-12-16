@@ -28,9 +28,8 @@ router.post('/solicitudes/:id/clave-unica', requireAdmin, uuidValido('id'), c.re
 router.post('/solicitudes/:id/alta', uuidValido('id'), c.alta);
 router.post('/solicitudes/:id/trabajador', uuidValido('id'), c.trabajador);
 router.post('/solicitudes/:id/deshacer-pago', uuidValido('id'), c.deshacerPago);
-router.get('/pagos/sugerencias', c.sugerencias);
+// El abono de la cartola se aprueba en Bancos → Pagos por aprobar; acá solo «pagó por otro medio».
 router.post('/pagos', c.pagar);
-router.post('/pagos/conciliar', c.conciliar);
 router.post('/planilla/previsualizar', requireAdmin, c.previsualizarPlanilla);
 router.post('/planilla/importar', requireAdmin, c.importarPlanilla);
 

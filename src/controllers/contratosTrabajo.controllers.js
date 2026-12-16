@@ -92,14 +92,11 @@ export const trabajador = async (req, res) => {
     try { return res.json({ success: true, ...await S.vincularTrabajador({ organizacionId: org(req), id: req.params.id, trabajadorId: req.body?.trabajadorId }) }); } catch (e) { return responder(res, e, 'ligar el trabajador'); }
 };
 
-export const sugerencias = async (req, res) => {
-    try { return res.json({ success: true, ...await S.sugerenciasDePago({ organizacionId: org(req), empresaId: req.query.empresaId }) }); } catch (e) { return responder(res, e, 'buscar el pago'); }
-};
-
 export const pagar = async (req, res) => {
     try {
         const b = req.body || {};
-        const r = await S.registrarPago({ organizacionId: org(req), ids: b.ids, movimientoId: b.movimientoId, medio: b.medio, nota: b.nota, fecha: b.fecha, usuario: req.user });
+        // Desde RRHH solo «otro medio»: una transferencia se aprueba en Bancos (Pagos por aprobar).
+        const r = await S.registrarPago({ organizacionId: org(req), ids: b.ids, medio: 'otro', nota: b.nota, fecha: b.fecha, usuario: req.user });
         await bitacora(req, 'solicitud_contrato_pago', `Pago de ${r.pagadas} contrato(s) de ${r.empresa}: $${r.total.toLocaleString('es-CL')}${r.movimientoId ? ' (abono de la cartola)' : ''}`, { detalle: { ids: b.ids, movimientoId: r.movimientoId } });
         return res.json({ success: true, ...r });
     } catch (e) { return responder(res, e, 'registrar el pago'); }
@@ -113,15 +110,6 @@ export const deshacerPago = async (req, res) => {
     } catch (e) { return responder(res, e, 'deshacer el pago'); }
 };
 
-export const conciliar = async (req, res) => {
-    try {
-        const r = await S.conciliarAutomatico({ organizacionId: org(req) });
-        for (const p of r.pagadas) {
-            await bitacora(req, 'solicitud_contrato_pago', `Pago automático de ${p.pagadas} contrato(s) de ${p.empresa}: $${p.total.toLocaleString('es-CL')} (cartola: ${p.glosa})`, { detalle: { movimientoId: p.movimientoId } });
-        }
-        return res.json({ success: true, ...r });
-    } catch (e) { return responder(res, e, 'buscar pagos en la cartola'); }
-};
 
 export const previsualizarPlanilla = async (req, res) => {
     try { return res.json({ success: true, ...await S.previsualizarPlanilla({ organizacionId: org(req), texto: req.body?.texto }) }); } catch (e) { return responder(res, e, 'leer la planilla'); }

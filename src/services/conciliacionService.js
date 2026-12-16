@@ -11,6 +11,10 @@ export const sincronizarFlowApi = (sessionId, desde, hasta, extra = {}) =>
 export const aprobarPagoApi = (sessionId, datos) =>
   fetchWithAuth('/conciliacion/aprobar', sessionId, { method: 'POST', body: datos });
 
+// Contratos de trabajo (16-12-2026): el abono paga contratos de RRHH, no una factura.
+export const aprobarContratosApi = (sessionId, datos) =>
+  fetchWithAuth('/conciliacion/aprobar-contratos', sessionId, { method: 'POST', body: datos });
+
 export const aprobarEnBloqueApi = (sessionId, tipo = 'aprobables', ids = null) =>
   fetchWithAuth('/conciliacion/aprobar-bloque', sessionId, { method: 'POST', body: { tipo, ...(ids ? { ids } : {}) } });
 

@@ -542,7 +542,8 @@ export async function gemelosFlow(organizacionId, desde) {
 
 // Lo que se puede aprobar sin mirar uno por uno. Con una advertencia (pago doble,
 // cliente de baja…) no entra.
-const vaEnBloque = (it) => EN_BLOQUE.has(it.propuesta.confianza) && it.propuesta.aplicaciones.length > 0 && !it.propuesta.excedente
+// Un abono propuesto como pago de contratos de trabajo nunca va en bloque a una factura.
+const vaEnBloque = (it) => !it.contratos && EN_BLOQUE.has(it.propuesta.confianza) && it.propuesta.aplicaciones.length > 0 && !it.propuesta.excedente
   && !(it.avisosBanco || []).some((a) => a.tono === 'amber')
 
 export async function bandeja(organizacionId, { desde = null } = {}) {
@@ -642,6 +643,13 @@ export async function bandeja(organizacionId, { desde = null } = {}) {
 
   const sueltos = abonos.filter((a) => !depositos.has(a.id)).map((a) => ({ a, ...proponerBanco(a, datos, pagadores) }))
   const avisos = await avisosDelAbono(organizacionId, sueltos, { historia, pagadores })
+  // Contratos de trabajo (RRHH, 16-12-2026): el abono que es de una empresa con
+  // contratos por pagar y calza peso a peso sale propuesto; se aprueba acá.
+  let contratos = new Map()
+  try {
+    const { propuestasDeContratos } = await import('../rrhh/solicitudesContrato.js')
+    contratos = await propuestasDeContratos({ organizacionId, abonos: sueltos.map(({ a }) => a) })
+  } catch (e) { console.warn('⚠️ [Pagos] Contratos de trabajo:', e.message) }
   const itemsBanco = sueltos.map(({ a, propuesta, pagador }) => ({
     origen: 'banco',
     id: a.id,
@@ -652,6 +660,7 @@ export async function bandeja(organizacionId, { desde = null } = {}) {
     pagadorBanco: pagador && { ...pagador, empresas: pagador.empresaIds.map((id) => empresas.get(id)).filter(Boolean) },
     ...avisos.get(a.id),
     propuesta: conCandidatas(propuesta),
+    contratos: contratos.get(a.id) || null,
   }))
 
   const itemsDeposito = abonos.filter((a) => depositos.has(a.id)).map((a) => {

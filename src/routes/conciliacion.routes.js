@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import {
-    verBandeja, sincronizar, aprobar, aprobarEnBloque, vincularYaPagada, deshacer, descartar,
+    verBandeja, sincronizar, aprobar, aprobarContratos, aprobarEnBloque, vincularYaPagada, deshacer, descartar,
     marcarDeposito, archivarAnteriores, enlaceDeCobro, candidatosDeCobro, pagarCobro, abonosParaEmitir,
     verTarjetas, vistaPreviaTarjetas, enlaceTarjeta, pausarTarjeta, bajaTarjeta, cobrarConTarjeta,
 } from '../controllers/flow.controllers.js';
@@ -13,6 +13,7 @@ const router = Router();
 router.get('/bandeja', verBandeja);
 router.post('/sincronizar', sincronizar);
 router.post('/aprobar', aprobar);
+router.post('/aprobar-contratos', aprobarContratos);
 router.post('/aprobar-bloque', aprobarEnBloque);
 router.post('/ya-pagada', vincularYaPagada);
 router.post('/deshacer', deshacer);

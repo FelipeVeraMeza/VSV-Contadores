@@ -251,6 +251,29 @@ export const aprobar = async (req, res) => {
   } catch (e) { return responderError(res, e, 'aprobar') }
 }
 
+// Contratos de trabajo (16-12-2026): el abono de la cartola paga contratos de
+// RRHH en vez de una factura. Visto bueno acá, en Pagos por aprobar.
+export const aprobarContratos = async (req, res) => {
+  try {
+    const b = req.body || {}
+    if (!ES_UUID.test(String(b.id || ''))) throw new pf.ErrorPago('Falta el abono.')
+    const ids = Array.isArray(b.ids) ? b.ids.filter((x) => ES_UUID.test(String(x))) : []
+    if (!ids.length) throw new pf.ErrorPago('Faltan los contratos que paga.')
+    const { registrarPago } = await import('../services/rrhh/solicitudesContrato.js')
+    const r = await registrarPago({ organizacionId: org(req), ids, movimientoId: b.id, medio: 'transferencia', via: 'manual', usuario: usuarioDe(req) })
+    await registrar(req, {
+      modulo: 'cobros', accion: 'pago_contratos_aprobado', entidad: 'movimiento', entidadId: b.id,
+      descripcion: `Abono aplicado a ${r.pagadas} contrato(s) de trabajo de ${r.empresa}: ${r.total.toLocaleString('es-CL')}`,
+      detalle: { ids, ...r },
+    })
+    return res.json({ success: true, ...r })
+  } catch (e) {
+    // Los errores del servicio de contratos (monto que no calza, mes cerrado) traen su status.
+    if (e?.status && e.status < 500 && e?.message) return res.status(e.status).json({ success: false, message: e.message })
+    return responderError(res, e, 'aprobar el pago de contratos')
+  }
+}
+
 export const aprobarEnBloque = async (req, res) => {
   try {
     const tipo = req.body?.tipo === 'registrados' ? 'registrados' : 'aprobables'

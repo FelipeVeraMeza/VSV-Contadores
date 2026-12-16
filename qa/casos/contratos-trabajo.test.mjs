@@ -239,42 +239,52 @@ describe('Solicitudes contra la base', () => {
     assert.ok(s.realizada_at);
   });
 
-  test('EL PAGO AUTOMÁTICO: un abono de ESA empresa que calza con lo que debe → pagado y conciliado', async () => {
+  // Los abonos pendientes como los ve «Pagos por aprobar» de Bancos.
+  const pendientesDeBancos = () => pg.sql(`SELECT id, to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion, abono::float8 AS abono
+      FROM movimientos_bancarios WHERE estado = 'PENDIENTE' AND abono > 0`);
+
+  test('BANCOS PROPONE, NADA SE PAGA SOLO: el abono de ESA empresa que calza sale propuesto; se aprueba y queda conciliado', async () => {
     // El cliente debe 4 contratos (4 × 11.900 = 47.600). Transfiere 2: paga los 2 más antiguos.
     const mov = await abono('TRANSFER DE CONSTRUCTORA ROBLE', 23800);
     const sinNombre = await abono('ABONO TRF DESDE OTRO BANCO', 11900);
-    const r = await S.conciliarAutomatico({ organizacionId: ORG }, deps());
-    assert.equal(r.pagadas.length, 1);
-    assert.equal(r.pagadas[0].pagadas, 2);
-    const [m] = await pg.sql(`SELECT estado, nota_conciliacion, conciliado_nombre FROM movimientos_bancarios WHERE id = $1`, [mov]);
+    const props = await S.propuestasDeContratos({ organizacionId: ORG, abonos: await pendientesDeBancos() }, deps());
+    const pr = props.get(mov);
+    assert.ok(pr, 'el abono con el nombre de la empresa sale propuesto');
+    assert.equal(pr.ids.length, 2);
+    assert.equal(pr.total, 23800);
+    assert.equal(pr.dudosa, false);
+    assert.equal(props.has(sinNombre), false, 'un abono que solo calza en el monto NO se propone');
+    // Proponer no paga nada.
+    assert.equal((await pg.sql(`SELECT estado FROM movimientos_bancarios WHERE id = $1`, [mov]))[0].estado, 'PENDIENTE');
+    assert.equal((await pg.sql(`SELECT count(*)::int n FROM rrhh_solicitud_contrato WHERE pagado_at IS NOT NULL`))[0].n, 0);
+    // El visto bueno en Bancos.
+    const r = await S.registrarPago({ organizacionId: ORG, ids: pr.ids, movimientoId: mov, medio: 'transferencia', via: 'manual', usuario }, deps());
+    assert.equal(r.pagadas, 2);
+    const [m] = await pg.sql(`SELECT estado, nota_conciliacion FROM movimientos_bancarios WHERE id = $1`, [mov]);
     assert.equal(m.estado, 'CONCILIADO');
     assert.match(m.nota_conciliacion, /^Contratos de trabajo de CONSTRUCTORA ROBLE SPA/);
-    const [x] = await pg.sql(`SELECT estado FROM movimientos_bancarios WHERE id = $1`, [sinNombre]);
-    assert.equal(x.estado, 'PENDIENTE', 'un abono que no dice de quién es no se toma solo');
     const pagadas = await pg.sql(`SELECT pago_via, medio_pago, pagado_at::text FROM rrhh_solicitud_contrato WHERE movimiento_id = $1`, [mov]);
     assert.equal(pagadas.length, 2);
-    assert.ok(pagadas.every((p) => p.pago_via === 'automatico' && p.medio_pago === 'transferencia' && p.pagado_at === HOY));
-    // La sugerencia: el abono sin nombre calza con 1 contrato.
-    const s = await S.sugerenciasDePago({ organizacionId: ORG, empresaId: ids.cliente }, deps());
-    const sug = s.abonos.find((a) => a.id === sinNombre);
-    assert.equal(sug.paga, 1);
-    assert.equal(sug.deQuien, null);
+    assert.ok(pagadas.every((x) => x.pago_via === 'manual' && x.medio_pago === 'transferencia' && x.pagado_at === HOY));
     ids.mov = mov; ids.sinNombre = sinNombre;
   });
 
-  test('si el abono es justo lo que debe de su factura mensual, no se toma para contratos', async () => {
+  test('si el abono es justo lo que debe de su factura mensual, no se propone para contratos', async () => {
     ids.deudas = [{ empresaId: ids.cliente, saldo: 11900 }];
     const mov = await abono('TRANSFER DE CONSTRUCTORA ROBLE', 11900);
-    const r = await S.conciliarAutomatico({ organizacionId: ORG }, deps());
-    assert.equal(r.pagadas.length, 0);
-    assert.equal((await pg.sql(`SELECT estado FROM movimientos_bancarios WHERE id = $1`, [mov]))[0].estado, 'PENDIENTE');
+    const props = await S.propuestasDeContratos({ organizacionId: ORG, abonos: await pendientesDeBancos() }, deps());
+    assert.equal(props.has(mov), false);
     ids.deudas = [];
     await pg.sql(`UPDATE movimientos_bancarios SET estado = 'IGNORADO' WHERE id = $1`, [mov]);
   });
 
   test('a mano: el abono tiene que calzar peso a peso; deshacer lo devuelve a Bancos', async () => {
-    const pendientes = (await S.listarSolicitudes({ organizacionId: ORG, filtro: 'por_pagar', empresaId: ids.cliente })).solicitudes;
+    const deLaEmpresa = await S.listarSolicitudes({ organizacionId: ORG, filtro: 'por_pagar', empresaId: ids.cliente });
+    const pendientes = deLaEmpresa.solicitudes;
     assert.equal(pendientes.length, 2);
+    // Los contadores también son de la empresa elegida arriba, no de toda la oficina.
+    assert.equal(deLaEmpresa.resumen.porPagar, 2);
+    assert.ok((await S.listarSolicitudes({ organizacionId: ORG, filtro: 'por_pagar' })).resumen.porPagar > 2);
     await assert.rejects(
       S.registrarPago({ organizacionId: ORG, ids: pendientes.map((p) => p.id), movimientoId: ids.sinNombre, usuario }, deps()),
       /no calzan/);

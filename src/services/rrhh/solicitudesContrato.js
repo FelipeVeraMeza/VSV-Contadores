@@ -232,7 +232,8 @@ export async function listarSolicitudes({ organizacionId, filtro = 'abiertas', q
             count(*) FILTER (WHERE empresa_id IS NULL AND estado <> 'anulada')::int AS nuevas,
             count(*) FILTER (WHERE clave_unica_estado = 'por_confirmar' AND estado <> 'anulada')::int AS clave,
             COALESCE(sum(precio_neto) FILTER (WHERE pagado_at IS NULL AND estado <> 'anulada'), 0)::int AS neto_por_pagar
-       FROM rrhh_solicitud_contrato WHERE organizacion_id = $1::uuid`, [organizacionId]);
+       FROM rrhh_solicitud_contrato WHERE organizacion_id = $1::uuid AND ($2::uuid IS NULL OR empresa_id = $2::uuid)`,
+    [organizacionId, empresaId && ES_UUID.test(empresaId) ? empresaId : null]);
   return {
     solicitudes: rows.map(fila),
     resumen: { abiertas: r.abiertas, porPagar: r.por_pagar, nuevas: r.nuevas, clave: r.clave, montoPorPagar: conIva(r.neto_por_pagar) },
@@ -450,33 +451,6 @@ async function identificador(organizacionId, deps) {
   };
 }
 
-async function abonosPendientes(db, propiaId, desde) {
-  const { rows } = await db.query(
-    `SELECT id, to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion, documento, abono::float8 AS abono
-       FROM movimientos_bancarios
-      WHERE empresa_id = $1 AND estado = 'PENDIENTE' AND abono >= 1000 AND fecha >= $2::date
-      ORDER BY fecha DESC LIMIT 1000`, [propiaId, desde]);
-  return rows;
-}
-
-/** Abonos de la cartola que pueden ser el pago de los contratos de esta empresa. */
-export async function sugerenciasDePago({ organizacionId, empresaId }, deps = {}) {
-  if (!ES_UUID.test(String(empresaId || ''))) return { abonos: [], porPagar: [] };
-  const propia = await propiaDe(organizacionId, deps);
-  if (!propia) return { sinCartola: true, abonos: [], porPagar: [] };
-  const grupos = await porPagarPorEmpresa(pool, organizacionId, empresaId);
-  const g = grupos.get(empresaId);
-  if (!g) return { abonos: [], porPagar: [] };
-  const quien = await identificador(organizacionId, deps);
-  const desde = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10);
-  const abonos = (await abonosPendientes(pool, propia.id, desde)).map((m) => ({
-    ...m, paga: cuantosPaga(m.abono, g.solicitudes), deQuien: quien(m.descripcion, empresaId, g.razonSocial),
-  })).filter((m) => m.paga || m.deQuien)
-    .sort((a, b) => (Boolean(b.paga) - Boolean(a.paga)) || (Boolean(b.deQuien) - Boolean(a.deQuien)) || b.fecha.localeCompare(a.fecha))
-    .slice(0, 15);
-  return { abonos, porPagar: g.solicitudes, total: g.solicitudes.reduce((s, x) => s + x.total, 0) };
-}
-
 /**
  * Registrar el pago de una o más solicitudes de la misma empresa.
  *   · con `movimientoId`: el abono de la cartola. Tiene que calzar peso a peso
@@ -560,28 +534,33 @@ export async function deshacerPago({ organizacionId, id }) {
 }
 
 /**
- * LO AUTOMÁTICO: recorre los abonos pendientes y marca pagado solo cuando no
- * hay duda. Devuelve lo que pagó y lo que dejó como sugerencia.
+ * EL PAGO SE APRUEBA EN BANCOS (16-12-2026, Felipe: «debería en Bancos hacer la
+ * conciliación»; regla de «Pagos por aprobar»: nada se marca pagado sin visto
+ * bueno). Para los abonos que la bandeja de Bancos muestra, dice cuáles son
+ * pago de contratos de trabajo. Solo propone cuando no hay duda de QUIÉN pagó:
+ *   · la glosa (o lo que el sistema sabe del pagador) es de UNA empresa con
+ *     contratos por pagar — un abono que solo calza en el monto NO se propone;
+ *   · el monto calza peso a peso, pagando los más antiguos primero;
+ *   · no es justo lo que esa empresa debe de su factura mensual;
+ *   · no llegó antes de que pidiera los contratos.
+ * Devuelve Map(movimientoId → propuesta). Si una empresa tiene dos abonos que
+ * calzan, ambos salen con `dudosa: true`: el equipo elige.
  */
-export async function conciliarAutomatico({ organizacionId }, deps = {}) {
-  const propia = await propiaDe(organizacionId, deps);
-  if (!propia) return { pagadas: [], dudosas: 0, sinCartola: true };
+export async function propuestasDeContratos({ organizacionId, abonos = [] }, deps = {}) {
+  const propuestas = new Map();
+  if (!abonos.length) return propuestas;
+  const { rows: [t] } = await pool.query(`SELECT to_regclass('public.rrhh_solicitud_contrato') IS NOT NULL AS hay`);
+  if (!t.hay) return propuestas;
   const grupos = await porPagarPorEmpresa(pool, organizacionId);
-  if (!grupos.size) return { pagadas: [], dudosas: 0 };
-  const masAntigua = [...grupos.values()].flatMap((g) => g.solicitudes).reduce((m, s) => (s.enviadoAt && (!m || s.enviadoAt < m) ? s.enviadoAt : m), null);
-  const desde = new Date(Math.max(Date.now() - 120 * 864e5, (masAntigua ? new Date(masAntigua).getTime() : Date.now()) - 7 * 864e5)).toISOString().slice(0, 10);
-  const abonos = await abonosPendientes(pool, propia.id, desde);
-  if (!abonos.length) return { pagadas: [], dudosas: 0 };
+  if (!grupos.size) return propuestas;
   const quien = await identificador(organizacionId, deps);
-  // Lo que cada empresa debe de su factura mensual: si el abono es eso, no es de contratos.
-  const { cobrosPendientes } = deps.cobrosPendientes ? deps : await import('../flow/pagosFlow.js');
+  const cobrosPendientes = deps.cobrosPendientes || (await import('../flow/pagosFlow.js')).cobrosPendientes;
   const deuda = new Map();
   for (const cb of await cobrosPendientes(organizacionId).catch(() => [])) {
     if (!deuda.has(cb.empresaId)) deuda.set(cb.empresaId, new Set());
     deuda.get(cb.empresaId).add(Math.round(cb.saldo));
   }
-
-  const candidatos = [];
+  const porEmpresa = new Map();
   for (const a of abonos) {
     const suyos = [];
     for (const g of grupos.values()) {
@@ -590,65 +569,21 @@ export async function conciliarAutomatico({ organizacionId }, deps = {}) {
       const k = cuantosPaga(a.abono, g.solicitudes);
       if (!k) continue;
       if (deuda.get(g.empresaId)?.has(Math.round(a.abono))) continue;
-      // Un abono que llegó antes del envío más antiguo no los paga.
-      if (g.solicitudes[0].enviadoAt && a.fecha < new Date(new Date(g.solicitudes[0].enviadoAt).getTime() - 3 * 864e5).toISOString().slice(0, 10)) continue;
-      suyos.push({ abono: a, grupo: g, k, via });
+      const primero = g.solicitudes[0].enviadoAt;
+      if (primero && a.fecha < new Date(new Date(primero).getTime() - 3 * 864e5).toISOString().slice(0, 10)) continue;
+      suyos.push({ g, k, via });
     }
-    if (suyos.length === 1) candidatos.push(suyos[0]);
+    if (suyos.length !== 1) continue;
+    const { g, k, via } = suyos[0];
+    const lista = g.solicitudes.slice(0, k);
+    propuestas.set(a.id, {
+      empresaId: g.empresaId, razonSocial: g.razonSocial, via, ids: lista.map((s) => s.id),
+      trabajadores: lista.map((s) => s.trabajador), total: lista.reduce((s, x) => s + x.total, 0), dudosa: false,
+    });
+    porEmpresa.set(g.empresaId, [...(porEmpresa.get(g.empresaId) || []), a.id]);
   }
-  // Una empresa con DOS abonos que calzan: no se adivina cuál.
-  const porEmpresa = new Map();
-  for (const x of candidatos) porEmpresa.set(x.grupo.empresaId, (porEmpresa.get(x.grupo.empresaId) || 0) + 1);
-  const pagadas = [];
-  let dudosas = 0;
-  for (const x of candidatos) {
-    if (porEmpresa.get(x.grupo.empresaId) > 1) { dudosas++; continue; }
-    try {
-      const r = await registrarPago({
-        organizacionId, ids: x.grupo.solicitudes.slice(0, x.k).map((s) => s.id), movimientoId: x.abono.id,
-        medio: 'transferencia', via: 'automatico', usuario: null,
-      }, deps);
-      pagadas.push({ ...r, glosa: x.abono.descripcion, via: x.via });
-    } catch (e) {
-      dudosas++;
-      console.warn(`⚠️ [Contratos] El abono ${x.abono.id} no se ligó solo: ${e.message}`);
-    }
-  }
-  return { pagadas, dudosas };
-}
-
-/**
- * Cada 30 minutos, de 8 a 22: la cartola que entró se cruza sola con los
- * contratos por pagar. Se apaga con CONTRATOS_PAGO_AUTO=0.
- */
-export async function iniciarConciliacionContratos() {
-  if (process.env.CONTRATOS_PAGO_AUTO === '0') return;
-  const { default: cron } = await import('node-cron');
-  const { organizacionDelSistema } = await import('../../utils/credencialesFacturacion.js');
-  let corriendo = false;
-  cron.schedule('*/30 8-22 * * *', async () => {
-    if (corriendo) return;
-    corriendo = true;
-    try {
-      const organizacionId = await organizacionDelSistema();
-      if (!organizacionId) return;
-      const { rows: [t] } = await pool.query(`SELECT to_regclass('public.rrhh_solicitud_contrato') IS NOT NULL AS hay`);
-      if (!t.hay) return;
-      const r = await conciliarAutomatico({ organizacionId });
-      if (r.pagadas.length) {
-        const { registrar } = await import('../../utils/bitacora.js');
-        for (const p of r.pagadas) {
-          await registrar({ user: { organizacionId, nombre: 'Automático' } }, {
-            modulo: 'rrhh', accion: 'solicitud_contrato_pago', entidad: 'solicitud_contrato',
-            descripcion: `Pago automático de ${p.pagadas} contrato(s) de ${p.empresa}: ${pesos(p.total)} (cartola: ${p.glosa})`,
-            detalle: { movimientoId: p.movimientoId },
-          });
-        }
-      }
-    } catch (e) {
-      console.warn('⚠️ [Contratos] Conciliación automática:', e.message);
-    } finally { corriendo = false; }
-  }, { timezone: 'America/Santiago' });
+  for (const ids of porEmpresa.values()) if (ids.length > 1) for (const id of ids) propuestas.get(id).dudosa = true;
+  return propuestas;
 }
 
 // ---------------------------------------------------------------------------

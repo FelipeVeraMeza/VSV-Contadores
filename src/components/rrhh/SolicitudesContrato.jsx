@@ -4,9 +4,10 @@
 // Servicio: src/services/rrhh/solicitudesContrato.js.
 // ============================================================================
 import React, { useMemo, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import {
-  Loader2, Link2, RefreshCw, Upload, Search, CheckCircle2, CircleDashed, Building2, KeyRound, Eye, UserPlus, Ban, RotateCcw, Banknote, FileSpreadsheet,
+  Loader2, Link2, Upload, Search, CheckCircle2, CircleDashed, Building2, KeyRound, Eye, UserPlus, Ban, RotateCcw, Banknote, FileSpreadsheet,
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/use-toast';
@@ -48,23 +49,20 @@ const Fila = ({ k, v }) => (v || v === 0 ? (
 // ---------------------------------------------------------------------------
 function Detalle({ id, onCerrar, onCambio, esAdmin }) {
   const api = usarApi();
-  const qc = useQueryClient();
   const [trabajando, setTrabajando] = useState('');
   const [clave, setClave] = useState(null);
   const [motivo, setMotivo] = useState('');
   const [anulando, setAnulando] = useState(false);
   const [notaOtro, setNotaOtro] = useState('');
   const [ficha, setFicha] = useState(null);
+  const navigate = useNavigate();
+  const irABancos = () => { try { localStorage.setItem('bancos.pestana', 'pagos'); } catch { /* nada */ } navigate('/bancos'); };
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ['contrato-solicitud', id], enabled: Boolean(id),
     queryFn: async () => (await api(`/solicitudes/${id}`)).solicitud,
   });
   const s = data;
-  const { data: pago } = useQuery({
-    queryKey: ['contrato-pago', s?.empresaId], enabled: Boolean(s?.empresaId && !s?.pagado && s?.estado !== 'anulada'),
-    queryFn: async () => api(`/pagos/sugerencias?empresaId=${s.empresaId}`),
-  });
 
   const hacer = (que, fn, ok) => async () => {
     setTrabajando(que);
@@ -72,7 +70,6 @@ function Detalle({ id, onCerrar, onCambio, esAdmin }) {
       const r = await fn();
       if (ok) toast({ title: typeof ok === 'function' ? ok(r) : ok });
       await refetch(); onCambio();
-      qc.invalidateQueries({ queryKey: ['contrato-pago'] });
     } catch (e) { toast({ variant: 'destructive', title: 'No se pudo', description: e.message }); } finally { setTrabajando(''); }
   };
   const estado = (nuevo, extra = {}) => hacer(nuevo, () => api(`/solicitudes/${id}/estado`, { method: 'PATCH', body: { estado: nuevo, ...extra } }),
@@ -132,30 +129,20 @@ function Detalle({ id, onCerrar, onCambio, esAdmin }) {
               <h3 className="mb-2 flex items-center gap-2 font-semibold"><Banknote size={17} />Pago · {pesos(s.total)}</h3>
               {s.pago ? (
                 <div className="space-y-2 text-sm">
-                  <p className="text-emerald-700">Pagado el {fechaDia(s.pago.fecha)} · {s.pago.medio === 'transferencia' ? 'transferencia' : s.pago.medio === 'planilla' ? 'según la planilla' : 'otro medio'}{s.pago.via === 'automatico' ? ' (reconocido solo en la cartola)' : ''}</p>
+                  <p className="text-emerald-700">Pagado el {fechaDia(s.pago.fecha)} · {s.pago.medio === 'transferencia' ? 'transferencia' : s.pago.medio === 'planilla' ? 'según la planilla' : 'otro medio'}{s.pago.movimiento ? ' (aprobado en Bancos)' : ''}</p>
                   {s.pago.movimiento && <p className="text-slate-600">Cartola: {s.pago.movimiento.fecha} · {s.pago.movimiento.descripcion} · {pesos(s.pago.movimiento.abono)}</p>}
                   {s.pago.nota && <p className="text-slate-600">{s.pago.nota}</p>}
                   {s.pago.medio !== 'planilla' && <button className={BTN} disabled={!!trabajando} onClick={hacer('deshacer', () => api(`/solicitudes/${id}/deshacer-pago`, { method: 'POST' }), 'Pago deshecho')}>Deshacer el pago</button>}
                 </div>
               ) : s.empresaNueva ? (
-                <p className="text-sm text-slate-600">Primero da de alta la empresa en el CRM; después se busca su pago en la cartola.</p>
+                <p className="text-sm text-slate-600">Primero da de alta la empresa en el CRM; después su pago se aprueba en Bancos.</p>
               ) : s.estado === 'anulada' ? null : (
                 <div className="space-y-3 text-sm">
-                  {pago?.porPagar?.length > 1 && <p className="text-slate-600">La empresa debe {pago.porPagar.length} contratos ({pesos(pago.total)}). Un abono paga primero los más antiguos.</p>}
-                  {pago?.sinCartola && <p className="text-slate-500">No está la cartola de la oficina en Bancos.</p>}
-                  {pago?.abonos?.length ? pago.abonos.map((a) => (
-                    <div key={a.id} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 p-2.5">
-                      <div>
-                        <p className="font-medium">{pesos(a.abono)} · {fechaDia(a.fecha)}</p>
-                        <p className="text-slate-500">{a.descripcion}{a.deQuien ? ' · es de esta empresa' : ''}</p>
-                        <p className="text-xs text-slate-500">{a.paga ? `Paga ${a.paga} contrato(s): ${pago.porPagar.slice(0, a.paga).map((x) => x.trabajador).join(', ')}` : 'No calza con lo que debe'}</p>
-                      </div>
-                      <button className={BTN} disabled={!a.paga || !!trabajando}
-                        onClick={hacer('pagar', () => api('/pagos', { method: 'POST', body: { ids: pago.porPagar.slice(0, a.paga).map((x) => x.id), movimientoId: a.id } }), (r) => `Pagado: ${r.pagadas} contrato(s)`)}>
-                        Es este pago
-                      </button>
-                    </div>
-                  )) : !pago?.sinCartola && <p className="text-slate-500">No hay abonos en la cartola que calcen o que sean de esta empresa.</p>}
+                  <p className="text-slate-600">
+                    Por pagar. Cuando llegue la transferencia, se aprueba en <b>Bancos → Pagos por aprobar</b>: ahí sale propuesta como
+                    «Contratos de trabajo» si la glosa es de esta empresa y el monto calza.
+                  </p>
+                  <button className={BTN} onClick={irABancos}><Banknote size={16} />Ir a Pagos por aprobar</button>
                   <div className="flex gap-2">
                     <input className="flex-1 rounded-lg border border-slate-300 px-3 h-9" placeholder="Pagó por otro medio: ¿cómo? (efectivo, Flow…)" value={notaOtro} onChange={(e) => setNotaOtro(e.target.value)} />
                     <button className={BTN} disabled={notaOtro.trim().length < 3 || !!trabajando}
@@ -321,7 +308,7 @@ function Importar({ abierto, onCerrar, onListo }) {
 
 // ---------------------------------------------------------------------------
 export default function SolicitudesContrato() {
-  const { user } = useAuth();
+  const { user, selectedCompany } = useAuth();
   const api = usarApi();
   const esAdmin = user?.rol === 'Administrador';
   const [filtro, setFiltro] = useState('abiertas');
@@ -329,11 +316,14 @@ export default function SolicitudesContrato() {
   const [busqueda, setBusqueda] = useState('');
   const [abierta, setAbierta] = useState(null);
   const [importando, setImportando] = useState(false);
-  const [buscandoPagos, setBuscandoPagos] = useState(false);
+  // La empresa elegida arriba filtra la bandeja; «Todas las empresas» la suelta.
+  const [todasLasEmpresas, setTodasLasEmpresas] = useState(false);
+  const empresaFiltro = todasLasEmpresas ? null : (selectedCompany?.id || null);
+  const nombreEmpresa = selectedCompany?.razonSocial || selectedCompany?.razon_social || 'la empresa elegida';
 
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ['contratos-solicitudes', filtro, busqueda],
-    queryFn: async () => api(`/solicitudes?filtro=${filtro}&q=${encodeURIComponent(busqueda)}`),
+    queryKey: ['contratos-solicitudes', filtro, busqueda, empresaFiltro],
+    queryFn: async () => api(`/solicitudes?filtro=${filtro}&q=${encodeURIComponent(busqueda)}${empresaFiltro ? `&empresaId=${empresaFiltro}` : ''}`),
     enabled: Boolean(user?.sessionId),
   });
   const r = data?.resumen;
@@ -341,17 +331,6 @@ export default function SolicitudesContrato() {
 
   const copiarEnlace = async () => {
     try { await navigator.clipboard.writeText(enlace); toast({ title: 'Link copiado', description: enlace }); } catch { toast({ title: enlace }); }
-  };
-  const buscarPagos = async () => {
-    setBuscandoPagos(true);
-    try {
-      const x = await api('/pagos/conciliar', { method: 'POST' });
-      toast({
-        title: x.pagadas?.length ? `${x.pagadas.reduce((s, p) => s + p.pagadas, 0)} contrato(s) quedaron pagados` : 'No hay pagos nuevos que calcen sin duda',
-        description: x.dudosas ? `${x.dudosas} abono(s) con duda: revísalos en cada solicitud.` : x.sinCartola ? 'No está la cartola de la oficina en Bancos.' : undefined,
-      });
-      refetch();
-    } catch (e) { toast({ variant: 'destructive', title: 'No se pudo', description: e.message }); } finally { setBuscandoPagos(false); }
   };
 
   return (
@@ -363,7 +342,6 @@ export default function SolicitudesContrato() {
         </div>
         <div className="flex flex-wrap gap-2">
           <button className={BTN} onClick={copiarEnlace}><Link2 size={16} />Copiar link del formulario</button>
-          <button className={BTN} disabled={buscandoPagos} onClick={buscarPagos}>{buscandoPagos ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}Buscar pagos en la cartola</button>
           {esAdmin && <button className={BTN} onClick={() => setImportando(true)}><Upload size={16} />Importar planilla</button>}
         </div>
       </div>
@@ -380,6 +358,18 @@ export default function SolicitudesContrato() {
               <p className="text-xs text-slate-500">{l}</p><p className="text-2xl font-semibold text-slate-900">{n}</p>{sub && <p className="text-xs text-slate-500">{sub}</p>}
             </button>
           ))}
+        </div>
+      )}
+
+      {selectedCompany?.id && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#efe8dd] bg-white px-4 py-2.5 text-sm">
+          <Building2 size={16} className="text-purple-600" />
+          {todasLasEmpresas
+            ? <span className="text-slate-700">Mostrando <b>todas las empresas</b>.</span>
+            : <span className="text-slate-700">Mostrando solo <b>{nombreEmpresa}</b> (la empresa elegida arriba).</span>}
+          <button className="ml-auto text-purple-700 hover:underline" onClick={() => setTodasLasEmpresas((v) => !v)}>
+            {todasLasEmpresas ? `Ver solo ${nombreEmpresa}` : 'Ver todas las empresas'}
+          </button>
         </div>
       )}
 
@@ -401,7 +391,8 @@ export default function SolicitudesContrato() {
         {isLoading ? <div className="flex justify-center py-16"><Loader2 className="animate-spin text-slate-400" /></div> : !data?.solicitudes?.length ? (
           <div className="flex flex-col items-center py-16 text-slate-400">
             <FileSpreadsheet className="mb-3 h-12 w-12 opacity-30" />
-            <p className="text-sm">No hay solicitudes en esta vista.</p>
+            <p className="text-sm">{empresaFiltro ? `${nombreEmpresa} no tiene solicitudes en esta vista.` : "No hay solicitudes en esta vista."}</p>
+            {empresaFiltro && <button className="mt-2 text-sm text-purple-700 hover:underline" onClick={() => setTodasLasEmpresas(true)}>Ver todas las empresas</button>}
           </div>
         ) : (
           <table className="w-full text-sm">

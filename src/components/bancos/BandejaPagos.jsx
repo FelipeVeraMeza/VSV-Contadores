@@ -22,7 +22,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from '@/components/ui/use-toast';
 import {
-  bandejaPagosApi, sincronizarFlowApi, aprobarPagoApi, aprobarEnBloqueApi, ligarYaPagadaApi,
+  bandejaPagosApi, sincronizarFlowApi, aprobarPagoApi, aprobarContratosApi, aprobarEnBloqueApi, ligarYaPagadaApi,
   descartarPagoApi, marcarDepositoFlowApi, archivarAnterioresApi, deshacerPagoApi,
 } from '@/services/conciliacionService';
 import { ligarDepositosApi } from '@/services/tesoreriaService';
@@ -516,6 +516,22 @@ function Fila({ it, grupo, abierto, onAbrir, ocupado, ...acciones }) {
           {principal}
         </div>
       </div>
+      {it.contratos && (
+        // CONTRATOS DE TRABAJO (16-12-2026): la glosa es de una empresa con
+        // contratos por pagar en RRHH y el monto calza peso a peso.
+        <div className="mx-4 mb-2.5 ml-[35px] flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs">
+          <div className="min-w-0 flex-1">
+            <p className="font-medium text-violet-900">Contratos de trabajo · {it.contratos.razonSocial}</p>
+            <p className="text-violet-800/80">
+              {it.contratos.trabajadores.length} contrato(s): {it.contratos.trabajadores.join(', ')} · {clp(it.contratos.total)}
+              {it.contratos.dudosa && <span className="ml-1 text-amber-700">· hay otro abono de esta empresa que también calza: revisa cuál es</span>}
+            </p>
+          </div>
+          <button disabled={!!ocupado} onClick={(e) => { e.stopPropagation(); acciones.onAprobarContratos(); }} className={BTN.primario}>
+            {ocupado === `co-${it.id}` ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Aprobar como contratos
+          </button>
+        </div>
+      )}
       {abierto && <Detalle it={it} grupo={grupo} ocupado={ocupado} {...acciones} />}
     </div>
   );
@@ -617,6 +633,13 @@ export default function BandejaPagos() {
     setAbierto(null);
     return res;
   }, (res) => (res.ventaNueva ? 'Pago verificado (venta nueva)' : `Aplicado a ${res.aplicado.map((a) => `factura ${a.folio}`).join(', ')}${res.sobra ? ` · sobran ${clp(res.sobra)}` : ''}`));
+
+  const aprobarContratos = (it) => accion(`co-${it.id}`, async () => {
+    const res = await leer(await aprobarContratosApi(sid, { id: it.id, ids: it.contratos.ids }));
+    // No va a «Últimos»: su Deshacer es de facturas. Se deshace en RRHH → Contratos.
+    setAbierto(null);
+    return res;
+  }, (res) => `Pagados ${res.pagadas} contrato(s) de trabajo de ${res.empresa}`);
 
   const ligar = (it, cobroId) => accion(`li-${it.id}`, async () => { const x = await leer(await ligarYaPagadaApi(sid, { origen: it.origen, id: it.id, cobroId })); setAbierto(null); return x; },
     (res) => `Vinculado a la factura ${res.folio}`);
@@ -866,6 +889,7 @@ export default function BandejaPagos() {
                 elegidas={elegidas[it.id] || it.propuesta.aplicaciones.map((a) => a.cobroId)}
                 onElegir={(cid) => elegir(it, cid)}
                 onAprobar={(aplicaciones, via) => aprobar(it, aplicaciones, via)}
+                onAprobarContratos={() => aprobarContratos(it)}
                 onLigar={(cobroId) => ligar(it, cobroId)}
                 onBuscar={() => setEligiendo(it)}
                 onDescartar={() => setDescartando(it)} />
