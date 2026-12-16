@@ -292,11 +292,55 @@ const ESTADOS_YA_COMPRADO = ['pagada', 'datos_completos', 'borrador_generado', '
  * Si el monto de Flow no es el del expediente (no debería pasar: lo fija el
  * servidor), NO avanza y queda anotado para revisarlo.
  */
+// ---------------------------------------------------------------------------
+// PAGOS QUE NO CALZAN (16-12-2026). Antes se ignoraban en silencio:
+//   · un SEGUNDO pago de Flow (el enlace viejo y el nuevo después de corregir,
+//     o dos pestañas) en algo ya pagado: la plata entraba dos veces y nadie
+//     se enteraba;
+//   · un pago sobre un expediente cerrado (rechazado, devuelto);
+//   · un monto distinto: se anotaba en CADA barrido (cada 10 minutos).
+// Ahora se anota UNA vez por orden de Flow y se avisa al equipo; un pago doble
+// deja además la tarea de devolver uno.
+// ---------------------------------------------------------------------------
+const PAGO_PARA_REVISAR = 'Pago para revisar';
+export const POSIBLE_PAGO_DOBLE = 'Posible pago doble';
+async function yaAnotadoParaOrden(c, s, prefijo, orden) {
+  const { rows } = await c.query(
+    `SELECT 1 FROM ov_evento WHERE solicitud_id = $1 AND detalle LIKE $2 AND strpos(detalle, $3) > 0 LIMIT 1`, [s.id, `${prefijo}%`, orden]);
+  return rows.length > 0;
+}
+/** Anota (una vez por orden) un pago que no se puede aplicar solo. */
+async function pagoParaRevisar(c, s, pago, motivo) {
+  const orden = String(pago?.commerce_order || pago?.id || '—');
+  if (await yaAnotadoParaOrden(c, s, PAGO_PARA_REVISAR, orden)) return { s, recien: false };
+  await anotar(c, s, `${PAGO_PARA_REVISAR} (orden ${orden}): ${motivo}`);
+  return { s, recien: false, revisar: motivo };
+}
+/** Un segundo pago sobre algo ya pagado: se anota una vez y queda la tarea de devolver. */
+async function pagoDoble(c, s, pago, antes) {
+  const orden = String(pago?.commerce_order || pago?.id || '—');
+  if (await yaAnotadoParaOrden(c, s, POSIBLE_PAGO_DOBLE, orden)) return { s, recien: false };
+  const motivo = `Flow confirmó un pago de ${pesos(pago.monto)} (orden ${orden}) y ${s.codigo} ya estaba pagado ${antes}`;
+  await anotar(c, s, `${POSIBLE_PAGO_DOBLE}: ${motivo}. Revísalo en «Pagos por aprobar» y devuelve uno.`);
+  await crearTarea(c, {
+    organizacionId: s.organizacion_id, prioridad: 'alta',
+    titulo: `Devolver ${pesos(pago.monto)} · oficina virtual ${s.codigo} (posible pago doble)`,
+    descripcion: `${motivo}.\nConfirma en Flow que son dos cobros al mismo cliente y devuelve uno (Flow o transferencia). No se emite otra factura.`,
+  });
+  return { s, recien: false, pagoDoble: true, motivo };
+}
+/** El pago de Flow es otro que el ya ligado al expediente pagado. */
+const esOtroPago = (s, pago) => Boolean(s.pagado_at && pago?.id && s.pago_flow_id && String(pago.id) !== String(s.pago_flow_id));
+
 export async function marcarPagada(c, s, pago) {
-  if (!ESTADOS_DE_PAGO.includes(s.estado)) return { s, recien: false };
-  if (Math.round(Number(pago.monto)) !== Math.round(Number(s.monto))) {
-    await anotar(c, s, `Flow informó un pago de ${pesos(pago.monto)} y el expediente es por ${pesos(s.monto)}: revisar antes de continuar.`);
+  if (esOtroPago(s, pago)) return pagoDoble(c, s, pago, 'con otra orden de Flow');
+  if (!ESTADOS_DE_PAGO.includes(s.estado)) {
+    // Sin pago anterior y en un estado que ya no recibe pagos (rechazada…).
+    if (!s.pagado_at && pago?.id) return pagoParaRevisar(c, s, pago, `llegó un pago de ${pesos(pago.monto)} y la solicitud está «${s.estado}»: no avanzó. Revisa si hay que devolverlo.`);
     return { s, recien: false };
+  }
+  if (Math.round(Number(pago.monto)) !== Math.round(Number(s.monto))) {
+    return pagoParaRevisar(c, s, pago, `Flow informó un pago de ${pesos(pago.monto)} y el expediente es por ${pesos(s.monto)}: revisar antes de continuar.`);
   }
   // Un pago que llega estando en «iniciada» (el enlace se creó pero no alcanzó
   // a quedar ligado) pasa primero por «pago pendiente».
@@ -384,22 +428,20 @@ export async function marcarPagoManualEquipo(c, s, { fecha, nota = '' }, usuario
 }
 
 export async function marcarPagadoEquipo(c, s, pago) {
-  // Ya pagado por transferencia y ahora llega un pago de Flow: no se marca nada,
-  // pero queda anotado (una vez por orden) para devolver uno de los dos.
-  if (esDelEquipo(s) && s.pagado_at && pago?.id && await pagoManualDe(c, s.id)) {
-    const orden = String(pago.commerce_order || pago.id);
-    const { rows: ya } = await c.query(
-      `SELECT 1 FROM ov_evento WHERE solicitud_id = $1 AND detalle LIKE 'Posible pago doble%' AND strpos(detalle, $2) > 0 LIMIT 1`, [s.id, orden]);
-    if (!ya.length) {
-      await anotar(c, s, `Posible pago doble: Flow confirmó un pago de ${pesos(pago.monto)} (orden ${orden}) y el contrato ya estaba pagado por transferencia. Revísalo en «Pagos por aprobar» y devuelve uno.`);
-      return { s, recien: false, pagoDoble: true };
-    }
+  if (!esDelEquipo(s)) return { s, recien: false };
+  // Ya pagado (por transferencia, o por Flow con OTRA orden) y llega un pago de
+  // Flow: no se marca nada; queda anotado una vez por orden, con la tarea de devolver.
+  if (s.pagado_at && pago?.id) {
+    if (await pagoManualDe(c, s.id)) return pagoDoble(c, s, pago, 'por transferencia');
+    if (esOtroPago(s, pago)) return pagoDoble(c, s, pago, 'con otra orden de Flow');
     return { s, recien: false };
   }
-  if (!esDelEquipo(s) || s.pagado_at || !ESTADOS_PAGO_EQUIPO.includes(s.estado)) return { s, recien: false };
+  if (s.pagado_at) return { s, recien: false };
+  if (!ESTADOS_PAGO_EQUIPO.includes(s.estado)) {
+    return pago?.id ? pagoParaRevisar(c, s, pago, `llegó un pago de ${pesos(pago.monto)} y el contrato está «${s.estado}»: no avanzó. Revisa si hay que devolverlo.`) : { s, recien: false };
+  }
   if (Math.round(Number(pago.monto)) !== Math.round(Number(s.monto))) {
-    await anotar(c, s, `Flow informó un pago de ${pesos(pago.monto)} y el contrato es por ${pesos(s.monto)}: revisar.`);
-    return { s, recien: false };
+    return pagoParaRevisar(c, s, pago, `Flow informó un pago de ${pesos(pago.monto)} y el contrato es por ${pesos(s.monto)}: revisar.`);
   }
   const n = await actualizar(c, s.id, {
     pagado_at: pago.fecha_pago || new Date(), pago_flow_id: pago.id,
@@ -409,13 +451,52 @@ export async function marcarPagadoEquipo(c, s, pago) {
   return { s: n, recien: true };
 }
 
-/** Después del COMMIT de un pago del equipo: factura y, si ya firmó, alta y correo final. Nunca lanza. */
+/**
+ * Boleta o sin documento: el sistema no los emite, así que queda la tarea. La
+ * landing la crea al aceptar (ya pagó); un contrato del equipo, al pagar
+ * (16-12-2026: antes un contrato del equipo con boleta no dejaba ninguna).
+ */
+export async function tareaDocumentoNoFactura(c, s, { medio = 'Flow', hoy = hoyChile() } = {}) {
+  if (s.doc_tipo === 'boleta') {
+    return crearTarea(c, {
+      organizacionId: s.organizacion_id, prioridad: 'alta', venceAt: instanteChile(sumarDias(hoy, 1), 18),
+      titulo: `Oficina virtual ${s.codigo}: emitir boleta a ${s.rep_nombre || s.razon_social}`,
+      descripcion: `Persona natural con inicio de actividades en segunda categoría: le corresponde boleta, no factura.\nNombre: ${s.rep_nombre || '—'}\nRUT: ${s.rep_rut_enc ? rutParaMostrar(decrypt(s.rep_rut_enc)) : '—'}\nCorreo: ${s.rep_correo || s.correo}\nMonto: ${pesos(s.monto)} (IVA incluido), pagado por ${medio}. Plan: ${planDeSolicitud(s).plazoLargo}.\nEl sistema todavía no emite la boleta electrónica de venta (39): emítela en el SII y anota el folio en el expediente.`,
+    });
+  }
+  if (s.doc_tipo === 'ninguno') {
+    return crearTarea(c, {
+      organizacionId: s.organizacion_id, prioridad: 'baja',
+      titulo: `Oficina virtual ${s.codigo}: facturar cuando ${s.rep_nombre || s.razon_social} tenga RUT de empresa`,
+      descripcion: `Persona natural sin inicio de actividades: por ahora no se emite documento tributario (Matías, 20-10-2026). Cuando informe su RUT de empresa, emitir la factura por ${s.precio_neto ? pesos(s.precio_neto) : '$45.000'} neto.`,
+    });
+  }
+  return null;
+}
+
+/** Después del COMMIT de un pago del equipo: aviso, documento tributario, correo al cliente, MiGrup y, si ya firmó, alta y correo final. Nunca lanza. */
 export async function efectosDePagoEquipo(s, deps = {}) {
   await avisarEquipo(s.organizacion_id, { titulo: `Oficina virtual ${s.codigo}: pago recibido`, descripcion: `${s.razon_social || s.correo} pagó ${pesos(s.monto)}.`, solicitudId: s.id }).catch(() => {});
+  const prueba = /^PRUEBA-/.test(String(s.codigo || ''));
+  if (!prueba && ['boleta', 'ninguno'].includes(s.doc_tipo)) {
+    await enTransaccion((c) => tareaDocumentoNoFactura(c, s, { medio: deps.medio || 'Flow' }))
+      .catch((e) => console.error(`❌ [OV] ${s.codigo}: tarea del documento tributario:`, e.message));
+  }
+  // El cliente sabe que se recibió y qué sigue. Firmado ya: le llega el correo final.
+  if (['aceptada', 'en_firma'].includes(s.estado)) {
+    await (deps.correoPago || correos.correoPagoEquipo)(s, { medio: deps.medio || 'Flow' })
+      .catch((e) => console.warn(`⚠️ [OV] ${s.codigo}: no salió el correo de pago recibido:`, e.message));
+  }
   if (s.doc_estado === 'pendiente') {
     // `deps.emitir` en las pruebas: nunca abren el robot del SII.
     const emitir = deps.emitir || ((id) => import('./documentoTributario.js').then((m) => m.emitirDocumento(id)));
     setImmediate(() => { Promise.resolve(emitir(s.id)).catch((e) => console.error(`❌ [OV] ${s.codigo}: emisión del documento:`, e.message)); });
+  }
+  // Primero el pago, después MiGrup (16-12-2026): con el pago, el contrato
+  // enviado sube a firma. Uno ya en MiGrup (enviado antes de este cambio) sigue igual.
+  if (s.estado === 'aceptada' && ['pendiente', 'error'].includes(s.migrup_estado)) {
+    const { alPagarSubirAMigrup } = await import('./contratosEquipo.js');
+    await alPagarSubirAMigrup(s, { firmar: deps.firmar });
   }
   if (s.estado === 'firmada') {
     try {
@@ -439,13 +520,17 @@ export async function alConfirmarPagoFlow(pago) {
     return esDelEquipo(s) ? { ...(await marcarPagadoEquipo(c, s, pago)), equipo: true } : marcarPagada(c, s, pago);
   });
   if (r?.recien) await (r.equipo ? efectosDePagoEquipo(r.s) : efectosDePagada(r.s));
-  if (r?.pagoDoble) {
-    await avisarEquipo(r.s.organizacion_id, {
-      titulo: `Oficina virtual ${r.s.codigo}: posible pago doble`, prioridad: 'alta', solicitudId: r.s.id,
-      descripcion: `Ya estaba pagado por transferencia y Flow confirmó otro pago de ${pesos(pago.monto)}. Revisa «Pagos por aprobar» y devuelve uno.`,
-    }).catch(() => {});
-  }
+  await avisarPagoQueNoCalza(r);
   return r?.s || null;
+}
+
+/** El aviso al equipo de un pago doble o para revisar. Nunca lanza. */
+export async function avisarPagoQueNoCalza(r) {
+  if (!r?.s || !(r.pagoDoble || r.revisar)) return;
+  await avisarEquipo(r.s.organizacion_id, {
+    titulo: `Oficina virtual ${r.s.codigo}: ${r.pagoDoble ? 'posible pago doble' : 'pago para revisar'}`, prioridad: 'alta', solicitudId: r.s.id,
+    descripcion: r.pagoDoble ? `${r.motivo}. Quedó la tarea de devolver uno.` : r.revisar,
+  }).catch(() => {});
 }
 
 /**
@@ -830,18 +915,8 @@ export async function aceptar(token, { sha256, ip = null, ua = null } = {}, { ho
     s = await actualizar(c, s.id, { tarea_id: tareaMigrup });
     if (prueba) {
       // Sin tareas de boleta ni de factura: no hay nada que emitir.
-    } else if (doc === 'boleta') {
-      await crearTarea(c, {
-        organizacionId: org, prioridad: 'alta', venceAt: instanteChile(sumarDias(hoy, 1), 18),
-        titulo: `Oficina virtual ${s.codigo}: emitir boleta a ${s.rep_nombre}`,
-        descripcion: `Persona natural con inicio de actividades en segunda categoría: le corresponde boleta, no factura.\nNombre: ${s.rep_nombre}\nRUT: ${rutParaMostrar(decrypt(s.rep_rut_enc))}\nCorreo: ${s.rep_correo}\nMonto: ${pesos(s.monto)} (IVA incluido), pagado por Flow. Plan: ${planDeSolicitud(s).plazoLargo}.\nEl sistema todavía no emite la boleta electrónica de venta (39): emítela en el SII y anota el folio en el expediente.`,
-      });
-    } else if (doc === 'ninguno') {
-      await crearTarea(c, {
-        organizacionId: org, prioridad: 'baja',
-        titulo: `Oficina virtual ${s.codigo}: facturar cuando ${s.rep_nombre} tenga RUT de empresa`,
-        descripcion: 'Persona natural sin inicio de actividades: por ahora no se emite documento tributario (Matías, 20-10-2026). Cuando informe su RUT de empresa, emitir la factura por $45.000 neto.',
-      });
+    } else {
+      await tareaDocumentoNoFactura(c, s, { hoy });
     }
     return { regenerado: false, s, pdf: b.contenido, extras: await extrasPublicos(c, s) };
   });
@@ -876,7 +951,7 @@ export function sumarDiasHabiles(diaInicio, n, festivos = new Set()) {
   return d;
 }
 
-export async function solicitarDevolucion(token, entrada, { hoy = hoyChile(), festivos = null } = {}) {
+export async function solicitarDevolucion(token, entrada, { hoy = hoyChile(), festivos = null, anularMigrup = null } = {}) {
   const v = validarDevolucion(entrada);
   if (!v.ok) throw new ErrorOv('Revisa los datos de la cuenta.', 400, { errores: v.errores });
   const vence = sumarDiasHabiles(hoy, 10, festivos || await feriados());
@@ -901,9 +976,9 @@ export async function solicitarDevolucion(token, entrada, { hoy = hoyChile(), fe
         'Al terminar, marca «Devolución hecha» en el expediente.',
       ].join('\n'),
     });
-    if (enFirma) {
-      await crearTarea(c, { organizacionId: org, prioridad: 'alta', titulo: `Oficina virtual ${s.codigo}: anular el documento en MiGrup`, descripcion: 'El cliente pidió la devolución con el contrato ya enviado a firma. Anúlalo en MiGrup para que no lo firme.' });
-    }
+    // En firma: el documento de MiGrup se anula solo después del COMMIT
+    // (16-12-2026, firmaMigrup.anularContratoEnMigrup); si no se puede, ahí
+    // queda la tarea de anularlo a mano.
     if (conFactura || emitiendo) {
       await crearTarea(c, {
         organizacionId: org, prioridad: 'alta',
@@ -917,9 +992,13 @@ export async function solicitarDevolucion(token, entrada, { hoy = hoyChile(), fe
     // Una factura que todavía no sale ya no tiene que salir.
     if (s.doc_estado === 'pendiente') Object.assign(campos, { doc_estado: 'tarea_manual', doc_error: 'Devolución solicitada antes de emitir: no emitir.' });
     s = await transicionar(c, s, 'devolucion_solicitada', { actor: 'Cliente', detalle: `Devolución solicitada; plazo ${fechaCorta(vence)}`, campos });
-    return { s, extras: await extrasPublicos(c, s) };
+    return { s, enFirma, extras: await extrasPublicos(c, s) };
   });
   if (!r) throw new ErrorOv('No encontramos esa solicitud.', 404);
+  if (r.enFirma) {
+    const anular = anularMigrup || ((sid, o) => import('./firmaMigrup.js').then((f) => f.anularContratoEnMigrup(sid, o)));
+    setImmediate(() => { Promise.resolve(anular(r.s.id, { motivo: 'con devolución solicitada' })).catch((e) => console.error(`❌ [OV] ${r.s.codigo}: anular en MiGrup tras la devolución:`, e.message)); });
+  }
   await correos.correoDevolucion(r.s, vence).catch((e) => console.warn(`⚠️ [OV] ${r.s.codigo}: no salió el correo de devolución:`, e.message));
   await avisarEquipo(r.s.organizacion_id, { titulo: `Oficina virtual ${r.s.codigo}: devolución solicitada`, descripcion: `Plazo: ${fechaCorta(vence)}.`, solicitudId: r.s.id, prioridad: 'alta' });
   return { vence, solicitud: vistaPublica(r.s, r.extras) };
@@ -989,6 +1068,7 @@ export async function barridoPagos() {
       return s ? sincronizarPago(c, s) : null;
     }).catch((e) => { console.error('❌ [OV] barrido de pagos:', e.message); return null; });
     if (r?.recien) { pagadas++; await efectosDePagada(r.s); }
+    await avisarPagoQueNoCalza(r);
   }
   // Contratos del equipo con el pago de Flow ya confirmado y sin marcar (si el
   // aviso de Flow no llegó). Sin la columna `origen` no hay ninguno.
@@ -1003,6 +1083,7 @@ export async function barridoPagos() {
       return s && p ? marcarPagadoEquipo(c, s, p) : null;
     }).catch((e) => { console.error('❌ [OV] barrido de pagos (equipo):', e.message); return null; });
     if (r?.recien) { pagadas++; await efectosDePagoEquipo(r.s); }
+    await avisarPagoQueNoCalza(r);
   }
   // Sin pagar por más de 7 días: vencida (no se borra; sale del embudo activo).
   const { rowCount: vencidas } = await pool.query(

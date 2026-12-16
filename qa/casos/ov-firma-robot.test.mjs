@@ -21,7 +21,7 @@ import {
 } from '../ovArnes.mjs';
 import * as sol from '../../src/services/ov/solicitudes.js';
 import * as adm from '../../src/services/ov/admin.js';
-import { enviarAFirma, barridoFirmas, barridoFirmados, revisarEnMigrup, MAX_INTENTOS, MINUTOS_ENVIANDO } from '../../src/services/ov/firmaMigrup.js';
+import { enviarAFirma, barridoFirmas, barridoFirmados, revisarEnMigrup, MAX_INTENTOS, MINUTOS_ENVIANDO, nombreEnMigrup } from '../../src/services/ov/firmaMigrup.js';
 import { clienteMigrup, ErrorMigrup, ESTADO_MIGRUP, resumenRespuesta } from '../../src/services/migrup/cliente.js';
 import { leerUltimaPagina } from '../../src/services/migrup/leerPdf.js';
 import { pasadaOficinaVirtual } from '../../src/utils/barridoOficinaVirtual.js';
@@ -29,10 +29,8 @@ import { envioDePrueba } from '../../src/services/ov/correos.js';
 import { hoyChile } from '../../src/lib/hoyChile.js';
 import { cuentaOcupada, tomarCuenta, soltarCuenta } from '../../src/utils/candadoSii.js';
 import { sha256 } from '../../src/services/ov/contratoPdf.js';
-import { nombreDocumento } from '../../src/lib/ovFirmasMigrup.js';
-
-// El nombre con que esa solicitud sube a MiGrup: solo el código (ver firmaMigrup.js, 04-12-2026).
-const nombreDe = (s) => nombreDocumento(s.codigo);
+// El nombre con que esa solicitud sube a MiGrup: «OFV-» + cliente + número (16-12-2026, ver firmaMigrup.js).
+const nombreDe = (s) => nombreEnMigrup(s, 1);
 
 let tx; let q; let org; let flow;
 const hoy = hoyChile();
@@ -56,7 +54,7 @@ async function aceptada({ prueba = false, datos = DATOS_EMPRESA } = {}) {
 }
 
 /** Un MiGrup de mentira: cuenta lo que se le pide y falla donde se le diga. */
-function migrup({ fallaEntrar = null, fallaContacto = null, fallaEnviar = null, id = '98765', alEnviar = null, docs = {}, pdf = null, fallaDescarga = null, buscar = undefined } = {}) {
+function migrup({ fallaEntrar = null, fallaContacto = null, fallaEnviar = null, id = '98765', alEnviar = null, docs = {}, pdf = null, fallaDescarga = null, buscar = undefined, lista = null, fallaLista = null } = {}) {
   const m = { aperturas: 0, entradas: [], contactos: [], envios: [], cierres: 0, descargas: [] };
   m.abrirSesion = async () => {
     m.aperturas++;
@@ -74,7 +72,12 @@ function migrup({ fallaEntrar = null, fallaContacto = null, fallaEnviar = null, 
         // `buscar(nombre)`: lo que MiGrup encuentra con ese nombre (11-12-2026).
         ...(buscar ? { buscarDocumento: async (nombre) => { m.busquedas = [...(m.busquedas || []), nombre]; return buscar(nombre); } } : {}),
         // Fase 2: `docs` es { idMigrup: estadoDocumentoId }.
-        documentos: async () => new Map(Object.entries(docs).map(([k, estadoId]) => [k, { id: k, estadoId, firmas: 1, firmantes: 2 }])),
+        // `lista`: documentos con nombre ({ id, nombre, estadoId, estado }), para «Revisar en MiGrup» (16-12-2026).
+        documentos: async () => {
+          if (fallaLista) throw fallaLista;
+          if (lista) return new Map(lista.map((d) => [d.id, { firmas: 1, firmantes: 2, ...d }]));
+          return new Map(Object.entries(docs).map(([k, estadoId]) => [k, { id: k, estadoId, firmas: 1, firmantes: 2 }]));
+        },
         descargar: async (idDoc) => {
           if (idDoc === fallaDescarga) throw new Error('MiGrup no devolvió un PDF');
           m.descargas.push(idDoc);
@@ -168,7 +171,7 @@ describe('El envío', () => {
     const e = m.envios[0];
     const { rows: [doc] } = await q(`SELECT sha256 FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'aceptado'`, [s.id]);
     assert.equal(sha256(e.pdf), doc.sha256);
-    assert.ok(e.nombre.length <= 20); assert.match(e.nombre, /^OV-\d{4}-\d+\.pdf$/); assert.equal(e.nombre, nombreDe(s));
+    assert.ok(e.nombre.length <= 20); assert.match(e.nombre, /^OFV-.+ \d{4,}\.pdf$/); assert.equal(e.nombre, nombreDe(s));
     assert.equal(e.claveFirma, CLAVES.claveFirma);
     assert.ok(e.simplePyme.x < e.cliente.x);
     assert.equal(e.simplePyme.y, e.cliente.y);
@@ -842,18 +845,18 @@ describe('«Revisar en MiGrup» (11-12-2026): busca primero, reenvía solo si no
   const yo = { usuarioId: null, nombre: 'Felipe' };
   test('RM1 estaba en MiGrup: queda ligado y «en firma», sin reenviar', async () => {
     const s = await conError();
-    const m = migrup({ buscar: () => ({ id: 'doc-ya', estado: 'Finalizado' }) });
+    const m = migrup({ lista: [{ id: 'doc-ya', nombre: nombreDe(s), estadoId: 4, estado: 'Finalizado' }] });
     const r = await revisarEnMigrup(org, s.id, yo, robot(m));
     assert.equal(r.encontrado, true); assert.equal(r.estado, 'Finalizado');
     const x = await fila(s.id);
     assert.equal(x.estado, 'en_firma'); assert.equal(x.migrup_estado, 'enviado'); assert.equal(x.migrup_id, 'doc-ya'); assert.equal(x.migrup_error, null);
     assert.equal(m.envios.length, 0);
-    assert.deepEqual(m.busquedas, [nombreDe(s)]);
     assert.match(await eventos(s.id), /SÍ estaba/);
   });
   test('RM2 no estaba: se vuelve a enviar una vez', async () => {
     const s = await conError();
-    const m = migrup({ buscar: () => null, id: 'doc-nuevo' });
+    // Un anulado del mismo contrato no cuenta como «estaba».
+    const m = migrup({ lista: [{ id: 'viejo', nombre: s.codigo + '.pdf', estadoId: 6 }], id: 'doc-nuevo', buscar: () => null });
     const r = await revisarEnMigrup(org, s.id, yo, robot(m));
     assert.equal(r.encontrado, false); assert.equal(r.reenviado, true);
     assert.equal(m.envios.length, 1);
@@ -863,10 +866,17 @@ describe('«Revisar en MiGrup» (11-12-2026): busca primero, reenvía solo si no
   });
   test('RM3 si MiGrup no deja buscar: error claro y no se envía nada', async () => {
     const s = await conError();
-    const m = migrup({ buscar: () => { throw new Error('caída'); } });
+    const m = migrup({ fallaLista: new Error('caída') });
     await assert.rejects(revisarEnMigrup(org, s.id, yo, robot(m)), /No se pudo buscar en MiGrup.*No se envió nada/);
     assert.equal(m.envios.length, 0);
     assert.equal((await fila(s.id)).migrup_estado, 'error');
+  });
+  test('RM1b subido antes con el nombre viejo («OV-…pdf»): lo reconoce y no lo duplica', async () => {
+    const s = await conError();
+    const m = migrup({ lista: [{ id: 'doc-viejo', nombre: `${s.codigo}.pdf`, estadoId: 3, estado: 'Por firmar otros' }] });
+    const r = await revisarEnMigrup(org, s.id, yo, robot(m));
+    assert.equal(r.encontrado, true); assert.equal(m.envios.length, 0);
+    assert.equal((await fila(s.id)).migrup_id, 'doc-viejo');
   });
   test('RM4 solo con el envío fallido: uno pendiente o ya en firma no se toca', async () => {
     const s = await aceptada();

@@ -79,10 +79,11 @@ describe('Lo que manda el editor se valida', async () => {
   test('Q11 C · sin motivo ni plazo', () => { const e = errores({ ...ENTRADA, motivo: 'otro', meses: 24 }); assert.ok(e.motivo); assert.ok(e.meses); });
   test('Q12 C · un precio de $500 no', () => assert.ok(errores({ ...ENTRADA, precioNeto: 500 }).precioNeto));
   test('Q13 P · el precio de lista no queda como «pactado»', () => assert.equal(validarContrato({ ...ENTRADA, precioNeto: '105.000' }, { hoy }).precioNeto, null));
-  test('Q14 C · un contrato nuevo de hace 3 meses no', () => assert.ok(errores({ ...ENTRADA, motivo: 'nuevo', inicio: sumarDias(hoy, -90) }).inicio));
+  // 16-12-2026 (Felipe, FERNANDO FERRUZOLA OV-2026-2837): un contrato nuevo también puede partir en el pasado, hasta un año.
+  test('Q14 P · un contrato nuevo de hace 3 meses sí', () => assert.equal(validarContrato({ ...ENTRADA, motivo: 'nuevo', inicio: sumarDias(hoy, -90) }, { hoy }).inicio, sumarDias(hoy, -90)));
   test('Q15 C · los datos del cliente se revisan como en la landing (RUT malo)', () => assert.ok(errores({ ...ENTRADA, datos: { ...ENTRADA.datos, rutEmpresa: `${rutPrueba(77990999).slice(0, -1)}${rutPrueba(77990999).endsWith('1') ? '2' : '1'}` } }).rutEmpresa));
   test('Q16 C · acuerdos de más de 4000 caracteres no', () => assert.ok(errores({ ...ENTRADA, acuerdos: 'x'.repeat(4001) }).acuerdos));
-  test('Q17 C · un contrato nuevo, ni siquiera ayer', () => assert.match(errores({ ...ENTRADA, motivo: 'nuevo', inicio: sumarDias(hoy, -1) }).inicio || '', /contrato nuevo/));
+  test('Q17 C · un contrato nuevo de hace más de un año no', () => assert.match(errores({ ...ENTRADA, motivo: 'nuevo', inicio: sumarDias(hoy, -400) }).inicio || '', /más de un año/));
   test('Q18 P · hoy sí', () => assert.equal(validarContrato({ ...ENTRADA, inicio: hoy }, { hoy }).inicio, hoy));
   // Renovación atrasada (10-12-2026): parte el día después del vencimiento, aunque ya pasó.
   test('Q18b P · una renovación que parte hace 36 días sí, y el fin se cuenta desde ese inicio', () => {
@@ -192,7 +193,7 @@ describe('Una renovación de punta a punta (firma antes que el pago)', () => {
     const pago = await flowConfirma(q, s0.pago_flow_id, 'pagado');
     const r = await sol.enTransaccion(async (c) => sol.marcarPagadoEquipo(c, (await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [ct.id])).rows[0], pago));
     assert.equal(r.recien, true); assert.equal(r.s.doc_estado, 'pendiente');
-    await sol.efectosDePagoEquipo(r.s, { emitir: async () => {} });
+    await sol.efectosDePagoEquipo(r.s, { emitir: async () => {}, firmar: async () => ({ omitida: true }) });
     const s = await fila(ct.id);
     assert.ok(s.pagado_at); assert.ok(s.alta_at); assert.equal(s.estado, 'entregada');
     assert.ok(enviados.some((o) => /está firmado/.test(o.subject)), 'no salió el correo final');
@@ -241,7 +242,7 @@ describe('Pago antes que la firma, y descartar', () => {
     const s0 = await fila(ct.id);
     const pago = await flowConfirma(q, s0.pago_flow_id, 'pagado');
     const r = await sol.enTransaccion(async (c) => sol.marcarPagadoEquipo(c, (await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [ct.id])).rows[0], pago));
-    await sol.efectosDePagoEquipo(r.s, { emitir: async () => {} });
+    await sol.efectosDePagoEquipo(r.s, { emitir: async () => {}, firmar: async () => ({ omitida: true }) });
     assert.equal((await fila(ct.id)).alta_at, null, 'sin firma no hay alta');
     enviados.length = 0;
     await adm.subirFirmado(org, ct.id, { pdf: PDF }, EQUIPO);
@@ -270,16 +271,39 @@ describe('Pago antes que la firma, y descartar', () => {
     await assert.rejects(ce.verContrato(otra.id, ct.id), (e) => e.status === 404);
     await assert.rejects(ce.enviarContrato(otra.id, ct.id, EQUIPO, DEPS()), (e) => e.status === 404);
   });
-  test('Q45 P · «Enviar a MiGrup» manda el contrato a MiGrup (no solo el correo)', { skip: sinMigracion() }, async () => {
+  // 16-12-2026: «el tipo paga y se hace el contrato» (Felipe). Sin pagar no sube a MiGrup.
+  test('Q45 P · enviar sin pagar NO sube a MiGrup; al pagar sube, con su tarea', { skip: sinMigracion() }, async () => {
     const b = await ce.guardarContrato(org, {
       empresaId: libre.id, motivo: 'nuevo', meses: 12, inicio: hoy,
       datos: { ...BASE, razonSocial: 'LIBRE QA SPA', rutEmpresa: rutPrueba(77990778), actividades: [{ codigo: '620200' }] },
     }, EQUIPO, { hoy });
     const aMigrup = [];
-    await ce.enviarContrato(org, b.id, EQUIPO, { ...DEPS(), firmar: async (id) => { aMigrup.push(id); return { ok: true }; } });
+    const firmar = async (id) => { aMigrup.push(id); return { ok: true }; };
+    await ce.enviarContrato(org, b.id, EQUIPO, { ...DEPS(), firmar });
     await new Promise((r) => setImmediate(r));
-    assert.deepEqual(aMigrup, [b.id]);
-    assert.equal((await fila(b.id)).migrup_estado, 'pendiente', 'queda lista para que el robot la tome');
+    let s = await fila(b.id);
+    assert.deepEqual(aMigrup, [], 'sin pagar no va a MiGrup');
+    assert.equal(s.migrup_estado, 'pendiente'); assert.equal(s.tarea_id, null, 'sin pagar no hay tarea de MiGrup');
+    const pago = await flowConfirma(q, s.pago_flow_id, 'pagado');
+    const r = await sol.enTransaccion(async (c) => sol.marcarPagadoEquipo(c, (await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [b.id])).rows[0], pago));
+    await sol.efectosDePagoEquipo(r.s, { emitir: async () => {}, firmar });
+    await new Promise((r2) => setImmediate(r2));
+    s = await fila(b.id);
+    assert.deepEqual(aMigrup, [b.id], 'pagado: sube a MiGrup');
+    assert.ok(s.tarea_id, 'pagado: queda la tarea de respaldo');
+  });
+  test('Q46 C · el robot no toma un contrato del equipo sin pagar, aunque se le pida', { skip: sinMigracion() }, async () => {
+    const { rows: [e] } = await q(`INSERT INTO empresa (razon_social, organizacion_id) VALUES ('SIN PAGAR QA SPA', $1) RETURNING id`, [org]);
+    const b = await ce.guardarContrato(org, {
+      empresaId: e.id, motivo: 'nuevo', meses: 12, inicio: hoy,
+      datos: { ...BASE, razonSocial: 'SIN PAGAR QA SPA', rutEmpresa: rutPrueba(77990779), actividades: [{ codigo: '620200' }] },
+    }, EQUIPO, { hoy });
+    await ce.enviarContrato(org, b.id, EQUIPO, DEPS());
+    const firma = await import('../../src/services/ov/firmaMigrup.js');
+    let abrio = false;
+    const r = await firma.enviarAFirma(b.id, { activo: true, modoPrueba: false, enPruebaReal: false, abrirSesion: async () => { abrio = true; throw new Error('no debía abrir'); } });
+    assert.equal(r.esperaPago, true); assert.equal(abrio, false);
+    assert.equal((await fila(b.id)).migrup_estado, 'pendiente');
   });
   test('Q44 P · la lista del módulo trae solo los contratos del equipo', { skip: sinMigracion() }, async () => {
     const l = await ce.listarContratos(org);
@@ -404,7 +428,7 @@ describe('El alta deja la ficha con los datos del contrato', () => {
     await ce.enviarContrato(org, ct.id, EQUIPO, DEPS());
     const pago = await flowConfirma(q, (await fila(ct.id)).pago_flow_id, 'pagado');
     const r = await sol.enTransaccion(async (c) => sol.marcarPagadoEquipo(c, (await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [ct.id])).rows[0], pago));
-    await sol.efectosDePagoEquipo(r.s, { emitir: async () => {} });
+    await sol.efectosDePagoEquipo(r.s, { emitir: async () => {}, firmar: async () => ({ omitida: true }) });
     await adm.subirFirmado(org, ct.id, { pdf: PDF }, EQUIPO);
     assert.ok((await fila(ct.id)).alta_at, 'no se dio de alta');
     const { rows: [e] } = await q(`SELECT razon_social, giro, tipo_cliente, email_corporativo, telefono_corporativo, whatsapp, nombre_rep, rut_rep_hash FROM empresa WHERE id = $1`, [empresa.id]);
@@ -512,11 +536,13 @@ describe('Pagado por transferencia: el mismo recorrido sin Flow', () => {
     assert.equal(s.estado, 'entregada'); assert.ok(s.alta_at);
     assert.ok(enviados.some((o) => /está firmado/.test(o.subject)), 'no salió el correo final');
   });
-  test('Q83 C · un «pagado» sin constancia (modo prueba) sigue sin abrir la factura real', { skip: sinMigracion() }, async () => {
+  test('Q83 C · modo prueba encendido: un contrato REAL no se envía (quedaba pagado sin cobrar)', { skip: sinMigracion() }, async () => {
     const b = await nuevo();
-    await ce.enviarContrato(org, b.id, ADMIN, deps({ modoPrueba: true }));
+    await assert.rejects(ce.enviarContrato(org, b.id, ADMIN, deps({ modoPrueba: true })), (e) => e.status === 409 && /modo prueba/.test(e.message));
     const s0 = await fila(b.id);
-    assert.ok(s0.pagado_at); assert.equal(s0.doc_estado, 'pendiente'); assert.equal((await eventos(b.id, sol.PAGO_MANUAL)).length, 0);
+    assert.equal(s0.estado, 'borrador_generado'); assert.equal(s0.pagado_at, null);
+    // La red de seguridad sigue: un «pagado» sin constancia no abre el robot del SII.
+    await q(`UPDATE ov_solicitud SET estado = 'aceptada', pagado_at = now(), doc_tipo = 'factura', doc_estado = 'pendiente' WHERE id = $1`, [b.id]);
     const { emitirDocumento } = await import('../../src/services/ov/documentoTributario.js');
     const robot = robotDeMentira(q);
     const res = await emitirDocumento(b.id, { ...ROBOT(), robot: robot.robot });
@@ -710,13 +736,56 @@ describe('Corregir un contrato enviado y sin firmar', () => {
     return k;
   };
   const con = (docs) => deps({ revisarMigrup: (s, o) => firma.exigirSinContratoVivo(s, { ...o, ...migrup(docs) }) });
-  test('Q98 C · en MiGrup por firmar o ya firmado por el cliente: no se reemplaza', { skip: sinMigracion() }, async () => {
+  test('Q98 C · en MiGrup por firmar y no se puede anular, o ya firmado por el cliente: no se reemplaza', { skip: sinMigracion() }, async () => {
     const k = await enFirma();
     await assert.rejects(ce.corregirContrato(org, k.entrada(), EQUIPO, con([{ id: 'm1', nombre: 'a.pdf', estadoId: 3 }])), (e) => e.extra.anularEnMigrup === true);
     // Ni siquiera marcando la casilla.
     await assert.rejects(ce.corregirContrato(org, { ...k.entrada(), anuladoEnMigrup: true }, EQUIPO, con([{ id: 'm1', nombre: 'a.pdf', estadoId: 3 }])), (e) => e.extra.anularEnMigrup === true);
     await assert.rejects(ce.corregirContrato(org, k.entrada(), EQUIPO, con([{ id: 'm1', nombre: 'a.pdf', estadoId: 4 }])), (e) => /ya firmó/.test(e.message));
     assert.equal((await fila(k.id)).estado, 'en_firma');
+  });
+  // 16-12-2026: «no deberíamos dejar pendiente que se debe cancelar manual un contrato desde MiGrup» (Felipe).
+  const migrupQueAnula = (docs, { falla = false, firmaAlAnular = false } = {}) => {
+    const mapa = new Map(docs.map((d) => [d.id, { ...d }]));
+    const anulados = [];
+    return {
+      anulados,
+      deps: {
+        credenciales: () => CLAVES, puedeUsarCuenta: async () => true, candado: { cuentaOcupada: () => null, tomarCuenta: () => true, soltarCuenta: () => {} },
+        abrirSesion: async () => ({ cerrar: async () => {}, cliente: {
+          entrar: async () => {}, documentos: async () => new Map([...mapa].map(([k, v]) => [k, { ...v }])),
+          anular: async (id) => {
+            if (falla) throw new Error('MiGrup respondió 500');
+            anulados.push(id);
+            mapa.get(id).estadoId = firmaAlAnular ? 4 : 6;
+          },
+        } }),
+      },
+    };
+  };
+  test('Q98b P · por firmar en MiGrup: el sistema lo anula, lo comprueba y corrige', { skip: sinMigracion() }, async () => {
+    const k = await enFirma();
+    const m = migrupQueAnula([{ id: 'm1', nombre: 'a.pdf', estadoId: 3 }, { id: 'm9', nombre: 'OV-2099-99999.pdf', estadoId: 3 }]);
+    const r = await ce.corregirContrato(org, k.entrada({}, { repDireccion: 'Anulada Sola 1' }), EQUIPO, deps({ revisarMigrup: (s, o) => firma.exigirSinContratoVivo(s, { ...o, ...m.deps }) }));
+    assert.deepEqual(m.anulados, ['m1'], 'solo el de este contrato');
+    const s = await fila(k.id);
+    assert.equal(s.estado, 'aceptada'); assert.equal(s.migrup_id, null); assert.equal(s.rep_direccion, 'Anulada Sola 1');
+    assert.ok(r.avisos.some((a) => /anulado en MiGrup/.test(a)));
+    assert.equal((await q(`SELECT 1 FROM ov_evento WHERE solicitud_id = $1 AND detalle LIKE 'Anulado en MiGrup por el sistema%'`, [k.id])).rows.length, 1);
+  });
+  test('Q98c C · si MiGrup no lo anula (error o lo firmaron justo), no se corrige', { skip: sinMigracion() }, async () => {
+    const k = await enFirma();
+    for (const o of [{ falla: true }, { firmaAlAnular: true }]) {
+      const m = migrupQueAnula([{ id: 'm1', nombre: 'a.pdf', estadoId: 3 }], o);
+      await assert.rejects(ce.corregirContrato(org, k.entrada(), EQUIPO, deps({ revisarMigrup: (s, x) => firma.exigirSinContratoVivo(s, { ...x, ...m.deps }) })), (e) => e.extra.anularEnMigrup === true);
+    }
+    assert.equal((await fila(k.id)).estado, 'en_firma');
+  });
+  test('Q98d P · el código de otro contrato que empieza igual no es de este', () => {
+    const s = { codigo: 'OV-2026-0594', migrup_id: null, razon_social: 'X', tipo_cliente: 'empresa' };
+    const docs = [{ id: '1', nombre: 'OV-2026-0594.pdf' }, { id: '2', nombre: 'OV-2026-0594-2.pdf' }, { id: '3', nombre: 'OV-2026-05941.pdf' },
+      { id: '4', nombre: 'OFV-X 0594.pdf' }, { id: '5', nombre: 'OFV-X 0594B.pdf' }, { id: '6', nombre: 'OFV-X 10594.pdf' }, { id: '7', nombre: 'OFV-X 05941.pdf' }];
+    return import('../../src/services/ov/firmaMigrup.js').then((f) => assert.deepEqual(f.documentosDelContrato(s, docs).map((d) => d.id), ['1', '2', '4', '5']));
   });
   test('Q99 P · anulado en MiGrup: vuelve a «aceptada» sin el id viejo', { skip: sinMigracion() }, async () => {
     const k = await enFirma();
@@ -731,13 +800,16 @@ describe('Corregir un contrato enviado y sin firmar', () => {
     assert.equal((await fila(k.id)).migrup_estado, 'pendiente');
   });
   test('Q101 P · el corregido sube con otro nombre: no se confunde con el anulado', { skip: sinMigracion() }, async () => {
-    const k = await enviado(); await ce.corregirContrato(org, k.entrada(), EQUIPO, deps());
+    // Pagado: sin pagar no sube a MiGrup (16-12-2026).
+    const k = await enviado({ pago: true }); await ce.corregirContrato(org, k.entrada(), EQUIPO, deps());
     let nombre = null;
     await firma.enviarAFirma(k.id, {
       ...migrup([]), activo: true, modoPrueba: false, enPruebaReal: false,
       abrirSesion: async () => ({ cerrar: async () => {}, cliente: { entrar: async () => {}, contactoDe: async () => ({ contactoId: 1 }), enviarAFirma: async (x) => { nombre = x.nombre; return { id: 'm2' }; } } }),
     });
-    const s = await fila(k.id); assert.equal(nombre, `${s.codigo}-2.pdf`); assert.equal(s.migrup_id, 'm2'); assert.equal(s.estado, 'en_firma');
+    // «OFV-» + cliente + número con la letra de la versión (16-12-2026): «OFV-CORRIGE Q 1234B.pdf».
+    const s = await fila(k.id); assert.equal(nombre, firma.nombreEnMigrup(s, 2)); assert.match(nombre, /^OFV-.+ \d{4,}B\.pdf$/);
+    assert.equal(s.migrup_id, 'm2'); assert.equal(s.estado, 'en_firma');
   });
 
   // -------------------------------------------------------------------------
@@ -797,6 +869,31 @@ describe('Corregir un contrato enviado y sin firmar', () => {
     await ce.enviarContrato(org, a.id, ADMIN, deps());
     await assert.rejects(ce.enviarContrato(org, b.id, ADMIN, deps()), (e) => e.status === 409 && e.extra.contratoVivo?.codigo === a.codigo);
     assert.equal((await fila(b.id)).estado, 'borrador_generado');
+  });
+  test('Q106b P · corregido sin pagar: no vuelve a MiGrup ni deja tarea; sube cuando pague', { skip: sinMigracion() }, async () => {
+    const k = await enviado();
+    alMigrup.length = 0;
+    await ce.corregirContrato(org, k.entrada({ inicio: sumarDias(hoy, -42) }), EQUIPO, deps()); await tic();
+    const s = await fila(k.id);
+    assert.deepEqual(alMigrup, []); assert.equal(s.tarea_id, null); assert.equal(s.migrup_estado, 'pendiente');
+    assert.equal(sol.dia(s.inicio_vigencia), sumarDias(hoy, -42), 'contrato nuevo con inicio pasado (caso Fernando)');
+  });
+  test('Q109 P · rechazado en firma: se anula en MiGrup solo; si no se puede, queda la tarea', { skip: sinMigracion() }, async () => {
+    const k = await enFirma();
+    let intento = null;
+    const m = migrupQueAnula([{ id: 'm1', nombre: 'a.pdf', estadoId: 3 }]);
+    await adm.rechazar(org, k.id, 'El cliente ya no quiere la oficina', ADMIN, { desiste: true, anularMigrup: (sid, o) => { intento = firma.anularContratoEnMigrup(sid, o, { ...m.deps, modoPrueba: false }); return intento; } });
+    await tic(); await intento;
+    assert.deepEqual(m.anulados, ['m1']);
+    const s = await fila(k.id);
+    assert.equal((await q(`SELECT 1 FROM ov_evento WHERE solicitud_id = $1 AND detalle LIKE 'Anulado en MiGrup por el sistema%'`, [k.id])).rows.length, 1);
+    assert.equal((await q(`SELECT 1 FROM tarea WHERE titulo LIKE $1`, [`%${s.codigo}: anular el documento en MiGrup%`])).rows.length, 0);
+    const k2 = await enFirma();
+    const malo = migrupQueAnula([{ id: 'm1', nombre: 'a.pdf', estadoId: 3 }], { falla: true });
+    const r = await firma.anularContratoEnMigrup(k2.id, { motivo: 'rechazado' }, { ...malo.deps, modoPrueba: false });
+    assert.equal(r.ok, false);
+    const s2 = await fila(k2.id);
+    assert.equal((await q(`SELECT 1 FROM tarea WHERE titulo LIKE $1`, [`%${s2.codigo}: anular el documento en MiGrup%`])).rows.length, 1);
   });
   test('Q107 C · rechazar un contrato del equipo enviado: solo si el cliente desiste', { skip: sinMigracion() }, async () => {
     const k = await enviado({ pago: true });

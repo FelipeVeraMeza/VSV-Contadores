@@ -168,12 +168,31 @@ export function correoContratoEquipo(s, { urlPago = null, pdf = null, corregido 
       <p>Cuando esté firmado por las dos partes te enviaremos el contrato firmado con sus anexos. Simple Pyme nunca te pedirá claves.</p>` : `
       <p><strong>Para dejarlo listo son dos pasos:</strong></p>
       <ol style="padding-left:18px">
-        ${urlPago ? '<li>Pagar con el botón de abajo (tarjeta o transferencia, por Flow).</li>' : ''}
-        <li>Firmar: te llegará un correo de <strong>MiGrup</strong> para firmar el contrato electrónicamente. La firma está incluida.</li>
+        ${urlPago ? '<li>Pagar con el botón de abajo (tarjeta o transferencia, por Flow).</li>' : '<li>Pagar: te enviaremos el enlace de pago.</li>'}
+        <li>Firmar: apenas se confirme el pago te llegará un correo de <strong>MiGrup</strong> para firmar el contrato electrónicamente. La firma está incluida.</li>
       </ol>
       ${urlPago ? boton(urlPago, `Pagar ${pesos(s.monto)}`) : ''}
       <p>Cuando esté pagado y firmado por las dos partes te enviaremos el contrato firmado con sus anexos. Simple Pyme nunca te pedirá claves.</p>`}`),
   }, pdf ? [{ nombre: nombreArchivoContrato({ codigo: s.codigo, cliente: nombreDelClienteFila(s) }), contenido: pdf }] : [], envio, s);
+}
+
+/**
+ * Llegó el pago de un contrato del equipo (Flow o transferencia) y todavía no
+ * está firmado (16-12-2026): el cliente sabe que se recibió y qué sigue. Si ya
+ * estaba firmado no se usa: sale el correo final con el contrato.
+ */
+export function correoPagoEquipo(s, { medio = 'Flow' } = {}, envio) {
+  const enFirma = s.estado === 'en_firma';
+  return enviar({
+    to: destinatarios(s),
+    subject: `Recibimos tu pago · oficina virtual Simple Pyme (${s.codigo})`,
+    html: marco('¡Recibimos tu pago!', `
+      <p>Hola${s.rep_nombre ? ` ${esc(String(s.rep_nombre).split(' ')[0])}` : ''}. Confirmamos tu pago de <strong>${esc(pesos(s.monto))}</strong>${medio === 'transferencia' ? ' por transferencia' : ''} por la oficina virtual en Providencia (contrato ${esc(s.codigo)}).</p>
+      <p><strong>Solo falta firmar:</strong> ${enFirma
+        ? 'ya te llegó un correo de <strong>MiGrup</strong> para firmar el contrato electrónicamente. Si no lo encuentras, revisa la carpeta de spam.'
+        : 'en unos minutos te llegará un correo de <strong>MiGrup</strong> para firmar el contrato electrónicamente.'} La firma está incluida.</p>
+      <p>Cuando esté firmado por las dos partes te enviaremos el contrato firmado con sus anexos. Simple Pyme nunca te pedirá claves.</p>`),
+  }, [], envio, s);
 }
 
 export function correoDevolucion(s, venceDia, envio) {

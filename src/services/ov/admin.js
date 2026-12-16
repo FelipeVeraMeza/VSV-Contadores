@@ -238,17 +238,21 @@ export async function enviarCorreoFinal(organizacionId, id, usuario, deps = {}) 
 // rechaza si el cliente DESISTE; para cambiar algo está «Corregir contrato».
 export const MENSAJE_USAR_CORREGIR = 'Para cambiar datos, giro, precio o plazo usa «Corregir contrato» en Oficina Virtual → Contratos: es el mismo contrato, conserva el pago y no se emite otra factura. Rechaza solo si el cliente ya no quiere el servicio.';
 
-export async function rechazar(organizacionId, id, motivo, usuario, { desiste = false } = {}) {
+export async function rechazar(organizacionId, id, motivo, usuario, { desiste = false, anularMigrup = null } = {}) {
   exigirUuid(id);
   const m = String(motivo || '').trim().slice(0, 500);
   if (m.length < 5) throw new ErrorOv('Escribe el motivo del rechazo.');
-  return enTransaccion(async (c) => {
+  let enMigrup = false;
+  const x = await enTransaccion(async (c) => {
     const s = await bloquearPorId(c, id, organizacionId);
     if (!s) throw new ErrorOv('No existe esa solicitud.', 404);
     if (esDelEquipo(s) && ['aceptada', 'en_firma'].includes(s.estado) && !s.firmado_at && desiste !== true) {
       throw new ErrorOv(MENSAJE_USAR_CORREGIR, 409, { usarCorregir: true });
     }
     const pagada = Boolean(s.pagado_at);
+    // Pudo quedar por firmar en MiGrup: se anula después del COMMIT (16-12-2026).
+    enMigrup = ['aceptada', 'en_firma'].includes(s.estado) && !s.firmado_at
+      && (Boolean(s.migrup_id) || ['enviado', 'enviando', 'error'].includes(s.migrup_estado));
     const x = await transicionar(c, s, 'rechazada', { ...quien(usuario), detalle: `Rechazada: ${m}`, campos: { rechazo_motivo: m } });
     if (pagada) {
       const { crearTarea } = await import('./avisos.js');
@@ -260,6 +264,14 @@ export async function rechazar(organizacionId, id, motivo, usuario, { desiste = 
     }
     return x;
   });
+  if (enMigrup) {
+    setImmediate(() => {
+      const anular = anularMigrup || ((sid, o) => import('./firmaMigrup.js').then((f) => f.anularContratoEnMigrup(sid, o)));
+      Promise.resolve(anular(x.id, { motivo: 'rechazado' }))
+        .catch((e) => console.error(`❌ [OV] ${x.codigo}: anular en MiGrup tras el rechazo:`, e.message));
+    });
+  }
+  return x;
 }
 
 export async function devolucionHecha(organizacionId, id, usuario) {

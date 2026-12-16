@@ -122,12 +122,18 @@ async function aTareaManual(id, motivo, { titulo, descripcion }) {
   });
 }
 
+// Lo que el robot del SII lanza ANTES de entrar al SII (no abrió el navegador o
+// el portal no cargó en 3 intentos): no se emitió nada, así que se puede volver
+// a intentar sin riesgo de duplicar (16-12-2026). Hasta MAX_INTENTOS_FACTURA.
+export const MAX_INTENTOS_FACTURA = 3;
+export const SIN_ENTRAR_AL_SII = /demasiado lento o caído|Failed to launch the browser process|spawn\b[^\n]*EAGAIN|no tuvo recursos para abrir el navegador/i;
+
 const datosFacturaTexto = (s, datos) => [
   `Razón social: ${datos.razonSocial}`,
   `RUT: ${rutParaMostrar(datos.rutEmpresa)}`,
   `Giro: ${datos.giro} (código ${datos.codigoActividad})`,
   `Correo: ${datos.repCorreo}`,
-  `Monto: ${pesos(planDeSolicitud(s).neto)} neto + IVA = ${pesos(planDeSolicitud(s).total)} (ya pagado por Flow)`,
+  `Monto: ${pesos(planDeSolicitud(s).neto)} neto + IVA = ${pesos(planDeSolicitud(s).total)} (ya pagado${s.pago_flow_id ? ' por Flow' : ' por transferencia'})`,
   `Detalle: Oficina virtual ${planDeSolicitud(s).meses === 12 ? 'anual' : `por ${planDeSolicitud(s).plazo}`}, vigencia ${fechaCorta(dia(s.inicio_vigencia))} al ${fechaCorta(dia(s.fin_vigencia))}, solicitud ${s.codigo}.`,
 ].join('\n');
 
@@ -244,6 +250,14 @@ export async function emitirDocumento(id, deps = {}) {
 
     if (error || !resultado?.ok || !resultado?.folio) {
       const motivo = String(error?.message || resultado?.error || 'el robot no devolvió folio').slice(0, 400);
+      // No alcanzó a entrar al SII: vuelve a la cola y el barrido lo reintenta.
+      if (error && SIN_ENTRAR_AL_SII.test(motivo) && (Number(tomada.doc_intentos) || 0) < MAX_INTENTOS_FACTURA) {
+        await enTransaccion(async (c) => {
+          const x = await actualizar(c, id, { doc_estado: 'pendiente', doc_error: motivo });
+          await anotar(c, x, `El robot no alcanzó a entrar al SII (intento ${tomada.doc_intentos} de ${MAX_INTENTOS_FACTURA}): ${motivo} No se emitió nada; se reintenta en el barrido.`);
+        });
+        return { reintentar: true, motivo };
+      }
       await aTareaManual(id, motivo, {
         titulo: `Oficina virtual ${s.codigo}: revisar el SII y emitir la factura`,
         descripcion: `El robot falló: ${motivo}\n\nANTES de emitir, revisa en el SII si la factura alcanzó a salir (el robot pudo caerse después de firmar). Si salió, anota el folio en el expediente; si no, emítela con estos datos:\n\n${datosFacturaTexto(s, datos)}`,

@@ -280,10 +280,9 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
   };
 
   const empezarCorreccion = () => {
+    // Conserva su inicio: nuevo o renovación pueden partir en el pasado, hasta
+    // un año (16-12-2026, caso FERNANDO FERRUZOLA OV-2026-2837).
     setCorrigiendo(true); setErrores({}); setAnuladoEnMigrup(false); setPedirMigrup(null);
-    // Un contrato nuevo no parte en el pasado: el corregido parte hoy. Una
-    // renovación atrasada sí puede (10-12-2026), así que conserva su inicio.
-    if (inicio < hoy && motivo !== 'renovacion') { setInicio(hoy); setCambios(true); }
   };
   const limpiarNC = () => { setConfirmarNC(false); setPedirRevisarSii(false); setRevisadoSii(false); };
   const dejarCorreccion = () => { setCorrigiendo(false); limpiarNC(); setErrores({}); aplicarGuardado(guardado); };
@@ -384,10 +383,10 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
       aplicarGuardado(r.contrato);
       const quien = c.datos?.repCorreo || 'el cliente';
       toast({
-        title: yaPagado ? 'Enviado a firma · pagado por transferencia' : 'Enviado a firma',
+        title: yaPagado ? 'Enviado · pagado por transferencia' : 'Enviado al cliente',
         description: r.avisos?.length ? r.avisos.join(' ')
-          : yaPagado ? `Quedó pagado y ${quien} recibió el contrato (sin enlace de pago). La subida a MiGrup se ve en el avance.`
-            : `${quien} recibió el contrato con el enlace de pago. La subida a MiGrup se ve en el avance.`,
+          : yaPagado ? `Quedó pagado y ${quien} recibió el contrato (sin enlace de pago). Ya sube a MiGrup para firmar: se ve en el avance.`
+            : `${quien} recibió el contrato con el enlace de pago. Cuando pague, el contrato sube solo a MiGrup para firmar.`,
       });
     } catch (e) { toast({ variant: 'destructive', title: 'No se pudo enviar', description: e.message }); }
     finally { setOcupado(null); }
@@ -401,9 +400,10 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
       const r = await ovAdmin.corregirContrato(sid, guardado.id, { ...cuerpo(), anuladoEnMigrup, anularFactura: conNota, revisadoSii });
       setCorrigiendo(false); setErrores({}); limpiarNC(); aplicarGuardado(r.contrato);
       const quien = `${r.contrato.datos?.repCorreo || 'El cliente'} recibió el contrato nuevo, que reemplaza al anterior.`;
+      const migrup = r.contrato.pagado ? 'Ya está pagado: sube a MiGrup para firmar.' : 'Sube a MiGrup cuando pague.';
       toast({
         title: conNota ? `Factura N° ${folioAnterior} anulada y contrato reenviado` : 'Contrato corregido y reenviado',
-        description: [conNota ? 'La factura nueva se está emitiendo, ya pagada.' : null, r.avisos?.length ? r.avisos.join(' ') : quien].filter(Boolean).join(' '),
+        description: [conNota ? 'La factura nueva se está emitiendo, ya pagada.' : null, quien, ...(r.avisos || []), migrup].filter(Boolean).join(' '),
       });
     } catch (e) {
       setErrores(e.datos?.errores || {});
@@ -422,7 +422,7 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
     try {
       const r = await ovAdmin.registrarPagoContrato(sid, guardado.id, { fecha, nota });
       aplicarGuardado(r.contrato);
-      toast({ title: 'Pago registrado', description: r.contrato.firmado ? 'Ya estaba firmado: sale la factura, el alta en el CRM y el correo final.' : 'Sale la factura. Cuando firme en MiGrup, se cierra solo.' });
+      toast({ title: 'Pago registrado', description: r.contrato.firmado ? 'Ya estaba firmado: sale la factura, el alta en el CRM y el correo final.' : 'Sale la factura y el contrato sube a MiGrup para firmar. Cuando firme, se cierra solo.' });
       return true;
     } catch (e) { toast({ variant: 'destructive', title: 'No se pudo registrar el pago', description: e.message }); return false; }
     finally { setOcupado(null); }
@@ -482,7 +482,7 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
               {motivo === 'renovacion' ? 'Renovación' : 'Contrato nuevo'}{empresa?.razonSocial ? ` · ${empresa.razonSocial}` : ''}
             </p>
             <p className="text-[12px] text-slate-500">
-              {guardado ? <>{guardado.codigo} · {corrigiendo ? 'corrigiendo: el cliente todavía tiene la versión anterior' : editable ? (cambios ? 'cambios sin guardar' : 'borrador guardado') : 'enviado a MiGrup'}</> : 'Sin guardar'}
+              {guardado ? <>{guardado.codigo} · {corrigiendo ? 'corrigiendo: el cliente todavía tiene la versión anterior' : editable ? (cambios ? 'cambios sin guardar' : 'borrador guardado') : 'enviado al cliente'}</> : 'Sin guardar'}
             </p>
           </div>
           {guardado && !editable && <EstadoOv estado={guardado.estado} />}
@@ -508,8 +508,8 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
                 {ocupado === 'guardar' ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Guardar borrador
               </button>
               <button type="button" onClick={() => setConfirmarEnvio(true)} disabled={Boolean(ocupado) || !empresa || faltan.length > 0 || otroVivo} className={BTN.guardar}
-                title={faltan.length ? 'Completa los datos que faltan para poder enviar' : 'Sube el contrato a MiGrup para firmar y le manda al cliente el contrato con el enlace de pago'}>
-                {ocupado === 'enviar' ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Enviar a MiGrup
+                title={faltan.length ? 'Completa los datos que faltan para poder enviar' : 'Le manda al cliente el contrato con el enlace de pago. Cuando pague, sube solo a MiGrup para firmar'}>
+                {ocupado === 'enviar' ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Enviar al cliente
               </button>
             </>
           ) : ['aceptada', 'en_firma', 'firmada'].includes(guardado?.estado) && (
@@ -548,15 +548,14 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
             </div>
           )}
           <p>
-            El contrato se sube a <strong>MiGrup</strong> para firmar (Matías firma con su certificado y a <strong>{datos.repCorreo || 'el cliente'}</strong> le llega el correo de MiGrup).{' '}
             {pagoModo === 'pagado'
-              ? <>Queda <strong>pagado por transferencia</strong>: el cliente recibe el contrato <strong>sin enlace de pago</strong> y sale la factura. Al firmar, el alta en el CRM y el correo final salen solos.</>
-              : <>El cliente recibe además el contrato con el enlace para pagar <strong>{pesos(plan.total)}</strong>.</>}
+              ? <>Queda <strong>pagado por transferencia</strong>: <strong>{datos.repCorreo || 'el cliente'}</strong> recibe el contrato <strong>sin enlace de pago</strong>, sale la factura y el contrato sube a <strong>MiGrup</strong> para firmar (Matías firma con su certificado y al cliente le llega el correo de MiGrup). Al firmar, el alta en el CRM y el correo final salen solos.</>
+              : <><strong>{datos.repCorreo || 'El cliente'}</strong> recibe el contrato con el enlace para pagar <strong>{pesos(plan.total)}</strong>. <strong>Primero el pago:</strong> cuando pague, el contrato sube solo a <strong>MiGrup</strong> para firmar. Mientras no pague, corregirlo no deja nada que anular en MiGrup.</>}
             {' '}Mientras el cliente no firme, se puede corregir.
           </p>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setConfirmarEnvio(false)} className={BTN.secundario}>Volver</button>
-            <button type="button" onClick={enviar} disabled={pagoModo === 'pagado' && !fechaPago} className={BTN.guardar}><Send size={13} /> Sí, enviar a MiGrup</button>
+            <button type="button" onClick={enviar} disabled={pagoModo === 'pagado' && !fechaPago} className={BTN.guardar}><Send size={13} /> Sí, enviar</button>
           </div>
         </div>
       )}
@@ -624,7 +623,8 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
                 <Campo etiqueta="Precio neto pactado" ayuda={`Vacío = el de lista (${pesos(planLista.neto)})`} error={errores.precioNeto}>
                   <input inputMode="numeric" value={precio} disabled={bloqueadoPorFactura} onChange={marcar(setPrecio)} placeholder={String(planLista.neto)} className={inputCls} />
                 </Campo>
-                <Campo etiqueta="Inicio de vigencia" error={errores.inicio}>
+                <Campo etiqueta="Inicio de vigencia" error={errores.inicio}
+                  ayuda={!errores.inicio && /^\d{4}-\d{2}-\d{2}$/.test(inicio) && inicio < hoy ? 'Parte en el pasado: la vigencia corre desde ese día; el contrato lleva la fecha de hoy.' : undefined}>
                   <input type="date" value={inicio} onChange={marcar(setInicio)} className={inputCls} />
                 </Campo>
               </div>
@@ -825,18 +825,18 @@ function AvisoCorreccion({ c, esAdmin, cambios = [], total, confirmarNC, onConfi
               </p>
             ) : <p>Ya está pagado: el precio, el plazo y el RUT no se pueden cambiar hasta que salga la factura.</p>}
       </div>
-      {(c.estado === 'en_firma' || pedirMigrup) && (
-        <div>
-          <h3 className="font-semibold">MiGrup</h3>
-          <p>{pedirMigrup || <>Anula allá el contrato {c.codigo} antes de reenviar, para que el cliente no firme la versión vieja. El sistema lo comprueba.</>}</p>
+      <div>
+        <h3 className="font-semibold">MiGrup</h3>
+        <p>{pedirMigrup || (c.estado === 'en_firma' || ['enviado', 'error'].includes(c.migrup)
+          ? <>Al guardar, el sistema revisa MiGrup y, si el contrato {c.codigo} anterior sigue por firmar, <strong>lo anula solo</strong> y comprueba que quedó «Cancelado». Si no puede, te avisa y no cambia nada.</>
+          : <>Todavía no está en MiGrup (sube cuando el cliente pague): no hay nada que anular.</>)}</p>
           {pedirMigrup && (
             <label className="mt-2 flex items-start gap-2">
               <input type="checkbox" checked={anulado} onChange={(e) => onAnulado(e.target.checked)} className="mt-0.5 h-4 w-4 accent-emerald-600" />
               Revisé en MiGrup: no queda ningún contrato {c.codigo} por firmar.
             </label>
           )}
-        </div>
-      )}
+      </div>
     </section>
   );
 }
@@ -858,11 +858,11 @@ function EstadoEnvio({ c, esAdmin = false, ocupado = false, onRegistrarPago, hoy
   );
   return (
     <section className="rounded-xl border border-violet-200 bg-violet-50/40 p-3.5">
-      <h3 className="mb-2 text-[13.5px] font-semibold text-slate-800">Enviado a MiGrup y al cliente</h3>
+      <h3 className="mb-2 text-[13.5px] font-semibold text-slate-800">Enviado al cliente</h3>
       <ul className="space-y-1.5">
         {paso(true, c.pagoMedio === 'transferencia' ? 'Contrato enviado al cliente' : 'Contrato y enlace de pago enviados al cliente')}
         {paso(c.pagado, `Pago de ${pesos(c.monto)}`, detallePago)}
-        {paso(['enviado', 'firmado'].includes(c.migrup), 'En MiGrup para firmar', c.migrupError || (c.migrup === 'pendiente' ? 'Subiendo a MiGrup… (si no avanza, revisa la tarea)' : c.migrup === 'enviando' ? 'Subiendo a MiGrup…' : null))}
+        {paso(['enviado', 'firmado'].includes(c.migrup), 'En MiGrup para firmar', c.migrupError || (c.migrup === 'pendiente' ? (c.pagado ? 'Subiendo a MiGrup… (si no avanza, revisa la tarea)' : 'Sube solo cuando llegue el pago') : c.migrup === 'enviando' ? 'Subiendo a MiGrup…' : null))}
         {paso(c.firmado, 'Firmado por las dos partes')}
         {paso(c.entregado, 'Correo final con anexos y alta en el CRM', !c.entregado && c.firmado && !c.pagado ? 'Sale cuando llegue el pago' : null)}
       </ul>
@@ -876,7 +876,7 @@ function EstadoEnvio({ c, esAdmin = false, ocupado = false, onRegistrarPago, hoy
             <Campo etiqueta="Nota (opcional)"><input value={nota} onChange={(e) => setNota(e.target.value)} maxLength={300} placeholder="Ej.: BCI, operación 123456" className={inputCls} /></Campo>
           </div>
           <p className="text-[12px] text-slate-500">
-            Queda pagado por {pesos(c.monto)} y sigue solo: la factura y, {c.firmado ? 'como ya está firmado, el alta en el CRM y el correo final' : 'cuando firme, el alta en el CRM y el correo final'}.
+            Queda pagado por {pesos(c.monto)} y sigue solo: la factura y, {c.firmado ? 'como ya está firmado, el alta en el CRM y el correo final' : 'la subida a MiGrup para firmar; cuando firme, el alta en el CRM y el correo final'}.
             El enlace de Flow que se le mandó sigue cobrable: anúlalo en el panel de Flow para que no pague dos veces.
           </p>
           <div className="flex justify-end gap-2">

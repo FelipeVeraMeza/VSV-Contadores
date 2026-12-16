@@ -15,8 +15,9 @@
 // circuito que la venta en línea (PDF, robot de MiGrup, revisión de firmados,
 // correo final con anexos, alta en el CRM, avisos de renovación). Lo distinto:
 //   borrador (el equipo lo edita) → «Enviar» = queda fijo (aceptado), sale el
-//   correo con el contrato y el enlace de pago, y va a MiGrup → pago y firma en
-//   cualquier orden → con los DOS: alta en el CRM y correo final.
+//   correo con el contrato y el enlace de pago → PAGO → recién ahí va a MiGrup
+//   (16-12-2026: «el tipo paga y se hace el contrato») → firma → alta en el CRM
+//   y correo final. Mientras no paga, corregirlo no deja nada vivo en MiGrup.
 // El pago lo maneja solicitudes.js (marcarPagadoEquipo); la firma, admin.js.
 // ============================================================================
 import { pool } from '../../database/db.js';
@@ -336,10 +337,12 @@ export function validarContrato(entrada = {}, { hoy = hoyChile() } = {}) {
   if (!ES_DIA.test(inicio) || Number.isNaN(Date.parse(`${inicio}T12:00:00Z`))) errores.inicio = 'Elige la fecha de inicio.';
   // RENOVACIÓN ATRASADA (10-12-2026, Matías): el cliente siguió usando la
   // dirección después de vencer y renueva tarde; la renovación parte el día
-  // después del vencimiento, aunque ya pasó, para que no quede un hueco. Solo la
-  // renovación, y hasta un año atrás. Un contrato nuevo sigue partiendo desde hoy.
-  else if (inicio < hoy && motivo !== 'renovacion') errores.inicio = 'El inicio de un contrato nuevo no puede ser anterior a hoy. Si el cliente ya tenía oficina, márcalo como «Renovación».';
-  else if (inicio < sumarDias(hoy, -366)) errores.inicio = 'Una renovación no puede partir hace más de un año.';
+  // después del vencimiento, aunque ya pasó, para que no quede un hueco.
+  // CONTRATO NUEVO CON FECHA PASADA (16-12-2026, Felipe): también, hasta un año
+  // atrás. FERNANDO FERRUZOLA (OV-2026-2837) usa la dirección desde el 04-11 y
+  // no tenía oficina antes: marcarlo «Renovación» le decía «renovación» en el
+  // correo y en el cobro. La fecha del contrato (la de la firma) sigue siendo hoy.
+  else if (inicio < sumarDias(hoy, -366)) errores.inicio = 'El inicio no puede ser de hace más de un año.';
   else if (inicio > sumarDias(hoy, 366)) errores.inicio = 'El inicio no puede ser en más de un año.';
   const acuerdos = String(entrada.acuerdos ?? '').replace(/\r/g, '').trim();
   if (acuerdos.length > MAX_ACUERDOS) errores.acuerdos = `Los acuerdos especiales no pueden pasar de ${MAX_ACUERDOS} caracteres.`;
@@ -540,16 +543,20 @@ export async function registrarPagoContrato(organizacionId, id, usuario, entrada
     }
     return marcarPagoManualEquipo(c, x, pago, usuario);
   });
-  await efectosDePagoEquipo(s, { emitir: deps.emitir });
+  await efectosDePagoEquipo(s, { emitir: deps.emitir, firmar: deps.firmar, correoPago: deps.correoPago, medio: 'transferencia' });
   return { contrato: await verContrato(organizacionId, s.id) };
 }
 
-/** La tarea por si el robot no alcanza a subir el contrato a MiGrup. */
+/**
+ * La tarea por si el robot no alcanza a subir el contrato a MiGrup. Se crea
+ * cuando el contrato está PAGADO (16-12-2026): antes no hay nada que subir, y
+ * una tarea «enviar a firma» con un contrato sin pagar invitaba a subirlo a mano.
+ */
 const tareaDeMigrup = (c, s, usuario, hoy, { corregido = false } = {}) => crearTarea(c, {
   organizacionId: s.organizacion_id, prioridad: 'alta', venceAt: instanteChile(sumarDias(hoy, 1), 18),
   titulo: `Oficina virtual ${s.codigo}: enviar el contrato a firma en MiGrup`,
   descripcion: [
-    `Contrato ${s.motivo === 'renovacion' ? 'de renovación' : 'nuevo'}${corregido ? ' CORREGIDO (reemplaza al anterior)' : ''} de ${s.razon_social} preparado por ${usuario?.nombre || 'el equipo'} el ${fechaCorta(hoy)}.`,
+    `Contrato ${s.motivo === 'renovacion' ? 'de renovación' : 'nuevo'}${corregido ? ' CORREGIDO (reemplaza al anterior)' : ''} de ${s.razon_social} preparado por ${usuario?.nombre || 'el equipo'}, pagado. Tarea del ${fechaCorta(hoy)}.`,
     '',
     'Si el robot no alcanzó a subirlo a MiGrup (esta tarea sigue abierta):',
     `1. Descarga el contrato desde Oficina Virtual → Contratos → ${s.codigo} (${ADMIN_URL()}?sub=contratos).`,
@@ -574,6 +581,9 @@ export async function enviarContrato(organizacionId, id, usuario, deps = {}) {
   const r = await enTransaccion(async (c) => {
     let s = await deLaOrganizacion(c, organizacionId, id, { bloquear: true });
     if (s.estado !== 'borrador_generado') throw new ErrorOv(EDITABLES.includes(s.estado) ? 'Guarda el contrato antes de enviarlo.' : 'Este contrato ya se envió.', 409);
+    // Un contrato REAL con el modo prueba encendido quedaba «pagado» sin cobrar y
+    // con la firma simulada (16-12-2026). Igual que corregir y registrar pago.
+    if (prueba && !esPruebaCodigo(s)) throw new ErrorOv('El modo prueba está encendido: un contrato real no se envía (quedaría pagado sin cobrarle). Apaga el modo prueba o prepara un contrato de prueba.', 409);
     // Un borrador viejo de la misma empresa no puede salir al lado de otro vivo.
     await exigirSinOtroContrato(c, organizacionId, { empresaId: s.empresa_id, rutHash: s.rut_empresa_hash, excluirId: s.id, prueba: esPruebaCodigo(s) });
     // El contrato lleva la fecha del día en que se envía.
@@ -601,13 +611,15 @@ export async function enviarContrato(organizacionId, id, usuario, deps = {}) {
         doc_tipo: doc, doc_estado: doc === 'factura' ? null : 'tarea_manual', migrup_estado: 'pendiente',
       },
     });
-    s = await actualizar(c, s.id, { tarea_id: await tareaDeMigrup(c, s, usuario, hoy) });
     if (prueba) {
       s = await actualizar(c, s.id, { pagado_at: new Date(), ...(doc === 'factura' ? { doc_estado: 'pendiente' } : {}) });
       await anotar(c, s, 'Modo prueba: pago omitido, no se cobró nada');
     } else if (pagoManual) {
       s = await marcarPagoManualEquipo(c, s, pagoManual, usuario);
     }
+    // Pagado: va a MiGrup ahora. Sin pagar: sube cuando llegue el pago (alPagarSubirAMigrup).
+    if (s.pagado_at) s = await actualizar(c, s.id, { tarea_id: await tareaDeMigrup(c, s, usuario, hoy) });
+    else await anotar(c, s, 'El contrato sube a MiGrup para firmar cuando llegue el pago.', quien(usuario));
     return s;
   });
   const { avisos, urlPago } = await entregarAlCliente(r, usuario, deps);
@@ -617,9 +629,55 @@ export async function enviarContrato(organizacionId, id, usuario, deps = {}) {
   }
   await avisarEquipo(organizacionId, {
     titulo: `Oficina virtual ${r.codigo}: contrato enviado a ${r.razon_social}`,
-    descripcion: pagoManual ? `Pagado por transferencia (${pesos(r.monto)}): falta la firma en MiGrup.` : `Para pagar ${pesos(r.monto)} y firmar en MiGrup.`, solicitudId: r.id,
+    descripcion: pagoManual ? `Pagado por transferencia (${pesos(r.monto)}): falta la firma en MiGrup.` : `Para pagar ${pesos(r.monto)}. Cuando pague, el contrato sube solo a MiGrup para firmar.`, solicitudId: r.id,
   }).catch(() => {});
   return { contrato: await verContrato(organizacionId, r.id), avisos, urlPago };
+}
+
+/**
+ * Llegó el pago de un contrato enviado (Flow o «Ya pagó»): queda la tarea de
+ * respaldo y el robot lo sube a MiGrup. Lo llama efectosDePagoEquipo después
+ * del COMMIT del pago. Nunca lanza.
+ */
+export async function alPagarSubirAMigrup(s, deps = {}) {
+  try {
+    const listo = await enTransaccion(async (c) => {
+      const { rows: [x] } = await c.query('SELECT * FROM ov_solicitud WHERE id = $1 FOR UPDATE', [s.id]);
+      if (!x || x.origen !== 'equipo' || !x.pagado_at || x.estado !== 'aceptada') return null;
+      // Pagado con un envío anterior que falló (como OV-2026-2837): el robot no
+      // lo reintenta solo (puede haber quedado a medias en MiGrup). Se avisa.
+      if (x.migrup_estado === 'error') {
+        await anotar(c, x, 'Pagado, pero el envío anterior a MiGrup quedó con error: usa «Revisar en MiGrup».');
+        return { conError: x };
+      }
+      if (x.migrup_estado !== 'pendiente') return null;
+      const { rows: [t] } = x.tarea_id
+        ? await c.query(`SELECT 1 FROM tarea WHERE id = $1 AND estado NOT IN ('completada', 'cancelada')`, [x.tarea_id]) : { rows: [] };
+      // migrup_tomado_at: si el servidor se reinicia antes del envío, el barrido
+      // de firmas lo retoma (sin esa marca no reintenta nada).
+      await actualizar(c, x.id, {
+        migrup_tomado_at: new Date(),
+        ...(t ? {} : { tarea_id: await tareaDeMigrup(c, x, { nombre: 'Sistema' }, deps.hoy || hoyChile()) }),
+      });
+      await anotar(c, x, 'Pagado: el contrato sube a MiGrup para firmar.');
+      return x;
+    });
+    if (!listo) return { omitida: true };
+    if (listo.conError) {
+      const x = listo.conError;
+      await avisarEquipo(x.organizacion_id, {
+        titulo: `Oficina virtual ${x.codigo}: pagado, falta subirlo a MiGrup`, prioridad: 'alta', solicitudId: x.id,
+        descripcion: `${x.razon_social} pagó, pero el envío anterior a MiGrup quedó con error${x.migrup_error ? ` (${String(x.migrup_error).slice(0, 200)})` : ''}. En Oficina Virtual → Contratos → ${x.codigo}, usa «Revisar en MiGrup»: si no está, lo sube.`,
+      }).catch(() => {});
+      return { ok: false, conError: true };
+    }
+    const firmar = deps.firmar || ((sid) => import('./firmaMigrup.js').then((m) => m.enviarAFirma(sid, { activo: true })));
+    setImmediate(() => { Promise.resolve(firmar(listo.id)).catch((e) => console.error(`❌ [OV] ${listo.codigo}: envío a MiGrup tras el pago:`, e.message)); });
+    return { ok: true };
+  } catch (e) {
+    console.error(`❌ [OV] ${s?.codigo}: subir a MiGrup tras el pago:`, e.message);
+    return { ok: false, motivo: e.message };
+  }
 }
 
 /** Después del COMMIT: el enlace de pago (si falta), el correo con el contrato y la subida a MiGrup. */
@@ -651,15 +709,16 @@ async function entregarAlCliente(r, usuario, deps = {}, { corregido = false } = 
   } catch (e) {
     avisos.push(`El correo al cliente no salió (${e.message}).`);
   }
-  // A MiGrup (14-11-2026): «debe decir Enviar a MiGrup y ahí envía a MiGrup y
-  // al cliente» (Felipe). El botón es un clic explícito del equipo, así que el
-  // robot sube el contrato aunque el envío AUTOMÁTICO de la landing
-  // (MIGRUP_AUTOMATICO) esté apagado. Si el robot falla, queda la tarea manual.
-  // En modo prueba se simula (o va con la marca «PRUEBA — NO FIRMAR» si
-  // MIGRUP_EN_PRUEBA=1), igual que en la landing. Si ya está pagado (modo
-  // prueba), además la factura.
-  const firmar = deps.firmar || ((sid) => import('./firmaMigrup.js').then((m) => m.enviarAFirma(sid, { activo: true })));
-  setImmediate(() => { Promise.resolve(firmar(r.id)).catch((e) => console.error(`❌ [OV] ${r.codigo}: envío a MiGrup:`, e.message)); });
+  // A MiGrup. El envío es un clic explícito del equipo, así que el robot sube el
+  // contrato aunque el envío AUTOMÁTICO de la landing (MIGRUP_AUTOMATICO) esté
+  // apagado. Si el robot falla, queda la tarea manual. En modo prueba se simula
+  // (o va con la marca «PRUEBA — NO FIRMAR» si MIGRUP_EN_PRUEBA=1), igual que en
+  // la landing. 16-12-2026 («el tipo paga y se hace el contrato», Felipe): SOLO
+  // si ya está pagado; si no, sube cuando pague (alPagarSubirAMigrup).
+  if (r.pagado_at) {
+    const firmar = deps.firmar || ((sid) => import('./firmaMigrup.js').then((m) => m.enviarAFirma(sid, { activo: true })));
+    setImmediate(() => { Promise.resolve(firmar(r.id)).catch((e) => console.error(`❌ [OV] ${r.codigo}: envío a MiGrup:`, e.message)); });
+  }
   return { avisos, urlPago };
 }
 
@@ -739,7 +798,10 @@ export async function corregirContrato(organizacionId, entrada = {}, usuario, de
   } else {
     await exigirIgualALaFactura(pool, previo, x);
   }
-  await (deps.revisarMigrup || ((s, o) => import('./firmaMigrup.js').then((m) => m.exigirSinContratoVivo(s, o))))(previo, { anulado: entrada.anuladoEnMigrup === true });
+  // Si el anterior sigue por firmar en MiGrup, el robot lo anula y lo comprueba
+  // (16-12-2026); si no puede, no se sigue y se pide hacerlo a mano.
+  const enMigrup = await (deps.revisarMigrup || ((s, o) => import('./firmaMigrup.js').then((m) => m.exigirSinContratoVivo(s, o))))(previo, { anulado: entrada.anuladoEnMigrup === true });
+  const anuladosEnMigrup = Array.isArray(enMigrup?.anulados) ? enMigrup.anulados : [];
   if (anular) {
     await (deps.anularFactura || anularFactura)(organizacionId, previo.id, usuario, { revisadoSii: entrada.revisadoSii === true, ...(deps.nota || {}) });
     previo = await deLaOrganizacion(pool, organizacionId, entrada.id);
@@ -787,9 +849,15 @@ export async function corregirContrato(organizacionId, entrada = {}, usuario, de
     };
     const detalle = `Contrato corregido antes de la firma del cliente (versión ${n}, sha256 ${sha256.slice(0, 12)}…): reemplaza al anterior`;
     const tareaVieja = s.tarea_id;
+    if (anuladosEnMigrup.length) await anotar(c, s, `Anulado en MiGrup por el sistema antes de corregir: ${anuladosEnMigrup.join(', ')}. Queda «Cancelado» allá.`, quien(usuario));
     if (s.estado === 'en_firma') s = await transicionar(c, s, 'aceptada', { ...quien(usuario), detalle, campos });
     else { s = await actualizar(c, s.id, campos); await anotar(c, s, detalle, quien(usuario)); }
     if (tareaVieja) await c.query(`UPDATE tarea SET estado = 'cancelada' WHERE id = $1 AND estado NOT IN ('completada', 'cancelada')`, [tareaVieja]);
+    // Sin pagar: el corregido sube a MiGrup cuando pague; la tarea sale ahí.
+    if (!s.pagado_at) {
+      await anotar(c, s, 'El contrato corregido sube a MiGrup para firmar cuando llegue el pago.', quien(usuario));
+      return actualizar(c, s.id, { tarea_id: null });
+    }
     return actualizar(c, s.id, { tarea_id: await tareaDeMigrup(c, s, usuario, hoy, { corregido: true }) });
   });
 
@@ -805,9 +873,10 @@ export async function corregirContrato(organizacionId, entrada = {}, usuario, de
   if (!r.pagado_at && previo.pago_flow_id && Math.round(Number(previo.monto)) !== Math.round(Number(r.monto))) {
     avisos.push(`Cambió el precio: el enlace de pago anterior (${pesos(previo.monto)}) sigue cobrable. Anúlalo en el panel de Flow.`);
   }
+  if (anuladosEnMigrup.length) avisos.push(`El contrato anterior quedó anulado en MiGrup (${anuladosEnMigrup.join(', ')}).`);
   await avisarEquipo(organizacionId, {
     titulo: `Oficina virtual ${r.codigo}: contrato corregido y reenviado a ${r.razon_social}`,
-    descripcion: facturaNueva ? 'La factura anterior se anuló y se está emitiendo la nueva. Falta la firma en MiGrup.' : r.pagado_at ? 'Ya estaba pagado: no se emite otra factura. Falta la firma en MiGrup.' : `Para pagar ${pesos(r.monto)} y firmar en MiGrup.`, solicitudId: r.id,
+    descripcion: facturaNueva ? 'La factura anterior se anuló y se está emitiendo la nueva. Falta la firma en MiGrup.' : r.pagado_at ? 'Ya estaba pagado: no se emite otra factura. Falta la firma en MiGrup.' : `Para pagar ${pesos(r.monto)}. Cuando pague, el contrato sube solo a MiGrup para firmar.`, solicitudId: r.id,
   }).catch(() => {});
   return { contrato: await verContrato(organizacionId, r.id), avisos, urlPago };
 }

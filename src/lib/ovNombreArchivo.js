@@ -116,6 +116,38 @@ export function nombreDocumentoMigrup(codigo, cliente = '', { persona = false } 
   return `${nombre} ${num}${ext}`;
 }
 
+// ---------------------------------------------------------------------------
+// «OFV-» + RAZÓN SOCIAL (16-12-2026). «El nombre del documento no debe ser OV,
+// debe ser el nombre de la razón social… es muy difícil ver a quién pertenece;
+// su derivado OFV- razón social» (Felipe). En MiGrup: «OFV-FERNAND 2837.pdf».
+//   · 20 caracteres como máximo con el «.pdf» (lo dice MiGrup en su página):
+//     la razón social va abreviada (sin SPA/LTDA, «CONSTRUCCIONES» → «CONST»…);
+//   · el número del contrato se queda: una renovación del mismo cliente no
+//     puede llamarse igual que su contrato anterior, porque el robot busca por
+//     el nombre exacto el documento recién subido;
+//   · un contrato corregido lleva una letra (2.ª versión «2837B», 3.ª «2837C»).
+// ---------------------------------------------------------------------------
+export const PREFIJO_OFV = 'OFV-';
+const letraDeVersion = (v) => (Number(v) > 1 ? (Number(v) <= 26 ? String.fromCharCode(64 + Number(v)) : `-${Number(v)}`) : '');
+
+export function nombreOfvMigrup(codigo, cliente = '', { persona = false, version = 1 } = {}) {
+  const ext = '.pdf';
+  const num = `${numeroCorto(codigo)}${letraDeVersion(version)}`;
+  const cabe = LARGO_MAX_NOMBRE_MIGRUP - PREFIJO_OFV.length - 1 - num.length - ext.length;
+  const candidatos = candidatosCliente(cliente, persona).filter(Boolean);
+  if (!candidatos.length || cabe < 3) return `${PREFIJO_OFV}${num}${ext}`.slice(-LARGO_MAX_NOMBRE_MIGRUP);
+  const nombre = candidatos.find((c) => c.length <= cabe) || candidatos[candidatos.length - 1].slice(0, cabe).trim();
+  return `${PREFIJO_OFV}${nombre} ${num}${ext}`;
+}
+
+/** ¿Este nombre de MiGrup («OFV-… 2837.pdf», «OFV-… 2837B.pdf») es del contrato `codigo`? */
+export function esNombreOfvDe(codigo, nombre) {
+  const num = numeroCorto(codigo);
+  if (!num) return false;
+  const n = num.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^${PREFIJO_OFV}(?:.+ )?${n}(?:[A-Z]|-\\d+)?\\.pdf$`).test(String(nombre || ''));
+}
+
 /** Nombre de archivo legible para descargas y adjuntos. `etapa`: «firmado», «aceptado», «borrador»… */
 export function nombreArchivoContrato({ codigo, cliente, etapa } = {}) {
   const limpio = (s) => String(s || '').replace(/[\\/:*?"<>|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();

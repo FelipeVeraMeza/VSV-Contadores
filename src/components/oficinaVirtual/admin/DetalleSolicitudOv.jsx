@@ -85,7 +85,8 @@ export default function DetalleSolicitudOv({ id, onCerrar, onCambio }) {
       onClick={() => window.confirm('Se buscará el contrato en MiGrup.\n\n• Si ya está, queda ligado al expediente y NO se reenvía.\n• Si no está, se vuelve a enviar: Matías lo firma con su certificado y al cliente le llega el correo de MiGrup.\n\n¿Seguir?')
         && hacer('revisarMigrup', () => ovAdmin.revisarMigrup(sid, id), (r) => (r.encontrado
           ? `Estaba en MiGrup («${r.estado || '?'}»): quedó ligado, no se reenvió`
-          : r.reenviado ? 'No estaba en MiGrup: se volvió a enviar' : `No estaba en MiGrup y el reenvío falló: ${r.motivo || 'revisa el historial'}`))}>
+          : r.esperaPago ? 'No estaba en MiGrup. Todavía no paga: sube a MiGrup solo cuando pague'
+            : r.reenviado ? 'No estaba en MiGrup: se volvió a enviar' : `No estaba en MiGrup y el reenvío falló: ${r.motivo || 'revisa el historial'}`))}>
       {ocupado === 'revisarMigrup' ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />} Revisar en MiGrup</button>,
     s.estado === 'aceptada' && <button key="migrup" disabled={!!ocupado} className={BTN.secundario} onClick={() => hacer('migrup', () => ovAdmin.migrupEnviado(sid, id), () => 'Marcada como enviada a MiGrup')}>{ocupado === 'migrup' ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Marcar enviado a MiGrup</button>,
     ['aceptada', 'en_firma'].includes(s.estado) && <button key="firmado" disabled={!!ocupado} className={BTN.primario} onClick={() => archivo.current?.click()}>{ocupado === 'firmado' ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />} Subir PDF firmado</button>,

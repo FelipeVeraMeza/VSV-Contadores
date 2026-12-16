@@ -64,7 +64,8 @@ export const revisarMigrup = async (req, res) => {
     const r = await revisarEnMigrup(org(req), req.params.id, usuario(req));
     await bitacora(req, 'migrup_revisar', null, r.encontrado
       ? `revisado en MiGrup: estaba («${r.estado || '?'}»), ligado sin reenviar`
-      : `revisado en MiGrup: no estaba; reenvío ${r.reenviado ? 'hecho' : `fallido (${r.motivo || '?'})`}`);
+      : r.esperaPago ? 'revisado en MiGrup: no estaba; sube cuando el cliente pague'
+        : `revisado en MiGrup: no estaba; reenvío ${r.reenviado ? 'hecho' : `fallido (${r.motivo || '?'})`}`);
     return res.json({ success: true, ...r });
   } catch (e) { return responderError(res, e, 'revisar en MiGrup'); }
 };

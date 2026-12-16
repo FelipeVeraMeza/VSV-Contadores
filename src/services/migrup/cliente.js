@@ -197,6 +197,25 @@ export function clienteMigrup({ llamar, esperar = dormir }) {
       return mismos[0] || null;
     },
 
+    /**
+     * ANULAR UN DOCUMENTO (16-12-2026). La misma llamada del botón «Cancelar»
+     * del panel de MiGrup (leída en su código ese día): `{ idDocumento,
+     * idUsuario, mantenerDoc }`, con el usuario como texto, igual que la página.
+     * `mantenerDoc: true` = el interruptor en «Mantener documento»: queda en la
+     * cuenta como «Cancelado», y así se puede comprobar. La respuesta no trae
+     * nada que sirva: quien llama vuelve a listar y mira el estado.
+     */
+    async anular(idDocumento) {
+      if (!usuarioId) throw new ErrorMigrup('Falta entrar a MiGrup antes de anular.');
+      const id = String(idDocumento ?? '').trim();
+      if (!id) throw new ErrorMigrup('Falta el documento que se quiere anular.');
+      await pedir('ProcesoFirma/CancelarSolicitud', {
+        idDocumento: /^\d+$/.test(id) ? Number(id) : id,
+        idUsuario: String(usuarioId),
+        mantenerDoc: true,
+      });
+    },
+
     /** El PDF del documento tal como está en MiGrup (firmado, si ya terminó). */
     async descargar(idDocumento) {
       const r = await pedir('Dashboard/GetFile', { idDocumento });

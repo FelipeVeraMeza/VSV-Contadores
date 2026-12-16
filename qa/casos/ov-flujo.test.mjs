@@ -481,13 +481,17 @@ describe('Devolución (RF-12)', () => {
     assert.ok(enviados.slice(antes).some((m) => /devolución/i.test(m.subject)));
   });
   test('F48 C · pedirla dos veces: 409', async () => falla(sol.solicitarDevolucion(token, CUENTA, { hoy, festivos: new Set() }), 409, /Ya pediste/));
-  test('F49 P · en firma: además, la tarea de anular en MiGrup', async () => {
+  // 16-12-2026: el robot lo anula solo; si no puede (acá, sin claves de MiGrup), queda la tarea.
+  test('F49 P · en firma: se intenta anular en MiGrup y, si no se puede, queda la tarea', async () => {
     const t = await pagada('qa-devfirma@ejemplo.invalid');
     const v = await sol.guardarDatos(t, DATOS_EMPRESA, { hoy });
     await sol.aceptar(t, { sha256: v.borrador.sha256 }, { hoy, emitir: async () => {} });
     const s = await fila(t);
     await adm.migrupEnviado(org, s.id, EQUIPO);
-    await sol.solicitarDevolucion(t, CUENTA, { hoy, festivos: new Set() });
+    const { anularContratoEnMigrup } = await import('../../src/services/ov/firmaMigrup.js');
+    let intento = null;
+    await sol.solicitarDevolucion(t, CUENTA, { hoy, festivos: new Set(), anularMigrup: (sid, o) => { intento = anularContratoEnMigrup(sid, o, { credenciales: () => ({}), modoPrueba: false }); return intento; } });
+    await new Promise((r) => setImmediate(r)); await intento;
     assert.equal((await tareas(`%${s.codigo}: anular el documento en MiGrup%`)).length, 1);
     // Y la factura que no alcanzó a salir ya no sale.
     assert.equal((await fila(t)).doc_estado, 'tarea_manual');

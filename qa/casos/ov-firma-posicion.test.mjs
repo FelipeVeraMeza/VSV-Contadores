@@ -210,3 +210,28 @@ describe('Nombre del contrato con el cliente', async () => {
     assert.match(h, /^inline; filename="PENALOLEN - Contrato\.pdf"; filename\*=UTF-8''PE%C3%91ALOL%C3%89N/);
   });
 });
+
+// «OFV-» + RAZÓN SOCIAL (16-12-2026, Felipe): en MiGrup se ve de quién es.
+test('N10 «OFV-» + razón social + número, en 20 caracteres con el .pdf', async () => {
+  const { nombreOfvMigrup, esNombreOfvDe } = await import('../../src/lib/ovNombreArchivo.js');
+  const casos = {
+    'FERNANDO FERRUZOLA CONSTRUCCIONES SPA': /^OFV-FERNAND 2837\.pdf$/,
+    'TRANSPORTES MPC SPA': /^OFV-.+ 2837\.pdf$/,
+    'MR. PASTA SPA': /^OFV-MR 2837\.pdf$/,
+  };
+  for (const [cliente, forma] of Object.entries(casos)) {
+    const n = nombreOfvMigrup('OV-2026-2837', cliente);
+    assert.ok(n.length <= 20, `${n} pasa de 20`); assert.match(n, forma);
+    assert.ok(esNombreOfvDe('OV-2026-2837', n));
+    assert.ok(!esNombreOfvDe('OV-2026-0837', n) && !esNombreOfvDe('OV-2026-28370', n));
+  }
+  // Corregido: una letra por versión, y sigue siendo del mismo contrato.
+  const v2 = nombreOfvMigrup('OV-2026-2837', 'FERNANDO FERRUZOLA CONSTRUCCIONES SPA', { version: 2 });
+  assert.match(v2, /^OFV-.+ 2837B\.pdf$/); assert.ok(v2.length <= 20); assert.ok(esNombreOfvDe('OV-2026-2837', v2));
+  // Persona natural: por apellido. Sin cliente: solo el número. Prueba: «P».
+  assert.match(nombreOfvMigrup('OV-2026-2837', 'MARIA TERESA CASTRO NUÑEZ', { persona: true }), /^OFV-CASTRO.* 2837\.pdf$/);
+  assert.equal(nombreOfvMigrup('OV-2026-2837', ''), 'OFV-2837.pdf');
+  assert.match(nombreOfvMigrup('PRUEBA-2026-0601', 'TRANSPORTES MPC SPA'), / P0601\.pdf$/);
+  // Una renovación del mismo cliente no se llama igual.
+  assert.notEqual(nombreOfvMigrup('OV-2026-2837', 'MR. PASTA SPA'), nombreOfvMigrup('OV-2027-9120', 'MR. PASTA SPA'));
+});
