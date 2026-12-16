@@ -174,6 +174,10 @@ describe('Excel y mensaje', () => {
     const m = mensajeRenta({ anio: 2027, enlace: 'https://x/formulario-renta', razonSocial: 'ALFA SPA' });
     assert.ok(m.includes('https://x/formulario-renta') && m.includes('Operación Renta 2026') && m.includes('diciembre de 2026') && m.includes('ALFA SPA'));
     assert.ok(!m.includes('2027'), 'al cliente se le habla de la Renta 2026, no del año tributario');
+    // Sin clave en el link, le dice que se la van a pedir; con clave, no hace falta.
+    assert.match(m, /clave de acceso/);
+    const conClave = mensajeRenta({ anio: 2027, enlace: 'https://x/formulario-renta?rut=76111111-6&clave=ABCD2345', razonSocial: 'ALFA SPA' });
+    assert.ok(!/clave de acceso/.test(conClave));
   });
 });
 

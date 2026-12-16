@@ -7,17 +7,17 @@
 // tenemos; lo escrito se guarda como borrador en este navegador (sin claves);
 // «lo abrió» se anota cuando el cliente empieza a escribir.
 //
-// 15-12-2026: UN PAGO = UN AÑO TRIBUTARIO. El cliente del CRM llena el año de
-// su clave (la del correo al pagar); la externa elige qué año declara y deja
-// pendiente uno solo. El año se ve arriba, bajo el título.
+// 16-12-2026: LA PRIMERA PREGUNTA ES EL AÑO. Elige uno o varios (renta del año
+// pasado hacia atrás) y llena UN formulario por año, uno tras otro. El cliente
+// del CRM solo marca los años que pagó; la externa, cualquiera.
 import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Info, Loader2 } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Info, Loader2 } from 'lucide-react';
 import { API_BASE_URL } from '../../../config.js';
 import ChatRenta from './ChatRenta';
 import { cleanRut, formatRut, validateRut } from '@/lib/rut';
 import {
-  MAX_ARRIENDOS, MAX_INGRESOS, MAX_SOCIOS, TIPOS_INGRESO, ayudaRenta, leerMonto, nombreAnioTributario, validarRenta,
+  MAX_ARRIENDOS, MAX_INGRESOS, MAX_SOCIOS, TIPOS_INGRESO, ayudaRenta, leerMonto, validarRenta,
 } from '@/lib/rentaFormulario';
 import { REGIMENES, TIPOS_CONTABILIDAD, claveLegible, leerClaveAcceso, validarExterna } from '@/lib/rentaServicio';
 
@@ -60,6 +60,14 @@ const guardarBorrador = (rut, anio, f) => {
 const borrarBorrador = (rut, anio) => {
   try { localStorage.removeItem(llaveBorrador(rut, anio)); } catch { /* nada que borrar */ }
 };
+// Al pasar al año siguiente sigue lo que no cambia de un año a otro; las cifras, no.
+const paraOtroAnio = (f) => ({
+  ...VACIO,
+  correo: f.correo, rutRepresentante: f.rutRepresentante, repEsSocio: f.repEsSocio, cantidadSocios: f.cantidadSocios,
+  socios: (f.socios || []).map((s) => ({ rut: s.rut || '' })),
+  razonSocial: f.razonSocial, contabilidadSimplePyme: f.contabilidadSimplePyme, fechaInicioActividades: f.fechaInicioActividades,
+  tipoContabilidad: f.tipoContabilidad, regimenTributario: f.regimenTributario,
+});
 
 const llamar = async (ruta, cuerpo) => {
   let r;
@@ -139,6 +147,49 @@ const Conocido = ({ label, valor, abierto, onCambiar, onDejar, children }) => (a
   </div>
 ));
 
+// LOS AÑOS QUE DECLARA · 16-12-2026: lista desplegable, uno o varios. Cada año
+// marcado se llena y se envía aparte. Los no pagados (clientes del CRM) no se marcan.
+const SelectorAnios = ({ todos, permitidos, envios, valor, onChange }) => {
+  const [abierto, setAbierto] = useState(false);
+  const caja = useRef(null);
+  useEffect(() => {
+    if (!abierto) return undefined;
+    const fuera = (ev) => { if (!caja.current?.contains(ev.target)) setAbierto(false); };
+    document.addEventListener('mousedown', fuera);
+    return () => document.removeEventListener('mousedown', fuera);
+  }, [abierto]);
+  const alternar = (a) => onChange(valor.includes(a) ? valor.filter((x) => x !== a) : [...valor, a].sort((x, y) => y - x));
+  return (
+    <div ref={caja} className="relative">
+      <button id="anioTributario" type="button" aria-haspopup="listbox" aria-expanded={abierto} onClick={() => setAbierto((v) => !v)}
+        className={`${CAMPO} flex items-center justify-between text-left`}>
+        <span className={valor.length ? '' : 'text-slate-400'}>
+          {valor.length ? valor.map((a) => `Renta ${a - 1}`).join(', ') : 'Elige uno o más años'}
+        </span>
+        <ChevronDown size={18} className={`shrink-0 text-slate-500 transition-transform ${abierto ? 'rotate-180' : ''}`} aria-hidden />
+      </button>
+      {abierto && (
+        <ul role="listbox" aria-multiselectable="true" className="absolute left-0 right-0 z-30 mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+          {todos.map((a) => {
+            const puede = permitidos.includes(a);
+            const marcado = valor.includes(a);
+            return (
+              <li key={a} role="option" aria-selected={marcado} aria-disabled={!puede}>
+                <label className={`flex items-center gap-3 px-3 py-2.5 text-[15px] ${puede ? 'cursor-pointer hover:bg-slate-50' : 'cursor-not-allowed text-slate-400'}`}>
+                  <input type="checkbox" checked={marcado} disabled={!puede} onChange={() => alternar(a)} className="h-4 w-4 accent-[#199b4d]" />
+                  <span className="flex-1">Renta {a - 1} <span className="text-[13px] text-slate-500">· año tributario {a}</span></span>
+                  {!puede && <span className="text-[12px]">No contratado</span>}
+                  {puede && envios?.[a] && <span className="text-[12px] text-[#158240]">Enviado</span>}
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+};
+
 const Seccion = ({ titulo, children }) => (
   <section className={`space-y-4 ${TARJETA}`}>
     <h2 className="text-[17px] font-semibold text-slate-900">{titulo}</h2>
@@ -147,10 +198,10 @@ const Seccion = ({ titulo, children }) => (
 );
 
 export default function FormularioRenta() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [rut, setRut] = useState(() => formatRut(params.get('rut') || ''));
   // LA CLAVE DE ACCESO (10-12-2026): viene en el link del correo y entra
-  // directo; si se sale, la escribe junto al RUT. Las rentas antiguas no tienen.
+  // directo; si se sale, la escribe junto al RUT. Sin clave no se entra (16-12-2026).
   const [acceso, setAcceso] = useState(() => claveLegible(params.get('clave') || ''));
   const [pideClave, setPideClave] = useState(false);
   const [empresa, setEmpresa] = useState(null);
@@ -166,6 +217,9 @@ export default function FormularioRenta() {
   // Corregir un envío: { correo (tapado), codigo, error } desde que se pidió el código.
   const [verif, setVerif] = useState(null);
   const [recuperado, setRecuperado] = useState(false);
+  // Los años marcados (tributarios, de mayor a menor). abierta.anio es el que se está llenando.
+  const [seleccion, setSeleccion] = useState([]);
+  const [hecho, setHecho] = useState('');
   // ¿Ya escribió algo? Recién ahí se anota «lo empezó» y se guarda el borrador.
   const tocado = useRef(false);
 
@@ -175,9 +229,8 @@ export default function FormularioRenta() {
     return () => { document.title = previo; };
   }, []);
 
-  // abierta.anio: el año tributario que se llena. Al cliente del CRM se lo da
-  // su clave (un pago = un año); la externa lo elige (15-12-2026).
   const abierta = empresa || externa;
+  const setAbierta = externa ? setExterna : setEmpresa;
   useEffect(() => {
     if (abierta?.anio && !listo && tocado.current) guardarBorrador(rut, abierta.anio, f);
   }, [f]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -193,25 +246,36 @@ export default function FormularioRenta() {
     setAviso(''); setOcupado(true);
     try {
       const d = await llamar('/empresa', { rut, clave: leerClaveAcceso(acceso) || undefined });
+      // Parte marcado el año de su clave; puede sumar los otros que pagó.
+      const anios = d.anios?.length ? d.anios : [d.anio];
       recuperar(d.anio);
-      setEmpresa(d);
+      setSeleccion([d.anio]);
+      setEmpresa({ ...d, anios, aniosTodos: d.aniosTodos?.length ? d.aniosTodos : anios, envios: d.envios || {} });
     } catch (e) {
       if (e.externa) {
-        // Con un año esperando el alta, ese queda fijo; si no, elige uno.
-        if (e.anio) recuperar(e.anio);
-        setExterna({ anio: e.anio || null, fijo: Boolean(e.anio), enviadoAt: e.enviadoAt, anios: e.anios || [], envios: e.envios || {} });
+        setSeleccion([]);
+        setExterna({ anio: null, enviadoAt: null, anios: e.anios || [], aniosTodos: e.anios || [], envios: e.envios || {} });
       }
       else if (e.pideClave) { setPideClave(true); setAviso(e.message); }
       else setAviso(e.message);
     } finally { setOcupado(false); }
   };
 
-  // La externa elige el año que declara. Lo escrito se queda; el borrador sigue al año.
-  const elegirAnio = (valor) => {
-    const anio = Number(valor) || null;
-    limpiar('anioTributario'); setAviso(''); setCorregir(false); setVerif(null);
-    if (anio && !tocado.current) recuperar(anio);
-    setExterna((x) => ({ ...x, anio, enviadoAt: (anio && x.envios?.[anio]) || null }));
+  // Pasa a llenar otro año: su borrador si lo hay; si no, lo que no cambia entre años.
+  const irAnio = (anio, envios = abierta.envios) => {
+    if (anio === abierta.anio) return;
+    setAviso(''); setErrores({}); setCorregir(false); setVerif(null); setCambiando({}); tocado.current = false;
+    const b = anio ? leerBorrador(rut, anio) : null;
+    setF(b || (anio ? paraOtroAnio(f) : f)); setRecuperado(Boolean(b));
+    setAbierta((x) => ({ ...x, anio, envios, enviadoAt: (anio && envios?.[anio]) || null }));
+  };
+
+  // La primera pregunta: qué años declara. Sigue con el que estaba, si sigue marcado.
+  const elegirAnios = (lista) => {
+    limpiar('anioTributario'); setHecho('');
+    setSeleccion(lista);
+    if (lista.includes(abierta.anio)) return;
+    irAnio(lista.find((a) => !abierta.envios?.[a]) || lista[0] || null);
   };
 
   // Llegó con el link del correo (RUT + clave): entra al tiro, sin escribir nada.
@@ -219,13 +283,19 @@ export default function FormularioRenta() {
   useEffect(() => {
     if (auto.current) return;
     auto.current = true;
+    // La clave no se queda en la barra ni en el historial (un computador compartido).
+    if (params.has('clave')) {
+      const sinClave = new URLSearchParams(params);
+      sinClave.delete('clave');
+      setParams(sinClave, { replace: true });
+    }
     if (validateRut(rut) && leerClaveAcceso(acceso).length === 8) buscar();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const otraEmpresa = () => {
     setEmpresa(null); setExterna(null); setF(VACIO); setErrores({}); setAviso(''); setCorregir(false); setListo(false); setRut('');
     setCambiando({}); setVerif(null); setRecuperado(false); tocado.current = false;
-    setAcceso(''); setPideClave(false);
+    setAcceso(''); setPideClave(false); setSeleccion([]); setHecho('');
   };
 
   const empezarDeCero = () => {
@@ -268,13 +338,21 @@ export default function FormularioRenta() {
     if (Object.keys(r.errores).length) { mostrarErrores(r.errores); return; }
     setErrores({}); setAviso(''); setOcupado(true);
     try {
-      // El año solo lo manda la externa: el del cliente del CRM lo decide su clave en el servidor.
+      // UN año por envío: el que se está llenando. El servidor revisa que esté pagado.
       await llamar(externa ? '/enviar-externa' : '/enviar', {
         rut, respuestas: f, corregir, clave: leerClaveAcceso(acceso) || undefined, ...(corregir && verif ? { codigo: verif.codigo } : {}),
-        ...(externa ? { anio: externa.anio } : {}),
+        anio: abierta.anio,
       });
       borrarBorrador(rut, abierta.anio);
-      setListo(true);
+      const envios = { ...abierta.envios, [abierta.anio]: new Date().toISOString() };
+      const siguiente = seleccion.find((a) => !envios[a]);
+      if (siguiente) {
+        irAnio(siguiente, envios);
+        setHecho(`Recibimos la Renta ${abierta.anio - 1}. Ahora completa la Renta ${siguiente - 1}.`);
+      } else {
+        setAbierta((x) => ({ ...x, envios }));
+        setListo(true);
+      }
       window.scrollTo(0, 0);
     } catch (e) {
       if (e.codigoInvalido) {
@@ -283,12 +361,10 @@ export default function FormularioRenta() {
       } else if (e.pideClave) {
         // La clave dejó de servir (la cambiaron, o se bloqueó): vuelve a pedirla. El borrador queda.
         setEmpresa(null); setCorregir(false); setPideClave(true); setAviso(e.message); window.scrollTo(0, 0);
-      } else if (e.otroAnio) {
-        // Ya dejó otro año esperando el alta: queda fijo en ese y se le dice por qué.
-        setExterna({ ...externa, anio: e.otroAnio, fijo: true, enviadoAt: externa.envios?.[e.otroAnio] || new Date().toISOString() });
-        setCorregir(false); setVerif(null); setAviso(e.message); window.scrollTo(0, 0);
-      } else if (e.yaEnviado && externa) setExterna({ ...externa, enviadoAt: new Date().toISOString() });
-      else if (e.yaEnviado) setEmpresa({ ...empresa, enviadoAt: new Date().toISOString() });
+      } else if (e.yaEnviado) {
+        const ahora = new Date().toISOString();
+        setAbierta((x) => ({ ...x, enviadoAt: ahora, envios: { ...x.envios, [x.anio]: ahora } }));
+      }
       else if (e.esCliente) { otraEmpresa(); setAviso(e.message); }
       else if (e.errores) mostrarErrores(e.errores);
       else setAviso(e.message);
@@ -303,7 +379,7 @@ export default function FormularioRenta() {
     tocado.current = true;
     if (empresa) {
       fetch(`${API_BASE_URL}/renta/publico/abrio`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rut, clave: leerClaveAcceso(acceso) || undefined }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rut, clave: leerClaveAcceso(acceso) || undefined, anio: empresa.anio }),
       }).catch(() => {});
     }
   };
@@ -444,16 +520,26 @@ export default function FormularioRenta() {
           </div>
         )}
 
-        {/* EL AÑO QUE DECLARA LA EXTERNA · 15-12-2026: uno solo. Con uno esperando el alta, ese queda fijo. */}
-        {externa && !listo && !externa.fijo && (
-          <div className={TARJETA}>
-            <Campo id="anioTributario" label="¿Qué año tributario quieres declarar?" error={errores.anioTributario}
-              ayuda="Cada año se contrata aparte. Si necesitas declarar más de uno, escríbenos por WhatsApp.">
-              <select id="anioTributario" value={externa.anio || ''} onChange={(e) => elegirAnio(e.target.value)} className={CAMPO}>
-                <option value="">Elige un año</option>
-                {externa.anios.map((a) => <option key={a} value={a}>{nombreAnioTributario(a)}</option>)}
-              </select>
+        {/* LA PRIMERA PREGUNTA · 16-12-2026: uno o varios años; un formulario por año. */}
+        {abierta && !listo && (
+          <div className={`space-y-3 ${TARJETA}`}>
+            <Campo id="anioTributario" label="¿Qué año de renta quieres declarar?" error={errores.anioTributario}
+              ayuda={empresa
+                ? 'Puedes marcar más de uno: llenarás un formulario por cada año. Los años que no contrataste salen bloqueados.'
+                : 'Puedes marcar más de uno: llenarás un formulario por cada año.'}>
+              <SelectorAnios todos={abierta.aniosTodos} permitidos={abierta.anios} envios={abierta.envios} valor={seleccion} onChange={elegirAnios} />
             </Campo>
+            {seleccion.length > 1 && (
+              <div className="flex flex-wrap gap-2" role="tablist" aria-label="Año que estás llenando">
+                {seleccion.map((a) => (
+                  <button key={a} type="button" role="tab" aria-selected={a === abierta.anio} onClick={() => { setHecho(''); irAnio(a); }}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[14px] ${a === abierta.anio ? 'border-[#199b4d] bg-[#199b4d]/10 font-semibold text-[#158240]' : 'border-slate-300 bg-white text-slate-700'}`}>
+                    {abierta.envios?.[a] && <CheckCircle2 size={15} aria-hidden />} Renta {a - 1}
+                  </button>
+                ))}
+              </div>
+            )}
+            {hecho && <p className="rounded-xl border border-[#199b4d]/25 bg-[#199b4d]/5 px-3 py-2 text-[14px] text-[#158240]" role="status">{hecho}</p>}
           </div>
         )}
 
@@ -461,6 +547,7 @@ export default function FormularioRenta() {
           <div className={`text-center ${TARJETA}`} role="status">
             <CheckCircle2 className="mx-auto mb-3 mt-3 h-12 w-12 text-[#199b4d]" />
             <h2 className="text-xl font-semibold">Recibimos tus respuestas</h2>
+            {seleccion.length > 1 && <p className="mt-1 text-[15px] text-slate-600">{seleccion.map((a) => `Renta ${a - 1}`).join(', ')}</p>}
             <p className="mt-2 text-[15px] text-slate-600">
               {externa ? 'Te contactaremos para coordinar tu Operación Renta.' : 'Si nos falta algo para tu declaración, te escribiremos.'}
             </p>

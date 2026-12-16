@@ -35,12 +35,15 @@ const copiarTexto = async (texto, titulo) => {
     } catch { toast({ variant: 'destructive', title: 'No se pudo copiar', description: texto }); }
 };
 export const copiarEnlace = (rut) => copiarTexto(enlaceFormulario(rut), 'Link copiado');
+// 16-12-2026: sin clave el cliente no entra. Con su renta pagada, el link ya la lleva.
+const enlaceDe = (cliente) => cliente?.linkCliente || enlaceFormulario(cliente?.rut);
+const copiarSuEnlace = (cliente) => copiarTexto(enlaceDe(cliente), cliente?.linkCliente ? 'Link con su clave copiado' : 'Link copiado (sin clave: ábrelo en su detalle)');
 
 /** WhatsApp con el mensaje escrito: al número del cliente si lo tenemos, o para elegir a quién. */
 const linkWhatsapp = (mensaje, telefono) => `https://wa.me/${numeroParaWhatsapp(telefono || '') || ''}?text=${encodeURIComponent(mensaje)}`;
 const primerCorreo = (c) => String(c || '').split(/[;,\s]+/).find((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)) || '';
 const linkCorreo = (mensaje, correo, anio) => `mailto:${primerCorreo(correo)}?subject=${encodeURIComponent(`Operación Renta ${anioDeLaRenta(anio)} · formulario`)}&body=${encodeURIComponent(mensaje)}`;
-const mensajeDe = (anio, cliente) => mensajeRenta({ anio, enlace: enlaceFormulario(cliente?.rut), razonSocial: cliente?.razonSocial });
+const mensajeDe = (anio, cliente) => mensajeRenta({ anio, enlace: enlaceDe(cliente), razonSocial: cliente?.razonSocial });
 
 export const usePanelRenta = (sid, anio) => useQuery({
     queryKey: ['renta-panel', anio], queryFn: () => panelRentaApi(sid, anio), enabled: !!sid,
@@ -396,7 +399,7 @@ export const ClientesRenta = ({ sid, data, anio, estado, onEstado, onAbrir }) =>
                                 </td>
                                 <td className="px-4 py-2 text-slate-600">{c.responsable || <span className="text-slate-400">—</span>}</td>
                                 <td className="whitespace-nowrap px-2 py-2 text-right">
-                                    <BotonIcono titulo="Copiar su link" onClick={() => copiarEnlace(c.rut)}><Copy size={15} /></BotonIcono>
+                                    <BotonIcono titulo="Copiar su link" onClick={() => copiarSuEnlace(c)}><Copy size={15} /></BotonIcono>
                                     <BotonIcono titulo="Enviar por WhatsApp" href={linkWhatsapp(mensajeDe(anio, c), c.telefono)}><MessageCircle size={15} /></BotonIcono>
                                     {primerCorreo(c.correo) && <BotonIcono titulo="Enviar por correo" href={linkCorreo(mensajeDe(anio, c), c.correo, anio)}><Mail size={15} /></BotonIcono>}
                                 </td>
@@ -599,14 +602,16 @@ export const DetalleRenta = ({ sid, cliente, anio, onCerrar }) => {
             toast({ title: 'Listo: quedó en la ficha', description: que });
         });
     };
-    const mensaje = mensajeDe(anio, cliente);
+    // El detalle le crea la clave si le faltaba: su link sirve aunque la lista aún no se refresque.
+    const conLink = { ...cliente, linkCliente: cliente.linkCliente || data?.contrato?.linkCliente || null };
+    const mensaje = mensajeDe(anio, conLink);
 
     return (
         <PanelLateral abierto onCerrar={onCerrar} titulo={cliente.razonSocial}
             subtitulo={<><span>{cliente.rut || 'Sin RUT'} · Renta {anioDeLaRenta(anio)}</span>{ESTADO_RENTA[cliente.estado] && <EtiquetaEstado info={ESTADO_RENTA[cliente.estado]} />}<MarcaGrupo grupo={cliente.grupo} /></>}
             acciones={
                 <div className="flex gap-1">
-                    {cliente.rut && <BotonIcono titulo="Copiar su link" onClick={() => copiarEnlace(cliente.rut)}><Copy size={15} /></BotonIcono>}
+                    {cliente.rut && <BotonIcono titulo="Copiar su link" onClick={() => copiarSuEnlace(conLink)}><Copy size={15} /></BotonIcono>}
                     <BotonIcono titulo="Enviar por WhatsApp" href={linkWhatsapp(mensaje, cliente.telefono)}><MessageCircle size={15} /></BotonIcono>
                     {primerCorreo(cliente.correo) && <BotonIcono titulo="Enviar por correo" href={linkCorreo(mensaje, cliente.correo, anio)}><Mail size={15} /></BotonIcono>}
                 </div>

@@ -66,7 +66,6 @@ export const enlaceFormularioRut = (rut, clave = null) =>
 // ---------------------------------------------------------------------------
 // Nace cuando la renta está contratada (al mandarle el formulario) y no cambia:
 // es la «clave infinita» del correo. Cifrada en renta_contrato.acceso_encrypted.
-// Una renta sin clave (las antiguas) se sigue abriendo con el RUT, como antes.
 export const nuevaClaveAcceso = () => Array.from({ length: 8 }, () => ALFABETO_CLAVE[randomInt(ALFABETO_CLAVE.length)]).join('');
 
 /** La clave de esa renta; la crea si está contratada y no tenía. null si no está contratada. */
@@ -78,34 +77,46 @@ export async function claveAccesoDe(db, { empresaId, anio }) {
   return k ? decrypt(k.acceso_encrypted) : null;
 }
 
-// Intentos fallidos por empresa: 10 por hora (además del límite por IP de la ruta).
+// Intentos fallidos (además del límite por IP de la ruta). 16-12-2026: se
+// cuentan por empresa Y por IP. Contados solo por empresa, cualquiera con el
+// RUT (que es público) tecleaba 10 claves malas y dejaba al cliente una hora
+// sin poder entrar. Ahora el bloqueo cae sobre quien se equivoca: 10 por hora
+// desde una IP. Y un tope por empresa, alto, frena a quien prueba desde muchas
+// IPs (31^8 claves posibles: 200 por hora no alcanzan ni para empezar).
 const fallosAcceso = new Map();
 const HORA_MS = 3600_000;
+const MAX_POR_IP = 10;
+const MAX_POR_EMPRESA = 200;
 export const _reiniciarAccesos = () => fallosAcceso.clear();
+const recientes = (llave, ahora) => (fallosAcceso.get(llave) || []).filter((t) => ahora - t < HORA_MS);
+const anotarFallo = (llave, ahora) => {
+  if (fallosAcceso.size > 20_000) {
+    for (const [k, v] of fallosAcceso) if (!v.some((t) => ahora - t < HORA_MS)) fallosAcceso.delete(k);
+  }
+  fallosAcceso.set(llave, [...recientes(llave, ahora), ahora].slice(-MAX_POR_EMPRESA));
+};
 
 /**
  * ¿Puede entrar, y a QUÉ AÑO? → { estado, anio }.
  *
  * 15-12-2026 · UN PAGO = UN AÑO TRIBUTARIO: la clave es de un contrato, y un
- * contrato es de un año. La clave que calza dice el año; no hay forma de
- * llenar otro año con ella (Simple Pyme: «pueden ponerse vivos, llenar 2 años
- * y pagar 1»).
- *   'libre'       la empresa no tiene ninguna renta con clave (las antiguas):
- *                 entra con el RUT, solo al año en curso, como antes.
- *   'ok'          la clave es de una renta pagada o contratada: entra a ESE año.
+ * contrato es de un año. Nunca se llena un año que no se pagó (Simple Pyme:
+ * «pueden ponerse vivos, llenar 2 años y pagar 1»). Cada envío es de UN año.
+ *   'ok'          la clave es de una renta pagada o contratada: entra a ESE año
+ *                 y a los otros que la empresa tenga pagados (`anios`).
  *   'cancelada'   la clave es de una renta que se canceló: no entra.
  *   'falta' | 'incorrecta' | 'bloqueado'
- * Si la empresa tiene ALGUNA renta con clave, sin clave no entra a ningún año:
- * pagar un año atrasado no deja llenar gratis el del año en curso.
+ * 16-12-2026: sin clave no entra NADIE, tampoco una empresa sin renta con clave.
+ * El RUT es público: con él solo se abría el formulario de cualquier cliente.
  */
-export async function revisarAcceso({ empresaId, clave, ahora = Date.now() }) {
+export async function revisarAcceso({ empresaId, clave, ip = null, ahora = Date.now() }) {
   const { rows } = await pool.query(
     `SELECT anio_tributario, estado, acceso_encrypted FROM renta_contrato
       WHERE empresa_id = $1 AND acceso_encrypted IS NOT NULL ORDER BY anio_tributario DESC`, [empresaId]);
-  if (!rows.length) return { estado: 'libre', anio: anioTributarioActual() };
-  const llave = String(empresaId);
-  const fallos = (fallosAcceso.get(llave) || []).filter((t) => ahora - t < HORA_MS);
-  if (fallos.length >= 10) return { estado: 'bloqueado', anio: null };
+  const deEmpresa = `e:${empresaId}`;
+  const deIp = `e:${empresaId}|ip:${ip || '?'}`;
+  if (recientes(deIp, ahora).length >= MAX_POR_IP
+    || recientes(deEmpresa, ahora).length >= MAX_POR_EMPRESA) return { estado: 'bloqueado', anio: null };
   const dada = leerClaveAcceso(clave);
   if (!dada) return { estado: 'falta', anio: null };
   const a = Buffer.from(dada);
@@ -114,9 +125,14 @@ export async function revisarAcceso({ empresaId, clave, ahora = Date.now() }) {
     const b = guardada ? Buffer.from(leerClaveAcceso(guardada)) : null;
     return b && a.length === b.length && timingSafeEqual(a, b);
   });
-  if (!k) { fallosAcceso.set(llave, [...fallos, ahora]); return { estado: 'incorrecta', anio: null }; }
-  fallosAcceso.delete(llave);
-  return { estado: ['pagada', 'contratada'].includes(k.estado) ? 'ok' : 'cancelada', anio: k.anio_tributario };
+  if (!k) { anotarFallo(deIp, ahora); anotarFallo(deEmpresa, ahora); return { estado: 'incorrecta', anio: null }; }
+  fallosAcceso.delete(deIp);
+  if (!['pagada', 'contratada'].includes(k.estado)) return { estado: 'cancelada', anio: k.anio_tributario };
+  // 16-12-2026: con la clave de un año entra; puede llenar los otros años que también pagó.
+  const { rows: pagados } = await pool.query(
+    `SELECT anio_tributario FROM renta_contrato
+      WHERE empresa_id = $1 AND estado IN ('pagada', 'contratada') ORDER BY anio_tributario DESC`, [empresaId]);
+  return { estado: 'ok', anio: k.anio_tributario, anios: pagados.map((r) => r.anio_tributario) };
 }
 
 const rutLegible = (cifrado) => { const r = cifrado ? decrypt(cifrado) : null; return r ? formatRut(r) : null; };
@@ -1061,6 +1077,7 @@ export async function filasPanel({ organizacionId, anio, visibles }) {
             h.tipo AS ultimo_tipo, h.texto AS ultimo_texto, h.created_at AS ultimo_at,
             rc.estado AS contrato_estado, rc.via, rc.precio_neto, rc.precio_base, rc.link_enviado_at, rc.pagado_at, rc.contratada_at,
             rc.doc_estado, rc.doc_folio, rc.doc_error, rc.etapa, rc.medio_pago,
+            CASE WHEN rc.estado IN ('pagada', 'contratada') THEN rc.acceso_encrypted END AS acceso_encrypted,
             pf.estado AS pago_estado, pf.commerce_order,
             CASE WHEN pf.estado = 'pendiente' AND (pf.vence_at IS NULL OR pf.vence_at > now()) THEN pf.url END AS link_url,
             ant.precio_neto AS precio_anterior
@@ -1088,11 +1105,15 @@ export async function filasPanel({ organizacionId, anio, visibles }) {
            OR (rc.id IS NULL AND e.contrato_renta IS TRUE)
            OR f.version IS NOT NULL OR a.n > 0 )
       ORDER BY e.razon_social`, [organizacionId || null, anio, visibles]);
-  return rows.map(({ rut_encrypted, contrato_renta, cliente_mensual, contrato_estado, precio_anterior, precio_base, ...c }) => {
+  return rows.map(({ rut_encrypted, acceso_encrypted, contrato_renta, cliente_mensual, contrato_estado, precio_anterior, precio_base, ...c }) => {
     const base = precioBaseRenta({ precioBase: precio_base, clienteMensual: cliente_mensual });
     const servicio = estadoServicio({ estado: contrato_estado === 'cancelada' ? null : contrato_estado, contratoRentaFicha: contrato_renta === true && !contrato_estado });
+    const rut = rutLegible(rut_encrypted);
+    const clave = acceso_encrypted ? decrypt(acceso_encrypted) : null;
     return {
-      ...c, precio_base: base, precio_de_lista: Boolean(precio_base), rut: rutLegible(rut_encrypted), clienteMensual: cliente_mensual, servicio,
+      ...c, precio_base: base, precio_de_lista: Boolean(precio_base), rut, clienteMensual: cliente_mensual, servicio,
+      // 16-12-2026: sin clave el cliente no entra; los botones del panel mandan el link con la suya.
+      linkCliente: clave && rut ? enlaceFormularioRut(rut, clave) : null,
       grupo: grupoServicio({ estado: servicio, clienteMensual: cliente_mensual }),
       linkVigente: Boolean(c.link_url),
       // El de la lista al mes de hoy; sin lista, el de este año si ya se mandó
@@ -1321,19 +1342,20 @@ export async function clavesAFicha({ formulario, usuario }) {
 export const hashRut = (rut) => generateHash(cleanRut(rut));
 
 /**
- * El último envío de cada externa del año (sin ficha todavía, o las ya
+ * El último envío de cada externa, por año (sin ficha todavía, o las ya
  * resueltas). anio null = de todos los años (15-12-2026: la externa elige el
  * año que declara, y el equipo tiene que ver también las de años atrasados).
+ * 16-12-2026: puede declarar varios años; cada año es una fila aparte.
  */
 export async function externasDelAnio({ organizacionId, anio, soloPendientes = false }) {
   const { rows } = await pool.query(
-    `SELECT DISTINCT ON (f.rut_hash) f.id, f.rut_hash, f.rut_encrypted, f.razon_social, f.version, f.datos, f.created_at,
+    `SELECT DISTINCT ON (f.rut_hash, f.anio_tributario) f.id, f.rut_hash, f.rut_encrypted, f.razon_social, f.version, f.datos, f.created_at,
             f.anio_tributario, f.alta_estado, f.alta_at, f.alta_por, f.empresa_id, f.claves_encrypted IS NOT NULL AS envio_claves
        FROM renta_formulario f
       WHERE f.organizacion_id IS NOT DISTINCT FROM $1::uuid AND ($2::smallint IS NULL OR f.anio_tributario = $2)
         AND f.alta_estado IS NOT NULL
         AND ($3::boolean IS NOT TRUE OR f.alta_estado = 'por_dar_de_alta')
-      ORDER BY f.rut_hash, f.created_at DESC, f.version DESC`, [organizacionId || null, anio ?? null, soloPendientes]);
+      ORDER BY f.rut_hash, f.anio_tributario, f.created_at DESC, f.version DESC`, [organizacionId || null, anio ?? null, soloPendientes]);
   return rows.map(({ rut_encrypted, rut_hash, ...r }) => ({ ...r, rut: rutLegible(rut_encrypted) }))
     .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
 }
@@ -1387,25 +1409,34 @@ export async function darDeAltaExterna({ organizacionId, formularioId, usuario }
       const claves = f.claves_encrypted ? JSON.parse(decrypt(f.claves_encrypted) || '{}') : {};
       clavesPasadas = await pasarClavesAFicha(c, { empresaId, claves });
     }
-    // Sus envíos pasan a la ficha, numerados después de los que ya tuviera.
-    await c.query(
+    // Sus envíos (de TODOS los años) pasan a la ficha, numerados después de los que ya tuviera.
+    const { rows: movidos } = await c.query(
       `UPDATE renta_formulario r
           SET empresa_id = $1, alta_estado = 'dada_de_alta', alta_at = now(), alta_por = $4,
               version = r.version + COALESCE((SELECT max(x.version) FROM renta_formulario x
                                                WHERE x.empresa_id = $1 AND x.anio_tributario = r.anio_tributario), 0)
-        WHERE r.rut_hash = $2 AND r.organizacion_id IS NOT DISTINCT FROM $3::uuid AND r.empresa_id IS NULL`,
+        WHERE r.rut_hash = $2 AND r.organizacion_id IS NOT DISTINCT FROM $3::uuid AND r.empresa_id IS NULL
+        RETURNING r.anio_tributario, r.created_at`,
       [empresaId, f.rut_hash, organizacionId || null, nombre(usuario)]);
     if (clavesPasadas.length) {
       await quitarClavesPasadas(c, { empresaId, anio: f.anio_tributario, tipos: clavesPasadas, usuario });
     }
-    await contratoBloqueado(c, { organizacionId, empresaId, anio: f.anio_tributario });
-    const ctx = { organizacionId, empresaId, anio: f.anio_tributario };
-    await anotarEvento(c, { ...ctx, tipo: 'envio', texto: 'Envió el formulario de externas (antes de tener ficha)', en: f.created_at });
-    await anotarEvento(c, {
-      ...ctx, tipo: 'servicio', usuario,
-      texto: existe ? `Ya estaba en el CRM como «${existe.razon_social}»: sus respuestas quedaron en esa ficha. Renta por contratar.`
-        : `Dada de alta en el CRM desde el formulario de externas: sin plan mensual y sin F29. Renta por contratar.${clavesPasadas.length ? ` Claves del SII en la ficha: ${clavesPasadas.map(nombreClave).join(' y ')}.` : ''}`,
-    });
+    // 16-12-2026: una externa puede declarar varios años; cada uno queda con su contrato y su historial.
+    const ultimoEnvio = new Map();
+    for (const m of movidos) {
+      const antes = ultimoEnvio.get(m.anio_tributario);
+      if (!antes || m.created_at > antes) ultimoEnvio.set(m.anio_tributario, m.created_at);
+    }
+    for (const [anio, en] of ultimoEnvio) {
+      await contratoBloqueado(c, { organizacionId, empresaId, anio });
+      const ctx = { organizacionId, empresaId, anio };
+      await anotarEvento(c, { ...ctx, tipo: 'envio', texto: 'Envió el formulario de externas (antes de tener ficha)', en });
+      await anotarEvento(c, {
+        ...ctx, tipo: 'servicio', usuario,
+        texto: existe ? `Ya estaba en el CRM como «${existe.razon_social}»: sus respuestas quedaron en esa ficha. Renta por contratar.`
+          : `Dada de alta en el CRM desde el formulario de externas: sin plan mensual y sin F29. Renta por contratar.${clavesPasadas.length && anio === f.anio_tributario ? ` Claves del SII en la ficha: ${clavesPasadas.map(nombreClave).join(' y ')}.` : ''}`,
+      });
+    }
     return { empresaId, yaExistia: Boolean(existe), clavesPasadas };
   });
 }
@@ -1414,13 +1445,16 @@ export async function descartarExterna({ organizacionId, formularioId, motivo, u
   const m = String(motivo || '').trim().slice(0, 300);
   if (m.length < 3) throw new ErrorRenta('Escribe por qué se descarta.');
   const { rows: [f] } = await pool.query(
-    `SELECT rut_hash, alta_estado FROM renta_formulario WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
+    `SELECT rut_hash, anio_tributario, alta_estado FROM renta_formulario WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`,
     [formularioId, organizacionId || null]);
   if (!f?.alta_estado) throw new ErrorRenta('Ese formulario no existe.', 404);
   if (f.alta_estado !== 'por_dar_de_alta') throw new ErrorRenta('Esa externa ya fue resuelta.', 409);
+  // 16-12-2026: solo ESE año. Una externa puede mandar varios años (uno por
+  // formulario) y descartar uno —repetido, de prueba— no borra los otros.
   await pool.query(
     `UPDATE renta_formulario SET alta_estado = 'descartada', alta_at = now(), alta_por = $3
-      WHERE rut_hash = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid AND empresa_id IS NULL`,
-    [f.rut_hash, organizacionId || null, `${nombre(usuario)}: ${m}`]);
+      WHERE rut_hash = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid AND empresa_id IS NULL
+        AND anio_tributario = $4`,
+    [f.rut_hash, organizacionId || null, `${nombre(usuario)}: ${m}`, f.anio_tributario]);
   return { descartada: true };
 }

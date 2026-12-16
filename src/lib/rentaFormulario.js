@@ -264,6 +264,8 @@ export const mensajeRenta = ({ anio, enlace, razonSocial = null }) => [
   'Hola, ¿cómo estás?',
   `Estamos preparando la Operación Renta ${anio - 1}${razonSocial ? ` de ${razonSocial}` : ''}. Para hacerla necesitamos que completes este formulario con los datos de enero a diciembre de ${anio - 1}:`,
   enlace,
+  // 16-12-2026: un cliente sin clave en el link no entra; que sepa cuál es.
+  ...(/[?&]clave=/.test(String(enlace)) ? [] : ['Si ya contrataste tu renta con nosotros, te pedirá la clave de acceso que te llegó por correo. Si no la encuentras, respóndenos por aquí y te la mandamos.']),
   'Toma unos 5 minutos. Si tienes dudas, respóndenos por aquí.',
   'Equipo Simple Pyme',
 ].join('\n\n');
@@ -328,7 +330,7 @@ export const filaExcelRenta = (r, maxSocios = 4) => {
 // ejemplo, para que el cliente no se pierda. La llave es el id del campo sin el
 // número del socio (retiros1 → retiros). El equipo corrige los textos ACÁ.
 export const AYUDA_RENTA = {
-  anioTributario: { que: 'El año en que se presenta la declaración de renta (F22) al SII. Declara lo que pasó en la empresa el año anterior.', poner: 'El año que quieres declarar. Cada año se contrata aparte: si necesitas más de uno, escríbenos por WhatsApp.', ejemplo: 'Año tributario 2027 = los datos de enero a diciembre de 2026' },
+  anioTributario: { que: 'El año de los datos que declaras. La Renta 2026 son las cifras de enero a diciembre de 2026 y se presenta al SII en abril de 2027 (año tributario 2027).', poner: 'Uno o varios años. Por cada año llenas un formulario aparte, con las cifras de ese año.', ejemplo: 'Renta 2026 y Renta 2025 → dos formularios' },
   razonSocial: { que: 'El nombre legal de la empresa, tal como aparece en el SII.', poner: 'El nombre completo, con SpA, Ltda. o EIRL al final.', ejemplo: 'Constructora Los Andes SpA' },
   correo: { que: 'El correo donde te escribimos sobre tu renta.', poner: 'Uno que revises seguido. Puede ser personal o de la empresa.', ejemplo: 'contacto@miempresa.cl' },
   claveEmpresa: { que: 'La clave con que la empresa entra a sii.cl (no la del banco).', poner: 'La usamos para revisar sus documentos y presentar la declaración. Se guarda cifrada.' },

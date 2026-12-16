@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 // Database
 import { pool } from "./database/db.js";
 import { requireSession, requireAdmin , requireModulo } from './middleware/auth.js';
+import { requireCarteraCompleta } from './utils/scope.js';
 
 // Routes
 import authRoutes from './routes/auth.routes.js';
@@ -190,13 +191,13 @@ app.use("/api/dte-consulta", apiLimiter, dteConsultaRoutes);
 // cada movimiento escribe un asiento: el mismo candado de módulo (03-10-2026).
 app.use("/api/caja", apiLimiter, requireSession, requireModulo('contabilidad'), cajaRoutes);
 app.use('/api/credenciales', apiLimiter, credencialesRoutes);
-app.use('/api/cobros', apiLimiter, requireSession, requireModulo('facturacion'), cobrosRoutes);
+app.use('/api/cobros', apiLimiter, requireSession, requireModulo('facturacion'), requireCarteraCompleta, cobrosRoutes);
 // FLOW · 06-10-2026. /api/flow son los avisos de Flow y la vuelta del cliente:
 // públicos a propósito (ver flow.routes.js). /api/conciliacion es la bandeja de
 // pagos por aprobar: quien factura es quien concilia.
 app.use('/api/flow', apiLimiter, flowRoutes);
 app.use('/api/tesoreria', apiLimiter, requireSession, tesoreriaRoutes);
-app.use('/api/conciliacion', apiLimiter, requireSession, requireModulo('facturacion'), conciliacionRoutes);
+app.use('/api/conciliacion', apiLimiter, requireSession, requireModulo('facturacion'), requireCarteraCompleta, conciliacionRoutes);
 // DECLARACIONES MENSUALES · 20-10-2026. El F29 cuelga de Contabilidad y Previred
 // de Remuneraciones: quien no ve esos módulos tampoco ve sus declaraciones.
 app.use('/api/iva', apiLimiter, requireSession, requireModulo('contabilidad'), ivaRoutes);
@@ -208,7 +209,7 @@ app.use('/api/ov/publico', apiLimiter, ovPublicoRoutes);
 app.use('/api/ov', apiLimiter, requireSession, requireModulo('crm'), ovRoutes);
 // Correos personalizados a un conjunto de clientes. Va bajo el módulo `crm`
 // porque se escribe a la cartera, no a los documentos tributarios.
-app.use('/api/correos', apiLimiter, requireSession, requireModulo('crm'), correosRoutes);
+app.use('/api/correos', apiLimiter, requireSession, requireModulo('crm'), requireCarteraCompleta, correosRoutes);
 
 // Desuscripción: PÚBLICA a propósito, sin `requireSession`. Quien pulsa
 // «cancelar suscripción» al pie de un correo es un cliente que no tiene cuenta

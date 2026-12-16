@@ -17,9 +17,9 @@ const ids = {};
 const USUARIO = '33333333-3333-4333-8333-333333333333';
 const user = { usuarioId: USUARIO, nombre: 'QA Renta', rol: 'Administrador', organizacionId: ORG };
 
-const llamar = async (fn, { body = {}, query = {}, params = {}, usuario = user } = {}) => {
+const llamar = async (fn, { body = {}, query = {}, params = {}, usuario = user, ip = '127.0.0.1' } = {}) => {
   const res = { statusCode: 200, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
-  await fn({ user: usuario, body, query, params, ip: '127.0.0.1' }, res);
+  await fn({ user: usuario, body, query, params, ip }, res);
   return res;
 };
 
@@ -359,11 +359,13 @@ describe('Externas: un solo link; si el RUT no está, el formulario largo', () =
   };
   before(async () => { FC = await import('../../src/controllers/rentaFormulario.controllers.js'); });
 
-  test('un RUT de cliente entra al formulario de siempre, con lo de la ficha tapado', async () => {
-    const r = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76.111.111-6' }, usuario: null });
+  test('un RUT de cliente entra al formulario de siempre (con su clave), con lo de la ficha tapado', async () => {
+    const clave = await S.claveAccesoDe(pg.pool, { empresaId: ids.interna, anio });
+    const r = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76.111.111-6', clave }, usuario: null });
     assert.equal(r.statusCode, 200);
     assert.equal(r.body.razonSocial, 'INTERNA MENSUAL SPA');
     assert.equal(r.body.correo, 'cl•••@qa.cl');
+    assert.deepEqual(r.body.anios, [anio]);
   });
 
   test('un RUT que no está: avisa que es externa (y no crea nada)', async () => {
@@ -459,8 +461,11 @@ describe('Externas: un solo link; si el RUT no está, el formulario largo', () =
     ids.externaAlta = empresaId;
   });
 
-  test('ya dada de alta: el RUT entra al formulario normal y no sale en «por dar de alta»', async () => {
-    assert.equal((await llamar(FC.buscarEmpresaRenta, { body: { rut: RUT_NUEVO }, usuario: null })).statusCode, 200);
+  test('ya dada de alta: el RUT va al formulario normal (pide clave, no el largo) y no sale en «por dar de alta»', async () => {
+    const b = await llamar(FC.buscarEmpresaRenta, { body: { rut: RUT_NUEVO }, usuario: null });
+    assert.equal(b.statusCode, 403);
+    assert.equal(b.body.pideClave, true);
+    assert.equal(b.body.externa, undefined);
     const r = await llamar(FC.panelRenta, { query: { anio } });
     assert.ok(!r.body.externas.some((x) => x.razon_social === 'EXTERNA NUEVA SPA'));
     // En el panel aparece (envió el formulario) y todavía sin contrato.
@@ -495,6 +500,18 @@ describe('Externas: un solo link; si el RUT no está, el formulario largo', () =
     assert.ok(!r.body.externas.some((x) => x.razon_social === 'SPAM SPA'));
   });
 
+  test('16-12-2026 · descartar el formulario de un año deja vivos los otros años de esa externa', async () => {
+    const RUT = '78777777-5';
+    const hash = crypto.generateHash(RUT);
+    for (const a of [anio, anio - 1]) {
+      assert.equal((await llamar(FC.enviarFormularioExterna, { body: { rut: RUT, anio: a, respuestas: { ...respuestas, razonSocial: 'DOS AÑOS EXT SPA' } }, usuario: null })).statusCode, 201);
+    }
+    const [viejo] = await pg.sql(`SELECT id FROM renta_formulario WHERE rut_hash = $1 AND anio_tributario = $2`, [hash, anio - 1]);
+    assert.equal((await llamar(CS.descartarExternaRenta, { params: { id: viejo.id }, body: { motivo: 'Año repetido' } })).statusCode, 200);
+    const filas = await pg.sql(`SELECT anio_tributario, alta_estado FROM renta_formulario WHERE rut_hash = $1 ORDER BY anio_tributario`, [hash]);
+    assert.deepEqual(filas.map((x) => [x.anio_tributario, x.alta_estado]), [[anio - 1, 'descartada'], [anio, 'por_dar_de_alta']]);
+  });
+
   test('una descartada que escribe de nuevo vuelve SOLO en este año, no revive las de años anteriores', async () => {
     const RUT = '78333333-3';
     const hash = crypto.generateHash(RUT);
@@ -527,24 +544,37 @@ describe('Corregir con código, «lo empezó» y pasar las claves a la ficha', (
   const resp = { cantidadSocios: 1, socios: [{ retiros: '0' }], participaOtras: false, otrosIngresos: false, trabajadores: '0', pagaArriendo: false, gastosNoFacturados: '0', rutRepresentante: '12345678-5' };
   const enviados = [];
   const codigoEnviado = () => enviados.at(-1).html.match(/>(\d{6})</)[1];
+  let clave;
+  // 16-12-2026: el código del correo ya es SOLO de las externas; el cliente del CRM corrige con su clave.
+  const EXT = '78555555-4';
+  const EXT_CAIDO = '78666666-K';
+  const largo = (razonSocial, correo) => ({
+    ...resp, razonSocial, correo, contabilidadSimplePyme: false, fechaInicioActividades: '2021-05-10',
+    tipoContabilidad: 'Simplificada', tieneBalance: false, regimenTributario: 'No sé',
+  });
   before(async () => {
     FC = await import('../../src/controllers/rentaFormulario.controllers.js');
     CC.envioCodigo.fn = async (o) => { enviados.push(o); return true; };
     CC._reiniciar();
+    S._reiniciarAccesos();
     idC = await crearEmpresa('CORRIGE SPA', RUT);
+    await S.marcarContratada({ organizacionId: ORG, empresaId: idC, anio, via: 'manual', usuario: user });
+    clave = await S.claveAccesoDe(pg.pool, { empresaId: idC, anio });
   });
   after(() => { CC.envioCodigo.fn = null; });
 
   test('buscar el RUT ya no anota «lo abrió» ni dice si hay claves o el giro', async () => {
-    const r = await llamar(FC.buscarEmpresaRenta, { body: { rut: RUT }, usuario: null });
+    const r = await llamar(FC.buscarEmpresaRenta, { body: { rut: RUT, clave }, usuario: null });
     assert.equal(r.statusCode, 200);
     for (const k of ['giro', 'tieneClaveEmpresa', 'tieneClaveRep']) assert.ok(!(k in r.body), k);
     assert.equal((await pg.sql(`SELECT count(*)::int n FROM renta_evento WHERE empresa_id = $1 AND tipo = 'apertura'`, [idC]))[0].n, 0);
   });
 
-  test('escribir el primer dato anota «lo empezó», una vez por día', async () => {
+  test('escribir el primer dato anota «lo empezó», una vez por día (sin clave, nada)', async () => {
     await llamar(FC.marcarAperturaRenta, { body: { rut: RUT }, usuario: null });
-    await llamar(FC.marcarAperturaRenta, { body: { rut: RUT }, usuario: null });
+    assert.equal((await pg.sql(`SELECT count(*)::int n FROM renta_evento WHERE empresa_id = $1 AND tipo = 'apertura'`, [idC]))[0].n, 0);
+    await llamar(FC.marcarAperturaRenta, { body: { rut: RUT, clave }, usuario: null });
+    await llamar(FC.marcarAperturaRenta, { body: { rut: RUT, clave }, usuario: null });
     assert.equal((await pg.sql(`SELECT count(*)::int n FROM renta_evento WHERE empresa_id = $1 AND tipo = 'apertura'`, [idC]))[0].n, 1);
   });
 
@@ -554,70 +584,70 @@ describe('Corregir con código, «lo empezó» y pasar las claves a la ficha', (
     assert.deepEqual(r.body, { success: true });
   });
 
-  test('sin un envío previo no hay código que pedir', async () => {
+  test('un cliente del CRM no pide código por correo: se le dice que entre con su clave', async () => {
     const r = await llamar(FC.pedirCodigoRenta, { body: { rut: RUT }, usuario: null });
+    assert.equal(r.statusCode, 409);
+    assert.equal(r.body.pideClave, true);
+    assert.equal((await llamar(FC.verificarCodigoRenta, { body: { rut: RUT, codigo: '123456' }, usuario: null })).statusCode, 409);
+    assert.equal(enviados.length, 0);
+  });
+
+  test('el primer envío (con clave) trae claves de empresa y representante', async () => {
+    const r = await llamar(FC.enviarFormularioRenta, { usuario: null, body: { rut: RUT, clave, respuestas: { ...resp, claveEmpresa: 'web-1', claveRepresentante: 'sii-1' } } });
+    assert.equal(r.statusCode, 201);
+  });
+
+  test('corregir SIN la clave: 403, no se agrega nada; con la clave queda como envío 2', async () => {
+    assert.equal((await llamar(FC.enviarFormularioRenta, { usuario: null, body: { rut: RUT, respuestas: resp, corregir: true } })).statusCode, 403);
+    assert.equal((await llamar(FC.enviarFormularioRenta, { usuario: null, body: { rut: RUT, respuestas: resp, corregir: true, codigo: '123456' } })).statusCode, 403);
+    assert.equal((await pg.sql(`SELECT count(*)::int n FROM renta_formulario WHERE empresa_id = $1`, [idC]))[0].n, 1);
+    const ok = await llamar(FC.enviarFormularioRenta, { usuario: null, body: { rut: RUT, clave, respuestas: { ...resp, claveEmpresa: 'web-2' }, corregir: true } });
+    assert.equal(ok.statusCode, 201);
+    assert.equal((await pg.sql(`SELECT max(version)::int v FROM renta_formulario WHERE empresa_id = $1`, [idC]))[0].v, 2);
+  });
+
+  test('externa: sin un envío previo no hay código que pedir', async () => {
+    const r = await llamar(FC.pedirCodigoRenta, { body: { rut: EXT }, usuario: null });
     assert.equal(r.statusCode, 409);
     assert.equal(enviados.length, 0);
   });
 
-  test('el primer envío no pide código; trae claves de empresa y representante', async () => {
-    const r = await llamar(FC.enviarFormularioRenta, { usuario: null, body: { rut: RUT, respuestas: { ...resp, claveEmpresa: 'web-1', claveRepresentante: 'sii-1' } } });
-    assert.equal(r.statusCode, 201);
-  });
-
-  test('corregir sin código o con uno inventado: 403, no se agrega nada', async () => {
-    assert.equal((await llamar(FC.enviarFormularioRenta, { usuario: null, body: { rut: RUT, respuestas: resp, corregir: true } })).statusCode, 403);
-    assert.equal((await llamar(FC.enviarFormularioRenta, { usuario: null, body: { rut: RUT, respuestas: resp, corregir: true, codigo: '123456' } })).statusCode, 403);
-    assert.equal((await pg.sql(`SELECT count(*)::int n FROM renta_formulario WHERE empresa_id = $1`, [idC]))[0].n, 1);
-  });
-
-  test('el código va SOLO al correo de la ficha, tapado en la respuesta, y no en el asunto', async () => {
-    const r = await llamar(FC.pedirCodigoRenta, { body: { rut: RUT }, usuario: null });
+  test('externa: el código va SOLO al correo de su primer envío, tapado en la respuesta, y no en el asunto', async () => {
+    assert.equal((await llamar(FC.enviarFormularioExterna, { usuario: null, body: { rut: EXT, respuestas: largo('CODIGO EXT SPA', 'primero@ext.cl') } })).statusCode, 201);
+    const r = await llamar(FC.pedirCodigoRenta, { body: { rut: EXT }, usuario: null });
     assert.equal(r.statusCode, 200);
-    assert.equal(r.body.correo, 'cl•••@qa.cl');
+    assert.equal(r.body.correo, 'pr•••@ext.cl');
     assert.equal(enviados.length, 1);
-    assert.equal(enviados[0].to, 'cliente@qa.cl');
+    assert.equal(enviados[0].to, 'primero@ext.cl');
     assert.ok(!enviados[0].subject.includes(codigoEnviado()));
     assert.ok(!JSON.stringify(r.body).includes(codigoEnviado()));
   });
 
-  test('pedir otro de inmediato: espera', async () => {
-    assert.equal((await llamar(FC.pedirCodigoRenta, { body: { rut: RUT }, usuario: null })).statusCode, 429);
+  test('externa: pedir otro de inmediato: espera', async () => {
+    assert.equal((await llamar(FC.pedirCodigoRenta, { body: { rut: EXT }, usuario: null })).statusCode, 429);
   });
 
-  test('verificar no lo gasta; el envío sí (sirve una sola vez)', async () => {
+  test('externa: verificar no lo gasta; el envío sí (sirve una sola vez)', async () => {
     const codigo = codigoEnviado();
-    assert.equal((await llamar(FC.verificarCodigoRenta, { body: { rut: RUT, codigo: '000001' === codigo ? '000002' : '000001' }, usuario: null })).statusCode, 403);
-    assert.equal((await llamar(FC.verificarCodigoRenta, { body: { rut: RUT, codigo }, usuario: null })).statusCode, 200);
-    const ok = await llamar(FC.enviarFormularioRenta, { usuario: null, body: { rut: RUT, respuestas: { ...resp, claveEmpresa: 'web-2' }, corregir: true, codigo } });
+    assert.equal((await llamar(FC.verificarCodigoRenta, { body: { rut: EXT, codigo: '000001' === codigo ? '000002' : '000001' }, usuario: null })).statusCode, 403);
+    assert.equal((await llamar(FC.verificarCodigoRenta, { body: { rut: EXT, codigo }, usuario: null })).statusCode, 200);
+    const ok = await llamar(FC.enviarFormularioExterna, { usuario: null, body: { rut: EXT, respuestas: largo('CODIGO EXT SPA', 'otro@ext.cl'), corregir: true, codigo } });
     assert.equal(ok.statusCode, 201);
-    const otra = await llamar(FC.enviarFormularioRenta, { usuario: null, body: { rut: RUT, respuestas: resp, corregir: true, codigo } });
+    const otra = await llamar(FC.enviarFormularioExterna, { usuario: null, body: { rut: EXT, respuestas: largo('CODIGO EXT SPA', 'otro@ext.cl'), corregir: true, codigo } });
     assert.equal(otra.statusCode, 403);
-    assert.equal((await pg.sql(`SELECT max(version)::int v FROM renta_formulario WHERE empresa_id = $1`, [idC]))[0].v, 2);
+    // El correo del envío 2 no cuenta: el código sigue yendo al del primero.
+    await llamar(FC.pedirCodigoRenta, { body: { rut: EXT }, usuario: null });
+    assert.ok(!enviados.some((o) => o.to.includes('otro@ext.cl')));
   });
 
-  test('una ficha sin correo no puede corregir por la página (se hace con el equipo)', async () => {
-    const id = await crearEmpresa('SIN CORREO SPA', '76131313-4', { correo: null });
-    // El correo que escribió en el formulario NO sirve: lo pudo escribir cualquiera.
-    const env = await llamar(FC.enviarFormularioRenta, { usuario: null, body: { rut: '76131313-4', respuestas: { ...resp, correo: 'quien@sea.cl' } } });
-    assert.equal(env.statusCode, 201);
-    const r = await llamar(FC.pedirCodigoRenta, { body: { rut: '76131313-4' }, usuario: null });
-    assert.equal(r.statusCode, 409);
-    assert.equal(r.body.sinCorreo, true);
-    assert.ok(!enviados.some((o) => o.to.includes('quien@sea.cl')));
-    assert.ok(id);
-  });
-
-  test('si el correo no sale, el código no queda vivo', async () => {
-    const id = await crearEmpresa('CORREO CAIDO SPA', '76141414-3');
-    await llamar(FC.enviarFormularioRenta, { usuario: null, body: { rut: '76141414-3', respuestas: resp } });
+  test('externa: si el correo no sale, el código no queda vivo', async () => {
+    await llamar(FC.enviarFormularioExterna, { usuario: null, body: { rut: EXT_CAIDO, respuestas: largo('CORREO CAIDO SPA', 'caido@ext.cl') } });
     CC.envioCodigo.fn = async () => { throw new Error('Resend caído'); };
-    const r = await llamar(FC.pedirCodigoRenta, { body: { rut: '76141414-3' }, usuario: null });
+    const r = await llamar(FC.pedirCodigoRenta, { body: { rut: EXT_CAIDO }, usuario: null });
     CC.envioCodigo.fn = async (o) => { enviados.push(o); return true; };
     assert.equal(r.statusCode, 502);
     // Puede pedir otro sin esperar el minuto: el que falló se olvidó.
-    assert.equal((await llamar(FC.pedirCodigoRenta, { body: { rut: '76141414-3' }, usuario: null })).statusCode, 200);
-    assert.ok(id);
+    assert.equal((await llamar(FC.pedirCodigoRenta, { body: { rut: EXT_CAIDO }, usuario: null })).statusCode, 200);
   });
 
   test('«Pasar a la ficha» desde el envío 1: pasan sus claves y salen de ese envío, el envío 2 (más nuevo) no se toca', async () => {
@@ -673,12 +703,13 @@ describe('Panel, respuestas y formulario del cliente', () => {
   before(async () => { FC = await import('../../src/controllers/rentaFormulario.controllers.js'); });
 
   test('el cliente envía; un segundo envío sin «corregir» se rechaza', async () => {
+    const clave = await S.claveAccesoDe(pg.pool, { empresaId: ids.ov, anio });
     const r1 = await llamar(FC.enviarFormularioRenta, {
       usuario: null,
-      body: { rut: '76222222-1', respuestas: { cantidadSocios: 1, socios: [{ retiros: '0' }], participaOtras: false, otrosIngresos: false, trabajadores: '0', pagaArriendo: false, gastosNoFacturados: '0', rutRepresentante: '12345678-5' } },
+      body: { rut: '76222222-1', clave, respuestas: { cantidadSocios: 1, socios: [{ retiros: '0' }], participaOtras: false, otrosIngresos: false, trabajadores: '0', pagaArriendo: false, gastosNoFacturados: '0', rutRepresentante: '12345678-5' } },
     });
     assert.equal(r1.statusCode, 201);
-    const r2 = await llamar(FC.enviarFormularioRenta, { usuario: null, body: { rut: '76222222-1', respuestas: {} } });
+    const r2 = await llamar(FC.enviarFormularioRenta, { usuario: null, body: { rut: '76222222-1', clave, respuestas: {} } });
     assert.equal(r2.statusCode, 400);
   });
 
@@ -690,6 +721,13 @@ describe('Panel, respuestas y formulario del cliente', () => {
     assert.equal(c.grupo, 'externa');
     assert.equal(c.rut, '76.222.222-1');
     assert.ok(!('rut_encrypted' in c));
+    // Los botones de la fila mandan el link CON su clave (sin ella no entra); la clave cifrada no sale.
+    const clave = await S.claveAccesoDe(pg.pool, { empresaId: ids.ov, anio });
+    assert.equal(c.linkCliente, S.enlaceFormularioRut('76222222-1', clave));
+    assert.ok(!('acceso_encrypted' in c));
+    // Una renta sin contrato pagado no trae link con clave.
+    const sin = r.body.clientes.find((x) => x.servicio !== 'pagada' && x.servicio !== 'contratada');
+    if (sin) assert.equal(sin.linkCliente, null);
   });
 
   test('las respuestas para el Excel no traen claves', async () => {
@@ -1029,13 +1067,28 @@ describe('La clave de acceso al formulario', () => {
     assert.equal((await pg.sql(`SELECT max(version)::int v FROM renta_formulario WHERE empresa_id = $1`, [ids.transf]))[0].v, 2);
   });
 
-  test('una renta sin clave (antigua) se sigue abriendo con el RUT', async () => {
-    const r = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76.111.111-6' }, usuario: null });
-    assert.equal(r.statusCode, 200);
-    assert.equal(r.body.conClave, false);
+  // 16-12-2026: entraron al formulario de un cliente con solo su RUT (público).
+  // Una empresa sin ninguna renta con clave se abría «como antes». Ya no.
+  test('sin clave no entra NADIE: tampoco una empresa sin renta con clave (ni contrato)', async () => {
+    const id = await crearEmpresa('GRANDE SIN CLAVE SPA', '76414141-5');
+    await pg.sql(`UPDATE empresa SET contrato_renta = true WHERE id = $1`, [id]);
+    const r = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76.414.141-5' }, usuario: null });
+    assert.equal(r.statusCode, 403);
+    assert.equal(r.body.pideClave, true);
+    assert.equal(r.body.razonSocial, undefined, 'sin clave no ve nada de la empresa');
+    assert.equal(r.body.correo, undefined);
+    const env = await llamar(FC.enviarFormularioRenta, { body: { rut: '76414141-5', respuestas, claveEmpresa: 'falsa' }, usuario: null });
+    assert.equal(env.statusCode, 403);
+    await llamar(FC.marcarAperturaRenta, { body: { rut: '76414141-5' }, usuario: null });
+    assert.equal((await pg.sql(`SELECT count(*)::int n FROM renta_formulario WHERE empresa_id = $1`, [id]))[0].n, 0);
+    assert.equal((await pg.sql(`SELECT count(*)::int n FROM renta_evento WHERE empresa_id = $1`, [id]))[0].n, 0);
+    // Una clave inventada tampoco: se cuenta como intento fallido.
+    const mala = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76414141-5', clave: 'ABCD-2345' }, usuario: null });
+    assert.equal(mala.statusCode, 403);
+    assert.equal(mala.body.claveInvalida, true);
   });
 
-  test('10 claves equivocadas en una hora: bloqueada, aunque después venga la buena', async () => {
+  test('10 claves equivocadas en una hora: esa IP queda bloqueada, aunque después venga la buena', async () => {
     for (let i = 0; i < 10; i++) await llamar(FC.buscarEmpresaRenta, { body: { rut: '76171717-0', clave: 'ZZZZ-ZZZZ' }, usuario: null });
     const r = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76171717-0', clave }, usuario: null });
     assert.equal(r.statusCode, 403);
@@ -1043,13 +1096,52 @@ describe('La clave de acceso al formulario', () => {
     S._reiniciarAccesos();
   });
 
-  test('la vista previa de los recordatorios NO crea claves (no dejaría afuera a nadie)', async () => {
+  test('16-12-2026 · quien teclea claves malas con el RUT de otro NO deja afuera al cliente', async () => {
+    for (let i = 0; i < 10; i++) await llamar(FC.buscarEmpresaRenta, { body: { rut: '76171717-0', clave: 'ZZZZ-ZZZZ' }, usuario: null, ip: '10.0.0.66' });
+    const atacante = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76171717-0', clave }, usuario: null, ip: '10.0.0.66' });
+    assert.match(atacante.body.message, /Demasiados intentos/);
+    const cliente = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76171717-0', clave }, usuario: null, ip: '10.0.0.7' });
+    assert.equal(cliente.statusCode, 200);
+    S._reiniciarAccesos();
+  });
+
+  test('16-12-2026 · probando desde muchas IPs, la empresa se cierra a las 200 claves malas en una hora', async () => {
+    for (let i = 0; i < 200; i++) await S.revisarAcceso({ empresaId: ids.transf, clave: 'ZZZZ-ZZZZ', ip: `10.1.${i >> 8}.${i & 255}` });
+    const r = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76171717-0', clave }, usuario: null, ip: '10.0.0.8' });
+    assert.match(r.body.message, /Demasiados intentos/);
+    S._reiniciarAccesos();
+  });
+
+  test('la vista previa de los recordatorios NO crea claves; sin clave el cliente no entra', async () => {
     const id = await crearEmpresa('SIN CLAVE TODAVIA SPA', '76262626-8', { correo: 'sinclave@qa.cl' });
     await S.marcarContratada({ organizacionId: ORG, empresaId: id, anio, via: 'lista', usuario: user });
     await S.destinatariosRecordatorio({ organizacionId: ORG, anio, visibles: null, tipo: 'formulario' });
     assert.equal((await contrato(id)).acceso_encrypted, null);
     const r = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76262626-8' }, usuario: null });
+    assert.equal(r.statusCode, 403);
+    assert.equal(r.body.pideClave, true);
+    ids.sinClaveTodavia = id;
+  });
+
+  test('el detalle del equipo le da su clave y su link a una renta contratada que no tenía', async () => {
+    const r = await llamar(FC.clienteRenta, { params: { empresaId: ids.sinClaveTodavia }, query: { anio } });
     assert.equal(r.statusCode, 200);
+    const { clave_acceso: k, link_cliente: link } = r.body.contrato;
+    assert.match(k, /^[A-Z0-9]{8}$/);
+    assert.ok(link.includes('/formulario-renta?rut=76262626-8&clave='));
+    const ok = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76262626-8', clave: k }, usuario: null });
+    assert.equal(ok.statusCode, 200);
+    // Y es la misma clave cada vez: no cambia al volver a abrir el detalle.
+    assert.equal((await llamar(FC.clienteRenta, { params: { empresaId: ids.sinClaveTodavia }, query: { anio } })).body.contrato.clave_acceso, k);
+  });
+
+  test('una renta sin contratar no recibe clave desde el detalle (no se llena sin pagar)', async () => {
+    const id = await crearEmpresa('SOLO LINK SPA', '76424242-4', { correo: 'link@qa.cl' });
+    await pg.sql(`INSERT INTO renta_contrato (organizacion_id, empresa_id, anio_tributario) VALUES ($1, $2, $3)`, [ORG, id, anio]);
+    const r = await llamar(FC.clienteRenta, { params: { empresaId: id }, query: { anio } });
+    assert.equal(r.statusCode, 200);
+    assert.equal(r.body.contrato.clave_acceso, null);
+    assert.equal((await contrato(id)).acceso_encrypted, null);
   });
 });
 
@@ -1331,9 +1423,15 @@ describe('Un pago = un año tributario', () => {
     assert.equal((await llamar(FC.enviarFormularioRenta, { body: { rut: RUT, respuestas }, usuario: null })).statusCode, 403);
   });
 
-  test('con la clave se guarda en el año pagado, aunque el navegador pida otro', async () => {
-    const r = await llamar(FC.enviarFormularioRenta, { body: { rut: RUT, clave: claveAtrasada, anio, respuestas }, usuario: null });
-    assert.equal(r.statusCode, 201);
+  test('con la clave solo se llena un año PAGADO: pedir otro → 403 y no se guarda nada', async () => {
+    const otro = await llamar(FC.enviarFormularioRenta, { body: { rut: RUT, clave: claveAtrasada, anio, respuestas }, usuario: null });
+    assert.equal(otro.statusCode, 403);
+    assert.match(otro.body.message, /no está contratado/);
+    const inventado = await llamar(FC.enviarFormularioRenta, { body: { rut: RUT, clave: claveAtrasada, anio: 'todos', respuestas }, usuario: null });
+    assert.equal(inventado.statusCode, 403);
+    assert.equal((await pg.sql(`SELECT count(*)::int n FROM renta_formulario WHERE empresa_id = $1`, [id]))[0].n, 0);
+    // Sin año, el de la clave.
+    assert.equal((await llamar(FC.enviarFormularioRenta, { body: { rut: RUT, clave: claveAtrasada, respuestas }, usuario: null })).statusCode, 201);
     const forms = await pg.sql(`SELECT anio_tributario FROM renta_formulario WHERE empresa_id = $1`, [id]);
     assert.deepEqual(forms.map((f) => f.anio_tributario), [anio - 2]);
   });
@@ -1346,18 +1444,41 @@ describe('Un pago = un año tributario', () => {
     assert.equal((await llamar(FC.buscarEmpresaRenta, { body: { rut: RUT, clave: claveAtrasada }, usuario: null })).body.anio, anio - 2);
   });
 
-  test('la clave de una renta cancelada ya no entra', async () => {
+  // 16-12-2026: el cliente marca varios años al inicio y llena UN formulario por año.
+  test('pagó dos años: con una clave ve los dos y llena cada uno en su propio envío', async () => {
+    const b = await llamar(FC.buscarEmpresaRenta, { body: { rut: RUT, clave: claveAtrasada }, usuario: null });
+    assert.deepEqual(b.body.anios, [anio, anio - 2]);
+    assert.deepEqual(b.body.aniosTodos, [0, 1, 2, 3, 4, 5].map((i) => anio - i));
+    assert.ok(b.body.envios[anio - 2], 'el año atrasado ya se envió');
+    assert.equal(b.body.envios[anio], undefined);
+    assert.equal((await llamar(FC.enviarFormularioRenta, { body: { rut: RUT, clave: claveAtrasada, anio, respuestas }, usuario: null })).statusCode, 201);
+    const forms = await pg.sql(`SELECT anio_tributario, version FROM renta_formulario WHERE empresa_id = $1 ORDER BY anio_tributario`, [id]);
+    assert.deepEqual(forms.map((f) => [f.anio_tributario, f.version]), [[anio - 2, 1], [anio, 1]]);
+    // «lo empezó» se anota en el año que está llenando.
+    await llamar(FC.marcarAperturaRenta, { body: { rut: RUT, clave: claveAtrasada, anio }, usuario: null });
+    assert.equal((await pg.sql(`SELECT anio_tributario FROM renta_evento WHERE empresa_id = $1 AND tipo = 'apertura'`, [id]))[0].anio_tributario, anio);
+    // Un año no pagado no se anota.
+    await llamar(FC.marcarAperturaRenta, { body: { rut: RUT, clave: claveAtrasada, anio: anio - 1 }, usuario: null });
+    assert.equal((await pg.sql(`SELECT count(*)::int n FROM renta_evento WHERE empresa_id = $1 AND tipo = 'apertura' AND anio_tributario = $2`, [id, anio - 1]))[0].n, 0);
+  });
+
+  test('la clave de una renta cancelada ya no entra, y ese año sale de los que se pueden llenar', async () => {
     await S.cancelar({ organizacionId: ORG, empresaId: id, anio: anio - 2, motivo: 'QA', usuario: user });
     const r = await llamar(FC.buscarEmpresaRenta, { body: { rut: RUT, clave: claveAtrasada }, usuario: null });
     assert.equal(r.statusCode, 403);
     assert.match(r.body.message, /cancelada/);
+    const claveActual = await S.claveAccesoDe(pg.pool, { empresaId: id, anio });
+    const b = await llamar(FC.buscarEmpresaRenta, { body: { rut: RUT, clave: claveActual }, usuario: null });
+    assert.deepEqual(b.body.anios, [anio]);
+    const e = await llamar(FC.enviarFormularioRenta, { body: { rut: RUT, clave: claveActual, anio: anio - 2, corregir: true, respuestas }, usuario: null });
+    assert.equal(e.statusCode, 403);
   });
 
   test('la externa recibe los años que puede elegir, sin ninguno fijo', async () => {
     const r = await llamar(FC.buscarEmpresaRenta, { body: { rut: EXT }, usuario: null });
     assert.equal(r.body.externa, true);
     assert.deepEqual(r.body.anios, [0, 1, 2, 3, 4, 5].map((i) => anio - i));
-    assert.equal(r.body.anio, null);
+    assert.equal(r.body.anio ?? null, null);
   });
 
   test('un año fuera de la lista no se acepta', async () => {
@@ -1366,20 +1487,38 @@ describe('Un pago = un año tributario', () => {
     assert.ok(r.body.errores.anioTributario);
   });
 
-  test('la externa declara un año atrasado; con ese esperando el alta, otro año no', async () => {
+  test('la externa declara varios años, cada uno en su propio envío; todos quedan esperando el alta', async () => {
     assert.equal((await llamar(FC.enviarFormularioExterna, { body: { rut: EXT, anio: anio - 3, respuestas: externa }, usuario: null })).statusCode, 201);
-    const otro = await llamar(FC.enviarFormularioExterna, { body: { rut: EXT, anio, respuestas: externa }, usuario: null });
-    assert.equal(otro.statusCode, 409);
-    assert.equal(otro.body.otroAnio, anio - 3);
+    assert.equal((await llamar(FC.enviarFormularioExterna, { body: { rut: EXT, anio, respuestas: externa }, usuario: null })).statusCode, 201);
+    // El mismo año de nuevo, sin «corregir»: no.
+    assert.equal((await llamar(FC.enviarFormularioExterna, { body: { rut: EXT, anio, respuestas: externa }, usuario: null })).statusCode, 409);
+    const filas = await pg.sql(`SELECT anio_tributario, version, alta_estado FROM renta_formulario WHERE rut_hash = $1 ORDER BY anio_tributario`, [crypto.generateHash(EXT)]);
+    assert.deepEqual(filas.map((f) => [f.anio_tributario, f.version, f.alta_estado]), [[anio - 3, 1, 'por_dar_de_alta'], [anio, 1, 'por_dar_de_alta']]);
     const b = await llamar(FC.buscarEmpresaRenta, { body: { rut: EXT }, usuario: null });
-    assert.equal(b.body.anio, anio - 3, 'vuelve a entrar y el año queda fijo');
-    assert.ok(b.body.enviadoAt);
+    assert.deepEqual(Object.keys(b.body.envios).map(Number).sort(), [anio - 3, anio]);
   });
 
-  test('el panel del equipo la muestra aunque mire el año en curso', async () => {
+  test('el panel del equipo muestra cada año de la externa aunque mire el año en curso', async () => {
     const r = await llamar(FC.panelRenta, { query: { anio } });
-    const x = r.body.externas.find((e) => e.razon_social === 'EXTERNA ATRASADA SPA');
-    assert.ok(x, 'la externa del año atrasado aparece');
-    assert.equal(x.anio_tributario, anio - 3);
+    const xs = r.body.externas.filter((e) => e.razon_social === 'EXTERNA ATRASADA SPA');
+    assert.deepEqual(xs.map((x) => x.anio_tributario).sort(), [anio - 3, anio]);
+    ids.externaVariosAnios = xs.find((x) => x.anio_tributario === anio).id;
+  });
+
+  test('al darla de alta, CADA año queda con su contrato «por contratar» y su historial', async () => {
+    const r = await llamar(CS.altaExterna, { params: { id: ids.externaVariosAnios } });
+    assert.equal(r.statusCode, 200);
+    const empresaId = r.body.empresaId;
+    const contratos = await pg.sql(`SELECT anio_tributario, estado FROM renta_contrato WHERE empresa_id = $1 ORDER BY anio_tributario`, [empresaId]);
+    assert.deepEqual(contratos.map((k) => [k.anio_tributario, k.estado]), [[anio - 3, 'por_contratar'], [anio, 'por_contratar']]);
+    const forms = await pg.sql(`SELECT anio_tributario, alta_estado FROM renta_formulario WHERE empresa_id = $1 ORDER BY anio_tributario`, [empresaId]);
+    assert.deepEqual(forms.map((f) => [f.anio_tributario, f.alta_estado]), [[anio - 3, 'dada_de_alta'], [anio, 'dada_de_alta']]);
+    for (const a of [anio - 3, anio]) {
+      const ev = await pg.sql(`SELECT tipo FROM renta_evento WHERE empresa_id = $1 AND anio_tributario = $2 ORDER BY created_at`, [empresaId, a]);
+      assert.deepEqual(ev.map((e) => e.tipo).sort(), ['envio', 'servicio'], `historial del año ${a}`);
+    }
+    // Ya no queda ningún año suyo esperando el alta.
+    const p = await llamar(FC.panelRenta, { query: { anio } });
+    assert.ok(!p.body.externas.some((e) => e.razon_social === 'EXTERNA ATRASADA SPA'));
   });
 });

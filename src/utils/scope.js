@@ -105,6 +105,17 @@ export const empresaPermitida = async (req, empresaId) => {
 };
 
 /**
+ * Portero de los módulos que son de LA FIRMA y no de una empresa: el Cobro del
+ * Mes y la cobranza (lo que la oficina factura a toda su cartera) y la casilla
+ * de correos (bandeja, enviados, campañas). Ahí no hay "sus empresas": se ve
+ * la cartera completa o nada. Quien está recortado a sus empresas asignadas
+ * no entra (16-12-2026; antes veía la cobranza y los correos de todos).
+ */
+export const requireCarteraCompleta = (req, res, next) => (veSoloAsignadas(req)
+    ? res.status(403).json({ success: false, message: 'Esta sección es de la oficina completa y tu cuenta ve solo sus empresas asignadas.' })
+    : next());
+
+/**
  * Las empresas que este usuario puede ver, para acotar la vista consolidada
  * ("Todas las empresas").
  *
