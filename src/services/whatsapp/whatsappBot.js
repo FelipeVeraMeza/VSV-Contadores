@@ -27,6 +27,8 @@ import { datosDePago, montoDe, medioElegido, HUELLA_DEL_MEDIO, HUELLAS_DE_PAGO, 
 import { cotizar, itemsDeMarca } from './tarifario.js'
 import { crearEnlace } from '../flow/pagosFlow.js'
 import { flowConfigurado } from '../flow/flowApi.js'
+import { horasLibresDe, reservar, proximaReunionPorTelefono, ErrorAgenda } from '../agenda/agendaVentas.js'
+import { opcionesParaChat, textoAgendaParaIA, etiquetaHorario } from '../../lib/agendaVentas.js'
 
 const SIN_TEXTO = 'Por ahora solo puedo leer mensajes de texto. ¿Me lo puedes escribir?'
 const SIN_AUDIO = 'Por ahora no puedo escuchar audios. ¿Me lo puedes escribir?'
@@ -166,6 +168,110 @@ async function pasarAPersona(sesion, conv, motivo) {
   }
 }
 
+// ----------------------------------------------------------------
+// AGENDA DE VENTAS · 16-12-2026 (ver src/lib/agendaVentas.js)
+// ----------------------------------------------------------------
+// Quien atiende las reuniones del chat es el dueño del número (creado_por):
+// es su agenda la que se mira y a su nombre queda la reunión.
+
+/** El bloque «AGENDA DE REUNIONES» que lee la IA, y las horas que contiene. */
+async function agendaParaIA(sesion, telefono) {
+  if (!sesion?.creado_por) return { texto: '', opciones: [] }
+  const ya = await proximaReunionPorTelefono(sesion.organizacion_id, telefono).catch(() => null)
+  if (ya) {
+    const dia = new Date(ya.iniciaAt).toLocaleDateString('en-CA', { timeZone: 'America/Santiago' })
+    const hora = new Date(ya.iniciaAt).toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', hour12: false })
+    return { texto: `AGENDA DE REUNIONES: este contacto YA tiene una reunión agendada el ${etiquetaHorario({ dia, hora })}. No agendes otra; si quiere cambiarla, pasa el caso.`, opciones: [] }
+  }
+  const opciones = opcionesParaChat(await horasLibresDe(sesion.creado_por), 3)
+  return { texto: textoAgendaParaIA(opciones), opciones }
+}
+
+const CONFIRMACION_REUNION = (cuando, enlace) =>
+  `Listo, quedó agendada tu reunión por videollamada para el ${cuando} (30 minutos). A esa hora entra desde este enlace, en el celular o el computador: ${enlace}\nSi no puedes, escríbeme por acá y la cambiamos.`
+
+/**
+ * La IA dejó [[AGENDAR: …]]: se crea la reunión en Octopus (con el prospecto,
+ * si se puede) y se le manda la confirmación con el enlace. Si la hora se
+ * ocupó o no vale, se le ofrecen otras; si algo falla, lo coordina una persona.
+ * Nunca lanza.
+ */
+async function agendarDesdeChat({ sesion, sesionId, conv, nombre, telUtil, agendar, servicios = [] }) {
+  try {
+    const p = await prospectoPorVenta({ sesion, conv, nombre, telefono: telUtil, servicios }).catch(() => ({}))
+    const quien = nombre || (telUtil ? `+${telUtil}` : 'contacto de WhatsApp')
+    const r = await reservar({
+      organizacionId: sesion.organizacion_id, anfitrionId: sesion.creado_por, personaId: p?.personaId || null,
+      dia: agendar.dia, hora: agendar.hora,
+      titulo: `Reunión de venta · ${servicios[0] || 'WhatsApp'} · ${quien}`,
+      descripcion: [`Agendada por la IA del WhatsApp «${sesion.nombre || 'de la oficina'}».`, `Motivo: ${agendar.motivo}`,
+        telUtil ? `Teléfono: +${telUtil}` : null].filter(Boolean).join('\n'),
+    })
+    await enviarTexto(sesionId, conv, CONFIRMACION_REUNION(r.cuando, r.enlace), { esIA: true })
+    if (telUtil) {
+      await repo.registrarVentaDesdeWhatsapp({ sesion, telefono: telUtil, ficha: { reunion: `${r.cuando}: ${agendar.motivo}` } }).catch(() => {})
+    }
+    console.log(`📅 [WA:${String(sesionId).slice(0, 8)}] Reunión de venta agendada: ${r.cuando}`)
+  } catch (e) {
+    if (e instanceof ErrorAgenda) {
+      const otras = opcionesParaChat(await horasLibresDe(sesion.creado_por).catch(() => []), 3)
+      if (otras.length) {
+        const lista = otras.map((o) => etiquetaHorario(o))
+        const texto = `Esa hora ya no está disponible. Tengo libre ${lista.slice(0, -1).join(', ')}${lista.length > 1 ? ' o ' : ''}${lista.at(-1)}. ¿Te acomoda alguna?`
+        await enviarTexto(sesionId, conv, texto, { esIA: true }).catch(() => {})
+        return
+      }
+    } else {
+      console.error('[WA] No se pudo agendar la reunión:', e.message)
+    }
+    await enviarTexto(sesionId, conv, 'No pude dejar agendada la reunión en este momento. Alguien del equipo te escribe para confirmar la hora.', { esIA: true }).catch(() => {})
+    await pasarAPersona(sesion, conv, `reunión: agendarla a mano (pidió ${agendar.dia} ${agendar.hora}; ${agendar.motivo})`)
+  }
+}
+
+// ----------------------------------------------------------------
+// VIGILANCIA DE SALUD · 16-12-2026
+// ----------------------------------------------------------------
+// Del 1 al 16-12-2026 el WhatsApp figuró «conectado» y no guardó ningún
+// entrante: nadie se enteró en dos semanas. Cada 30 minutos se revisa cada
+// sesión conectada y, si algo no cuadra, se avisa a su dueño (una vez al día):
+//   · llegan mensajes que no se pueden descifrar y ninguno sí, o
+//   · un día hábil sin entrantes en un número que la semana anterior tuvo 20+.
+const CADA_MS = 30 * 60_000
+let vigilancia = null
+export function vigilarSalud() {
+  if (vigilancia) return
+  vigilancia = setInterval(() => { revisarSalud().catch((e) => console.error('[WA] Vigilancia:', e.message)) }, CADA_MS)
+  vigilancia.unref?.()
+}
+
+export async function revisarSalud(ahora = Date.now()) {
+  for (const [sesionId, r] of runtime) {
+    if (r.estado !== 'conectado' || !r.conectadoDesde || ahora - r.conectadoDesde < 2 * 3600_000) continue
+    if (r.avisoSaludAt && ahora - r.avisoSaludAt < 24 * 3600_000) continue
+    const act = await repo.actividadEntrante(sesionId)
+    const ultimo = act.ultimo ? new Date(act.ultimo).getTime() : 0
+    const sinDescifrar = (r.fallosDescifrado || 0) >= 3 && ultimo < r.conectadoDesde
+    const habil = ![0, 6].includes(new Date(ahora).getDay())
+    const mudo = habil && act.semana >= 20 && ahora - ultimo > 24 * 3600_000
+    if (!sinDescifrar && !mudo) continue
+    r.avisoSaludAt = ahora
+    const sesion = await repo.obtenerSesion(sesionId)
+    const motivo = sinDescifrar
+      ? `llegan mensajes que no se pueden descifrar (${r.fallosDescifrado}) y ninguno se guardó`
+      : `no entra ningún mensaje hace más de 24 horas (la semana pasada entraron ${act.semana})`
+    console.error(`🚨 [WA:${sesionId.slice(0, 8)}] «${sesion?.nombre || ''}» figura conectado pero ${motivo}.`)
+    if (sesion?.creado_por) {
+      await notificarA([sesion.creado_por], {
+        actor: { nombre: 'WhatsApp', organizacionId: sesion.organizacion_id },
+        tipo: 'whatsapp', titulo: `El WhatsApp «${sesion.nombre}» no está recibiendo mensajes`,
+        descripcion: `Figura conectado, pero ${motivo}. Desconéctalo en Comunicaciones → WhatsApp y vuelve a escanear el QR.`,
+        prioridad: 'alta', entidad: 'whatsapp_sesion', entidadId: sesionId, organizacionId: sesion.organizacion_id,
+      }).catch(() => {})
+    }
+  }
+}
+
 // Guarda el mensaje con archivo y, si corresponde, el archivo mismo. Devuelve
 // la fila del mensaje (null si ya estaba: mismo wa_message_id).
 async function guardarConArchivo(r, conv, msg, media, direccion) {
@@ -223,6 +329,8 @@ export function estadoDe(sesionId) {
     qr: r.estado === 'qr' ? r.qr : null,
     iaDisponible: iaDisponible(),
     error: r.error,
+    // Salud (16-12-2026): un «conectado» que no recibe nada no es conectado.
+    salud: { fallosDescifrado: r.fallosDescifrado || 0, ultimoFallo: r.ultimoFallo || null, ultimoEntranteAt: r.ultimoEntranteAt || null },
   }
 }
 
@@ -366,6 +474,13 @@ async function arrancarSocket(sesionId) {
       browser: ['VSV Contadores', 'Chrome', '1.0.0'],
       // Si el bot se marca en línea, el teléfono deja de notificar al dueño.
       markOnlineOnConnect: false,
+      // BAILEYS 7 · 16-12-2026. Cuando el otro teléfono no pudo descifrar un
+      // mensaje nuestro (o el nuestro uno suyo) pide reenviarlo: sin esto el
+      // reenvío no tiene de dónde sacar el texto y el mensaje se pierde.
+      getMessage: async (key) => {
+        const texto = await repo.mensajeParaReenvio(key?.id, !!key?.fromMe).catch(() => null)
+        return texto ? { conversation: texto } : undefined
+      },
     })
     r.sock = sock
 
@@ -389,6 +504,9 @@ async function arrancarSocket(sesionId) {
       if (connection === 'open') {
         r.qr = null
         r.intentos = 0
+        r.conectadoDesde = Date.now()
+        r.fallosDescifrado = 0
+        vigilarSalud()
         // El JID propio trae el número con el que quedó vinculada la sesión.
         const telefono = (sock.user?.id || '').split(':')[0].split('@')[0] || null
         await setEstado(sesionId, 'conectado', telefono)
@@ -450,6 +568,19 @@ async function arrancarSocket(sesionId) {
       if (type !== 'notify') return
       for (const msg of messages) {
         const jid = msg.key.remoteJid
+        // UN MENSAJE QUE NO SE PUDO DESCIFRAR · 16-12-2026. Llega sin contenido
+        // (stub CIPHERTEXT) y esMensajeDeSistema lo descartaba EN SILENCIO: así
+        // se perdieron todos los entrantes del 1 al 16-12 sin una línea en el
+        // log. Ahora se cuenta y se registra (Baileys pide el reenvío solo; si
+        // llega, se guarda como cualquier otro).
+        if (msg.messageStubType === 2 && !msg.message) {
+          r.fallosDescifrado = (r.fallosDescifrado || 0) + 1
+          r.ultimoFallo = { at: new Date().toISOString(), motivo: String(msg.messageStubParameters?.[0] || 'sin detalle').slice(0, 120) }
+          if (r.fallosDescifrado <= 5 || r.fallosDescifrado % 50 === 0) {
+            console.warn(`🔐 [WA:${sesionId.slice(0, 8)}] Mensaje sin descifrar (${r.fallosDescifrado} desde que conectó): ${r.ultimoFallo.motivo}`)
+          }
+          continue
+        }
         // Procesamos también los fromMe: son mensajes que el dueño escribió
         // desde su propio teléfono; hay que reflejarlos en el panel.
         if (!esConversacion(jid)) continue
@@ -518,6 +649,7 @@ async function procesarEntrante(sesionId, msg, jid) {
     })
   // null = ya lo teníamos (mismo wa_message_id): no procesar dos veces.
   if (!guardado) return
+  r.ultimoEntranteAt = new Date().toISOString()
 
   const sesion = await repo.obtenerSesion(sesionId)
   // El número de verdad del contacto (null si llegó oculto como @lid).
@@ -576,13 +708,16 @@ async function procesarEntrante(sesionId, msg, jid) {
 
   try {
     const llegada = Date.now()
-    const [historial, filasConoc, cfg, precios, contacto] = await Promise.all([
+    const [historial, filasConoc, cfg, precios, contacto, agenda] = await Promise.all([
       repo.historialParaIA(conv.id),
       repo.obtenerConocimiento(sesion.organizacion_id, sesionId),
       repo.obtenerIaConfig(sesion.organizacion_id),
       repo.textoPreciosPlanes(sesion.organizacion_id).catch(() => ''),
       // Quién es: cliente, prospecto o nuevo, y qué datos ya tenemos.
       repo.contextoContacto({ sesion, conv, telefono: telUtil }).catch(() => ''),
+      // Las horas libres de quien atiende (16-12-2026). Si falla, la IA
+      // sigue vendiendo y la reunión queda como solicitud (PASAR).
+      agendaParaIA(sesion, telUtil).catch(() => ({ texto: '', opciones: [] })),
     ])
 
     if (cfg && cfg.activo === false) return
@@ -600,17 +735,19 @@ async function procesarEntrante(sesionId, msg, jid) {
       mensaje: texto,
       // «Este contacto» va PRIMERO: al final de un texto largo el modelo lo
       // pasaba por alto y le cotizaba la contabilidad a un cliente que ya la tiene.
-      conocimiento: [contacto, construirConocimiento(filasConoc, precios)].filter(Boolean).join('\n\n'),
+      conocimiento: [contacto, agenda.texto, construirConocimiento(filasConoc, precios)].filter(Boolean).join('\n\n'),
       instrucciones: cfg?.instrucciones || undefined,
       modelo: cfg?.modelo || MODELO_POR_DEFECTO,
     })
 
-    const { texto: paraEnviar, motivo: marcado, servicios, cotizado: marcoPrecio, datos, ficha, pago, noContrata } = extraerTraspaso(respuesta)
+    const { texto: paraEnviar, motivo: marcado, servicios, cotizado: marcoPrecio, datos, ficha, pago, noContrata, agendar } = extraerTraspaso(respuesta)
     // [[COTIZADO]] faltó en 1 de 3 respuestas con precio (06-10-2026): un monto en
     // pesos en el texto también cuenta como cotización.
     const cotizado = marcoPrecio || dioPrecio(paraEnviar)
     // «Dejé tu solicitud de reunión» sin [[PASAR]] igual crea la tarea (ver ia.js).
-    const motivo = marcado || motivoDeReunion(paraEnviar, { ficha, mensaje: texto })
+    // Si la IA agendó, la reunión ya es la tarea: no se pasa además el caso.
+    const motivoCrudo = marcado || motivoDeReunion(paraEnviar, { ficha, mensaje: texto })
+    const motivo = agendar && /reuni/i.test(motivoCrudo || '') ? null : motivoCrudo
     const espera = esperaParaResponder(Date.now() - llegada)
     if (espera) await new Promise((ok) => setTimeout(ok, espera))
     await enviarTexto(sesionId, conv, paraEnviar, { esIA: true })
@@ -631,6 +768,8 @@ async function procesarEntrante(sesionId, msg, jid) {
         .catch((e) => console.error('[WA] No se pudo registrar el avance de la venta:', e.message))
     }
     if (motivo) await pasarAPersona(sesion, conv, motivo)
+    // LA HORA QUE ELIGIÓ · 16-12-2026: se agenda en Octopus y se confirma.
+    if (agendar) await agendarDesdeChat({ sesion, sesionId, conv, nombre, telUtil, agendar, servicios })
     // Solo la línea «Ya preguntó por»: el resto de «Este contacto» (razón social,
     // ficha) podría nombrar un servicio sin que el cliente lo esté pidiendo.
     const preguntoPor = String(contacto || '').match(/Ya preguntó por: (.*)/)?.[1] || ''

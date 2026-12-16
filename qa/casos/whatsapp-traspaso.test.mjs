@@ -22,7 +22,7 @@ describe('La marca de traspaso', () => {
     assert.equal(r.texto, 'Alguien del equipo lo va a contactar.');
   });
   test('sin marca no hay traspaso', () => {
-    assert.deepEqual(extraerTraspaso('Sí, lo hacemos.'), { texto: 'Sí, lo hacemos.', motivo: null, servicios: [], cotizado: false, datos: {}, ficha: {}, pago: null, noContrata: null });
+    assert.deepEqual(extraerTraspaso('Sí, lo hacemos.'), { texto: 'Sí, lo hacemos.', motivo: null, servicios: [], cotizado: false, datos: {}, ficha: {}, pago: null, noContrata: null, agendar: null });
   });
   // 05-10-2026: «¿cuáles son los valores?» se contestaba preguntando cuánto
   // factura, sin saber si buscaba contabilidad u oficina virtual.
@@ -172,9 +172,14 @@ describe('El manual v3.0 está en lo que lee el bot', () => {
     assert.match(MANUAL_VENTAS, /Registro de marca \| \$199\.000 \| \$236\.810/);
     assert.doesNotMatch(todo, /199\.990|199\.290/);
   });
-  test('sin agenda conectada: solicitud de reunión, nunca confirmada', () => {
-    assert.match(MANUAL_VENTAS, /No hay agenda conectada: NO puedes ver horarios ni confirmar una reunión/);
-    assert.match(INSTRUCCIONES, /Nunca digas que la reunión\s+quedó agendada/);
+  // 16-12-2026: la agenda quedó conectada. La IA ofrece SOLO horas reales y
+  // deja la marca; la confirmación con el enlace la manda el sistema.
+  test('agenda conectada: solo horas de la agenda, la confirmación es del sistema', () => {
+    assert.doesNotMatch(MANUAL_VENTAS, /No hay agenda conectada/);
+    assert.match(MANUAL_VENTAS, /ofrece SOLO\s+esas/);
+    assert.match(INSTRUCCIONES, /\[\[AGENDAR: AAAA-MM-DD HH:MM \| motivo\]\]/);
+    assert.match(INSTRUCCIONES, /Nunca inventes una hora que no esté en la lista/);
+    assert.match(INSTRUCCIONES, /La reunión la confirma el sistema/);
   });
   test('la patente municipal no se presenta con un rango en pesos', () => {
     assert.doesNotMatch(todo, /\$30\.000 y \$60\.000 semestrales/);

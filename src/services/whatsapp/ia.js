@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai'
 import { CONOCIMIENTO, INSTRUCCIONES, MANUAL_VENTAS } from './conocimiento.js'
+import { leerMarcaAgendar } from '../../lib/agendaVentas.js'
 
 // Modelo por defecto. Se puede sobreescribir por organización desde
 // whatsapp_ia_config.modelo. Los flash-lite entran en la capa gratis.
@@ -150,6 +151,8 @@ export function extraerTraspaso(texto = '') {
     ficha,
     pago: pago ? (pago[1] || '').trim().slice(0, 40) : null,
     noContrata: noContrata ? ((noContrata[1] || '').trim().slice(0, 200) || 'no quiso contratar') : null,
+    // AGENDA · 16-12-2026: la hora que eligió el cliente (ver lib/agendaVentas.js).
+    agendar: leerMarcaAgendar(s),
   }
 }
 

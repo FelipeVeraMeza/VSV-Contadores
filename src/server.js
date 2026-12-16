@@ -63,6 +63,7 @@ import previredRoutes from './routes/previred.routes.js';
 import { iniciarCicloDeclaraciones } from './utils/cicloDeclaraciones.js';
 // Oficina virtual · venta online · 20-10-2026
 import ovPublicoRoutes from './routes/ovPublico.routes.js';
+import agendaPublicaRoutes from './routes/agendaPublica.routes.js';
 import ovRoutes from './routes/ov.routes.js';
 import { iniciarBarridoOficinaVirtual } from './utils/barridoOficinaVirtual.js';
 import { iniciarRecordatoriosProgramados } from './utils/recordatoriosProgramados.js';
@@ -206,6 +207,8 @@ app.use('/api/whatsapp', apiLimiter, whatsappRoutes);
 // OFICINA VIRTUAL · 20-10-2026. Las públicas (landing, pago, contrato, chat) van
 // ANTES que las privadas: '/api/ov' también calza con '/api/ov/publico/…'.
 app.use('/api/ov/publico', apiLimiter, ovPublicoRoutes);
+// Landing /agendar (16-12-2026): agendar una reunión de venta sin cuenta.
+app.use('/api/agenda/publico', apiLimiter, agendaPublicaRoutes);
 app.use('/api/ov', apiLimiter, requireSession, requireModulo('crm'), ovRoutes);
 // Correos personalizados a un conjunto de clientes. Va bajo el módulo `crm`
 // porque se escribe a la cartera, no a los documentos tributarios.

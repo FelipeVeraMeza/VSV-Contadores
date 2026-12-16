@@ -187,8 +187,12 @@ export async function prospectosDesdeOficinaVirtual(deps = {}) {
          `Oficina virtual: empezó la solicitud ${s.codigo || ''} y no pagó`.trim(),
          instanteDesdeTexto(hoyChile(), 10),
          `Solicitud ${s.codigo || s.id} quedó en «${s.estado}». Llamar para ayudarle a terminar.`]);
+      // $2 y LOWER($2) en la misma fila hacían que Postgres no supiera el tipo
+      // («inconsistent types deduced for parameter $2»): el correo nunca se
+      // guardaba y al día siguiente la solicitud no se encontraba y se creaba
+      // OTRO prospecto (5 copias de OV-2026-2267, 10 al 16-12-2026).
       if (s.correo) await db.query(
-        `INSERT INTO persona_correo (persona_id, correo, correo_norm, principal) VALUES ($1, $2, LOWER($2), true)`, [p.id, s.correo]);
+        `INSERT INTO persona_correo (persona_id, correo, correo_norm, principal) VALUES ($1, $2::text, LOWER($2::text), true)`, [p.id, s.correo]);
       if (tel.length >= 8) await db.query(
         `INSERT INTO persona_telefono (persona_id, telefono, telefono_norm, principal, tipo) VALUES ($1, $2, $3, true, 'movil')`, [p.id, s.rep_telefono, tel]);
       creados++;

@@ -1457,3 +1457,28 @@ export async function obtenerAdjunto(id) {
        FROM whatsapp_adjunto WHERE id = $1`, [id])
   return rows[0] || null
 }
+
+// ----------------------------------------------------------------
+// SALUD DE LA SESIÓN · 16-12-2026
+// ----------------------------------------------------------------
+// Del 1 al 16-12-2026 «mati personal» figuraba conectado y no guardó ni un
+// mensaje entrante (antes, 100 a 180 por día): nadie se enteró en dos semanas.
+
+/** Un mensaje nuestro o del contacto, para que Baileys 7 lo reenvíe si el otro lado no pudo descifrarlo. */
+export async function mensajeParaReenvio(waMessageId, fromMe) {
+  if (!waMessageId) return null
+  const { rows: [m] } = await pool.query(
+    `SELECT cuerpo, tipo FROM whatsapp_mensaje WHERE wa_message_id = $1 AND direccion = $2 LIMIT 1`,
+    [waMessageId, fromMe ? 'out' : 'in'])
+  return m && m.tipo === 'text' && m.cuerpo ? m.cuerpo : null
+}
+
+/** Cuándo entró el último mensaje y cuántos en los 7 días anteriores a eso. */
+export async function actividadEntrante(sesionId) {
+  const { rows: [a] } = await pool.query(
+    `SELECT max(m.created_at) AS ultimo,
+            count(*) FILTER (WHERE m.created_at > now() - interval '8 days' AND m.created_at < now() - interval '1 day')::int AS semana
+       FROM whatsapp_mensaje m JOIN whatsapp_conversacion c ON c.id = m.conversacion_id
+      WHERE c.sesion_id = $1 AND m.direccion = 'in' AND m.created_at > now() - interval '30 days'`, [sesionId])
+  return { ultimo: a?.ultimo || null, semana: a?.semana || 0 }
+}
