@@ -1,213 +1,246 @@
 // src/components/crm/modals/CrmAnalytics.jsx
+//
+// MÉTRICAS DEL CRM · rehecha 16-12-2026
+//
+// Felipe: «no tan colorido, que se vea más limpio y ordenado». Y al auditarla
+// aparecieron números que no cuadraban con la lista de Clientes:
+//   · «Deuda estimada» y «Top deuda» sumaban `impuestoPagar`, que es el
+//     impuesto del CLIENTE al SII, no lo que le debe a la oficina.
+//   · «Críticos», «Al día» y «F29 pendientes» usaban reglas propias (el F29 sin
+//     período: un «declarado» de octubre contaba como al día en diciembre).
+//   · El «Flujo de caja» eran datos inventados: el servidor nunca manda
+//     `cashFlow` y la pantalla caía siempre en el respaldo de ejemplo.
+// Ahora todo sale de las MISMAS reglas que la lista (cartera Activos, deuda
+// vencida con IVA de cobro_mensual, estadoF29 con período) y cada cifra lleva a
+// la lista ya filtrada. Sin gráficos inventados.
 import React, { useMemo } from 'react';
-import {
-  TrendingUp, PieChart as PieIcon, Activity, AlertTriangle,
-  Users, CheckCircle2, FileText, DollarSign, Gauge
-} from 'lucide-react';
-import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  Cell, PieChart, Pie, Legend, ComposedChart, Line
-} from 'recharts';
+import { ChevronRight } from 'lucide-react';
+import { estadoF29, periodoF29QueToca, nombreMesF29 } from '@/lib/f29Periodo';
 
-const cleanStr = (str) => {
-  if (!str) return '';
-  return String(str).normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
-};
+const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+const fmt = (n) => `$${Math.round(num(n)).toLocaleString('es-CL')}`;
+const pct = (a, b) => (b > 0 ? Math.round((a / b) * 100) : 0);
+const frase = (s) => { const t = String(s || '').trim().toLowerCase(); return t ? t[0].toUpperCase() + t.slice(1) : ''; };
 
-const num = (v) => { const n = Number(v); return isNaN(n) ? 0 : n; };
-const fmtPeso = (n) => `$${Math.round(num(n)).toLocaleString('es-CL')}`;
-const fmtCompact = (n) => {
-  const v = num(n);
-  if (Math.abs(v) >= 1e6) return `$${(v / 1e6).toFixed(1)}M`;
-  if (Math.abs(v) >= 1e3) return `$${Math.round(v / 1e3)}K`;
-  return `$${Math.round(v)}`;
-};
+const BORDE = 'border-[#e8e0d2]';
 
-const TOOLTIP_STYLE = { borderRadius: '16px', border: '1px solid #efe8dd', backgroundColor: '#ffffff', color: '#1a1c1e', fontSize: '12px' };
-
-const KpiCard = ({ icon: Icon, label, value, sub, color }) => (
-  <div className="bg-white border border-[#efe8dd] rounded-2xl p-4 flex flex-col gap-1 backdrop-blur-md">
-    <div className="flex items-center justify-between">
-      <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest">{label}</span>
-      <Icon size={16} className={color} />
-    </div>
-    <span className="text-2xl font-black text-slate-900 tracking-tight">{value}</span>
-    {sub && <span className="text-[10px] text-slate-500">{sub}</span>}
+// ── Piezas (las mismas del Panel comercial) ────────────────────────────────
+const Seccion = ({ children }) => (
+  <div className="flex items-center gap-3 pt-5 pb-1 first:pt-0">
+    <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500 whitespace-nowrap">{children}</h2>
+    <div className="flex-1 h-px bg-[#e8e0d2]" />
   </div>
 );
 
-const ChartCard = ({ icon: Icon, title, color, children, height = 360 }) => (
-  <div className="bg-white border border-[#efe8dd] p-6 rounded-[2rem] flex flex-col backdrop-blur-md" style={{ height }}>
-    <h3 className="text-xs font-black text-slate-900 uppercase tracking-widest mb-4 flex items-center gap-2">
-      <Icon className={color} size={16} /> {cleanStr(title)}
-    </h3>
-    <div className="flex-1 min-h-0">
-      <ResponsiveContainer width="100%" height="100%">
-        {children}
-      </ResponsiveContainer>
+const Tarjeta = ({ titulo, accion, children, className = '' }) => (
+  <div className={`bg-white border ${BORDE} rounded-xl flex flex-col min-w-0 ${className}`}>
+    <div className="flex items-center justify-between gap-2 px-5 h-11 border-b border-[#f0eae0] shrink-0">
+      <h3 className="text-[11px] font-semibold uppercase tracking-[0.07em] text-slate-600 truncate">{titulo}</h3>
+      {accion}
     </div>
+    <div className="px-5 py-4 flex-1">{children}</div>
   </div>
 );
 
-const CrmAnalytics = ({ clients = [], cashFlow = [] }) => {
+// Cifra principal. Si tiene a dónde llevar, es un botón: ver los clientes que
+// suman ese número es lo primero que uno quiere después de leerlo.
+const Kpi = ({ label, value, sub, alerta, aviso, onClick }) => {
+  const Tag = onClick ? 'button' : 'div';
+  return (
+    <Tag
+      type={onClick ? 'button' : undefined}
+      onClick={onClick}
+      className={`group bg-white border ${BORDE} rounded-xl px-4 sm:px-5 py-4 flex flex-col min-w-0 text-left
+        ${onClick ? 'hover:border-[#d9cfbe] hover:shadow-sm transition-all' : ''}`}
+    >
+      <span className="flex items-center justify-between gap-2 text-[11px] font-medium uppercase tracking-[0.07em] text-slate-500">
+        <span className="truncate">{label}</span>
+        {onClick && <ChevronRight size={14} className="shrink-0 text-slate-300 group-hover:text-slate-500 transition-colors" />}
+      </span>
+      <span className={`mt-2 text-[20px] sm:text-[27px] leading-none font-semibold tabular-nums tracking-[-0.02em] truncate
+        ${alerta ? 'text-red-700' : aviso ? 'text-amber-700' : 'text-slate-900'}`}>{value}</span>
+      {sub && <span className="text-[12px] text-slate-500 mt-2 truncate">{sub}</span>}
+    </Tag>
+  );
+};
+
+// Fila con barra: etiqueta, barra proporcional, cantidad y porcentaje.
+const Barra = ({ label, valor, total, color = '#94a3b8', detalle, onClick, title }) => {
+  const Tag = onClick ? 'button' : 'div';
+  const ancho = total > 0 ? Math.max(valor > 0 ? 2 : 0, (valor / total) * 100) : 0;
+  return (
+    <Tag
+      type={onClick ? 'button' : undefined}
+      onClick={onClick}
+      title={title}
+      className={`-mx-2 w-[calc(100%+1rem)] px-2 grid grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)_2.5rem_2.75rem] sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_2.5rem_2.75rem] items-center gap-3 py-1.5 text-left rounded-md
+        ${onClick ? 'hover:bg-[#faf8f5] transition-colors' : ''}`}
+    >
+      <span className="min-w-0">
+        <span className="block truncate text-[13px] text-slate-700" title={typeof label === 'string' ? label : undefined}>{label}</span>
+        {detalle && <span className="block truncate text-[12px] text-slate-500">{detalle}</span>}
+      </span>
+      <span className="h-1.5 bg-[#f0eae0] rounded-full overflow-hidden">
+        <span className="block h-full rounded-full" style={{ width: `${ancho}%`, backgroundColor: color }} />
+      </span>
+      <span className="text-right text-[13px] font-medium tabular-nums text-slate-900">{valor}</span>
+      <span className="text-right text-[12px] tabular-nums text-slate-500">{pct(valor, total)}%</span>
+    </Tag>
+  );
+};
+
+const Vacio = ({ children }) => (
+  <p className="py-8 text-center text-[13px] text-slate-500">{children}</p>
+);
+
+// Verde = en regla, rojo = vencido, ámbar = pendiente; el resto en gris.
+const COLOR = { ok: '#199b4d', error: '#b91c1c', aviso: '#d97706', neutro: '#94a3b8', plan: '#64748b' };
+
+/**
+ * @param clients   la cartera ACTIVA, ya filtrada por CRM.jsx (misma pestaña que «Activos»)
+ * @param esMoroso  la regla de la lista: factura emitida, vencida y sin pagar
+ * @param onVerLista abre Clientes con un filtro: { estado?, plan?, buscar? }
+ */
+const CrmAnalytics = ({ clients = [], esMoroso = () => false, onVerLista }) => {
+  const periodo = periodoF29QueToca();
+  const mesF29 = nombreMesF29(periodo);
 
   const m = useMemo(() => {
     const lista = clients || [];
     const total = lista.length;
+    const deudaDe = (c) => num(c.faltaVencida ?? c.deudaVencida);
 
-    const pagoDe = (c) => String(c.estado_pago || c.pagoServicio || 'AL DIA').trim().toUpperCase();
-    const f29De = (c) => String(c.estado_f29 || c.estadoFormulario || 'PENDIENTE').trim().toUpperCase();
-    const dtsDe = (c) => parseInt(c.dts_mensuales || c.dtAtrasados || 0) || 0;
-    const deudaDe = (c) => num(c.impuesto_pagar ?? c.impuestoPagar ?? c.neto);
+    // Cobro: tres grupos que no se pisan. «Sin deuda vencida» (la cifra de
+    // arriba y el filtro «Sin vencidos» de la lista) = Al día + Sin factura.
+    const morosos = lista.filter(esMoroso);
+    const sinFactura = lista.filter((c) => !esMoroso(c) && String(c.pagoServicio || '').toUpperCase() === 'SERVICIO SUSPENDIDO');
+    const alDia = total - morosos.length - sinFactura.length;
+    const deudaVencida = morosos.reduce((s, c) => s + deudaDe(c), 0);
 
-    const esCritico = (c) => { const p = pagoDe(c); return p === 'NO PAGADO' || p === 'SERVICIO SUSPENDIDO' || dtsDe(c) > 0; };
-    const esAlDia = (c) => { const p = pagoDe(c); const f = f29De(c); return (p === 'AL DIA' || p === 'PAGADO') && (f === 'DECLARADO' || f === 'NO DECLARAR'); };
+    // F29 del mes que toca, con período (un «declarado» viejo es pendiente).
+    const f29 = {};
+    lista.forEach((c) => { const e = estadoF29(c).estado || 'PENDIENTE'; f29[e] = (f29[e] || 0) + 1; });
+    const orden = ['DECLARADO', 'PENDIENTE', 'NO DECLARAR'];
+    const f29Filas = Object.entries(f29)
+      .sort(([a], [b]) => (orden.indexOf(a) + 1 || 99) - (orden.indexOf(b) + 1 || 99))
+      .map(([estado, valor]) => ({ estado, valor }));
 
-    const criticos = lista.filter(esCritico).length;
-    const f29Pendientes = lista.filter(c => f29De(c) === 'PENDIENTE').length;
-    const alDia = lista.filter(esAlDia).length;
-    const deudaTotal = lista.filter(c => { const p = pagoDe(c); return p === 'NO PAGADO' || p === 'SERVICIO SUSPENDIDO'; }).reduce((s, c) => s + deudaDe(c), 0);
-    const scoreProm = total ? Math.round(lista.reduce((s, c) => s + (parseInt(c.score) || 0), 0) / total) : 0;
-
-    // Estado de pago (donut)
-    const pagoCount = { 'Al día': 0, 'No pagado': 0, 'Suspendido': 0 };
-    lista.forEach(c => {
-      const p = pagoDe(c);
-      if (p === 'NO PAGADO') pagoCount['No pagado']++;
-      else if (p === 'SERVICIO SUSPENDIDO') pagoCount['Suspendido']++;
-      else pagoCount['Al día']++;
+    // Planes: cuántos clientes y cuánto suman al mes (neto).
+    const porPlan = {};
+    lista.forEach((c) => {
+      const plan = String(c.plan || c.plan_nombre || 'Sin plan').trim() || 'Sin plan';
+      porPlan[plan] = porPlan[plan] || { plan, clientes: 0, honorarios: 0 };
+      porPlan[plan].clientes += 1;
+      porPlan[plan].honorarios += num(c.precioMensual);
     });
-    const estadoPago = [
-      { name: 'Al día', value: pagoCount['Al día'], color: '#10b981' },
-      { name: 'No pagado', value: pagoCount['No pagado'], color: '#ef4444' },
-      { name: 'Suspendido', value: pagoCount['Suspendido'], color: '#f59e0b' },
-    ].filter(d => d.value > 0);
+    const planes = Object.values(porPlan).sort((a, b) => b.clientes - a.clientes || b.honorarios - a.honorarios);
+    const honorarios = planes.reduce((s, p) => s + p.honorarios, 0);
 
-    // Cumplimiento F29 (barras horizontales)
-    const f29Count = { 'Declarado': 0, 'Pendiente': 0, 'No declarar': 0 };
-    lista.forEach(c => {
-      const f = f29De(c);
-      if (f === 'DECLARADO') f29Count['Declarado']++;
-      else if (f === 'NO DECLARAR') f29Count['No declarar']++;
-      else f29Count['Pendiente']++;
-    });
-    const cumplimiento = [
-      { name: 'Declarado', value: f29Count['Declarado'], color: '#10b981' },
-      { name: 'Pendiente', value: f29Count['Pendiente'], color: '#f59e0b' },
-      { name: 'No declarar', value: f29Count['No declarar'], color: '#64748b' },
-    ];
+    const deudores = morosos
+      .map((c) => ({ id: c.id, nombre: c.razonSocial || c.razon_social || 'Sin nombre', monto: deudaDe(c), meses: num(c.mesesVencidos) }))
+      .filter((d) => d.monto > 0)
+      .sort((a, b) => b.monto - a.monto)
+      .slice(0, 8);
 
-    // Distribución por plan
-    const planMap = {};
-    lista.forEach(c => {
-      const plan = String(c.plan_nombre || c.plan || 'FREE').toUpperCase();
-      planMap[plan] = (planMap[plan] || 0) + 1;
-    });
-    const planes = Object.entries(planMap).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
+    return {
+      total, alDia, morosos: morosos.length, sinFactura: sinFactura.length, deudaVencida,
+      f29Filas, f29Pendientes: f29.PENDIENTE || 0, planes, honorarios, deudores,
+    };
+  }, [clients, esMoroso]);
 
-    // Top deudores
-    const topDeudores = [...lista]
-      .map(c => ({ name: c.razon_social || c.razonSocial || 'Sin nombre', value: deudaDe(c) }))
-      .filter(d => d.value > 0)
-      .sort((a, b) => b.value - a.value)
-      .slice(0, 7);
+  const ver = onVerLista || null;
+  const colorF29 = (e) => (e === 'DECLARADO' ? COLOR.ok : e === 'PENDIENTE' ? COLOR.aviso : COLOR.neutro);
 
-    return { total, criticos, f29Pendientes, alDia, deudaTotal, scoreProm, estadoPago, cumplimiento, planes, topDeudores };
-  }, [clients]);
-
-  const safeCashFlow = useMemo(() => (cashFlow || []).map(d => ({ ...d, name: cleanStr(d.name) })), [cashFlow]);
-  const pctAlDia = m.total ? Math.round((m.alDia / m.total) * 100) : 0;
-  const truncar = (s) => (s && s.length > 16 ? s.slice(0, 15) + '…' : s);
+  if (!m.total) {
+    return (
+      <div className={`bg-white border ${BORDE} rounded-xl`}>
+        <Vacio>No hay clientes activos para medir todavía.</Vacio>
+      </div>
+    );
+  }
 
   return (
-    <div className="flex-1 overflow-y-auto custom-scrollbar p-2 animate-in fade-in duration-500">
-
-      {/* ===== KPIs ===== */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-6">
-        <KpiCard icon={Users} label="Clientes" value={m.total} color="text-blue-500" />
-        <KpiCard icon={CheckCircle2} label="Al día" value={m.alDia} sub={`${pctAlDia}% de la cartera`} color="text-emerald-500" />
-        <KpiCard icon={AlertTriangle} label="Críticos" value={m.criticos} color="text-red-500" />
-        <KpiCard icon={FileText} label="F29 pendientes" value={m.f29Pendientes} color="text-amber-500" />
-        <KpiCard icon={DollarSign} label="Deuda estimada" value={fmtCompact(m.deudaTotal)} sub="no pagados / suspendidos" color="text-red-500" />
-        <KpiCard icon={Gauge} label="Score promedio" value={m.scoreProm} color="text-purple-500" />
+    <div className="flex-1 overflow-y-auto custom-scrollbar pb-8">
+      <Seccion>Cartera activa</Seccion>
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+        <Kpi label="Clientes activos" value={m.total} sub={`${m.total - m.morosos} sin deuda vencida`} onClick={ver ? () => ver({}) : undefined} />
+        <Kpi label="Honorarios al mes" value={fmt(m.honorarios)} sub="Neto, suma de la cartera" />
+        <Kpi
+          label="Deuda vencida" value={fmt(m.deudaVencida)} alerta={m.deudaVencida > 0}
+          sub={m.morosos ? `${m.morosos} cliente${m.morosos === 1 ? '' : 's'} · con IVA` : 'Nadie tiene facturas vencidas'}
+          onClick={ver && m.morosos ? () => ver({ estado: 'Críticos' }) : undefined}
+        />
+        <Kpi
+          label={`F29 de ${mesF29}`} value={m.f29Pendientes} aviso={m.f29Pendientes > 0}
+          sub={m.f29Pendientes ? `pendiente${m.f29Pendientes === 1 ? '' : 's'} de ${m.total}` : 'Todos declarados'}
+          onClick={ver && m.f29Pendientes ? () => ver({ estado: 'F29 Pendientes' }) : undefined}
+        />
       </div>
 
-      {/* ===== GRÁFICOS (datos reales) ===== */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pb-6">
+      <Seccion>Cobranza y cumplimiento</Seccion>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <Tarjeta titulo="Estado de cobro" accion={<span className="text-[12px] text-slate-500">{m.total} clientes</span>}>
+          <Barra label="Al día" valor={m.alDia} total={m.total} color={COLOR.ok} title="Sin deuda vencida y con factura el mes pasado" />
+          <Barra
+            label="Con deuda vencida" valor={m.morosos} total={m.total} color={COLOR.error}
+            detalle={m.morosos ? `${fmt(m.deudaVencida)} con IVA` : null}
+            onClick={ver && m.morosos ? () => ver({ estado: 'Críticos' }) : undefined}
+          />
+          <Barra
+            label="Sin factura" detalle="el mes pasado" valor={m.sinFactura} total={m.total} color={COLOR.aviso}
+            title="No se le emitió factura el mes pasado y no es cliente nuevo"
+          />
+        </Tarjeta>
 
-        {/* Estado de pago */}
-        <ChartCard icon={PieIcon} title="Estado de Pago" color="text-emerald-500">
-          <PieChart>
-            <Pie data={m.estadoPago} cx="50%" cy="50%" innerRadius={70} outerRadius={110} paddingAngle={4} dataKey="value" stroke="none">
-              {m.estadoPago.map((e, i) => <Cell key={i} fill={e.color} />)}
-            </Pie>
-            <Tooltip formatter={(v, n) => [`${v} clientes`, n]} contentStyle={TOOLTIP_STYLE} />
-            <Legend verticalAlign="bottom" iconType="circle" wrapperStyle={{ fontSize: '12px', fontWeight: 'black', textTransform: 'uppercase', color: '#94a3b8' }} />
-          </PieChart>
-        </ChartCard>
+        <Tarjeta titulo={`F29 de ${mesF29}`} accion={<span className="text-[12px] text-slate-500">Se declara este mes</span>}>
+          {m.f29Filas.map((f) => (
+            <Barra
+              key={f.estado} label={frase(f.estado)} valor={f.valor} total={m.total} color={colorF29(f.estado)}
+              onClick={ver && f.estado === 'PENDIENTE' && f.valor ? () => ver({ estado: 'F29 Pendientes' }) : undefined}
+            />
+          ))}
+        </Tarjeta>
+      </div>
 
-        {/* Cumplimiento F29 */}
-        <ChartCard icon={Activity} title="Cumplimiento Tributario (F29)" color="text-blue-500">
-          <BarChart layout="vertical" data={m.cumplimiento} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="rgba(255,255,255,0.05)" />
-            <XAxis type="number" allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12, fontWeight: 'black' }} />
-            <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 12, fontWeight: 'black' }} width={90} />
-            <Tooltip cursor={{ fill: 'rgba(255,255,255,0.04)' }} formatter={(v) => [`${v} clientes`, 'Cantidad']} contentStyle={TOOLTIP_STYLE} />
-            <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={26}>
-              {m.cumplimiento.map((e, i) => <Cell key={i} fill={e.color} />)}
-            </Bar>
-          </BarChart>
-        </ChartCard>
+      <Seccion>Planes y deudores</Seccion>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <Tarjeta titulo="Clientes por plan" accion={<span className="text-[12px] text-slate-500">Honorarios netos al mes</span>}>
+          {m.planes.map((p) => (
+            <Barra
+              key={p.plan} label={p.plan} valor={p.clientes} total={m.total} color={COLOR.plan}
+              detalle={p.honorarios > 0 ? fmt(p.honorarios) : 'Sin honorario'}
+              onClick={ver && p.plan !== 'Sin plan' ? () => ver({ plan: p.plan }) : undefined}
+            />
+          ))}
+        </Tarjeta>
 
-        {/* Distribución por plan */}
-        <ChartCard icon={PieIcon} title="Clientes por Plan" color="text-purple-500">
-          <BarChart layout="vertical" data={m.planes} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="rgba(255,255,255,0.05)" />
-            <XAxis type="number" allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12, fontWeight: 'black' }} />
-            <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 11, fontWeight: 'black' }} width={110} tickFormatter={truncar} />
-            <Tooltip cursor={{ fill: 'rgba(255,255,255,0.04)' }} formatter={(v) => [`${v} clientes`, 'Cantidad']} contentStyle={TOOLTIP_STYLE} />
-            <Bar dataKey="value" fill="#8b5cf6" radius={[0, 4, 4, 0]} barSize={20} />
-          </BarChart>
-        </ChartCard>
-
-        {/* Top deudores */}
-        <ChartCard icon={AlertTriangle} title="Top Deuda por Cliente (impuesto a pagar)" color="text-red-500">
-          {m.topDeudores.length > 0 ? (
-            <BarChart layout="vertical" data={m.topDeudores} margin={{ top: 5, right: 50, left: 20, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="rgba(255,255,255,0.05)" />
-              <XAxis type="number" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 11, fontWeight: 'black' }} tickFormatter={fmtCompact} />
-              <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 10, fontWeight: 'black' }} width={120} tickFormatter={truncar} />
-              <Tooltip cursor={{ fill: 'rgba(255,255,255,0.04)' }} formatter={(v) => [fmtPeso(v), 'A pagar']} contentStyle={TOOLTIP_STYLE} />
-              <Bar dataKey="value" fill="#ef4444" radius={[0, 4, 4, 0]} barSize={16} />
-            </BarChart>
+        <Tarjeta titulo="Mayor deuda vencida" accion={<span className="text-[12px] text-slate-500">Con IVA</span>}>
+          {m.deudores.length === 0 ? (
+            <Vacio>Ningún cliente activo tiene facturas vencidas.</Vacio>
           ) : (
-            <div className="h-full flex items-center justify-center text-slate-500 text-xs italic">Sin montos de deuda registrados.</div>
+            <ul className="divide-y divide-[#f0eae0] -my-1.5">
+              {m.deudores.map((d) => {
+                const Tag = ver ? 'button' : 'div';
+                return (
+                  <li key={d.id ?? d.nombre}>
+                    <Tag
+                      type={ver ? 'button' : undefined}
+                      onClick={ver ? () => ver({ estado: 'Críticos', buscar: d.nombre }) : undefined}
+                      className={`-mx-2 w-[calc(100%+1rem)] px-2 flex items-center justify-between gap-3 py-2.5 text-left rounded-md ${ver ? 'hover:bg-[#faf8f5] transition-colors' : ''}`}
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-[13px] text-slate-800" title={d.nombre}>{d.nombre}</span>
+                        {d.meses > 0 && <span className="block text-[12px] text-slate-500">{d.meses} factura{d.meses === 1 ? '' : 's'} vencida{d.meses === 1 ? '' : 's'}</span>}
+                      </span>
+                      <span className="shrink-0 text-[13px] font-semibold tabular-nums text-red-700">{fmt(d.monto)}</span>
+                    </Tag>
+                  </li>
+                );
+              })}
+            </ul>
           )}
-        </ChartCard>
+        </Tarjeta>
       </div>
-
-      {/* ===== Flujo de caja (estimación / histórico) ===== */}
-      {safeCashFlow.length > 0 && (
-        <div className="bg-white border border-[#efe8dd] p-6 rounded-[2rem] backdrop-blur-md mb-10" style={{ height: 360 }}>
-          <h3 className="text-xs font-black text-slate-900 uppercase tracking-widest mb-4 flex items-center gap-2">
-            <TrendingUp className="text-blue-500" size={16} /> {cleanStr('Flujo de Caja & Estimación')}
-            <span className="ml-2 text-[9px] font-bold text-slate-500 normal-case tracking-normal">(datos de ejemplo · pendiente conectar histórico real)</span>
-          </h3>
-          <div style={{ height: 280 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={safeCashFlow}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12, fontWeight: 'black' }} dy={10} />
-                <Tooltip contentStyle={TOOLTIP_STYLE} />
-                <Legend wrapperStyle={{ fontSize: '11px', fontWeight: 'bold' }} />
-                <Bar dataKey="facturado" fill="#3b82f6" radius={[4, 4, 0, 0]} barSize={20} name={cleanStr('Facturado')} />
-                <Bar dataKey="recaudado" fill="#10b981" radius={[4, 4, 0, 0]} barSize={20} name={cleanStr('Recaudado')} />
-                <Line type="monotone" dataKey="dts" stroke="#f59e0b" strokeWidth={2} name={cleanStr('Carga (DTs)')} />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

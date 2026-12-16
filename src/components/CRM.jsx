@@ -1,7 +1,7 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useSearchParams , Navigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { LayoutList, BarChart3, Building2, ChevronDown, Search, CheckCircle2, UserPlus, Download, Upload, FileSpreadsheet } from 'lucide-react';
+import { LayoutList, BarChart3, Building2, ChevronDown, Search, CheckCircle2, UserPlus, Download, Upload } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 
 import { useBunkerData } from './crm/crmData';
@@ -134,7 +134,7 @@ const CRM = () => {
   // son las que salieron de la planilla y hasta ahora no aparecían en ninguna
   // pestaña —eran 81— así que un ex cliente que volvía resultaba inencontrable.
   const [carteraModo, setCarteraModo] = useState('');
-  const { clients: dbClients, planes, serviciosDisponibles, preciosPlanTramo, cashFlow, services, compliance, risk, chartsSample, loading, refresh } = useBunkerData(carteraModo);
+  const { clients: dbClients, planes, serviciosDisponibles, preciosPlanTramo, loading, refresh } = useBunkerData(carteraModo);
   const _saved = useMemo(loadFilters, []);
   const [clients, setClients] = useState([]);
   const [searchTerm, setSearchTerm] = useState(_saved.searchTerm || '');
@@ -300,6 +300,21 @@ const CRM = () => {
           return matchSearch && matchType && matchPlan && matchStatus && matchActividad && matchCreador;
       });
   }, [clients, searchTerm, statusFilter, typeFilter, planFilter, vista, creadorFilter]);
+
+  // Métricas: la cartera de la pestaña «Activos» (sin las creadas por clientes).
+  const carteraActiva = useMemo(
+      () => clients.filter(c => !esCreadaPorUsuario(c) && clasificarCliente(c) === 'activos'),
+      [clients]);
+  // Desde Métricas, cada cifra abre Clientes con ese mismo filtro.
+  const verEnLista = useCallback(({ estado = 'Todos', plan = 'Todos', buscar = '' } = {}) => {
+      setVista('activos');
+      setCreadorFilter('Todos');
+      setTypeFilter('Todos');
+      setStatusFilter(estado);
+      setPlanFilter(plan);
+      setSearchTerm(buscar);
+      setActiveTab('list');
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Lista de creadores (para el filtro del Administrador master)
   const creadores = useMemo(() => {
@@ -536,13 +551,13 @@ const CRM = () => {
           y «Crear cliente», que no tienen nada que ver con planes y servicios. */}
       {activeTab !== 'dashboard' && activeTab !== 'catalogo' && activeTab !== 'interacciones' && (
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 flex-shrink-0">
+          {/* Todos los títulos con la misma letra (16-12-2026): Prospectos ya
+              estaba en letra normal (08-12-2026, #21) y Clientes seguía en
+              MAYÚSCULAS negras apretadas. Mismo tamaño que «Panel comercial». */}
           <div>
-              {esCliente
-                ? <h1 className="text-2xl font-bold text-[#1a1c1e]">{clients.length === 1 ? 'Mi empresa' : 'Mis empresas'}</h1>
-                : activeTab === 'prospectos'
-                  // Letra normal en Prospectos (08-12-2026, #21).
-                  ? <h1 className="text-xl md:text-2xl font-semibold text-[#1a1c1e]">Prospectos</h1>
-                  : <h1 className="text-xl md:text-2xl font-black text-[#1a1c1e] uppercase tracking-tighter">{TITULOS[activeTab] || 'CRM'}</h1>}
+              <h1 className="text-[22px] font-semibold tracking-[-0.01em] text-slate-900">
+                {esCliente ? (clients.length === 1 ? 'Mi empresa' : 'Mis empresas') : (TITULOS[activeTab] || 'CRM')}
+              </h1>
           </div>
 
           {/* Sin `z-50`. Lo tenía y no servía para nada —no hay nada debajo que
@@ -550,30 +565,21 @@ const CRM = () => {
               gana el que va después en el DOM: el contenido. Resultado, en
               teléfono los botones «Importar» y «Crear cliente» se dibujaban
               ENCIMA del menú abierto. */}
-          {!esCliente && <div className="flex flex-wrap items-center gap-3">
-              {activeTab === 'list' && (
+          {/* En Métricas no va «Crear cliente»: ahí se mira, no se da de alta. */}
+          {!esCliente && activeTab !== 'analytics' && <div className="flex flex-wrap items-center gap-2">
+              {(activeTab === 'list' || activeTab === 'prospectos') && (
                 <button
-                    onClick={() => setShowImport(true)}
-                    className="flex items-center gap-2 bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-600 px-3 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors"
-                >
-                    <Upload size={14} /> Importar
-                </button>
-              )}
-              {activeTab === 'prospectos' && (
-                <button
-                    onClick={() => setShowImportProspectos(true)}
-                    className="flex items-center gap-2 bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-700 px-3 h-9 rounded-lg text-[13px] font-medium transition-colors"
+                    onClick={() => activeTab === 'prospectos' ? setShowImportProspectos(true) : setShowImport(true)}
+                    className="flex items-center gap-2 bg-white hover:bg-slate-50 border border-[#e8e2d6] text-slate-700 px-3 h-9 rounded-lg text-[13px] font-medium transition-colors"
                 >
                     <Upload size={14} /> Importar
                 </button>
               )}
               <button
                   onClick={() => activeTab === 'prospectos' ? setShowCrearCliente(true) : setShowCrearEmpresa(true)}
-                  className={activeTab === 'prospectos'
-                    ? 'flex items-center gap-2 bg-[#199b4d] hover:bg-[#147a3d] text-white px-4 h-9 rounded-lg text-[13px] font-medium shadow-sm transition-colors'
-                    : 'flex items-center gap-2 bg-[#199b4d] hover:bg-[#147a3d] text-white px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest shadow-sm transition-colors'}
+                  className="flex items-center gap-2 bg-[#199b4d] hover:bg-[#147f3f] text-white px-4 h-9 rounded-lg text-[13px] font-medium shadow-sm transition-colors"
               >
-                  <UserPlus size={14} /> {activeTab === 'prospectos' ? 'Crear prospecto' : 'Crear Cliente'}
+                  <UserPlus size={14} /> {activeTab === 'prospectos' ? 'Crear prospecto' : 'Crear cliente'}
               </button>
           </div>}
         </div>
@@ -679,14 +685,13 @@ const CRM = () => {
         </div>
       )}
 
+      {/* Métricas (16-12-2026): la cartera de la pestaña «Activos» y la misma
+          regla de deuda que la lista, para que los números cuadren con ella.
+          Ya no recibe `cashFlow`: el servidor nunca lo manda y el gráfico
+          mostraba siempre los datos de ejemplo de crmData.js. */}
       {activeTab === 'analytics' && (
-        <div className="flex-1 min-h-0 flex flex-col gap-3">
-          {chartsSample && (
-            <div className="flex items-center gap-2 text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex-shrink-0">
-              <FileSpreadsheet size={13} /> Los gráficos muestran <span className="uppercase tracking-widest">datos de ejemplo</span> — aún no hay historial financiero real cargado.
-            </div>
-          )}
-          <CrmAnalytics clients={clients} cashFlow={cashFlow} />
+        <div className="flex-1 min-h-0 flex flex-col">
+          <CrmAnalytics clients={carteraActiva} esMoroso={esMoroso} onVerLista={verEnLista} />
         </div>
       )}
 
