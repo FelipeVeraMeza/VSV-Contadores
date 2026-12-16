@@ -23,6 +23,7 @@ import { pool } from '../database/db.js';
 import { enviarCorreo, correoConfigurado } from './mailer.js';
 import * as bot from '../services/whatsapp/whatsappBot.js';
 import * as repo from '../services/whatsapp/whatsappRepo.js';
+import { enlaceSala } from './salaPublica.js';
 
 // Chile: 9 dígitos móviles. Se arma el JID que espera WhatsApp (56 + número).
 // Devuelve null si no parece un móvil chileno: mandarle un mensaje a un número
@@ -123,8 +124,12 @@ const REDACCION = {
 };
 
 // El envío en sí, común a los tres casos: a quién, por dónde y qué se pudo.
-const avisar = async (reunion, { organizacionId, enlace, motivo }) => {
+const avisar = async (reunion, { organizacionId, enlace: enlaceVideo, motivo }) => {
     const salida = { whatsapp: false, correo: false, motivo: null };
+    // LA SALA DE SIMPLE PYME · 16-12-2026 (utils/salaPublica.js): al cliente se
+    // le manda la página con la hora, «Cambiar hora» y el video adentro, no el
+    // enlace pelado del servidor de video. Sin secreto en el servidor, el de antes.
+    const enlace = enlaceSala(reunion.id) || enlaceVideo;
     const r = REDACCION[motivo] || REDACCION.agendada;
     const cancelada = motivo === 'cancelada';
 
@@ -143,7 +148,7 @@ const avisar = async (reunion, { organizacionId, enlace, motivo }) => {
         cuando ? `📅 ${cuando} h` : null,
         cancelada ? null : `⏱ Duración: ${reunion.duracionMin || 30} minutos`,
         reunion.titulo ? `📋 ${reunion.titulo}` : null,
-        cancelada ? null : (enlace ? `\nPara entrar: ${enlace}` : null),
+        cancelada ? null : (enlace ? `\n${enlace !== enlaceVideo ? 'Para entrar o cambiar la hora' : 'Para entrar'}: ${enlace}` : null),
         '',
         cancelada
             ? 'Si quiere que la reagendemos, responda este mensaje.'

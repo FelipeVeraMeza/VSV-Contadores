@@ -29,6 +29,7 @@ import { crearEnlace } from '../flow/pagosFlow.js'
 import { flowConfigurado } from '../flow/flowApi.js'
 import { horasLibresDe, reservar, proximaReunionPorTelefono, ErrorAgenda } from '../agenda/agendaVentas.js'
 import { opcionesParaChat, textoAgendaParaIA, etiquetaHorario } from '../../lib/agendaVentas.js'
+import { enlaceSala } from '../../utils/salaPublica.js'
 
 const SIN_TEXTO = 'Por ahora solo puedo leer mensajes de texto. ¿Me lo puedes escribir?'
 const SIN_AUDIO = 'Por ahora no puedo escuchar audios. ¿Me lo puedes escribir?'
@@ -187,8 +188,11 @@ async function agendaParaIA(sesion, telefono) {
   return { texto: textoAgendaParaIA(opciones), opciones }
 }
 
-const CONFIRMACION_REUNION = (cuando, enlace) =>
-  `Listo, quedó agendada tu reunión por videollamada para el ${cuando} (30 minutos). A esa hora entra desde este enlace, en el celular o el computador: ${enlace}\nSi no puedes, escríbeme por acá y la cambiamos.`
+// El enlace es el de la sala de Simple Pyme (utils/salaPublica.js): ahí ve la
+// hora, la agrega al calendario, la cambia y entra al video. Sin secreto en el
+// servidor, el del servidor de video.
+const CONFIRMACION_REUNION = (cuando, enlace, duracionMin = 15, esSala = true) =>
+  `Listo, quedó agendada tu reunión por videollamada para el ${cuando} (${duracionMin} minutos). ${esSala ? 'Desde este enlace entras a esa hora, en el celular o el computador, y ahí mismo puedes cambiar la hora si te complica' : 'A esa hora entra desde este enlace, en el celular o el computador'}: ${enlace}\nSi tienes cualquier duda, escríbeme por acá.`
 
 /**
  * La IA dejó [[AGENDAR: …]]: se crea la reunión en Octopus (con el prospecto,
@@ -203,11 +207,12 @@ async function agendarDesdeChat({ sesion, sesionId, conv, nombre, telUtil, agend
     const r = await reservar({
       organizacionId: sesion.organizacion_id, anfitrionId: sesion.creado_por, personaId: p?.personaId || null,
       dia: agendar.dia, hora: agendar.hora,
-      titulo: `Reunión de venta · ${servicios[0] || 'WhatsApp'} · ${quien}`,
+      titulo: `Videollamada · ${servicios[0] || 'WhatsApp'} · ${quien}`,
       descripcion: [`Agendada por la IA del WhatsApp «${sesion.nombre || 'de la oficina'}».`, `Motivo: ${agendar.motivo}`,
         telUtil ? `Teléfono: +${telUtil}` : null].filter(Boolean).join('\n'),
     })
-    await enviarTexto(sesionId, conv, CONFIRMACION_REUNION(r.cuando, r.enlace), { esIA: true })
+    const sala = enlaceSala(r.reunion.id)
+    await enviarTexto(sesionId, conv, CONFIRMACION_REUNION(r.cuando, sala || r.enlace, r.reunion.duracionMin, !!sala), { esIA: true })
     if (telUtil) {
       await repo.registrarVentaDesdeWhatsapp({ sesion, telefono: telUtil, ficha: { reunion: `${r.cuando}: ${agendar.motivo}` } }).catch(() => {})
     }

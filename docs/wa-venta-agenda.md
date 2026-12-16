@@ -26,8 +26,9 @@ landing para que la persona se meta». Decisiones tomadas como jefe de proyecto.
    algo falla, tarea a una persona.
 4. Si el contacto ya tiene una reunión próxima, la IA lo sabe y no agenda otra.
 
-Reglas (`src/lib/agendaVentas.js`): 30 minutos, **solo videollamada** (Padre Mariano es una
-oficina virtual sin salas), lunes a viernes hábiles de 9:30 a 17:00, 2 horas de aviso,
+Reglas (`src/lib/agendaVentas.js`): **15 minutos, cada 15** (decisión de Felipe, 16-12-2026),
+**solo videollamada** (Padre Mariano es una oficina virtual sin salas), lunes a viernes
+hábiles de 9:30 a 17:00 (la última empieza a las 16:45), 2 horas de aviso,
 10 días hábiles a la vista. Feriados en `FERIADOS` (actualizar cada año).
 
 ## Landing `simple-pyme.cl/octopus/agendar`
@@ -39,6 +40,26 @@ y confirma por WhatsApp y correo. Botón «Agregar a mi calendario». Límite: 5
 hora por IP y trampa para robots.
 
 API: `GET /api/agenda/publico/horarios`, `POST /api/agenda/publico/reservar`.
+
+## Sala de la reunión `simple-pyme.cl/octopus/reunion/<token>`
+
+Lo que le llega al cliente en TODAS las confirmaciones (IA del WhatsApp, landing y las
+reuniones que agenda el equipo desde el CRM con un cliente o prospecto), en vez del enlace
+pelado de jitsi.riot.im. Con la marca de Simple Pyme muestra la fecha, con quién, la cuenta
+regresiva, «Agregar a mi calendario» y «Cambiar hora» (horas libres reales de quien atiende,
+mismas reglas; se puede cambiar hasta que empieza). La sala se abre 10 minutos antes y hasta
+una hora después del término: botón «Entrar a la videollamada» y el video adentro (el mismo
+`SalaJitsi` del sistema). Al entrar, a quien atiende le llega «ya está en la sala»; al cambiar
+la hora, una notificación y el cliente recibe la confirmación de nuevo por WhatsApp y correo.
+
+- Token: `<id>.<HMAC>` firmado con `REUNION_ENLACE_SECRETO` (o `ENCRYPTION_KEY` si no está):
+  `src/utils/salaPublica.js`. Sin secreto no se arma enlace y se manda el de video como antes.
+  Cambiar el secreto invalida todos los enlaces ya enviados.
+- El nombre de la sala de video (la llave del video) solo viaja cuando la sala está abierta;
+  nunca viajan la descripción ni las notas de la reunión.
+- API: `GET /api/agenda/publico/reunion/:token`, `GET …/:token/horarios`,
+  `POST …/:token/cambiar` (10 por hora por IP), `POST …/:token/entrar`.
+- Pantalla: `src/components/publico/SalaReunion.jsx`.
 
 ## Para dejarlo andando (lo hace una persona)
 
@@ -53,9 +74,10 @@ API: `GET /api/agenda/publico/horarios`, `POST /api/agenda/publico/reservar`.
 
 ## Pruebas
 
-`node --test qa/casos/agenda-ventas.test.mjs` (25, sin base ni red). Siguen pasando
+`node --test qa/casos/agenda-ventas.test.mjs` (34, sin base ni red: reglas de 15 minutos, token de la sala, cuándo abre y hasta cuándo se cambia). Siguen pasando
 `whatsapp-traspaso` (52), `whatsapp-prospecto` (12), `whatsapp-conocimiento` (16),
 `prospectos-whatsapp` (20), `whatsapp-ia-eficiencia` (8), `prospectos-embudo` (49),
 `whatsapp-lid` (5), `whatsapp-por-usuario` (5). Las consultas nuevas se validaron contra el
-esquema real en una transacción de solo lectura. La landing se recorrió con Chrome sin
-interfaz a 390 px y 1366 px contra una API simulada.
+esquema real en una transacción de solo lectura. La landing y la sala (antes, cambiar hora,
+abierta con el video, cancelada, enlace malo) se recorrieron con Chrome sin interfaz a 390 px y
+1366 px contra una API simulada.

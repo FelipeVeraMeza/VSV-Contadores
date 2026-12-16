@@ -18,7 +18,7 @@
 // La landing pública (/agendar) usa estas mismas reglas.
 //
 // Decisiones (16-12-2026, como jefe de proyecto):
-//   · Reunión de venta: 30 minutos, POR VIDEOLLAMADA. La dirección de Padre
+//   · Reunión de venta: 15 minutos, cada 15 (Felipe, 16-12-2026), POR VIDEOLLAMADA. La dirección de Padre
 //     Mariano es una oficina virtual sin salas ni atención de público: no se
 //     ofrece reunión presencial; si el cliente la pide, la coordina el equipo.
 //   · Horario: el del portal (lunes a viernes, 9:30 a 17:00, 2 horas de aviso).
@@ -32,8 +32,8 @@ import { instanteChile, sumarDias, hoyChile } from './hoyChile.js';
 export const REGLAS_AGENDA = {
   desdeMin: 570,        // 9:30
   hastaMin: 1020,       // la reunión termina a las 17:00
-  pasoMin: 30,
-  duracionMin: 30,
+  pasoMin: 15,
+  duracionMin: 15,
   avisoMinHoras: 2,
   diasHabiles: 10,      // cuántos días hábiles se muestran
 };
@@ -62,7 +62,8 @@ export function diasHabiles(hoy, n = REGLAS_AGENDA.diasHabiles) {
 
 /**
  * Todas las horas en que se PODRÍA agendar (sin mirar la agenda de nadie):
- * días hábiles, de 9:30 a 16:30, con al menos 2 horas de aviso.
+ * días hábiles, de 9:30 a 17:00 (la última empieza a las 16:45), con al menos
+ * 2 horas de aviso.
  * @returns {Array<{ dia: string, hora: string, iniciaAt: string }>}
  */
 export function horasPosibles(ahora = new Date(), reglas = REGLAS_AGENDA) {
@@ -142,7 +143,7 @@ export function textoAgendaParaIA(opciones = [], { conQuien = null, hoy = hoyChi
     return 'AGENDA DE REUNIONES: no hay horas libres en los próximos días. Si quiere una reunión, deja la solicitud con [[PASAR: reunión: <motivo>]].';
   }
   return [
-    `AGENDA DE REUNIONES (horas libres reales${conQuien ? ` de ${conQuien}` : ''}, videollamada de 30 minutos). Hoy es ${fechaLarga(hoy)}.`,
+    `AGENDA DE REUNIONES (horas libres reales${conQuien ? ` de ${conQuien}` : ''}, videollamada de ${REGLAS_AGENDA.duracionMin} minutos). Hoy es ${fechaLarga(hoy)}.`,
     ...opciones.map((o) => `- ${etiquetaHorario(o, hoy)} → código ${o.dia} ${o.hora}`),
     'Ofrece solo estas horas. Si ninguna le sirve, pregunta qué día y si prefiere mañana o tarde; el sistema te mostrará otras.',
   ].join('\n');
@@ -231,4 +232,42 @@ export function agruparPorDia(libres = [], hoy = hoyChile()) {
     d.horas.push(h.hora);
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// LA SALA DE LA REUNIÓN (/reunion/:token) · 16-12-2026
+// ---------------------------------------------------------------------------
+/** El día y la hora de Chile de un instante: { dia: 'AAAA-MM-DD', hora: 'HH:MM' }. */
+export function diaHoraChile(instante) {
+  const t = new Date(instante);
+  if (Number.isNaN(t.getTime())) return null;
+  const [dia, hora] = t.toLocaleString('sv-SE', { timeZone: 'America/Santiago', hour12: false }).split(' ');
+  return { dia, hora: hora.slice(0, 5) };
+}
+
+// La sala se abre 10 minutos antes (para probar cámara y micrófono) y se
+// cierra una hora después del término (las reuniones se alargan).
+export const SALA_ABRE_MIN = 10;
+export const SALA_CIERRA_MIN = 60;
+
+/**
+ * En qué momento está la sala para el cliente:
+ *   'cancelada' | 'terminada' | 'antes' (todavía no abre) | 'abierta'.
+ */
+export function momentoSala({ iniciaAt, duracionMin, estado }, ahora = new Date()) {
+  if (estado === 'cancelada') return 'cancelada';
+  if (estado === 'terminada') return 'terminada';
+  const a = new Date(iniciaAt).getTime();
+  if (!Number.isFinite(a)) return 'terminada';
+  const fin = a + (Number(duracionMin) || REGLAS_AGENDA.duracionMin) * 60e3;
+  if (ahora.getTime() > fin + SALA_CIERRA_MIN * 60e3) return 'terminada';
+  return ahora.getTime() >= a - SALA_ABRE_MIN * 60e3 ? 'abierta' : 'antes';
+}
+
+/**
+ * El cliente puede cambiar la hora hasta que la reunión empieza: mejor que la
+ * mueva a último momento a que no llegue. La hora NUEVA sí respeta el aviso.
+ */
+export function puedeCambiarHora({ iniciaAt, estado }, ahora = new Date()) {
+  return estado === 'agendada' && new Date(iniciaAt).getTime() > ahora.getTime();
 }

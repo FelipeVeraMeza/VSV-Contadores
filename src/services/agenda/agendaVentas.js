@@ -15,24 +15,32 @@ import { notificarA } from '../../utils/notificaciones.js';
 import { dominioVideo } from '../../utils/videoReunion.js';
 import { responsableDeEmpresa } from '../../utils/responsablePorDefecto.js';
 import {
-  REGLAS_AGENDA, horasPosibles, horasLibres, problemaDeHora, etiquetaHorario,
+  REGLAS_AGENDA, horasPosibles, horasLibres, problemaDeHora, etiquetaHorario, diaHoraChile,
 } from '../../lib/agendaVentas.js';
 import { instanteChile } from '../../lib/hoyChile.js';
 
-/** Las reuniones que ya tiene `usuarioId` (agendadas o en curso) desde ahora. */
-async function ocupadosDe(usuarioId, cliente = pool) {
+/**
+ * Las reuniones que ya tiene `usuarioId` (agendadas o en curso) desde ahora.
+ * `excluir`: una reunión que no cuenta (la que se está cambiando de hora).
+ */
+async function ocupadosDe(usuarioId, cliente = pool, excluir = null) {
   const { rows } = await cliente.query(
     `SELECT r.inicia_at AS inicio, r.inicia_at + make_interval(mins => COALESCE(r.duracion_min, 30)) AS fin
        FROM reunion r JOIN reunion_participante rp ON rp.reunion_id = r.id AND rp.usuario_id = $1
       WHERE r.estado IN ('agendada', 'en_curso') AND r.inicia_at IS NOT NULL
-        AND r.inicia_at > now() - interval '1 day' AND r.inicia_at < now() + interval '30 days'`, [usuarioId]);
+        AND r.id IS DISTINCT FROM $2::uuid
+        AND r.inicia_at > now() - interval '1 day' AND r.inicia_at < now() + interval '30 days'`, [usuarioId, excluir]);
   return rows;
 }
 
-/** Horas libres de quien atiende, en los próximos días hábiles. */
-export async function horasLibresDe(usuarioId, { ahora = new Date() } = {}, cliente = pool) {
+/**
+ * Horas libres de quien atiende, en los próximos días hábiles. Para cambiar
+ * una reunión: su duración y `excluir` = su id (su propia hora no la tapa).
+ */
+export async function horasLibresDe(usuarioId, { ahora = new Date(), duracionMin = REGLAS_AGENDA.duracionMin, excluir = null } = {}, cliente = pool) {
   if (!usuarioId) return [];
-  return horasLibres(horasPosibles(ahora), await ocupadosDe(usuarioId, cliente));
+  const reglas = { ...REGLAS_AGENDA, duracionMin };
+  return horasLibres(horasPosibles(ahora, reglas), await ocupadosDe(usuarioId, cliente, excluir), duracionMin);
 }
 
 /** Quién atiende las reuniones de venta de la organización (Matías, por defecto). */
@@ -182,4 +190,94 @@ export async function proximaReunionPorTelefono(organizacionId, telefono, client
                      AND RIGHT(REGEXP_REPLACE(t.telefono_norm, '\\D', '', 'g'), 8) = RIGHT($2::text, 8))
       ORDER BY r.inicia_at LIMIT 1`, [organizacionId || null, d]);
   return r ? { iniciaAt: r.inicia_at } : null;
+}
+
+// ---------------------------------------------------------------------------
+// LA SALA DE LA REUNIÓN (/reunion/:token) · 16-12-2026
+// ---------------------------------------------------------------------------
+/** Lo que la sala pública necesita de una reunión, o null. */
+export async function reunionParaSala(id, cliente = pool) {
+  const { rows: [r] } = await cliente.query(
+    `SELECT r.id, r.titulo, r.sala, r.inicia_at, r.duracion_min, r.estado, r.persona_id, r.empresa_id,
+            r.creado_por, r.organizacion_id, u.nombre AS anfitrion_nombre,
+            COALESCE(NULLIF(trim(p.nombre), ''), e.razon_social) AS cliente_nombre
+       FROM reunion r
+       LEFT JOIN usuario u ON u.id = r.creado_por
+       LEFT JOIN persona p ON p.id = r.persona_id
+       LEFT JOIN empresa e ON e.id = r.empresa_id
+      WHERE r.id = $1`, [id]);
+  if (!r) return null;
+  return {
+    id: r.id, titulo: r.titulo, sala: r.sala, iniciaAt: r.inicia_at, duracionMin: r.duracion_min,
+    estado: r.estado, personaId: r.persona_id, empresaId: r.empresa_id, creadoPor: r.creado_por,
+    organizacionId: r.organizacion_id, anfitrionNombre: r.anfitrion_nombre || null, clienteNombre: r.cliente_nombre || null,
+  };
+}
+
+/**
+ * El cliente mueve su reunión desde la sala. Mismas reglas y mismo candado
+ * que reservar(): la hora nueva tiene que estar libre para quien atiende.
+ * Lanza ErrorAgenda si no se puede. Devuelve la reunión con la hora nueva.
+ */
+export async function cambiarHora({ reunionId, dia, hora, ahora = new Date() }) {
+  const actual = await reunionParaSala(reunionId);
+  if (!actual) throw new ErrorAgenda('La reunión no existe.', 'invalida');
+  const dur = actual.duracionMin || REGLAS_AGENDA.duracionMin;
+  const problema = problemaDeHora({ dia, hora }, ahora, { ...REGLAS_AGENDA, duracionMin: dur });
+  if (problema) throw new ErrorAgenda(problema, 'invalida');
+  const [hh, mm] = hora.split(':').map(Number);
+  const inicio = instanteChile(dia, hh, mm);
+
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    if (actual.creadoPor) {
+      await c.query(`SELECT pg_advisory_xact_lock(hashtext('agenda:' || $1::text))`, [actual.creadoPor]);
+    }
+    const { rows: [r] } = await c.query(
+      `SELECT id, inicia_at, estado FROM reunion WHERE id = $1 FOR UPDATE`, [reunionId]);
+    if (!r || r.estado !== 'agendada' || !r.inicia_at || new Date(r.inicia_at) <= ahora) {
+      throw new ErrorAgenda('Esta reunión ya no se puede cambiar.', 'invalida');
+    }
+    if (new Date(r.inicia_at).getTime() === inicio.getTime()) {
+      throw new ErrorAgenda('Esa ya es la hora de tu reunión.', 'invalida');
+    }
+    if (actual.creadoPor) {
+      const { rows: [choque] } = await c.query(
+        `SELECT 1 FROM reunion x JOIN reunion_participante rp ON rp.reunion_id = x.id AND rp.usuario_id = $1
+          WHERE x.id <> $4 AND x.estado IN ('agendada', 'en_curso') AND x.inicia_at IS NOT NULL
+            AND x.inicia_at < $2::timestamptz + make_interval(mins => $3)
+            AND x.inicia_at + make_interval(mins => COALESCE(x.duracion_min, 30)) > $2::timestamptz
+          LIMIT 1`, [actual.creadoPor, inicio.toISOString(), dur, reunionId]);
+      if (choque) throw new ErrorAgenda('Esa hora se acaba de ocupar.', 'tomada');
+    }
+    // recordatorio_at = NULL: el aviso de 15 minutos antes vuelve a salir para
+    // la hora nueva (ver utils/recordatorioReunion.js).
+    await c.query(
+      `UPDATE reunion SET inicia_at = $2, recordatorio_at = NULL, updated_at = now() WHERE id = $1`,
+      [reunionId, inicio.toISOString()]);
+    if (actual.personaId) {
+      await c.query(
+        `UPDATE persona SET proximo_contacto = $2, updated_at = now() WHERE id = $1 AND estado = 'prospecto'`,
+        [actual.personaId, inicio.toISOString()]);
+    }
+    await c.query('COMMIT');
+  } catch (e) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    c.release();
+  }
+
+  const antes = diaHoraChile(actual.iniciaAt);
+  const cuando = etiquetaHorario({ dia, hora });
+  if (actual.creadoPor) {
+    await notificarA([actual.creadoPor], {
+      actor: { nombre: actual.clienteNombre || 'El cliente', organizacionId: actual.organizacionId },
+      tipo: 'reunion_agendada', titulo: `${actual.clienteNombre || 'El cliente'} cambió la hora: ${cuando}`,
+      descripcion: `${actual.titulo}\nAntes: ${antes ? etiquetaHorario(antes) : '—'}\nAhora: ${cuando}`,
+      prioridad: 'alta', entidad: 'reunion', entidadId: reunionId, organizacionId: actual.organizacionId,
+    }).catch(() => {});
+  }
+  return { reunion: { ...actual, iniciaAt: inicio.toISOString() }, cuando };
 }

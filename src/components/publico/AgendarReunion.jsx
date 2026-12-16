@@ -1,10 +1,11 @@
 // ============================================================================
-// LANDING /agendar · «Conversemos 30 minutos sobre tu empresa» · 16-12-2026
+// LANDING /agendar · «Conversemos 15 minutos sobre tu empresa» · 16-12-2026
 // ----------------------------------------------------------------------------
 // A donde llega quien viene de WhatsApp, Instagram, un anuncio o la web: elige
 // de qué quiere hablar, una hora libre de verdad (la agenda de Octopus) y deja
 // su nombre y celular. Se crea su prospecto y la videollamada, y le llega la
-// confirmación con el enlace por WhatsApp y correo.
+// confirmación por WhatsApp y correo con el enlace a la sala de la reunión
+// (/reunion/:token, SalaReunion.jsx).
 //
 // Diseño: la marca de la oficina virtual (verde #1fa34a, gris #2f3a40, fondo
 // #f6f7f5, el mismo logo). Primero el celular: de ahí llega casi todo. Los tres
@@ -13,7 +14,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, Check, Clock, Loader2, MessageCircle, ShieldCheck, Video } from 'lucide-react';
 import logo from '@/lib/ov/logo-oficinas-tributarias.png';
-import { agendaPublica } from '@/services/agendaApi';
+import { agendaPublica, enlaceCalendario } from '@/services/agendaApi';
 
 const BOTON = 'inline-flex items-center justify-center gap-2 rounded-lg bg-[#1fa34a] px-5 py-3 text-[15px] font-semibold text-white shadow-sm transition-colors hover:bg-[#188a3e] disabled:opacity-50 disabled:pointer-events-none';
 const CAMPO = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-[15px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#1fa34a] focus:ring-2 focus:ring-[#1fa34a]/20';
@@ -24,17 +25,6 @@ const formatoCelular = (v) => {
   return [d.slice(0, 1), d.slice(1, 5), d.slice(5, 9)].filter(Boolean).join(' ');
 };
 
-// Enlace para agregarla al calendario de Google (sin pedir permisos a nada).
-const enlaceCalendario = ({ iniciaAt, duracionMin = 30, enlace }) => {
-  const f = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-  const a = new Date(iniciaAt);
-  const b = new Date(a.getTime() + duracionMin * 60000);
-  const q = new URLSearchParams({
-    action: 'TEMPLATE', text: 'Videollamada con Simple Pyme', dates: `${f(a)}/${f(b)}`,
-    details: `Entra a la reunión desde este enlace: ${enlace}`, location: enlace,
-  });
-  return `https://calendar.google.com/calendar/render?${q}`;
-};
 
 function Paso({ n, titulo, listo, children }) {
   return (
@@ -121,7 +111,7 @@ export default function AgendarReunion() {
           <div className="min-w-0 lg:pt-4">
             <p className="text-[13px] font-semibold uppercase tracking-wide text-[#1fa34a]">Videollamada sin costo</p>
             <h1 className="mt-2 text-[30px] font-bold leading-tight text-[#2f3a40] sm:text-[38px]">
-              Conversemos 30 minutos sobre tu empresa
+              Conversemos {agenda?.duracionMin || 15} minutos sobre tu empresa
             </h1>
             <p className="mt-4 max-w-xl text-[16px] leading-relaxed text-slate-600">
               Te atiende alguien del equipo contable. Revisamos tu caso y sales con claro qué necesitas,
@@ -163,18 +153,18 @@ export default function AgendarReunion() {
                 <p className="mt-2 text-[14px] text-slate-500">
                   {listo.aviso?.whatsapp || listo.aviso?.correo
                     ? `Te mandamos el enlace por ${[listo.aviso.whatsapp && 'WhatsApp', listo.aviso.correo && 'correo'].filter(Boolean).join(' y ')}.`
-                    : 'Guarda este enlace: es el que usarás a esa hora.'}
+                    : 'Guarda el enlace de la sala: desde ahí entras a esa hora o cambias la hora.'}
                 </p>
                 <div className="mt-6 flex flex-col gap-2.5">
                   <a href={listo.enlace} target="_blank" rel="noopener noreferrer" className={BOTON}>
-                    <Video className="h-4 w-4" /> Enlace de la reunión
+                    <Video className="h-4 w-4" /> Ir a la sala de la reunión
                   </a>
                   <a href={enlaceCalendario(listo)} target="_blank" rel="noopener noreferrer"
                     className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 px-4 py-2.5 text-[14px] font-medium text-slate-700 hover:bg-slate-50">
                     <CalendarDays className="h-4 w-4" /> Agregar a mi calendario
                   </a>
                 </div>
-                <p className="mt-5 text-[13px] text-slate-500">¿No puedes a esa hora? Responde el WhatsApp y la cambiamos.</p>
+                <p className="mt-5 text-[13px] text-slate-500">¿No puedes a esa hora? Desde la sala puedes cambiarla.</p>
               </div>
             ) : errorCarga ? (
               <div className="py-8 text-center">
@@ -223,7 +213,7 @@ export default function AgendarReunion() {
                         ))}
                       </div>
                       <p className="mt-2 flex items-center gap-1.5 text-[13px] text-slate-500">
-                        <Clock className="h-3.5 w-3.5" /> 30 minutos, hora de Chile{agenda.conQuien ? ` · te atiende ${agenda.conQuien}` : ''}
+                        <Clock className="h-3.5 w-3.5" /> {agenda.duracionMin || 15} minutos, hora de Chile{agenda.conQuien ? ` · te atiende ${agenda.conQuien}` : ''}
                       </p>
                     </>
                   )}

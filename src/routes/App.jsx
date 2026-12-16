@@ -21,6 +21,7 @@ const BajaCorreo = lazy(() => import('../components/publico/BajaCorreo.jsx'));
 const PagoResultado = lazy(() => import('../components/publico/PagoResultado.jsx'));
 const FormularioRenta = lazy(() => import('../components/publico/FormularioRenta.jsx'));
 const AgendarReunion = lazy(() => import('../components/publico/AgendarReunion.jsx'));
+const SalaReunion = lazy(() => import('../components/publico/SalaReunion.jsx'));
 const RecuperarClave = lazy(() => import('../components/autenticacion/RecuperarClave.jsx').then(m => ({ default: m.RecuperarClave })));
 const RestablecerClave = lazy(() => import('../components/autenticacion/RecuperarClave.jsx').then(m => ({ default: m.RestablecerClave })));
 // Eliminamos la importación de CompanyGuard y SelectionPage
@@ -91,7 +92,7 @@ function App() {
       {/* La de afuera cubre el login, las públicas y el propio MainPage; cada
           sección tiene además la suya dentro de MainPage, con el menú a salvo. */}
       <ErrorDePantalla>
-      <Suspense fallback={esRutaPublicaOv(rutaSinBase(window.location.pathname)) || ['/formulario-renta', '/agendar'].includes(rutaSinBase(window.location.pathname)) || landingEnLaRaiz() ? (
+      <Suspense fallback={esRutaPublicaOv(rutaSinBase(window.location.pathname)) || (['/formulario-renta', '/agendar'].includes(rutaSinBase(window.location.pathname)) || rutaSinBase(window.location.pathname).startsWith('/reunion/')) || landingEnLaRaiz() ? (
         // Quien llega desde un anuncio no ve la pantalla negra del CRM.
         <div className="h-screen w-full flex items-center justify-center bg-[#f6f7f5]">
           <Loader2 className="h-8 w-8 text-[#1fa34a] animate-spin" />
@@ -136,6 +137,9 @@ function App() {
           {/* Agendar una videollamada de venta (16-12-2026). Pública: quien
               agenda todavía no es cliente. La IA del WhatsApp manda acá. */}
           <Route path="/agendar" element={<AgendarReunion />} />
+          {/* La sala de la reunión (16-12-2026): lo que abre el cliente desde la
+              confirmación. Pública: entra con el token firmado del enlace. */}
+          <Route path="/reunion/:token" element={<SalaReunion />} />
 
           {/* OFICINA VIRTUAL (20-10-2026). Públicas como /pago: quien compra no
               tiene cuenta. La raíz de simple-pyme.cl es la landing. */}
