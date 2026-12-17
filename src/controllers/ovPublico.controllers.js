@@ -10,6 +10,7 @@ import * as sol from '../services/ov/solicitudes.js';
 import { responderChat } from '../services/ov/chat.js';
 import { leerContenido } from '../services/ov/admin.js';
 import { nombreArchivoContrato, disposicionPdf } from '../lib/ovNombreArchivo.js';
+import { enlaceWhatsapp } from '../lib/ovSeguimiento.js';
 import { PRECIO_NETO, PRECIO_IVA, PRECIO_TOTAL, EQUIVALENTE_MENSUAL, DIRECCION_OV, PLANES_OV } from '../lib/ovSolicitud.js';
 
 const responderError = (res, e, contexto) => {
@@ -25,9 +26,14 @@ export const contenido = async (_req, res) => {
   try {
     const org = await sol.orgOv();
     const c = await leerContenido(org);
+    // El botón de WhatsApp de la página (17-12-2026): el número de la empresa
+    // (+56 9 2013 4015) o OV_WHATSAPP_VENTAS.
+    const { numeroWhatsappVentas } = await import('../services/ov/seguimiento.js');
+    const numero = await numeroWhatsappVentas().catch(() => null);
     res.set('Cache-Control', 'public, max-age=60');
     return res.json({
       success: true, contenido: c, direccion: DIRECCION_OV,
+      whatsappVentas: enlaceWhatsapp(numero),
       // Modo prueba (OV_MODO_PRUEBA=1): la pantalla avisa que no se cobra.
       modoPrueba: sol.modoPrueba(),
       // El precio lo pone el sistema, no un texto editable.
@@ -58,7 +64,8 @@ export const crear = async (req, res) => {
   sinCache(res);
   try {
     const r = await sol.crearSolicitud({
-      correo: req.body?.correo, utm: req.body?.utm, tokenPrevio: req.body?.tokenPrevio || null, otra: req.body?.otra === true,
+      nombre: typeof req.body?.nombre === 'string' ? req.body.nombre.slice(0, 200) : null,
+      correo: req.body?.correo, whatsapp: typeof req.body?.whatsapp === 'string' ? req.body.whatsapp.slice(0, 30) : null, utm: req.body?.utm, tokenPrevio: req.body?.tokenPrevio || null, otra: req.body?.otra === true,
       plan: typeof req.body?.plan === 'string' ? req.body.plan : null,
       extras: Array.isArray(req.body?.extras) ? req.body.extras : [],
       equipo: req.body?.equipo === true,

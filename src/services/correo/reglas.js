@@ -101,6 +101,13 @@ const BIENVENIDA = [
 
 // Cada regla: (contexto) => hace lo suyo. `r` es su fila: activa_desde y config.
 const HACER = {
+  // Correo + WhatsApp cada 2 días a quien no pagó (17-12-2026). Lleva su propia
+  // cuenta en ov_evento (no en correo_regla_hecho): son hasta 3 por solicitud.
+  async ov_seguimiento({ org, enviar }) {
+    const { pasadaSeguimiento } = await import('../ov/seguimiento.js');
+    const r = await pasadaSeguimiento({ org, enviar });
+    if (r.enviadas) console.log(`📣 [OV] Seguimiento: ${r.enviadas} enviado(s) · ${r.correos} correo(s) · ${r.whatsapps} WhatsApp.`);
+  },
   async ov_invitar({ org, r, enviar }) {
     const { invitarATerminar } = await import('../ov/admin.js');
     const { rows } = await pool.query(`SELECT s.id FROM ov_solicitud s WHERE ${OV_SIN_PAGAR} AND s.created_at < now() - interval '24 hours'`, [org, r.activa_desde]);

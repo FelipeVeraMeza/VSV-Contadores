@@ -170,7 +170,7 @@ function PasoDatos({ s, token, alTerminar, onCancelar }) {
   return (
     <>
       {msg && <div className="mb-4"><Aviso>{msg}</Aviso></div>}
-      <FormularioDatosOv inicial={s.datos} correoPago={s.correo} onEnviar={enviar} onCancelar={onCancelar} enviando={enviando} erroresServidor={errores} />
+      <FormularioDatosOv inicial={s.datos || (s.contacto ? { repNombre: s.contacto.nombre || '', repTelefono: s.contacto.telefono || '' } : null)} correoPago={s.correo} onEnviar={enviar} onCancelar={onCancelar} enviando={enviando} erroresServidor={errores} />
     </>
   );
 }

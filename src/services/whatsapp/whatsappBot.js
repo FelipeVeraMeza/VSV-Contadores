@@ -718,7 +718,20 @@ async function procesarEntrante(sesionId, msg, jid) {
   // de número o de este chat), el bot no envía NADA — ni el aviso de "solo
   // texto" ni una respuesta de IA. Así, al desactivar la IA, el humano toma el
   // control de verdad y el cliente no recibe mensajes automáticos inesperados.
-  if (!sesion || !iaDisponible() || !sesion.auto_ia || !conv.auto_ia) return
+  //
+  // INTERESADOS DE LA OFICINA VIRTUAL · 17-12-2026 (Felipe: «si es por WhatsApp
+  // la IA debería generar la venta»). Quien dejó este WhatsApp al contratar en
+  // la página, o escribió desde su botón, lo atiende la IA aunque esté apagada
+  // en el número: el personal de Matías vende a los de la página y sigue sin
+  // contestarle a nadie más. Si alguien apaga la IA en ESTE chat, se respeta.
+  if (!sesion || !iaDisponible() || !conv.auto_ia) return
+  let leadOv = null
+  if (!sesion.empresa_id) {
+    leadOv = await import('../ov/seguimiento.js')
+      .then((m) => m.leadOficinaVirtual({ sesion, conv, telefono: telUtil, texto: texto || '' }))
+      .catch(() => null)
+  }
+  if (!sesion.auto_ia && !leadOv) return
 
   // Mensaje que no es texto (solo con IA on).
   if (!texto) {
@@ -778,7 +791,7 @@ async function procesarEntrante(sesionId, msg, jid) {
       mensaje: texto,
       // «Este contacto» va PRIMERO: al final de un texto largo el modelo lo
       // pasaba por alto y le cotizaba la contabilidad a un cliente que ya la tiene.
-      conocimiento: [contacto, agenda.texto, construirConocimiento(filasConoc, precios)].filter(Boolean).join('\n\n'),
+      conocimiento: [contacto, leadOv?.contexto, agenda.texto, construirConocimiento(filasConoc, precios)].filter(Boolean).join('\n\n'),
       instrucciones: cfg?.instrucciones || undefined,
       modelo: cfg?.modelo || MODELO_POR_DEFECTO,
     })
@@ -821,8 +834,20 @@ async function procesarEntrante(sesionId, msg, jid) {
     // medio y acá se manda el texto EXACTO de cierre.js: el modelo nunca copia
     // la cuenta ni el enlace. Una vez por medio y por chat.
     // El medio sale de lo que ESCRIBIÓ EL CLIENTE, no de la marca (ver cierre.js).
-    const medio = medioElegido({ marca: pago, mensajeCliente: texto })
+    let medio = medioElegido({ marca: pago, mensajeCliente: texto })
     let pagoEnviado = false
+    // LA OFICINA VIRTUAL DE LA PÁGINA SE PAGA EN SU ENLACE · 17-12-2026. El
+    // tarifario del bot la cobra a $70.000 + IVA y la página más barato: a quien
+    // viene de la página no se le arma otro cobro, se le manda su enlace.
+    const items = medio ? itemsDeMarca(pago) : []
+    if (medio && leadOv?.enlace && (!items.length || items.every((i) => /oficina/.test(i.codigo)))) {
+      const transferencia = medio !== 'tarjeta'
+      await enviarTexto(sesionId, conv, `Para pagar tu oficina virtual entra aquí: ${leadOv.enlace}\n\nPagas con débito o crédito (Flow), después completas los datos de tu empresa y firmas el contrato en línea.${transferencia ? ' Si de todas formas prefieres transferencia, avísame y lo coordinamos.' : ''}`, { esIA: true })
+        .then(() => { pagoEnviado = true })
+        .catch((e) => console.error('[WA] No se pudo enviar el enlace de la oficina virtual:', e.message))
+      if (transferencia) await pasarAPersona(sesion, conv, `quiere pagar la oficina virtual de la página por transferencia${leadOv.solicitud ? ` (solicitud ${leadOv.solicitud.codigo}, ${leadOv.solicitud.total})` : ''}`)
+      medio = null
+    }
     if (medio) {
       // EL MONTO LO PONE EL SERVIDOR · 06-10-2026 (D5). La IA dejó qué contrató
       // («débito | formaliza, firma x2»); el tarifario pone los precios. Si no

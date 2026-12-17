@@ -27,7 +27,7 @@ import { hoyChile, sumarDias, instanteChile } from '../../lib/hoyChile.js';
 import {
   ETIQUETA_ESTADO, PLAN_ANUAL, planOv, planDeSolicitud, ESTADOS_EDITABLES, puedeTransicionar, puedePedirDevolucion, pasoDelCliente,
   validarCorreo, validarDatos, validarDevolucion, limpiarUtm, documentoTributario, finDeVigencia, fechaCorta, pesos,
-  rutParaMostrar, esVisitaInterna,
+  rutParaMostrar, esVisitaInterna, normalizarTelefono,
 } from '../../lib/ovSolicitud.js';
 import { generarContratoPdf } from './contratoPdf.js';
 import { validarExtras, textoExtras } from '../../lib/ovServiciosExtra.js';
@@ -261,6 +261,8 @@ export function vistaPublica(s, { borrador = null, firmado = false, urlPago = nu
     pagadoAt: s.pagado_at,
     urlPago,
     datos: d ? { ...d, rutEmpresa: rutParaMostrar(d.rutEmpresa), repRut: rutParaMostrar(d.repRut) } : null,
+    // Lo que dejó al contratar (17-12-2026): rellena el formulario de datos.
+    contacto: d ? null : { nombre: s.rep_nombre || '', telefono: s.rep_telefono || '' },
     borrador: borrador ? {
       sha256: borrador.sha256, version: borrador.version, contratoVersion: borrador.contrato_version,
       fechaContrato: dia(borrador.fecha_contrato),
@@ -571,9 +573,19 @@ export const rutaSolicitud = (token) => `/oficina-virtual/solicitud/${encodeURIC
  * compra (cualquiera que escriba ese correo entraría a los datos de otro): se le
  * manda el enlace a ese correo.
  */
-export async function crearSolicitud({ correo, utm, tokenPrevio = null, otra = false, plan: planPedido = null, extras = [], equipo = false } = {}, deps = {}) {
+export async function crearSolicitud({ nombre = null, correo, whatsapp = null, utm, tokenPrevio = null, otra = false, plan: planPedido = null, extras = [], equipo = false } = {}, deps = {}) {
   const email = validarCorreo(correo);
   if (!email) throw new ErrorOv('Escribe un correo válido: Flow te manda ahí el comprobante.');
+  // WHATSAPP AL CONTRATAR · 17-12-2026 (Felipe): para escribirle si no termina
+  // de pagar (src/services/ov/seguimiento.js). La página lo pide; acá es
+  // opcional para no romper a quien llame sin él, pero si viene tiene que servir.
+  const telefono = whatsapp === null || whatsapp === undefined || String(whatsapp).trim() === '' ? null : normalizarTelefono(whatsapp);
+  if (whatsapp && String(whatsapp).trim() && !telefono) throw new ErrorOv('Escribe un WhatsApp válido, por ejemplo 9 1234 5678.');
+  // NOMBRE AL CONTRATAR · 17-12-2026 (Felipe: «no sabemos el nombre de las
+  // personas»). Opcional en la API, igual que el WhatsApp. Queda en rep_nombre
+  // hasta que el cliente llene sus datos (ahí lo reemplaza el representante).
+  const nombreContacto = String(nombre || '').replace(/\s+/g, ' ').trim().slice(0, 120) || null;
+  if (nombreContacto && !/\p{L}/u.test(nombreContacto)) throw new ErrorOv('Escribe tu nombre.');
   // El plan lo elige el cliente; el MONTO sale de acá, nunca del navegador.
   // Sin plan es el anual (lo que había antes del 12-11-2026).
   const plan = planPedido === null || planPedido === undefined || planPedido === '' ? PLAN_ANUAL : planOv(planPedido);
@@ -636,6 +648,16 @@ export async function crearSolicitud({ correo, utm, tokenPrevio = null, otra = f
   }
 
   await registrarExtras(sol, email, extras);
+
+  // El nombre y el WhatsApp que dejó (o corregidos al volver): mientras no
+  // pague y no haya llenado sus datos.
+  if (ESTADOS_DE_PAGO.includes(sol.estado) && !sol.tipo_cliente) {
+    const campos = {
+      ...(telefono && telefono !== sol.rep_telefono ? { rep_telefono: telefono } : {}),
+      ...(nombreContacto && nombreContacto !== sol.rep_nombre ? { rep_nombre: nombreContacto } : {}),
+    };
+    if (Object.keys(campos).length) sol = await enTransaccion((c) => actualizar(c, sol.id, campos));
+  }
 
   // TRAMITACIÓN DE PATENTE (16-11-2026): quien la pide en la landing recibe el
   // contrato «con poder» (el mandato para tramitarla en Providencia). La

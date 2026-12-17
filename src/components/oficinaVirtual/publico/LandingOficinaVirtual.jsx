@@ -1,17 +1,29 @@
-// OFICINA VIRTUAL · LA LANDING · 20-10-2026
+// OFICINA VIRTUAL · LA LANDING · 20-10-2026 / rediseño 17-12-2026
 // ----------------------------------------------------------------------------
-// A donde llegan los anuncios de Meta y Google. Una sola acción: «Contratar
-// ahora». Todo el texto sale de `ov_contenido` (editable desde el módulo, sin
-// desplegar: RF-03); el precio lo pone el sistema. Sin fecha límite de
-// promoción: el precio es para siempre (Matías, 20-10-2026).
-// Al entrar se guarda el origen de la visita (UTM, gclid, fbclid) para la
-// solicitud que se cree después (RF-01) y se cuenta la visita para el embudo.
-// Mientras no lleguen las fotos de la oficina, va el mapa.
+// A donde llegan los anuncios de Meta y Google. Todo el texto sale de
+// `ov_contenido` (editable desde el módulo, sin desplegar: RF-03); el precio lo
+// pone el sistema. Sin fecha límite de promoción: el precio es para siempre
+// (Matías, 20-10-2026). Al entrar se guarda el origen de la visita (UTM,
+// gclid, fbclid) para la solicitud que se cree después (RF-01) y se cuenta la
+// visita para el embudo. Mientras no lleguen las fotos de la oficina, va el mapa.
+//
+// REDISEÑO 17-12-2026 (Felipe: «mejorar la página como diseñador, que se vea
+// bonito» y «un botón para mandar un mensaje a WhatsApp»):
+//   · dos acciones en todas las secciones clave: «Contratar ahora» y
+//     «Escríbenos por WhatsApp» (al número de ventas, con el mensaje que hace
+//     que la IA atienda ese chat: src/lib/ovSeguimiento.js);
+//   · los tres plazos como tabla de precios, lado a lado, con el total con IVA;
+//   · lo que incluye y lo que NO incluye juntos (honestidad antes de pagar);
+//   · cómo funciona como línea de pasos; preguntas con WhatsApp al lado;
+//   · cierre con las dos acciones. Primero el celular.
 // ============================================================================
 import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { MapPin, Building2, Mail, FileCheck2, XCircle, ChevronDown, CreditCard, FileText, PenLine, CheckCircle2, ShieldCheck, CalendarDays, ArrowRight, ExternalLink, Check } from 'lucide-react';
-import OvMarco, { useContenidoOv, pesos, BOTON } from './OvMarco';
+import {
+  MapPin, Building2, Mail, FileCheck2, XCircle, ChevronDown, CreditCard, FileText, PenLine, CheckCircle2, ShieldCheck,
+  ArrowRight, ExternalLink, Check, TrainFront, Landmark,
+} from 'lucide-react';
+import OvMarco, { useContenidoOv, pesos, BOTON, IconoWhatsapp } from './OvMarco';
 import { ovPublico } from '@/services/ovApi';
 import { capturarOrigen, sesionVisita, visitaRegistrada, marcarVisita, esEquipo } from './sesionOv';
 
@@ -23,50 +35,75 @@ const COMO = [
   { icono: PenLine, titulo: 'Firmas por MiGrup', texto: 'Firma electrónica, incluida en el precio.' },
 ];
 
-// Lo que incluye, en la columna derecha. La patente: la dirección sirve para
-// SOLICITARLA; la aprobación la decide el municipio (no se promete).
+// Lo que incluye cada plan (Felipe, 17-12-2026): contrato, dirección
+// tributaria, recepción de cartas y firma online. Igual que en «Contrata».
 const INCLUYE = [
+  'Contrato de oficina virtual',
   'Dirección tributaria válida ante el SII',
-  'Dirección para solicitar tu patente municipal',
-  'Recepción de correspondencia',
-  'Contrato de subarriendo con firma electrónica incluida',
+  'Recepción de cartas',
+  'Firma online del contrato',
 ];
 
-/**
- * Un plan: plazo, precio + IVA, el ahorro frente al anual y cuánto equivale.
- * El de 5 años dice «$2.000 + IVA al mes»: es la cifra de los anuncios.
- */
-function TarjetaPlan({ plan: p }) {
-  const largo = p.meses > 12;
-  const equivale = p.meses === 60
-    ? <>Equivale a <b className="text-[#1fa34a]">{pesos(p.mensual)}</b> + IVA al mes</>
-    : <>Equivale a <b className="text-[#1fa34a]">{pesos(p.porAno)}</b> + IVA por año</>;
+const ANCHO = 'mx-auto max-w-6xl px-4';
+const TITULO = 'text-[26px] font-bold leading-tight tracking-tight text-[#2f3a40] sm:text-[32px]';
+const ANTETITULO = 'text-[13px] font-semibold uppercase tracking-[0.08em] text-[#1fa34a]';
+const BOTON_WHATSAPP = 'inline-flex items-center justify-center gap-2 rounded-lg border-2 border-[#25d366] bg-white px-5 py-3 text-[15px] font-semibold text-[#128c4a] shadow-sm transition-colors hover:bg-[#25d366] hover:text-white';
+
+/** El botón de WhatsApp de ventas. Sin número configurado no se muestra. */
+function BotonWhatsapp({ href, className = '', texto = 'Escríbenos por WhatsApp' }) {
+  if (!href) return null;
   return (
-    <li className={`flex flex-col gap-3 rounded-2xl border p-4 shadow-[0_6px_24px_-14px_rgba(15,23,42,0.35)] sm:flex-row sm:items-center sm:gap-4 ${largo ? 'border-[#1fa34a]/30 bg-gradient-to-r from-[#f1faf4] to-white' : 'border-slate-200 bg-white'}`}>
-      <div className="flex items-center gap-3 sm:w-40 sm:shrink-0">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#1fa34a]/10"><CalendarDays size={22} className="text-[#1fa34a]" /></span>
-        <div>
-          <p className="text-[19px] font-bold leading-tight text-[#2f3a40]">{p.nombre}</p>
-          <p className="text-[13px] text-slate-500">{largo ? `(${p.plazoLargo})` : p.plazo}</p>
-        </div>
+    <a href={href} target="_blank" rel="noopener noreferrer" className={`${BOTON_WHATSAPP} ${className}`}>
+      <IconoWhatsapp size={20} /> {texto}
+    </a>
+  );
+}
+
+/**
+ * Un plazo en la tabla de precios. El de 5 años dice «$2.000 + IVA al mes»:
+ * es la cifra de los anuncios. El de menor precio por año va destacado.
+ */
+function TarjetaPlan({ plan: p, destacado }) {
+  const equivale = p.meses === 12 ? 'Un solo pago por 12 meses'
+    : p.meses === 60 ? <>Equivale a <b className="text-[#2f3a40]">{pesos(p.mensual)} + IVA</b> al mes</>
+      : <>Equivale a <b className="text-[#2f3a40]">{pesos(p.porAno)} + IVA</b> por año</>;
+  return (
+    <li className={`relative flex flex-col rounded-2xl bg-white p-6 transition-shadow ${destacado
+      ? 'border-2 border-[#1fa34a] shadow-[0_24px_60px_-28px_rgba(31,163,74,0.65)] lg:-mt-3 lg:pb-9'
+      : 'border border-slate-200 shadow-sm hover:shadow-md'}`}>
+      {destacado && (
+        <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#1fa34a] px-3.5 py-1 text-[12px] font-bold uppercase tracking-wide text-white shadow">
+          Mejor precio
+        </span>
+      )}
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[18px] font-bold text-[#2f3a40]">{p.nombre}</p>
+        {p.ahorro > 0 && <span className="rounded-full bg-[#1fa34a]/10 px-2.5 py-0.5 text-[12px] font-semibold text-[#188a3e]">Ahorra {p.ahorro}%</span>}
       </div>
-      <div className="min-w-0 flex-1 sm:border-l sm:border-slate-200 sm:pl-4">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="text-[28px] font-bold leading-none text-[#1fa34a]">{pesos(p.neto)}</span>
-          <span className="text-[14px] font-medium text-[#2f3a40]">+ IVA</span>
-          {p.ahorro > 0 && <span className="rounded-full bg-[#1fa34a] px-2 py-0.5 text-[12px] font-semibold text-white">Ahorra {p.ahorro}%</span>}
-        </div>
-        <p className="mt-1.5 inline-block rounded-full bg-slate-100 px-2.5 py-0.5 text-[12.5px] text-[#2f3a40]">
-          {largo ? equivale : <>Un solo pago por 12 meses</>}
-        </p>
-      </div>
-      <Link to={`/oficina-virtual/contratar?plan=${p.id}`} className={`${BOTON} shrink-0 sm:w-36`} aria-label={`Contratar el plan ${p.nombre.toLowerCase()}`}>Contratar</Link>
+      <p className="text-[13px] text-slate-500">{p.meses === 12 ? '12 meses' : `${p.plazoLargo}`}</p>
+      <p className="mt-5 leading-none">
+        <span className="text-[40px] font-bold tracking-tight text-[#2f3a40]">{pesos(p.neto)}</span>
+        <span className="ml-1.5 text-[15px] font-medium text-slate-500">+ IVA</span>
+      </p>
+      <p className="mt-2 text-[13.5px] text-slate-500">{equivale}</p>
+      <p className="mt-0.5 text-[12.5px] text-slate-400">Total {pesos(p.total)} con IVA, un solo pago</p>
+      <ul className="mt-5 space-y-2.5 border-t border-slate-100 pt-5">
+        {INCLUYE.map((t) => (
+          <li key={t} className="flex gap-2.5 text-[14px] leading-snug text-[#2f3a40]">
+            <Check size={17} strokeWidth={3} className="mt-0.5 shrink-0 text-[#1fa34a]" /> <span>{t}</span>
+          </li>
+        ))}
+      </ul>
+      <Link to={`/oficina-virtual/contratar?plan=${p.id}`} aria-label={`Contratar el plan ${p.nombre.toLowerCase()}`}
+        className={`mt-6 ${destacado ? `${BOTON} w-full py-3.5` : 'inline-flex w-full items-center justify-center gap-2 rounded-lg border-2 border-[#1fa34a] px-5 py-3 text-[15px] font-semibold text-[#1fa34a] transition-colors hover:bg-[#1fa34a] hover:text-white'}`}>
+        Contratar {p.nombre.toLowerCase()} <ArrowRight size={18} />
+      </Link>
     </li>
   );
 }
 
 export default function LandingOficinaVirtual() {
-  const { contenido: c, planes } = useContenidoOv();
+  const { contenido: c, planes, whatsappVentas } = useContenidoOv();
 
   useEffect(() => {
     const utm = capturarOrigen();
@@ -77,147 +114,200 @@ export default function LandingOficinaVirtual() {
   const mapa = `https://www.google.com/maps?q=${encodeURIComponent(`${c.direccion}, Providencia, Chile`)}&output=embed`;
   const enlaceMaps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${c.direccion}, Providencia, Chile`)}`;
   const desde = planes.reduce((m, p) => (p.mensual < m.mensual ? p : m), planes[0]);
+  const mejor = planes.reduce((m, p) => (p.porAno < m.porAno ? p : m), planes[0]);
+  const anual = planes[0];
 
   return (
     <OvMarco>
-      {/* Encabezado: los tres planes (12-11-2026) y el mapa */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-[#e9f6ee] via-[#f4faf6] to-[#f6f7f5]">
-        <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[#1fa34a]/10 blur-3xl" />
-        <div aria-hidden className="pointer-events-none absolute -left-20 bottom-0 h-56 w-56 rounded-full bg-[#1fa34a]/5 blur-3xl" />
-        <div className="relative mx-auto grid max-w-6xl gap-8 px-4 pb-10 pt-8 sm:pb-14 sm:pt-12 lg:grid-cols-[1.35fr_1fr]">
+      {/* 1 · Encabezado: la promesa, las dos acciones y dónde queda */}
+      <section className="relative overflow-hidden bg-gradient-to-b from-[#e6f5eb] via-[#f2f9f4] to-[#f6f7f5]">
+        <div aria-hidden className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-[#1fa34a]/10 blur-3xl" />
+        <div aria-hidden className="pointer-events-none absolute -left-24 bottom-0 h-64 w-64 rounded-full bg-[#1fa34a]/5 blur-3xl" />
+        <div className={`relative ${ANCHO} grid gap-10 pb-14 pt-10 sm:pt-14 lg:grid-cols-[1.15fr_1fr] lg:items-center lg:pb-20`}>
           <div className="min-w-0">
-            <p className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-[#1fa34a]/20 bg-white/80 px-3 py-1 text-[13px] font-medium text-[#188a3e]">
+            <p className="inline-flex items-center gap-1.5 rounded-full border border-[#1fa34a]/20 bg-white/80 px-3 py-1 text-[13px] font-medium text-[#188a3e] shadow-sm">
               <MapPin size={14} /> {c.direccion}, Providencia
             </p>
-            <h1 className="text-[32px] font-bold leading-[1.1] tracking-tight text-[#2f3a40] sm:text-[44px]">{c.encabezado}</h1>
-            <p className="mt-3 max-w-xl text-[16px] leading-relaxed text-slate-600 sm:text-[17px]">{c.subtitulo}</p>
+            <h1 className="mt-4 text-[36px] font-bold leading-[1.05] tracking-tight text-[#2f3a40] sm:text-[52px]">{c.encabezado}</h1>
+            <p className="mt-4 max-w-xl text-[17px] leading-relaxed text-slate-600 sm:text-[18px]">{c.subtitulo}</p>
 
-            <ul className="mt-6 space-y-3" aria-label="Planes de oficina virtual">
-              {planes.map((p) => <TarjetaPlan key={p.id} plan={p} />)}
-            </ul>
+            <p className="mt-6 flex flex-wrap items-baseline gap-x-2">
+              <span className="text-[15px] text-slate-500">Desde</span>
+              <span className="text-[34px] font-bold leading-none tracking-tight text-[#1fa34a]">{pesos(desde.mensual)}</span>
+              <span className="text-[15px] text-slate-600">+ IVA al mes</span>
+              <span className="w-full text-[13px] text-slate-500 sm:w-auto">({desde.plazo} en un solo pago · anual {pesos(anual.neto)} + IVA)</span>
+            </p>
 
-            <div className="mt-6 flex flex-col items-center gap-3">
-              <Link to={`/oficina-virtual/contratar?plan=${planes[0]?.id || 'anual'}`} className={`${BOTON} w-full max-w-sm py-3.5 text-[17px] sm:text-[18px]`}>
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+              <Link to={`/oficina-virtual/contratar?plan=${anual?.id || 'anual'}`} className={`${BOTON} py-3.5 text-[17px] sm:px-7`}>
                 Contratar ahora <ArrowRight size={20} />
               </Link>
-              <p className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[13px] text-slate-500">
-                <span className="inline-flex items-center gap-1"><ShieldCheck size={15} className="text-[#1fa34a]" /> Pago seguro con Flow</span>
-                <span className="inline-flex items-center gap-1"><PenLine size={15} className="text-[#1fa34a]" /> Firma electrónica incluida</span>
-              </p>
+              <a href="#planes" className="inline-flex items-center justify-center gap-2 rounded-lg px-4 py-3 text-[15px] font-semibold text-[#2f3a40] underline-offset-4 hover:underline sm:hidden">
+                Ver los planes <ChevronDown size={18} />
+              </a>
+              <BotonWhatsapp href={whatsappVentas} className="py-3.5" />
             </div>
+            <p className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[13.5px] text-slate-600">
+              <span className="inline-flex items-center gap-1.5"><ShieldCheck size={16} className="text-[#1fa34a]" /> Pago seguro con Flow</span>
+              <span className="inline-flex items-center gap-1.5"><PenLine size={16} className="text-[#1fa34a]" /> Firma electrónica incluida</span>
+              <span className="inline-flex items-center gap-1.5"><FileCheck2 size={16} className="text-[#1fa34a]" /> Válida ante el SII</span>
+            </p>
           </div>
 
-          <div className="flex min-w-0 flex-col gap-4">
-            <div className="overflow-hidden rounded-2xl border border-white bg-white shadow-xl shadow-slate-900/5 ring-1 ring-slate-200">
-              <div className="relative h-56 bg-slate-100 sm:h-64">
+          <div className="min-w-0">
+            <div className="overflow-hidden rounded-3xl border border-white bg-white shadow-2xl shadow-slate-900/10 ring-1 ring-slate-200">
+              <div className="relative h-60 bg-slate-100 sm:h-72">
                 <iframe title={`Mapa: ${direccion}`} src={mapa} className="h-full w-full border-0" loading="lazy" referrerPolicy="no-referrer" />
                 <a href={enlaceMaps} target="_blank" rel="noopener noreferrer"
                   className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[13px] font-medium text-[#1a73e8] shadow-md hover:underline">
                   Abrir en Maps <ExternalLink size={13} />
                 </a>
               </div>
-              <div className="flex items-start gap-2.5 px-4 py-3 text-[14px]">
-                <MapPin size={18} className="mt-0.5 shrink-0 text-[#1fa34a]" />
-                <div>
-                  <p className="font-medium text-[#2f3a40]">{direccion}</p>
-                  {c.metro && <p className="text-slate-500">Metro: {c.metro}</p>}
-                  {c.oficinaSii && <p className="text-slate-500">Oficina del SII: {c.oficinaSii}</p>}
-                </div>
+              <div className="space-y-2 px-5 py-4 text-[14px]">
+                <p className="flex items-start gap-2.5 font-semibold text-[#2f3a40]"><MapPin size={18} className="mt-0.5 shrink-0 text-[#1fa34a]" /> {direccion}</p>
+                {c.metro && <p className="flex items-start gap-2.5 text-slate-600"><TrainFront size={18} className="mt-0.5 shrink-0 text-slate-400" /> Metro {c.metro}</p>}
+                {c.oficinaSii && <p className="flex items-start gap-2.5 text-slate-600"><Landmark size={18} className="mt-0.5 shrink-0 text-slate-400" /> Oficina del SII: {c.oficinaSii}</p>}
               </div>
-            </div>
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h2 className="text-[20px] font-bold text-[#2f3a40]">Incluye:</h2>
-              <ul className="mt-3 space-y-2.5">
-                {INCLUYE.map((t) => (
-                  <li key={t} className="flex gap-2.5 text-[14px] leading-snug text-[#2f3a40]">
-                    <Check size={18} strokeWidth={3} className="mt-0.5 shrink-0 text-[#1fa34a]" /> <span>{t}</span>
-                  </li>
-                ))}
-              </ul>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Qué incluye */}
-      <section className="mx-auto max-w-5xl px-4 py-10">
-        <h2 className="text-[22px] font-bold text-[#2f3a40]">Qué incluye</h2>
-        <div className="mt-5 grid gap-4 sm:grid-cols-3">
-          {(c.prestaciones || []).map((p, i) => {
-            const Icono = ICONOS[i % ICONOS.length];
-            return (
-              <div key={i} className="rounded-2xl border border-slate-200 bg-white p-5 transition-shadow hover:shadow-md">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#1fa34a]/10"><Icono size={20} className="text-[#1fa34a]" /></span>
-                <h3 className="mt-3 text-[16px] font-semibold text-[#2f3a40]">{p.titulo}</h3>
-                <p className="mt-1 text-[14px] leading-relaxed text-slate-600">{p.texto}</p>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Lo que no incluye */}
-      <section className="mx-auto max-w-5xl px-4 pb-10">
-        <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-          <h2 className="text-[18px] font-bold text-[#2f3a40]">Lo que no incluye</h2>
-          <ul className="mt-3 space-y-2">
-            {(c.exclusiones || []).map((x, i) => (
-              <li key={i} className="flex gap-2 text-[14px] leading-relaxed text-slate-600">
-                <XCircle size={17} className="mt-0.5 shrink-0 text-slate-400" /> <span>{x}</span>
-              </li>
-            ))}
+      {/* 2 · Planes: tabla de precios */}
+      <section id="planes" className="scroll-mt-20 py-14 sm:py-16">
+        <div className={ANCHO}>
+          <div className="mx-auto max-w-2xl text-center">
+            <p className={ANTETITULO}>Planes</p>
+            <h2 className={`mt-2 ${TITULO}`}>Un solo pago por el período que elijas</h2>
+            <p className="mt-3 text-[16px] text-slate-600">Todos incluyen lo mismo. Mientras más largo el plazo, menos pagas por año.</p>
+          </div>
+          <ul className="mt-12 grid gap-6 lg:grid-cols-3 lg:items-start" aria-label="Planes de oficina virtual">
+            {planes.map((p) => <TarjetaPlan key={p.id} plan={p} destacado={p.id === mejor?.id && planes.length > 1} />)}
           </ul>
         </div>
       </section>
 
-      {/* Precio frente al mercado (sin nombrar a nadie) */}
-      {c.comparacion?.activo && c.comparacion?.texto && (
-        <section className="mx-auto max-w-5xl px-4 pb-10">
-          <div className="flex flex-col gap-2 rounded-xl bg-[#2f3a40] p-5 text-white sm:flex-row sm:items-center sm:justify-between sm:p-6">
-            <div>
-              <p className="text-[13px] text-white/70">Nuestro precio</p>
-              <p className="text-[24px] font-bold">{pesos(planes[0].total)} <span className="text-[15px] font-normal text-white/80">al año con IVA</span></p>
+      {/* 3 · Qué incluye y qué no: antes de pagar, claro */}
+      <section className="bg-white py-14 sm:py-16">
+        <div className={ANCHO}>
+          <p className={ANTETITULO}>Qué recibes</p>
+          <h2 className={`mt-2 ${TITULO}`}>Qué incluye</h2>
+          <div className="mt-8 grid gap-5 sm:grid-cols-3">
+            {(c.prestaciones || []).map((p, i) => {
+              const Icono = ICONOS[i % ICONOS.length];
+              return (
+                <div key={i} className="rounded-2xl border border-slate-200 bg-[#f9fbf9] p-6">
+                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1fa34a] text-white shadow-sm"><Icono size={22} /></span>
+                  <h3 className="mt-4 text-[17px] font-semibold text-[#2f3a40]">{p.titulo}</h3>
+                  <p className="mt-1.5 text-[14.5px] leading-relaxed text-slate-600">{p.texto}</p>
+                </div>
+              );
+            })}
+          </div>
+
+          {(c.exclusiones || []).length > 0 && (
+            <div className="mt-8 rounded-2xl border border-slate-200 p-6 sm:p-7">
+              <h3 className="text-[18px] font-bold text-[#2f3a40]">Lo que no incluye</h3>
+              <p className="mt-1 text-[14px] text-slate-500">Para que contrates sabiendo exactamente qué es.</p>
+              <ul className="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-2">
+                {c.exclusiones.map((x, i) => (
+                  <li key={i} className="flex gap-2.5 text-[14px] leading-relaxed text-slate-600">
+                    <XCircle size={18} className="mt-0.5 shrink-0 text-slate-400" /> <span>{x}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
-            <p className="max-w-md text-[14px] text-white/80">{c.comparacion.texto}</p>
+          )}
+        </div>
+      </section>
+
+      {/* 4 · Precio frente al mercado (sin nombrar a nadie) */}
+      {c.comparacion?.activo && c.comparacion?.texto && (
+        <section className="py-10">
+          <div className={ANCHO}>
+            <div className="flex flex-col gap-4 rounded-3xl bg-[#2f3a40] p-7 text-white sm:flex-row sm:items-center sm:justify-between sm:p-9">
+              <div>
+                <p className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#7fd69c]">Nuestro precio</p>
+                <p className="mt-1 text-[32px] font-bold leading-none">{pesos(anual.total)} <span className="text-[16px] font-normal text-white/75">al año con IVA</span></p>
+              </div>
+              <p className="max-w-md text-[15px] leading-relaxed text-white/80">{c.comparacion.texto}</p>
+            </div>
           </div>
         </section>
       )}
 
-      {/* Cómo funciona */}
-      <section className="bg-white">
-        <div className="mx-auto max-w-5xl px-4 py-10">
-          <h2 className="text-[22px] font-bold text-[#2f3a40]">Cómo funciona</h2>
-          <ol className="mt-5 grid gap-4 sm:grid-cols-4">
-            {COMO.map((p, i) => (
-              <li key={i} className="rounded-xl border border-slate-200 p-4">
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#1fa34a] text-[13px] font-semibold text-white">{i + 1}</span>
-                <h3 className="mt-3 text-[15px] font-semibold text-[#2f3a40]">{p.titulo}</h3>
-                <p className="mt-1 text-[14px] text-slate-600">{p.texto}</p>
+      {/* 5 · Cómo funciona: línea de pasos */}
+      <section className="py-14 sm:py-16">
+        <div className={ANCHO}>
+          <div className="mx-auto max-w-2xl text-center">
+            <p className={ANTETITULO}>Todo en línea</p>
+            <h2 className={`mt-2 ${TITULO}`}>Cómo funciona</h2>
+          </div>
+          <ol className="relative mt-12 grid gap-8 sm:grid-cols-4 sm:gap-6">
+            <span aria-hidden className="absolute left-[10%] right-[10%] top-7 hidden h-0.5 bg-[#1fa34a]/20 sm:block" />
+            {COMO.map(({ icono: Icono, titulo, texto }, i) => (
+              <li key={titulo} className="relative flex gap-4 sm:flex-col sm:items-center sm:text-center">
+                <span className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[#1fa34a]/20 bg-white text-[#1fa34a] shadow-sm">
+                  <Icono size={24} />
+                  <span className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#1fa34a] text-[12px] font-bold text-white">{i + 1}</span>
+                </span>
+                <span>
+                  <h3 className="text-[16px] font-semibold text-[#2f3a40] sm:mt-4">{titulo}</h3>
+                  <p className="mt-1 text-[14px] text-slate-600">{texto}</p>
+                </span>
               </li>
             ))}
           </ol>
         </div>
       </section>
 
-      {/* Preguntas frecuentes */}
-      <section className="mx-auto max-w-3xl px-4 py-10">
-        <h2 className="text-[22px] font-bold text-[#2f3a40]">Preguntas frecuentes</h2>
-        <div className="mt-4 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-          {(c.preguntas || []).map((q, i) => (
-            <details key={i} className="group px-4 py-3">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-[15px] font-medium text-[#2f3a40]">
-                {q.p} <ChevronDown size={18} className="shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
-              </summary>
-              <p className="mt-2 text-[14px] leading-relaxed text-slate-600">{q.r}</p>
-            </details>
-          ))}
+      {/* 6 · Preguntas frecuentes, con WhatsApp al lado */}
+      <section className="bg-white py-14 sm:py-16">
+        <div className={`${ANCHO} grid gap-8 lg:grid-cols-[1fr_1.6fr]`}>
+          <div>
+            <p className={ANTETITULO}>Dudas</p>
+            <h2 className={`mt-2 ${TITULO}`}>Preguntas frecuentes</h2>
+            <p className="mt-3 text-[15px] text-slate-600">¿No encuentras tu respuesta? Escríbenos y te respondemos por WhatsApp.</p>
+            <BotonWhatsapp href={whatsappVentas} className="mt-5" />
+          </div>
+          <div className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200">
+            {(c.preguntas || []).map((q, i) => (
+              <details key={i} className="group bg-white px-5 py-4 open:bg-[#f9fbf9]">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-[15.5px] font-semibold text-[#2f3a40]">
+                  {q.p} <ChevronDown size={20} className="shrink-0 text-slate-400 transition-transform group-open:rotate-180 group-open:text-[#1fa34a]" />
+                </summary>
+                <p className="mt-2.5 text-[14.5px] leading-relaxed text-slate-600">{q.r}</p>
+              </details>
+            ))}
+          </div>
         </div>
       </section>
 
-      <section className="mx-auto max-w-5xl px-4 pb-16 text-center">
-        <p className="text-[18px] font-semibold text-[#2f3a40]">Tu domicilio tributario en Providencia desde {pesos(desde.mensual)} + IVA al mes</p>
-        <p className="mt-1 text-[14px] text-slate-500">Plan de {desde.plazo}: {pesos(desde.neto)} + IVA, un solo pago. También anual por {pesos(planes[0].neto)} + IVA.</p>
-        <Link to={`/oficina-virtual/contratar?plan=${planes[0].id}`} className={`${BOTON} mt-4`}>Contratar ahora</Link>
+      {/* 7 · Cierre: las dos acciones */}
+      <section className="py-14 sm:py-16">
+        <div className={ANCHO}>
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#1fa34a] to-[#14783a] px-6 py-12 text-center text-white shadow-xl sm:px-12">
+            <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/10 blur-2xl" />
+            <h2 className="relative text-[26px] font-bold leading-tight tracking-tight sm:text-[34px]">
+              Tu domicilio tributario en Providencia desde {pesos(desde.mensual)} + IVA al mes
+            </h2>
+            <p className="relative mt-3 text-[15px] text-white/85">
+              Plan de {desde.plazo}: {pesos(desde.neto)} + IVA, un solo pago. También anual por {pesos(anual.neto)} + IVA.
+            </p>
+            <div className="relative mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <Link to={`/oficina-virtual/contratar?plan=${anual.id}`}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-white px-7 py-3.5 text-[17px] font-semibold text-[#14783a] shadow-sm transition-colors hover:bg-[#eaf6ee] sm:w-auto">
+                Contratar ahora <ArrowRight size={20} />
+              </Link>
+              {whatsappVentas && (
+                <a href={whatsappVentas} target="_blank" rel="noopener noreferrer"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg border-2 border-white/70 px-6 py-3 text-[16px] font-semibold text-white transition-colors hover:bg-white/10 sm:w-auto">
+                  <IconoWhatsapp size={20} /> Escríbenos por WhatsApp
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
       </section>
     </OvMarco>
   );

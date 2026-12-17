@@ -5,6 +5,7 @@
 
 // cliente: true = le escribe a un cliente sola.
 export const REGLAS = [
+  { clave: 'ov_seguimiento', grupo: 'Ventas', cliente: true, nombre: 'Seguimiento de la oficina virtual por correo y WhatsApp', que: 'A quien no terminó de pagar: correo y WhatsApp a las 2 horas y después cada 2 días, máximo 3 veces. Incluye a quienes quedaron sin pagar en los últimos 14 días. La IA contesta si responde por WhatsApp. Reemplaza a «Invitar a terminar».' },
   { clave: 'ov_invitar', grupo: 'Ventas', cliente: true, nombre: 'Invitar a terminar la oficina virtual', que: 'A las 24 horas, a quien llegó al pago y no pagó.' },
   { clave: 'ov_llamar', grupo: 'Ventas', nombre: 'Recordar llamarlo', que: 'Al tercer día sin pagar, crea una tarea para contactarlo.' },
   { clave: 'ov_volvio', grupo: 'Ventas', nombre: 'Avisar si vuelve', que: 'Te avisa cuando alguien invitado abre de nuevo su solicitud.' },

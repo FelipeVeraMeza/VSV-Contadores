@@ -20,6 +20,7 @@ import { FRONTEND_URL } from '../../../config.js';
 import { escaparValor as esc } from '../../utils/htmlCorreo.js';
 import { PRECIO_TOTAL, pesos, fechaEnPalabras, DIRECCION_OV, planDeSolicitud } from '../../lib/ovSolicitud.js';
 import { CONTENIDO_POR_DEFECTO } from '../../lib/ovContenido.js';
+import { asuntoSeguimiento } from '../../lib/ovSeguimiento.js';
 // El adjunto lleva el nombre del cliente (02-12-2026): ver src/lib/ovNombreArchivo.js.
 import { nombreArchivoContrato, nombreDelClienteFila } from '../../lib/ovNombreArchivo.js';
 
@@ -127,6 +128,35 @@ export function correoInvitarATerminar(s, token, envio) {
       ${boton(enlaceSolicitud(token), 'Terminar mi contratación')}
       <p><strong>¿Te quedó una duda o tuviste un problema al pagar?</strong> Responde este correo y te ayudamos.</p>
       <p style="font-size:13px;color:#6b7280">Si ya no te interesa, no tienes que hacer nada.</p>`),
+  }, [], envio, s);
+}
+
+/**
+ * SEGUIMIENTO AUTOMÁTICO · 17-12-2026 (src/services/ov/seguimiento.js).
+ * Mensaje N de 3 a quien no terminó de pagar: pregunta qué pasó y ofrece
+ * seguir por WhatsApp con el mismo número que le escribe.
+ */
+export function correoSeguimiento(s, token, { n = 1, whatsapp = null } = {}, envio) {
+  const plan = planDeSolicitud(s);
+  const precio = `<strong>${esc(pesos(s.monto || plan.total))}</strong> por ${esc(plan.plazoLargo)}, IVA incluido`;
+  const cuerpo = {
+    1: `<p>Hola. Vimos que empezaste a contratar tu oficina virtual en Providencia (${precio}) y no alcanzaste a pagar.</p>
+      <p><strong>¿Tuviste algún problema con el pago o te quedó alguna duda?</strong> Respóndenos este correo y te ayudamos. Tu solicitud quedó guardada: sigues justo donde quedaste.</p>`,
+    2: `<p>Hola de nuevo. ¿Pudiste ver lo de tu oficina virtual?</p>
+      <p>Si algo no te convenció (el precio, el contrato, la patente o cómo recibes la correspondencia), cuéntanos y lo vemos contigo. Son ${precio}, con el contrato firmado en línea.</p>`,
+    3: `<p>Te escribimos por última vez por tu oficina virtual. Si ya no la necesitas, no tienes que hacer nada.</p>
+      <p>Si todavía te sirve, tu solicitud sigue guardada (${precio}). Y si prefieres verlo en una videollamada de 15 minutos, respóndenos y te agendamos.</p>`,
+  }[n] || '';
+  const wa = whatsapp
+    ? `<p style="margin:4px 0 16px"><a href="${esc(whatsapp)}" style="color:#1fa34a;font-weight:600">¿Prefieres WhatsApp? Escríbenos aquí</a></p>`
+    : '';
+  return enviar({
+    to: s.correo,
+    subject: asuntoSeguimiento(n),
+    html: marco(n === 3 ? 'Tu oficina virtual sigue guardada' : 'Quedaste a un paso de tu oficina virtual', `
+      ${cuerpo}
+      ${boton(enlaceSolicitud(token), 'Terminar mi contratación')}
+      ${wa}`),
   }, [], envio, s);
 }
 
