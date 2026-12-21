@@ -104,6 +104,26 @@ export const retorno = async (req, res) => {
   }
 }
 
+/**
+ * POST /api/flow/renta/:token  (PÚBLICA) · 21-12-2026
+ * El link de pago de la Operación Renta que va en el correo
+ * (services/renta/enlacePago.js). La página /pagar/:token lo llama y manda al
+ * cliente a donde diga: el link de Flow vivo (o uno nuevo si Flow anuló el
+ * anterior) o el estado para mostrar. Solo trae un token firmado; el estado se
+ * le pregunta a Flow con nuestra firma.
+ */
+export const rentaAbrir = async (req, res) => {
+  try {
+    const renta = await import('../services/renta/servicio.js')
+    const r = await renta.abrirPagoRenta(req.params.token)
+    if (r.ir) return res.json({ success: true, ir: r.ir })
+    return res.json({ success: true, estado: r.estado, asunto: r.asunto || null })
+  } catch (e) {
+    console.error('❌ [FLOW] No se pudo abrir el link de pago de la renta:', e.message)
+    return res.status(502).json({ success: false, estado: 'error' })
+  }
+}
+
 // ---------------------------------------------------------------------------
 // TARJETA INSCRITA · 09-12-2026 (services/flow/cargoTarjeta.js)
 // ---------------------------------------------------------------------------

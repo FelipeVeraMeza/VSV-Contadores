@@ -19,6 +19,7 @@ const RegisterPage = lazy(() => import('../components/autenticacion/RegisterPage
 // Página pública de cancelar suscripción (enlace al pie de los correos).
 const BajaCorreo = lazy(() => import('../components/publico/BajaCorreo.jsx'));
 const PagoResultado = lazy(() => import('../components/publico/PagoResultado.jsx'));
+const PagarRenta = lazy(() => import('../components/publico/PagarRenta.jsx'));
 const FormularioRenta = lazy(() => import('../components/publico/FormularioRenta.jsx'));
 const FormularioContrato = lazy(() => import('../components/publico/FormularioContrato.jsx'));
 const AgendarReunion = lazy(() => import('../components/publico/AgendarReunion.jsx'));
@@ -131,6 +132,9 @@ function App() {
           {/* La vuelta del cliente después de pagar en Flow (06-10-2026). Pública
               igual que /baja: quien paga no tiene cuenta en el sistema. */}
           <Route path="/pago" element={<PagoResultado />} />
+          {/* El link de pago de la Operación Renta (21-12-2026): revisa Flow y,
+              si Flow anuló el link, crea otro. Pública como /pago. */}
+          <Route path="/pagar/:token" element={<PagarRenta />} />
 
           {/* Operación Renta (04-12-2026): el cliente entra con el RUT de su empresa. */}
           <Route path="/formulario-renta" element={<FormularioRenta />} />

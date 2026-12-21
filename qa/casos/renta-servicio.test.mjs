@@ -355,3 +355,24 @@ describe('El correo de la campaña (texto aprobado por Felipe, 10-12-2026)', asy
     assert.ok(!/Tarifa según el mes/.test(c.cuerpo));
   });
 });
+
+// 21-12-2026: Flow anula links antes de tiempo; el precio al crear otro.
+describe('netoParaRenovar y el reenvío en bloque', async () => {
+  const L = await import('../../src/lib/rentaServicio.js');
+  const dic = '2026-12-10'; const ene = '2027-01-15';
+  test('era el de la lista: en diciembre el mismo, en enero el de enero', () => {
+    assert.equal(L.netoParaRenovar({ base: 50000, precioNeto: 50000, linkEnviadoAt: dic, ahora: '2026-12-21', anioTributario: 2027 }), 50000);
+    assert.equal(L.netoParaRenovar({ base: 50000, precioNeto: 50000, linkEnviadoAt: dic, ahora: ene, anioTributario: 2027 }), 75000);
+  });
+  test('un precio escrito a mano se respeta', () => {
+    assert.equal(L.netoParaRenovar({ base: 50000, precioNeto: 40000, linkEnviadoAt: dic, ahora: ene, anioTributario: 2027 }), 40000);
+    assert.equal(L.netoParaRenovar({ base: null, precioNeto: 45000, linkEnviadoAt: dic, ahora: ene, anioTributario: 2027 }), 45000);
+  });
+  test('sin nada: null', () => assert.equal(L.netoParaRenovar({ anioTributario: 2027 }), null));
+  test('bloque: link enviado hace días → se reenvía; hace 2 horas → no', () => {
+    const c = { servicio: 'link_enviado', correo: 'a@x.cl', precio_base: 50000, precio_neto: 50000, link_enviado_at: '2026-12-10T12:00:00Z' };
+    assert.equal(L.motivoSinLinkBloque(c, { anioTributario: 2027, fecha: new Date('2026-12-21T15:00:00Z') }), null);
+    assert.equal(L.netoBloque(c, { anioTributario: 2027, fecha: new Date('2026-12-21T15:00:00Z') }), 50000);
+    assert.match(L.motivoSinLinkBloque({ ...c, link_enviado_at: '2026-12-21T13:00:00Z' }, { anioTributario: 2027, fecha: new Date('2026-12-21T15:00:00Z') }), /menos de 12 horas/);
+  });
+});

@@ -28,8 +28,9 @@ import { anioTributarioActual } from '../../lib/rentaFormulario.js';
 import {
   ALFABETO_CLAVE, correoBienvenida, correoEtapa, leerClaveAcceso, correoInsistencia, correoLinkPago, correosDe, etapaRenta, glosaNombraA, netoDeTotal, datosFacturaRenta, estadoServicio, glosaRenta, grupoServicio,
   INSISTENCIA, leerPrecioNeto, MAX_LINKS_BLOQUE, motivoSinLinkBloque, MARCA_BIENVENIDA, MARCA_INSISTENCIA, mensajeLinkPago, motivoSinInsistir,
-  motivoSinRecordatorio, precioBaseRenta, precioRentaDelMes, precioRentaSugerido, proximaAlzaRenta, regimenParaFicha, segundosLinkRenta, servicioContratado, totalConIva, VIA_CONTRATO,
+  motivoSinRecordatorio, netoBloque, netoParaRenovar, precioBaseRenta, precioRentaDelMes, precioRentaSugerido, proximaAlzaRenta, regimenParaFicha, segundosLinkRenta, servicioContratado, totalConIva, VIA_CONTRATO,
 } from '../../lib/rentaServicio.js';
+import { contratoDeToken, enlacePagoRenta } from './enlacePago.js';
 
 export class ErrorRenta extends Error {
   constructor(mensaje, status = 400) { super(mensaje); this.status = status; }
@@ -334,15 +335,18 @@ export async function linkDePago({ organizacionId, empresaId, anio, precioNeto, 
       return y;
     });
     if (!x) throw new ErrorRenta('La renta quedó contratada mientras se creaba el link: no lo mandes.', 409);
+    // 21-12-2026: al cliente le llega NUESTRO link (enlacePago.js), que revisa
+    // Flow al abrirlo y crea otro si Flow anuló este. Sin secreto, el de Flow.
+    const enlace = enlacePagoRenta(k.id) || r.enlace;
     // El link le llega por correo (10-12-2026). Si el correo falla, el link
     // igual quedó: se avisa y se puede mandar a mano (copiar / WhatsApp).
     const correoEnviado = deps.sinCorreo === true ? false : await mandarAlCliente({
       ctx: { organizacionId, empresaId, anio }, correos: destinatarios, que: 'el link de pago',
-      ...correoLinkPago({ anio, razonSocial: emp.razon_social, enlace: r.enlace, neto, alza, base, deLista: Boolean(k.precio_base), ahora }),
+      ...correoLinkPago({ anio, razonSocial: emp.razon_social, enlace, neto, alza, base, deLista: Boolean(k.precio_base), ahora }),
     });
     return {
-      enlace: r.enlace, neto, total, correo: destinatarios.join(', '), reutilizado: Boolean(r.reutilizado), correoEnviado,
-      mensaje: mensajeLinkPago({ anio, enlace: r.enlace, razonSocial: emp.razon_social, neto, alza }),
+      enlace, enlaceFlow: r.enlace, neto, total, correo: destinatarios.join(', '), reutilizado: Boolean(r.reutilizado), correoEnviado,
+      mensaje: mensajeLinkPago({ anio, enlace, razonSocial: emp.razon_social, neto, alza }),
     };
   } finally {
     await pool.query(`UPDATE renta_contrato SET link_creando_at = NULL WHERE id = $1 AND link_creando_at IS NOT NULL`, [k.id]).catch(() => {});
@@ -370,6 +374,87 @@ export async function revisarPago({ organizacionId, empresaId, anio }, deps = {}
   }
   if (pago?.estado === 'pagado') await alConfirmarPagoFlow({ ...pago, origen: 'renta', detalle: pago.detalle || k.pago_detalle });
   return { estado: pago?.estado || k.pago_estado };
+}
+
+// ---------------------------------------------------------------------------
+// EL CLIENTE ABRE EL LINK DEL CORREO · 21-12-2026 (enlacePago.js)
+// ---------------------------------------------------------------------------
+// Devuelve { ir: <url de Flow> } o { estado } para mostrar en /pago:
+//   · ya pagada o contratada         → 'pagado' (no se le cobra otra vez);
+//   · el link de Flow sigue cobrable  → ese mismo;
+//   · Flow dice que se pagó           → se registra el pago y 'pagado';
+//   · anulado, rechazado o vencido    → se crea otro (netoParaRenovar) sin
+//     mandar correo, y se anota en el historial;
+//   · cancelada o token falso         → 'invalido'.
+const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const MARGEN_VENCE_MS = 3600_000;
+
+async function contratoParaPagar(id) {
+  const { rows: [k] } = await pool.query(
+    `SELECT rc.*, e.razon_social, e.email_corporativo, ${SQL_CLIENTE_MENSUAL} AS cliente_mensual,
+            p.estado AS pago_estado, p.url AS pago_url, p.commerce_order, p.email AS pago_email, p.monto AS pago_monto,
+            p.detalle AS pago_detalle, p.vence_at AS pago_vence
+       FROM renta_contrato rc JOIN empresa e ON e.id = rc.empresa_id
+       LEFT JOIN pago_flow p ON p.id = rc.pago_flow_id
+      WHERE rc.id = $1::uuid`, [id]);
+  return k || null;
+}
+
+const linkCobrable = (k) => k?.pago_estado === 'pendiente' && k.pago_url
+  && (!k.pago_vence || new Date(k.pago_vence).getTime() > Date.now() + MARGEN_VENCE_MS);
+
+export async function abrirPagoRenta(token, deps = {}) {
+  const id = contratoDeToken(token);
+  if (!id) return { estado: 'invalido' };
+  const { pf, flow } = deps.pf && deps.flow ? deps : await flowPorDefecto();
+  let k = await contratoParaPagar(id);
+  if (!k || k.estado === 'cancelada') return { estado: 'invalido' };
+  const asunto = `Operación Renta ${k.anio_tributario - 1} · ${k.razon_social}`;
+  if (servicioContratado(k.estado)) return { estado: 'pagado', asunto };
+
+  // 1 · El link que tiene: ¿Flow lo cobra todavía? ¿Ya lo pagó?
+  if (k.commerce_order && ['pendiente', 'pagado'].includes(k.pago_estado)) {
+    const f = await flow.estadoPorOrden(k.commerce_order);
+    if (f.estado === 'pendiente' && linkCobrable(k)) return { ir: k.pago_url };
+    if (f.estado !== 'pendiente') {
+      const { pago } = await pf.registrarDesdeFlow(
+        { ...f, commerceOrder: k.commerce_order, monto: f.monto ?? k.pago_monto }, { organizacionId: k.organizacion_id });
+      if (pago?.estado === 'pagado') {
+        await alConfirmarPagoFlow({ ...pago, origen: 'renta', detalle: pago.detalle || k.pago_detalle }, deps);
+        return { estado: 'pagado', asunto };
+      }
+    }
+  }
+
+  // 2 · Murió (o nunca tuvo): uno nuevo, sin correo (ya está en la página).
+  const base = precioBaseRenta({ precioBase: k.precio_base, clienteMensual: k.cliente_mensual });
+  const neto = netoParaRenovar({ base, precioNeto: k.precio_neto, linkEnviadoAt: k.link_enviado_at, anioTributario: k.anio_tributario });
+  if (!neto) return { estado: 'invalido' };
+  const usuario = { usuarioId: null, nombre: 'Cliente (abrió el link del correo)' };
+  try {
+    const r = await linkDePago({
+      organizacionId: k.organizacion_id, empresaId: k.empresa_id, anio: k.anio_tributario, precioNeto: neto,
+      correo: k.pago_email || k.email_corporativo, usuario,
+    }, { pf, flow, sinCorreo: true });
+    if (!r.reutilizado) {
+      await anotarEvento(pool, {
+        organizacionId: k.organizacion_id, empresaId: k.empresa_id, anio: k.anio_tributario, tipo: 'servicio', usuario,
+        texto: `El cliente abrió el link del correo y Flow ya no cobraba el anterior${k.commerce_order ? ` (orden ${k.commerce_order})` : ''}: se creó otro por ${pesos(neto)} + IVA`,
+      }).catch(() => {});
+    }
+    return { ir: r.enlaceFlow };
+  } catch (e) {
+    if (/ya pagó/i.test(e?.message || '')) return { estado: 'pagado', asunto };
+    // Dos clics a la vez: el otro lo está creando. Se espera y se manda a ese.
+    if (/Ya se está creando/.test(e?.message || '')) {
+      for (let i = 0; i < 4; i++) {
+        await esperar(deps.esperaMs ?? 1500);
+        k = await contratoParaPagar(id);
+        if (linkCobrable(k)) return { ir: k.pago_url };
+      }
+    }
+    throw e;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1075,7 +1160,7 @@ export async function filasPanel({ organizacionId, anio, visibles }) {
             f.version, f.created_at AS enviado_at, f.revisado_at, f.revisado_por,
             COALESCE(a.n, 0)::int AS aperturas, a.primera AS abierto_at,
             h.tipo AS ultimo_tipo, h.texto AS ultimo_texto, h.created_at AS ultimo_at,
-            rc.estado AS contrato_estado, rc.via, rc.precio_neto, rc.precio_base, rc.link_enviado_at, rc.pagado_at, rc.contratada_at,
+            rc.id AS contrato_id, rc.estado AS contrato_estado, rc.via, rc.precio_neto, rc.precio_base, rc.link_enviado_at, rc.pagado_at, rc.contratada_at,
             rc.doc_estado, rc.doc_folio, rc.doc_error, rc.etapa, rc.medio_pago,
             CASE WHEN rc.estado IN ('pagada', 'contratada') THEN rc.acceso_encrypted END AS acceso_encrypted,
             pf.estado AS pago_estado, pf.commerce_order,
@@ -1105,11 +1190,14 @@ export async function filasPanel({ organizacionId, anio, visibles }) {
            OR (rc.id IS NULL AND e.contrato_renta IS TRUE)
            OR f.version IS NOT NULL OR a.n > 0 )
       ORDER BY e.razon_social`, [organizacionId || null, anio, visibles]);
-  return rows.map(({ rut_encrypted, acceso_encrypted, contrato_renta, cliente_mensual, contrato_estado, precio_anterior, precio_base, ...c }) => {
+  return rows.map(({ rut_encrypted, acceso_encrypted, contrato_renta, cliente_mensual, contrato_estado, contrato_id, precio_anterior, precio_base, ...c }) => {
     const base = precioBaseRenta({ precioBase: precio_base, clienteMensual: cliente_mensual });
     const servicio = estadoServicio({ estado: contrato_estado === 'cancelada' ? null : contrato_estado, contratoRentaFicha: contrato_renta === true && !contrato_estado });
     const rut = rutLegible(rut_encrypted);
     const clave = acceso_encrypted ? decrypt(acceso_encrypted) : null;
+    // 21-12-2026: con el link enviado, el que se copia y se recuerda es el
+    // nuestro: sirve aunque Flow haya anulado el suyo (enlacePago.js).
+    if (contrato_estado === 'link_enviado') c.link_url = enlacePagoRenta(contrato_id) || c.link_url;
     return {
       ...c, precio_base: base, precio_de_lista: Boolean(precio_base), rut, clienteMensual: cliente_mensual, servicio,
       // 16-12-2026: sin clave el cliente no entra; los botones del panel mandan el link con la suya.
@@ -1174,10 +1262,12 @@ export async function destinatariosLinks({ organizacionId, anio, visibles, empre
   for (const c of filas) {
     const no = motivoSinLinkBloque(c, { anioTributario: anio, fecha });
     if (no) { excluidos.push({ id: c.id, razonSocial: c.razon_social, motivo: no }); continue; }
-    const neto = precioRentaDelMes(c.precio_base, fecha, anio);
+    const neto = netoBloque(c, { anioTributario: anio, fecha });
     incluidos.push({
       id: c.id, empresaId: c.id, razonSocial: c.razon_social, correo: correosDe(c.correo).join(', '),
-      neto, total: totalConIva(neto), base: Number(c.precio_base), deLista: Boolean(c.precio_de_lista),
+      neto, total: totalConIva(neto), base: c.precio_base ? Number(c.precio_base) : null, deLista: Boolean(c.precio_de_lista),
+      // Ya tenía link: se le reenvía (el mismo si Flow lo tiene vivo, si no uno nuevo).
+      reenvio: c.servicio === 'link_enviado',
     });
   }
   return { incluidos, excluidos };

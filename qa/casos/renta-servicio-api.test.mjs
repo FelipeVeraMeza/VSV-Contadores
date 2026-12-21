@@ -1337,13 +1337,32 @@ describe('Links de pago en bloque', () => {
     assert.deepEqual(S.progresoLinks(ORG).enviados.length, 2);
   });
 
-  test('a quien ya tiene el link vigente no se le manda otro', async () => {
+  test('a quien le llegó el link hace menos de 12 horas no se le manda otro', async () => {
     const r = await S.destinatariosLinks({ organizacionId: ORG, anio, visibles: null, empresaIds: [ids.b1] });
     assert.equal(r.incluidos.length, 0);
-    assert.equal(r.excluidos[0].motivo, 'Ya tiene un link vigente');
+    assert.equal(r.excluidos[0].motivo, 'Le llegó el link hace menos de 12 horas');
     await assert.rejects(
       S.lanzarLinks({ organizacionId: ORG, anio, visibles: null, empresaIds: [ids.b1], usuario: user }, { ...flowFalso(), esperar: true, pausaMs: 0 }),
       (e) => /Ninguna de las seleccionadas/.test(e.message));
+  });
+
+  // 21-12-2026: Flow anuló los links del 10-12 antes del 31-12. Se reenvía a
+  // quien ya tenía link: con el mismo precio y el correo con NUESTRO link.
+  test('reenvío: a quien ya tenía link (hace días) le llega de nuevo, con su precio y nuestro link', async () => {
+    const antes = (await contrato(ids.b2));
+    await pg.sql(`UPDATE renta_contrato SET link_enviado_at = now() - interval '2 days' WHERE id = $1`, [antes.id]);
+    const r = await S.destinatariosLinks({ organizacionId: ORG, anio, visibles: null, empresaIds: [ids.b2] });
+    assert.equal(r.incluidos.length, 1);
+    assert.equal(r.incluidos[0].reenvio, true);
+    assert.equal(r.incluidos[0].neto, Number(antes.precio_neto));
+    const n = enviados.length;
+    const p = await S.lanzarLinks({ organizacionId: ORG, anio, visibles: null, empresaIds: [ids.b2], usuario: user }, { ...flowFalso(), esperar: true, pausaMs: 0 });
+    assert.equal(p.enviados.length, 1);
+    assert.equal(enviados.length, n + 1);
+    const despues = await contrato(ids.b2);
+    assert.equal(despues.estado, 'link_enviado');
+    assert.ok(enviados.at(-1).html.includes(`/pagar/${despues.id}.`), 'el correo lleva nuestro link, no el de Flow');
+    assert.ok(!enviados.at(-1).html.includes('flow.qa'));
   });
 
   test('si Flow falla con uno, sigue con los demás y lo deja anotado', async () => {
@@ -1520,5 +1539,105 @@ describe('Un pago = un año tributario', () => {
     // Ya no queda ningún año suyo esperando el alta.
     const p = await llamar(FC.panelRenta, { query: { anio } });
     assert.ok(!p.body.externas.some((e) => e.razon_social === 'EXTERNA ATRASADA SPA'));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// EL LINK DEL CORREO QUE NO SE MUERE · 21-12-2026. Constructora AJV abrió el
+// link del 10-12 y Flow dijo «ya no está disponible para pago». El correo
+// lleva ahora /pagar/<token>: al abrirlo se revisa Flow y, si lo anuló, se
+// crea otro en el momento.
+describe('El link de pago del correo (/pagar/:token)', () => {
+  let EP; let FCF; let id; let k;
+  const correos = [];
+  // Flow simulado con el estado que se le pida para cada orden.
+  const flowCon = (estado, registro = []) => {
+    const f = flowFalso(registro);
+    f.flow.estadoPorOrden = async (orden) => ({ estado: typeof estado === 'function' ? estado(orden) : estado, commerceOrder: orden });
+    return f;
+  };
+  before(async () => {
+    EP = await import('../../src/services/renta/enlacePago.js');
+    FCF = await import('../../src/controllers/flow.controllers.js');
+    S.envioCliente.fn = async (o) => { correos.push(o); };
+    id = await crearEmpresa('CONSTRUCTORA LINK MUERTO SPA', '76393939-9', { correo: 'ajv@qa.cl' });
+    await pg.sql(`INSERT INTO renta_contrato (organizacion_id, empresa_id, anio_tributario) VALUES ($1, $2, $3)`, [ORG, id, anio]);
+    await S.linkDePago({ organizacionId: ORG, empresaId: id, anio, precioNeto: 50000, usuario: user }, flowFalso());
+    k = await contrato(id);
+    [{ commerce_order: k.commerce_order }] = await pg.sql(`SELECT commerce_order FROM pago_flow WHERE id = $1`, [k.pago_flow_id]);
+  });
+  after(() => { S.envioCliente.fn = null; });
+
+  test('el token es del contrato y no se puede inventar', () => {
+    const t = EP.tokenPagoRenta(k.id);
+    assert.equal(EP.contratoDeToken(t), k.id);
+    assert.equal(EP.contratoDeToken(`${k.id}.AAAAAAAAAAAAAAAAAAAAAA`), null);
+    assert.equal(EP.contratoDeToken('cualquier-cosa'), null);
+    assert.match(EP.enlacePagoRenta(k.id), /\/octopus\/pagar\/[0-9a-f-]{36}\.[\w-]{22}$/);
+  });
+
+  test('el correo y el mensaje de WhatsApp llevan nuestro link', async () => {
+    assert.ok(correos.at(-1).html.includes(EP.enlacePagoRenta(k.id)));
+    const fila = (await S.filasPanel({ organizacionId: ORG, anio, visibles: null })).find((c) => c.id === id);
+    assert.equal(fila.link_url, EP.enlacePagoRenta(k.id));
+    assert.equal(fila.linkVigente, true);
+  });
+
+  test('Flow lo tiene vivo: manda al mismo link de Flow, sin crear otro', async () => {
+    const reg = [];
+    const r = await S.abrirPagoRenta(EP.tokenPagoRenta(k.id), flowCon('pendiente', reg));
+    const [p] = await pg.sql(`SELECT url FROM pago_flow WHERE id = $1`, [k.pago_flow_id]);
+    assert.deepEqual(r, { ir: p.url });
+    assert.equal(reg.length, 0);
+  });
+
+  test('Flow lo anuló: crea otro por el mismo precio, sin mandar correo, y lo anota', async () => {
+    const reg = []; const n = correos.length;
+    const r = await S.abrirPagoRenta(EP.tokenPagoRenta(k.id), flowCon((o) => (o === k.commerce_order ? 'anulado' : 'pendiente'), reg));
+    assert.equal(reg.length, 1);
+    assert.equal(reg[0].monto, 59500);
+    assert.equal(reg[0].email, 'ajv@qa.cl');
+    const nuevo = await contrato(id);
+    assert.notEqual(nuevo.pago_flow_id, k.pago_flow_id);
+    assert.equal(nuevo.estado, 'link_enviado');
+    assert.equal(Number(nuevo.precio_neto), 50000);
+    const [p] = await pg.sql(`SELECT url FROM pago_flow WHERE id = $1`, [nuevo.pago_flow_id]);
+    assert.deepEqual(r, { ir: p.url });
+    const [viejo] = await pg.sql(`SELECT estado FROM pago_flow WHERE id = $1`, [k.pago_flow_id]);
+    assert.equal(viejo.estado, 'anulado');
+    assert.equal(correos.length, n, 'no se manda correo: el cliente ya está en la página');
+    assert.ok((await eventos(id)).some((e) => /abrió el link del correo y Flow ya no cobraba/.test(e.texto)));
+  });
+
+  test('por el controlador: un token falso no llega a Flow', async () => {
+    const malo = await llamar(FCF.rentaAbrir, { params: { token: 'no-sirve' }, usuario: null });
+    assert.deepEqual(malo.body, { success: true, estado: 'invalido', asunto: null });
+  });
+
+  test('ya contratada: dice que está pagada y no toca Flow', async () => {
+    const reg = [];
+    await pg.sql(`UPDATE renta_contrato SET estado = 'contratada' WHERE id = $1`, [k.id]);
+    const r = await S.abrirPagoRenta(EP.tokenPagoRenta(k.id), flowCon(() => { throw new Error('no debía preguntarle a Flow'); }, reg));
+    assert.equal(r.estado, 'pagado');
+    assert.equal(reg.length, 0);
+    await pg.sql(`UPDATE renta_contrato SET estado = 'link_enviado' WHERE id = $1`, [k.id]);
+  });
+
+  test('cancelada: el link ya no sirve', async () => {
+    await pg.sql(`UPDATE renta_contrato SET estado = 'cancelada' WHERE id = $1`, [k.id]);
+    assert.deepEqual(await S.abrirPagoRenta(EP.tokenPagoRenta(k.id), flowCon('pendiente')), { estado: 'invalido' });
+    await pg.sql(`UPDATE renta_contrato SET estado = 'link_enviado' WHERE id = $1`, [k.id]);
+  });
+
+  test('Flow dice que lo pagó: queda pagada y no se crea otro link', async () => {
+    const reg = [];
+    const actual = await contrato(id);
+    const [p] = await pg.sql(`SELECT commerce_order, monto FROM pago_flow WHERE id = $1`, [actual.pago_flow_id]);
+    const f = flowCon('pagado', reg);
+    f.flow.estadoPorOrden = async () => ({ estado: 'pagado', monto: Number(p.monto), fechaPago: '2026-12-21 10:00:00' });
+    const r = await S.abrirPagoRenta(EP.tokenPagoRenta(k.id), { ...f, sinFactura: true });
+    assert.equal(r.estado, 'pagado');
+    assert.equal(reg.length, 0);
+    assert.equal((await contrato(id)).estado, 'pagada');
   });
 });

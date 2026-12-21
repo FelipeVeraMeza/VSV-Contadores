@@ -1,5 +1,5 @@
 import express, { Router } from 'express';
-import { confirmacion, retorno, tarjetaAbrir, tarjetaRetorno } from '../controllers/flow.controllers.js';
+import { confirmacion, rentaAbrir, retorno, tarjetaAbrir, tarjetaRetorno } from '../controllers/flow.controllers.js';
 
 // PÚBLICAS: las llaman Flow (aviso de pago) y el navegador del cliente (vuelta
 // del pago). Sin sesión a propósito: ninguno tiene cuenta en el sistema. Son
@@ -18,6 +18,10 @@ router.get('/retorno', retorno);
 // después de poner la tarjeta. El token del enlace es de un solo uso y en la
 // base solo está su hash; el resultado se le pregunta a Flow con nuestra firma.
 router.get('/tarjeta/:token', tarjetaAbrir);
+// El link de pago de la Operación Renta (21-12-2026): revisa Flow y, si anuló
+// el link, crea otro. POST desde la página /pagar/:token, nunca un GET que un
+// revisor de correos abra solo.
+router.post('/renta/:token', rentaAbrir);
 router.post('/tarjeta-retorno', tarjetaRetorno);
 router.get('/tarjeta-retorno', tarjetaRetorno);
 

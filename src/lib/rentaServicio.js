@@ -131,6 +131,23 @@ export const precioBaseRenta = ({ precioBase = null, clienteMensual = true } = {
 export const precioRentaSugerido = ({ precioBase = null, precioNeto = null, anterior = null, fecha = new Date(), anioTributario }) =>
   precioRentaDelMes(precioBase, fecha, anioTributario) ?? precioSugerido({ precioNeto: precioNeto ?? anterior });
 
+/**
+ * EL PRECIO AL RENOVAR EL LINK · 21-12-2026. Flow anula links antes de su
+ * vencimiento (Constructora AJV, link del 10-12 muerto el 21-12). Cuando hay
+ * que crear otro (el cliente lo abre, o se le reenvía en bloque):
+ *   · si el link anterior era el de la LISTA de su mes, el de la lista de hoy
+ *     (en diciembre, el mismo; en enero ya sube, como dice el correo);
+ *   · si era un precio escrito a mano (un descuento), ese mismo precio;
+ *   · sin link anterior, el de la lista de hoy.
+ * null si no hay con qué.
+ */
+export const netoParaRenovar = ({ base = null, precioNeto = null, linkEnviadoAt = null, ahora = new Date(), anioTributario }) => {
+  const b = leerPrecioNeto(base);
+  const n = leerPrecioNeto(precioNeto);
+  const eraDeLista = b && (!n || (linkEnviadoAt && precioRentaDelMes(b, linkEnviadoAt, anioTributario) === n));
+  return eraDeLista ? precioRentaDelMes(b, ahora, anioTributario) : n;
+};
+
 // ---------------------------------------------------------------------------
 // EL ESTADO DEL SERVICIO
 // ---------------------------------------------------------------------------
@@ -260,13 +277,33 @@ export const motivoSinRecordatorio = (c, tipo) => {
  * Acepta la fila del panel en snake_case (servidor) o camelCase (pantalla).
  */
 export const MAX_LINKS_BLOQUE = 100;
+// REENVÍO · 21-12-2026: a quien ya se le mandó el link también se le puede
+// mandar otra vez (Flow anuló links antes de tiempo). El reenvío revisa en
+// Flow: si el link sigue vivo lo reutiliza, si murió crea otro. Solo se salta
+// a quien lo recibió hace poco, para no mandarle dos correos el mismo día.
+export const HORAS_SIN_REENVIO = 12;
 export const motivoSinLinkBloque = (c, { anioTributario, fecha = new Date() } = {}) => {
   if (servicioContratado(c.servicio)) return 'Ya pagó o está contratada';
-  if (c.servicio === 'link_enviado' && (c.linkVigente ?? c.link_vigente)) return 'Ya tiene un link vigente';
   if (!correosDe(c.correo).length) return 'No tiene correo en la ficha';
+  if (c.servicio === 'link_enviado') {
+    const enviado = c.linkEnviadoAt ?? c.link_enviado_at;
+    if (enviado && new Date(fecha).getTime() - new Date(enviado).getTime() < HORAS_SIN_REENVIO * 3600_000) {
+      return `Le llegó el link hace menos de ${HORAS_SIN_REENVIO} horas`;
+    }
+    if (!netoBloque(c, { anioTributario, fecha })) return 'Sin precio: mándale el link desde su ficha';
+    return null;
+  }
   if (!precioRentaDelMes(c.precioBase ?? c.precio_base, fecha, anioTributario)) return 'Sin precio de lista: mándale el link desde su ficha';
   return null;
 };
+
+/** El precio neto con que sale el link en bloque: el de la lista del mes, o el de la renovación si ya tenía link. */
+export const netoBloque = (c, { anioTributario, fecha = new Date() } = {}) => (c.servicio === 'link_enviado'
+  ? netoParaRenovar({
+    base: c.precioBase ?? c.precio_base, precioNeto: c.precioNeto ?? c.precio_neto,
+    linkEnviadoAt: c.linkEnviadoAt ?? c.link_enviado_at, ahora: fecha, anioTributario,
+  })
+  : precioRentaDelMes(c.precioBase ?? c.precio_base, fecha, anioTributario));
 
 /** Hasta tres correos de la ficha ('a@x.cl; b@y.cl'). */
 export const correosDe = (texto) => String(texto || '').split(/[;,\s]+/)

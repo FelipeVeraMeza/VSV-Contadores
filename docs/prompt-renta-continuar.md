@@ -77,6 +77,13 @@ Archivos: `src/components/publico/FormularioRenta.jsx`, `src/components/Operacio
 - Pendiente: el paso 6 (que el contador vea las respuestas) choca con `requireAdmin` en todas las rutas de renta — decidir si se abre a consultores.
 - Pruebas: 152/152 (`renta-servicio-api`, `renta-servicio`, `renta-formulario`) en PGlite con el esquema de producción + migración; 4 mutaciones detectadas; revisión en navegador 22/22 (modal de pago, etapas, clave en el formulario público).
 
+## El link del correo que no se muere · 21-12-2026
+- **Qué pasó**: Constructora AJV y otro cliente abrieron el link del correo del 10-12 y Flow dijo «Esta transacción … ya no está disponible para pago». Flow anula links antes del `timeout` que le pedimos (igual que con las facturas el 23-11). La base los seguía mostrando «vigentes» hasta el 31-12, así que «Enviar links» en bloque los saltaba y el recordatorio de pago mandaba el link muerto.
+- **El correo ya no lleva el link de Flow** sino `simple-pyme.cl/octopus/pagar/<token>` (`src/services/renta/enlacePago.js`, token HMAC del id del contrato con `RENTA_PAGO_SECRETO` o `ENCRYPTION_KEY`; sin secreto, el de Flow como antes). La página (`PagarRenta.jsx`) hace POST a `/api/flow/renta/:token` (`abrirPagoRenta`): ya pagada → lo dice; Flow lo tiene vivo → a ese link; Flow lo pagó → se registra y queda pagada; anulado, rechazado o vencido → crea otro **sin correo** y lo anota en el historial. Es POST para que los revisores de enlaces de Outlook/Gmail no creen cobros.
+- **Precio al renovar** (`netoParaRenovar`): si el anterior era el de la lista de su mes, el de la lista de hoy (en enero sube, como dice el correo); si era un precio a mano, ese mismo.
+- **Reenvío en bloque**: «Enviar links» ahora incluye a quien ya tenía link (marcado «reenvío»), salvo si lo recibió hace menos de 12 horas. Revisa Flow: reutiliza el link si sigue vivo, crea otro si murió. El panel, «Copiar mensaje», WhatsApp y el recordatorio de pago usan nuestro link.
+- Los correos que salieron antes llevan el link de Flow escrito: a esos clientes hay que reenviarles el correo.
+
 ## Cuidado (ya pasó antes)
 
 - Una externa dada de alta como «cliente activo» cae en el Cobro del Mes y en el F29: crearla sin plan mensual y con «no declara F29».

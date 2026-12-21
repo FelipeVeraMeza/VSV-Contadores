@@ -22,6 +22,7 @@ import { correosDe, MARCA_BIENVENIDA, validarExterna } from '../lib/rentaServici
 import { hoyChile } from '../lib/hoyChile.js';
 import { ErrorRenta, claveAccesoDe, clavesAFicha, externasDelAnio, filasPanel, hashRut, enlaceFormularioRut, revisarAcceso } from '../services/renta/servicio.js';
 import * as cc from '../services/renta/codigoCorreccion.js';
+import { enlacePagoRenta } from '../services/renta/enlacePago.js';
 
 const fallo = (res, error, mensaje) => {
     // 42P01: la tabla no existe todavía (falta la migración del 04-12-2026).
@@ -463,7 +464,7 @@ export const clienteRenta = async (req, res) => {
                   WHERE empresa_id = $1 AND anio_tributario = $2 ORDER BY created_at DESC`, [empresaId, anio]),
             // El servicio del año (04-12-2026): estado, precio, link y factura.
             pool.query(
-                `SELECT rc.estado, rc.via, rc.precio_neto, rc.precio_base, rc.nota, rc.link_enviado_at, rc.pagado_at, rc.contratada_at,
+                `SELECT rc.id AS contrato_id, rc.estado, rc.via, rc.precio_neto, rc.precio_base, rc.nota, rc.link_enviado_at, rc.pagado_at, rc.contratada_at,
                         rc.medio_pago, rc.etapa, rc.etapa_at, rc.acceso_encrypted, mv.descripcion AS abono_glosa, mv.abono AS abono_monto,
                         to_char(mv.fecha, 'YYYY-MM-DD') AS abono_fecha, mv.estado AS abono_estado,
                         rc.doc_estado, rc.doc_folio, rc.doc_error, rc.doc_emitido_at, rc.actualizado_por,
@@ -483,7 +484,9 @@ export const clienteRenta = async (req, res) => {
         const { rut_encrypted, ...resto } = empresa;
         let k = null;
         if (contrato) {
-            const { acceso_encrypted, ...x } = contrato;
+            const { acceso_encrypted, contrato_id, ...x } = contrato;
+            // 21-12-2026: el link que se copia es el nuestro, que sirve aunque Flow anule el suyo.
+            if (x.estado === 'link_enviado') x.link_url = enlacePagoRenta(contrato_id) || x.link_url;
             // 16-12-2026: sin clave el cliente no entra; una renta pagada o contratada siempre la tiene.
             const clave = acceso_encrypted ? decrypt(acceso_encrypted) : await claveAccesoDe(pool, { empresaId, anio });
             k = { ...x, clave_acceso: clave, link_cliente: clave ? enlaceFormularioRut(rutLegible(rut_encrypted), clave) : null };

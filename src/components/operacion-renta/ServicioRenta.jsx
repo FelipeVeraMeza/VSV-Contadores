@@ -319,7 +319,8 @@ export const SeccionServicio = ({ sid, cliente, contrato, anio }) => {
                 {estado === 'link_enviado' && (
                     <div className="rounded-lg bg-amber-50 px-3 py-2">
                         {link ? <>
-                            <p className="text-amber-900">Link enviado el {fechaCorta(contrato.linkEnviadoAt)} a {contrato.pagoCorreo}; vence el {fechaCorta(contrato.venceAt)}.</p>
+                            <p className="text-amber-900">Link enviado el {fechaCorta(contrato.linkEnviadoAt)} a {contrato.pagoCorreo}.</p>
+                            <p className="text-[12px] text-amber-800">Si Flow anula o vence el link, al abrirlo se crea otro solo.</p>
                             <div className="mt-1.5 flex flex-wrap gap-2">
                                 <Boton onClick={() => copiar(mensajeLink, 'Mensaje copiado')}><Copy size={13} /> Copiar mensaje</Boton>
                                 <a href={whatsapp(mensajeLink, cliente.telefono)} target="_blank" rel="noreferrer"
@@ -685,7 +686,7 @@ export const ModalLinksBloque = ({ sid, anio, empresaIds, onCerrar, onTerminado 
                             </tr></thead>
                             <tbody>{incluidos.map((i) => (
                                 <tr key={i.id} className="border-t border-slate-100">
-                                    <td className="px-3 py-1.5 text-slate-800">{i.razonSocial}</td>
+                                    <td className="px-3 py-1.5 text-slate-800">{i.razonSocial}{i.reenvio && <span className="ml-1.5 text-[11px] text-slate-500">· reenvío</span>}</td>
                                     <td className="px-3 py-1.5 text-slate-500">{i.correo}</td>
                                     <td className="px-3 py-1.5 text-right tabular-nums">{clp(i.neto)}</td>
                                     <td className="px-3 py-1.5 text-right tabular-nums">{clp(i.total)}</td>
@@ -711,7 +712,7 @@ export const ModalLinksBloque = ({ sid, anio, empresaIds, onCerrar, onTerminado 
                 {incluidos.length > 0 && (
                     <label className="flex items-start gap-2 text-[13px] text-slate-700">
                         <input type="checkbox" className="mt-0.5" checked={confirmo} onChange={(e) => setConfirmo(e.target.checked)} />
-                        <span>Entiendo que se crea un link de Flow por cliente y le llega el correo a cada uno. No se puede deshacer.</span>
+                        <span>Entiendo que se crea un link de Flow por cliente (a quien ya tenía uno vivo se le reenvía el mismo) y le llega el correo a cada uno. No se puede deshacer.</span>
                     </label>
                 )}
             </>}
