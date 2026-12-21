@@ -811,6 +811,8 @@ export const getCorreosLogController = async (req, res) => {
                     -- Chile y la pantalla mostraba el envío de las 21:40 del
                     -- 29-09 como «30-09 00:40» (30-09-2026).
                     (cf.fecha AT TIME ZONE 'UTC')  AS fecha,
+                    -- Para «Marcar pagada» desde esta pantalla (21-12-2026).
+                    cm.id                           AS "cobroId",
                     cm.estado                       AS "estadoPago",
                     cm.monto_facturado              AS "montoCobro",
                     to_char(cm.periodo, 'YYYY-MM')  AS "periodoCobro",
@@ -841,7 +843,7 @@ export const getCorreosLogController = async (req, res) => {
                       ORDER BY d.fecha_emision DESC LIMIT 1) AS "montoFactura"
                FROM correos_facturas cf
                LEFT JOIN LATERAL (
-                    SELECT c.estado, c.monto_facturado, c.periodo, c.fecha_vencimiento, c.tipo_dte,
+                    SELECT c.id, c.estado, c.monto_facturado, c.periodo, c.fecha_vencimiento, c.tipo_dte,
                            c.monto_esperado, c.monto_anulado, c.medio_pago, c.empresa_id,
                            COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = c.id), 0) AS pagado,
                            (SELECT COALESCE((SELECT string_agg(pl2.nombre, ' + ' ORDER BY ep.principal DESC, pl2.nombre)
@@ -916,6 +918,7 @@ export const getCorreosLogController = async (req, res) => {
                     NULL::jsonb             AS datos,
                     de.monto_total::float8  AS "montoFactura",
                     de.fecha_emision        AS fecha,
+                    cm.id                   AS "cobroId",
                     cm.estado               AS "estadoPago",
                     cm.monto_facturado      AS "montoCobro",
                     to_char(cm.periodo, 'YYYY-MM') AS "periodoCobro",
@@ -930,7 +933,7 @@ export const getCorreosLogController = async (req, res) => {
                FROM documentos_emitidos de
                JOIN empresa e ON e.id = de.empresa_id
                LEFT JOIN LATERAL (
-                    SELECT c.estado, c.monto_facturado, c.periodo, c.fecha_vencimiento, c.tipo_dte,
+                    SELECT c.id, c.estado, c.monto_facturado, c.periodo, c.fecha_vencimiento, c.tipo_dte,
                            c.monto_esperado, c.monto_anulado, c.medio_pago,
                            COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = c.id), 0) AS pagado,
                            (SELECT COALESCE((SELECT string_agg(pl2.nombre, ' + ' ORDER BY ep.principal DESC, pl2.nombre)

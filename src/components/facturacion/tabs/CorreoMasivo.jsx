@@ -26,6 +26,7 @@ import * as apiDTE from '@/services/apiDTE.js';
 import { conciliarCobranzaApi } from '@/services/cobrosService';
 import { saldoDeCobro, clp } from '@/lib/montosCobro';
 import { NOMBRE_MEDIO } from '@/lib/pagoDeCobro';
+import RegistrarPagoCobro from '@/components/facturacion/modals/RegistrarPagoCobro';
 
 // ESTADO DEL PAGO DE CADA FACTURA · 30-09-2026
 // Antes había uno solo, «Debe», para todo lo impago: la factura emitida anoche,
@@ -184,6 +185,8 @@ const CorreoMasivo = () => {
   // que más se repite en lo que devolvió. Así el desplegable lo nombra.
   const [mesEnCobro, setMesEnCobro] = useState(null);
   const [reenviandoFolio, setReenviandoFolio] = useState(null);
+  // «Marcar pagada» (21-12-2026): el mismo diálogo del Cobro del Mes.
+  const [pagarDe, setPagarDe] = useState(null);
   const [manualFolio, setManualFolio] = useState('');
   const [selectedFolios, setSelectedFolios] = useState(leerSeleccionGuardada);
   const [isReenviandoMasivo, setIsReenviandoMasivo] = useState(false);
@@ -1500,6 +1503,18 @@ const CorreoMasivo = () => {
                         : (c.estado === 'enviado' ? <span className="text-emerald-700/80">✓ Entregado al cliente</span> : '—')}
                     </td>
                     <td className={`px-3 py-2 pr-4 text-right sticky right-0 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.12)] ${marcada ? "bg-[#effaf3]" : "bg-white"}`}>
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                      {/* Misma condición que en Cobro del Mes: solo lo emitido
+                          que todavía se debe. Sin cobro no hay qué pagar. */}
+                      {c.cobroId && ['PENDIENTE_PAGO', 'PENDIENTE_RECIBO'].includes(c.estadoPago) && (
+                        <Button
+                          onClick={() => setPagarDe({ id: c.cobroId, folio: c.folio, razonSocial: c.razonSocial, falta: pagoDe(c).falta })}
+                          title="Registrar el pago de esta factura, igual que en Cobro del Mes"
+                          className="h-7 px-2.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-[11px] font-semibold rounded-md inline-flex items-center gap-1"
+                        >
+                          <CheckCircle2 size={12} /> Marcar pagada
+                        </Button>
+                      )}
                       <Button
                         onClick={() => reenviarCorreo(c.folio, {
                           ...(c.datos || {}),
@@ -1513,6 +1528,7 @@ const CorreoMasivo = () => {
                       >
                         {reenviandoFolio === String(c.folio) ? <Loader2 size={12} className="animate-spin" /> : <><Mail size={12} /> {c.estado === 'enviado' ? 'Reenviar' : 'Enviar'}</>}
                       </Button>
+                      </div>
                     </td>
                   </tr>
                   </Fragment>
@@ -1522,6 +1538,20 @@ const CorreoMasivo = () => {
           </table>
         )}
       </div>
+
+      {pagarDe && (
+        <RegistrarPagoCobro
+          key={pagarDe.id}
+          cobro={pagarDe}
+          sessionId={user.sessionId}
+          onListo={() => {
+            // La fila sale de «Por pagar»: si quedara marcada, el próximo envío
+            // masivo la incluiría sin que se vea.
+            setSelectedFolios((prev) => prev.filter((f) => f !== String(pagarDe.folio)));
+            cargarCorreosLog(periodo);
+          }}
+          onCerrar={() => setPagarDe(null)} />
+      )}
     </div>
   );
 };

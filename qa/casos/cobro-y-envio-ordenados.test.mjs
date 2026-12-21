@@ -160,6 +160,27 @@ describe('Envío de facturas', () => {
     assert.doesNotMatch(ui, /Deuda a la vista: \$\{/);
   });
 
+  // 21-12-2026: «el mismo botón que hace en Cobro del Mes».
+  test('«Marcar pagada» abre el diálogo del Cobro del Mes con el cobro de ESA factura', async () => {
+    const o = await org();
+    const { cuerpo } = await llamar(getCorreosLogController, { user: { rol: 'Administrador', organizacionId: o }, query: {} });
+    const conCobro = (cuerpo.correos || []).filter(c => c.estadoPago);
+    assert.ok(conCobro.length > 0);
+    const { rows } = await pool.query(
+      'SELECT id, TRIM(folio) AS folio, organizacion_id AS org, estado FROM cobro_mensual WHERE id = ANY($1::uuid[])', [conCobro.map(c => c.cobroId)]);
+    const porId = new Map(rows.map(r => [r.id, r]));
+    for (const c of conCobro) {
+      const cobro = porId.get(c.cobroId);
+      assert.ok(cobro, `folio ${c.folio}: sin cobroId no se puede registrar el pago`);
+      assert.equal(cobro.folio, String(c.folio).trim());
+      assert.equal(cobro.org, o);
+      assert.equal(cobro.estado, c.estadoPago);
+    }
+    const ui = await leer('components/facturacion/tabs/CorreoMasivo.jsx');
+    assert.match(ui, /c\.cobroId && \['PENDIENTE_PAGO', 'PENDIENTE_RECIBO'\]\.includes\(c\.estadoPago\)/);
+    assert.match(ui, /<RegistrarPagoCobro/);
+  });
+
   test('columna «Servicio» y montos con IVA', async () => {
     const ui = await leer('components/facturacion/tabs/CorreoMasivo.jsx');
     assert.match(ui, /title="Mes del servicio que cobra la factura">Servicio</);
