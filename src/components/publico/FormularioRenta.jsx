@@ -204,6 +204,9 @@ export default function FormularioRenta() {
   // directo; si se sale, la escribe junto al RUT. Sin clave no se entra (16-12-2026).
   const [acceso, setAcceso] = useState(() => claveLegible(params.get('clave') || ''));
   const [pideClave, setPideClave] = useState(false);
+  // «¿No tienes tu clave?» (21-12-2026): { ok, texto } después de pedirla.
+  const [claveEnviada, setClaveEnviada] = useState(null);
+  const [pidiendoClave, setPidiendoClave] = useState(false);
   const [empresa, setEmpresa] = useState(null);
   // Un RUT que no está en el CRM: el mismo link muestra el formulario largo.
   const [externa, setExterna] = useState(null);
@@ -292,10 +295,22 @@ export default function FormularioRenta() {
     if (validateRut(rut) && leerClaveAcceso(acceso).length === 8) buscar();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Se la mandamos al correo de la ficha del CRM (nunca a uno que escriba acá).
+  const pedirClave = async () => {
+    if (!validateRut(rut)) { setAviso('Revisa el RUT: el dígito verificador no calza.'); return; }
+    setPidiendoClave(true); setClaveEnviada(null);
+    try {
+      const d = await llamar('/clave', { rut });
+      setClaveEnviada({ ok: true, texto: `Te mandamos la clave a ${d.correo}. Revisa tu correo (también el spam) y usa el botón del correo para entrar.` });
+    } catch (e) {
+      setClaveEnviada({ ok: false, texto: e.message });
+    } finally { setPidiendoClave(false); }
+  };
+
   const otraEmpresa = () => {
     setEmpresa(null); setExterna(null); setF(VACIO); setErrores({}); setAviso(''); setCorregir(false); setListo(false); setRut('');
     setCambiando({}); setVerif(null); setRecuperado(false); tocado.current = false;
-    setAcceso(''); setPideClave(false); setSeleccion([]); setHecho('');
+    setAcceso(''); setPideClave(false); setSeleccion([]); setHecho(''); setClaveEnviada(null);
   };
 
   const empezarDeCero = () => {
@@ -494,6 +509,16 @@ export default function FormularioRenta() {
                 <input id="clave" value={acceso} autoFocus autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={9} placeholder="ABCD-2345"
                   onChange={(e) => { setAcceso(claveLegible(e.target.value)); setAviso(''); }} className={`${CAMPO} uppercase tracking-widest`} />
               </Campo>
+            )}
+            {pideClave && (
+              <div className="space-y-2">
+                <button type="button" onClick={pedirClave} disabled={pidiendoClave} className={ENLACE}>
+                  {pidiendoClave ? 'Mandando…' : '¿No tienes tu clave? Te la mandamos al correo'}
+                </button>
+                {claveEnviada && (
+                  <p className={`rounded-lg px-3 py-2 text-[14px] ${claveEnviada.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>{claveEnviada.texto}</p>
+                )}
+              </div>
             )}
             <button type="submit" disabled={ocupado} className={BOTON}>{ocupado && <Loader2 size={17} className="animate-spin" />} Continuar</button>
           </form>

@@ -26,7 +26,7 @@ import { decrypt, encrypt, generateHash } from '../../utils/crypto.js';
 import { cleanRut, formatRut } from '../../lib/rut.js';
 import { anioTributarioActual } from '../../lib/rentaFormulario.js';
 import {
-  ALFABETO_CLAVE, correoBienvenida, correoEtapa, leerClaveAcceso, correoInsistencia, correoLinkPago, correosDe, etapaRenta, glosaNombraA, netoDeTotal, datosFacturaRenta, estadoServicio, glosaRenta, grupoServicio,
+  ALFABETO_CLAVE, correoBienvenida, correoRecordatorio, correoEtapa, leerClaveAcceso, correoInsistencia, correoLinkPago, correosDe, etapaRenta, glosaNombraA, netoDeTotal, datosFacturaRenta, estadoServicio, glosaRenta, grupoServicio,
   INSISTENCIA, leerPrecioNeto, MAX_LINKS_BLOQUE, motivoSinLinkBloque, MARCA_BIENVENIDA, MARCA_INSISTENCIA, mensajeLinkPago, motivoSinInsistir,
   motivoSinRecordatorio, netoBloque, netoParaRenovar, precioBaseRenta, precioRentaDelMes, precioRentaSugerido, proximaAlzaRenta, regimenParaFicha, segundosLinkRenta, servicioContratado, totalConIva, VIA_CONTRATO,
 } from '../../lib/rentaServicio.js';
@@ -821,6 +821,41 @@ async function mandarAlCliente({ ctx, correos, asunto, cuerpo, que, historial = 
       texto: `No se pudo mandar ${que} por correo: ${String(e.message).slice(0, 200)}` }).catch(() => {});
     return false;
   }
+}
+
+// ---------------------------------------------------------------------------
+// «¿NO TIENES TU CLAVE?» · 21-12-2026
+// ---------------------------------------------------------------------------
+// Construcciones y Remodelaciones S.V pagó por transferencia y escribió pidiendo
+// la clave: desde el 16-12 sin clave no se entra, y a quien se marcó contratada
+// a mano (o pagó antes del 10-12) nunca le llegó. Desde el formulario la pide y
+// le llega SOLO al correo de la ficha del CRM (nunca a uno que escriba), con el
+// link que entra directo. Solo si tiene una renta pagada o contratada.
+// Como mucho una por minuto y 3 por hora por empresa (más el límite por IP de la ruta).
+const pedidosClave = new Map();
+export const _reiniciarPedidosClave = () => pedidosClave.clear();
+
+export async function mandarClaveAcceso({ empresaId, ahora = Date.now() }) {
+  const previos = (pedidosClave.get(empresaId) || []).filter((t) => ahora - t < HORA_MS);
+  if (previos.length && ahora - previos.at(-1) < 60_000) return { estado: 'espera' };
+  if (previos.length >= 3) return { estado: 'bloqueado' };
+  const { rows: [k] } = await pool.query(
+    `SELECT rc.anio_tributario, rc.organizacion_id, e.razon_social, e.email_corporativo, e.rut_encrypted
+       FROM renta_contrato rc JOIN empresa e ON e.id = rc.empresa_id
+      WHERE rc.empresa_id = $1 AND rc.estado IN ('pagada', 'contratada')
+      ORDER BY rc.anio_tributario DESC LIMIT 1`, [empresaId]);
+  if (!k) return { estado: 'sin_pago' };
+  const correos = correosDe(k.email_corporativo);
+  if (!correos.length) return { estado: 'sin_correo' };
+  const anio = k.anio_tributario;
+  const clave = await claveAccesoDe(pool, { empresaId, anio });
+  pedidosClave.set(empresaId, [...previos, ahora]);
+  const ok = await mandarAlCliente({
+    ctx: { organizacionId: k.organizacion_id, empresaId, anio }, correos, que: 'su clave de acceso',
+    historial: 'Pidió su clave desde el formulario: se le mandó por correo',
+    ...correoRecordatorio({ tipo: 'formulario', anio, razonSocial: k.razon_social, enlace: enlaceFormularioRut(rutLegible(k.rut_encrypted), clave), clave }),
+  });
+  return ok ? { estado: 'ok', correos } : { estado: 'error' };
 }
 
 /** ¿Cuándo recibió la bienvenida? null si nunca. */

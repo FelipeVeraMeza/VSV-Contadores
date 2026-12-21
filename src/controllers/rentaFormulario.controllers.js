@@ -20,7 +20,7 @@ import {
 } from '../lib/rentaFormulario.js';
 import { correosDe, MARCA_BIENVENIDA, validarExterna } from '../lib/rentaServicio.js';
 import { hoyChile } from '../lib/hoyChile.js';
-import { ErrorRenta, claveAccesoDe, clavesAFicha, externasDelAnio, filasPanel, hashRut, enlaceFormularioRut, revisarAcceso } from '../services/renta/servicio.js';
+import { ErrorRenta, claveAccesoDe, clavesAFicha, externasDelAnio, filasPanel, hashRut, enlaceFormularioRut, mandarClaveAcceso, revisarAcceso } from '../services/renta/servicio.js';
 import * as cc from '../services/renta/codigoCorreccion.js';
 import { enlacePagoRenta } from '../services/renta/enlacePago.js';
 
@@ -207,6 +207,30 @@ const destinoCodigo = async (rut, anioPedido) => {
         anio, clave: cc.claveExterna(hashRut(rut), anio), correos: correosDe(x?.datos?.correo), hayEnvio: Boolean(x),
         razonSocial: x?.razon_social || null, organizacionId: org, empresaId: null,
     };
+};
+
+// «¿No tienes tu clave?» (21-12-2026): llega SOLO al correo de la ficha del CRM.
+const MENSAJE_PEDIR_CLAVE = {
+    sin_pago: { status: 409, message: 'Todavía no vemos el pago de tu Operación Renta. Si ya transferiste, respóndenos el correo o escríbenos por WhatsApp: al registrar tu pago te llega la clave.' },
+    sin_correo: { status: 409, message: 'No tenemos un correo registrado para mandarte la clave. Escríbenos por WhatsApp y te ayudamos.' },
+    espera: { status: 429, message: 'Ya te mandamos la clave. Revisa tu correo (también el spam) o espera un minuto para pedirla de nuevo.' },
+    bloqueado: { status: 429, message: 'Pediste la clave varias veces. Revisa tu correo (también el spam) o escríbenos por WhatsApp.' },
+    error: { status: 502, message: 'No pudimos mandarte la clave. Intenta de nuevo o escríbenos por WhatsApp.' },
+};
+
+export const pedirClaveRenta = async (req, res) => {
+    try {
+        const rut = req.body?.rut;
+        if (typeof rut !== 'string' || !validateRut(rut)) return res.status(400).json({ success: false, message: 'Revisa el RUT: el dígito verificador no calza.' });
+        const e = await empresaDelRut(rut);
+        if (!e) return res.status(404).json({ success: false, message: NO_ESTA });
+        const r = await mandarClaveAcceso({ empresaId: e.id });
+        if (r.estado === 'ok') return res.json({ success: true, correo: taparCorreo(r.correos.join(', ')) });
+        const m = MENSAJE_PEDIR_CLAVE[r.estado] || MENSAJE_PEDIR_CLAVE.error;
+        return res.status(m.status).json({ success: false, message: m.message });
+    } catch (error) {
+        return fallo(res, error, 'No pudimos mandarte la clave. Intenta de nuevo.');
+    }
 };
 
 const SIN_CORREO = 'No tenemos un correo registrado para mandarte el código. Escríbenos por WhatsApp y lo corregimos contigo.';

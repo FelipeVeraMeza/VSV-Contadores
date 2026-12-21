@@ -7,7 +7,7 @@
 import { Router } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import {
-  buscarEmpresaRenta, enviarFormularioExterna, enviarFormularioRenta, marcarAperturaRenta, pedirCodigoRenta, verificarCodigoRenta,
+  buscarEmpresaRenta, enviarFormularioExterna, pedirClaveRenta, enviarFormularioRenta, marcarAperturaRenta, pedirCodigoRenta, verificarCodigoRenta,
 } from '../controllers/rentaFormulario.controllers.js';
 import { chatRenta } from '../controllers/rentaChat.controllers.js';
 
@@ -25,6 +25,8 @@ router.post('/enviar', limite(20), enviarFormularioRenta);
 // Un RUT que no está en el CRM (externa): el mismo link, el formulario largo.
 router.post('/enviar-externa', limite(10), enviarFormularioExterna);
 router.post('/codigo', limite(10), pedirCodigoRenta);
+// «¿No tienes tu clave?» (21-12-2026): se la manda al correo de la ficha del CRM.
+router.post('/clave', limite(5), pedirClaveRenta);
 router.post('/codigo/verificar', limite(20), verificarCodigoRenta);
 // El asistente del formulario (10-12-2026): 30 preguntas por IP cada 15 minutos.
 router.post('/ayuda', limite(30), chatRenta);

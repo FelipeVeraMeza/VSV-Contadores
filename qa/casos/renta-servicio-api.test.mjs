@@ -1641,3 +1641,60 @@ describe('El link de pago del correo (/pagar/:token)', () => {
     assert.equal((await contrato(id)).estado, 'pagada');
   });
 });
+
+// ---------------------------------------------------------------------------
+// «¿NO TIENES TU CLAVE?» · 21-12-2026. Construcciones y Remodelaciones S.V pagó
+// por transferencia y no podía entrar al formulario: nunca le llegó la clave.
+describe('Pedir la clave desde el formulario', () => {
+  let FC; let id;
+  const correos = [];
+  const RUT = '76404040-6';
+  before(async () => {
+    FC = await import('../../src/controllers/rentaFormulario.controllers.js');
+    S.envioCliente.fn = async (o) => { correos.push(o); };
+    S._reiniciarPedidosClave();
+    id = await crearEmpresa('TRANSFIRIO Y NO ENTRA SPA', RUT, { correo: 'ficha@qa.cl' });
+  });
+  after(() => { S.envioCliente.fn = null; });
+
+  test('sin renta pagada: no se manda nada y le dice que escriba', async () => {
+    await pg.sql(`INSERT INTO renta_contrato (organizacion_id, empresa_id, anio_tributario) VALUES ($1, $2, $3)`, [ORG, id, anio]);
+    const r = await llamar(FC.pedirClaveRenta, { body: { rut: RUT }, usuario: null });
+    assert.equal(r.statusCode, 409);
+    assert.match(r.body.message, /no vemos el pago/);
+    assert.equal(correos.length, 0);
+  });
+
+  test('marcada contratada a mano (sin clave): se crea la clave y llega SOLO al correo de la ficha', async () => {
+    await pg.sql(`UPDATE renta_contrato SET estado = 'contratada', via = 'manual' WHERE empresa_id = $1`, [id]);
+    const r = await llamar(FC.pedirClaveRenta, { body: { rut: RUT, correo: 'otro@malo.cl' }, usuario: null });
+    assert.equal(r.statusCode, 200);
+    assert.ok(r.body.correo && !r.body.correo.includes('ficha@qa.cl'), 'el correo va tapado');
+    assert.equal(correos.length, 1);
+    assert.equal(correos[0].to, 'ficha@qa.cl');
+    const k = await contrato(id);
+    const clave = crypto.decrypt(k.acceso_encrypted);
+    assert.equal(clave.length, 8);
+    assert.ok(correos[0].html.includes(`clave=${clave}`), 'el botón entra directo');
+    assert.equal((await S.revisarAcceso({ empresaId: id, clave })).estado, 'ok');
+    assert.ok((await eventos(id)).some((e) => /Pidió su clave desde el formulario/.test(e.texto)));
+  });
+
+  test('pedirla dos veces seguidas: la segunda espera', async () => {
+    const r = await llamar(FC.pedirClaveRenta, { body: { rut: RUT }, usuario: null });
+    assert.equal(r.statusCode, 429);
+    assert.equal(correos.length, 1);
+  });
+
+  test('la misma clave de antes: no se cambia al pedirla otra vez', async () => {
+    const antes = crypto.decrypt((await contrato(id)).acceso_encrypted);
+    const r = await S.mandarClaveAcceso({ empresaId: id, ahora: Date.now() + 120_000 });
+    assert.equal(r.estado, 'ok');
+    assert.equal(crypto.decrypt((await contrato(id)).acceso_encrypted), antes);
+  });
+
+  test('un RUT que no es cliente o mal escrito', async () => {
+    assert.equal((await llamar(FC.pedirClaveRenta, { body: { rut: '76404040-4' }, usuario: null })).statusCode, 400);
+    assert.equal((await llamar(FC.pedirClaveRenta, { body: { rut: '77777777-7' }, usuario: null })).statusCode, 404);
+  });
+});

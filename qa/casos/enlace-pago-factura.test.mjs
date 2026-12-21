@@ -150,8 +150,14 @@ describe('Todos los caminos', () => {
     assert.match(c, /email: d\.correos\[0\],\s*\n\s*sinVencimiento: true/);
     assert.match(c, /const conGenerico = Boolean\(d\.cobroImpago\) && d\.cuerpoFinal\.includes\(ENLACE_FLOW\)/);
   });
-  test('W06 · no queda la página intermedia: el enlace es el de Flow directo', async () => {
-    assert.doesNotMatch(await fuente('src/routes/App.jsx'), /\/pagar\//);
-    assert.doesNotMatch(await fuente('src/routes/flow.routes.js'), /pagar/);
+  // 21-12-2026: la Operación Renta SÍ tiene página intermedia (/pagar/:token,
+  // PagarRenta.jsx): Flow anula los links antes del vencimiento y la página
+  // crea otro. Las FACTURAS siguen con el de Flow directo (pedido de Felipe).
+  test('W06 · la factura no usa página intermedia: el enlace es el de Flow directo (la única es la de la renta)', async () => {
+    const app = await fuente('src/routes/App.jsx');
+    assert.deepEqual(app.match(/path="[^"]*\/pagar\/[^"]*"/g), ['path="/pagar/:token"']);
+    assert.match(app, /path="\/pagar\/:token" element={<PagarRenta \/>}/);
+    assert.deepEqual((await fuente('src/routes/flow.routes.js')).match(/router\.\w+\('[^']*pagar[^']*'/g), null);
+    assert.doesNotMatch(await fuente('src/services/flow/pagosFlow.js'), /\/pagar\//);
   });
 });
