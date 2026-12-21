@@ -199,3 +199,23 @@ describe('Estado en el panel', () => {
     assert.equal(estadoRenta({ version: 1, revisadoAt: 'x' }), 'revisado');
   });
 });
+
+// DATOS BANCARIOS DE LA EMPRESA · 21-12-2026: ahí llega la devolución de la renta.
+describe('Datos bancarios para transferencia', async () => {
+  const L = await import('../../src/lib/rentaFormulario.js');
+  test('obligatorios en el formulario nuevo', () => {
+    assert.deepEqual(errores({ banco: '', tipoCuenta: '', numeroCuenta: '' }), ['banco', 'numeroCuenta', 'tipoCuenta']);
+    assert.deepEqual(errores({ banco: 'Banco Falso', tipoCuenta: 'Cuenta corriente', numeroCuenta: '12-ab' }), ['banco', 'numeroCuenta']);
+  });
+  test('se guardan limpios (sin puntos ni guiones) y van al Excel', () => {
+    const { errores: e, datos } = validarRenta({ ...BASE, banco: 'BancoEstado', tipoCuenta: 'Cuenta vista / CuentaRUT', numeroCuenta: ' 1.234.567-8 ' }, FICHA);
+    assert.deepEqual(e, {});
+    assert.deepEqual(datos.datosBancarios, { banco: 'BancoEstado', tipoCuenta: 'Cuenta vista / CuentaRUT', numeroCuenta: '12345678' });
+    assert.ok(L.BANCOS.includes('BancoEstado') && L.TIPOS_CUENTA.length === 3);
+  });
+  test('un envío de la página anterior (sin la pregunta) se acepta como antes', () => {
+    const { errores: e, datos } = validarRenta(BASE, FICHA);
+    assert.deepEqual(e, {});
+    assert.equal('datosBancarios' in datos, false);
+  });
+});

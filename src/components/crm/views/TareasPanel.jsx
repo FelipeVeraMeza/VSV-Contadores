@@ -26,6 +26,16 @@ import {
 import { getCatalogosApi as getCatalogosPersonasApi, listarPersonasApi } from '@/services/personaService';
 import VinculosTarea from '@/components/tareas/VinculosTarea';
 
+// «21-12-2026 15:38», en hora de Chile.
+const fechaTarea = (v) => {
+    const f = v ? new Date(v) : null;
+    if (!f || Number.isNaN(f.getTime())) return '';
+    const p = Object.fromEntries(new Intl.DateTimeFormat('es-CL', {
+        timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).formatToParts(f).map((x) => [x.type, x.value]));
+    return `${p.day}-${p.month}-${p.year} ${p.hour}:${p.minute}`;
+};
+
 const getUser = () => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } };
 const getSessionId = () => getUser().sessionId;
 
@@ -1218,6 +1228,14 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                         );
                     })}
                 </div>
+
+                {/* Cuándo se la asignaron y cuándo se creó (21-12-2026). */}
+                {(data.asignadaAt || data.createdAt) && (
+                    <p className="text-[11px] text-slate-500">
+                        {data.responsableNombre ? `Asignada a ${data.responsableNombre} el ${fechaTarea(data.asignadaAt || data.createdAt)}` : `Sin responsable`}
+                        {data.createdAt && data.asignadaAt && fechaTarea(data.createdAt) !== fechaTarea(data.asignadaAt) ? ` · creada el ${fechaTarea(data.createdAt)}` : ''}
+                    </p>
+                )}
 
                 {/* Meta */}
                 <div className="grid grid-cols-2 gap-2 text-xs">

@@ -945,6 +945,12 @@ export const DetalleExterna = ({ sid, externa, onCerrar }) => {
                             {d.pagaArriendo && <D label="RUT del propietario">{d.rutPropietario && formatRut(d.rutPropietario)}</D>}
                         </>)}
                         <D label="Gastos no facturados">{clp(d.gastosNoFacturados)}</D>
+                        {d.datosBancarios && (<>
+                            <p className="pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Datos bancarios de la empresa (devolución)</p>
+                            <D label="Banco">{d.datosBancarios.banco}</D>
+                            <D label="Tipo de cuenta">{d.datosBancarios.tipoCuenta}</D>
+                            <D label="N° de cuenta">{d.datosBancarios.numeroCuenta}</D>
+                        </>)}
                     </Seccion>
                 )}
             </div>

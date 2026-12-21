@@ -14,6 +14,13 @@ export const MAX_SOCIOS = 10;
 export const TIPOS_INGRESO = ['Sueldo', 'Honorarios', 'Arriendos', 'Pensión', 'Inversiones o dividendos', 'Otro'];
 export const MAX_INGRESOS = 6;
 export const MAX_ARRIENDOS = 6;
+// DATOS BANCARIOS DE LA EMPRESA · 21-12-2026 (pedido de Simple Pyme): la
+// cuenta a nombre de la empresa donde el SII deposita la devolución de la renta.
+export const BANCOS = [
+  'Banco de Chile / Edwards', 'BancoEstado', 'Santander', 'BCI / MACH', 'Scotiabank', 'Itaú', 'BICE', 'Security',
+  'Falabella', 'Ripley', 'Internacional', 'Consorcio', 'Coopeuch', 'Tenpo', 'Mercado Pago', 'Otro',
+];
+export const TIPOS_CUENTA = ['Cuenta corriente', 'Cuenta vista / CuentaRUT', 'Cuenta de ahorro'];
 const pesosCL = (n) => `$${Number(n || 0).toLocaleString('es-CL')}`;
 /** El texto para el Excel y el equipo: «Socio 2 (12345678-5): Sueldo $9.600.000, Arriendos $2.400.000». */
 export const detalleIngresos = (socios = []) => socios
@@ -203,6 +210,19 @@ export const validarRenta = (entrada = {}, ficha = {}) => {
 
   const gastosNoFacturados = monto('gastosNoFacturados', f.gastosNoFacturados);
 
+  // DATOS BANCARIOS · 21-12-2026: obligatorios en el formulario nuevo. Un envío
+  // de la página anterior (sin la pregunta) se acepta como antes, sin el dato.
+  let datosBancarios = null;
+  if ('banco' in f || 'tipoCuenta' in f || 'numeroCuenta' in f) {
+    const banco = BANCOS.includes(f.banco) ? f.banco : null;
+    if (!banco) e.banco = 'Elige el banco.';
+    const tipoCuenta = TIPOS_CUENTA.includes(f.tipoCuenta) ? f.tipoCuenta : null;
+    if (!tipoCuenta) e.tipoCuenta = 'Elige el tipo de cuenta.';
+    const numeroCuenta = texto(f.numeroCuenta, 30).replace(/[\s.\-]/g, '');
+    if (!/^\d{4,20}$/.test(numeroCuenta)) e.numeroCuenta = 'Escribe el número de cuenta (solo números).';
+    datosBancarios = { banco, tipoCuenta, numeroCuenta: numeroCuenta || null };
+  }
+
   const claves = { ...clavesSocios };
   if (clave(f.claveEmpresa)) claves.empresa = clave(f.claveEmpresa);
   if (clave(f.claveRepresentante)) claves.representante = clave(f.claveRepresentante);
@@ -213,7 +233,7 @@ export const validarRenta = (entrada = {}, ficha = {}) => {
       correo: correo || null, rutRepresentante, repEsSocio, cantidadSocios, socios,
       participaOtras, otrosIngresos, detalleOtrosIngresos,
       trabajadores, remuneraciones, pagaHonorarios, pagaArriendo, arriendo, rolPropiedad, rutPropietario, ...(arriendos ? { arriendos } : {}),
-      gastosNoFacturados, clavesEnviadas: Object.keys(claves),
+      gastosNoFacturados, ...(datosBancarios ? { datosBancarios } : {}), clavesEnviadas: Object.keys(claves),
     },
     claves,
   };
@@ -316,6 +336,9 @@ export const filaExcelRenta = (r, maxSocios = 4) => {
     'ROL Propiedad': d.rolPropiedad || '',
     'RUT Propietario': d.rutPropietario || '',
     'Gastos No Facturados ($)': d.gastosNoFacturados ?? 0,
+    'Banco (devolución)': d.datosBancarios?.banco || '',
+    'Tipo de Cuenta': d.datosBancarios?.tipoCuenta || '',
+    'N° de Cuenta': d.datosBancarios?.numeroCuenta || '',
   });
   for (let i = 1; i <= maxSocios; i++) fila[`Total Retiros Socio ${i} ($)`] = socios[i - 1] ? socios[i - 1].retiros : '';
   fila['Envío N°'] = r.version;
@@ -361,6 +384,9 @@ export const AYUDA_RENTA = {
   rolPropiedad: { que: 'El número con que el SII identifica la propiedad.', poner: 'Sale en el contrato de arriendo o en el aviso de contribuciones.', ejemplo: '1234-56' },
   rutPropietario: { que: 'El RUT del dueño de la propiedad (a quien le pagas el arriendo).', poner: 'El RUT con dígito verificador.', ejemplo: '12.345.678-5' },
   gastosNoFacturados: { que: 'Gastos de la empresa que pagaste sin recibir factura.', poner: 'El total del año. Si no hubo, pon 0.', ejemplo: 'Compras en la feria o pagos a personas sin boleta' },
+  banco: { que: 'El banco de la cuenta de la EMPRESA (a nombre de la empresa, con su RUT). Si la renta tiene devolución de impuestos, el SII la deposita en esa cuenta.', poner: 'El banco de la cuenta de la empresa. No pongas una cuenta personal de un socio.' },
+  tipoCuenta: { que: 'El tipo de la cuenta de la empresa.', poner: 'Corriente, vista o CuentaRUT, o de ahorro. Sale en la cartola o en la app del banco.' },
+  numeroCuenta: { que: 'El número de la cuenta de la empresa donde se deposita la devolución de la renta.', poner: 'Solo los números, sin puntos ni guiones.', ejemplo: '12345678' },
 };
 /** La ayuda de un campo por su id (retiros2 → retiros, repEsSocio-si → repEsSocio). */
 export const ayudaRenta = (id) => AYUDA_RENTA[String(id || '').replace(/-si$/, '').replace(/[\d_]+$/, '')] || null;

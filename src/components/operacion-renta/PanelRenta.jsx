@@ -562,6 +562,12 @@ const Respuestas = ({ datos: d, empresa }) => {
                 {d.pagaArriendo && <Dato label="RUT del propietario">{formatRut(d.rutPropietario)}</Dato>}
             </>)}
             <Dato label="Gastos no facturados">{clp(d.gastosNoFacturados)}</Dato>
+            {d.datosBancarios && (<>
+                <p className="pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Datos bancarios de la empresa (devolución)</p>
+                <Dato label="Banco">{d.datosBancarios.banco}</Dato>
+                <Dato label="Tipo de cuenta">{d.datosBancarios.tipoCuenta}</Dato>
+                <Dato label="N° de cuenta">{d.datosBancarios.numeroCuenta}</Dato>
+            </>)}
         </>
     );
 };

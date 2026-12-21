@@ -17,7 +17,7 @@ import { API_BASE_URL } from '../../../config.js';
 import ChatRenta from './ChatRenta';
 import { cleanRut, formatRut, validateRut } from '@/lib/rut';
 import {
-  MAX_ARRIENDOS, MAX_INGRESOS, MAX_SOCIOS, TIPOS_INGRESO, ayudaRenta, leerMonto, validarRenta,
+  BANCOS, MAX_ARRIENDOS, MAX_INGRESOS, MAX_SOCIOS, TIPOS_CUENTA, TIPOS_INGRESO, ayudaRenta, leerMonto, validarRenta,
 } from '@/lib/rentaFormulario';
 import { REGIMENES, TIPOS_CONTABILIDAD, claveLegible, leerClaveAcceso, validarExterna } from '@/lib/rentaServicio';
 
@@ -32,6 +32,8 @@ const VACIO = {
   formato: 2, participaOtras: null, trabajadores: '', remuneraciones: '',
   pagaHonorarios: null,
   pagaArriendo: null, arriendos: [], gastosNoFacturados: '',
+  // Datos bancarios de la empresa (21-12-2026): ahí llega la devolución de la renta.
+  banco: '', tipoCuenta: '', numeroCuenta: '',
   // Solo las externas (RUT que no está en el CRM).
   razonSocial: '', contabilidadSimplePyme: null, fechaInicioActividades: '', tipoContabilidad: '', tieneBalance: null,
   regimenTributario: '', detallePendientes: '',
@@ -768,6 +770,15 @@ export default function FormularioRenta() {
                 </div>
               )}
               {monto('gastosNoFacturados', 'Gastos sin factura', 'Gastos de la empresa que pagaste sin recibir factura. Si no hubo, pon 0.')}
+            </Seccion>
+
+            <Seccion titulo="Datos bancarios para transferencia">
+              <p className="text-[14px] leading-relaxed text-slate-600">
+                La cuenta bancaria <strong>de la empresa</strong> (a nombre de la empresa, con su RUT). Si tu renta tiene devolución de impuestos, la plata se deposita en esta cuenta.
+              </p>
+              {opciones('banco', 'Banco', BANCOS)}
+              {opciones('tipoCuenta', 'Tipo de cuenta', TIPOS_CUENTA)}
+              {texto('numeroCuenta', 'Número de cuenta', { inputMode: 'numeric', placeholder: '12345678', maxLength: 30 })}
             </Seccion>
 
             {aviso && (aviso !== FALTAN || Object.keys(errores).length > 0) && <p className="text-[14px] text-red-600" role="alert">{aviso}</p>}

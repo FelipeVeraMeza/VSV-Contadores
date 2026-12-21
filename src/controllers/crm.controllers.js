@@ -338,6 +338,8 @@ const mapTarea = (t) => ({
     venceAt: t.vence_at,
     origen: t.origen,
     createdAt: t.created_at,
+    // Solo en el detalle (tareaCompleta); en la lista, la creación.
+    asignadaAt: t.asignada_at || t.created_at || null,
     updatedAt: t.updated_at,
     completedAt: t.completed_at,
     // Archivar es un eje aparte del estado: `archivada` sale de la fecha.
@@ -398,7 +400,14 @@ export const tareaCompleta = async (id) => {
                 (SELECT COUNT(*)::int FROM tarea_comentario tc WHERE tc.tarea_id = t.id) AS comentarios,
                 COALESCE((SELECT json_agg(json_build_object('id', cu.id, 'nombre', cu.nombre))
                           FROM tarea_colaborador tcol JOIN usuario cu ON cu.id = tcol.usuario_id
-                          WHERE tcol.tarea_id = t.id), '[]') AS colaboradores
+                          WHERE tcol.tarea_id = t.id), '[]') AS colaboradores,
+                -- Cuándo se la asignaron a quien la tiene hoy (21-12-2026, pedido
+                -- del equipo: «no puedo ver la fecha en que me asignaron la
+                -- tarea»): el último aviso «tarea_asignada» a ese responsable. Sin
+                -- aviso (se la asignó él mismo, o nació con él), la creación.
+                (SELECT max(n.created_at) FROM notificacion n
+                  WHERE n.entidad = 'tarea' AND n.entidad_id::text = t.id::text
+                    AND n.tipo = 'tarea_asignada' AND n.usuario_id = t.responsable_id) AS asignada_at
          FROM tarea t
          LEFT JOIN usuario u ON u.id = t.responsable_id
          LEFT JOIN persona p ON p.id = t.persona_id
