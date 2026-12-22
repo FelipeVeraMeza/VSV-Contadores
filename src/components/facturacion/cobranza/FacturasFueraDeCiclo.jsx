@@ -16,14 +16,12 @@ const FacturasFueraDeCiclo = ({ sessionId }) => {
   }, [sessionId]);
   if (!(d?.total > 0)) return null;
   return (
-    <details className="group flex-shrink-0 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-1">
-      <summary className="cursor-pointer list-none flex items-center gap-2 min-w-0 text-[12px] text-amber-900">
-        <AlertTriangle size={14} className="text-amber-600 shrink-0" />
-        <span className="truncate"><b>{d.total} factura{d.total === 1 ? '' : 's'} fuera del ciclo de cobro</b> · <b className="tabular-nums">{clp(d.monto)}</b></span>
-        <span className="ml-auto text-xs font-semibold text-amber-700 whitespace-nowrap">
-          <span className="group-open:hidden">Ver detalle</span><span className="hidden group-open:inline">Ocultar</span>
-        </span>
+    <details className="group relative min-w-0">
+      <summary title="Emitidas en el SII sin un cobro que las siga. Clic para ver cuáles." className="cursor-pointer list-none flex items-center gap-1.5 min-w-0 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-900 hover:bg-amber-100">
+        <AlertTriangle size={12} className="text-amber-600 shrink-0" />
+        <span className="truncate">{d.total} fuera del ciclo de cobro · <span className="tabular-nums">{clp(d.monto)}</span></span>
       </summary>
+      <div className="z-30 mt-1 rounded-xl border border-amber-200 bg-white px-3 py-2 shadow-lg md:absolute md:left-0 md:top-full md:w-[640px]">
       <p className="text-xs text-amber-800/80 mt-1.5">Emitidas en los últimos 6 meses sin cobro que las siga. Hay que revisar si se cobran aparte o se anulan con nota de crédito.</p>
       <div className="mt-1.5 max-h-40 overflow-y-auto">
         <table className="tarjetas w-full text-xs text-slate-600">
@@ -43,6 +41,7 @@ const FacturasFueraDeCiclo = ({ sessionId }) => {
             ))}
           </tbody>
         </table>
+      </div>
       </div>
     </details>
   );

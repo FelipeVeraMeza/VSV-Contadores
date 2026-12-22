@@ -537,3 +537,10 @@ table, .tabular-nums { font-variant-numeric: tabular-nums; }
    la lista de empresas. Con una lista abierta, la barra sube sobre el contenido
    y sigue debajo de las ventanas (100). */
 .barra-app:has([aria-expanded="true"]) { z-index: 60; }
+
+/* Cobranza en un notebook (1366): con la columna «Periodo», el correo quedaba
+   cortado bajo los botones. Menos aire entre columnas alcanza para que quepa. */
+@media (min-width: 768px) and (max-width: 1499px) {
+  .tabla-cobranza > thead > tr > th, .tabla-cobranza > tbody > tr > td { padding-left: 5px; padding-right: 5px; }
+  .tabla-cobranza > thead > tr > th:first-child, .tabla-cobranza > tbody > tr > td:first-child { padding-left: 10px; }
+}

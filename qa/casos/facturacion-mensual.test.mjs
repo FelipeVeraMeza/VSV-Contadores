@@ -71,10 +71,20 @@ describe('Se encuentra', () => {
   test('F10 · la franja está en Cobranza (con sus botones) y en Emitir DTE (que lleva a Cobranza)', () => {
     const cobranza = leer('components/facturacion/tabs/CobrosMensuales.jsx');
     assert.match(cobranza, /<FacturacionMensual[\s\S]{0,400}onPreparar=\{\(\) => generar\(true\)\} onFacturar=\{abrirPreview\}/);
-    assert.match(cobranza, /\{!soloCobranza && \(\s*<FacturacionMensual/, 'el perfil de solo cobranza no factura');
+    assert.match(cobranza, /\{!soloCobranza && marcadosLista\.length === 0 && \(\s*<FacturacionMensual/, 'el perfil de solo cobranza no factura');
     const emitir = leer('components/facturacion/tabs/EmisionDTE.jsx');
     assert.match(emitir, /\{esAdmin && !fallo && \(/);
     assert.match(emitir, /sub=cobranza/);
+  });
+  test('F10b · la lista no se queda sin espacio: avisos en una línea y nada apilado sobre la tabla', () => {
+    // 22-12-2026: con Vencidas y 33 marcadas quedaban dos filas y media a la vista.
+    const c = leer('components/facturacion/tabs/CobrosMensuales.jsx');
+    const avisos = c.slice(c.indexOf('data-testid="avisos-cobranza"'), c.indexOf('COBROS QUE NO VE NADIE'));
+    for (const x of ['TRAMOS.map', 'candidatosSuspender', '¿ya pagó?', 'promesa']) assert.ok(avisos.includes(x), x);
+    assert.match(c, /overflow-hidden md:hidden">/, 'las tarjetas de cifras son solo del teléfono');
+    assert.ok(c.indexOf('acciones-marcadas') < c.indexOf('avisos-cobranza'), 'la barra de lo marcado toma el lugar de la facturación mensual');
+    assert.match(c, /POR_EMITIR: resumen\?\.porEmitir > 0 \? `\$\{clp\(resumen\.montoPorEmitir\)\} neto`/, 'el monto sigue a la vista, en su pestaña');
+    assert.match(c, /Honorarios del mes <b/);
   });
   test('F11 · el buscador del inicio la encuentra', () => {
     assert.match(ACCIONES.find((a) => a.id === 'cobranza').otras, /facturacion mensual/);
